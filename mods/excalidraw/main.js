@@ -37,6 +37,7 @@ import { layout as herdrLayout, checking as herdrChecking } from "herdr";
 import { openWindow, panelShown } from "./open.js";
 import { exec as herdrExec } from "herdr"; // herdr-mods: export.js's IO
 import { saveExport, boxOf, groundPaths } from "./export.js"; // herdr-mods: SVG and PNG export
+import { pathScale, pointerScale } from "./coords.js"; // herdr-mods: shapes in logical px, as Herdr zooms them
 import { holder } from "./keyboard.js";
 import { LibraryView } from "./library-view.js";
 import { readDrawingText, writeText } from "./store.js"; // herdr-mods: drawings up to 8 MB both ways, and a reason when one won't open
@@ -5054,9 +5055,13 @@ var Excalidraw = class extends View {
   herdrZoom() {
     return Number(settings()?.zoom) || 1;
   }
-  /** GPUI pixels (paths, pointer positions) per scene unit. */
+  /** Real px per scene unit: pointer positions and the canvas's size (Herdr's zoom applied). herdr-mods: not paths. */
   scale() {
-    return this.vz * this.herdrZoom();
+    return pointerScale(this.vz, this.herdrZoom());
+  }
+  /** herdr-mods: logical px per scene unit, what shapes are drawn in (Herdr zooms paths itself, as it does divs). */
+  pathScale() {
+    return pathScale(this.vz);
   }
   toScene(local) {
     const s = this.scale();
@@ -5249,7 +5254,7 @@ var Excalidraw = class extends View {
   }
   /** Rebuilds the static layers from every element not drawn live. */
   rebuild(cx) {
-    const scale = this.scale();
+    const scale = this.pathScale(); // herdr-mods: was scale(), which drew every shape Herdr's zoom too far from its words
     const els = this.elements().filter((e4) => !this.active.has(e4.id));
     this.layers = buildLayers(els, this.map(), scale, this.shapeOptions());
     this.builtVz = this.vz;
@@ -5276,7 +5281,7 @@ var Excalidraw = class extends View {
   }
   /** Elements being drawn or dragged, the selection outline, the marquee. */
   renderLive() {
-    const s = this.scale();
+    const s = this.pathScale(); // herdr-mods: paths (shapes, outlines, the marquee), not pointer px
     const map = this.map();
     const els = [...this.active].map((id) => map.get(id)).filter(Boolean);
     const draw = buildLayers(els, map, s, this.shapeOptions()).flatMap((l) => l.draw);
@@ -5445,10 +5450,11 @@ var Excalidraw = class extends View {
   // own, slide with any pan since, and hide while a zoom catches up rather than show at another zoom. Ink: the panels'
   // foreground, which always stands off the canvas (never through the dark filter).
   ground(t, cx) {
-    const Z = this.herdrZoom(), s = this.scale(), W = this.size?.width ?? 0, H = this.size?.height ?? 0, out = [];
+    // herdr-mods: in logical px throughout, as the Agents graph calls backdrop (paths are zoomed by Herdr, like divs).
+    const Z = this.herdrZoom(), s = this.pathScale(), W = (this.size?.width ?? 0) / Z, H = (this.size?.height ?? 0) / Z, out = [];
     if (!W || !H) return out;
     const grain = grainOpacity(shared("agent-graph.filmGrain")), gt = 256 / Z;
-    if (grain) for (let gy = 0; gy < H / Z; gy += gt) for (let gx = 0; gx < W / Z; gx += gt) out.push(image("mods/agent-graph/grain.png").absolute().left(gx).top(gy).w(gt).h(gt).opacity(grain));
+    if (grain) for (let gy = 0; gy < H; gy += gt) for (let gx = 0; gx < W; gx += gt) out.push(image("mods/agent-graph/grain.png").absolute().left(gx).top(gy).w(gt).h(gt).opacity(grain));
     const strength = dotsAlpha(shared("agent-graph.dots")), style = shared("agent-graph.pattern") ?? "sparse";
     if (!strength) return out;
     let layers, shift = [0, 0];
@@ -5475,7 +5481,7 @@ var Excalidraw = class extends View {
       const color = alphaHex(ink, strength * l.alpha);
       if (!color) continue;
       const [ox, oy] = l.off ?? [0, 0];
-      out.push(div2().absolute().left((ox + shift[0]) / Z).top((oy + shift[1]) / Z).w((W + 400) / Z).h((H + 400) / Z).child(window.paint_path(l.path ?? this.groundPath(l), color)));
+      out.push(div2().absolute().left(ox + shift[0]).top(oy + shift[1]).w(W + 400).h(H + 400).child(window.paint_path(l.path ?? this.groundPath(l), color)));
     }
     return out;
   }
