@@ -29,6 +29,9 @@ export const DIALOGS = {
   keys: ["emergence-keys", "window", 680, 0.9, {}],
   settings: ["emergence-settings", "window", 560, 600, {}],
   jump: ["jump", "window", 680, 640, {}],
+  // Not a dialog (no keyboard handoff): the canvas, for its drawing. fixtures/labels.excalidraw is four shapes at
+  // rising heights with their words bound inside: drawn at a Herdr zoom other than 1, they must still line up.
+  excalidraw: ["excalidraw", "window", 720, 480, { file: "fixtures/labels.excalidraw", window: true }],
 };
 
 export default class Verify extends View {
@@ -54,7 +57,8 @@ export default class Verify extends View {
     if (c === "close") { const id = this.ids.pop(); if (id) closeOverlay(id); return; }
     const d = c.startsWith("open-") && DIALOGS[c.slice(5)];
     if (!d) return;
-    const [mod, kind, width, height, p] = d;
+    const [mod, kind, width, height, p0] = d;
+    const p = p0.file ? { ...p0, file: `${appHome()}/mods/verify/${p0.file}` } : p0; // the fixture, through the link
     this.ids.push(openOverlay({ mod, kind, key: kind === "window" ? `verify-${mod}` : undefined, width, height, props: p }));
   }
 
