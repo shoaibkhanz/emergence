@@ -1,10 +1,11 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, machines, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, agents, terminals, focused, exec, appHome } from "herdr";
+import { spaces, panes, machines, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, agents, terminals, focused, exec, appHome, keys } from "herdr";
 import { panelOnSwitch } from "./lib.js";
+import { glyphs } from "./glyphs.js";
 
 // Herdr's tab bar plus the Emergence panels beside Files and Changes.
-// [layout block id in panel-body, label, icon, default panel width px]
+// [layout block id in panel-body, label, icon, default panel width px]; a button's tooltip names its key from keys.json
 const PANELS = [
   ["files", "Files", "mods/files/file.svg", 368],
   ["changes", "Changes", "mods/changes/changes.svg", 368],
@@ -308,12 +309,13 @@ export default class Tabs extends View {
     // Not PRs at full size: widen() folds the sidebar as it resizes, and the old sidebar width would undo it.
     const wide = body?.active === "prs" && shared("pr-review.wide");
     if (panel && !panel.hidden && !wide && (panel.size?.px ?? 0) > maxPanel()) run("layout.resize", { id: "panel", px: this.widthOf(body?.active) });
+    const bound = keys();
     const panelButton = ([id, label, icon]) => {
-      const on = panel && !panel.hidden && body?.active === id;
+      const on = panel && !panel.hidden && body?.active === id, key = bound.find((b) => b.action === `tabs-plus.${id}`)?.keys;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => this.toggle(id)).child(svg(icon).size(14)).child(label);
+        .on_click(() => this.toggle(id)).tooltip(key ? `${label} (${glyphs(key)})` : label).child(svg(icon).size(14)).child(label);
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })

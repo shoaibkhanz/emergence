@@ -1,4 +1,5 @@
 // Every Emergence shortcut, grouped. `action`: read from keys.json (so a rebind shows); `keys`: handled inside a mod.
+import { glyphs } from "./glyphs.js";
 
 export const GROUPS = [
   ["Panels", [
@@ -49,10 +50,6 @@ export const GROUPS = [
   ]],
 ];
 
-const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
-
-// "cmd-shift-a" -> "⌘⇧A", "cmd-shift-/" -> "⌘⇧/".
-export const glyphs = (k) => k.split("-").map((p) => GLYPH[p] ?? (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1))).join("");
 
 // [group, [[keys text, what], ...]] for the bindings (keys()); an unbound action shows "—"; filtered by text.
 export function rows(bindings, filter = "") {
