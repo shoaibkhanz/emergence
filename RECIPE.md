@@ -113,8 +113,9 @@ Grouped rows (settings, the keys list) sit in one card per section: `surface`, a
 12 `muted` about, its whole text on hover) or a `p(4)` card of 28px rows (keys). The keyboard's row has the `hover`
 fill, never a ring, and starts on the first row. A switch is `accent` when on, `raised` with an `input` border when off;
 a choice is segments in a `raised` track, the chosen one `background`. Keys are 11px chips: `raised`, `input` border,
-`foreground`. A list that scrolls keeps an 18px 12 `muted` footer of its keys. Each dialog's lib exports `DIALOG`
-(pad, gap, title, radius, button); `mods/dialogs.test.js` fails when the copies disagree.
+`foreground`. A list that scrolls keeps an 18px 12 `muted` footer of its keys. `shared/dialog.js` holds the frame
+every dialog draws alike: `DIALOG` (pad, gap, title, radius, button), the Esc chip (`escChip(t)` on the dialog's
+handle, a click dismisses) and `dialogButton` (filled, destructive, plain), synced into each dialog mod.
 
 ## How it behaves
 
