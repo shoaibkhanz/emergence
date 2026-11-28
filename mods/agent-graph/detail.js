@@ -3,20 +3,23 @@
 //   Overview: four stat tiles (calls, time, tokens, cost), the mix of work it did, its task, its result;
 //   Steps: every tool call on a timeline (runs of one kind folded, failures never), one opened with Space for its
 //          input and the start of its output (read then, never kept);
-//   Files: what it edited (uncommitted marked) and what it read, one opened with Space for its first lines (read
-//          then, as the file is now, never kept).
+//   Files: what it edited (uncommitted marked) and what it read; Space opens one in place of the list (read then, as
+//          the file is now, never kept): code in Herdr's code view (highlighted, line numbers), Markdown rendered.
 // ←/→ switch tabs, ↑/↓ move, Space opens, ↵ goes to its agent (the one filled button), Esc closes. subagents.py reads
 // the transcript when this opens and every 5 s while the sub-agent runs; nothing is cached.
 
 import { div } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, TextView } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, TextView, Editor, EditorState } from "gpui-base";
 import { run, exec, props, closeOverlay, theme, setShared, appHome, home } from "herdr";
 import { subState, groupSteps, toolMix, stepKind, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, DIALOG, foldMarkdown, filePath, filePreview } from "./lib.js";
 
 const TABS = ["overview", "steps", "files"];
 const FOLD = { task: 1200, result: 1600 }; // characters shown (whole lines, fences closed: lib foldMarkdown) until Space shows the rest
 const LIVE_MS = 5000;
-const FILE = { lines: 400, chars: 100000 }; // an opened file's start
+const FILE = { lines: 5000, chars: 1000000 }; // an opened file's start
+const MONO = "Geist Mono"; // code only (the font rule); as the Skills mod's code view
+const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml", jsonc: "json", svelte: "html", vue: "html", htm: "html" };
+const MARKDOWN = new Set(["md", "markdown", "mdx"]);
 const WORD = { read: "Read", edit: "Edit", run: "Run", search: "Search", web: "Web", agent: "Sub-agent", other: "Other" };
 const PY = () => `${appHome()}/mods/agent-graph/subagents.py`;
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
@@ -39,7 +42,7 @@ export class Detail {
     this.sel = { overview: "task", steps: null, files: null }; // per tab, by id (a refresh keeps it)
     this.open = new Set(); // ids shown whole: task, result, a step group, a step
     this.stepInfo = {}; // call -> { input, output, ok } | "loading" | { error }
-    this.fileInfo = {}; // file row id -> { text, more } | "loading" | { error }
+    this.file = null; // the opened file: { id, info: "loading" | { error } | { text, more, code?: EditorState } }
     this.followed = true; // Steps follows the newest call while it runs, until you move
     this.scroll = { overview: ScrollHandle.new(), steps: ScrollHandle.new(), files: ScrollHandle.new() };
     this.kids = {}; // tab -> the id of each child of its scroll list, in order (null: not a row), for scroll_to_item
@@ -67,6 +70,7 @@ export class Detail {
   // went: Go to agent took the keyboard to a terminal, so the panel under this doesn't take it back (comeBack).
   async dismissed() {
     this.closed = true;
+    this.closeFile();
     setShared("emergence.over", { at: Date.now(), open: false, went: !!this.went });
   }
 
@@ -103,25 +107,36 @@ export class Detail {
 
   toggle(id, cx) {
     if (!id) return;
+    if (this.tab === "files") return this.file?.id === id ? this.closeFile() : this.openFile(id, cx);
     const was = this.open.has(id);
     this.open = was ? new Set([...this.open].filter((x) => x !== id)) : new Set([...this.open, id]);
     const call = !was && this.tab === "steps" && !id.startsWith("g:") ? id : null;
     const info = call && this.stepInfo[call];
     if (call && (!info || info.error || (info !== "loading" && info.output == null))) this.loadStep(call, cx); // again while it ran
-    if (!was && this.tab === "files") this.loadFile(id, cx); // read again each time: it may have changed
   }
 
-  // id: e:<absolute path> or r:<path as subagents.py gave it>. head, not readTextFile: that reads past 1 MiB as empty.
-  loadFile(id, cx) {
-    this.fileInfo = { ...this.fileInfo, [id]: "loading" };
+  // id: e:<absolute path> or r:<path as subagents.py gave it>. Read each time it opens (it may have changed); head, not
+  // readTextFile: that reads past 1 MiB as empty.
+  openFile(id, cx) {
+    this.closeFile();
+    const file = (this.file = { id, info: "loading" });
     cx.spawn(async (cx) => {
       const path = filePath(id.slice(2), props().detail?.top, home());
       const r = await exec("head", ["-n", String(FILE.lines + 1), "--", path], { timeout: 5000 }).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (this.closed) return;
+      if (this.closed || this.file !== file) return; // closed, or another file opened meanwhile
       const why = (r.stderr || "").trim().split("\n").pop().replace(/^head: /, "").replace(`${path}: `, "");
-      this.fileInfo = { ...this.fileInfo, [id]: r.code ? { error: `Couldn't read it: ${why || "head failed"}` } : filePreview(r.stdout ?? "", FILE.lines, FILE.chars) };
+      const got = r.code ? { error: `Couldn't read it: ${why || "head failed"}` } : filePreview(r.stdout ?? "", FILE.lines, FILE.chars);
+      const ext = /\.(\w+)$/.exec(id)?.[1]?.toLowerCase() ?? "", t = theme();
+      this.file = { ...file, info: got.error || !got.text || MARKDOWN.has(ext) ? got : { ...got, code: EditorState.new({
+        language: LANG[ext] ?? ext, value: got.text, readonly: true, font_family: MONO, font_size: 12,
+        syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, boolean: t.ansi6 } }) } };
       cx.notify();
     });
+  }
+
+  closeFile() {
+    this.file?.info?.code?.release();
+    this.file = null;
   }
 
   loadStep(call, cx) {
@@ -136,12 +151,13 @@ export class Detail {
 
   key(e, cx) {
     const list = this.items(), at = list.indexOf(this.selected());
-    if (e.key === "escape") this.close();
+    if (e.key === "escape") this.tab === "files" && this.file ? this.closeFile() : this.close(); // an opened file goes back to the list first
     else if (e.key === "enter") this.goToAgent();
     else if (e.key === "left" || e.key === "right") this.tab = TABS[(TABS.indexOf(this.tab) + (e.key === "left" ? TABS.length - 1 : 1)) % TABS.length];
     else if ((e.key === "down" || e.key === "up") && list.length) {
       this.sel = { ...this.sel, [this.tab]: list[Math.max(0, Math.min(list.length - 1, at + (e.key === "down" ? 1 : -1)))] };
       if (this.tab === "steps") this.followed = false;
+      if (this.tab === "files" && this.file) this.openFile(this.selected(), cx); // the next file, still opened
     } else if (e.key === "space" || e.key_char === " ") this.toggle(this.selected(), cx);
     else return;
     this.scrollTo(this.selected());
@@ -234,15 +250,11 @@ export class Detail {
     return [row, ...(info ? [this.stepOpen(t, s, info)] : [])];
   }
 
-  // A fenced block in Herdr's markdown view: its code font, selectable (a longer fence than any in the text).
-  code(t, key, title, body, lang = "") {
-    return v_flex().gap(4).child(div().text_size(11).text_color(t.dim).child(title))
-      .child(TextView.markdown(key, `${"`".repeat(6)}${lang}\n${body ?? ""}\n${"`".repeat(6)}`).selectable(true).scrollable(false)
-        .w_full().text_size(12).text_color(t.foreground));
-  }
-
   stepOpen(t, s, info) {
-    const box = (title, body) => this.code(t, `so-${s.call}-${title}`, title, body);
+    // A fenced block in Herdr's markdown view: its code font, selectable (a longer fence than any in the text).
+    const box = (title, body) => v_flex().gap(4).child(div().text_size(11).text_color(t.dim).child(title))
+      .child(TextView.markdown(`so-${s.call}-${title}`, `${"`".repeat(6)}\n${body ?? ""}\n${"`".repeat(6)}`).selectable(true).scrollable(false)
+        .w_full().text_size(12).text_color(t.foreground));
     return v_flex().id(`so-${s.call}`).flex_none().ml(62).mr(8).mb(6).gap(8)
       .child(info === "loading" ? div().text_size(12).text_color(t.dim).child("Reading…")
         : info.error ? div().text_size(12).text_color(t.muted).child(info.error)
@@ -270,29 +282,37 @@ export class Detail {
       .child(div().size(6).flex_none().rounded(3).when(dirty, (el) => el.bg(t.accent)))
       .child(div().flex_none().max_w(320).truncate().text_color(dim ? t.muted : t.foreground).child(p.slice(cut + 1)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(dir))
-      .when(dirty, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("uncommitted")))
-      .child(div().flex_none().w(10).text_size(11).text_color(t.dim).child(this.open.has(id) ? "▾" : "▸"));
+      .when(dirty, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("uncommitted")));
   }
 
-  fileOpen(t, id, info) {
-    const lang = /\.(\w+)$/.exec(id)?.[1] ?? ""; // a fence's language, from the extension
-    return v_flex().id(`fo-${id}`).flex_none().ml(22).mr(8).mb(6)
-      .child(info === "loading" ? div().text_size(12).text_color(t.dim).child("Reading…")
-        : info.error ? div().text_size(12).text_color(t.muted).child(info.error)
-        : !info.text ? div().text_size(12).text_color(t.dim).child("Empty.")
-        : this.code(t, `fo-${id}-${info.text.length}`, info.more ? `As it is now · its first ${FILE.lines} lines` : "As it is now", info.text, lang));
+  // The opened file, in place of the list: a bar (back, name, folders), then Herdr's code view or rendered Markdown.
+  fileView(t) {
+    const { id, info } = this.file, p = id.slice(2);
+    const note = (text, c = t.dim) => v_flex().flex_1().items_center().justify_center().text_size(12).text_color(c).child(text);
+    const body = info === "loading" ? note("Reading…") : info.error ? note(info.error, t.muted) : !info.text ? note("Empty.")
+      : info.code ? Editor.new(info.code).flex_1().min_h(0)
+      : v_flex().id("dt-file-md").flex_1().min_h(0).px(16).py(12).overflow_y_scrollbar()
+        .child(TextView.markdown(`fv-${id}-${info.text.length}`, info.text).raw_html(false).selectable(true).scrollable(false).w_full().text_size(13).text_color(t.foreground));
+    return v_flex().id("dt-file").flex_1().min_h(0).rounded(8).bg(t.surface).border_1().border_color(t.border).overflow_hidden()
+      .child(h_flex().h(34).flex_none().px(10).gap(8).items_center().border_b(1).border_color(t.border)
+        .child(div().id("dt-file-back").flex_none().px(6).py(2).rounded(5).text_size(12).text_color(t.muted).cursor_pointer()
+          .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.closeFile(); cx.notify(); }).child("‹ Files"))
+        .child(div().flex_none().max_w(320).truncate().text_color(t.foreground).child(p.slice(p.lastIndexOf("/") + 1)))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(stepTarget({ tool: "Read", target: p }) ?? ""))
+        .when(Boolean(info.more), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`its first ${FILE.lines} lines`))))
+      .child(body);
   }
 
   files(t, d) {
     const edited = d.edited ?? [], read = d.read ?? [];
     if (!edited.length && !read.length) return div().text_color(t.dim).child(this.loading ? "Reading its transcript…" : "It touched no files.");
+    if (this.file) return this.fileView(t);
     // One scrolling card, its rows its children (scroll_to_item counts them), each list headed inside it.
     const head = (title, n, first) => h_flex().h(28).flex_none().px(8).items_center().when(!first, (el) => el.mt(8)).child(this.label(t, title, String(n)));
-    const row = (id, ...a) => [[id, this.fileRow(t, id, ...a)], ...(this.open.has(id) && this.fileInfo[id] ? [[null, this.fileOpen(t, id, this.fileInfo[id])]] : [])];
     const rows = [...(edited.length ? [[null, head("Edited", edited.length, true)]] : []),
-      ...edited.flatMap((e) => row(`e:${e.path}`, e.rel ?? e.path.replace(home(), "~"), e.dirty, false)),
+      ...edited.map((e) => [`e:${e.path}`, this.fileRow(t, `e:${e.path}`, e.rel ?? e.path.replace(home(), "~"), e.dirty, false)]),
       ...(read.length ? [[null, head("Read", read.length, !edited.length)]] : []),
-      ...read.flatMap((r) => row(`r:${r}`, r, false, true))];
+      ...read.map((r) => [`r:${r}`, this.fileRow(t, `r:${r}`, r, false, true)])];
     this.kids.files = rows.map(([k]) => k);
     return v_flex().id("dt-files").flex_1().min_h(0).p(4).rounded(8).bg(t.surface).border_1().border_color(t.border)
       .overflow_y_scrollbar().track_scroll(this.scroll.files).children(rows.map(([, el]) => el));
@@ -333,7 +353,7 @@ export class Detail {
       .child(this.tabs(t, d))
       .child(body)
       .child(h_flex().flex_none().gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child("←/→ tabs · ↑/↓ move · space opens"))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(this.tab === "files" && this.file ? "esc back · ↑/↓ next file · ←/→ tabs" : "←/→ tabs · ↑/↓ move · space opens"))
         .child(button));
   }
 }
