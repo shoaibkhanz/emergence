@@ -191,7 +191,7 @@ def detail(req, env: Env) -> dict:
                 calls[e[1]] = x
                 steps.append(x)
                 if kind == "read" and x["target"]:  # path -> shown (as edits: {path, rel}); ~ and top-relative made whole
-                    reads[os.path.join(top or "", os.path.expanduser(e[5] or e[3].get("file_path") or e[3].get("path") or ""))] = x["target"]
+                    reads[os.path.join(top or "", os.path.expanduser(called_path(e[3], e[5]) or ""))] = x["target"]
     wt = meta.get("worktreePath") if isinstance(meta.get("worktreePath"), str) else None
     running = not (meta.get("finished") or st.get("done")) and env.now - mt < STALE
     return {"v": V, "detail": {
