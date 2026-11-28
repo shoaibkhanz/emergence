@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import subagents as sa  # noqa: E402
+import transcripts as tr  # noqa: E402
+from adapters import claude, omp  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "detail.json")
 
@@ -61,7 +63,7 @@ def oresult(at, cid, name, details=None):
 
 
 def env(home, procs=None, status=None, now=NOW, penv=None):
-    return sa.Env(home=home, app=os.path.join(home, "app"), now=now, procs=procs or (lambda pid: []),
+    return tr.Env(home=home, app=os.path.join(home, "app"), now=now, procs=procs or (lambda pid: []),
                   git_status=status or (lambda top: None), penv=penv or (lambda pid: ""))
 
 
@@ -89,7 +91,7 @@ class ClaudeTest(Base):
         write(os.path.join(self.home, ".claude", "sessions", "300.json"), {"sessionId": sid, "cwd": self.wt})
         self.proj = os.path.join(self.home, ".claude", "projects", "-repo")
         self.subs = os.path.join(self.proj, sid, "subagents")
-        return lambda pid: [sa.Proc(100, "ttys001"), sa.Proc(300, "ttys001")] if pid == 100 else []
+        return lambda pid: [tr.Proc(100, "ttys001"), tr.Proc(300, "ttys001")] if pid == 100 else []
 
     def run_scan(self, procs, status=None, now=NOW):
         req = [{"address": "t1", "pid": 100, "harness": "claude", "top": self.wt}]
@@ -119,11 +121,11 @@ class ClaudeTest(Base):
             self.assertNotIn(secret, text)  # file paths and Bash descriptions only
 
     def test_labels_without_description(self):
-        self.assertEqual(sa.claude_label("Bash", {"command": "rm -rf SECRET"}), "Running a command")
-        self.assertEqual(sa.claude_label("Read", {"file_path": "/w/x/lib.js"}), "Read lib.js")
-        self.assertEqual(sa.claude_label("Edit", {"file_path": "/w/main.js"}), "Edit main.js")
-        self.assertEqual(sa.claude_label("mcp__srv__do_thing", {}), "do_thing")
-        self.assertEqual(sa.claude_label("Grep", {"pattern": "SECRET"}), "Search")
+        self.assertEqual(claude.claude_label("Bash", {"command": "rm -rf SECRET"}), "Running a command")
+        self.assertEqual(claude.claude_label("Read", {"file_path": "/w/x/lib.js"}), "Read lib.js")
+        self.assertEqual(claude.claude_label("Edit", {"file_path": "/w/main.js"}), "Edit main.js")
+        self.assertEqual(claude.claude_label("mcp__srv__do_thing", {}), "do_thing")
+        self.assertEqual(claude.claude_label("Grep", {"pattern": "SECRET"}), "Search")
 
     def test_history_and_stale(self):
         procs = self.claude()
@@ -178,11 +180,11 @@ class ClaudeTest(Base):
         jsonl(log, [use(NOW - 3 * MIN, "u0", "Edit", {"file_path": os.path.join(self.wt, "early.py")})]
               + [{"type": "attachment", "pad": "x" * 200}] * 5
               + [use(NOW - 2 * MIN, "u1", "Edit", {"file_path": os.path.join(self.wt, "late.py")})])
-        tail, sa.TAIL = sa.TAIL, 400
+        tail, tr.TAIL = tr.TAIL, 400
         try:
             out = self.run_scan(procs)
         finally:
-            sa.TAIL = tail
+            tr.TAIL = tail
         self.assertEqual([e["rel"] for e in out["edited"]], ["late.py"])
 
     def test_no_session_is_empty_not_error(self):
@@ -235,11 +237,11 @@ class ClaudeTest(Base):
               + [{"type": "attachment", "pad": "x" * 200}] * 5
               + [msg(NOW - 80 * MIN, "old", sid="S0", tool="c8"),  # copied in by a resume: the earlier session's
                  msg(NOW - 1 * MIN, "m1", sid="S1", usage={"output_tokens": 50_000})])
-        tail, sa.TAIL = sa.TAIL, 400
+        tail, tr.TAIL = tr.TAIL, 400
         try:
             out = self.run_scan(procs)
         finally:
-            sa.TAIL = tail
+            tr.TAIL = tail
         self.assertEqual((out["tools"], out["tokens"]), (1, 1_050_000))
         self.assertAlmostEqual(out["cost"], 4 + 1)
 
@@ -507,7 +509,7 @@ class OmpDetailTest(Base):
             msg(NOW - 2 * MIN, "assistant", [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "Fixed the edge in a.py."}]),
             {"type": "custom", "customType": "session_exit", "timestamp": iso(NOW - 2 * MIN), "data": {}},
         ], mtime=NOW - 2 * MIN)
-        return lambda pid: [sa.Proc(7, None), sa.Proc(8, "ttys009")] if pid == 7 else []
+        return lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
 
     def req(self, sid="Tests/Tests.Unit"):
         return {"pid": 7, "harness": "omp", "top": self.wt, "id": sid}
@@ -540,7 +542,7 @@ class HarnessTest(Base):
             return ([("call", "c1", "poke", {"x": 1}, "Poke it", None)] if "do" in o else
                     [("result", "c1", True, "ok")] if "did" in o else [("say", o["say"])])
 
-        toy = sa.Harness(
+        toy = tr.Harness(
             scan=lambda a, e, cache, dirty: {"edited": [], "subagents": [], "session": "toy-1"},
             locate=lambda req, sid, e: {"log": log if sid == "t1" else None, "kind": "recorded", "meta": {"description": "A toy"}},
             parse=lambda o, st, at: None, events=events, gone="Toys keep nothing.")
@@ -566,16 +568,16 @@ class HarnessTest(Base):
 
 class PriceTest(unittest.TestCase):
     def test_longest_prefix_with_a_boundary(self):
-        self.assertEqual(sa.price("claude-fable-5-2"), (8, 40, 0.025))
-        self.assertEqual(sa.price("claude-fable-5-20261101"), (10, 50, 0.1))  # a date suffix, not fable-5-2
-        self.assertEqual(sa.price("claude-opus-4-8[1m]"), (5, 25, 0.1))
-        self.assertEqual(sa.price("claude-haiku-5-5@20261001"), (0.10, 0.50, 0.1))
-        self.assertIsNone(sa.price("claude-opus-9"))
-        self.assertIsNone(sa.price(None))
+        self.assertEqual(claude.price("claude-fable-5-2"), (8, 40, 0.025))
+        self.assertEqual(claude.price("claude-fable-5-20261101"), (10, 50, 0.1))  # a date suffix, not fable-5-2
+        self.assertEqual(claude.price("claude-opus-4-8[1m]"), (5, 25, 0.1))
+        self.assertEqual(claude.price("claude-haiku-5-5@20261001"), (0.10, 0.50, 0.1))
+        self.assertIsNone(claude.price("claude-opus-9"))
+        self.assertIsNone(claude.price(None))
 
     def test_claude_cost(self):
         M = 1_000_000
-        c = lambda u, m="claude-opus-5-5": sa.claude_cost(m, u)
+        c = lambda u, m="claude-opus-5-5": claude.claude_cost(m, u)
         self.assertAlmostEqual(c({"input_tokens": M, "output_tokens": M}), 4 + 20)
         self.assertAlmostEqual(c({"cache_read_input_tokens": M}), 4 * 0.05)
         self.assertAlmostEqual(c({"cache_creation": {"ephemeral_5m_input_tokens": M, "ephemeral_1h_input_tokens": M},
@@ -611,7 +613,7 @@ class OmpTest(Base):
         jsonl(os.path.join(tasks, "Tests", "Tests.Unit.jsonl"), [
             {"type": "custom", "customType": "session_exit", "data": {"reason": "dispose"}}], mtime=NOW - 5 * MIN)
         jsonl(os.path.join(tasks, "__advisor.jsonl"), [])
-        procs = lambda pid: [sa.Proc(7, None), sa.Proc(8, "ttys009")] if pid == 7 else []
+        procs = lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
         out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}],
                       env(self.home, procs, lambda top: "?? b.py\0"))["agents"]["t2"]
         subs = {s["id"]: s for s in out["subagents"]}
@@ -637,21 +639,21 @@ class OmpTest(Base):
         os.makedirs(os.path.dirname(ptr))
         with open(ptr, "w") as f:
             f.write(f"{self.wt}\n{session}\n")
-        procs = lambda pid: [sa.Proc(8, "ttys009")] if pid == 7 else []
+        procs = lambda pid: [tr.Proc(8, "ttys009")] if pid == 7 else []
         out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}], env(self.home, procs))["agents"]["t2"]
         self.assertEqual((out["tools"], out["tokens"], out["cost"], out["costKind"]), (3, 300, 0.875, "recorded"))
         [s] = out["subagents"]
         self.assertEqual((s["tools"], s["tokens"], s["cost"], s["costKind"]), (4, 100, 1.0, "recorded"))
 
     def test_omp_label(self):
-        self.assertEqual(sa.omp_label("read", {"path": "/w/x.md"}, None), "Read x.md")
-        self.assertEqual(sa.omp_label("bash", {"command": "SECRET"}, None), "Running a command")
-        self.assertEqual(sa.omp_label("bash", {"command": "SECRET"}, "Check the build\nmore"), "Check the build")
+        self.assertEqual(omp.omp_label("read", {"path": "/w/x.md"}, None), "Read x.md")
+        self.assertEqual(omp.omp_label("bash", {"command": "SECRET"}, None), "Running a command")
+        self.assertEqual(omp.omp_label("bash", {"command": "SECRET"}, "Check the build\nmore"), "Check the build")
 
 
 class ProtocolTest(Base):
     def test_porcelain(self):
-        self.assertEqual(sa.porcelain(" M a.py\0R  new.py\0old.py\0?? d/e.py\0"), ["a.py", "new.py", "d/e.py"])
+        self.assertEqual(tr.porcelain(" M a.py\0R  new.py\0old.py\0?? d/e.py\0"), ["a.py", "new.py", "d/e.py"])
 
     def test_bad_input_and_bad_files_never_crash(self):
         self.assertIn("error", sa.scan("nope", env(self.home)))

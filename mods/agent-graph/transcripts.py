@@ -1,0 +1,234 @@
+"""What every harness's reader shares: the machine as it's seen (Env: processes, git, the time, so tests need none),
+a log read from a byte offset kept between runs (read, Cache), the state a transcript's lines add up to (blank), what
+comes out of it (edited, metrics, subagent), and the record a harness is (Harness; the table is adapters/). Imports
+nothing of ours: the adapters import this, and subagents.py imports both (it runs as __main__, so nothing may import
+it back: that would load a second copy)."""
+from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` must not evaluate at import
+
+import json
+import os
+from collections import deque
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable, NamedTuple
+
+V = 1
+MIN = 60_000
+RECENT = 30 * MIN  # the agent's own edits shown this long
+STALE = 10 * MIN  # a sub-agent silent this long isn't running, finished or not
+TAIL = 8 << 20  # before this far from its end, an agent's own transcript's first read takes only usage lines
+PENDING = 20  # calls in flight remembered per log (an interrupted one never gets its result)
+
+
+@dataclass(frozen=True)
+class Proc:
+    pid: int
+    tty: str | None = None
+
+
+@dataclass(frozen=True)
+class Env:
+    home: str
+    app: str  # Herdr's app home
+    now: int  # ms
+    procs: Callable[[int], list]  # pid -> that pid, then its descendants, breadth-first
+    git_status: Callable[[str], "str | None"]  # worktree top -> `git status --porcelain -z` stdout, None on failure
+    penv: Callable[[int], str] = lambda pid: ""  # pid -> `ps eww` text (its command, then its environment)
+
+
+def procs_from(ps: str, pid: int) -> list:
+    """`ps -axo pid=,ppid=,tty=` text -> pid and its descendants, breadth-first (as mods/side/side.py)."""
+    rows, kids = {}, {}
+    for line in ps.splitlines():
+        parts = line.split()
+        if len(parts) < 3 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        p = int(parts[0])
+        rows[p] = Proc(p, None if parts[2] in ("??", "-") else parts[2])
+        kids.setdefault(int(parts[1]), []).append(p)
+    out, todo = [], deque([pid])
+    while todo:
+        p = todo.popleft()
+        if p in rows:
+            out.append(rows[p])
+        todo.extend(kids.get(p, []))
+    return out
+
+
+def error(code: str, message: str) -> dict:
+    return {"v": V, "error": {"code": code, "message": message}}
+
+
+def ms(v, default: int) -> int:
+    """A log timestamp (ISO text, or epoch s / ms) -> epoch ms."""
+    if isinstance(v, (int, float)) and v > 0:
+        return int(v if v > 1e12 else v * 1000)
+    if isinstance(v, str):
+        try:
+            return int(datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp() * 1000)
+        except ValueError:
+            pass
+    return default
+
+
+def first_line(s, n: int = 80) -> str:
+    return (s or "").strip().split("\n")[0][:n] if isinstance(s, str) else ""
+
+
+RUN_LABEL = "Running a command"  # a command call with no words of its own; its step says bare, so no reader matches this text
+
+
+def load(path: str):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def mtime_ms(p: str) -> int:
+    return int(os.path.getmtime(p) * 1000)
+
+
+def _abs(p, cwd) -> str | None:
+    if not isinstance(p, str) or not p:
+        return None
+    return p if os.path.isabs(p) or not cwd else os.path.normpath(os.path.join(cwd, p))
+
+
+def _parts(o: dict) -> list:
+    c = (o.get("message") or {}).get("content") if isinstance(o.get("message"), dict) else None
+    return [p for p in c if isinstance(p, dict)] if isinstance(c, list) else []
+
+
+def _text(content) -> str | None:
+    """A message's own words: a string, or its text blocks joined (None: only tool calls or results)."""
+    if isinstance(content, str):
+        return content
+    texts = [p.get("text") for p in (content if isinstance(content, list) else []) if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)]
+    return "\n\n".join(texts) if texts else None
+
+
+def _pend(st: dict, cid, label: str) -> None:
+    if cid:
+        st["pending"][cid] = label
+        while len(st["pending"]) > PENDING:
+            st["pending"].pop(next(iter(st["pending"])))
+
+
+class Cache(dict):
+    """Per log: {off, st}. Remembers which logs this run visited; the rest are gone and dropped on save."""
+
+    def __init__(self, old: dict):
+        super().__init__(old)
+        self.visited = set()
+
+
+def blank() -> dict:
+    return {"edits": {}, "pending": {}, "done": False, "cwd": None,
+            "n": {"tools": 0, "tokens": 0, "cost": 0.0, "priced": 0, "unpriced": 0, "msgs": {}, "calls": {}}}
+
+
+# Lines worth parsing: the rest (attachments, snapshots, Claude's api-request copies) are most of a log's bytes.
+KEYS = (b'"usage"', b'"tool_use"', b'"toolCall"', b'"tool_result"', b"bashEditDiff", b'"toolResult"', b'"session"', b"session_exit",
+        b"tool_execution_start")
+
+
+def read(path: str, cache: Cache, parse, mtime: int, tail: bool = False, final: bool = False) -> dict:
+    """The log's state, after parsing only what was appended since the last run (complete lines only). A log that
+    shrank is read again. An agent's own transcript (tail) is long: on a first read, only usage lines before its last
+    TAIL bytes (totals need the whole session; edits and calls in flight only the end). A finished log (final) keeps
+    its totals but not the ids it deduplicated by."""
+    cache.visited.add(path)
+    e = cache.get(path)
+    size = os.path.getsize(path)
+    if e and e.get("off") == size and not (final and e["st"]["n"]["msgs"]):  # all read (one just finished sheds its ids)
+        return e["st"]
+    fresh = not e or e.get("off", 0) > size
+    if fresh:
+        e = {"off": 0, "st": blank()}
+    cut = size - TAIL if fresh and tail else 0
+    with open(path, "rb") as f:
+        f.seek(e["off"])
+        chunk = f.read()
+    end = chunk.rfind(b"\n") + 1
+    pos = e["off"]
+    for line in chunk[:end].split(b"\n"):
+        at, pos = pos, pos + len(line) + 1
+        if not any(k in line for k in (KEYS[:1] if at < cut else KEYS)) or line.startswith(b'{"type":"api-request'):
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(o, dict):
+            parse(o, e["st"], ms(o.get("timestamp"), mtime))
+    st = e["st"]
+    if final:
+        st = {**st, "n": {**st["n"], "msgs": {}, "calls": {}}}
+    cache[path] = {"off": e["off"] + end, "st": st}
+    return st
+
+
+def porcelain(out: str) -> list:
+    """`git status --porcelain -z` -> the paths it lists (a rename's new path)."""
+    fields, paths, i = out.split("\0"), [], 0
+    while i < len(fields):
+        f = fields[i]
+        if len(f) > 3:
+            paths.append(f[3:])
+            if f[0] in "RC":
+                i += 1  # the old path follows
+        i += 1
+    return paths
+
+
+class Dirty:
+    """Which files are still uncommitted, per worktree (git asked once per run per worktree)."""
+
+    def __init__(self, env: Env):
+        self.env, self.seen = env, {}
+
+    def of(self, top: str | None) -> set:
+        if not top:
+            return set()
+        if top not in self.seen:
+            out = self.env.git_status(top)
+            real = os.path.realpath(top)
+            self.seen[top] = {os.path.join(real, p) for p in porcelain(out)} if out else set()
+        return self.seen[top]
+
+
+def edited(st: dict, top: str | None, dirty: Dirty, since: int = 0) -> list:
+    real = os.path.realpath(top) + os.sep if top else None
+    out = []
+    for path, at in sorted(st["edits"].items(), key=lambda kv: -kv[1]):
+        if at < since:
+            continue
+        rp = os.path.realpath(path)
+        out.append({"path": path, "rel": rp[len(real):] if real and rp.startswith(real) else None, "at": at,
+                    "dirty": rp in dirty.of(top)})
+    return out
+
+
+def metrics(st: dict | None, kind: str) -> dict:
+    """{tools, tokens, cost, costKind}: a cost only when every request had a price (kind: whose figure it is)."""
+    n = st["n"] if st else blank()["n"]
+    priced = n["priced"] > 0 and not n["unpriced"]
+    return {"tools": n["tools"], "tokens": n["tokens"], "cost": round(n["cost"], 6) if priced else None,
+            "costKind": kind if priced else None}
+
+
+def subagent(sid, title, st, running, worktree, top, mtime, dirty, kind) -> dict:
+    pending = list(st["pending"].values())
+    return {"id": sid, "title": title, "running": running, "action": pending[-1] if running and pending else None,
+            "edited": edited(st, worktree or top, dirty), "worktree": worktree, "updatedAt": mtime,
+            "finishedAt": None if running else mtime, **metrics(st, kind)}
+
+
+class Harness(NamedTuple):
+    """All the reader knows of one harness (adapters/__init__.py says how to add one). Its transcript's lines come out
+    as the same events whoever wrote them: ("task", text), ("say", text), ("call", id, name, input, label, path),
+    ("result", id, ok, content), ("handback", text), ("model", name)."""
+    scan: Callable  # (agent, env, cache, dirty) -> the agent's part of a scan's answer
+    locate: Callable  # (req, sub-agent id, env) -> {log (None: gone), kind: whose cost, meta}, or an error
+    parse: Callable  # (line, state, at): a transcript line into a log's state (blank()), in place
+    events: Callable  # (line) -> its events
+    gone: str  # what to say when a sub-agent's transcript is gone
