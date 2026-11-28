@@ -38,6 +38,7 @@ export class Detail {
     this.file = null; // the opened file: { id, info: "loading" | { error } | { text, more, code?: EditorState } }
     this.followed = true; // Steps follows the newest call while it runs, until you move
     this.scroll = { overview: ScrollHandle.new(), steps: ScrollHandle.new(), files: ScrollHandle.new() };
+    this.cur = null; // the selected row as this draw found it (render): selected() walks the whole list, so never per row
     this.kids = {}; // tab -> the id of each child of its scroll list, in order (null: not a row), for scroll_to_item
     this.h = cx.focus_handle();
     this.dialog = holdKeyboard(cx, () => this.h.focus()); // the keyboard goes back where it was when this closes
@@ -161,7 +162,7 @@ export class Detail {
   }
 
   card(t, id, child) {
-    const on = id && this.selected() === id;
+    const on = id && this.cur === id;
     return v_flex().id(`dt-${id ?? "card"}`).px(12).py(10).rounded(8).bg(t.surface).border_1().border_color(on ? t.input : t.border)
       .when(Boolean(id), (el) => el.cursor_pointer().on_click((_e, cx) => { this.sel = { ...this.sel, [this.tab]: id }; this.toggle(id, cx); cx.notify(); }))
       .child(child);
@@ -215,7 +216,7 @@ export class Detail {
 
   // One timeline row: offset, kind dot, what it did, on what, how long, failed.
   stepRow(t, s, depth, d) {
-    const id = s.group ? s.id : s.call, on = this.selected() === id, open = this.open.has(id), kind = s.kind;
+    const id = s.group ? s.id : s.call, on = this.cur === id, open = this.open.has(id), kind = s.kind;
     const bare = !s.group && s.bare && s.target; // a command with no words of its own: its program says it
     const what = s.group ? `${WORD[kind]} · ${s.steps.length} calls` : bare ? s.target : s.label;
     const target = s.group ? groupTarget(s.steps) : bare ? "" : stepTarget(s);
@@ -261,7 +262,7 @@ export class Detail {
   fileRow(t, id, p, dirty, dim) {
     const cut = p.lastIndexOf("/"), dir = stepTarget({ kind: "read", target: p }); // its last two folders; the whole path on hover
     return h_flex().id(`df-${id}`).h(28).flex_none().px(8).gap(8).items_center().rounded(4).cursor_pointer().tooltip(dirty ? `${p} · uncommitted` : p)
-      .when(this.selected() === id, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
+      .when(this.cur === id, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => { this.sel = { ...this.sel, files: id }; this.toggle(id, cx); cx.notify(); })
       .child(div().size(6).flex_none().rounded(3).when(dirty, (el) => el.bg(t.accent)))
       .child(div().flex_shrink(1).min_w(0).truncate().text_color(dim ? t.muted : t.foreground).child(p.slice(cut + 1)))
@@ -312,6 +313,7 @@ export class Detail {
 
   render() {
     const t = theme(), d = this.d ?? {}, now = Date.now(), p = props() ?? {};
+    this.cur = this.selected();
     const facts = [d.type, p.ownerName && `from ${p.ownerName}`, d.worktree && `in ${d.worktree.split("/").pop()}`].filter(Boolean).join(" · ");
     const state = d.running && d.steps?.length ? `Working · ${d.steps[d.steps.length - 1].label}` : subState({ running: d.running, updatedAt: d.endedAt ?? now }, now);
     const body = this.err
