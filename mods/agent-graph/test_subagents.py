@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -526,6 +527,41 @@ class OmpDetailTest(Base):
         self.assertEqual((s["input"], s["ok"], s["output"]), ("pytest -x SECRET_ARG", False, "SECRET_OUTPUT"))
         self.assertEqual(sa.detail(self.req("../../x"), env(self.home, procs))["error"]["code"], "bad-request")
         self.assertEqual(sa.detail(self.req("Nope"), env(self.home, procs))["error"]["code"], "gone")
+
+
+class HarnessTest(Base):
+    """A harness is one record in HARNESSES: the scan, the details and a step all reach it through that."""
+
+    def test_a_new_harness_is_one_record(self):
+        log = os.path.join(self.home, "toy.jsonl")
+        jsonl(log, [{"do": "c1"}, {"did": "c1"}, {"say": "Done."}])
+
+        def events(o):
+            return ([("call", "c1", "poke", {"x": 1}, "Poke it", None)] if "do" in o else
+                    [("result", "c1", True, "ok")] if "did" in o else [("say", o["say"])])
+
+        toy = sa.Harness(
+            scan=lambda a, e, cache, dirty: {"edited": [], "subagents": [], "session": "toy-1"},
+            locate=lambda req, sid, e: {"log": log if sid == "t1" else None, "kind": "recorded", "meta": {"description": "A toy"}},
+            parse=lambda o, st, at: None, events=events, gone="Toys keep nothing.")
+        req = {"harness": "toy", "top": None, "id": "t1"}
+        with unittest.mock.patch.dict(sa.HARNESSES, {"toy": toy}):
+            self.assertEqual(sa.scan([{"address": "t9", "harness": "toy"}], env(self.home))["agents"]["t9"]["session"], "toy-1")
+            d = sa.detail(req, env(self.home))["detail"]
+            self.assertEqual((d["title"], d["result"], [(x["tool"], x["label"], x["ok"]) for x in d["steps"]]),
+                             ("A toy", "Done.", [("poke", "Poke it", True)]))
+            self.assertEqual(sa.step({**req, "call": "c1"}, env(self.home))["step"]["output"], "ok")
+            self.assertEqual(sa.detail({**req, "id": "t2"}, env(self.home))["error"], {"code": "gone", "message": "Toys keep nothing."})
+
+    def test_what_is_wrong_with_a_request_is_checked_in_order(self):
+        code = lambda **req: sa.detail({"pid": None, "top": None, **req}, env(self.home))["error"]["code"]
+        self.assertEqual(code(harness="codex", id="../x"), "bad-request")  # the id's shape, before the harness
+        self.assertEqual(code(harness="codex", id="a1"), "unsupported")
+        self.assertEqual(code(harness=["claude"], id="a1"), "unsupported")  # not even a name
+        self.assertEqual(code(harness="claude", id="A/B"), "bad-request")  # Claude's ids have no /: before its session
+        self.assertEqual(code(harness="claude", id="a1"), "no-session")
+        self.assertEqual(code(harness="omp", id="A/B"), "no-session")
+        self.assertEqual(code(harness="claude", session="S-ended", id="a1"), "gone")
 
 
 class PriceTest(unittest.TestCase):

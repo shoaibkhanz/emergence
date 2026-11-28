@@ -27,7 +27,7 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from typing import Callable
+from typing import Callable, NamedTuple
 
 V = 1
 MIN = 60_000
@@ -433,18 +433,6 @@ def mtime_ms(p: str) -> int:
 SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude session id: a path part, never a path
 
 
-def given_session(a: dict, env: Env) -> str | None:
-    """The session the graph remembered for an agent that has ended (no process to ask): a Claude session id, or an omp
-    session file under ~/.omp/agent; anything else (a path out, a bad id) is ignored."""
-    s = a.get("session")
-    if not isinstance(s, str):
-        return None
-    if a.get("harness") == "claude":
-        return s if SESSION_ID.match(s) else None
-    root = os.path.realpath(os.path.join(env.home, ".omp", "agent")) + os.sep
-    return s if s.endswith(".jsonl") and os.path.realpath(s).startswith(root) and os.path.isfile(s) else None
-
-
 def cost_kind(a: dict, env: Env, pid) -> str:
     """How a Claude agent's cost is counted: from its process's key while it runs, else as the graph last saw it."""
     if pid:
@@ -455,7 +443,8 @@ def cost_kind(a: dict, env: Env, pid) -> str:
 def claude_session(a: dict, env: Env) -> tuple:
     """(sessionId, the pid it belongs to): the remembered session of an ended agent (pid None), else the Claude Code under
     a's foreground pid, else (None, None)."""
-    if (given := given_session(a, env)):
+    given = a.get("session")
+    if isinstance(given, str) and SESSION_ID.match(given):  # anything else (a path) is ignored
         return given, None
     if not a.get("pid"):
         return None, None
@@ -495,9 +484,10 @@ def claude(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
 
 
 def omp_session(a: dict, env: Env) -> str | None:
-    """The remembered session file of an ended omp, else the session file of the omp under a's foreground pid (its tty's
-    terminal-sessions pointer, line 2)."""
-    if (given := given_session(a, env)):
+    """The remembered session file of an ended omp (only one under ~/.omp/agent: a path out is ignored), else the
+    session file of the omp under a's foreground pid (its tty's terminal-sessions pointer, line 2)."""
+    given, root = a.get("session"), os.path.realpath(os.path.join(env.home, ".omp", "agent")) + os.sep
+    if isinstance(given, str) and given.endswith(".jsonl") and os.path.realpath(given).startswith(root) and os.path.isfile(given):
         return given
     if not a.get("pid"):
         return None
@@ -537,8 +527,6 @@ def omp(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
                 print(f"subagents: {log}: {type(ex).__name__}: {ex}", file=sys.stderr)
     return out
 
-
-HARNESSES = {"claude": claude, "omp": omp}
 
 TEXT_MAX = 20_000  # a task or result longer than this is cut (…): the dialog shows the start; the transcript has it all
 SUB_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}(/[A-Za-z0-9_.-]{1,64}){0,3}$")  # claude: agent-<id>; omp: Task[/Task.Sub]
@@ -662,34 +650,59 @@ def omp_events(o: dict) -> list:
     return out
 
 
+def locate_claude(req: dict, sid: str, env: Env) -> dict:
+    if "/" in sid:
+        return error("bad-request", "expected a Claude sub-agent id")
+    session, pid = claude_session(req, env)
+    if not session:
+        return error("no-session", "Its agent's session isn't running any more.")
+    logs = glob.glob(os.path.join(env.home, ".claude", "projects", "*", session, "subagents", f"agent-{sid}.jsonl"))
+    meta_f = logs[0][:-6] + ".meta.json" if logs else ""
+    meta = load(meta_f) if meta_f and os.path.isfile(meta_f) else {}
+    return {"log": logs[0] if logs else None, "kind": cost_kind(req, env, pid), "meta": meta if isinstance(meta, dict) else {}}
+
+
+def locate_omp(req: dict, sid: str, env: Env) -> dict:
+    session = omp_session(req, env)
+    if not session:
+        return error("no-session", "Its agent's session isn't running any more.")
+    log = os.path.join(session[:-6], sid + ".jsonl")
+    return {"log": log if os.path.isfile(log) else None, "kind": "recorded", "meta": {"description": os.path.basename(sid)}}
+
+
+class Harness(NamedTuple):
+    """All the reader knows of one harness. Adding one: a record in HARNESSES (and, for read(), what marks its lines
+    worth parsing in KEYS)."""
+    scan: Callable  # (agent, env, cache, dirty) -> the agent's part of a scan's answer
+    locate: Callable  # (req, sub-agent id, env) -> {log (None: gone), kind: whose cost, meta}, or an error
+    parse: Callable  # (line, state, at): a transcript line into a log's state (blank()), in place
+    events: Callable  # (line) -> its events, as above
+    gone: str  # what to say when a sub-agent's transcript is gone
+
+
+HARNESSES = {
+    "claude": Harness(claude, locate_claude, parse_claude, claude_events, "Its transcript is gone: Claude Code keeps them about 30 days."),
+    "omp": Harness(omp, locate_omp, parse_omp, omp_events, "Its transcript is gone."),
+}
+
+
+def harness_of(req: dict) -> Harness | None:
+    name = req.get("harness")
+    return HARNESSES.get(name) if isinstance(name, str) else None
+
+
 def _sub_log(req, env: Env) -> dict:
-    """{log, pid, events, parse, kind, meta}: one sub-agent's transcript and how to read it, else an error."""
+    """{log, events, parse, kind, meta}: one sub-agent's transcript and how to read it, else an error."""
     sid = str(req.get("id") or "") if isinstance(req, dict) else ""
     if not SUB_ID.match(sid) or ".." in sid.split("/"):
         return error("bad-request", "expected {pid, harness, top, id}")
-    if req.get("harness") == "claude":
-        if "/" in sid:
-            return error("bad-request", "expected a Claude sub-agent id")
-        session, pid = claude_session(req, env)
-        if not session:
-            return error("no-session", "Its agent's session isn't running any more.")
-        logs = glob.glob(os.path.join(env.home, ".claude", "projects", "*", session, "subagents", f"agent-{sid}.jsonl"))
-        meta_f = logs[0][:-6] + ".meta.json" if logs else ""
-        meta = load(meta_f) if meta_f and os.path.isfile(meta_f) else {}
-        found = {"log": logs[0] if logs else None, "events": claude_events, "parse": parse_claude,
-                 "kind": cost_kind(req, env, pid), "meta": meta if isinstance(meta, dict) else {}}
-    elif req.get("harness") == "omp":
-        session = omp_session(req, env)
-        if not session:
-            return error("no-session", "Its agent's session isn't running any more.")
-        log = os.path.join(session[:-6], sid + ".jsonl")
-        found = {"log": log if os.path.isfile(log) else None, "events": omp_events, "parse": parse_omp, "kind": "recorded",
-                 "meta": {"description": os.path.basename(sid)}}
-    else:
+    h = harness_of(req)
+    if not h:
         return error("unsupported", "Details for this harness's sub-agents aren't read yet.")
-    if not found["log"]:
-        return error("gone", "Its transcript is gone" + (": Claude Code keeps them about 30 days." if req.get("harness") == "claude" else "."))
-    return found
+    found = h.locate(req, sid, env)
+    if "error" in found:
+        return found
+    return {**found, "events": h.events, "parse": h.parse} if found["log"] else error("gone", h.gone)
 
 
 def _lines(path: str):
@@ -794,11 +807,11 @@ def scan(req, env: Env) -> dict:
         old = {}
     cache, dirty, agents = Cache(old), Dirty(env), {}
     for a in req:
-        fn = HARNESSES.get(a.get("harness")) if isinstance(a, dict) else None
-        if not fn or not a.get("address"):
+        h = harness_of(a) if isinstance(a, dict) else None
+        if not h or not a.get("address"):
             continue
         try:
-            agents[a["address"]] = fn(a, env, cache, dirty)
+            agents[a["address"]] = h.scan(a, env, cache, dirty)
         except Exception as ex:  # one agent's bad file is that agent's error, never the panel's
             agents[a["address"]] = {"error": f"{type(ex).__name__}: {ex}"}
     kept = {k: v for k, v in cache.items() if k in cache.visited}  # logs this run visited; the rest are gone
