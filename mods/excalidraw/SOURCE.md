@@ -8,3 +8,11 @@ at commit `4e3c9ea`. The mod is © 2026 coyaSONG, MIT (`LICENSE`); it bundles Ex
 Our changes are kept out of the copied bundle where we can: the theme (`theme.js`) and the agent handoff
 (`handoff.js`) and the SVG/PNG export (`export.js`) are our own files, called from a few lines in `main.js` marked
 `// herdr-mods:`.
+
+Herdr's zoom (`coords.js`): the copied bundle drew its shapes (PathBuilder paths) at the pointer's scale, the view's
+zoom times Herdr's. Herdr zooms paths itself, as it does divs (docs/platform-notes.md), so at any Herdr zoom other
+than 1 every shape and arrow sat that factor further from the origin than its words: labels out of their boxes. Our
+`main.js` draws shapes, the live layer and the background at the view's zoom (`pathScale`) and keeps the pointer and
+the canvas size at the view's zoom times Herdr's (`scale()`, `pointerScale`). Upstream at `4e3c9ea` and its current
+`main` still have the bug. Exports were never affected: they draw at scale 1.
+

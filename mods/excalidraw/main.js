@@ -5281,7 +5281,7 @@ var Excalidraw = class extends View {
   }
   /** Elements being drawn or dragged, the selection outline, the marquee. */
   renderLive() {
-    const s = this.scale();
+    const s = this.pathScale(); // herdr-mods: paths (shapes, outlines, the marquee), not pointer px
     const map = this.map();
     const els = [...this.active].map((id) => map.get(id)).filter(Boolean);
     const draw = buildLayers(els, map, s, this.shapeOptions()).flatMap((l) => l.draw);
@@ -5450,10 +5450,11 @@ var Excalidraw = class extends View {
   // own, slide with any pan since, and hide while a zoom catches up rather than show at another zoom. Ink: the panels'
   // foreground, which always stands off the canvas (never through the dark filter).
   ground(t, cx) {
-    const Z = this.herdrZoom(), s = this.scale(), W = this.size?.width ?? 0, H = this.size?.height ?? 0, out = [];
+    // herdr-mods: in logical px throughout, as the Agents graph calls backdrop (paths are zoomed by Herdr, like divs).
+    const Z = this.herdrZoom(), s = this.pathScale(), W = (this.size?.width ?? 0) / Z, H = (this.size?.height ?? 0) / Z, out = [];
     if (!W || !H) return out;
     const grain = grainOpacity(shared("agent-graph.filmGrain")), gt = 256 / Z;
-    if (grain) for (let gy = 0; gy < H / Z; gy += gt) for (let gx = 0; gx < W / Z; gx += gt) out.push(image("mods/agent-graph/grain.png").absolute().left(gx).top(gy).w(gt).h(gt).opacity(grain));
+    if (grain) for (let gy = 0; gy < H; gy += gt) for (let gx = 0; gx < W; gx += gt) out.push(image("mods/agent-graph/grain.png").absolute().left(gx).top(gy).w(gt).h(gt).opacity(grain));
     const strength = dotsAlpha(shared("agent-graph.dots")), style = shared("agent-graph.pattern") ?? "sparse";
     if (!strength) return out;
     let layers, shift = [0, 0];
@@ -5480,7 +5481,7 @@ var Excalidraw = class extends View {
       const color = alphaHex(ink, strength * l.alpha);
       if (!color) continue;
       const [ox, oy] = l.off ?? [0, 0];
-      out.push(div2().absolute().left((ox + shift[0]) / Z).top((oy + shift[1]) / Z).w((W + 400) / Z).h((H + 400) / Z).child(window.paint_path(l.path ?? this.groundPath(l), color)));
+      out.push(div2().absolute().left(ox + shift[0]).top(oy + shift[1]).w(W + 400).h(H + 400).child(window.paint_path(l.path ?? this.groundPath(l), color)));
     }
     return out;
   }
