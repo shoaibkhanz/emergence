@@ -1,0 +1,58 @@
+{
+ "detail": {
+  "cost": null,
+  "costKind": null,
+  "edited": [],
+  "endedAt": 1789999940000,
+  "id": "a1",
+  "model": null,
+  "read": [
+   {
+    "path": "/HOME/repo/a.py",
+    "rel": "a.py"
+   }
+  ],
+  "result": "done",
+  "running": true,
+  "startedAt": 1789999700000,
+  "steps": [
+   {
+    "at": 1789999760000,
+    "bare": false,
+    "call": "u1",
+    "label": "Read a.py",
+    "ms": 2000,
+    "ok": true,
+    "target": "a.py",
+    "tool": "Read"
+   },
+   {
+    "at": 1789999820000,
+    "bare": false,
+    "call": "u2",
+    "label": "Run the tests",
+    "ms": 5000,
+    "ok": false,
+    "target": "SECRET_CMD",
+    "tool": "Bash"
+   },
+   {
+    "at": 1789999880000,
+    "bare": false,
+    "call": "u3",
+    "label": "Search",
+    "ms": null,
+    "ok": null,
+    "target": "def a",
+    "tool": "Grep"
+   }
+  ],
+  "task": "Fix it",
+  "title": "Sub-agent",
+  "tokens": 0,
+  "tools": 0,
+  "type": null,
+  "worktree": null
+ },
+ "v": 1
+}

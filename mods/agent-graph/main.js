@@ -10,6 +10,7 @@ import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs,
   subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems } from "./lib.js";
 import { Detail } from "./detail.js";
 import { holder } from "./keyboard.js";
+import { scan } from "./subagents.js";
 import { list } from "./list.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
@@ -201,14 +202,9 @@ export default class AgentGraph extends View {
     const req = subRequests(items, top, this.sessions);
     let agents = {};
     if (req.length) {
-      try {
-        const r = await exec("python3", ["-B", `${appHome()}/mods/agent-graph/subagents.py`, "--json", JSON.stringify(req)], { timeout: 20000 });
-        const o = r.code === 0 ? JSON.parse(r.stdout) : null;
-        if (!o?.agents) return;
-        agents = o.agents;
-      } catch {
-        return;
-      }
+      const o = await scan(req);
+      if (!o.agents) return; // a failed run keeps the last answer
+      agents = o.agents;
     }
     // Sessions seen running are remembered; one that stops is an ended agent, kept for the Sub-agent history window.
     const t = trackSessions(this.sessions, items, agents, top, Date.now(), historySince(7, Date.now())); // kept the longest window; shown by the setting

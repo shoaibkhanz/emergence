@@ -10,25 +10,20 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, Editor } from "gpui-base";
-import { run, exec, props, theme, setShared, appHome, home } from "herdr";
-import { subState, groupSteps, toolMix, stepKind, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview } from "./lib.js";
+import { run, exec, props, theme, setShared, home } from "herdr";
+import { subState, groupSteps, toolMix, stepKind, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
 import { codeView } from "./code-view.js";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
+import { detail as readDetail, step as readStep } from "./subagents.js";
 
 const TABS = ["overview", "steps", "files"];
 const FOLD = { task: 1200, result: 1600 }; // characters shown (whole lines, fences closed: lib foldMarkdown) until Space shows the rest
 const LIVE_MS = 5000;
 const FILE = { lines: 5000, chars: 1000000 }; // an opened file's start
 const WORD = { read: "Read", edit: "Edit", run: "Run", search: "Search", web: "Web", agent: "Sub-agent", other: "Other" };
-const PY = () => `${appHome()}/mods/agent-graph/subagents.py`;
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 const clock = (at) => { const x = new Date(at); return `${x.getHours()}:${String(x.getMinutes()).padStart(2, "0")}`; };
 const dur = (ms) => (ms == null ? "" : ms < 1000 ? `${ms}ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)}s` : took(ms));
-
-async function ask(flag, req) {
-  const r = await exec("python3", ["-B", PY(), flag, JSON.stringify(req)], { timeout: 20000 }).catch((e) => ({ code: 1, stdout: "", stderr: String(e) }));
-  try { return JSON.parse(r.stdout); } catch { return { error: { message: (r.stderr || "subagents.py gave no answer").trim().split("\n").pop() } }; }
-}
 
 export class Detail {
   constructor(cx) {
@@ -50,10 +45,10 @@ export class Detail {
       await cx.sleep(16); // host calls made before a copy's first frame never resolve
       let misses = 0; // refreshes that failed in a row (its agent gone): three end the live loop
       for (;;) {
-        const out = await ask("--detail", p.detail);
+        const out = await readDetail(p.detail);
         if (this.closed) return;
         if (out?.detail) { this.d = out.detail; this.err = null; this.got = true; misses = 0; this.follow = true; }
-        else if (!this.got) this.err = out?.error?.message ?? "Couldn't read it."; // a later miss keeps what it showed
+        else if (!this.got) this.err = out?.error ?? { code: "failed", message: "Couldn't read it." }; // a later miss keeps what it showed
         else misses++;
         this.loading = false;
         this.openFile(cx);
@@ -131,7 +126,7 @@ export class Detail {
   loadStep(call, cx) {
     this.stepInfo = { ...this.stepInfo, [call]: "loading" };
     cx.spawn(async (cx) => {
-      const out = await ask("--step", { ...props().detail, call });
+      const out = await readStep(props().detail, call);
       if (this.closed) return;
       this.stepInfo = { ...this.stepInfo, [call]: out?.step ?? { error: out?.error?.message ?? "Couldn't read it." } };
       cx.notify();
@@ -221,7 +216,7 @@ export class Detail {
   // One timeline row: offset, kind dot, what it did, on what, how long, failed.
   stepRow(t, s, depth, d) {
     const id = s.group ? s.id : s.call, on = this.selected() === id, open = this.open.has(id), kind = s.group ? s.kind : stepKind(s.tool);
-    const bare = !s.group && s.tool?.toLowerCase() === "bash" && s.label === "Running a command" && s.target; // no description: the program says it
+    const bare = !s.group && s.bare && s.target; // a command with no words of its own: its program says it
     const what = s.group ? `${WORD[kind]} · ${s.steps.length} calls` : bare ? s.target : s.label;
     const target = s.group ? groupTarget(s.steps) : bare ? "" : stepTarget(s);
     const row = h_flex().id(`st-${id}`).h(28).flex_none().px(8).gap(10).items_center().rounded(4).cursor_pointer()
@@ -320,8 +315,8 @@ export class Detail {
     const facts = [d.type, p.ownerName && `from ${p.ownerName}`, d.worktree && `in ${d.worktree.split("/").pop()}`].filter(Boolean).join(" · ");
     const state = d.running && d.steps?.length ? `Working · ${d.steps[d.steps.length - 1].label}` : subState({ running: d.running, updatedAt: d.endedAt ?? now }, now);
     const body = this.err
-      ? v_flex().flex_1().min_h(0).gap(6).child(div().text_color(t.muted).child(this.err))
-        .child(div().text_size(12).text_color(t.dim).child("History is kept a week at most (Emergence settings: Sub-agent history); past that, a sub-agent drops out."))
+      ? v_flex().flex_1().min_h(0).gap(6).child(div().text_color(t.muted).child(this.err.message))
+        .when(historyHint(this.err), (el) => el.child(div().text_size(12).text_color(t.dim).child("History is kept a week at most (Emergence settings: Sub-agent history); past that, a sub-agent drops out.")))
       : this.tab === "overview" ? v_flex().id("dt-overview").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll.overview).child(this.overview(t, d))
       : this.tab === "steps" ? this.steps(t, d) : this.files(t, d);
     const button = String(p.owner ?? "").startsWith("ended:") ? div().text_size(12).text_color(t.dim).child("Its agent has ended")

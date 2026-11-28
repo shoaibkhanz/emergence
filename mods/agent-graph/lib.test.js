@@ -1,7 +1,8 @@
 import { test, expect } from "bun:test";
+import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_subagents.py pins it
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, stepKind, groupSteps, toolMix, offset, stepTarget, groupTarget, historySince, filePreview } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, stepKind, groupSteps, toolMix, offset, stepTarget, groupTarget, historySince, filePreview, historyHint } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -545,4 +546,20 @@ test("filePreview: the first lines of a file, cut at lines or characters; binary
   expect(filePreview("x".repeat(50), 10, 20)).toEqual({ text: "x".repeat(20), more: true });
   expect(filePreview("", 10, 20)).toEqual({ text: "", more: false });
   expect(filePreview("PNG\0\0", 10, 20).error).toBe("Not a text file.");
+});
+
+test("historyHint: the history setting explains a session or transcript gone, nothing else", () => {
+  expect(historyHint({ code: "gone", message: "Its transcript is gone" })).toBe(true);
+  expect(historyHint({ code: "no-session", message: "…" })).toBe(true);
+  for (const code of ["unsupported", "bad-request", "internal", "failed"]) expect(historyHint({ code, message: "x" })).toBe(false);
+  expect(historyHint(null)).toBe(false);
+});
+
+test("the details protocol: every field detail.js reads is in subagents.py's answer (fixtures/detail.json)", () => {
+  const d = protocol.detail;
+  for (const k of ["title", "type", "model", "running", "startedAt", "endedAt", "task", "result", "worktree", "steps", "read", "edited", "tools", "tokens", "cost", "costKind"])
+    expect(d).toHaveProperty(k);
+  for (const k of ["call", "at", "tool", "label", "bare", "target", "ok", "ms"]) expect(d.steps[0]).toHaveProperty(k);
+  expect(Object.keys(d.read[0]).sort()).toEqual(["path", "rel"]);
+  expect(groupSteps(d.steps).map((r) => r.call)).toEqual(d.steps.map((s) => s.call)); // three kinds: nothing folds
 });
