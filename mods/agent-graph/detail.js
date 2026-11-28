@@ -45,7 +45,7 @@ export class Detail {
     this.scroll = { overview: ScrollHandle.new(), steps: ScrollHandle.new(), files: ScrollHandle.new() };
     this.kids = {}; // tab -> the id of each child of its scroll list, in order (null: not a row), for scroll_to_item
     this.h = cx.focus_handle();
-    this.dialog = holdKeyboard(cx, () => this.h.focus(), [300]); // the keyboard goes back where it was when this closes
+    this.dialog = holdKeyboard(cx, () => this.h.focus()); // the keyboard goes back where it was when this closes
     cx.spawn(async (cx) => {
       await cx.sleep(16); // host calls made before a copy's first frame never resolve
       let misses = 0; // refreshes that failed in a row (its agent gone): three end the live loop

@@ -12,7 +12,7 @@ export default class EmergenceKeys extends View {
     this.filter = "";
     this.input = InputState.new({ placeholder: "Type to filter…" });
     this.input.on("change", (_e, cx) => { this.filter = this.input.value(); cx.notify(); });
-    this.dialog = holdKeyboard(cx, () => this.input.focus(), [600]); // the keyboard goes back where it was when this closes
+    this.dialog = holdKeyboard(cx, () => this.input.focus()); // the keyboard goes back where it was when this closes
   }
 
   async close() { this.dialog.closed(); }

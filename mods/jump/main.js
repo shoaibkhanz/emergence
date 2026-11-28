@@ -57,7 +57,7 @@ export default class Jump extends View {
     this.input = InputState.new({ placeholder: "Jump to a space, session or branch…" });
     this.input.on("change", (_e, cx) => { this.sel = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => { const l = this.list(); this.go(l.rows[selected(l, this.sel)], cx); });
-    this.dialog = holdKeyboard(cx, () => this.input.focus(), [150]); // the keyboard goes back where it was when this closes
+    this.dialog = holdKeyboard(cx, () => this.input.focus()); // the keyboard goes back where it was when this closes
     this.sel = null; // the highlighted row's key (lib rowKey), from ↑/↓; null: jumpRows' pick
     this.scrolled = null; // the row last scrolled to
     this.expanded = new Set(); // repos whose unopened worktrees are all shown ("N more" ↵)
