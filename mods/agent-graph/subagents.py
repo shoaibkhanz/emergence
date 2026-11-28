@@ -725,7 +725,7 @@ def step(req, env: Env) -> dict:
 
 def detail(req, env: Env) -> dict:
     """One sub-agent's details, for its dialog: {title, type, model, running, startedAt, endedAt, task, result, steps,
-    read, edited, ...metrics}. task: the first message it was given; result: its handback (a background Claude
+    read: [{path, rel}], edited, ...metrics}. task: the first message it was given; result: its handback (a background Claude
     sub-agent's report), else the last thing it said with nothing after it. steps: [{call, at, tool, label, target, ok,
     ms}], no inputs or outputs (step() reads one). Read whole, printed, never cached."""
     found = _sub_log(req, env)
@@ -759,15 +759,15 @@ def detail(req, env: Env) -> dict:
                 x = {"call": e[1], "at": at, "tool": e[2], "label": e[4], "target": step_target(e[2], e[3], top, e[5]), "ok": None, "ms": None}
                 calls[e[1]] = x
                 steps.append(x)
-                if e[2] in ("Read", "read") and x["target"]:
-                    reads[x["target"]] = at
+                if e[2] in ("Read", "read") and x["target"]:  # path -> shown (as edits: {path, rel}); ~ and top-relative made whole
+                    reads[os.path.join(top or "", os.path.expanduser(e[5] or e[3].get("file_path") or e[3].get("path") or ""))] = x["target"]
     wt = meta.get("worktreePath") if isinstance(meta.get("worktreePath"), str) else None
     running = not (meta.get("finished") or st.get("done")) and env.now - mt < STALE
     return {"v": V, "detail": {
         "id": req["id"], "title": first_line(meta.get("description")) or first_line(meta.get("agentType")) or "Sub-agent",
         "type": meta.get("agentType") if isinstance(meta.get("agentType"), str) else None, "model": model,
         "running": running, "startedAt": first, "endedAt": last,
-        "task": _cut(task), "result": _cut(handback or result), "worktree": wt, "steps": steps, "read": list(reads),
+        "task": _cut(task), "result": _cut(handback or result), "worktree": wt, "steps": steps, "read": [{"path": p, "rel": rel} for p, rel in reads.items()],
         "edited": edited(st, wt or top, Dirty(env)), **metrics(st, found["kind"])}}
 
 

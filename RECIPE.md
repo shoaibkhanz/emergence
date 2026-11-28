@@ -234,7 +234,7 @@ a choice is segments in a `raised` track, the chosen one `background`. Keys are 
     the panel focuses itself (clicking one does too). One rule set does this for every panel and sidebar list:
     `shared/keyboard.js` (+ `keyboard-lib.js`, tested by `bun test shared`), copied into a mod by
     `scripts/sync-shared.sh` into every mod that has a file of that name (side and side-chats share `slots.js` this
-    way; CI fails on a stale copy; never edit a copy). A mod makes
+    way, Skills and agent-graph `code-view.js`, Herdr's readonly code view in one look; CI fails on a stale copy; never edit a copy). A mod makes
     `holder({ id, panel, focus, held, shown })`, calls `tick(cx)` when it renders and `command(c)` with its
     `nextCommand()`s. Panels are `focusable` (pane.go sends them `focus`: ctrl-l from the terminal); a panel that
     focused itself isn't where pane.go starts, so keys.json `mod:<panel>` binds ctrl-h to `tabs-plus.back`. Inside every panel the same arrows: ↑/↓ walk the list (PRs and their
@@ -287,10 +287,10 @@ a choice is segments in a `raised` track, the chosen one `background`. Keys are 
     markdown drawn as headings, bullets and Geist Mono code), Steps (every call on a timeline: offset, kind dot, its
     label or a command's program ("git status", never its arguments), its target (a file's last two folders), duration
     or a red "failed"; three or more of a kind in a row fold into "Run · 25 calls ▸", a failure never; Space on a call
-    reads its input and the first 40 lines of its output), Files (Edited, uncommitted marked, and Read; Space or a
-    click opens one in place of the list as it is now, read with `head` then, never kept: code in Herdr's readonly
-    `Editor` (highlighted, line numbers, Geist Mono, the Skills mod's colours), Markdown rendered; Esc back, ↑/↓ the
-    next file). ↑/↓ move, Space opens, ↵ "Go to agent", Esc closes. `subagents.py --detail` reads the transcript when it opens and every 5 s
+    reads its input and the first 40 lines of its output), Files (Edited, uncommitted marked, and Read; a 260px
+    list with the selected file beside it as it is now, as PR review's tree and diff (the dialog opens up to 1000px
+    wide for it), read with `head` when picked, never kept: code in `shared/code-view.js`, Markdown rendered).
+    ↑/↓ move, Space opens, ↵ "Go to agent", Esc closes. `subagents.py --detail` reads the transcript when it opens and every 5 s
     while it runs, `--step` one call when opened; nothing is cached, and a transcript past Claude Code's ~30 days says
     so. Claude Code and omp alike (one reader per harness turns its lines into the same events); a sub-agent on another
     machine still focuses its agent. The large popup closes

@@ -392,7 +392,8 @@ class DetailTest(Base):
         self.assertEqual([(x["tool"], x["label"], x["target"], x["ok"], x["ms"]) for x in d["steps"]], [
             ("Read", "Read a.py", "a.py", True, 2000), ("Bash", "Run the tests", "SECRET_CMD", False, 5000), ("Grep", "Search", "def a", None, None)])
         self.assertEqual([x["call"] for x in d["steps"]], ["u1", "u2", "u3"])  # the handback is the result, not a step
-        self.assertEqual(d["read"], ["a.py"])
+        self.assertEqual([r["rel"] for r in d["read"]], ["a.py"])  # shown as edits are; the path opens it
+        self.assertTrue(all(os.path.isabs(r["path"]) and r["path"].endswith("/a.py") for r in d["read"]))
         self.assertNotIn("-x", json.dumps(d["steps"]))  # a command's program, never its arguments: those come when it's opened
 
     def test_one_step_on_demand_capped(self):
@@ -492,7 +493,7 @@ class OmpDetailTest(Base):
         self.assertEqual((d["title"], d["task"], d["result"], d["model"], d["running"]), ("Tests.Unit", "Fix the edge case", "Fixed the edge in a.py.", "anthropic/claude-opus-5", False))
         self.assertEqual([(x["tool"], x["label"], x["target"], x["ok"], x["ms"]) for x in d["steps"]], [
             ("read", "Read a.py", "a.py", True, 1000), ("bash", "Run the tests", "pytest", False, 3000), ("edit", "Fix the edge", "a.py", True, 500)])
-        self.assertEqual(([e["rel"] for e in d["edited"]], d["read"], d["tools"]), (["a.py"], ["a.py"], 3))
+        self.assertEqual(([e["rel"] for e in d["edited"]], [r["rel"] for r in d["read"]], d["tools"]), (["a.py"], ["a.py"], 3))
         self.assertNotIn("SECRET", json.dumps(d))
 
     def test_one_step_and_bad_ids(self):
