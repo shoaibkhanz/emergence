@@ -231,4 +231,6 @@ def locate(req: dict, sid: str, env: Env) -> dict:
     return {"log": logs[0] if logs else None, "kind": cost_kind(req, env, pid), "meta": meta if isinstance(meta, dict) else {}}
 
 
-HARNESS = Harness(scan, locate, parse_claude, claude_events, "Its transcript is gone: Claude Code keeps them about 30 days.")
+KINDS = {"read": "read", "edit": "edit", "multiedit": "edit", "write": "edit", "notebookedit": "edit", "bash": "run",
+         "grep": "search", "glob": "search", "ls": "search", "task": "agent", "agent": "agent"}
+HARNESS = Harness(scan, locate, parse_claude, claude_events, "Its transcript is gone: Claude Code keeps them about 30 days.", KINDS)

@@ -545,7 +545,7 @@ class HarnessTest(Base):
         toy = tr.Harness(
             scan=lambda a, e, cache, dirty: {"edited": [], "subagents": [], "session": "toy-1"},
             locate=lambda req, sid, e: {"log": log if sid == "t1" else None, "kind": "recorded", "meta": {"description": "A toy"}},
-            parse=lambda o, st, at: None, events=events, gone="Toys keep nothing.")
+            parse=lambda o, st, at: None, events=events, gone="Toys keep nothing.", kinds={"poke": "run"})
         req = {"harness": "toy", "top": None, "id": "t1"}
         with unittest.mock.patch.dict(sa.HARNESSES, {"toy": toy}):
             self.assertEqual(sa.scan([{"address": "t9", "harness": "toy"}], env(self.home))["agents"]["t9"]["session"], "toy-1")
@@ -554,6 +554,40 @@ class HarnessTest(Base):
                              ("A toy", "Done.", [("poke", "Poke it", True)]))
             self.assertEqual(sa.step({**req, "call": "c1"}, env(self.home))["step"]["output"], "ok")
             self.assertEqual(sa.detail({**req, "id": "t2"}, env(self.home))["error"], {"code": "gone", "message": "Toys keep nothing."})
+
+    # What each harness's tools act on, and what an opened step shows as its input (None: the call's JSON).
+    CLAUDE_TOOLS = [
+        ("Read", {"file_path": "/w/a.py"}, "a.py", "/w/a.py"), ("Edit", {"file_path": "/w/a.py"}, "a.py", "/w/a.py"),
+        ("MultiEdit", {"file_path": "/w/a.py"}, "a.py", "/w/a.py"), ("Write", {"file_path": "/x/a.py"}, "/x/a.py", "/x/a.py"),
+        ("NotebookEdit", {"notebook_path": "/w/n.ipynb"}, "n.ipynb", "/w/n.ipynb"),
+        ("Grep", {"pattern": "def a"}, "def a", None), ("Glob", {"pattern": "*.py"}, "*.py", None), ("LS", {"path": "/w"}, "", None),
+        ("WebFetch", {"url": "https://e.com"}, "https://e.com", None), ("WebSearch", {"query": "q"}, "q", None),
+        ("Task", {"description": "Look"}, "Look", None), ("Agent", {"description": "Look"}, "Look", None),
+        ("Bash", {"command": "git status -s"}, "git status", "git status -s"), ("mcp__x__do", {"path": "/w/a"}, None, None)]
+    OMP_TOOLS = [
+        ("read", {"path": "/w/a.py"}, "a.py", "/w/a.py"), ("write", {"path": "/w/a.py"}, "a.py", "/w/a.py"),
+        ("edit", {"input": "[/w/a.py#ab12]\nx"}, "a.py", "/w/a.py"), ("grep", {"pattern": "def a"}, "def a", None),
+        ("glob", {"pattern": "*.py"}, "*.py", None), ("find", {"pattern": "*.py"}, "*.py", None), ("ls", {"path": "/w"}, "", None),
+        ("fetch", {"url": "https://e.com"}, "https://e.com", None), ("web_search", {"query": "q"}, "q", None),
+        ("task", {"description": "Look"}, "Look", None), ("bash", {"command": "git status -s"}, "git status", "git status -s"),
+        ("eval", {"path": "/w/a"}, None, None)]
+
+    def tools(self, harness, table, line):
+        """Each tool's (name, input, target, opened input) as the details and a step answer it."""
+        log = os.path.join(self.home, f"{harness}.jsonl")
+        jsonl(log, [line(NOW, f"c{i}", name, inp) for i, (name, inp, _, _) in enumerate(table)])
+        real, req = sa.HARNESSES[harness], {"harness": harness, "top": "/w", "id": "t1"}
+        found = real._replace(locate=lambda *_: {"log": log, "kind": "recorded", "meta": {}})
+        with unittest.mock.patch.dict(sa.HARNESSES, {harness: found}):
+            d = sa.detail(req, env(self.home))["detail"]
+            opened = [sa.step({**req, "call": x["call"]}, env(self.home))["step"]["input"] for x in d["steps"]]
+        self.assertEqual([r["rel"] for r in d["read"]], ["a.py"])  # only what Read or read opened
+        return [(x["tool"], inp, x["target"], None if got == json.dumps(inp) else got)
+                for x, (_, inp, _, _), got in zip(d["steps"], table, opened)]
+
+    def test_what_each_harnesss_tools_act_on(self):
+        self.assertEqual(self.tools("claude", self.CLAUDE_TOOLS, use), self.CLAUDE_TOOLS)
+        self.assertEqual(self.tools("omp", self.OMP_TOOLS, call), self.OMP_TOOLS)
 
     def test_what_is_wrong_with_a_request_is_checked_in_order(self):
         code = lambda **req: sa.detail({"pid": None, "top": None, **req}, env(self.home))["error"]["code"]

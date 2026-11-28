@@ -24,7 +24,6 @@ import sys
 import time
 
 from adapters import HARNESSES
-from adapters.claude import CLAUDE_EDITS
 from transcripts import (
     RUN_LABEL, STALE, V, blank, Cache, Dirty, edited, Env, error, first_line, Harness, load, metrics, ms,
     mtime_ms, procs_from,
@@ -78,21 +77,23 @@ def bash_target(cmd) -> str | None:
     return f"{prog} {sub}" if prog in SUBCOMMANDS and sub and re.match(r"^[a-z][a-z0-9-]{1,20}$", sub) else prog
 
 
-FILE_TOOLS = set(CLAUDE_EDITS) | {"Read", "read", "edit", "write"}
+def called_path(inp: dict, path):
+    """The file a read or edit call names: the one its event gives, else its input's."""
+    return path or inp.get("file_path") or inp.get("notebook_path") or inp.get("path")
 
 
-def step_target(name: str, inp: dict, top, path=None) -> str | None:
+def step_target(kind: str, inp: dict, top, path=None) -> str | None:
     """What a step acts on, short: a file (worktree-relative), a search pattern, a URL or query, a sub-agent's task,
     a command's program. Never a command's arguments."""
-    if name in FILE_TOOLS:
-        return _rel(path or inp.get("file_path") or inp.get("notebook_path") or inp.get("path"), top)
-    if name in ("Grep", "Glob", "grep", "find", "glob"):
+    if kind in ("read", "edit"):
+        return _rel(called_path(inp, path), top)
+    if kind == "search":
         return first_line(inp.get("pattern"))
-    if name.lower().startswith("web") or name == "fetch":
+    if kind == "web":
         return first_line(inp.get("url") or inp.get("query"), 120)
-    if name in ("Task", "Agent", "task"):
+    if kind == "agent":
         return first_line(inp.get("description"))
-    if name.lower() == "bash":
+    if kind == "run":
         return bash_target(inp.get("command"))
     return None
 
@@ -103,7 +104,7 @@ def harness_of(req: dict) -> Harness | None:
 
 
 def _sub_log(req, env: Env) -> dict:
-    """{log, events, parse, kind, meta}: one sub-agent's transcript and how to read it, else an error."""
+    """{log, harness, kind, meta}: one sub-agent's transcript and the Harness that reads it, else an error."""
     sid = str(req.get("id") or "") if isinstance(req, dict) else ""
     if not SUB_ID.match(sid) or ".." in sid.split("/"):
         return error("bad-request", "expected {pid, harness, top, id}")
@@ -113,7 +114,7 @@ def _sub_log(req, env: Env) -> dict:
     found = h.locate(req, sid, env)
     if "error" in found:
         return found
-    return {**found, "events": h.events, "parse": h.parse} if found["log"] else error("gone", h.gone)
+    return {**found, "harness": h} if found["log"] else error("gone", h.gone)
 
 
 def _lines(path: str):
@@ -136,13 +137,13 @@ def step(req, env: Env) -> dict:
     call = req.get("call")
     if not isinstance(call, str) or not 0 < len(call) <= 256:  # only compared, never a path (omp's: call_…|fc_…)
         return error("bad-request", "expected a call id")
-    out = None
+    out, h = None, found["harness"]
     for o in _lines(found["log"]):
-        for e in found["events"](o):
+        for e in h.events(o):
             if e[0] == "call" and e[1] == call and out is None:  # Claude repeats a message far down the log
-                name, inp = e[2], e[3]
-                text = inp.get("command") if name.lower() == "bash" else (e[5] or inp.get("file_path") or inp.get("notebook_path") or inp.get("path")) \
-                    if name in FILE_TOOLS else json.dumps(inp, ensure_ascii=False)
+                name, inp, kind = e[2], e[3], h.kind(e[2])
+                text = inp.get("command") if kind == "run" else called_path(inp, e[5]) if kind in ("read", "edit") \
+                    else json.dumps(inp, ensure_ascii=False)
                 out = {"call": call, "tool": name, "input": _cut(text) if isinstance(text, str) else None, "output": None, "ok": None}
             elif out and e[0] == "result" and e[1] == call:
                 lines = (_result_text(e[3]) or "")[:STEP_CHARS].split("\n")
@@ -158,14 +159,14 @@ def detail(req, env: Env) -> dict:
     found = _sub_log(req, env)
     if "error" in found:
         return found
-    log, top, meta = found["log"], req.get("top"), found["meta"]
+    log, top, meta, h = found["log"], req.get("top"), found["meta"], found["harness"]
     mt, st = mtime_ms(log), blank()
     task = result = handback = model = first = last = None
     steps, calls, reads = [], {}, {}
     for o in _lines(log):
         at = ms(o.get("timestamp"), mt)
-        found["parse"](o, st, at)
-        evs = found["events"](o)
+        h.parse(o, st, at)
+        evs = h.events(o)
         if evs:
             first, last = first or at, at
         for e in evs:
@@ -183,11 +184,12 @@ def detail(req, env: Env) -> dict:
                     x.update(ok=e[2], ms=max(0, at - x["at"]))
             elif e[0] == "call" and e[1] not in calls:  # Claude repeats a message per content block
                 result = None  # its words count as the result only if no more work follows them
+                kind = h.kind(e[2])
                 x = {"call": e[1], "at": at, "tool": e[2], "label": e[4], "bare": e[4] == RUN_LABEL,
-                     "target": step_target(e[2], e[3], top, e[5]), "ok": None, "ms": None}
+                     "target": step_target(kind, e[3], top, e[5]), "ok": None, "ms": None}
                 calls[e[1]] = x
                 steps.append(x)
-                if e[2] in ("Read", "read") and x["target"]:  # path -> shown (as edits: {path, rel}); ~ and top-relative made whole
+                if kind == "read" and x["target"]:  # path -> shown (as edits: {path, rel}); ~ and top-relative made whole
                     reads[os.path.join(top or "", os.path.expanduser(e[5] or e[3].get("file_path") or e[3].get("path") or ""))] = x["target"]
     wt = meta.get("worktreePath") if isinstance(meta.get("worktreePath"), str) else None
     running = not (meta.get("finished") or st.get("done")) and env.now - mt < STALE

@@ -232,3 +232,10 @@ class Harness(NamedTuple):
     parse: Callable  # (line, state, at): a transcript line into a log's state (blank()), in place
     events: Callable  # (line) -> its events
     gone: str  # what to say when a sub-agent's transcript is gone
+    kinds: dict  # its tools' names, lower-cased -> read | edit | run | search | web | agent
+
+    def kind(self, tool: str) -> str:
+        """What a call of this tool does; one it doesn't list is web if it's named so, else other. Whatever its case:
+        Claude now and then calls bash for Bash."""
+        name = tool.lower()
+        return self.kinds.get(name) or ("web" if name.startswith("web") else "other")

@@ -159,4 +159,6 @@ def locate(req: dict, sid: str, env: Env) -> dict:
     return {"log": log if os.path.isfile(log) else None, "kind": "recorded", "meta": {"description": os.path.basename(sid)}}
 
 
-HARNESS = Harness(scan, locate, parse_omp, omp_events, "Its transcript is gone.")
+KINDS = {"read": "read", "edit": "edit", "write": "edit", "bash": "run", "grep": "search", "glob": "search",
+         "find": "search", "ls": "search", "fetch": "web", "task": "agent"}
+HARNESS = Harness(scan, locate, parse_omp, omp_events, "Its transcript is gone.", KINDS)
