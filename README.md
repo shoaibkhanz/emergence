@@ -265,7 +265,13 @@ herdr-app check ~/.config/herdr-app/mods/<name>   # load and render once
                                                   # python3 skills/herdr-excalidraw/test_dot2excalidraw.py
 bash install.test.sh                              # the installer and updater, in throwaway homes
 ln -s ../../scripts/pre-push .git/hooks/pre-push  # once: tests and herdr-app check on every mod before a push
+scripts/verify.sh                                 # all of the above in one go, plus subagents.py's answers vs main's
+scripts/verify-live.sh                            # in the Herdr running here: every dialog hands the keyboard back,
+                                                  # and draws as the baseline (--record once on main; reloads the layout)
 ```
+
+Before merging a refactor: on `main`, `scripts/verify.sh --record-golden` and `scripts/verify-live.sh --record`; then on
+the branch (its checkout linked, for the live one), both again without the flag. Baselines stay in `.git/verify/`.
 
 Every push to `main` reaches people through the Update chip, so CI (`.github/workflows/check.yml`) runs all of the
 above but `herdr-app check` on each push, and `main` is never force-pushed (clones could no longer fast-forward).
