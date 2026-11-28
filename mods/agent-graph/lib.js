@@ -172,7 +172,7 @@ export function filterCounts(items) {
 // What Herdr reports (an agent's OSC app name, or a program's key) -> subagents.py's harness (as mods/side lib.js).
 const HARNESS = { "claude-code": "claude", claude: "claude", opencode: "opencode", codex: "codex", pi: "pi", omp: "omp" };
 export const harnessOf = (app, programKey) => HARNESS[app] ?? HARNESS[programKey] ?? null;
-const READ = ["claude", "omp"]; // pi, Codex, OpenCode: not read yet
+export const READ = ["claude", "omp"]; // the harnesses it has an adapter for (fixtures/harnesses.json); pi, Codex, OpenCode: not yet
 
 // What subagents.py is asked about: this computer's claude and omp agents (remote machines: not yet), with their git top;
 // and the agents that have ended (trackSessions), by the session remembered while they ran.
@@ -477,7 +477,7 @@ export const graphTerminals = (terminals, sideSlots) => terminals.filter((x) => 
 // null: not one it reads (a history card, another machine, a harness it doesn't read).
 export function detailRequest(card, items, top) {
   const o = card?.sub && items.find((i) => i.id === card.owner);
-  if (!o || o.machine || !["claude", "omp"].includes(o.harness)) return null;
+  if (!o || o.machine || !READ.includes(o.harness)) return null;
   if (o.session && !o.pid) return { session: o.session, harness: o.harness, top: o.top ?? top(o), id: card.sub.id }; // an ended agent (endedItems)
   return o.pid ? { pid: o.pid, harness: o.harness, top: top(o), id: card.sub.id } : null;
 }
@@ -492,15 +492,12 @@ export function took(ms) {
 export const modelName = (m) => m?.replace(/^.*\//, "").replace(/^claude-/, "") || null;
 
 // ---- A sub-agent's steps (its tool calls, the dialog's Steps tab) ----
-
-const KIND = { read: "read", edit: "edit", multiedit: "edit", write: "edit", notebookedit: "edit", bash: "run", grep: "search", glob: "search", ls: "search",
-  find: "search", agent: "agent", task: "agent", fetch: "web" }; // Claude's names and omp's, lower-cased
-export const stepKind = (tool) => KIND[tool?.toLowerCase()] ?? (tool?.toLowerCase().startsWith("web") ? "web" : "other");
+// A step's kind (read, edit, run, search, web, agent, other) comes with it: each harness's adapter knows its own tools.
 
 // [{ kind, n }], most first (ties as they first came).
 export function toolMix(steps) {
   const n = new Map();
-  for (const s of steps) n.set(stepKind(s.tool), (n.get(stepKind(s.tool)) ?? 0) + 1);
+  for (const s of steps) n.set(s.kind, (n.get(s.kind) ?? 0) + 1);
   return [...n].map(([kind, k]) => ({ kind, n: k })).sort((a, b) => b.n - a.n);
 }
 
@@ -511,10 +508,10 @@ export function groupSteps(steps) {
   const rows = [];
   for (let i = 0; i < steps.length;) {
     let j = i;
-    while (j < steps.length && steps[j].ok !== false && stepKind(steps[j].tool) === stepKind(steps[i].tool)) j++;
+    while (j < steps.length && steps[j].ok !== false && steps[j].kind === steps[i].kind) j++;
     if (steps[i].ok !== false && j - i >= GROUP) {
       const run = steps.slice(i, j), open = run.some((s) => s.ok == null);
-      rows.push({ group: true, id: `g:${run[0].call}`, kind: stepKind(run[0].tool), steps: run, at: run[0].at,
+      rows.push({ group: true, id: `g:${run[0].call}`, kind: run[0].kind, steps: run, at: run[0].at,
         ms: open ? null : run.reduce((a, s) => a + (s.ms ?? 0), 0), ok: open ? null : true });
       i = j;
     } else rows.push(steps[i++]);
@@ -531,14 +528,14 @@ export function offset(ms) {
 // Beside a step's label: a file's folder (its name is in the label), the last two folders at most; else its target.
 export function stepTarget(s) {
   const t = s.target ?? "";
-  if (!["read", "edit"].includes(stepKind(s.tool))) return t;
+  if (!["read", "edit"].includes(s.kind)) return t;
   const dir = t.slice(0, Math.max(0, t.lastIndexOf("/"))), parts = dir.split("/").filter(Boolean);
   return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : dir;
 }
 
 // Beside a folded run: what it touched, each once (files by name), four at most.
 export function groupTarget(steps) {
-  const seen = [...new Set(steps.map((s) => (["read", "edit"].includes(stepKind(s.tool)) ? s.target?.split("/").pop() : s.target)).filter(Boolean))];
+  const seen = [...new Set(steps.map((s) => (["read", "edit"].includes(s.kind) ? s.target?.split("/").pop() : s.target)).filter(Boolean))];
   return seen.slice(0, 4).join(", ") + (seen.length > 4 ? ` +${seen.length - 4}` : "");
 }
 

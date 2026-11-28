@@ -190,7 +190,7 @@ Not ⌘⇧J (Homerow's scroll mode); not ⌘⇧B (Blueprint).
 ## What it runs
 
 - **Agents**: `git rev-parse` per agent folder; `gh pr list` (or `glab mr list`) per repo each minute;
-  `mods/agent-graph/subagents.py` reads Claude Code's and omp's session logs for sub-agents, tool calls and cost
+  `mods/agent-graph/subagents.py` (with an adapter per harness in `adapters/`) reads Claude Code's and omp's session logs for sub-agents, tool calls and cost
   (file paths, short labels and counts only, cached in Herdr's `data/agent-graph/`), and a sub-agent's whole
   transcript only while its details are open (never cached).
 - **PRs**: `git` and `gh` (or `glab`, by the repo's remote) in the focused repo; comments go through that forge's API.

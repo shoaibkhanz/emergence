@@ -154,8 +154,9 @@ def step(req, env: Env) -> dict:
 def detail(req, env: Env) -> dict:
     """One sub-agent's details, for its dialog: {title, type, model, running, startedAt, endedAt, task, result, steps,
     read: [{path, rel}], edited, ...metrics}. task: the first message it was given; result: its handback (a background Claude
-    sub-agent's report), else the last thing it said with nothing after it. steps: [{call, at, tool, label, target, ok,
-    ms, bare}], no inputs or outputs (step() reads one); bare: a command with no words of its own (its program says it). Read whole, printed, never cached."""
+    sub-agent's report), else the last thing it said with nothing after it. steps: [{call, at, tool, kind, label, target,
+    ok, ms, bare}], no inputs or outputs (step() reads one); kind: what it did, whichever harness's tool (read,
+    edit, run, search, web, agent, other); bare: a command with no words of its own (its program says it). Read whole, printed, never cached."""
     found = _sub_log(req, env)
     if "error" in found:
         return found
@@ -185,7 +186,7 @@ def detail(req, env: Env) -> dict:
             elif e[0] == "call" and e[1] not in calls:  # Claude repeats a message per content block
                 result = None  # its words count as the result only if no more work follows them
                 kind = h.kind(e[2])
-                x = {"call": e[1], "at": at, "tool": e[2], "label": e[4], "bare": e[4] == RUN_LABEL,
+                x = {"call": e[1], "at": at, "tool": e[2], "kind": kind, "label": e[4], "bare": e[4] == RUN_LABEL,
                      "target": step_target(kind, e[3], top, e[5]), "ok": None, "ms": None}
                 calls[e[1]] = x
                 steps.append(x)

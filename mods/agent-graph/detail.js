@@ -11,7 +11,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, Editor } from "gpui-base";
 import { run, exec, props, theme, setShared, home } from "herdr";
-import { subState, groupSteps, toolMix, stepKind, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
+import { subState, groupSteps, toolMix, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
 import { codeView } from "./code-view.js";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 import { detail as readDetail, step as readStep } from "./subagents.js";
@@ -215,7 +215,7 @@ export class Detail {
 
   // One timeline row: offset, kind dot, what it did, on what, how long, failed.
   stepRow(t, s, depth, d) {
-    const id = s.group ? s.id : s.call, on = this.selected() === id, open = this.open.has(id), kind = s.group ? s.kind : stepKind(s.tool);
+    const id = s.group ? s.id : s.call, on = this.selected() === id, open = this.open.has(id), kind = s.kind;
     const bare = !s.group && s.bare && s.target; // a command with no words of its own: its program says it
     const what = s.group ? `${WORD[kind]} · ${s.steps.length} calls` : bare ? s.target : s.label;
     const target = s.group ? groupTarget(s.steps) : bare ? "" : stepTarget(s);
@@ -242,7 +242,7 @@ export class Detail {
     return v_flex().id(`so-${s.call}`).flex_none().ml(62).mr(8).mb(6).gap(8)
       .child(info === "loading" ? div().text_size(12).text_color(t.dim).child("Reading…")
         : info.error ? div().text_size(12).text_color(t.muted).child(info.error)
-        : v_flex().gap(8).when(Boolean(info.input), (el) => el.child(box(s.tool?.toLowerCase() === "bash" ? "Command" : "Input", info.input)))
+        : v_flex().gap(8).when(Boolean(info.input), (el) => el.child(box(s.kind === "run" ? "Command" : "Input", info.input)))
           .child(info.output == null ? div().text_size(12).text_color(t.dim).child("No output yet.") : box(info.ok === false ? "Output · failed" : "Output", info.output)));
   }
 
@@ -259,7 +259,7 @@ export class Detail {
   }
 
   fileRow(t, id, p, dirty, dim) {
-    const cut = p.lastIndexOf("/"), dir = stepTarget({ tool: "Read", target: p }); // its last two folders; the whole path on hover
+    const cut = p.lastIndexOf("/"), dir = stepTarget({ kind: "read", target: p }); // its last two folders; the whole path on hover
     return h_flex().id(`df-${id}`).h(28).flex_none().px(8).gap(8).items_center().rounded(4).cursor_pointer().tooltip(dirty ? `${p} · uncommitted` : p)
       .when(this.selected() === id, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => { this.sel = { ...this.sel, files: id }; this.toggle(id, cx); cx.notify(); })
@@ -280,7 +280,7 @@ export class Detail {
     return v_flex().id("dt-file").flex_1().min_w(0).min_h(0).rounded(8).bg(t.surface).border_1().border_color(t.border).overflow_hidden()
       .child(h_flex().h(34).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_none().max_w(320).truncate().text_color(t.foreground).child(p.slice(p.lastIndexOf("/") + 1)))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(stepTarget({ tool: "Read", target: p }) ?? ""))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(stepTarget({ kind: "read", target: p }) ?? ""))
         .when(Boolean(info.more), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`its first ${FILE.lines} lines`))))
       .child(body);
   }

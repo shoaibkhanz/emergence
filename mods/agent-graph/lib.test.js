@@ -1,8 +1,9 @@
 import { test, expect } from "bun:test";
 import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_subagents.py pins it
+import harnesses from "./fixtures/harnesses.json"; // the harnesses it has an adapter for, pinned there too
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, stepKind, groupSteps, toolMix, offset, stepTarget, groupTarget, historySince, filePreview, historyHint } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, offset, stepTarget, groupTarget, historySince, filePreview, historyHint } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -363,19 +364,19 @@ test("took and modelName: the dialog's time and model", () => {
   expect([modelName("claude-fable-5-2"), modelName("anthropic/claude-opus-5-5"), modelName(null)]).toEqual(["fable-5-2", "opus-5-5", null]);
 });
 
-test("stepKind, toolMix: what kind of work each call was, and the mix, most first", () => {
-  expect(["Read", "Edit", "Write", "Bash", "Grep", "Glob", "WebFetch", "Agent", "mcp__x__y"].map(stepKind))
-    .toEqual(["read", "edit", "edit", "run", "search", "search", "web", "agent", "other"]);
-  expect(["read", "edit", "write", "bash", "grep", "find", "fetch", "task"].map(stepKind)) // omp's names
-    .toEqual(["read", "edit", "edit", "run", "search", "search", "web", "agent"]);
-  const st = ["Read", "Read", "Bash", "Edit", "Read"].map((tool) => ({ tool }));
+test("READ: the harnesses asked about are the ones subagents.py has an adapter for (fixtures/harnesses.json)", () => {
+  expect([...READ].sort()).toEqual(harnesses);
+});
+
+test("toolMix: the mix of kinds of work, most first", () => {
+  const st = ["read", "read", "run", "edit", "read"].map((kind) => ({ kind }));
   expect(toolMix(st)).toEqual([{ kind: "read", n: 3 }, { kind: "run", n: 1 }, { kind: "edit", n: 1 }]);
 });
 
 test("groupSteps: three or more of a kind in a row fold into one row; a failed call always stands alone", () => {
-  const s = (call, tool, ok = true, ms = 10) => ({ call, tool, ok, ms, at: Number(call.slice(1)) });
-  const rows = groupSteps([s("c1", "Read"), s("c2", "Read"), s("c3", "Grep"), s("c4", "Read"), s("c5", "Read"), s("c6", "Read"),
-    s("c7", "Read", false), s("c8", "Bash"), s("c9", "Read"), s("c10", "Read"), s("c11", "Read", null, null)]);
+  const s = (call, kind, ok = true, ms = 10) => ({ call, kind, ok, ms, at: Number(call.slice(1)) });
+  const rows = groupSteps([s("c1", "read"), s("c2", "read"), s("c3", "search"), s("c4", "read"), s("c5", "read"), s("c6", "read"),
+    s("c7", "read", false), s("c8", "run"), s("c9", "read"), s("c10", "read"), s("c11", "read", null, null)]);
   expect(rows.map((r) => (r.group ? `${r.kind}×${r.steps.length}` : r.call))).toEqual(["c1", "c2", "c3", "read×3", "c7", "c8", "read×3"]);
   expect(rows[3]).toMatchObject({ id: "g:c4", at: 4, ms: 30, ok: true });
   expect(rows[6]).toMatchObject({ ok: null, ms: null }); // still running inside
@@ -386,14 +387,14 @@ test("offset: a step's time from the start", () => {
 });
 
 test("stepTarget, groupTarget: a step's target beside its label, short; a folded run's, each once", () => {
-  expect(stepTarget({ tool: "Read", target: "mods/agent-graph/main.js" })).toBe("mods/agent-graph");
-  expect(stepTarget({ tool: "Write", target: "/private/tmp/claude-501/x/scratchpad/patch.py" })).toBe("…/x/scratchpad");
-  expect(stepTarget({ tool: "Edit", target: "a.py" })).toBe("");
-  expect(stepTarget({ tool: "Bash", target: "bun test" })).toBe("bun test");
-  expect(stepTarget({ tool: "Grep", target: null })).toBe("");
-  const st = (tool, target) => ({ tool, target });
-  expect(groupTarget([st("Edit", "m/main.js"), st("Edit", "m/main.js"), st("Edit", "lib.js")])).toBe("main.js, lib.js");
-  expect(groupTarget(["git status", "bun test", "git status", "uv", "gh pr", "rg"].map((t) => st("Bash", t)))).toBe("git status, bun test, uv, gh pr +1");
+  expect(stepTarget({ kind: "read", target: "mods/agent-graph/main.js" })).toBe("mods/agent-graph");
+  expect(stepTarget({ kind: "edit", target: "/private/tmp/claude-501/x/scratchpad/patch.py" })).toBe("…/x/scratchpad");
+  expect(stepTarget({ kind: "edit", target: "a.py" })).toBe("");
+  expect(stepTarget({ kind: "run", target: "bun test" })).toBe("bun test");
+  expect(stepTarget({ kind: "search", target: null })).toBe("");
+  const st = (kind, target) => ({ kind, target });
+  expect(groupTarget([st("edit", "m/main.js"), st("edit", "m/main.js"), st("edit", "lib.js")])).toBe("main.js, lib.js");
+  expect(groupTarget(["git status", "bun test", "git status", "uv", "gh pr", "rg"].map((t) => st("run", t)))).toBe("git status, bun test, uv, gh pr +1");
 });
 
 test("subItems since / historySince: finished sub-agents older than the window drop out; running ones never do", () => {
@@ -559,7 +560,7 @@ test("the details protocol: every field detail.js reads is in subagents.py's ans
   const d = protocol.detail;
   for (const k of ["title", "type", "model", "running", "startedAt", "endedAt", "task", "result", "worktree", "steps", "read", "edited", "tools", "tokens", "cost", "costKind"])
     expect(d).toHaveProperty(k);
-  for (const k of ["call", "at", "tool", "label", "bare", "target", "ok", "ms"]) expect(d.steps[0]).toHaveProperty(k);
+  for (const k of ["call", "at", "tool", "kind", "label", "bare", "target", "ok", "ms"]) expect(d.steps[0]).toHaveProperty(k);
   expect(Object.keys(d.read[0]).sort()).toEqual(["path", "rel"]);
   expect(groupSteps(d.steps).map((r) => r.call)).toEqual(d.steps.map((s) => s.call)); // three kinds: nothing folds
 });

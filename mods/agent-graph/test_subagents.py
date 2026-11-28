@@ -589,6 +589,23 @@ class HarnessTest(Base):
         self.assertEqual(self.tools("claude", self.CLAUDE_TOOLS, use), self.CLAUDE_TOOLS)
         self.assertEqual(self.tools("omp", self.OMP_TOOLS, call), self.OMP_TOOLS)
 
+    def test_each_step_says_what_kind_of_work_it_was(self):
+        kinds = lambda harness, table: [sa.HARNESSES[harness].kind(name) for name, *_ in table]
+        self.assertEqual(kinds("claude", self.CLAUDE_TOOLS), ["read", "edit", "edit", "edit", "edit", "search", "search", "search",
+                                                              "web", "web", "agent", "agent", "run", "other"])
+        self.assertEqual(kinds("omp", self.OMP_TOOLS), ["read", "edit", "edit", "search", "search", "search", "search", "web", "web",
+                                                        "agent", "run", "other"])
+        self.assertEqual(sa.HARNESSES["claude"].kind("bash"), "run")  # Claude calls it so now and then
+        log = os.path.join(self.home, ".claude", "projects", "p", "S1", "subagents", "agent-a1.jsonl")
+        jsonl(log, [use(NOW, "u1", "bash", {"command": "ls"}), use(NOW, "u2", "Grep", {"pattern": "x"})])
+        d = sa.detail({"harness": "claude", "session": "S1", "top": None, "id": "a1"}, env(self.home))["detail"]
+        self.assertEqual([x["kind"] for x in d["steps"]], ["run", "search"])
+
+    def test_the_harnesses_read_are_the_ones_js_asks_about(self):
+        # fixtures/harnesses.json is lib.js READ (lib.test.js): a new adapter fails here, then there, until both name it.
+        with open(os.path.join(os.path.dirname(FIXTURE), "harnesses.json")) as f:
+            self.assertEqual(sorted(sa.HARNESSES), json.load(f))
+
     def test_what_is_wrong_with_a_request_is_checked_in_order(self):
         code = lambda **req: sa.detail({"pid": None, "top": None, **req}, env(self.home))["error"]["code"]
         self.assertEqual(code(harness="codex", id="../x"), "bad-request")  # the id's shape, before the harness
