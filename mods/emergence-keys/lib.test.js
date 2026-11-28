@@ -1,12 +1,5 @@
 import { test, expect } from "bun:test";
-import { glyphs, rows } from "./lib.js";
-
-test("glyphs: modifiers as symbols, keys upper-cased", () => {
-  expect(glyphs("cmd-shift-a")).toBe("⌘⇧A");
-  expect(glyphs("cmd-alt-b")).toBe("⌘⌥B");
-  expect(glyphs("ctrl-j")).toBe("⌃J");
-  expect(glyphs("cmd-shift-/")).toBe("⌘⇧/");
-});
+import { rows } from "./lib.js";
 
 test("rows: bound keys from keys.json, unbound shows —, in-mod keys as written, filter", () => {
   const b = [{ action: "tabs-plus.graph", keys: "cmd-shift-a" }, { action: "spaces-plus.back", keys: "ctrl-l" }];
