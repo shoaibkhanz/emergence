@@ -74,3 +74,13 @@ test("placed: an element without finite coordinates (NaN saves as null) can't co
   expect(placed({ y: 5 })).toBe(false);
   expect(placed({ x: 1, y: 1, points: [[0, 0], [null, 2]] })).toBe(false);
 });
+
+test("coords: paths draw at the view's zoom, the pointer reads at the view's zoom times Herdr's (Herdr zooms paths itself)", async () => {
+  const { pathScale, pointerScale } = await import("./coords.js");
+  // At Herdr zoom 1.3 a label (a div at vz) and its box (a path) must land in the same units: both at vz.
+  expect(pathScale(0.3)).toBe(0.3);
+  expect(pathScale(1)).toBe(1);
+  // on_size_change and pointer positions arrive zoomed: dividing by vz × zoom gives scene units.
+  expect(pointerScale(0.3, 1.3)).toBeCloseTo(0.39);
+  expect(pointerScale(2, 1)).toBe(2);
+});

@@ -37,6 +37,7 @@ import { layout as herdrLayout, checking as herdrChecking } from "herdr";
 import { openWindow, panelShown } from "./open.js";
 import { exec as herdrExec } from "herdr"; // herdr-mods: export.js's IO
 import { saveExport, boxOf, groundPaths } from "./export.js"; // herdr-mods: SVG and PNG export
+import { pathScale, pointerScale } from "./coords.js"; // herdr-mods: shapes in logical px, as Herdr zooms them
 import { holder } from "./keyboard.js";
 import { LibraryView } from "./library-view.js";
 import { readDrawingText, writeText } from "./store.js"; // herdr-mods: drawings up to 8 MB both ways, and a reason when one won't open
@@ -5054,9 +5055,13 @@ var Excalidraw = class extends View {
   herdrZoom() {
     return Number(settings()?.zoom) || 1;
   }
-  /** GPUI pixels (paths, pointer positions) per scene unit. */
+  /** Real px per scene unit: pointer positions and the canvas's size (Herdr's zoom applied). herdr-mods: not paths. */
   scale() {
-    return this.vz * this.herdrZoom();
+    return pointerScale(this.vz, this.herdrZoom());
+  }
+  /** herdr-mods: logical px per scene unit, what shapes are drawn in (Herdr zooms paths itself, as it does divs). */
+  pathScale() {
+    return pathScale(this.vz);
   }
   toScene(local) {
     const s = this.scale();
@@ -5249,7 +5254,7 @@ var Excalidraw = class extends View {
   }
   /** Rebuilds the static layers from every element not drawn live. */
   rebuild(cx) {
-    const scale = this.scale();
+    const scale = this.pathScale(); // herdr-mods: was scale(), which drew every shape Herdr's zoom too far from its words
     const els = this.elements().filter((e4) => !this.active.has(e4.id));
     this.layers = buildLayers(els, this.map(), scale, this.shapeOptions());
     this.builtVz = this.vz;
