@@ -567,3 +567,7 @@ export function filePreview(raw, lines, chars) {
   const all = raw.replace(/\s+$/, "").split("\n"), text = all.slice(0, lines).join("\n");
   return { text: text.slice(0, chars), more: all.length > lines || text.length > chars };
 }
+
+// Whether the Sub-agent history setting explains a details error from subagents.js: its agent's session or the
+// transcript is gone (the codes subagents.py gives), not a harness it can't read, a bad request or a crash.
+export const historyHint = (error) => ["gone", "no-session"].includes(error?.code);

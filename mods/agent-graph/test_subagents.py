@@ -12,6 +12,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import subagents as sa  # noqa: E402
 
+FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "detail.json")
+
 NOW = 1_790_000_000_000  # ms
 MIN = 60_000
 
@@ -385,6 +387,28 @@ class DetailTest(Base):
             use(NOW - MIN, "h1", "SubagentHandback", {"message": "done"}),
         ])
         return procs
+
+    def test_detail_answer_matches_the_protocol_fixture(self):
+        # fixtures/detail.json is what detail.js reads (lib.test.js checks every field it uses is there). A change to
+        # the shape fails here first: rerun with UPDATE_FIXTURES=1, then lib.test.js says whether JS still fits.
+        procs = self.steps_log()
+        got = json.loads(json.dumps(sa.detail(self.req(), env(self.home, procs))).replace(self.home, "/HOME"))
+        if os.environ.get("UPDATE_FIXTURES"):
+            with open(FIXTURE, "w") as f:
+                json.dump(got, f, indent=1, sort_keys=True)
+                f.write("\n")
+        with open(FIXTURE) as f:
+            self.assertEqual(got, json.load(f))
+
+    def test_a_command_without_its_own_words_is_bare(self):
+        procs = self.claude()
+        jsonl(os.path.join(self.subs, "agent-a1.jsonl"), [
+            {"type": "user", "timestamp": iso(NOW - 5 * MIN), "message": {"content": "Fix it"}},
+            use(NOW - 4 * MIN, "u1", "Bash", {"command": "pytest -x"}),
+            use(NOW - 3 * MIN, "u2", "Bash", {"command": "pytest", "description": "Run the tests"}),
+        ])
+        d = sa.detail(self.req(), env(self.home, procs))["detail"]
+        self.assertEqual([(x["label"], x["bare"]) for x in d["steps"]], [("Running a command", True), ("Run the tests", False)])
 
     def test_steps_light_with_outcomes_and_reads(self):
         procs = self.steps_log()

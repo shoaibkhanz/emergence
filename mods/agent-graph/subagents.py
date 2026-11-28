@@ -130,11 +130,14 @@ def first_line(s, n: int = 80) -> str:
     return (s or "").strip().split("\n")[0][:n] if isinstance(s, str) else ""
 
 
+RUN_LABEL = "Running a command"  # a command call with no words of its own; its step says bare, so no reader matches this text
+
+
 def claude_label(name: str, inp: dict) -> str:
     """What a Claude tool call is doing, for people: a Bash call's own description, else the tool and file."""
     base = os.path.basename(str(inp.get("file_path") or inp.get("notebook_path") or ""))
     if name == "Bash":
-        return first_line(inp.get("description")) or "Running a command"
+        return first_line(inp.get("description")) or RUN_LABEL
     if name in ("Edit", "MultiEdit", "NotebookEdit", "Write", "Read") and base:
         return f"{'Write' if name == 'Write' else 'Read' if name == 'Read' else 'Edit'} {base}"
     if name in ("Grep", "Glob"):
@@ -161,7 +164,7 @@ def omp_label(name: str, args: dict, intent) -> str:
     if first_line(intent):
         return first_line(intent)
     if name == "bash":
-        return "Running a command"
+        return RUN_LABEL
     p = omp_path(name, args)
     return f"{name.capitalize()} {os.path.basename(p)}" if p else name.capitalize()
 
@@ -727,7 +730,7 @@ def detail(req, env: Env) -> dict:
     """One sub-agent's details, for its dialog: {title, type, model, running, startedAt, endedAt, task, result, steps,
     read: [{path, rel}], edited, ...metrics}. task: the first message it was given; result: its handback (a background Claude
     sub-agent's report), else the last thing it said with nothing after it. steps: [{call, at, tool, label, target, ok,
-    ms}], no inputs or outputs (step() reads one). Read whole, printed, never cached."""
+    ms, bare}], no inputs or outputs (step() reads one); bare: a command with no words of its own (its program says it). Read whole, printed, never cached."""
     found = _sub_log(req, env)
     if "error" in found:
         return found
@@ -756,7 +759,8 @@ def detail(req, env: Env) -> dict:
                     x.update(ok=e[2], ms=max(0, at - x["at"]))
             elif e[0] == "call" and e[1] not in calls:  # Claude repeats a message per content block
                 result = None  # its words count as the result only if no more work follows them
-                x = {"call": e[1], "at": at, "tool": e[2], "label": e[4], "target": step_target(e[2], e[3], top, e[5]), "ok": None, "ms": None}
+                x = {"call": e[1], "at": at, "tool": e[2], "label": e[4], "bare": e[4] == RUN_LABEL,
+                     "target": step_target(e[2], e[3], top, e[5]), "ok": None, "ms": None}
                 calls[e[1]] = x
                 steps.append(x)
                 if e[2] in ("Read", "read") and x["target"]:  # path -> shown (as edits: {path, rel}); ~ and top-relative made whole
