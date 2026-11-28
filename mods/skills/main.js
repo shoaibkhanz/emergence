@@ -2,18 +2,17 @@
 // and the skills they ship; searchable, readable. Palette popup (mod.open:skills) and side panel.
 // Window role (props.role === "window"): SKILL.md, references and scripts of one skill (or a plugin's files).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextView, Editor, EditorState, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextView, Editor, ScrollHandle } from "gpui-base";
+import { codeView } from "./code-view.js";
 import { exec, home, focused, spaces, theme, settings, props, layout, run, openOverlay, closeOverlay, readTextFile, nextCommand, shared, setShared } from "herdr";
 import { holder } from "./keyboard.js";
 import { parseFrontMatter, mergeSkills, pickPlugins, rankSkills, fileKind, parseListing, resolveLink, formatSize } from "./lib.js";
 
 const ORDER = ["Agents", "Claude", "OpenCode", "Codex", "Project"];
 const MAX = 1048576; // readTextFile's limit
-const MONO = "Geist Mono";
 const icon = (name) => svg(`mods/skills/${name}.svg`);
 const tilde = (p) => (p.startsWith(home()) ? `~${p.slice(home().length)}` : p);
 const stop = (_e, cx) => cx.stop_propagation();
-const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml", jsonc: "json", svelte: "html", vue: "html", htm: "html" };
 
 // One line per SKILL.md found under each source: label, folder as found, real folder.
 const SCAN = 'while [ $# -gt 1 ]; do l=$1; s=$2; shift 2; find -L "$s" -maxdepth 4 -name SKILL.md -type f 2>/dev/null | while IFS= read -r f; do d=${f%/SKILL.md}; printf "%s\\t%s\\t%s\\n" "$l" "$d" "$(cd -P "$d" 2>/dev/null && pwd -P)"; done; done';
@@ -385,11 +384,7 @@ export default class Skills extends View {
     if (text === null) view.note = "This file couldn't be read.";
     else if (text.includes("\0")) view.note = `${formatSize(f.size)} · binary file, not previewed.`;
     else if (kind === "md") { const fm = parseFrontMatter(text); view.text = fm.body; view.meta = fm.meta; }
-    else {
-      const t = theme(), ext = path.includes(".") ? path.split(".").pop().toLowerCase() : "txt";
-      this.code = EditorState.new({ language: LANG[ext] ?? ext, value: text, readonly: true, font_family: MONO, font_size: 12,
-        syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, boolean: t.ansi6 } });
-    }
+    else this.code = codeView(text, path);
   }
 
   // The window's right and bottom edges, as in pr-review: ax / ay is 1 when that edge moves.

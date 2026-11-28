@@ -243,7 +243,8 @@ export default class AgentGraph extends View {
     if (!req) return this.focusAgent(n);
     this.handoff = true; // the dialog takes the keyboard: the side panel mustn't (close's emergence.back)
     this.dismiss();
-    openOverlay({ mod: "agent-graph", kind: "window", key: "agent-details", width: 680, height: 0.9, props: { detail: req, owner: n.owner, ownerName: owners.find((i) => i.id === n.owner)?.name ?? null, name: n.name, sub: n.sub, panel: this.panel } });
+    const z = settings().zoom ?? 1, width = Math.max(680, Math.min(1000, Math.round((window.viewport_size().width * 0.9) / z))); // room for Files' list beside a file
+    openOverlay({ mod: "agent-graph", kind: "window", key: "agent-details", width, height: 0.9, props: { detail: req, owner: n.owner, ownerName: owners.find((i) => i.id === n.owner)?.name ?? null, name: n.name, sub: n.sub, panel: this.panel } });
   }
 
   // Cross-mod deep link: pr-review picks this up (if < 30 s old) and selects the PR.
