@@ -10,7 +10,7 @@ check=${1:-}
 status=0
 for src in shared/*.js; do
   case "$src" in *.test.js) continue ;; esac
-  for mod in mods/*/; do
+  for mod in mods/*/ dev/*/; do # dev/: tools that are never installed (dev/verify)
     dst="$mod$(basename "$src")"
     [ -f "$dst" ] || continue
     if [ "$check" = "--check" ]; then
