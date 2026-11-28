@@ -223,8 +223,7 @@ export class Popup {
     return v_flex().id("system-card").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(PAD).gap(GAP).rounded(10).bg(t.popover).text_size(13)
       .child(h_flex().flex_none().gap(12).items_center().child(div().flex_1().child(tabs))
-        .child(div().id("sys-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
+        .child(this.dialog.escChip(t)))
       .child(head)
       .child(v_flex().id(`sys-list-${tab}`).flex_1().min_h(0).mx(-10).overflow_y_scrollbar().children(list));
   }

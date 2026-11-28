@@ -10,10 +10,9 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
-import { holdKeyboard } from "./dialog.js";
-import { step, tick, plan, tally, question, choices, onlyHereArgs, DIALOG } from "./lib.js";
+import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
+import { step, tick, plan, tally, question, choices, onlyHereArgs } from "./lib.js";
 
-const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 
 export default class WorktreeSweep extends View {
   init(_props, cx) {
@@ -105,24 +104,17 @@ export default class WorktreeSweep extends View {
 
   render() {
     const t = theme(), items = props()?.items ?? [], a = this.asking, { n, d, c } = this.picked();
-    const button = (id, label, on, danger, onClick) => h_flex().id(id).h(DIALOG.button).px(14).gap(6).items_center().rounded(8).cursor_pointer()
-      .border_1().text_size(12).font_medium()
-      .map((el) => on && danger ? el.bg(alpha(t.blocked, 0.18)).border_color(alpha(t.blocked, 0.5)).text_color(t.blocked)
-        : on ? el.bg(t.solid).border_color(t.solid).text_color(t.solid_foreground)
-        : el.bg(t.raised).border_color(t.input).text_color(danger ? t.blocked : t.foreground))
-      .hover((s) => s.opacity(0.88)).on_click(onClick).child(label).when(on, (el) => el.child(div().text_size(11).opacity(0.7).child("↵")));
     const ready = n > 0 && [...this.ticked].every((k) => k in this.counts);
     const buttons = a
-      ? a.list.map(([label, what], i) => button(`wb${i}`, label, a.sel === i, what === "force", (_e, cx) => { this.press(what); cx.notify(); }))
-      : [button("wb-cancel", "Cancel", false, false, () => this.dialog.dismiss()),
-        button("wb-ask", n ? `Delete ${n}…` : "Delete…", ready, false, (_e, cx) => { this.ask(); cx.notify(); }).when(!ready, (el) => el.opacity(0.5))];
+      ? a.list.map(([label, what], i) => dialogButton(t, `wb${i}`, label, a.sel === i, what === "force", (_e, cx) => { this.press(what); cx.notify(); }))
+      : [dialogButton(t, "wb-cancel", "Cancel", false, false, () => this.dialog.dismiss()),
+        dialogButton(t, "wb-ask", n ? `Delete ${n}…` : "Delete…", ready, false, (_e, cx) => { this.ask(); cx.notify(); }).when(!ready, (el) => el.opacity(0.5))];
     const row = a?.list[0][1] === "force" ? [buttons[0], div().flex_1(), ...buttons.slice(1)] : [div().flex_1(), ...buttons];
     return v_flex().id("worktree-sweep").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
         .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child("Delete worktrees"))
-        .child(div().id("ws-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
+        .child(this.dialog.escChip(t)))
       .child(v_flex().flex_1().min_h(0).gap(8)
         .child(div().h(18).flex_none().text_size(12).text_color(t.muted).child("Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked. Branches stay."))
         .child(v_flex().id("ws-list").flex_1().min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)

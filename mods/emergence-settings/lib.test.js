@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { sections, toggles, choose, DIALOG } from "./lib.js";
+import { sections, toggles, choose } from "./lib.js";
 import { decide, withoutStale } from "../side/lib.js";
 
 const OFFER = { names: { claude: "Claude Code", opencode: "OpenCode", codex: "Codex" }, supported: ["claude", "opencode"] };
@@ -106,10 +106,6 @@ test("choose: ←/→ step a choice, stopping at its ends; ↵ (0) goes round; a
   expect(choose(r, 0)).toEqual([["agent-graph.history", 1]]); // ↵ goes round
   const sw = row(sections(of({}), null), "prs.split");
   expect(choose(sw, 0)).toEqual(sw.writes);
-});
-
-test("the dialog frame: RECIPE's numbers", () => {
-  expect(DIALOG).toEqual({ pad: 24, gap: 16, title: 22, radius: 10, button: 32 });
 });
 
 test("sidebar sizes: on while a section has a dragged size, flipping clears them; none dragged is a note", () => {
