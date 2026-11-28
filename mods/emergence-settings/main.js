@@ -5,8 +5,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, knownAgents } from "herdr";
-import { sections, toggles, choose, DIALOG } from "./lib.js";
-import { holdKeyboard } from "./dialog.js";
+import { sections, toggles, choose } from "./lib.js";
+import { holdKeyboard, DIALOG } from "./dialog.js";
 
 const ROW = 36, ROW_ABOUT = 52; // a row with only its name; with its one-line about under it
 
@@ -97,8 +97,7 @@ export default class EmergenceSettings extends View {
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().justify_between()
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Emergence settings"))
-        .child(div().id("es-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
+        .child(this.dialog.escChip(t)))
       .child(v_flex().id("es-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).gap(18)
         .children(secs.map((s) => this.section(t, s))))
       .child(div().h(18).flex_none().truncate().text_size(12).text_color(t.muted).child(`↑/↓ move · ↵ flips${list.some((r) => r.options) ? " · ←/→ choose" : ""} · saved as you change it`));

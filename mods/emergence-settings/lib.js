@@ -5,8 +5,6 @@
 // A row: {id, name, about?, on, writes: [[key, value], …] for the flip}; one that can't flip has a note, no writes.
 // A choice: {id, name, about, kind: "choice", value, options: [{value, label, writes}]}.
 
-// Emergence's dialog frame (RECIPE "Dialogs"); mods/dialogs.test.js holds every dialog's copy to it.
-export const DIALOG = { pad: 24, gap: 16, title: 22, radius: 10, button: 32 };
 
 const flip = (id, name, about, on, writes) => ({ id, name, about, on, writes });
 

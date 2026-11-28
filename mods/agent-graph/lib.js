@@ -542,8 +542,6 @@ export function groupTarget(steps) {
   return seen.slice(0, 4).join(", ") + (seen.length > 4 ? ` +${seen.length - 4}` : "");
 }
 
-// Emergence's dialog frame (RECIPE "Dialogs"), for the details dialog; mods/dialogs.test.js holds every dialog's copy to it.
-export const DIALOG = { pad: 24, gap: 16, title: 22, radius: 10, button: 32 };
 
 // A sub-agent's task or result folded for its details: whole lines within `fold` characters (the first line always),
 // never leaving a code fence open: a cut inside one closes it, so what follows doesn't render as one long code block.

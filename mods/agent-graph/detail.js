@@ -11,9 +11,9 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, Editor } from "gpui-base";
 import { run, exec, props, theme, setShared, appHome, home } from "herdr";
-import { subState, groupSteps, toolMix, stepKind, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, DIALOG, foldMarkdown, filePreview } from "./lib.js";
+import { subState, groupSteps, toolMix, stepKind, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview } from "./lib.js";
 import { codeView } from "./code-view.js";
-import { holdKeyboard } from "./dialog.js";
+import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 
 const TABS = ["overview", "steps", "files"];
 const FOLD = { task: 1200, result: 1600 }; // characters shown (whole lines, fences closed: lib foldMarkdown) until Space shows the rest
@@ -325,9 +325,7 @@ export class Detail {
       : this.tab === "overview" ? v_flex().id("dt-overview").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll.overview).child(this.overview(t, d))
       : this.tab === "steps" ? this.steps(t, d) : this.files(t, d);
     const button = String(p.owner ?? "").startsWith("ended:") ? div().text_size(12).text_color(t.dim).child("Its agent has ended")
-      : h_flex().id("dt-go").h(DIALOG.button).px(14).gap(6).items_center().rounded(8).cursor_pointer().border_1().text_size(12).font_medium()
-        .bg(t.solid).border_color(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
-        .on_click(() => this.goToAgent()).child("Go to agent").child(div().text_size(11).opacity(0.7).child("↵"));
+      : dialogButton(t, "dt-go", "Go to agent", true, false, () => this.goToAgent());
     return v_flex().id("ag-detail").track_focus(this.h).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(v_flex().flex_none().gap(4)
@@ -335,8 +333,7 @@ export class Detail {
           .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child(d.title ?? "Sub-agent"))
           .child(h_flex().flex_none().max_w(260).gap(6).items_center().text_size(12).text_color(d.running ? t.working : t.muted)
             .child(div().size(6).flex_none().rounded(3).bg(d.running ? t.working : t.dim)).child(div().truncate().child(state)))
-          .child(div().id("dt-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
+          .child(this.dialog.escChip(t)))
         .when(Boolean(facts), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(facts))))
       .child(this.tabs(t, d))
       .child(body)

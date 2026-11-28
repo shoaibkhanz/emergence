@@ -4,8 +4,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { keys, theme } from "herdr";
-import { rows, DIALOG } from "./lib.js";
-import { holdKeyboard } from "./dialog.js";
+import { rows } from "./lib.js";
+import { holdKeyboard, DIALOG } from "./dialog.js";
 
 export default class EmergenceKeys extends View {
   init(_props, cx) {
@@ -30,8 +30,7 @@ export default class EmergenceKeys extends View {
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(12)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().justify_between()
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Emergence keys"))
-        .child(div().id("ek-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(close).child("Esc")))
+        .child(this.dialog.escChip(t)))
       .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(12.8).text_color(t.foreground))
       .child(v_flex().id("ek-list").flex_1().min_h(0).overflow_y_scrollbar().gap(18)
         .when(!groups.length, (el) => el.child(div().text_color(t.dim).child("No key matches.")))
