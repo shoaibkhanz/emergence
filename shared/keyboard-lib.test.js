@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { seed, decide, settle, listKey } from "./keyboard-lib.js";
+import { seed, decide, settle, listKey, overSignal } from "./keyboard-lib.js";
 
 const base = { id: "excalidraw", panel: true, shown: true, held: false, opened: null, back: null, over: null };
 const run = (state, sig, now) => decide(state, { ...base, ...sig }, now);
@@ -72,4 +72,13 @@ test("listKey: hjkl move; other keys unchanged", () => {
   expect(["j", "k", "h", "l"].map(listKey)).toEqual(["down", "up", "left", "right"]);
   expect(listKey("x", false)).toBe("x");
   expect(listKey("ctrl-j", false)).toBe("ctrl-j");
+});
+
+test("overSignal: what a dialog writes (shared/dialog.js) is what decide reads: back unless it moved you on", () => {
+  let s = seed(base);
+  s = run(s, { held: true }, 1000).state;
+  s = run(s, { held: false, over: overSignal(true, false, 1010) }, 1010).state;
+  expect(overSignal(true, true, 1010)).toEqual({ at: 1010, open: true }); // opening never says went
+  expect(run(s, { over: overSignal(false, false, 1500) }, 1500).focus).toEqual({ after: 80, check: "no-dialog" });
+  expect(run(s, { over: overSignal(false, true, 1500) }, 1500).focus).toBe(null);
 });

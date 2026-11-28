@@ -16,6 +16,6 @@ export default class StatusPlus extends View {
   }
 
   async close(cx) {
-    await this.face.dismissed?.(cx);
+    await this.face.close?.(cx); // the popup gives the keyboard back; the bar has none
   }
 }

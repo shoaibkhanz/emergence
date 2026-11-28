@@ -10,9 +10,10 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, Editor } from "gpui-base";
-import { run, exec, props, closeOverlay, theme, setShared, appHome, home } from "herdr";
+import { run, exec, props, theme, setShared, appHome, home } from "herdr";
 import { subState, groupSteps, toolMix, stepKind, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, DIALOG, foldMarkdown, filePreview } from "./lib.js";
 import { codeView } from "./code-view.js";
+import { holdKeyboard } from "./dialog.js";
 
 const TABS = ["overview", "steps", "files"];
 const FOLD = { task: 1200, result: 1600 }; // characters shown (whole lines, fences closed: lib foldMarkdown) until Space shows the rest
@@ -31,7 +32,6 @@ async function ask(flag, req) {
 
 export class Detail {
   constructor(cx) {
-    setShared("emergence.over", { at: Date.now(), open: true }); // the keyboard goes back where it was when this closes
     const p = props() ?? {};
     this.d = p.sub ? { ...p.sub, title: p.name, steps: [], read: [] } : null; // the card's facts while the transcript loads
     this.err = null;
@@ -45,8 +45,7 @@ export class Detail {
     this.scroll = { overview: ScrollHandle.new(), steps: ScrollHandle.new(), files: ScrollHandle.new() };
     this.kids = {}; // tab -> the id of each child of its scroll list, in order (null: not a row), for scroll_to_item
     this.h = cx.focus_handle();
-    this.h.focus();
-    cx.timer.after(300, () => this.h.focus());
+    this.dialog = holdKeyboard(cx, () => this.h.focus(), [300]); // the keyboard goes back where it was when this closes
     cx.spawn(async (cx) => {
       await cx.sleep(16); // host calls made before a copy's first frame never resolve
       let misses = 0; // refreshes that failed in a row (its agent gone): three end the live loop
@@ -66,22 +65,19 @@ export class Detail {
     });
   }
 
-  // went: Go to agent took the keyboard to a terminal, so the panel under this doesn't take it back (comeBack).
-  async dismissed() {
+  // Herdr's close hook, forwarded by AgentGraph (this copy isn't the View).
+  async close() {
     this.closed = true;
     this.file?.info?.code?.release();
-    setShared("emergence.over", { at: Date.now(), open: false, went: !!this.went });
+    this.dialog.closed();
   }
-
-  close() { closeOverlay(props().overlay); }
 
   // From the side panel, the panel comes along to the agent's space (tabs-plus: shared "panel.carry"), as focusAgent.
   goToAgent() {
     if (String(props().owner ?? "").startsWith("ended:")) return; // its agent has ended: no terminal to go to
     if (props().panel) setShared("panel.carry", { id: "graph", at: Date.now() });
-    this.went = true;
     run("agent.focus", { terminal: props().owner });
-    this.close();
+    this.dialog.dismiss(true); // went: the agent's terminal has the keyboard, so the panel under this doesn't take it back
   }
 
   // ---- What ↑/↓ walk in each tab, by id ----
@@ -144,7 +140,7 @@ export class Detail {
 
   key(e, cx) {
     const list = this.items(), at = list.indexOf(this.selected());
-    if (e.key === "escape") this.close();
+    if (e.key === "escape") this.dialog.dismiss();
     else if (e.key === "enter") this.goToAgent();
     else if (e.key === "left" || e.key === "right") this.tab = TABS[(TABS.indexOf(this.tab) + (e.key === "left" ? TABS.length - 1 : 1)) % TABS.length];
     else if ((e.key === "down" || e.key === "up") && list.length) {
@@ -340,7 +336,7 @@ export class Detail {
           .child(h_flex().flex_none().max_w(260).gap(6).items_center().text_size(12).text_color(d.running ? t.working : t.muted)
             .child(div().size(6).flex_none().rounded(3).bg(d.running ? t.working : t.dim)).child(div().truncate().child(state)))
           .child(div().id("dt-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close()).child("Esc")))
+            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
         .when(Boolean(facts), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(facts))))
       .child(this.tabs(t, d))
       .child(body)

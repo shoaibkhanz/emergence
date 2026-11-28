@@ -4,16 +4,16 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { props, closeOverlay, theme, shared, setShared, knownAgents } from "herdr";
+import { theme, shared, setShared, knownAgents } from "herdr";
 import { sections, toggles, choose, DIALOG } from "./lib.js";
+import { holdKeyboard } from "./dialog.js";
 
 const ROW = 36, ROW_ABOUT = 52; // a row with only its name; with its one-line about under it
 
 export default class EmergenceSettings extends View {
   init(_props, cx) {
-    setShared("emergence.over", { at: Date.now(), open: true }); // the keyboard goes back where it was when this closes
     this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.dialog = holdKeyboard(cx, () => this.handle.focus()); // the keyboard goes back where it was when this closes
     this.scroll = ScrollHandle.new();
     this.cursor = null; // a row id; the first row until ↑/↓ moves it
     this.known = null;
@@ -23,11 +23,11 @@ export default class EmergenceSettings extends View {
     });
   }
 
-  async close() { setShared("emergence.over", { at: Date.now(), open: false }); }
+  async close() { this.dialog.closed(); }
 
   key(e, secs, list, cx) {
     const i = list.findIndex((r) => r.id === this.cursor), r = list[i];
-    if (e.key === "escape") return closeOverlay(props().overlay);
+    if (e.key === "escape") return this.dialog.dismiss();
     if (e.key === "down" || e.key === "up") this.cursor = list[Math.max(0, Math.min(list.length - 1, i + (e.key === "down" ? 1 : -1)))]?.id ?? null;
     else if ((e.key === "left" || e.key === "right") && r?.options) this.apply(choose(r, e.key === "left" ? -1 : 1));
     else if ((e.key === "enter" || e.key === "space" || e.key_char === " ") && r) this.apply(choose(r, 0));
@@ -98,7 +98,7 @@ export default class EmergenceSettings extends View {
       .child(h_flex().h(DIALOG.title).flex_none().items_center().justify_between()
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Emergence settings"))
         .child(div().id("es-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Esc")))
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
       .child(v_flex().id("es-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).gap(18)
         .children(secs.map((s) => this.section(t, s))))
       .child(div().h(18).flex_none().truncate().text_size(12).text_color(t.muted).child(`↑/↓ move · ↵ flips${list.some((r) => r.options) ? " · ←/→ choose" : ""} · saved as you change it`));

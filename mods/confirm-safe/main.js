@@ -11,8 +11,9 @@
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, props, closeOverlay, theme, home, setShared } from "herdr";
+import { run, props, theme, home } from "herdr";
 import { shortPath, step, DIALOG } from "./lib.js";
+import { holdKeyboard } from "./dialog.js";
 
 // Emergence's dialog standard (RECIPE "Dialogs"): 24px padding, 16px gaps, a 22px title row with the Esc chip, 32px
 // buttons of which only the one Enter presses is filled; widths 440 / 560 / 680. Type is Herdr's (no font set).
@@ -21,15 +22,14 @@ const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStar
 
 export default class ConfirmSafe extends View {
   init(_props, cx) {
-    setShared("emergence.over", { at: Date.now(), open: true }); // the keyboard goes back where it was when this closes
     this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.dialog = holdKeyboard(cx, () => this.handle.focus()); // the keyboard goes back where it was when this closes
     this.sel = props()?.extra ? 1 : 0; // the selected button, of [extra?, Cancel, action]: Cancel
   }
 
   // `command`: what the pressed button runs (none: Cancel).
   done(command) {
-    closeOverlay(props().overlay);
+    this.dialog.dismiss();
     if (command) run(command.name, command.args ?? {});
   }
 
@@ -39,7 +39,7 @@ export default class ConfirmSafe extends View {
   }
 
   // Herdr closes a dialog on Esc itself (and on a click outside), past key(): this still runs.
-  async close() { setShared("emergence.over", { at: Date.now(), open: false }); }
+  async close() { this.dialog.closed(); }
 
   key(e, cx) {
     const bs = this.buttons(props());
