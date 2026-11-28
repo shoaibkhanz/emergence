@@ -9,7 +9,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, closeOverlay, home } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home } from "herdr";
+import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
@@ -53,12 +54,10 @@ async function worktrees() {
 
 export default class Jump extends View {
   init(_props, cx) {
-    setShared("emergence.over", { at: Date.now(), open: true }); // the keyboard goes back where it was when this closes
     this.input = InputState.new({ placeholder: "Jump to a space, session or branch…" });
     this.input.on("change", (_e, cx) => { this.sel = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => { const l = this.list(); this.go(l.rows[selected(l, this.sel)], cx); });
-    this.input.focus();
-    cx.timer.after(150, () => this.input.focus());
+    this.dialog = holdKeyboard(cx, () => this.input.focus()); // the keyboard goes back where it was when this closes
     this.sel = null; // the highlighted row's key (lib rowKey), from ↑/↓; null: jumpRows' pick
     this.scrolled = null; // the row last scrolled to
     this.expanded = new Set(); // repos whose unopened worktrees are all shown ("N more" ↵)
@@ -67,10 +66,7 @@ export default class Jump extends View {
     cx.spawn(async (cx) => { await cx.sleep(16); this.wts = await worktrees(); cx.notify(); }); // host calls before the first frame never resolve
   }
 
-  dismiss() { closeOverlay(props().overlay); }
-
-  // Every close (Esc is Herdr's own). `went`: a row was picked, so the keyboard follows it instead.
-  async close() { setShared("emergence.over", { at: Date.now(), open: false, went: this.went }); }
+  async close() { this.dialog.closed(); }
 
   // The sessions (a tab each, in space order), then the list (lib jumpRows) and the row ↵ goes to first.
   list() {
@@ -88,8 +84,7 @@ export default class Jump extends View {
   go(r, cx) {
     if (!r || r.kind === "label" || r.kind === "repo") return; // a heading only names what's under it
     if (r.kind === "more") { this.expanded.add(r.key); this.sel = null; cx?.notify(); return; }
-    this.went = true;
-    this.dismiss();
+    this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
     if (r.kind === "tab" || r.tab) run("tab.select", { id: (r.tab ?? r).tb.id });
     else if (r.kind === "space") run("space.select", { id: r.s.id });
     else if (r.kind === "wt") run("space.new", { folder: r.path, machine: r.machine ?? "" });
@@ -136,7 +131,7 @@ export default class Jump extends View {
     const move = (by, cx) => { if (rows.length) this.sel = rowKey(rows[step(rows, at, by)]); cx.stop_propagation(); cx.notify(); };
     return v_flex().id("jump").size_full().bg(t.popover).text_size(13)
       .on_key_down((e, cx) => {
-        if (e.key === "escape") this.dismiss();
+        if (e.key === "escape") this.dialog.dismiss();
         else if (e.key === "down") move(1, cx);
         else if (e.key === "up") move(-1, cx);
       })
@@ -146,7 +141,7 @@ export default class Jump extends View {
         .child(div().flex_none().text_size(11).text_color(t.dim).child(this.input.value().trim() ? `${l.shown} of ${l.total} spaces` : `${l.total} spaces`))
         .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ · ↵ go"))
         .child(div().id("jump-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc")))
+          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
       .child(v_flex().id("jump-list").flex_1().min_h(0).py(6).overflow_y_scrollbar().track_scroll(this.scroll)
         .children(rows.map((r, i) => div().id(`jump-${i}`).on_click((_e, cx) => this.go(r, cx)).child(row(r, i))))
         .when(!rows.length, (x) => x.child(div().p(16).text_center().text_size(13).text_color(t.muted).child("Nothing matches."))));

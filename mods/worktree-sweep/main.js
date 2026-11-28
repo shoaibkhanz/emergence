@@ -9,16 +9,16 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme, exec, setShared } from "herdr";
+import { run, props, theme, exec, setShared } from "herdr";
+import { holdKeyboard } from "./dialog.js";
 import { step, tick, plan, tally, question, choices, onlyHereArgs, DIALOG } from "./lib.js";
 
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 
 export default class WorktreeSweep extends View {
   init(_props, cx) {
-    setShared("emergence.over", { at: Date.now(), open: true });
     this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.dialog = holdKeyboard(cx, () => this.handle.focus());
     this.list = ScrollHandle.new();
     const keys = new Set((props()?.items ?? []).map((it) => it.key));
     this.ticked = new Set((props()?.ticked ?? []).filter((k) => keys.has(k)));
@@ -35,7 +35,7 @@ export default class WorktreeSweep extends View {
     });
   }
 
-  async close() { setShared("emergence.over", { at: Date.now(), open: false, went: !!this.went }); } // went: Open took you there
+  async close() { this.dialog.closed(); }
 
   picked() {
     const items = props()?.items ?? [];
@@ -53,13 +53,13 @@ export default class WorktreeSweep extends View {
     if (what === "back") { this.asking = null; return; }
     const p = plan(props().items, this.ticked, this.counts, what === "force");
     setShared("spaces.sweep", { at: Date.now(), remove: p.remove, skip: p.skip.map((it) => it.label) });
-    closeOverlay(props().overlay);
+    this.dialog.dismiss();
     run("spaces-plus.sweep");
   }
 
   key(e, cx) {
     const items = props()?.items ?? [], a = this.asking;
-    if (e.key === "escape") closeOverlay(props().overlay);
+    if (e.key === "escape") this.dialog.dismiss();
     else if (a && e.key === "enter") this.press(a.list[a.sel][1]);
     else if (a && ["left", "right", "tab"].includes(e.key)) this.asking = { ...a, sel: step(a.sel, e.key, a.list.length) };
     else if (a) return;
@@ -76,8 +76,7 @@ export default class WorktreeSweep extends View {
   // Open: to the worktree, to look before deleting: its space if one is open, else a new space there.
   open(it) {
     run(it.space ? "space.select" : "space.new", it.space ? { id: it.space } : { folder: it.path, machine: it.on ?? "" });
-    this.went = true;
-    closeOverlay(props().overlay);
+    this.dialog.dismiss(true); // went: Open took you there
   }
 
   row(it, i, t) {
@@ -115,7 +114,7 @@ export default class WorktreeSweep extends View {
     const ready = n > 0 && [...this.ticked].every((k) => k in this.counts);
     const buttons = a
       ? a.list.map(([label, what], i) => button(`wb${i}`, label, a.sel === i, what === "force", (_e, cx) => { this.press(what); cx.notify(); }))
-      : [button("wb-cancel", "Cancel", false, false, () => closeOverlay(props().overlay)),
+      : [button("wb-cancel", "Cancel", false, false, () => this.dialog.dismiss()),
         button("wb-ask", n ? `Delete ${n}…` : "Delete…", ready, false, (_e, cx) => { this.ask(); cx.notify(); }).when(!ready, (el) => el.opacity(0.5))];
     const row = a?.list[0][1] === "force" ? [buttons[0], div().flex_1(), ...buttons.slice(1)] : [div().flex_1(), ...buttons];
     return v_flex().id("worktree-sweep").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
@@ -123,7 +122,7 @@ export default class WorktreeSweep extends View {
       .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
         .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child("Delete worktrees"))
         .child(div().id("ws-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Esc")))
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
       .child(v_flex().flex_1().min_h(0).gap(8)
         .child(div().h(18).flex_none().text_size(12).text_color(t.muted).child("Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked. Branches stay."))
         .child(v_flex().id("ws-list").flex_1().min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)

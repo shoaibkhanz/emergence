@@ -3,6 +3,12 @@
 
 const FRESH = 3000; // a signal older than this was meant for someone before us
 
+// The dialog half of the handoff: what a dialog writes to shared OVER when it takes the keyboard (open) and when it
+// closes; went: it moved you on (a row picked, Go to agent), so whoever had the keyboard doesn't take it back.
+// shared/dialog.js writes it, decide() below reads it.
+export const OVER = "emergence.over";
+export const overSignal = (open, went = false, at = Date.now()) => (open ? { at, open: true } : { at, open: false, went: !!went });
+
 // The state a copy starts from: back and over already there were meant for someone else. opened isn't marked seen:
 // Herdr makes a panel's copy when it's first shown, so the open that showed it comes just before (freshness and id
 // still decide).

@@ -6,11 +6,11 @@
 //   command loop:  this.kb.command(c);   // Herdr's "focus" (pane.go, ctrl-h/l: mod.json focusable)
 // id: a panel's layout block id (tabs-plus's emergence.opened), or the mod's name for a sidebar list (panel: false, no shown).
 import { shared } from "herdr";
-import { seed, decide, settle } from "./keyboard-lib.js";
+import { seed, decide, settle, OVER } from "./keyboard-lib.js";
 export { listKey } from "./keyboard-lib.js"; // a mod imports everything from here
 
 const signals = (o) => ({ id: o.id, panel: !!o.panel, shown: o.shown?.() ?? true, held: o.held(),
-  opened: shared("emergence.opened"), back: shared("emergence.back"), over: shared("emergence.over") });
+  opened: shared("emergence.opened"), back: shared("emergence.back"), over: shared(OVER) });
 
 export function holder(o) {
   let state = seed(signals(o));
@@ -21,7 +21,7 @@ export function holder(o) {
       state = r.state;
       if (r.focus) cx.timer.after(r.focus.after, (cx2) => {
         if (r.focus.check === "no-dialog") {
-          if (shared("emergence.over")?.open) return; // straight into another dialog: wait for that one
+          if (shared(OVER)?.open) return; // straight into another dialog: wait for that one
           state = settle(state);
         }
         o.focus();

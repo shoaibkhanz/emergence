@@ -318,7 +318,7 @@ export default class AgentGraph extends View {
 
   // The large popup (mod.open) closing gives the keyboard back to the side panel showing (emergence.back).
   async close() {
-    if (this.detail) return this.detail.dismissed();
+    if (this.detail) return this.detail.close();
     if (!this.panel && props()?.overlay && !this.handoff) setShared("emergence.back", Date.now());
   }
 

@@ -598,9 +598,14 @@ a choice is segments in a `raised` track, the chosen one `background`. Keys are 
     text.
 - **Focus rule: closing something gives the keyboard back to where it was.** Herdr does this only for a keyboard
   `pane.go` gave; one a mod took itself (⌘B, ⌘⇧I, a panel's key) goes to the terminal when a dialog closes. So:
-  - Our dialogs and menus (Jump, the keys, `confirm-safe`, `row-menu`) set shared `emergence.over`
-    `{at, open: true}` in `init` and `{at, open: false, went}` in `close()` (which also runs when Herdr closes them
-    on Esc or a click outside). Spaces, the Inbox and the Agents, PRs and Usage panels each keep `comeBack`: had the
+  - The **keyboard handoff**: every **Dialog** of ours (each dialog, menu and palette: Jump, the keys, settings,
+    `confirm-safe`, `row-menu`, the port card, Delete worktrees, System, a sub-agent's details) holds the keyboard
+    through `shared/dialog.js`: `holdKeyboard(cx, focus)` in `init` writes shared `emergence.over` `{at, open: true}`
+    and focuses it (again at 150 and 600 ms while open: Herdr hands an overlay the keyboard late); `dismiss(went)`
+    closes it; Herdr's `close()` hook (which also runs on Esc or a click outside) calls `closed()`, which writes
+    `{at, open: false, went}`. **went**: the dialog moved you on (a Jump row, Go to agent, a menu item that opens
+    something of its own), so the keyboard stays there. The signal's shape lives in `keyboard-lib.js` (`OVER`,
+    `overSignal`) beside `decide()`, which reads it. Spaces, the Inbox and the Agents, PRs and Usage panels each keep `comeBack`: had the
     keyboard at the last frame when one opened → focus again 80 ms after it closes, unless `went` (a Jump row picked,
     a menu item that opens something of its own) or the next one is already up (menu, then confirm). They notice
     losing the keyboard on a 250 ms timer (no blur event). Started from the terminal, nothing takes it.

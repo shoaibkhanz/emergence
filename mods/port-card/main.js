@@ -6,7 +6,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, run, props, closeOverlay, theme, setShared, notify } from "herdr";
+import { exec, run, props, theme, notify } from "herdr";
+import { holdKeyboard } from "./dialog.js";
 import { agePrecise, portList, formatMem, shortArgs, canStop, statOutcome, heldOutcome } from "./lib.js";
 
 const REFRESH_MS = 5000;
@@ -29,9 +30,8 @@ const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStar
 
 export default class PortCard extends View {
   init(_props, cx) {
-    setShared("emergence.over", { at: Date.now(), open: true });
     this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.dialog = holdKeyboard(cx, () => this.handle.focus());
     const s = props()?.server;
     this.asking = !!props()?.ask && canStop(props()?.who);
     this.sel = null; // the selected button's id; null: the default
@@ -53,17 +53,12 @@ export default class PortCard extends View {
     cx.notify();
   }
 
-  dismiss(went = false) {
-    this.went = went;
-    closeOverlay(props().overlay);
-  }
-
   // Herdr closes a popup on Esc and on a click outside, past key(): this still runs. ("close" is the lifecycle name.)
-  async close() { setShared("emergence.over", { at: Date.now(), open: false, went: !!this.went }); }
+  async close() { this.dialog.closed(); }
 
   open(cx) {
     cx.open_url(props().server.url);
-    this.dismiss(true);
+    this.dialog.dismiss(true);
   }
 
   goTo() {
@@ -71,7 +66,7 @@ export default class PortCard extends View {
     if (w.sub) run("terminal.peek", { terminal: w.address });
     else if (w.agent) { run("agent.focus", { terminal: w.address }); run("pane.focus", { terminal: w.address }); }
     else { if (w.tab) run("tab.select", { id: w.tab }); run("pane.focus", { terminal: w.address }); }
-    this.dismiss(true);
+    this.dialog.dismiss(true);
   }
 
   // Whether this pid still holds this port (it may have exited, and its pid gone to something else): true, false, or
@@ -111,7 +106,7 @@ export default class PortCard extends View {
       if ((await this.held()) === false) { // null (lsof failed) keeps waiting
         this.state = "stopped";
         cx.notify();
-        cx.timer.after(CLOSE_AFTER_STOP_MS, () => { if (this.state === "stopped") this.dismiss(); });
+        cx.timer.after(CLOSE_AFTER_STOP_MS, () => { if (this.state === "stopped") this.dialog.dismiss(); });
         return;
       }
     }
@@ -141,7 +136,7 @@ export default class PortCard extends View {
 
   key(e, cx) {
     const list = this.buttons(), i = list.findIndex((b) => b.id === this.selected(list));
-    if (e.key === "escape") this.dismiss();
+    if (e.key === "escape") this.dialog.dismiss();
     else if (e.key === "enter") list[i]?.act(cx);
     else if (["left", "right", "tab"].includes(e.key) && list.length) {
       const step = e.key === "left" ? -1 : 1;
@@ -235,7 +230,7 @@ export default class PortCard extends View {
         .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child(`:${s.port}`))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(s.command))
         .child(div().id("pc-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc")))
+          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
       .child(owner)
       .child(box)
       .child(v_flex().flex_1().min_h(0).gap(M.fieldGap)

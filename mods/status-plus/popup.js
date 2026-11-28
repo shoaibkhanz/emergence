@@ -6,7 +6,8 @@
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, home, props, closeOverlay, theme, terminals, panes, agents, run, shared, setShared } from "herdr";
+import { exec, home, props, theme, terminals, panes, agents, run, shared, setShared } from "herdr";
+import { holdKeyboard } from "./dialog.js";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
   topProcs, level, fmtBytes, worktreePaths, parseDu, portsByPid, splitAgents, chipPort } from "./lib.js";
 
@@ -34,9 +35,8 @@ const pct = (v) => (v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`);
 
 export class Popup {
   constructor(cx) {
-    setShared("emergence.over", { at: Date.now(), open: true });
     this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.dialog = holdKeyboard(cx, () => this.handle.focus());
     this.tab = props()?.tab ?? "cpu";
     this.cur = 0; // the keyboard's row among the actionable ones
     this.ports = new Map();
@@ -91,22 +91,17 @@ export class Popup {
     this.measuring = false;
   }
 
-  dismiss(went = false) {
-    this.went = went;
-    closeOverlay(props().overlay);
-  }
-
-  async dismissed() { setShared("emergence.over", { at: Date.now(), open: false, went: !!this.went }); }
+  async close() { this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook (this copy isn't the View)
 
   goTo(address) {
     run("agent.focus", { terminal: address });
     run("pane.focus", { terminal: address });
-    this.dismiss(true);
+    this.dialog.dismiss(true);
   }
 
   openPort(pid, port) {
     setShared("ports.open", { key: `${pid}:${port}`, port, at: Date.now() });
-    this.dismiss(true);
+    this.dialog.dismiss(true);
   }
 
   switchTab(k, cx) {
@@ -119,7 +114,7 @@ export class Popup {
   key(e, cx) {
     const acts = this.acts ?? [];
     const i = TABS.findIndex(([k]) => k === this.tab);
-    if (e.key === "escape") this.dismiss();
+    if (e.key === "escape") this.dialog.dismiss();
     else if (e.key === "left" || e.key === "right") this.switchTab(TABS[(i + (e.key === "left" ? -1 : 1) + TABS.length) % TABS.length][0], cx);
     else if (e.key === "up" || e.key === "down") { this.cur = Math.max(0, Math.min(acts.length - 1, this.cur + (e.key === "up" ? -1 : 1))); cx.notify(); }
     else if (e.key === "enter") acts[this.cur]?.();
@@ -229,7 +224,7 @@ export class Popup {
       .size_full().min_h(0).p(PAD).gap(GAP).rounded(10).bg(t.popover).text_size(13)
       .child(h_flex().flex_none().gap(12).items_center().child(div().flex_1().child(tabs))
         .child(div().id("sys-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc")))
+          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => this.dialog.dismiss()).child("Esc")))
       .child(head)
       .child(v_flex().id(`sys-list-${tab}`).flex_1().min_h(0).mx(-10).overflow_y_scrollbar().children(list));
   }

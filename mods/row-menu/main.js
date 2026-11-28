@@ -5,25 +5,24 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, theme, setShared } from "herdr";
+import { run, props, theme } from "herdr";
+import { holdKeyboard } from "./dialog.js";
 
 export default class RowMenu extends View {
   init(_props, cx) {
-    setShared("emergence.over", { at: Date.now(), open: true });
     this.at = 0;
     this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.dialog = holdKeyboard(cx, () => this.handle.focus());
   }
 
   choose(i) {
     const it = props()?.items?.[i];
     if (!it) return;
-    this.went = !it[6];
-    closeOverlay(props()?.overlay);
+    this.dialog.dismiss(!it[6]); // went, unless the item `stays` (its own dialog follows)
     run(it[1], it[2] ?? {});
   }
 
-  async close() { setShared("emergence.over", { at: Date.now(), open: false, went: this.went }); }
+  async close() { this.dialog.closed(); }
 
   render() {
     const t = theme(), list = props()?.items ?? [];
@@ -32,7 +31,7 @@ export default class RowMenu extends View {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
         else if (e.key === "enter") this.choose(this.at);
-        else if (e.key === "escape") closeOverlay(props().overlay);
+        else if (e.key === "escape") this.dialog.dismiss();
         else return;
         cx.notify();
       })

@@ -3,20 +3,19 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { keys, props, closeOverlay, theme, setShared } from "herdr";
+import { keys, theme } from "herdr";
 import { rows, DIALOG } from "./lib.js";
+import { holdKeyboard } from "./dialog.js";
 
 export default class EmergenceKeys extends View {
   init(_props, cx) {
-    setShared("emergence.over", { at: Date.now(), open: true }); // the keyboard goes back where it was when this closes
     this.filter = "";
     this.input = InputState.new({ placeholder: "Type to filter…" });
     this.input.on("change", (_e, cx) => { this.filter = this.input.value(); cx.notify(); });
-    this.input.focus();
-    cx.timer.after(600, () => this.input.focus());
+    this.dialog = holdKeyboard(cx, () => this.input.focus()); // the keyboard goes back where it was when this closes
   }
 
-  async close() { setShared("emergence.over", { at: Date.now(), open: false }); }
+  async close() { this.dialog.closed(); }
 
   // A key as a raised chip; "↑ ↓ · ↵" is two.
   chips(t, k) {
@@ -25,7 +24,7 @@ export default class EmergenceKeys extends View {
   }
 
   render() {
-    const t = theme(), close = () => closeOverlay(props().overlay);
+    const t = theme(), close = () => this.dialog.dismiss();
     const groups = rows(keys(), this.filter);
     return v_flex().id("emergence-keys").on_key_down((e) => { if (e.key === "escape") close(); })
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(12)
