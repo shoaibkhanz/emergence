@@ -293,7 +293,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     wide for it), read with `head` when picked, never kept: code in `shared/code-view.js`, Markdown rendered).
     ↑/↓ move, Space opens, ↵ "Go to agent", Esc closes. `subagents.py --detail` (called through `subagents.js`, the one client of subagents.py, as the graph's scan is) reads the transcript when it opens and every 5 s
     while it runs, `--step` one call when opened; nothing is cached, and a transcript past Claude Code's ~30 days says
-    so. Claude Code and omp alike (one reader per harness turns its lines into the same events); a sub-agent on another
+    so. Claude Code and omp alike (each harness's adapter turns its lines into the same events, and its tools into the same kinds); a sub-agent on another
     machine still focuses its agent. The large popup closes
     first. Read on each refresh and every 5 s while an agent or sub-agent
     works and the graph shows, in the refresh's task (no timer of its own); a redraw only when the answer changed.
@@ -538,7 +538,11 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   in `main.js` marked `// herdr-mods:`.
 - **`mods/agent-graph`**: `lib.js` builds the tree and lays it out. It runs `git rev-parse` per folder (30s cache) and
   `gh pr list` per repo (60s), and draws edges with `PathBuilder` + `window.paint_path`. `subagents.py` (python3
-  stdlib, tested by `test_subagents.py`) takes the local claude and omp agents (`{address, pid, harness, top}`) and
+  stdlib, tested by `test_subagents.py`; `transcripts.py` is the reading every harness shares, `adapters/` a module
+  for each, gathered in its `HARNESS`: how to scan one, find a sub-agent's transcript, parse a line, turn it into
+  events, name its tools' kinds, and say a transcript is gone. A new harness is a module and its row in
+  `adapters/__init__.py`, its lines' marks in `transcripts.py` `KEYS`, and its name in lib.js `READ`, which
+  `fixtures/harnesses.json` holds to the adapters in both languages' tests) takes the local claude and omp agents (`{address, pid, harness, top}`) and
   prints their sub-agents and recent edits: Claude by pid → `~/.claude/sessions/<pid>.json` → `~/.claude/projects/*/
   <sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`; omp by tty → `~/.omp/agent/terminal-sessions/<tty>` → the
   session's `<session>/<Task>.jsonl` (nested a level down; `__*` skipped). Edited = Edit/Write paths plus the files a

@@ -6,11 +6,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import subagents as sa  # noqa: E402
+import transcripts as tr  # noqa: E402
+from adapters import claude, omp  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "detail.json")
 
@@ -60,7 +63,7 @@ def oresult(at, cid, name, details=None):
 
 
 def env(home, procs=None, status=None, now=NOW, penv=None):
-    return sa.Env(home=home, app=os.path.join(home, "app"), now=now, procs=procs or (lambda pid: []),
+    return tr.Env(home=home, app=os.path.join(home, "app"), now=now, procs=procs or (lambda pid: []),
                   git_status=status or (lambda top: None), penv=penv or (lambda pid: ""))
 
 
@@ -88,7 +91,7 @@ class ClaudeTest(Base):
         write(os.path.join(self.home, ".claude", "sessions", "300.json"), {"sessionId": sid, "cwd": self.wt})
         self.proj = os.path.join(self.home, ".claude", "projects", "-repo")
         self.subs = os.path.join(self.proj, sid, "subagents")
-        return lambda pid: [sa.Proc(100, "ttys001"), sa.Proc(300, "ttys001")] if pid == 100 else []
+        return lambda pid: [tr.Proc(100, "ttys001"), tr.Proc(300, "ttys001")] if pid == 100 else []
 
     def run_scan(self, procs, status=None, now=NOW):
         req = [{"address": "t1", "pid": 100, "harness": "claude", "top": self.wt}]
@@ -118,11 +121,11 @@ class ClaudeTest(Base):
             self.assertNotIn(secret, text)  # file paths and Bash descriptions only
 
     def test_labels_without_description(self):
-        self.assertEqual(sa.claude_label("Bash", {"command": "rm -rf SECRET"}), "Running a command")
-        self.assertEqual(sa.claude_label("Read", {"file_path": "/w/x/lib.js"}), "Read lib.js")
-        self.assertEqual(sa.claude_label("Edit", {"file_path": "/w/main.js"}), "Edit main.js")
-        self.assertEqual(sa.claude_label("mcp__srv__do_thing", {}), "do_thing")
-        self.assertEqual(sa.claude_label("Grep", {"pattern": "SECRET"}), "Search")
+        self.assertEqual(claude.claude_label("Bash", {"command": "rm -rf SECRET"}), "Running a command")
+        self.assertEqual(claude.claude_label("Read", {"file_path": "/w/x/lib.js"}), "Read lib.js")
+        self.assertEqual(claude.claude_label("Edit", {"file_path": "/w/main.js"}), "Edit main.js")
+        self.assertEqual(claude.claude_label("mcp__srv__do_thing", {}), "do_thing")
+        self.assertEqual(claude.claude_label("Grep", {"pattern": "SECRET"}), "Search")
 
     def test_history_and_stale(self):
         procs = self.claude()
@@ -177,11 +180,11 @@ class ClaudeTest(Base):
         jsonl(log, [use(NOW - 3 * MIN, "u0", "Edit", {"file_path": os.path.join(self.wt, "early.py")})]
               + [{"type": "attachment", "pad": "x" * 200}] * 5
               + [use(NOW - 2 * MIN, "u1", "Edit", {"file_path": os.path.join(self.wt, "late.py")})])
-        tail, sa.TAIL = sa.TAIL, 400
+        tail, tr.TAIL = tr.TAIL, 400
         try:
             out = self.run_scan(procs)
         finally:
-            sa.TAIL = tail
+            tr.TAIL = tail
         self.assertEqual([e["rel"] for e in out["edited"]], ["late.py"])
 
     def test_no_session_is_empty_not_error(self):
@@ -234,11 +237,11 @@ class ClaudeTest(Base):
               + [{"type": "attachment", "pad": "x" * 200}] * 5
               + [msg(NOW - 80 * MIN, "old", sid="S0", tool="c8"),  # copied in by a resume: the earlier session's
                  msg(NOW - 1 * MIN, "m1", sid="S1", usage={"output_tokens": 50_000})])
-        tail, sa.TAIL = sa.TAIL, 400
+        tail, tr.TAIL = tr.TAIL, 400
         try:
             out = self.run_scan(procs)
         finally:
-            sa.TAIL = tail
+            tr.TAIL = tail
         self.assertEqual((out["tools"], out["tokens"]), (1, 1_050_000))
         self.assertAlmostEqual(out["cost"], 4 + 1)
 
@@ -506,7 +509,7 @@ class OmpDetailTest(Base):
             msg(NOW - 2 * MIN, "assistant", [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "Fixed the edge in a.py."}]),
             {"type": "custom", "customType": "session_exit", "timestamp": iso(NOW - 2 * MIN), "data": {}},
         ], mtime=NOW - 2 * MIN)
-        return lambda pid: [sa.Proc(7, None), sa.Proc(8, "ttys009")] if pid == 7 else []
+        return lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
 
     def req(self, sid="Tests/Tests.Unit"):
         return {"pid": 7, "harness": "omp", "top": self.wt, "id": sid}
@@ -528,18 +531,104 @@ class OmpDetailTest(Base):
         self.assertEqual(sa.detail(self.req("Nope"), env(self.home, procs))["error"]["code"], "gone")
 
 
+class HarnessTest(Base):
+    """A harness is one record in HARNESSES: the scan, the details and a step all reach it through that."""
+
+    def test_a_new_harness_is_one_record(self):
+        log = os.path.join(self.home, "toy.jsonl")
+        jsonl(log, [{"do": "c1"}, {"did": "c1"}, {"say": "Done."}])
+
+        def events(o):
+            return ([("call", "c1", "poke", {"x": 1}, "Poke it", None)] if "do" in o else
+                    [("result", "c1", True, "ok")] if "did" in o else [("say", o["say"])])
+
+        toy = tr.Harness(
+            scan=lambda a, e, cache, dirty: {"edited": [], "subagents": [], "session": "toy-1"},
+            locate=lambda req, sid, e: {"log": log if sid == "t1" else None, "kind": "recorded", "meta": {"description": "A toy"}},
+            parse=lambda o, st, at: None, events=events, gone="Toys keep nothing.", kinds={"poke": "run"})
+        req = {"harness": "toy", "top": None, "id": "t1"}
+        with unittest.mock.patch.dict(sa.HARNESSES, {"toy": toy}):
+            self.assertEqual(sa.scan([{"address": "t9", "harness": "toy"}], env(self.home))["agents"]["t9"]["session"], "toy-1")
+            d = sa.detail(req, env(self.home))["detail"]
+            self.assertEqual((d["title"], d["result"], [(x["tool"], x["label"], x["ok"]) for x in d["steps"]]),
+                             ("A toy", "Done.", [("poke", "Poke it", True)]))
+            self.assertEqual(sa.step({**req, "call": "c1"}, env(self.home))["step"]["output"], "ok")
+            self.assertEqual(sa.detail({**req, "id": "t2"}, env(self.home))["error"], {"code": "gone", "message": "Toys keep nothing."})
+
+    # What each harness's tools act on, and what an opened step shows as its input (None: the call's JSON).
+    CLAUDE_TOOLS = [
+        ("Read", {"file_path": "/w/a.py"}, "a.py", "/w/a.py"), ("Edit", {"file_path": "/w/a.py"}, "a.py", "/w/a.py"),
+        ("MultiEdit", {"file_path": "/w/a.py"}, "a.py", "/w/a.py"), ("Write", {"file_path": "/x/a.py"}, "/x/a.py", "/x/a.py"),
+        ("NotebookEdit", {"notebook_path": "/w/n.ipynb"}, "n.ipynb", "/w/n.ipynb"),
+        ("Grep", {"pattern": "def a"}, "def a", None), ("Glob", {"pattern": "*.py"}, "*.py", None), ("LS", {"path": "/w"}, "", None),
+        ("WebFetch", {"url": "https://e.com"}, "https://e.com", None), ("WebSearch", {"query": "q"}, "q", None),
+        ("Task", {"description": "Look"}, "Look", None), ("Agent", {"description": "Look"}, "Look", None),
+        ("Bash", {"command": "git status -s"}, "git status", "git status -s"), ("mcp__x__do", {"path": "/w/a"}, None, None)]
+    OMP_TOOLS = [
+        ("read", {"path": "/w/a.py"}, "a.py", "/w/a.py"), ("write", {"path": "/w/a.py"}, "a.py", "/w/a.py"),
+        ("edit", {"input": "[/w/a.py#ab12]\nx"}, "a.py", "/w/a.py"), ("grep", {"pattern": "def a"}, "def a", None),
+        ("glob", {"pattern": "*.py"}, "*.py", None), ("find", {"pattern": "*.py"}, "*.py", None), ("ls", {"path": "/w"}, "", None),
+        ("fetch", {"url": "https://e.com"}, "https://e.com", None), ("web_search", {"query": "q"}, "q", None),
+        ("task", {"description": "Look"}, "Look", None), ("bash", {"command": "git status -s"}, "git status", "git status -s"),
+        ("eval", {"path": "/w/a"}, None, None)]
+
+    def tools(self, harness, table, line):
+        """Each tool's (name, input, target, opened input) as the details and a step answer it."""
+        log = os.path.join(self.home, f"{harness}.jsonl")
+        jsonl(log, [line(NOW, f"c{i}", name, inp) for i, (name, inp, _, _) in enumerate(table)])
+        real, req = sa.HARNESSES[harness], {"harness": harness, "top": "/w", "id": "t1"}
+        found = real._replace(locate=lambda *_: {"log": log, "kind": "recorded", "meta": {}})
+        with unittest.mock.patch.dict(sa.HARNESSES, {harness: found}):
+            d = sa.detail(req, env(self.home))["detail"]
+            opened = [sa.step({**req, "call": x["call"]}, env(self.home))["step"]["input"] for x in d["steps"]]
+        self.assertEqual([r["rel"] for r in d["read"]], ["a.py"])  # only what Read or read opened
+        return [(x["tool"], inp, x["target"], None if got == json.dumps(inp) else got)
+                for x, (_, inp, _, _), got in zip(d["steps"], table, opened)]
+
+    def test_what_each_harnesss_tools_act_on(self):
+        self.assertEqual(self.tools("claude", self.CLAUDE_TOOLS, use), self.CLAUDE_TOOLS)
+        self.assertEqual(self.tools("omp", self.OMP_TOOLS, call), self.OMP_TOOLS)
+
+    def test_each_step_says_what_kind_of_work_it_was(self):
+        kinds = lambda harness, table: [sa.HARNESSES[harness].kind(name) for name, *_ in table]
+        self.assertEqual(kinds("claude", self.CLAUDE_TOOLS), ["read", "edit", "edit", "edit", "edit", "search", "search", "search",
+                                                              "web", "web", "agent", "agent", "run", "other"])
+        self.assertEqual(kinds("omp", self.OMP_TOOLS), ["read", "edit", "edit", "search", "search", "search", "search", "web", "web",
+                                                        "agent", "run", "other"])
+        self.assertEqual(sa.HARNESSES["claude"].kind("bash"), "run")  # Claude calls it so now and then
+        log = os.path.join(self.home, ".claude", "projects", "p", "S1", "subagents", "agent-a1.jsonl")
+        jsonl(log, [use(NOW, "u1", "bash", {"command": "ls"}), use(NOW, "u2", "Grep", {"pattern": "x"})])
+        d = sa.detail({"harness": "claude", "session": "S1", "top": None, "id": "a1"}, env(self.home))["detail"]
+        self.assertEqual([x["kind"] for x in d["steps"]], ["run", "search"])
+
+    def test_the_harnesses_read_are_the_ones_js_asks_about(self):
+        # fixtures/harnesses.json is lib.js READ (lib.test.js): a new adapter fails here, then there, until both name it.
+        with open(os.path.join(os.path.dirname(FIXTURE), "harnesses.json")) as f:
+            self.assertEqual(sorted(sa.HARNESSES), json.load(f))
+
+    def test_what_is_wrong_with_a_request_is_checked_in_order(self):
+        code = lambda **req: sa.detail({"pid": None, "top": None, **req}, env(self.home))["error"]["code"]
+        self.assertEqual(code(harness="codex", id="../x"), "bad-request")  # the id's shape, before the harness
+        self.assertEqual(code(harness="codex", id="a1"), "unsupported")
+        self.assertEqual(code(harness=["claude"], id="a1"), "unsupported")  # not even a name
+        self.assertEqual(code(harness="claude", id="A/B"), "bad-request")  # Claude's ids have no /: before its session
+        self.assertEqual(code(harness="claude", id="a1"), "no-session")
+        self.assertEqual(code(harness="omp", id="A/B"), "no-session")
+        self.assertEqual(code(harness="claude", session="S-ended", id="a1"), "gone")
+
+
 class PriceTest(unittest.TestCase):
     def test_longest_prefix_with_a_boundary(self):
-        self.assertEqual(sa.price("claude-fable-5-2"), (8, 40, 0.025))
-        self.assertEqual(sa.price("claude-fable-5-20261101"), (10, 50, 0.1))  # a date suffix, not fable-5-2
-        self.assertEqual(sa.price("claude-opus-4-8[1m]"), (5, 25, 0.1))
-        self.assertEqual(sa.price("claude-haiku-5-5@20261001"), (0.10, 0.50, 0.1))
-        self.assertIsNone(sa.price("claude-opus-9"))
-        self.assertIsNone(sa.price(None))
+        self.assertEqual(claude.price("claude-fable-5-2"), (8, 40, 0.025))
+        self.assertEqual(claude.price("claude-fable-5-20261101"), (10, 50, 0.1))  # a date suffix, not fable-5-2
+        self.assertEqual(claude.price("claude-opus-4-8[1m]"), (5, 25, 0.1))
+        self.assertEqual(claude.price("claude-haiku-5-5@20261001"), (0.10, 0.50, 0.1))
+        self.assertIsNone(claude.price("claude-opus-9"))
+        self.assertIsNone(claude.price(None))
 
     def test_claude_cost(self):
         M = 1_000_000
-        c = lambda u, m="claude-opus-5-5": sa.claude_cost(m, u)
+        c = lambda u, m="claude-opus-5-5": claude.claude_cost(m, u)
         self.assertAlmostEqual(c({"input_tokens": M, "output_tokens": M}), 4 + 20)
         self.assertAlmostEqual(c({"cache_read_input_tokens": M}), 4 * 0.05)
         self.assertAlmostEqual(c({"cache_creation": {"ephemeral_5m_input_tokens": M, "ephemeral_1h_input_tokens": M},
@@ -575,7 +664,7 @@ class OmpTest(Base):
         jsonl(os.path.join(tasks, "Tests", "Tests.Unit.jsonl"), [
             {"type": "custom", "customType": "session_exit", "data": {"reason": "dispose"}}], mtime=NOW - 5 * MIN)
         jsonl(os.path.join(tasks, "__advisor.jsonl"), [])
-        procs = lambda pid: [sa.Proc(7, None), sa.Proc(8, "ttys009")] if pid == 7 else []
+        procs = lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
         out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}],
                       env(self.home, procs, lambda top: "?? b.py\0"))["agents"]["t2"]
         subs = {s["id"]: s for s in out["subagents"]}
@@ -601,21 +690,21 @@ class OmpTest(Base):
         os.makedirs(os.path.dirname(ptr))
         with open(ptr, "w") as f:
             f.write(f"{self.wt}\n{session}\n")
-        procs = lambda pid: [sa.Proc(8, "ttys009")] if pid == 7 else []
+        procs = lambda pid: [tr.Proc(8, "ttys009")] if pid == 7 else []
         out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}], env(self.home, procs))["agents"]["t2"]
         self.assertEqual((out["tools"], out["tokens"], out["cost"], out["costKind"]), (3, 300, 0.875, "recorded"))
         [s] = out["subagents"]
         self.assertEqual((s["tools"], s["tokens"], s["cost"], s["costKind"]), (4, 100, 1.0, "recorded"))
 
     def test_omp_label(self):
-        self.assertEqual(sa.omp_label("read", {"path": "/w/x.md"}, None), "Read x.md")
-        self.assertEqual(sa.omp_label("bash", {"command": "SECRET"}, None), "Running a command")
-        self.assertEqual(sa.omp_label("bash", {"command": "SECRET"}, "Check the build\nmore"), "Check the build")
+        self.assertEqual(omp.omp_label("read", {"path": "/w/x.md"}, None), "Read x.md")
+        self.assertEqual(omp.omp_label("bash", {"command": "SECRET"}, None), "Running a command")
+        self.assertEqual(omp.omp_label("bash", {"command": "SECRET"}, "Check the build\nmore"), "Check the build")
 
 
 class ProtocolTest(Base):
     def test_porcelain(self):
-        self.assertEqual(sa.porcelain(" M a.py\0R  new.py\0old.py\0?? d/e.py\0"), ["a.py", "new.py", "d/e.py"])
+        self.assertEqual(tr.porcelain(" M a.py\0R  new.py\0old.py\0?? d/e.py\0"), ["a.py", "new.py", "d/e.py"])
 
     def test_bad_input_and_bad_files_never_crash(self):
         self.assertIn("error", sa.scan("nope", env(self.home)))

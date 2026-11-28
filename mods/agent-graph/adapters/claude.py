@@ -1,0 +1,236 @@
+"""Claude Code: its sessions and Task/Agent sub-agents, what its transcript lines mean, and what they cost (list
+prices: its transcripts hold tokens, not money)."""
+from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` must not evaluate at import
+
+import glob
+import json
+import os
+import re
+import sys
+from functools import partial
+
+from transcripts import (
+    RECENT, RUN_LABEL, STALE, _abs, Dirty, edited, Env, error, first_line, Harness, load, metrics, mtime_ms, _parts,
+    _pend, read, subagent, _text,
+)
+
+CLAUDE_EDITS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
+
+# Claude API list prices, $ per million tokens: (input, output, cache-read multiplier of input). Cache writes are
+# input x1.25 (5 min) or x2 (1 h); "fast" speed doubles everything. From the Claude API reference, 2026-11-03. This is
+# what Claude Code itself computes (its cost-state totalCostUSD), even on a subscription. Bedrock, Vertex and
+# negotiated prices differ. A model not listed gets no price, never a guess.
+PRICES = {
+    "claude-fable-5-2": (8, 40, 0.025), "claude-fable-5-1": (10, 50, 0.025), "claude-fable-5": (10, 50, 0.1),
+    "claude-mythos-5-2": (8, 40, 0.025), "claude-mythos-5-1": (10, 50, 0.025),
+    "claude-opus-5-5": (4, 20, 0.05), "claude-opus-5": (5, 25, 0.1),
+    "claude-opus-4-8": (5, 25, 0.1), "claude-opus-4-7": (5, 25, 0.1), "claude-opus-4-6": (5, 25, 0.1),
+    "claude-sonnet-5-5": (2, 10, 0.05), "claude-sonnet-5": (2, 10, 0.1), "claude-sonnet-4-6": (3, 15, 0.1),
+    "claude-haiku-5-5": (0.10, 0.50, 0.1), "claude-haiku-4-5": (1, 5, 0.1),
+}
+
+
+def price(model) -> tuple | None:
+    """The longest listed prefix that ends at a boundary: "claude-fable-5-20261101" is fable-5 dated, not fable-5-2."""
+    if not isinstance(model, str):
+        return None
+    hits = [k for k in PRICES if model == k or (model.startswith(k) and model[len(k)] in "-@[")]
+    return PRICES[max(hits, key=len)] if hits else None
+
+
+def claude_cost(model, u: dict) -> float | None:
+    """One assistant message's USD at list prices, from its usage."""
+    p = price(model)
+    if not p:
+        return None
+    n = lambda k, d=u: d.get(k) if isinstance(d.get(k), (int, float)) else 0
+    i, o, read = p
+    cc = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else None
+    write = n("ephemeral_5m_input_tokens", cc) * 1.25 + n("ephemeral_1h_input_tokens", cc) * 2 if cc \
+        else n("cache_creation_input_tokens") * 1.25
+    usd = (n("input_tokens") * i + n("output_tokens") * o + write * i + n("cache_read_input_tokens") * i * read) / 1e6
+    return usd * 2 if u.get("speed") == "fast" else usd
+
+
+def claude_tokens(u: dict) -> int:
+    return sum(u.get(k) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+               if isinstance(u.get(k), int))
+
+
+def claude_label(name: str, inp: dict) -> str:
+    """What a Claude tool call is doing, for people: a Bash call's own description, else the tool and file."""
+    base = os.path.basename(str(inp.get("file_path") or inp.get("notebook_path") or ""))
+    if name == "Bash":
+        return first_line(inp.get("description")) or RUN_LABEL
+    if name in ("Edit", "MultiEdit", "NotebookEdit", "Write", "Read") and base:
+        return f"{'Write' if name == 'Write' else 'Read' if name == 'Read' else 'Edit'} {base}"
+    if name in ("Grep", "Glob"):
+        return "Search"
+    if name in ("Task", "Agent"):
+        return "Starting a sub-agent"
+    if name.startswith("Web"):
+        return "Reading the web"
+    return name.split("__")[-1]
+
+
+def count_claude(o: dict, st: dict) -> None:
+    """An assistant record's usage and calls into the log's totals. Claude writes a message once per content block,
+    each with the message's usage (the last one wins), and may repeat it far down the log: messages count once by id,
+    calls by their own id."""
+    m, n = o["message"], st["n"]
+    if m.get("model") == "<synthetic>" or not m.get("id"):
+        return
+    u = m.get("usage") if isinstance(m.get("usage"), dict) else {}
+    # The advisor's requests ride in the message's usage.iterations, each with its own model.
+    parts = [(m.get("model"), u)] + [(x.get("model"), x) for x in u.get("iterations") or ()
+                                     if isinstance(x, dict) and x.get("type") == "advisor_message"]
+    costs = [claude_cost(model, x) for model, x in parts]
+    now = [sum(claude_tokens(x) for _, x in parts), None if None in costs else sum(costs)]
+    was = n["msgs"].get(m["id"])
+    for (tok, usd), sign in ((was, -1), (now, 1)) if was else ((now, 1),):
+        n["tokens"] += sign * tok
+        if usd is None:
+            n["unpriced"] += sign
+        else:
+            n["cost"] += sign * usd
+            n["priced"] += sign
+    n["msgs"][m["id"]] = now
+    for p in _parts(o):
+        if p.get("type") == "tool_use" and p.get("id") and p["id"] not in n["calls"]:
+            n["calls"][p["id"]] = 1
+            n["tools"] += 1
+
+
+def parse_claude(o: dict, st: dict, at: int, own: str | None = None) -> None:
+    """One Claude transcript line into the log's state: edits (Edit/Write paths and the files a Bash command changed),
+    calls still waiting for their result, and usage. own: an agent's own transcript counts only its session's records
+    (a resume copies the earlier session's in)."""
+    kind = o.get("type")
+    if kind not in ("assistant", "user"):
+        return
+    if kind == "assistant" and isinstance(o.get("message"), dict) and (not own or o.get("sessionId") in (None, own)):
+        count_claude(o, st)
+    cwd = o.get("cwd") or st.get("cwd")
+    st["cwd"] = cwd
+    for p in _parts(o):
+        if kind == "assistant" and p.get("type") == "tool_use":
+            name, inp = str(p.get("name") or ""), p.get("input") if isinstance(p.get("input"), dict) else {}
+            if name in CLAUDE_EDITS:
+                path = _abs(inp.get("file_path") or inp.get("notebook_path"), cwd)
+                if path:
+                    st["edits"][path] = at
+            _pend(st, p.get("id"), claude_label(name, inp))
+        elif kind == "user" and p.get("type") == "tool_result":
+            st["pending"].pop(p.get("tool_use_id"), None)
+    diff = o.get("toolUseResult", {}).get("bashEditDiff") if isinstance(o.get("toolUseResult"), dict) else None
+    if isinstance(diff, dict):
+        files = [f.get("filePath") for f in diff.get("files") or [] if isinstance(f, dict)]
+        for f in files + list(diff.get("changedFiles") or []):
+            path = _abs(f, cwd)
+            if path:
+                st["edits"][path] = at
+
+
+def claude_events(o: dict) -> list:
+    t, m = o.get("type"), o.get("message") if isinstance(o.get("message"), dict) else {}
+    if t == "user":
+        out = [("task", _text(m.get("content")))] if not o.get("isMeta") else []
+        return out + [("result", p.get("tool_use_id"), not p.get("is_error"), p.get("content")) for p in _parts(o) if p.get("type") == "tool_result"]
+    if t != "assistant":
+        return []
+    out = [("model", m.get("model"))] if m.get("model") not in (None, "<synthetic>") else []
+    for p in _parts(o):
+        inp = p.get("input") if isinstance(p.get("input"), dict) else {}
+        if p.get("type") == "text" and isinstance(p.get("text"), str) and p["text"].strip():
+            out.append(("say", p["text"]))
+        elif p.get("type") == "tool_use" and p.get("name") == "SubagentHandback":
+            out.append(("handback", inp.get("message") if isinstance(inp.get("message"), str) else None))
+        elif p.get("type") == "tool_use":
+            name = str(p.get("name") or "")
+            out.append(("call", p.get("id"), name, inp, claude_label(name, inp), None))
+    return out
+
+
+def approved_key(env: Env, pid: int) -> bool:
+    """Is this Claude Code billed to an API key? It uses ANTHROPIC_API_KEY from its environment only once the person
+    approved it (~/.claude.json keeps the last 20 characters of approved keys). Only the answer leaves here: the key is
+    never printed, logged, cached or returned, and anything unreadable means no (a subscription)."""
+    try:
+        m = re.search(r"(?:^|\s)ANTHROPIC_API_KEY=(\S+)", env.penv(pid) or "")
+        if not m:
+            return False
+        with open(os.path.join(env.home, ".claude.json"), encoding="utf-8") as f:
+            approved = (json.load(f).get("customApiKeyResponses") or {}).get("approved") or []
+        return m.group(1)[-20:] in approved
+    except Exception:  # noqa: BLE001: whatever went wrong, it must not carry the key out in a message
+        return False
+
+
+SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude session id: a path part, never a path
+
+
+def cost_kind(a: dict, env: Env, pid) -> str:
+    """How a Claude agent's cost is counted: from its process's key while it runs, else as the graph last saw it."""
+    if pid:
+        return "api" if approved_key(env, pid) else "estimate"
+    return a.get("kind") if a.get("kind") in ("api", "estimate") else "estimate"
+
+
+def claude_session(a: dict, env: Env) -> tuple:
+    """(sessionId, the pid it belongs to): the remembered session of an ended agent (pid None), else the Claude Code under
+    a's foreground pid, else (None, None)."""
+    given = a.get("session")
+    if isinstance(given, str) and SESSION_ID.match(given):  # anything else (a path) is ignored
+        return given, None
+    if not a.get("pid"):
+        return None, None
+    for p in env.procs(int(a["pid"])):
+        f = os.path.join(env.home, ".claude", "sessions", f"{p.pid}.json")
+        if os.path.isfile(f):
+            return (load(f) or {}).get("sessionId"), p.pid
+    return None, None
+
+
+def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
+    """A Claude Code agent: its pid's tree -> ~/.claude/sessions/<pid>.json -> sessionId -> the transcript beside
+    ~/.claude/projects/*/<sessionId>/subagents/agent-<id>.jsonl (+ .meta.json)."""
+    sid, pid = claude_session(a, env)
+    out = {"edited": [], "subagents": [], **metrics(None, None)}
+    if not sid:
+        return out
+    top, kind = a.get("top"), cost_kind(a, env, pid)
+    out["session"] = sid  # remembered by the graph, to read it after the agent ends
+    for log in glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{sid}.jsonl"))[:1]:
+        st = read(log, cache, partial(parse_claude, own=sid), mtime_ms(log), tail=True)
+        out = {**out, "edited": edited(st, top, dirty, env.now - RECENT), **metrics(st, kind)}
+    for log in glob.glob(os.path.join(env.home, ".claude", "projects", "*", sid, "subagents", "agent-*.jsonl")):
+        try:
+            meta_f = log[:-6] + ".meta.json"
+            meta = load(meta_f) if os.path.isfile(meta_f) else {}
+            meta = meta if isinstance(meta, dict) else {}
+            mt = mtime_ms(log)
+            running = not meta.get("finished") and env.now - mt < STALE
+            st = read(log, cache, parse_claude, mt, final=bool(meta.get("finished")))
+            title = first_line(meta.get("description")) or first_line(meta.get("agentType")) or "Sub-agent"
+            wt = meta.get("worktreePath") if isinstance(meta.get("worktreePath"), str) else None
+            out["subagents"].append(subagent(os.path.basename(log)[6:-6], title, st, running, wt, top, mt, dirty, kind))
+        except (OSError, ValueError, AttributeError, TypeError) as ex:
+            print(f"subagents: {log}: {type(ex).__name__}: {ex}", file=sys.stderr)
+    return out
+
+
+def locate(req: dict, sid: str, env: Env) -> dict:
+    if "/" in sid:
+        return error("bad-request", "expected a Claude sub-agent id")
+    session, pid = claude_session(req, env)
+    if not session:
+        return error("no-session", "Its agent's session isn't running any more.")
+    logs = glob.glob(os.path.join(env.home, ".claude", "projects", "*", session, "subagents", f"agent-{sid}.jsonl"))
+    meta_f = logs[0][:-6] + ".meta.json" if logs else ""
+    meta = load(meta_f) if meta_f and os.path.isfile(meta_f) else {}
+    return {"log": logs[0] if logs else None, "kind": cost_kind(req, env, pid), "meta": meta if isinstance(meta, dict) else {}}
+
+
+KINDS = {"read": "read", "edit": "edit", "multiedit": "edit", "write": "edit", "notebookedit": "edit", "bash": "run",
+         "grep": "search", "glob": "search", "ls": "search", "task": "agent", "agent": "agent"}
+HARNESS = Harness(scan, locate, parse_claude, claude_events, "Its transcript is gone: Claude Code keeps them about 30 days.", KINDS)
