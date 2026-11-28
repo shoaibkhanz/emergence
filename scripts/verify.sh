@@ -45,12 +45,12 @@ else
   printf 'skip  herdr-app check (no herdr-app here)\n'
 fi
 
-golden="$base/golden-subagents.json"
+golden="$base/golden-subagents-2.json" # -2: holds its requests, and omp sessions too
 if [ "${1:-}" = "--record-golden" ]; then
   python3 scripts/golden-subagents.py "$golden" >/dev/null && printf 'ok    golden sub-agent answers recorded\n'
 elif [ -f "$golden" ]; then
   now=$(mktemp)
-  python3 scripts/golden-subagents.py "$now" >/dev/null
+  python3 scripts/golden-subagents.py "$now" --like "$golden" >/dev/null # the same requests as recorded
   if verdict=$(python3 scripts/golden-subagents.py --compare "$golden" "$now" "${GOLDEN_IGNORE:-}"); then printf 'ok    sub-agent reader answers match the recorded ones: %s\n' "$verdict"
   else printf 'FAIL  sub-agent reader answers: %s (recorded %s, now %s); re-record only if the change is meant\n' "$verdict" "$golden" "$now"; fail=1; fi
 else

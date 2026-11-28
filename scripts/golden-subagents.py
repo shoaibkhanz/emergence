@@ -1,27 +1,35 @@
 """The sub-agent reader's answers on real sessions, for refactors that must not change them.
 
-    python3 scripts/golden-subagents.py <out.json>
+    python3 scripts/golden-subagents.py <out.json> [--like <recorded.json>]
     python3 scripts/golden-subagents.py --compare <recorded.json> <now.json> [key,key…]
 
-Runs mods/agent-graph/subagents.py --json, then --detail and --step for up to three sub-agents of each, over the
-Agents graph's remembered ended agents (shared "agent-graph.ended": their transcripts no longer change), with a
-throwaway cache so the panel's own is untouched, and writes every answer to one JSON file. Two runs on the same code
-are byte-identical; scripts/verify.sh compares a run against the one recorded with --record-golden. --compare
-ignores the keys named (a change meant to add or alter them: GOLDEN_IGNORE=bare scripts/verify.sh), so a pass
-proves nothing else moved, and prints the first path that differs. Writes {} when there are no ended agents yet.
+Runs mods/agent-graph/subagents.py --json, then --detail and --step for a few sub-agents of each, and writes the
+requests and every answer to one JSON file. The requests: the Agents graph's remembered ended Claude agents (shared
+"agent-graph.ended") and omp sessions with sub-agents, nested ones first, all untouched for a day, so their
+transcripts no longer change. --like asks exactly what a recorded file asked: the sample can't drift as agents end.
+Each run has a throwaway cache (the panel's own is untouched) and no git (GIT_DIR points nowhere): `dirty` follows
+whatever is uncommitted right now; its own unit tests cover it. Two runs on the same code are byte-identical;
+scripts/verify.sh compares a run with the one recorded by --record-golden. --compare ignores the keys named (a change
+meant to add or alter them: GOLDEN_IGNORE=bare scripts/verify.sh), so a pass proves nothing else moved, and prints the
+first path that differs. PYTHON picks the interpreter the reader runs under (/usr/bin/python3: stock macOS 3.9).
 """
 from __future__ import annotations
 
+import glob
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 READER = os.path.join(ROOT, "mods", "agent-graph", "subagents.py")
 SHARED = os.path.expanduser("~/.config/herdr-app/shared.json")
-AGENTS, SUBS, STEPS = 8, 3, 3
+OMP = os.path.expanduser("~/.omp/agent/sessions")
+AGENTS, SUBS, STEPS = 8, 3, 3  # of each harness; sub-agents of each agent; steps of each sub-agent
+SETTLED_S = 24 * 3600  # untouched this long: its transcript no longer changes
+MAX_BYTES = 20 << 20  # an omp session and its sub-agents, together
 
 
 def ended_agents() -> list:
@@ -34,26 +42,63 @@ def ended_agents() -> list:
              "kind": e.get("kind")} for e in ended.values() if e.get("endedAt") is not None][:AGENTS]
 
 
-def main(out: str) -> None:
+def omp_sessions() -> list:
+    found = []
+    for path in sorted(glob.glob(os.path.join(OMP, "**", "*.jsonl"), recursive=True)):
+        subs = [p for p in glob.glob(os.path.join(glob.escape(path[:-6]), "**", "*.jsonl"), recursive=True)
+                if not os.path.basename(p).startswith("__")]
+        logs = [path, *subs]
+        if not subs or max(map(os.path.getmtime, logs)) > time.time() - SETTLED_S or sum(map(os.path.getsize, logs)) > MAX_BYTES:
+            continue
+        nested = any(os.path.dirname(p) != path[:-6] for p in subs)
+        with open(path, encoding="utf-8", errors="replace") as f:
+            top = next((o.get("cwd") for o in map(parsed, f) if o.get("type") == "session"), None)
+        found.append((not nested, path, top))
+    return [{"address": f"ended:{path}", "session": path, "harness": "omp", "top": top, "kind": None}
+            for _, path, top in sorted(found, key=lambda x: x[:2])[:AGENTS]]
+
+
+def parsed(line: str) -> dict:
+    try:
+        o = json.loads(line)
+    except ValueError:
+        return {}
+    return o if isinstance(o, dict) else {}
+
+
+def sample(subs: list) -> list:
+    """The first few by id, and a nested one (omp's Task/Task.Sub) when there is one."""
+    subs = sorted(subs, key=lambda x: x["id"])
+    return subs[:SUBS] + [x for x in subs[SUBS:] if "/" in x["id"]][:1]
+
+
+def main(out: str, like: str | None = None) -> None:
+    if like:
+        with open(like) as f:
+            req = json.load(f)["req"]
+    else:
+        req = ended_agents() + omp_sessions()
     home = tempfile.mkdtemp(prefix="golden-subagents-")
+    env = {**os.environ, "HERDR_APP_HOME": home, "GIT_DIR": os.path.join(home, "no-git")}
 
     def ask(flag: str, payload) -> dict:
-        r = subprocess.run(["python3", "-B", READER, flag, json.dumps(payload)], capture_output=True, text=True,
-                           timeout=120, env={**os.environ, "HERDR_APP_HOME": home})
+        r = subprocess.run([os.environ.get("PYTHON", "python3"), "-B", READER, flag, json.dumps(payload)],
+                           capture_output=True, text=True, timeout=300, env=env)
         return json.loads(r.stdout)
 
-    req = ended_agents()
-    res = {"scan": ask("--json", req), "detail": {}, "step": {}} if req else {}
+    res = {"req": req, "scan": ask("--json", req), "detail": {}, "step": {}}
     for r in req:
-        for s in (res["scan"].get("agents", {}).get(r["address"], {}).get("subagents") or [])[:SUBS]:
+        for s in sample(res["scan"].get("agents", {}).get(r["address"], {}).get("subagents") or []):
             d = {"session": r["session"], "harness": r["harness"], "top": r["top"], "id": s["id"]}
-            got = res["detail"][f"{r['address']}#{s['id']}"] = ask("--detail", d)
+            key = f"{r['address']}#{s['id']}"
+            got = res["detail"][key] = ask("--detail", d)
             for st in (got.get("detail") or {}).get("steps", [])[:STEPS]:
-                res["step"][f"{s['id']}#{st['call']}"] = ask("--step", {**d, "call": st["call"]})
+                res["step"][f"{key}#{st['call']}"] = ask("--step", {**d, "call": st["call"]})
     with open(out, "w") as f:
         json.dump(res, f, indent=1, sort_keys=True)
-    if req:
-        print(f"{len(req)} agents, {len(res['detail'])} details, {len(res['step'])} steps")
+    by = {h: sum(x["harness"] == h for x in req) for h in sorted({x["harness"] for x in req})}
+    nested = sum("/" in k.split("#")[-1] for k in res["detail"])
+    print(f"agents {by}, {len(res['detail'])} details ({nested} nested), {len(res['step'])} steps")
 
 
 def without(o, keys: set):
@@ -93,4 +138,4 @@ def compare(recorded: str, now: str, ignore: str) -> int:
 if __name__ == "__main__":
     if sys.argv[1] == "--compare":
         sys.exit(compare(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else ""))
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[3] if sys.argv[2:3] == ["--like"] else None)
