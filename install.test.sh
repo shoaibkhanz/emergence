@@ -120,6 +120,30 @@ echo more >> "$t/src/README.md"; push "docs only"
 same || fail "docs-only update didn't pull"
 ! grep -q 'layout.switch' "$t/herdr.log" || fail "a docs-only update reloaded the layout"
 
+# 8b. Herdr rewrites the linked layout in place (a removed slot, its own key order). A new layout still arrives, by the
+# chip and by the piped installer (a chip from before this can't), and the rewritten one is kept in replaced/.
+layout="$clone/layouts/emergence.json"
+rewrite() { python3 -c 'import json, sys; p, v = sys.argv[1:]; d = json.load(open(p)); open(p, "w").write(json.dumps({**d, "cloned_from": {"version": v}}, indent=1))' "$layout" "$1"; }
+look() { python3 -c 'import json, sys; p, v = sys.argv[1:]; d = json.load(open(p)); d["gap"] = int(v); open(p, "w").write(json.dumps(d, indent=2) + "\n")' "$t/src/layouts/emergence.json" "$1"; push "look $1"; }
+gap() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("gap"))' "$layout"; }
+kept() { grep -l "\"version\": \"$1\"" "$home"/replaced/layouts.*/emergence.json >/dev/null 2>&1; }
+rewrite chip; look 1; out="$(update)" || fail "a layout Herdr rewrote blocks the update: $out"
+same && [ "$(gap)" = 1 ] || fail "the chip didn't bring the new layout"
+kept chip || fail "the chip didn't keep the rewritten layout"
+rewrite piped; look 2; out="$(EMERGENCE_DIR="$clone" HERDR_APP_HOME="$home" bash < "$here/install.sh" 2>&1)" || fail "a layout Herdr rewrote blocks the installer: $out"
+same && [ "$(gap)" = 2 ] || fail "the installer didn't bring the new layout"
+kept piped || fail "the installer didn't keep the rewritten layout"
+rewrite untouched; before="$(cat "$layout")"; echo more >> "$t/src/README.md"; push "docs, with a rewritten layout"
+update >/dev/null || fail "an update that leaves the layout alone failed"
+[ "$(cat "$layout")" = "$before" ] && ! kept untouched || fail "an update that leaves the layout alone touched it"
+# Refused for another reason: the rewritten layout is put back as it was.
+echo mine >> "$clone/README.md"; echo theirs >> "$t/src/README.md"; look 3
+update >/dev/null && fail "updated over a change of theirs"
+[ "$(cat "$layout")" = "$before" ] && ! kept untouched || fail "the chip refused, but didn't put the layout back"
+EMERGENCE_DIR="$clone" HERDR_APP_HOME="$home" bash < "$here/install.sh" >/dev/null 2>&1 && fail "installed over a change of theirs"
+[ "$(cat "$layout")" = "$before" ] && ! kept untouched || fail "the installer refused, but didn't put the layout back"
+git -C "$clone" checkout -q -- README.md layouts; update >/dev/null || fail "the update after putting things right failed"
+
 # 9. It refuses, changing nothing, off main or with commits of its own, and says why on stderr.
 echo more >> "$t/src/README.md"; push "next"
 git -C "$clone" checkout -q -b side; out="$(update)" && fail "updated off main"

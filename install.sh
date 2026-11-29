@@ -13,8 +13,25 @@ for need in git python3; do command -v "$need" >/dev/null || { echo "error: Emer
 src="${BASH_SOURCE[0]:-}"
 if [ -z "$src" ] || [ ! -f "$(dirname "$src")/layouts/emergence.json" ]; then
   dir="${EMERGENCE_DIR:-$HOME/code/emergence}"
+  # Fast-forward. Herdr rewrites the linked layout in place (a removed slot, its own key order), which blocks a new
+  # one: then its copy goes to <home>/replaced/ and comes back if the update can't happen after all. The Update chip
+  # (mods/tabs-plus/main.js UPDATE) does the same; this is the way out for a chip from before it did.
+  pull() {
+    local kept="" to
+    git -C "$dir" fetch --quiet && to="$(git -C "$dir" rev-parse --verify --quiet '@{u}')" || return 1
+    if ! git -C "$dir" diff --quiet HEAD "$to" -- layouts && ! git -C "$dir" diff --quiet HEAD -- layouts; then
+      kept="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/replaced/layouts.$(date +%Y%m%d-%H%M%S)-$$"
+      mkdir -p "$kept" && cp "$dir"/layouts/*.json "$kept/" && git -C "$dir" checkout --quiet HEAD -- layouts || return 1
+    fi
+    if git -C "$dir" merge --ff-only --quiet "$to"; then
+      [ -z "$kept" ] || echo "kept    the layout as Herdr had rewritten it, in $kept/"
+    else
+      [ -z "$kept" ] || { cp "$kept"/*.json "$dir/layouts/" && rm -r "$kept"; }
+      return 1
+    fi
+  }
   if [ ! -d "$dir/.git" ]; then git clone --quiet https://github.com/shoaibkhanz/emergence "$dir"
-  elif ! git -C "$dir" pull --ff-only --quiet; then
+  elif ! pull; then
     echo "error: $dir can't take the update (changes or commits of its own?). Move it aside and run this again." >&2; exit 1
   fi
   exec bash "$dir/install.sh"
