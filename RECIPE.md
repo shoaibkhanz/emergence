@@ -336,16 +336,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 - **PRs panel.**
   - GitHub or GitLab: the likelier by the origin remote first (`forgeOrder`: a `github` host → GitHub), else the other
     (a GitHub Enterprise host or ssh alias needn't say "github"); main.js calls `s.api`. The Agents graph likewise runs
-    `glab mr list` for a non-GitHub remote and falls back to `gh`. GitLab:
-    `glab api --paginate --output ndjson` for reads (plain `--paginate` glues pages as `][`), no `--paginate` on writes;
-    a line comment POSTs `position` as one JSON value with `old_line` and/or `new_line` (both on an unchanged line),
-    base/start SHAs from the MR version its head belongs to (`versions`), and a range as `line_range` whose ends carry
-    `old_line`/`new_line`, the line's type and its line code (`sha1(path)_<old>_<new>`, each number the line's place on
-    that side: lib.js `linePos`); codes alone collapse to the last line after the next push. Read back, both ends are
-    on one side. MR lists are one page of 100 per state, last updated first, and carry no +/- counts (blank). An outdated thread (written at an older head) gets no line, as on
-    GitHub; GitLab's old version's numbers only label it ("was line N"), and with no commit to carry it from it stays
-    apart from the diff. Verified live on a throwaway MR: every line kind, range, reply, edit, delete, resolve, MR comment,
-    tag badge.
+    `glab mr list` for a non-GitHub remote and falls back to `gh`. How
+    GitLab's reads, line positions and outdated threads work: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#gitlab-in-the-prs-panel).
   - Shows the focused repo's PRs (Open, Closed, All, search) and, first in the sidebar, the compare: `[head ▾] vs [base ▾]` on
     one line (the head shortens first), with "Includes uncommitted changes" under it (this branch) or "Committed changes
     only" (a picked branch). Click the row to show it; click a side's ▾ to pick that branch in a picker that opens right under the
@@ -434,11 +426,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     and slid clear of other shapes as Excalidraw places them, each on a right-angle arrow; letting go of ⌘, ↵, a click
     or any other key adds them (one undo), Esc drops them, and they're never saved while showing. ⌥+arrow selects the
     connected shape that way; ↵ edits its words. While a new arrow is drawn, the shape its end will attach to has an accent outline.
-    Speed: the bundled editor found where an arrow meets a rounded corner by a Newton solve on each of the dozens of
-    curve pieces the binding gap makes, ~40 ms a line in QuickJS (releasing an arrow took 250-500 ms, dragging joined
-    shapes lagged). Patched in `main.js` (`herdr-mods:` at `np`/`ip`/`curveChordHits`): two straight-edge crossings
-    skip the curves (a line meets a convex outline at most twice), and curve pieces are cut by 8 chords, within 0.6 px
-    of the exact crossing, and both crossings where a line cuts a corner. Releasing an arrow is now ~60 ms.
+    Why releasing an arrow is fast, and the patch for it: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#excalidraws-arrow-speed).
   - Under the drawing, the Agents graph's background (`backdrop.js`, its copy, kept equal by a test; `ground.js`): the
     same Settings rows, Grain, Background and Background strength. Plain patterns build in render from cached tiles;
     fading dots, gravity and topographic follow the boxes (rectangles, ellipses, diamonds, images; not arrows, words or
@@ -517,14 +505,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - `nextCommand` handles `graph`, `prs`, `skills`, `usage`, `attention`, `rail`, `thinner`, `fold`, `back`, `worktrees` and `update`.
   - Tab names (`autoName`, one `git rev-parse --show-toplevel` per folder, again after 30 s if it couldn't run; a rename
     not landed in 10 s is sent again) and `jump.recent`, both from `render`.
-  - Updates: finds the clone with `git -C <appHome>/mods/tabs-plus rev-parse --show-toplevel` (the mod is a link into
-    it), only on `main` with this repo as `origin`; at start and every hour, `git fetch` of the public HTTPS URL into
-    `origin/main` (an ssh origin would ask for a passphrase); behind with no local commits shows the chip. Its click
-    runs one `bash -c`: fetch again, `git merge --ff-only`, `install.sh`, and `layout.switch` main → emergence when
-    `mods/` or `layouts/` changed since the last whole update (`refs/emergence/updated`, so a retry after a
-    half-done one still reloads) and emergence shows. A pull into the clone isn't a save Herdr sees (the mods are
-    links), and switching to the shown layout is a no-op, hence the detour. `install.sh` run by hand does the same
-    detour when emergence already shows, and prints how to reload by hand if a switch fails.
+  - Updates: only a clone on `main` of this repo; an hourly `git fetch`; the chip's click fetches again, then runs
+    `git merge --ff-only`, `install.sh` and, when needed, a layout reload: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#updates).
 - **`mods/inbox`**: `agents()`, `terminals()` (parent), `panes()` (cwd, branch), `spaces()` (tabs, settled,
   changed_at), `keys()`, `focused()`, `shared("spaces.want")`, `setAgentOrder`, `run("agent.focus" | "tab.settle" |
   "tab.select" | "tabs-plus.rail" | "tabs-plus.fold" | "spaces-plus.focus" | "ports.toggle" | "pane.focus")`, and
@@ -556,43 +538,16 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   in `main.js` marked `// herdr-mods:`.
 - **`mods/agent-graph`**: `lib.js` builds the tree and lays it out. It runs `git rev-parse` per folder (30s cache) and
   `gh pr list` per repo (60s), and draws edges with `PathBuilder` + `window.paint_path`. `subagents.py` (python3
-  stdlib, tested by `test_subagents.py`; `transcripts.py` is the reading every harness shares, `adapters/` a module
-  for each, gathered in its `HARNESS`: how to scan one, find a sub-agent's transcript, parse a line, turn it into
-  events, name its tools' kinds, and say a transcript is gone. A new harness is a module and its row in
-  `adapters/__init__.py`, its lines' marks in `transcripts.py` `KEYS`, and its name in lib.js `READ`, which
-  `fixtures/harnesses.json` holds to the adapters in both languages' tests) takes the local claude and omp agents (`{address, pid, harness, top}`) and
-  prints their sub-agents and recent edits: Claude by pid → `~/.claude/sessions/<pid>.json` → `~/.claude/projects/*/
-  <sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`; omp by tty → `~/.omp/agent/terminal-sessions/<tty>` → the
-  session's `<session>/<Task>.jsonl` (nested a level down; `__*` skipped). Edited = Edit/Write paths plus the files a
-  Bash call changed (`bashEditDiff`), omp's edit/write paths; uncommitted from `git --no-optional-locks status --porcelain -z` (no index.lock while agents commit). Each log
-  is read from a byte offset kept in `data/agent-graph/subagents-2.json`, with its totals; a first read takes the
-  whole log, skipping lines that hold nothing it counts (an agent's own transcript: only usage lines before its last
-  8 MiB), and a finished sub-agent's entry drops the ids it deduplicated by. Metrics: Claude counts `tool_use`
-  parts by call id and usage once per `message.id` (a message is written once per content block, and may repeat far
-  down the log; `api-request-blob` lines repeat calls and are skipped), including the advisor's requests in
-  `usage.iterations`; an agent's own transcript counts only its session's records (a resume copies the earlier
-  session's in). Cost = tokens at the Claude API list prices in `PRICES` (one table, dated, longest model-id prefix;
-  cache writes x1.25 for 5 min, x2 for 1 h, `speed: "fast"` x2); `<synthetic>` costs nothing. "api" when the agent's
-  environment (`ps eww`) holds an ANTHROPIC_API_KEY whose last 20 characters are in `~/.claude.json`
-  `customApiKeyResponses.approved`, else "estimate". omp: `usage.cost.total` as recorded, `toolCall` parts. Checked
-  against Claude Code's own `cost-state` on this machine: within about 1% of a $1,092 session (its sub-agents
-  included); the rest is side requests Claude Code doesn't write to the transcript.
+  stdlib, tested by `test_subagents.py`; runs `ps` and `git status`) takes the local claude and omp agents
+  (`{address, pid, harness, top}`) and prints their sub-agents and recent edits, with calls, tokens and cost. Where
+  each log is, how it's read, counted and priced, and how to add a harness: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-sub-agent-reader).
 - **`mods/pr-review`**: `github.js` (gh api) and `gitlab.js` (glab api), the same functions and shapes; `gitlab-map.js`
   maps GitLab's JSON to them (pure, tested); `lib.js` parses diffs, builds the file tree and handles tag bodies.
 - **`mods/skills`**: finds skills with `find` and reads `~/.claude/plugins/installed_plugins.json`.
 - **`mods/usage`**:
-  - `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one record per session (tokens by
-    kind, cost, effort, tool calls by kind, errors, aborts, commits) and caches them in `data/usage/cache.json`. A
-    session's commits are the `git commit` calls its agent and its sub-agents ran, counted from the transcript (so a
-    removed worktree keeps them, and another session's commits never count). New or
-    changed logs are parsed across processes once there are 32 or more (a first scan: about 8 s for 8 GB of logs, was
-    27 s on one).
-  - `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
-    --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), then runs
-    `gh pr list` or `glab mr list` and `git worktree list`.
-  - Every copy shares one scan (a copy opened mid-scan waits for it), and the sessions show as soon as `scan.py`
-    returns; Output fills in after `output.py`. While nothing is read yet the panel counts the seconds, and past 5 s
-    says why ("The first scan reads every session these harnesses have kept…").
+  - `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one cached record per session;
+    `output.py` (`git`, and `gh` or `glab`) adds your commits, their line counts, PRs or MRs, and worktrees. Every copy
+    shares one scan: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#usages-scripts).
   - `lib.js` does the maths: Wilson intervals, quartile levels, cost anatomy, rhythm.
   - `main.js` draws with divs only.
 - **`programs.json`**: gives omp its icon (`mods/inbox/omp.svg`, omp's MIT favicon).
