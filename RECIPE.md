@@ -260,7 +260,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Typing filters on every word: names and branch, agent, title, state words ("needs you"), the folder counting
     least. Matches keep their parents (dimmed) and a matching space keeps all it holds; groups go by best match (a word
     starting a name first), else sidebar order; nothing reorders inside a group. A single branch-like word no checkout
-    has adds "New worktree <name>" (Herdr's worktree dialog, action `new`), when the tab you're on is in a repo.
+    has adds "New worktree <name>" (Herdr's worktree dialog, action `new`), when the tab you're on is in a repo. That
+    dialog makes a branch it's given at once, so "new" (up to "new worktree") adds "New worktree…" instead, which
+    gives none and the dialog asks. Either row is last, and picked only when nothing else matches.
   - The highlight is the row's key (`rowKey`), so worktrees arriving late don't move it; ↑/↓ (`step`) pass the section
     labels. ↵ goes (a worktree opens with `space.new`), Esc leaves.
 - **Agents panel.**

@@ -155,7 +155,8 @@ the size of every worktree of the repos you have open.
 
 ### Jump (⌘E)
 
-Every tab and unopened worktree, most recent first; ⌘E ↵ flips between your last two. Type to filter (a space's name
+Your last three tabs, then every space with its tabs and unopened worktrees; ⌘E ↵ flips between your last two tabs. "new" starts a
+worktree and asks its name. Type to filter (a space's name
 finds its worktrees too), or a new branch name to make a worktree. Unnamed tabs follow their branch.
 
 ## Keys
