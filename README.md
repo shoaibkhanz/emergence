@@ -4,7 +4,7 @@
 shows which agent needs you, what each one did and what it cost, and lets you question and review their work without
 leaving Herdr.
 
-![Emergence: many agents, one clear picture. The agent graph shows how the work connects, the Inbox who needs you, and a sub-agent's steps what it did](preview.png)
+![Emergence: many agents, one clear picture. Pictures of the agent graph, Inbox, PR review, Excalidraw, a sub-agent's steps, and usage and cost. Plus side chats, a skills library, ports, CPU by agent, and ⌘E to jump anywhere](preview.png)
 
 ![Twelve parts of Emergence: the Inbox, agent graph, sub-agent steps, Jump, side chats, PR review, usage, harness comparison, CPU by agent, Excalidraw, the skills library and settings](docs/images/overview.png)
 
