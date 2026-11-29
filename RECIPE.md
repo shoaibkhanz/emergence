@@ -1,8 +1,8 @@
 # Emergence
 
-A layout for running many coding agents at once. The tab bar gains four side panels: every agent as a graph
-(repo → worktree with its PR → agent → sub-agents), a pull request reviewer, a library of skills and Claude Code plugins,
-and usage analytics across omp, Claude Code, Codex, OpenCode and pi. In the sidebar, an inbox holds a card for each
+A layout for running many coding agents at once. The tab bar gains six side panels: every agent as a graph
+(repo → worktree with its PR → agent → sub-agents), an Excalidraw whiteboard, a pull request reviewer, a library of
+skills and Claude Code plugins, usage analytics across omp, Claude Code, Codex, OpenCode and pi, and side chats. In the sidebar, an inbox holds a card for each
 agent waiting on you and folds working ones away. For herdr-app 0.1.15.
 
 ![Emergence](preview.png)
