@@ -60,7 +60,29 @@ test("hoverLines: tasks and subjects collapse whitespace and stop at 72 characte
   expect(line("a".repeat(70) + "👨‍👩‍👧‍👦 tail")).toBe("a".repeat(70) + "👨‍👩‍👧‍👦…"); // the family is one character, kept whole
   expect(line("a".repeat(71) + "😀😀")).toBe("a".repeat(71) + "…");
   const task = "t".repeat(100);
+  expect(line("a".repeat(70) + "👨‍👩‍👧‍👦 tail")).toBe("a".repeat(70) + "👨‍👩‍👧‍👦…");
   expect(hoverLines({ ...base, status: null, agent: { name: "Claude Code", task } }, 0)[1]).toBe(`Claude Code is working: ${"t".repeat(71)}…`);
+});
+
+const WHOLE = { family: "👨‍👩‍👧‍👦", flag: "🇯🇵", "skin tone": "👍🏽", keycap: "1️⃣", "heart on fire": "❤️‍🔥", emoji: "😀" };
+const subjectLine = (subject) => hoverLines({ ...base, status: null, last: { at: 0, subject } }, 0)[1].replace("Last commit just now: ", "");
+
+for (const [name, c] of Object.entries(WHOLE)) {
+  test(`hoverLines: a ${name} at the cut-off is kept whole or left out whole`, () => {
+    expect(subjectLine("a".repeat(70) + c + "bb")).toBe("a".repeat(70) + c + "…"); // the 71st character still fits
+    expect(subjectLine("a".repeat(71) + c + "b")).toBe("a".repeat(71) + "…"); // the 72nd is the ellipsis's place
+    expect(subjectLine("a".repeat(71) + c)).toBe("a".repeat(71) + c); // exactly 72: not cut
+  });
+}
+
+test("hoverLines: works where Intl does not exist (QuickJS), and puts it back", () => {
+  const saved = globalThis.Intl;
+  try {
+    delete globalThis.Intl;
+    expect(typeof Intl).toBe("undefined");
+    expect(subjectLine("a".repeat(70) + WHOLE.family + "bb")).toBe("a".repeat(70) + WHOLE.family + "…");
+    expect(hoverLines({ ...base, status: null, agent: { name: "Claude Code", task: "go" } }, 0)[1]).toBe("Claude Code is working: go");
+  } finally { globalThis.Intl = saved; }
 });
 
 // A fake Git: the first matching row answers; unlisted commands fail with 128, like a repo that can't say.

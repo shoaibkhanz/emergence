@@ -41,23 +41,21 @@ export function parseStatus(text) {
 }
 
 async function resolve(git, ref) {
-  try {
-    const r = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]);
-    return r.code === 0 && r.stdout.trim() ? r.stdout.trim() : null;
-  } catch { return null; }
+  const r = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]);
+  return r.code === 0 && r.stdout.trim() ? r.stdout.trim() : null;
 }
 
 // The branch others merge into: origin/HEAD's target, else the usual names. `name` is what the branch is called here.
+// A non-zero exit means "not this one"; a rejected read means we can't tell, so no base at all rather than a guessed one.
 export async function defaultBase(git) {
-  let head = null;
   try {
     const r = await git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
-    if (r.code === 0) head = r.stdout.trim() || null;
-  } catch { /* the usual names are next */ }
-  for (const ref of [head, "origin/main", "origin/master", "main", "master"]) {
-    const oid = ref && await resolve(git, ref);
-    if (oid) return { ref, name: ref.replace(/^origin\//, ""), oid };
-  }
+    const head = r.code === 0 ? r.stdout.trim() || null : null;
+    for (const ref of [head, "origin/main", "origin/master", "main", "master"]) {
+      const oid = ref && await resolve(git, ref);
+      if (oid) return { ref, name: ref.replace(/^origin\//, ""), oid };
+    }
+  } catch { /* unknown */ }
   return null;
 }
 

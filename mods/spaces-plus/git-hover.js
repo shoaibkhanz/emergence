@@ -5,8 +5,8 @@ import { parseStatus, defaultBase, conflictsWith } from "./git-read.js";
 const MAX_TEXT = 72;
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-// Whole characters (an emoji with joiners is one), in case this runtime has no Intl.Segmenter.
-const chars = (s) => typeof Intl?.Segmenter === "function" ? [...new Intl.Segmenter().segment(s)].map((x) => x.segment) : Array.from(s);
+// Whole characters: a flag, a letter with marks, a skin tone, a keycap or a joined emoji (family) is one. No Intl: Herdr's runtime may lack it.
+const chars = (s) => s.match(/\p{RI}\p{RI}|.[\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:‍.[\p{M}\p{Emoji_Modifier}]*)*/gsu) ?? [];
 const clip = (s) => {
   const t = s.replace(/\s+/g, " ").trim(), all = chars(t);
   return all.length <= MAX_TEXT ? t : all.slice(0, MAX_TEXT - 1).join("") + "…";

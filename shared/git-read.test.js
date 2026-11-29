@@ -1,17 +1,10 @@
 import { test, expect } from "bun:test";
-import { READ, parseWorktrees, parseStatus, defaultBase, conflictsWith } from "./git-read.js";
+import { READ, parseStatus, defaultBase, conflictsWith } from "./git-read.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 
 test("READ: the three options, for the caller to put first", () => {
   expect(READ).toEqual(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"]);
-});
-
-test("parseWorktrees: moved unchanged", () => {
-  expect(parseWorktrees("worktree /r\nbranch refs/heads/main\n\nworktree /w\ndetached\nprunable gone\n")).toEqual([
-    { path: "/r", branch: "main", bare: false, prunable: false },
-    { path: "/w", branch: null, bare: false, prunable: true },
-  ]);
 });
 
 test("parseStatus: changed, new and conflicted files, whatever their names", () => {
@@ -98,6 +91,23 @@ test("defaultBase: without origin/HEAD, the first of origin/main, origin/master,
 test("defaultBase: nothing found, or every read rejecting, is null", async () => {
   expect(await defaultBase(route([]).git)).toBeNull();
   expect(await defaultBase(async () => { throw new Error("lost"); })).toBeNull();
+});
+
+test("defaultBase: a rejected read is unknown, never a reason to pick another name", async () => {
+  const answers = (reject) => async (args) => {
+    const line = args.join(" ");
+    if (reject.test(line)) throw new Error("lost");
+    if (args[0] === "symbolic-ref") return { code: 0, stdout: "origin/trunk\n" };
+    return /origin\/trunk\^|origin\/main\^|master\^/.test(line) ? { code: 1, stdout: "" } : { code: 0, stdout: "later\n" }; // main would resolve
+  };
+  expect(await defaultBase(answers(/symbolic-ref/))).toBeNull(); // the origin/HEAD read
+  expect(await defaultBase(answers(/origin\/trunk\^/))).toBeNull(); // its target
+  expect(await defaultBase(answers(/ origin\/master\^/))).toBeNull(); // a fixed name
+});
+
+test("defaultBase: a non-zero exit still tries the next name", async () => {
+  const { git } = route([[/symbolic-ref/, { code: 128, stdout: "" }], [/ origin\/main\^/, { code: 128, stdout: "" }], [/ main\^/, { code: 0, stdout: "m\n" }]]);
+  expect(await defaultBase(git)).toEqual({ ref: "main", name: "main", oid: "m" });
 });
 
 test("a branch named like an option never becomes one", async () => {
