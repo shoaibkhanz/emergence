@@ -4,6 +4,8 @@
 shows which agent needs you, what each one did and what it cost, and lets you question and review their work without
 leaving Herdr.
 
+![Many agents. One clear picture. Emergence in Herdr, over an engraved map whose dotted trail leads to the Inbox, with its top row of icons named: Files, Changes, PR review, Agent graph, Side chats, Excalidraw, Skills, Usage, Shortcuts and Settings](preview.png)
+
 ![Twelve parts of Emergence: the Inbox, agent graph, sub-agent steps, Jump, side chats, PR review, usage, harness comparison, CPU by agent, Excalidraw, the skills library and settings](docs/images/overview.png)
 
 ## Install
