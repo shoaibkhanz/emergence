@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { subAgents, columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox } from "./lib.js";
+import { subAgents, columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
 
@@ -26,19 +26,6 @@ const narrow = () => width() < 160;
 function back() {
   const f = focused();
   if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
-}
-
-// Harness marks off a title ("π > ⁂Fix the build" → "Fix the build"); the same as agent-graph/lib.js cleanTitle.
-const clean = (s) =>
-  (s ?? "").replace(/^(?:[^\p{L}\p{N}\p{Ps}~/]+|\p{L}{1,2}\s*>\s*|\p{L}{1,2}\s+(?=[\p{S}\p{Co}\u2042]))+/u, "")
-    .replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim();
-
-// What the agent is on: a tab someone named, else its own title when that says more than its name or a path.
-function task(a, tab) {
-  const p = a?.program;
-  if (tab?.named && tab.name !== p?.name) return tab.name;
-  const t = clean(a?.title);
-  return t && t !== p?.name && t.toLowerCase() !== p?.key && !/^[~/]/.test(t) && !t.includes("@") ? t : p?.name ?? tab?.name ?? "";
 }
 
 function ago(ms) {
@@ -183,7 +170,7 @@ export default class Inbox extends View {
         .child(a.status === "blocked"
           ? div().flex_none().text_size(11).font_medium().text_color(t.blocked).child("Needs you")
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
-      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(task(a, tab)));
+      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(taskOf(a, tab, shared("tabs.auto"))));
   }
 
   // A quiet row at the foot: the Settled shelf's header.
@@ -268,7 +255,7 @@ export default class Inbox extends View {
               .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
               .tooltip("Bring it back").on_click(() => run("tab.select", { id: tab.id }))
               .child(this.mark(t, a?.program, 14))
-              .child(div().flex_1().min_w(0).truncate().child(task(a, tab) || tab.name))
+              .child(div().flex_1().min_w(0).truncate().child(taskOf(a, tab, shared("tabs.auto")) || tab.name))
               .child(div().flex_none().text_size(11).text_color(t.dim).child(tab.settled_at ? ago(now - tab.settled_at) : ""));
           })))));
   }

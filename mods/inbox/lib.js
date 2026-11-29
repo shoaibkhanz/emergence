@@ -86,3 +86,17 @@ export function inboxHeight({ cards, cardH, settled, shelf }) {
 // Switched off, the inbox passes the keyboard on. Spaces' ctrl-j and Ports' ctrl-k both ask for "inbox.focus", so it's
 // told apart by the section that last had the keyboard (shared sidebar.keys): down from Spaces, else up to it.
 export const pastInbox = (from) => (from === "spaces" ? "ports.down" : "spaces-plus.focus");
+
+// Harness marks off a title ("π > ⁂Fix the build" → "Fix the build"); the same as agent-graph/lib.js cleanTitle.
+const clean = (s) =>
+  (s ?? "").replace(/^(?:[^\p{L}\p{N}\p{Ps}~/]+|\p{L}{1,2}\s*>\s*|\p{L}{1,2}\s+(?=[\p{S}\p{Co}\u2042]))+/u, "")
+    .replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim();
+
+// What the agent is on: a tab someone named (not one Emergence named after its branch or repo: auto, shared
+// "tabs.auto", tab id -> that name), else its own title when that says more than its name or a path.
+export function taskOf(a, tab, auto) {
+  const p = a?.program;
+  if (tab?.named && tab.name !== p?.name && tab.name !== auto?.[tab.id]) return tab.name;
+  const t = clean(a?.title);
+  return t && t !== p?.name && t.toLowerCase() !== p?.key && !/^[~/]/.test(t) && !t.includes("@") ? t : p?.name ?? tab?.name ?? "";
+}
