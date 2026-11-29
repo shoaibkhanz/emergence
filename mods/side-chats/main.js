@@ -105,11 +105,12 @@ export default class SideChats extends View {
   render(cx) {
     const t = theme();
     const slots = (find(layout(), "side-slots")?.children ?? []).map((c) => c.id);
-    const rows = rowsOf(terminals(), slots, shared("side.tabs") ?? {}, Date.now());
+    const rows = shared("sidebar.off")?.["side-chats"] ? [] : rowsOf(terminals(), slots, shared("side.tabs") ?? {}, Date.now()); // off: Emergence settings
     this.rows = rows;
     if (!rows.some((r) => r.slot === this.cur)) this.cur = rows[0]?.slot ?? null;
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
+    if (this.ringed && shared("sidebar.keys") !== "side-chats") setShared("sidebar.keys", "side-chats"); // as Ports does
     const hidden = folded();
     if (this.ringed && !holdsKeys(rows.length, hidden)) back(); // its last chat ended, or the sidebar folded, while it had the keys
     this.publish("side-chats.want", wantOf(rows.length, hidden));
@@ -121,7 +122,8 @@ export default class SideChats extends View {
       .child(div().font_medium().child("Side chats")).child(extra);
     const stack = find(layout(), "side-slots"), shownOnSide = !find(layout(), "panel")?.hidden && find(layout(), "panel-body")?.active === "side";
     return root
-      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length))))
+      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length)))
+        .child(div().flex_1()).when(this.ringed, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ open"))))
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("side-chats-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
         .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W))))

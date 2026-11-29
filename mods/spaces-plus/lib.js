@@ -88,6 +88,15 @@ export function actionTarget(r) {
   return { on: JSON.parse(r.g.repo)[0], path: r.g.top, label: r.g.branch, branch: r.g.branch ?? null, space: r.w.id };
 }
 
+// What the keys do on the cursor's row (main.js key(), in its order), for the header while the list has the keyboard.
+export function hintOf(r, folded) {
+  if (!r) return "";
+  if (r.kind === "others") return r.open ? "← hide" : "→ show";
+  if (r.kind === "clean") return "↵ choose";
+  if (actionTarget(r)) return "← delete  → archive";
+  return r.kids ? (folded ? "→ unfold" : "← fold") : "↵ open";
+}
+
 // Archived worktrees open again in a space (from ⌘E Jump): not the space the archive closed, which can still be
 // on its way out. Their keys leave the archive.
 export function reopened(archived, rows) {

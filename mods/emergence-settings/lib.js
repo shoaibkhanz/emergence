@@ -71,13 +71,26 @@ function sizedRow(get) {
     : { id: "sidebar.sized", name, about, on: false, note: "none: drag a line to set one" };
 }
 
+// Which of the sidebar's sections show (shared sidebar.off, {inbox?, ports?, "side-chats"?: true}; each reads its own).
+const SHOW = [["inbox", "Inbox", "The agents waiting on you. Off: ⌘⇧I goes straight to the first one."],
+  ["ports", "Ports", "The servers on this Mac, checked every 5 seconds. Off: not checked at all."],
+  ["side-chats", "Side chats", "The open side chats. Off: only the list goes; chats keep running."]];
+function showRows(get) {
+  const off = get("sidebar.off") ?? {};
+  return SHOW.map(([id, name, about]) => flip(`show.${id}`, name, about, !off[id], [["sidebar.off", { ...off, [id]: !off[id] }]]));
+}
+
 export function sections(get, known) {
+  const names = get("tabs.names") === true, system = get("status.system") !== false;
   const dots = get("sidebar.folded") === "dots", split = get("pr-review.split") === true, big = get("skills.big") === true;
   return [
     ...(get("agent-graph.historyOffered") ? [{ title: "Agents", rows: [historyRow(get), patternRow(get), dotsRow(get), grainRow(get)] }] : []),
-    { title: "Sidebar", rows: [flip("sidebar.dots", "Fold to dots",
+    { title: "Sidebar", rows: [...showRows(get), flip("sidebar.dots", "Fold to dots",
       "⌘B folds the sidebar to a square per space, not a rail of avatars (⌘⌥B steps).",
       dots, [["sidebar.folded", dots ? "rail" : "dots"]]), sizedRow(get)] },
+    { title: "Window", rows: [
+      flip("tabs.names", "Panel names", "Every panel button says its name, not only the open one.", names, [["tabs.names", !names]]),
+      flip("status.system", "System stats", "CPU, memory, disk and battery in the status bar. Off: not checked at all.", system, [["status.system", !system]])] },
     { title: "PRs", rows: [flip("prs.split", "Side by side diffs",
       "Old on the left, new on the right; a narrow panel stays unified.",
       split, [["pr-review.split", !split]])] },

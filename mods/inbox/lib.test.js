@@ -167,3 +167,22 @@ test("splitColumn: an empty Ports or Side chats takes no dragged room, and gets 
   expect(at(FOOT_H, 0)).toEqual({ spaces: 200, side: 0, ports: 450 }); // Working alone, with the slack: not 151
   expect(at(101, 71)).toEqual({ spaces: 200, side: 120, ports: 151 }); // both have rows: the sizes dragged
 });
+
+import { pastInbox } from "./lib.js";
+test("pastInbox: switched off, the inbox passes the keyboard on the way it was going", () => {
+  expect(pastInbox("spaces")).toBe("ports.down"); // ctrl-j in Spaces
+  expect(pastInbox("ports")).toBe("spaces-plus.focus"); // ctrl-k in Ports
+  expect(pastInbox("side-chats")).toBe("spaces-plus.focus"); // ctrl-k there, with no ports to stop at
+  expect(pastInbox(undefined)).toBe("spaces-plus.focus"); // from nowhere known: the section always there
+});
+
+test("splitColumn: the inbox switched off takes nothing: Spaces gets its rows, Ports the slack", () => {
+  const base = { H: 800, portsMin: 101, sideWant: 71, collapsed: false, inboxOff: true };
+  for (const spacesWant of [200, 900]) {
+    const { spaces, side, ports } = splitColumn({ ...base, spacesWant, need: 500 });
+    expect({ spaces, side, total: spaces + side + ports }).toEqual({ spaces: Math.min(spacesWant, 800 - 71 - 101), side: 71, total: 800 });
+  }
+  const tight = splitColumn({ ...base, H: 150, spacesWant: 300, need: 500 });
+  expect(tight.spaces).toBeGreaterThanOrEqual(60);
+  expect(tight.spaces + tight.side + tight.ports).toBeLessThanOrEqual(161); // Spaces' 60 and Ports' 101 are the floor
+});

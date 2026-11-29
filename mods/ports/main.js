@@ -32,6 +32,7 @@ function find(node, id) {
 }
 
 const width = () => find(layout(), "sidebar")?.size?.px ?? Infinity;
+const isOff = () => Boolean(shared("sidebar.off")?.ports); // Emergence settings
 const folded = () => width() < RAIL_W || !!find(layout(), "sidebar")?.hidden;
 
 // Back to the pane the keyboard came from (as inbox's back).
@@ -81,7 +82,7 @@ export default class Ports extends View {
   }
 
   async poll(cx) {
-    if (this.busy || folded()) return;
+    if (this.busy || folded() || isOff()) return;
     this.busy = true;
     try {
       const [ls, ps] = await Promise.all([
@@ -97,6 +98,7 @@ export default class Ports extends View {
       const ctx = ownerContext({ terminals: terms, roots: this.roots, home: home() });
       const rows = sortServers(servers({ listeners, procs: parsePs(ps.stdout), cwds: parseCwds(cw.stdout), ctx, home: home() }));
       const sig = JSON.stringify([rows.map((r) => [r.key, r.owner, r.by, r.web, r.network, r.ports, r.owner.kind === "orphan" && ago(r.age)])]);
+      if (isOff()) return; // switched off while this looked
       this.rows = rows;
       this.publishKeys(rows);
       if (sig !== this.sig || this.error) { this.sig = sig; this.error = null; cx.notify(); }
@@ -259,6 +261,10 @@ export default class Ports extends View {
   }
 
   render(cx) {
+    // Switched off (Emergence settings): no rows and no polling, only Working; back on, a look at once.
+    if (isOff() && !this.off) { this.rows = []; this.error = null; this.sig = null; this.publishKeys([]); }
+    else if (!isOff() && this.off) cx.timer.after(0, (cx) => this.poll(cx));
+    this.off = isOff();
     const t = theme(), collapsed = folded(), rows = this.rows;
     this.want(blockHeight(rows.length, collapsed, Boolean(this.error)));
     // The cursor stays on its row; when that row goes, it takes the row now in its place.
@@ -269,6 +275,8 @@ export default class Ports extends View {
     if (!rows.some((r) => r.key === this.hovered)) this.hovered = null;
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
+    if (this.ringed && this.off) back();
+    if (this.ringed && shared("sidebar.keys") !== "ports") setShared("sidebar.keys", "ports"); // which way a switched-off inbox passes the keyboard
     this.openAsked(cx, rows);
     const root = v_flex().id("ports").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change((size) => this.shown(size)).track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
@@ -282,7 +290,8 @@ export default class Ports extends View {
     }
     const model = this.model();
     return root
-      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length))))
+      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length)))
+        .child(div().flex_1()).when(this.ringed, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(rows.find((r) => r.key === this.cur)?.owner.kind === "docker" ? "↵ details" : "↵ details  ← stop")))) // what key() does
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("ports-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
           .children(rows.map((s, n) => this.row(t, s, n, model))))

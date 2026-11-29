@@ -5,8 +5,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { subAgents, columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD } from "./lib.js";
-import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused } from "herdr";
+import { subAgents, columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox } from "./lib.js";
+import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
 
 function find(node, id) {
@@ -47,6 +47,7 @@ function ago(ms) {
 }
 
 const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
+const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
 const RANK = { blocked: 0, done: 1, idle: 2 };
@@ -63,7 +64,8 @@ export default class Inbox extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "focus") this.fh.focus();
+        if (c === "focus") isOff() ? run(pastInbox(shared("sidebar.keys"))) : this.fh.focus();
+        else if (c === "next") this.cards?.length ? this.go(this.cards[0]) : notify({ title: "No agent needs you" }); // ⌘⇧I with the inbox off
         else if (c === "toggle") run(this.fh.is_focused() ? "tabs-plus.fold" : "ports.toggle"); // then Ports, then Side chats, asks the same
         else if (c === "back") back(); // ctrl-l (keys.json mod:inbox: a binding beats on_key_down)
         cx.notify();
@@ -130,7 +132,7 @@ export default class Inbox extends View {
       return;
     }
     this.mismatch = null;
-    const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, collapsed, sized });
+    const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, collapsed, sized, inboxOff: isOff() });
     // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
     // saved above, so it comes back as itself). Each send is noted for dragsOf.
     const resize = (n, id, to) => {
@@ -220,6 +222,11 @@ export default class Inbox extends View {
     const root = v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
 
+    if (isOff()) { // switched off (Emergence settings): draws nothing, but still sizes the column and orders the agents
+      if (this.ringed) back();
+      this.fitSpaces(cx, collapsed, 0);
+      return this.measured(root.id("inbox-off"));
+    }
     // Folded (⌘B, ⌘⌥B): only how many need you, at the foot: a badge on the rail, the number on the dots size.
     if (collapsed) {
       this.fitSpaces(cx, collapsed, 40);
@@ -241,7 +248,8 @@ export default class Inbox extends View {
         .when(cards.length > 0, (el) => el.child(String(cards.length)))
         .child(div().flex_1())
         .when(needs > 0, (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
-        .when(Boolean(bound), (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
+        .when(this.ringed && cards.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
+        .when(Boolean(bound) && !this.ringed, (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
           .text_size(11).tooltip("Next agent that needs you")
           .child(bound.split("-").map((p) => GLYPH[p] ?? p.toUpperCase()).join("")))))
       .child(div().relative().flex_1().min_h(0).child(v_flex().id("inbox-list").size_full().px(6).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scroll().track_scroll(this.list)

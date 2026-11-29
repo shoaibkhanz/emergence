@@ -17,7 +17,10 @@ export const INBOX_MIN = 90, SPACES_MIN = 60, SPACES_FIRST = 285;
 // A section the person dragged (sized: shared sidebar.sized, {spaces?, ports?, "side-chats"?: px}) keeps that size in
 // place of its want, as far as the column holds it with Spaces' 60 and the inbox's 90 (the saved size stays, so room
 // coming back restores it); a dragged Ports or Side chats keeps one line. Folded, dragged sizes don't apply.
-export function splitColumn({ H, spacesWant, need, portsMin, sideWant = 0, collapsed, sized = {} }) {
+// inboxOff: switched off in Emergence settings, it needs no room (it still sizes the rest).
+export function splitColumn({ H, spacesWant, need, portsMin, sideWant = 0, collapsed, sized = {}, inboxOff = false }) {
+  const inboxMin = inboxOff ? 0 : INBOX_MIN;
+  if (inboxOff) need = 0;
   // A dragged Ports or Side chats keeps one line (EMPTY_H), so neither is dragged out of sight for good. With nothing
   // to show (Ports: Working alone, FOOT_H) its dragged size waits until it has rows again.
   const { ports: draggedPorts, "side-chats": draggedSide, ...others } = sized;
@@ -25,12 +28,12 @@ export function splitColumn({ H, spacesWant, need, portsMin, sideWant = 0, colla
   sized = collapsed ? {} : { ...sized, ...Object.fromEntries(["ports", "side-chats"].filter((k) => sized[k] != null).map((k) => [k, Math.max(EMPTY_H, sized[k])])) };
   const min = collapsed ? 0 : sized.ports ?? portsMin, sideAsk = sized["side-chats"] ?? sideWant;
   const side = collapsed || !sideAsk ? 0
-    : H ? Math.max(0, Math.min(sideAsk, H - SPACES_MIN - INBOX_MIN - min)) : sideAsk;
+    : H ? Math.max(0, Math.min(sideAsk, H - SPACES_MIN - inboxMin - min)) : sideAsk;
   const rest = H ? H - side : 0, pool = rest - min;
-  const spaces = Math.round(sized.spaces != null ? (rest ? Math.max(SPACES_MIN, Math.min(sized.spaces, pool - INBOX_MIN)) : sized.spaces)
-    : rest ? Math.max(SPACES_MIN, Math.min(spacesWant, pool - INBOX_MIN, Math.max(pool - need, pool / 2))) : Math.min(spacesWant, SPACES_FIRST));
-  const ports = collapsed ? 0 : sized.ports != null ? (rest ? Math.max(0, Math.min(sized.ports, rest - spaces - INBOX_MIN)) : sized.ports)
-    : rest ? Math.max(min, Math.round(rest - spaces - Math.max(need, INBOX_MIN))) : min;
+  const spaces = Math.round(sized.spaces != null ? (rest ? Math.max(SPACES_MIN, Math.min(sized.spaces, pool - inboxMin)) : sized.spaces)
+    : rest ? Math.max(SPACES_MIN, Math.min(spacesWant, pool - inboxMin, Math.max(pool - need, pool / 2))) : Math.min(spacesWant, SPACES_FIRST));
+  const ports = collapsed ? 0 : sized.ports != null ? (rest ? Math.max(0, Math.min(sized.ports, rest - spaces - inboxMin)) : sized.ports)
+    : rest ? Math.max(min, Math.round(rest - spaces - Math.max(need, inboxMin))) : min;
   return { spaces, side, ports };
 }
 
@@ -79,3 +82,7 @@ export function inboxHeight({ cards, cardH, settled, shelf }) {
   const foot = settled ? FOOT_H + (shelf ? Math.min(SHELF_MAX, settled * ROW_H) + SHELF_PAD : 0) : 0;
   return HEADER_H + list + LIST_PAD + foot;
 }
+
+// Switched off, the inbox passes the keyboard on. Spaces' ctrl-j and Ports' ctrl-k both ask for "inbox.focus", so it's
+// told apart by the section that last had the keyboard (shared sidebar.keys): down from Spaces, else up to it.
+export const pastInbox = (from) => (from === "spaces" ? "ports.down" : "spaces-plus.focus");
