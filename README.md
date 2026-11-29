@@ -350,7 +350,9 @@ bash install.test.sh                              # the installer and updater, i
 ln -s ../../scripts/pre-push .git/hooks/pre-push  # once: tests and herdr-app check on every mod before a push
 scripts/verify.sh                                 # all of the above in one go, plus subagents.py's answers vs main's
 scripts/verify-live.sh                            # in the Herdr running here: every dialog hands the keyboard back,
-                                                  # and draws as the baseline (--record once on main; reloads the layout)
+                                                  # and draws as the baseline for this window size
+                                                  # (--record once per size, on main; reloads the layout)
+bash scripts/verify-live.test.sh                  # the live check's image sets, with a stub Herdr (needs ImageMagick)
 ```
 
 Before merging a refactor: on `main`, `scripts/verify.sh --record-golden` and `scripts/verify-live.sh --record`; then on

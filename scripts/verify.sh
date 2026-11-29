@@ -28,6 +28,8 @@ step "side helper tests" python3 mods/side/test_side.py
 step "sub-agent reader tests" python3 mods/agent-graph/test_subagents.py
 step "excalidraw converter tests" python3 skills/herdr-excalidraw/test_dot2excalidraw.py
 step "installer tests" bash install.test.sh
+if command -v magick >/dev/null; then step "live check's image sets" bash scripts/verify-live.test.sh
+else printf "skip  live check's image sets (no ImageMagick here)\n"; fi
 if command -v shellcheck >/dev/null; then
   step "shellcheck" shellcheck -S warning -e SC1010 install.sh install.test.sh scripts/*.sh scripts/pre-push
 else

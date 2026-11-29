@@ -7,11 +7,13 @@
 # no mod's code is touched. It reloads the layout first (main, then emergence), which closes open windows.
 #   scripts/verify-live.sh            check; exits 1 if any dialog failed
 #   scripts/verify-live.sh --record   record the pixel baseline (once, on main, before a change to how dialogs draw)
+# Some dialogs are a share of the window, so each window size has its own baseline (<git-common-dir>/verify/live/
+# <width>x<height>, in the shot's pixels): --record writes only the current size's, and a size with none fails.
 # Needs herdr-app and ImageMagick. SCALE: the display's backing scale (2 on a Retina Mac, the default).
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 app="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-base="$(cd "$(git -C "$here" rev-parse --git-common-dir)" && pwd)/verify/live"
+base="$(cd "$here" && cd "$(git rev-parse --git-common-dir)" && pwd)/verify/live" || exit 2 # git's answer can be relative to $here
 link="$app/mods/verify"
 scale="${SCALE:-2}"
 out="$(mktemp -d)"
@@ -60,12 +62,14 @@ for d in confirm menu sweep port details system keys settings jump excalidraw; d
   frame="-"
   if [[ " ${PIXEL[*]} " == *" $d "* ]]; then
     herdr-app shot "$out/$d-full.png" >/dev/null
-    magick "$out/$d-full.png" -crop "$(crop "$d" "$out/$d-full.png")" +repage "$out/$d.png"
-    if [ "${1:-}" = "--record" ]; then cp "$out/$d.png" "$base/$d.png"; frame="recorded"
-    elif [ -f "$base/$d.png" ]; then
-      px=$(magick compare -metric AE -fuzz 3% "$base/$d.png" "$out/$d.png" "$out/$d-diff.png" 2>&1 >/dev/null | cut -d' ' -f1)
-      if [ "${px%.*}" = 0 ]; then frame="same as baseline"; else frame="DIFFERS: $px px ($out/$d-diff.png)"; fail=1; fi
-    else frame="no baseline (--record on main)"; fi
+    if ! win=$(magick identify -format "%wx%h" "$out/$d-full.png" 2>/dev/null) ||
+      ! magick "$out/$d-full.png" -crop "$(crop "$d" "$out/$d-full.png")" +repage "$out/$d.png"; then frame="FAIL: no picture of the window"; fail=1
+    elif [ "${1:-}" = "--record" ]; then
+      if mkdir -p "$base/$win" && cp "$out/$d.png" "$base/$win/$d.png"; then frame="recorded ($win)"; else frame="FAIL: not recorded ($win)"; fail=1; fi
+    elif [ -f "$base/$win/$d.png" ]; then
+      px=$(magick compare -metric AE -fuzz 3% "$base/$win/$d.png" "$out/$d.png" "$out/$d-diff.png" 2>&1 >/dev/null | cut -d' ' -f1)
+      if [ "${px%.*}" = 0 ]; then frame="same as baseline ($win)"; else frame="DIFFERS ($win): $px px ($out/$d-diff.png)"; fail=1; fi
+    else frame="FAIL: no image for $win (--record on main)"; fail=1; fi
   fi
   herdr-app do verify.close >/dev/null; sleep 1.6
   post=$(focus)
