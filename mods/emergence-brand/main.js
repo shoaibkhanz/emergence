@@ -1,0 +1,31 @@
+// Herdr's top row of the sidebar (cloned from workspace-chrome 0.1.15), open size only. Ours because Herdr's sidebar
+// button only narrows the sidebar, and a mod of Herdr's can't be edited. Left out: its footer (still Herdr's, in the
+// layout) and its narrow drawing.
+import { View, div, image, svg } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { theme, run, window, keys } from "herdr";
+import { glyphs } from "./glyphs.js";
+
+// The traffic lights fill the left of the row on a Mac, except in full screen.
+export const leftPad = (w) => (w?.platform === "macos" && !w?.fullscreen ? 76 : 14);
+
+export function hideTip(bound) {
+  const key = bound.find((b) => b.action === "tabs-plus.rail")?.keys;
+  return key ? `Hide the sidebar (${glyphs(key)})` : "Hide the sidebar";
+}
+
+export default class Brand extends View {
+  button(id, label, action, tip) {
+    const t = theme();
+    const b = div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label);
+    return tip ? b.tooltip(tip) : b;
+  }
+  render() {
+    const t = theme();
+    return h_flex().size_full().bg(t.chrome).pl(leftPad(window())).pr(10).gap(4).items_center().text_size(13.5)
+      .child(h_flex().flex_1().gap(8).items_center().child(image("frame/welcome/herdr.png").size(20).rounded(5)).child(div().font_semibold().text_color(t.foreground).child("Herdr")))
+      .child(this.button("search", svg("mods/workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" })))
+      .child(this.button("sidebar-toggle", svg("mods/workspace-chrome/sidebar.svg").size(15), () => run("tabs-plus.rail"), hideTip(keys())));
+  }
+}

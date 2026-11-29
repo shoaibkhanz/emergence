@@ -1,12 +1,19 @@
 // Stand-ins for Herdr's modules, so a test can draw a view: import this, then the view with `await import(…)`. One set
 // for every test file: bun runs them in one process, where a module mocked again doesn't gain names it lacked. Add a
-// name here when a view needs one. A Scrollbar drawn is kept, by its list's id, in stand.bars. Each file sets what Herdr's functions answer, in a beforeEach: stand.herdr = { … }.
+// name here when a view needs one. A Scrollbar drawn is kept, by its list's id, in stand.bars. A click handler is kept by its element's id in stand.clicks (the id
+// given last before on_click; a test presses it with stand.clicks[id]()). Each file sets what Herdr's functions answer, in a beforeEach: stand.herdr = { … }.
 import { mock } from "bun:test";
 
 // An element takes any call and is itself; the text given to its child() is kept in stand.said.
-const el = new Proxy(() => el, { get: (_t, k) => (...a) => { if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]); return el; } });
+let lastId;
+const el = new Proxy(() => el, { get: (_t, k) => (...a) => {
+  if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
+  if (k === "id") lastId = a[0];
+  if (k === "on_click") stand.clicks[lastId] = a[0];
+  return el;
+} });
 export const colors = new Proxy({}, { get: () => "#808080" });
-export const stand = { herdr: {}, input: null, said: [], bars: [] };
+export const stand = { herdr: {}, input: null, said: [], bars: [], clicks: {} };
 
 const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "keys", "knownAgents", "layout", "machines",
   "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "settings", "shared", "spaces", "terminals", "theme",
