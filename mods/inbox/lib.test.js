@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { subAgents, columnHeight, FOOT_H } from "./lib.js";
+import { columnHeight, FOOT_H } from "./lib.js";
+import { subAgents } from "./waiting.js";
 
 test("subAgents: live agent sub-terminals agents() misses, blocked from error too; not tab agents, shells or the dead", () => {
   const terms = [

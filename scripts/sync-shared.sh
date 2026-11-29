@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copies each shared/*.js (not tests) into every mod that opted in by having a file of that name
 # (keyboard.js and keyboard-lib.js: the keyboard rules; slots.js: side chats' slots; code-view.js: the code view; glyphs.js: how a key binding is drawn;
-# dialog.js: a dialog's half of the keyboard handoff).
+# dialog.js: a dialog's half of the keyboard handoff; waiting.js: who needs you, counted the same in the inbox and the tab bar).
 #   scripts/sync-shared.sh          write the copies
 #   scripts/sync-shared.sh --check  exit 1 if any copy differs from shared/ (CI)
 set -euo pipefail

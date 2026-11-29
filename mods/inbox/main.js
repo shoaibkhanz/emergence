@@ -5,9 +5,10 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { subAgents, columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
+import { columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
+import { subAgents, needYou } from "./waiting.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -227,7 +228,7 @@ export default class Inbox extends View {
     }
     // Header, the list's content (cards are alike: one is measured), the feet and the open shelf.
     this.fitSpaces(cx, collapsed, inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
-    const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = cards.filter((a) => a.status === "blocked").length;
+    const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = needYou(tabbed, terminals());
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
     return this.measured(root.id("inbox")) // the id: on_size_change needs one
       .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(12).text_color(t.dim)
