@@ -775,7 +775,8 @@ export default class Spaces extends View {
         .child(v_flex().id("spaces-list").size_full().px(collapsed ? 0 : 8).pt(dots ? top + 8 : 0).pb(dots ? 8 : LIST_PAD).overflow_y_scroll().track_scroll(this.list)
           .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
           .children(this.grouped(t, collapsed)))
-        .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden() // Herdr's bar, cut to about 2px by the strip it's in; it still drags
-          .child(Scrollbar.vertical("spaces-list").mode("always").absolute().inset_0())));
+        // Herdr's bar, cut to about 2px by the strip it's in; it still drags. Folded, there's no room for one (the wheel scrolls).
+        .children(collapsed ? [] : [div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden()
+          .child(Scrollbar.vertical("spaces-list").mode("always").absolute().inset_0())]));
   }
 }
