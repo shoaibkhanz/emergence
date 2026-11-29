@@ -104,7 +104,7 @@ const UPDATE = `set -e; d="$1"
 git -C "$d" ${FETCH.join(" ")}
 git -C "$d" merge --ff-only --quiet origin/main
 EMERGENCE_UPDATE=1 bash "$d/install.sh" >/dev/null
-if ! git -C "$d" diff --quiet refs/emergence/updated HEAD -- mods layouts 2>/dev/null && herdr-app status 2>/dev/null | grep -q '"layout": "emergence"'; then
+if ! git -C "$d" diff --quiet refs/emergence/updated HEAD -- mods layouts themes 2>/dev/null && herdr-app status 2>/dev/null | grep -q '"layout": "emergence"'; then
   herdr-app do layout.switch --name main >/dev/null; sleep 1; herdr-app do layout.switch --name emergence >/dev/null
 fi
 git -C "$d" update-ref refs/emergence/updated HEAD`;

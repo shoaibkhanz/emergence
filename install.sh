@@ -21,7 +21,7 @@ if [ -z "$src" ] || [ ! -f "$(dirname "$src")/layouts/emergence.json" ]; then
 fi
 repo="$(cd "$(dirname "$src")" && pwd -P)" # the real path, as the Update chip finds it: one spelling, so no relinking
 home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-mkdir -p "$home/mods" "$home/layouts" # a home Herdr hasn't made yet
+mkdir -p "$home/mods" "$home/layouts" "$home/themes" # a home Herdr hasn't made yet
 
 link() { # link <repo path> <home path> <label>
   if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then echo "ok      $3"; return; fi
@@ -38,6 +38,16 @@ done
 for file in "$repo"/layouts/*.json; do
   name="$(basename "$file")"; link "$file" "$home/layouts/$name" "layouts/$name"
 done
+offer() { # offer <repo path> <person's path> <label>: linked, unless something of theirs has the name
+  if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then echo "ok      $3"
+  elif [ -e "$2" ] || [ -L "$2" ]; then echo "kept    $3 (yours, not this clone's)"
+  else ln -s "$1" "$2" && echo "linked  $3"; fi
+}
+# Themes are only offered: Herdr lists them in its settings, and the layout sets none, so the person's stays.
+for file in "$repo"/themes/*.json; do
+  [ -e "$file" ] || continue
+  name="$(basename "$file")"; offer "$file" "$home/themes/$name" "themes/$name"
+done
 # Agent skills (skills/*: how an agent works with a mod, e.g. herdr-excalidraw) go where Claude Code finds them, when
 # it's installed. A skill of the same name that isn't this clone's link is the person's: left alone.
 skills="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
@@ -45,14 +55,11 @@ if [ -n "${CLAUDE_SKILLS_DIR:-}" ] || [ -d "$HOME/.claude" ]; then
   mkdir -p "$skills"
   for dir in "$repo"/skills/*/; do
     [ -d "$dir" ] || continue
-    name="$(basename "$dir")"; to="$skills/$name"
-    if [ -L "$to" ] && [ "$(readlink "$to")" = "${dir%/}" ]; then echo "ok      skills/$name"
-    elif [ -e "$to" ] || [ -L "$to" ]; then echo "kept    skills/$name (yours, not this clone's)"
-    else ln -s "${dir%/}" "$to" && echo "linked  skills/$name"; fi
+    name="$(basename "$dir")"; offer "${dir%/}" "$skills/$name" "skills/$name"
   done
 fi
-# Our links to files this repo no longer has (a renamed mod, layout or skill) go.
-for l in "$home"/mods/* "$home"/layouts/* "$skills"/*; do
+# Our links to files this repo no longer has (a renamed mod, layout, theme or skill) go.
+for l in "$home"/mods/* "$home"/layouts/* "$home"/themes/* "$skills"/*; do
   if [ -L "$l" ] && [ ! -e "$l" ]; then case "$(readlink "$l")" in "$repo"/*) rm "$l" && echo "removed $(basename "$l") (no longer in the repo)";; esac; fi
 done
 
