@@ -57,14 +57,14 @@ test("hoverLines: tasks and subjects collapse whitespace and stop at 72 characte
   expect(line("fix:\n  the   thing\t\n")).toBe("fix: the thing");
   expect(line("a".repeat(72))).toBe("a".repeat(72));
   expect(line("a".repeat(73))).toBe("a".repeat(71) + "…");
-  expect(line("a".repeat(70) + "👨‍👩‍👧‍👦 tail")).toBe("a".repeat(70) + "👨‍👩‍👧‍👦…"); // the family is one character, kept whole
+  expect(line("a".repeat(70) + "👨\u{200D}👩\u{200D}👧\u{200D}👦 tail")).toBe("a".repeat(70) + "👨\u{200D}👩\u{200D}👧\u{200D}👦…"); // the family is one character, kept whole
   expect(line("a".repeat(71) + "😀😀")).toBe("a".repeat(71) + "…");
   const task = "t".repeat(100);
-  expect(line("a".repeat(70) + "👨‍👩‍👧‍👦 tail")).toBe("a".repeat(70) + "👨‍👩‍👧‍👦…");
+  expect(line("a".repeat(70) + "👨\u{200D}👩\u{200D}👧\u{200D}👦 tail")).toBe("a".repeat(70) + "👨\u{200D}👩\u{200D}👧\u{200D}👦…");
   expect(hoverLines({ ...base, status: null, agent: { name: "Claude Code", task } }, 0)[1]).toBe(`Claude Code is working: ${"t".repeat(71)}…`);
 });
 
-const WHOLE = { family: "👨‍👩‍👧‍👦", flag: "🇯🇵", "skin tone": "👍🏽", keycap: "1️⃣", "heart on fire": "❤️‍🔥", emoji: "😀" };
+const WHOLE = { family: "👨\u{200D}👩\u{200D}👧\u{200D}👦", flag: "🇯🇵", "skin tone": "👍🏽", keycap: "1️⃣", "heart on fire": "❤️\u{200D}🔥", emoji: "😀" };
 const subjectLine = (subject) => hoverLines({ ...base, status: null, last: { at: 0, subject } }, 0)[1].replace("Last commit just now: ", "");
 
 for (const [name, c] of Object.entries(WHOLE)) {
