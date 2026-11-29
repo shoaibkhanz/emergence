@@ -232,8 +232,13 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - ⌘⇧O opens Herdr's Open worktree dialog for the focused pane's repo.
   - ⌘E opens Jump.
   - Opening a panel (its ⌘⇧ key or the tab bar) gives it the keyboard: tabs-plus sets `shared("emergence.opened")` and
-    the panel focuses itself (clicking one does too). Side's keyboard is its chat's terminal: opened, it shows the chat
-    last shown, else the first open, as ⌘⌥/ shows one, and with none leaves the keyboard where it is. One rule set does this for every panel and sidebar list:
+    the panel focuses itself (clicking one does too). Side's keyboard is its chat's terminal. Its button
+    shows the chat last shown, else the first open, and with none leaves the keyboard where it is. Its key (⌘⇧S) goes
+    by the agent you're on (`lib.js` `entry`): that agent's chat (`side.tabs` keeps its terminal as `agent`), else one
+    from before that was kept, else a new one, started as ⌘⌥/ does and with its checks; where no chat can start (a
+    shell, another machine, a harness off or not supported), as the button. Only the key may start one: tabs-plus sends
+    it as the command `side.open`, instead of the signal, to Side's resident copy. The signal also reaches a reload's
+    new copy, and a panel's `focus` also answers `emergence.back`, so what they run (`enter`) only shows a chat. One rule set does this for every panel and sidebar list:
     `shared/keyboard.js` (+ `keyboard-lib.js`, tested by `bun test shared`), copied into a mod by
     `scripts/sync-shared.sh` into every mod that has a file of that name (side and side-chats share `slots.js` this
     way, Skills and agent-graph `code-view.js`, Herdr's readonly code view in one look; CI fails on a stale copy; never edit a copy). A mod makes

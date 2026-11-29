@@ -50,3 +50,94 @@ test("opened on purpose: the chat shown last, else the first one running; with n
   chats = [];
   expect(panel()("side")).toEqual([]); // the header's hint: ⌘⌥/ there starts one for the agent you're on
 });
+
+// ---- ⌘⇧S (tabs-plus sends it as side.open, once): the only opening that may start a chat ----
+
+// The resident copy, on a pane; commands: what it's sent. -> what it did: the slot focused, and how many chats it started.
+async function press({ pane = { terminal: "tA", program: { key: "claude" } }, machine = null, choices = { claude: true }, commands = ["open"] } = {}) {
+  let sent = 0, starts = 0, loop = null;
+  values["side.harnesses"] = choices;
+  Object.assign(stand.herdr, {
+    props: () => ({ resident: true }), focused: () => (pane ? { pane: "p1", space: "s1" } : { pane: null, terminal: "side-1", space: "s1" }),
+    panes: () => (pane ? [{ pane: "p1", cwd: "/r/app", ...pane }] : []), agents: () => [], spaces: () => [{ id: "s1", machine }],
+    nextCommand: () => (sent < commands.length ? Promise.resolve(commands[sent++]) : new Promise(() => {})),
+    notify: (n) => ran.push(`notify ${n.title}`), setShared() {},
+  });
+  const view = new Side();
+  view.warm = () => {};
+  view.press = () => { starts++; };
+  view.init({}, { spawn: (f) => { loop = f; }, timer: { every() {}, after() {} }, notify() {} });
+  ran = [];
+  loop();
+  await new Promise((ok) => setTimeout(ok, 5));
+  return { focus: ran.filter((r) => r.startsWith("pane.focus")), said: ran.filter((r) => r.startsWith("notify")), starts };
+}
+const did = (focus, starts) => ({ focus: focus ? [`pane.focus ${focus}`] : [], said: [], starts });
+
+test("⌘⇧S: the chat with the agent you're on, or one new chat; one press does one thing", async () => {
+  expect(await press()).toEqual(did(null, 1));
+  chats = ["side-1", "side-3"];
+  values["side.tabs"] = { "side-1": { agent: "tB" }, "side-3": { agent: "tA" } };
+  expect(await press()).toEqual(did("side-3", 0));
+  chats = ["side-1"]; // only another agent's
+  expect(await press()).toEqual(did(null, 1));
+});
+
+test("⌘⇧S where no chat can start (a shell, a chat itself, another machine, a harness off or not supported): none, nothing said", async () => {
+  const places = [{ pane: { terminal: "t9", program: { key: "zsh" } } }, { pane: null }, { machine: "box" }, { choices: { claude: false } },
+    { pane: { terminal: "tC", program: { key: "codex" } } }];
+  for (const where of places) expect({ where, ...(await press(where)) }).toEqual({ where, ...did(null, 0) });
+  chats = ["side-1"];
+  values["side.tabs"] = { "side-1": { agent: "tA" } };
+  for (const where of places) expect({ where, ...(await press(where)) }).toEqual({ where, ...did("side-1", 0) }); // there is one to show
+});
+
+test("⌘⇧S before harnesses were chosen asks, as ⌘⌥/ does", async () => {
+  expect(await press({ choices: null })).toEqual(did(null, 1)); // press → chat() → the chooser
+});
+
+test("nothing but ⌘⇧S starts a chat: not the button, a popup closing, a fresh copy, nor the panel coming back with its space", () => {
+  const sent = () => ran.filter((r) => /side\.|terminal\.open/.test(r));
+  const draw = panel();
+  draw("side"); // the button: only emergence.opened
+  expect(sent()).toEqual([]);
+  values["emergence.back"] = Date.now(); // a large popup closed over Side
+  draw();
+  expect(sent()).toEqual([]);
+  panel()(); // a reload's new copy, within the opening's 3 s
+  expect(sent()).toEqual([]);
+  values = {}; // a space's panel restored (tabs-plus syncPanel sets nothing)
+  panel()();
+  expect(sent()).toEqual([]);
+});
+
+test("a throw in ⌘⇧S is said, and ⌘⌥/ still works after it", async () => {
+  stand.herdr.terminals = () => { throw new Error("no terminals"); };
+  expect(await press({ commands: ["open", "chat"] })).toEqual({ focus: [], said: ["notify Side chat couldn't open"], starts: 1 });
+});
+
+test("a chat keeps the terminal of the agent it's for, on a warm slot and on one whose host had to start", async () => {
+  const saved = [];
+  await press({ commands: [] }); // on tA's pane
+  Object.assign(stand.herdr, { setShared: (k, v) => { values[k] = v; if (k === "side.tabs") saved.push(v); },
+    exec: async () => ({ code: 1, stdout: "", stderr: "no session" }), hc: async () => ({ code: 0, stdout: "", stderr: "" }) });
+  const view = new Side();
+  view.warm = () => {};
+  await view.chat(false); // side-1 is warm; finding the session fails
+  expect(saved[0]["side-1"]).toMatchObject({ harness: "claude", agent: "tA" });
+  expect(saved.at(-1)).toEqual({}); // so it's dropped: the next ⌘⇧S starts one
+  stand.herdr.exec = async () => ({ code: 0, stdout: "", stderr: "" });
+  expect(await view.start({ slot: "side-3", create: true }, { argv: [], cwd: "/" }, { harness: "claude", agent: "tB" })).toBe(true);
+  expect(saved.at(-1)["side-3"]).toMatchObject({ harness: "claude", agent: "tB" });
+});
+
+test("⌘⇧S while a chat is opening says so and starts nothing", async () => {
+  await press({ commands: [] });
+  const asked = [];
+  stand.herdr.exec = async (...a) => { asked.push(a); return { code: 1, stdout: "", stderr: "" }; };
+  const view = new Side();
+  view.busy = true;
+  view.open();
+  await new Promise((ok) => setTimeout(ok, 5));
+  expect({ said: ran.filter((r) => r.startsWith("notify")), asked }).toEqual({ said: ["notify A side chat is already opening"], asked: [] });
+});

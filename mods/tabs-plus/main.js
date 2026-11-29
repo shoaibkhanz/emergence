@@ -123,7 +123,7 @@ export default class Tabs extends View {
     // ⌘⇧I: the keyboard into the Inbox (↑↓ pick, ↵ goes to the agent, Esc back), the sidebar opening if folded.
     const attention = () => { const s = find(layout(), "sidebar"); if (!s || sizeOf(s) !== "open") open(false); run("inbox.focus"); };
     const commands = { attention, rail, thinner, back, fold: () => fold(undefined, true) };
-    cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c); cx.notify(); } });
+    cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c, true); cx.notify(); } });
     this.update = null; // { behind, busy?, error? } once main has commits this clone lacks
     cx.spawn(async (cx) => { await cx.sleep(16); this.checkUpdate(cx); }); // host calls before the first frame never resolve
     cx.timer.every(3600000, (cx) => this.checkUpdate(cx));
@@ -182,12 +182,19 @@ export default class Tabs extends View {
     run("layout.show", { id: "panel" });
   }
 
-  toggle(id) {
+  // key: by its ⌘⇧ key, not its button.
+  toggle(id, key = false) {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
     if (!panel || !body?.children?.some(c => c.id === id)) return;
     this.remember(panel, body);
     if (!panel.hidden && body.active === id) run("layout.hide", { id: "panel" });
-    else { this.show(id); setShared("emergence.opened", { id, at: Date.now() }); } // opened on purpose: the panel takes the keyboard
+    else {
+      this.show(id);
+      // Side's key may start a chat, so it's a command (heard once), never shared state (seen again by a later draw or
+      // a new copy), and instead of the signal, so one press does one thing.
+      if (key && id === "side") run("side.open");
+      else setShared("emergence.opened", { id, at: Date.now() }); // opened on purpose: the panel takes the keyboard
+    }
   }
 
   // The side panel is remembered per space: switching shows that space's choice

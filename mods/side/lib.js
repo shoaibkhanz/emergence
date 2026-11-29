@@ -63,6 +63,18 @@ export function sideFrame({ open, active, hidden, watched }) {
   return { close: watched ? "panel" : "slots" };
 }
 
+// What ⌘⇧S, opening the panel, goes to. open: the open slots; last: the one shown last; tabs: what's kept of each
+// (tabs[slot].agent: the terminal of the agent it was started for); agent: the terminal of the agent you're on, null
+// where no chat can start. {show} that agent's chat, else one from before chats kept their agent, the last shown first;
+// {start} one when it has neither, whoever else's are open. Where none can start: {show} the last shown, else the
+// first open; null with none.
+export function entry({ open, last, tabs, agent }) {
+  const of = (who) => open.filter((s) => (tabs[s]?.agent ?? null) === who);
+  const mine = !agent ? open : of(agent).length ? of(agent) : of(null);
+  if (mine.length) return { show: mine.includes(last) ? last : mine[0] };
+  return agent ? { start: true } : null;
+}
+
 // Where a new side chat goes: an idle host first, else a slot that needs one started; null when all six are open.
 export function claim(view) {
   if (view.idle.length) return { slot: view.idle[0], create: false };
