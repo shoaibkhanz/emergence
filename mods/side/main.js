@@ -15,7 +15,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, hc, run, theme, props, nextCommand, focused, panes, agents, terminals, spaces, knownAgents, notify,
   openOverlay, closeOverlay, appHome, home, layout, shared, setShared } from "herdr";
-import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, bannerOf, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame } from "./lib.js";
+import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, bannerOf, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
 import { slotView } from "./slots.js";
 import { holder } from "./keyboard.js";
 
@@ -53,13 +53,24 @@ function show(slot, focus = true) {
   if (focus) run("pane.focus", { terminal: slot });
 }
 
-// The panel opened on purpose (⌘⇧S, its button): into the chat last shown, else the first open, as ⌘⌥/ shows one
-// (tabs-plus shows only the panel, and the chats' stack may be hidden). With none open the keyboard stays in the
-// terminal, where ⌘⌥/ starts one for its agent.
+// What opening the panel goes to (lib entry), for the agent in terminal `agent` or wherever you are (null).
+const target = (agent) => entry({ open: view().open, last: find(layout(), "side-slots")?.active, tabs: shared("side.tabs") ?? {}, agent });
+
+// The panel opened by its button, or with the keyboard given back to it: into the chat last shown, else the first
+// open, as ⌘⌥/ shows one (tabs-plus shows only the panel, and the chats' stack may be hidden). Only ever shows one:
+// this can run again for the same opening (a reload's new copy), so starting one is the key's alone (Side.open).
 function enter() {
-  const { open } = view(), last = find(layout(), "side-slots")?.active, slot = open.includes(last) ? last : open[0];
-  if (slot) show(slot);
+  const to = target(null);
+  if (to) show(to.show);
 }
+
+// Where you are: the focused pane, its agent's harness (null: none, or not a pane) and whether it's on another machine.
+function here() {
+  const f = focused(), pane = f?.pane ? panes().find((x) => x.pane === f.pane) : null;
+  const agent = pane && agents().find((a) => a.pane === pane.pane), h = harnessOf(pane, agent);
+  return { pane, agent, h, remote: !!(h && spaces().find((s) => s.id === f.space)?.machine) };
+}
+const choice = (h) => decide(h, choices(), { [h]: true }, SUPPORTED); // a running agent's harness is installed: no knownAgents wait
 
 export default class Side extends View {
   init(_props, cx) {
@@ -80,6 +91,7 @@ export default class Side extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "chat") this.press(false);
+        else if (c === "open") try { this.open(); } catch (e) { warn({ title: "Side chat couldn't open", body: String(e?.message ?? e) }); }
         else if (c === "harnesses") openOverlay({ mod: "side", props: { view: "harnesses" }, kind: "dialog", width: 440 });
       }
     });
@@ -90,18 +102,25 @@ export default class Side extends View {
     this.chat(retry).catch((e) => warn({ title: "Side chat couldn't start", body: String(e?.message ?? e) }));
   }
 
-  // ---- the key: a side chat for the focused agent ----
+  // ---- ⌘⇧S opened the panel (tabs-plus: side.open, once a press): the chat with the agent you're on, else a new one ----
+  // Started as ⌘⌥/ does, with all it checks: a start that fails says why, and the panel closes (lib sideFrame). Where
+  // none can start (a shell) nothing is tried, and with none open the panel keeps its hint.
+  open() {
+    const { pane, h, remote } = here();
+    const to = target(h && !remote && choice(h).action !== "notice" ? pane.terminal : null);
+    if (to?.start) this.press(false);
+    else if (to) show(to.show);
+  }
+
+  // ---- ⌘⌥/: a side chat for the focused agent ----
   async chat(retry) {
     if (this.busy) return say({ title: "A side chat is already opening" });
     this.busy = true;
     let shown = null, ok = false; // a warm slot shown before the helper ran is dropped again if the press fails
     try {
-      const f = focused();
-      const pane = f?.pane ? panes().find((x) => x.pane === f.pane) : null;
-      const agent = pane && agents().find((a) => a.pane === pane.pane);
-      const h = harnessOf(pane, agent);
-      if (h && spaces().find((s) => s.id === f.space)?.machine) return say({ title: "Side chat works on this computer's agents" });
-      const d = decide(h, choices(), { [h]: true }, SUPPORTED); // a running agent's harness is installed: no knownAgents wait
+      const { pane, agent, h, remote } = here();
+      if (remote) return say({ title: "Side chat works on this computer's agents" });
+      const d = choice(h);
       if (d.action === "choose" && !retry) {
         openOverlay({ mod: "side", props: { view: "harnesses", then: "chat" }, kind: "dialog", width: 440 });
         return;
@@ -113,14 +132,15 @@ export default class Side extends View {
       if (slotted && !spot) return say({ title: "Close a side chat first" });
       const label = `${NAMES[h]} · ${(pane.cwd ?? "").split("/").filter(Boolean).pop()}`; // folders tell chats apart; tab names repeat
       const from = pane.branch || agent?.tab_name || null; // as the inbox names an agent
-      if (spot && !spot.create) { this.tab(spot.slot, h, label, from); show(spot.slot); shown = spot.slot; } // at once: its host is warm
+      const about = { harness: h, label, from, agent: pane.terminal }; // agent: whose chat it is, for ⌘⇧S (lib entry)
+      if (spot && !spot.create) { this.tab(spot.slot, about); show(spot.slot); shown = spot.slot; } // at once: its host is warm
       const pid = terminals().find((t) => t.address === pane.terminal)?.foreground?.pid;
       const found = await helper("locate", { harness: h, pid, cwd: pane.cwd });
       if (found.error) return warn(noticeFor(found, h));
       const made = await helper("copy", { session: found.session, pid, answerOnly: true, dataDir: `${appHome()}/data/side` });
       if (made.error) return warn(noticeFor(made, h));
       if (!slotted) run("terminal.open", { argv: made.launch.argv, folder: made.launch.cwd, place: "right", name: `${NAMES[h]} · side` });
-      else if (!(await this.start(spot, made.launch, h, label, from))) return;
+      else if (!(await this.start(spot, made.launch, about))) return;
       ok = true;
       say(noticeFor(found, h));
       say(noticeFor(made, h));
@@ -132,8 +152,8 @@ export default class Side extends View {
   }
 
   // What the panel and the sidebar show for a slot; its time keeps it open until its agent has started (lib slotView).
-  tab(slot, harness, label, from) {
-    setShared("side.tabs", { ...(shared("side.tabs") ?? {}), [slot]: { harness, label, from, at: Date.now() } });
+  tab(slot, about) {
+    setShared("side.tabs", { ...(shared("side.tabs") ?? {}), [slot]: { ...about, at: Date.now() } });
   }
 
   // A slot's host: its terminal runs host.py, which never ends (the slot's layout block depends on it).
@@ -154,12 +174,12 @@ export default class Side extends View {
   }
 
   // Hand the chat to its slot's host (starting the host first when none was warm).
-  async start({ slot, create }, launch, harness, label, from) {
+  async start({ slot, create }, launch, about) {
     if (create && !(await this.host(slot))) return false;
     const r = await py("host.py", ["send", slot, SLOT_DIR(), JSON.stringify({ argv: launch.argv, cwd: launch.cwd, intro: INTRO })]);
     if (r.code !== 0) { warn({ title: "Side chat couldn't start", body: r.stderr.trim().split("\n").pop() }); return false; }
     if (create) { // a block shown before its terminal existed stays blank until shown again (findings §3)
-      this.tab(slot, harness, label, from);
+      this.tab(slot, about);
       show(slot);
       run("layout.hide", { id: "side-slots" });
       await exec("sleep", ["0.3"]);

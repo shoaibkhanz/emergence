@@ -8,8 +8,8 @@ const el = new Proxy(() => el, { get: (_t, k) => (...a) => { if (k === "child" &
 export const colors = new Proxy({}, { get: () => "#808080" });
 export const stand = { herdr: {}, input: null, said: [] };
 
-const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "knownAgents", "layout", "nextCommand", "notify",
-  "openOverlay", "panes", "props", "run", "setShared", "shared", "spaces", "terminals", "theme"];
+const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "keys", "knownAgents", "layout", "machines",
+  "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "settings", "shared", "spaces", "terminals", "theme", "window"];
 mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => stand.herdr[name]?.(...a)])));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => el, svg: () => el, image: () => el }));
 mock.module("gpui-base", () => ({ v_flex: () => el, h_flex: () => el, Input: { new: () => el }, InputState: { new: () => stand.input },

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { harnessOf, decide, noticeFor, tabsOf, started, claim, bannerOf, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame } from "./lib.js";
+import { harnessOf, decide, noticeFor, tabsOf, started, claim, bannerOf, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
 import { SLOTS, slotView } from "./slots.js";
 
 const installed = { claude: true, opencode: true, codex: true, pi: false, omp: true };
@@ -136,4 +136,24 @@ test("sideFrame: showing a slot with no chat moves to an open one", () => {
 test("sideFrame: the chat you were watching ended by itself closes the panel; opened with none, the hint stays", () => {
   expect(sideFrame({ open: [], active: "side-1", hidden: false, watched: true })).toEqual({ close: "panel" });
   expect(sideFrame({ open: [], active: "side-1", hidden: false, watched: false })).toEqual({ close: "slots" });
+});
+
+test("entry: ⌘⇧S goes to the chat with the agent you're on, the one last shown first; with none, it starts one", () => {
+  const tabs = { "side-1": { agent: "tA" }, "side-2": { agent: "tB" }, "side-3": { agent: "tA" } }, open = ["side-1", "side-2", "side-3"];
+  expect(entry({ open, last: "side-3", tabs, agent: "tA" })).toEqual({ show: "side-3" });
+  expect(entry({ open, last: "side-2", tabs, agent: "tA" })).toEqual({ show: "side-1" }); // last shown is another agent's
+  expect(entry({ open: ["side-2"], last: "side-2", tabs, agent: "tA" })).toEqual({ start: true }); // only another agent's
+  expect(entry({ open: [], last: "side-1", tabs, agent: "tA" })).toEqual({ start: true }); // tabs keeps ended chats: not open
+});
+
+test("entry: a chat from before chats kept their agent is gone to rather than a second one started", () => {
+  expect(entry({ open: ["side-1", "side-2"], last: "side-1", tabs: { "side-1": { agent: "tB" }, "side-2": {} }, agent: "tA" })).toEqual({ show: "side-2" });
+  expect(entry({ open: ["side-4"], last: "side-1", tabs: {}, agent: "tA" })).toEqual({ show: "side-4" });
+});
+
+test("entry: not on an agent a chat can start for: the chat last shown, else the first; never a new one", () => {
+  const tabs = { "side-1": { agent: "tA" }, "side-2": { agent: "tB" } };
+  expect(entry({ open: ["side-1", "side-2"], last: "side-2", tabs, agent: null })).toEqual({ show: "side-2" });
+  expect(entry({ open: ["side-1"], last: "side-5", tabs, agent: null })).toEqual({ show: "side-1" });
+  expect(entry({ open: [], last: "side-1", tabs, agent: null })).toBe(null);
 });
