@@ -97,8 +97,8 @@ export default class SideChats extends View {
       .on_click(() => { this.cur = r.slot; show(r.slot); })
       .child(this.mark(t, r.program, 14))
       .child(div().when(!roomy, (el) => el.flex_1()).when(roomy, (el) => el.flex_none().max_w(180)).min_w(0).truncate()
-        .text_size(12.5).text_color(t.foreground).child(r.label))
-      .when(roomy, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(r.from ? `from ${r.from}` : "")))
+        .text_size(13).text_color(t.foreground).child(r.label))
+      .when(roomy, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(r.from ? `from ${r.from}` : "")))
       .child(this.status(t, r.status));
   }
 
@@ -117,14 +117,14 @@ export default class SideChats extends View {
       .on_size_change((size) => this.publish("side-chats.h", Math.round(size.height / (settings().zoom ?? 1))))
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
     if (hidden) return root;
-    const label = (extra) => h_flex().gap(6).items_center().text_size(11.5).text_color(t.dim)
+    const label = (extra) => h_flex().gap(6).items_center().text_size(12).text_color(t.dim)
       .child(div().font_medium().child("Side chats")).child(extra);
     if (!rows.length) { // one line, as Ports' "none": where side chats will appear, and the key that makes one
-      return root.border_t(1).border_color(t.border)
+      return root
         .child(h_flex().h(EMPTY_H).flex_none().pl(16).pr(12).items_center().child(label("none · ⌘⌥/")));
     }
     const stack = find(layout(), "side-slots"), shownOnSide = !find(layout(), "panel")?.hidden && find(layout(), "panel-body")?.active === "side";
-    return root.border_t(1).border_color(t.border)
+    return root
       .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length))))
       .child(v_flex().id("side-chats-list").flex_1().min_h(0).px(6).overflow_y_scrollbar().track_scroll(this.list)
         .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W))));

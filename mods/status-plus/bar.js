@@ -101,12 +101,12 @@ export class Bar {
       .text_color(ink[s.level]).hover((x) => x.bg(t.hover)).tooltip(TIP[s.id]).on_click(() => this.open(s.id === "battery" ? "cpu" : s.id))
       .child(svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13))
       .child(div().child(s.text));
-    return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
+    return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .on_size_change((size, cx) => {
         const w = Math.round(size.width / (settings().zoom ?? 1));
         if (w !== this.width) { this.width = w; this.changed(cx); }
       })
-      .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
+      .when(Boolean(space?.machine), (el) => el.child(label("server", space.machine))) // this computer goes without saying
       .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
         .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))

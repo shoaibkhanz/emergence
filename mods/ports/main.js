@@ -223,7 +223,7 @@ export default class Ports extends View {
       .tooltip(s.url).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(s.url); })
       .child(svg(ICON("external-link")).size(11)).child("Open");
     const owned = s.owner.kind === "sure" || s.owner.kind === "probable";
-    const owner = h_flex().flex_1().min_w(0).gap(6).justify_end().items_center().text_size(11.5).text_color(t.dim)
+    const owner = h_flex().flex_1().min_w(0).gap(6).justify_end().items_center().text_size(12).text_color(t.dim)
       .when(s.network, (el) => el.child(div().id(`port-net-${s.key}`).flex_none().tooltip("Your network can reach it")
         .child(svg(ICON("globe")).size(12).text_color(t.dim))))
       .when(owned, (el) => el.child(this.mark(t, w, 12)))
@@ -238,7 +238,7 @@ export default class Ports extends View {
       .on_hover((on, cx) => { if (on) this.hovered = s.key; else if (this.hovered === s.key) this.hovered = null; cx.notify(); })
       .on_click(() => { this.cur = s.key; this.card(s, w); })
       .child(div().id(`port-kind-${s.key}`).flex_none().tooltip(what).child(svg(ICON(icon)).size(14).text_color(t.muted)))
-      .child(div().flex_none().text_size(12.5).text_color(t.foreground).child(`:${s.port}`))
+      .child(div().flex_none().text_size(13).text_color(t.foreground).child(`:${s.port}`))
       .child(div().flex_none().text_size(12).text_color(t.muted).child(s.command))
       .child(over && s.web ? h_flex().flex_1().justify_end().child(open) : owner);
   }
@@ -251,7 +251,7 @@ export default class Ports extends View {
     // The graph decides Active or All itself each time it opens (agent-graph lib openOnActive).
     const open = () => { if (find(layout(), "panel")?.hidden || find(layout(), "panel-body")?.active !== "graph") run("tabs-plus.graph"); };
     return h_flex().id("ports-working").h(FOOT_H).px(16).gap(8).flex_none().items_center().text_size(12).text_color(t.muted)
-      .border_t(1).border_color(t.border).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(open)
+      .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(open)
       .tooltip(n ? "Open the agent graph on what's working" : "Open the agent graph")
       .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(n ? t.working : t.dim).when(n > 0, (el) => el.spin(900))) // native: AGENTS.md
       .child("Working").child(div().text_size(11).text_color(t.dim).child(String(n))).child(div().flex_1())
@@ -273,15 +273,15 @@ export default class Ports extends View {
     const root = v_flex().id("ports").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change((size) => this.shown(size)).track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
     if (collapsed) return root;
-    const label = (extra) => h_flex().gap(6).items_center().text_size(11.5).text_color(t.dim)
+    const label = (extra) => h_flex().gap(6).items_center().text_size(12).text_color(t.dim)
       .child(div().font_medium().child("Ports")).child(extra);
     if (this.error || !rows.length) {
-      return root.border_t(1).border_color(t.border)
+      return root
         .child(h_flex().h(EMPTY_H).flex_none().pl(16).pr(12).items_center().child(label(this.error ?? "none")))
         .child(div().flex_1()).child(this.working(t));
     }
     const model = this.model();
-    return root.border_t(1).border_color(t.border)
+    return root
       .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length))))
       .child(v_flex().id("ports-list").flex_1().min_h(0).px(6).overflow_y_scrollbar().track_scroll(this.list)
         .children(rows.map((s, n) => this.row(t, s, n, model))))

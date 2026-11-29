@@ -551,7 +551,7 @@ export default class Spaces extends View {
       .gap(5)
       .justify_end()
       .items_center()
-      .text_size(11.5)
+      .text_size(12)
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
@@ -616,7 +616,7 @@ export default class Spaces extends View {
           .when(!tree, el => el.child(avatar(w, t, 18)))
           .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
-          .when(folded && kids > 0, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
+          .when(folded && kids > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
           .when(Boolean(tree), el => el.child(this.mark(w.status, t))),
       );
   }
@@ -643,9 +643,9 @@ export default class Spaces extends View {
       .on_click(() => run("space.new", { folder: r.path, machine: r.on ?? "" }))
       .on_mouse_down("right", () => this.worktreeMenu(actionTarget(r)))
       .child(svg("mods/workspace-chrome/branch.svg").size(13).ml(22).flex_none())
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child(r.label))
-      .when(r.ahead > 0, (el) => el.child(div().flex_none().text_size(11.5).child(`\u2191${r.ahead}`)))
-      .when(r.behind > 0, (el) => el.child(div().flex_none().text_size(11.5).child(`\u2193${r.behind}`)));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).child(r.label))
+      .when(r.ahead > 0, (el) => el.child(div().flex_none().text_size(12).child(`\u2191${r.ahead}`)))
+      .when(r.behind > 0, (el) => el.child(div().flex_none().text_size(12).child(`\u2193${r.behind}`)));
   }
 
   // A repo's worktrees with no space, folded into one row (open: listed under it, then Clean up).
@@ -655,8 +655,8 @@ export default class Spaces extends View {
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click((_e, cx) => this.toggleOthers(r.id, cx))
       .child(svg(`mods/workspace-chrome/chevron-${r.open ? "down" : "right"}.svg`).size(12).ml(22).flex_none())
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Other worktrees"))
-      .child(div().flex_none().text_size(11.5).child(String(r.n)));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).child("Other worktrees"))
+      .child(div().flex_none().text_size(12).child(String(r.n)));
   }
 
   // Clean up: the Delete worktrees dialog with this repo's merged ones ticked; it shows changes and asks.
@@ -665,7 +665,7 @@ export default class Spaces extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click(() => this.askSweep(null, r.ticks))
-      .child(div().ml(43).text_size(12.5).child("Clean up\u2026"));
+      .child(div().ml(43).text_size(13).child("Clean up\u2026"));
   }
 
   toggleOthers(id, cx) {
@@ -763,7 +763,7 @@ export default class Spaces extends View {
     this.shareCursor("spaces.cursor", this.ringed && !narrow() ? cursorOf((this.rows ?? []).find((r) => r.key === this.cur)) : null);
     return v_flex().id("spaces").size_full().min_h(0).bg(t.chrome).text_size(13).on_size_change((size) => this.shown(size)) // the id: on_size_change needs one
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx))
-      .when(!dots, (el) => el.child(h_flex().h(HEADER_H + top).pt(top).pl(16).pr(10).flex_none().items_center().justify_between().text_size(11.5).text_color(t.dim)
+      .when(!dots, (el) => el.child(h_flex().h(HEADER_H + top).pt(top).pl(16).pr(10).flex_none().items_center().justify_between().text_size(12).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))

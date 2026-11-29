@@ -177,7 +177,7 @@ export default class Inbox extends View {
       .on_click(() => this.go(a))
       .child(h_flex().h(18).gap(6).items_center()
         .child(this.mark(t, a.program, 14))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(pane?.branch || pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(pane?.branch || pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name))
         .child(a.status === "blocked"
           ? div().flex_none().text_size(11).font_medium().text_color(t.blocked).child("Needs you")
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
@@ -235,8 +235,8 @@ export default class Inbox extends View {
     this.fitSpaces(cx, collapsed, inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
     const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys;
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
-    return this.measured(root.id("inbox").border_t(1).border_color(t.border)) // the id: on_size_change needs one
-      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(11.5).text_color(t.dim)
+    return this.measured(root.id("inbox")) // the id: on_size_change needs one
+      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(12).text_color(t.dim)
         .child(div().font_medium().child("Inbox"))
         .when(cards.length > 0, (el) => el.child(String(cards.length)))
         .child(div().flex_1())
