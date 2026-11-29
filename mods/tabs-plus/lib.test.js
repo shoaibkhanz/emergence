@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { panelOnSwitch, CARRY_MS } from "./lib.js";
+import { panelOnSwitch, CARRY_MS, sidebarState, openWidth, needsLabel } from "./lib.js";
 
 const ENABLED = ["files", "changes", "graph", "prs"];
 
@@ -17,3 +17,17 @@ test("panelOnSwitch: a jump made from a panel brings that panel along", () => {
   expect(panelOnSwitch({ stored: "prs", enabled: ENABLED, carry, now: 1000 + CARRY_MS + 1 })).toBe("prs"); // an old one doesn't
   expect(panelOnSwitch({ stored: null, enabled: ["files"], carry, now: 1500 })).toBe(null); // a panel this layout lacks
 });
+
+test("sidebarState: hidden wins over width; an old rail or dots width is folded; no sidebar is hidden", () => {
+  expect(sidebarState({ size: { px: 268 } })).toBe("open");
+  expect(sidebarState({ size: { px: 268 }, hidden: true })).toBe("hidden");
+  expect(sidebarState({ size: { px: 48 } })).toBe("folded");
+  expect(sidebarState({ size: { px: 20 } })).toBe("folded");
+  expect(sidebarState({})).toBe("open");
+  expect(sidebarState(null)).toBe("hidden");
+});
+test("openWidth: the saved open width, never a folded or broken one", () => {
+  expect(openWidth(320)).toBe(320);
+  expect([48, 20, 199, NaN, undefined, "300"].map(openWidth)).toEqual([268, 268, 268, 268, 268, 268]);
+});
+test("needsLabel", () => { expect([0, 1, 2].map(needsLabel)).toEqual(["", "1 needs you", "2 need you"]); });

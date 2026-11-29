@@ -10,3 +10,27 @@ export function panelOnSwitch({ stored, enabled, carry, now }) {
   const want = carry && now - carry.at <= CARRY_MS ? carry.id : stored ?? null;
   return enabled.includes(want) ? want : null;
 }
+
+// The sidebar's open width, and the widths that mean folded: an old rail (48) or dots (20) saved before the sidebar
+// could only be open or hidden.
+export const OPEN_W = 268;
+export const OPEN_MIN = 200;
+export const FOLDED_MAX = 160;
+
+// No node means hidden; hidden wins over width. Anything narrower than FOLDED_MAX is folded, the rest open.
+export function sidebarState(s) {
+  if (!s || s.hidden) return "hidden";
+  if (s.size?.px < FOLDED_MAX) return "folded";
+  return "open";
+}
+
+// A saved width is only used when it's a real number wide enough to show the sidebar; otherwise the default.
+export function openWidth(saved) {
+  return Number.isFinite(saved) && saved >= OPEN_MIN ? saved : OPEN_W;
+}
+
+// The badge text for panes waiting on you; empty when none are.
+export function needsLabel(n) {
+  if (n === 0) return "";
+  return `${n} ${n === 1 ? "needs" : "need"} you`;
+}
