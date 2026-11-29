@@ -6,10 +6,10 @@
 // when there's nothing here; ⌘B's "is it here?" chain runs Spaces → Inbox → Ports → Side chats.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { run, theme, settings, layout, terminals, shared, setShared, nextCommand, focused } from "herdr";
 import { holder, listKey } from "./keyboard.js";
-import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H, EMPTY_H } from "./lib.js";
+import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H } from "./lib.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 const RAIL_W = 160; // the sidebar folds to a rail below this width (as the inbox and Ports read it)
@@ -97,36 +97,36 @@ export default class SideChats extends View {
       .on_click(() => { this.cur = r.slot; show(r.slot); })
       .child(this.mark(t, r.program, 14))
       .child(div().when(!roomy, (el) => el.flex_1()).when(roomy, (el) => el.flex_none().max_w(180)).min_w(0).truncate()
-        .text_size(12.5).text_color(t.foreground).child(r.label))
-      .when(roomy, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(r.from ? `from ${r.from}` : "")))
+        .text_size(13).text_color(t.foreground).child(r.label))
+      .when(roomy, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(r.from ? `from ${r.from}` : "")))
       .child(this.status(t, r.status));
   }
 
   render(cx) {
     const t = theme();
     const slots = (find(layout(), "side-slots")?.children ?? []).map((c) => c.id);
-    const rows = rowsOf(terminals(), slots, shared("side.tabs") ?? {}, Date.now());
+    const rows = shared("sidebar.off")?.["side-chats"] ? [] : rowsOf(terminals(), slots, shared("side.tabs") ?? {}, Date.now()); // off: Emergence settings
     this.rows = rows;
     if (!rows.some((r) => r.slot === this.cur)) this.cur = rows[0]?.slot ?? null;
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
+    if (this.ringed && shared("sidebar.keys") !== "side-chats") setShared("sidebar.keys", "side-chats"); // as Ports does
     const hidden = folded();
     if (this.ringed && !holdsKeys(rows.length, hidden)) back(); // its last chat ended, or the sidebar folded, while it had the keys
     this.publish("side-chats.want", wantOf(rows.length, hidden));
     const root = v_flex().id("side-chats").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change((size) => this.publish("side-chats.h", Math.round(size.height / (settings().zoom ?? 1))))
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
-    if (hidden) return root;
-    const label = (extra) => h_flex().gap(6).items_center().text_size(11.5).text_color(t.dim)
+    if (hidden || !rows.length) return root; // none: no section (lib wantOf)
+    const label = (extra) => h_flex().gap(6).items_center().text_size(12).text_color(t.dim)
       .child(div().font_medium().child("Side chats")).child(extra);
-    if (!rows.length) { // one line, as Ports' "none": where side chats will appear, and the key that makes one
-      return root.border_t(1).border_color(t.border)
-        .child(h_flex().h(EMPTY_H).flex_none().pl(16).pr(12).items_center().child(label("none · ⌘⌥/")));
-    }
     const stack = find(layout(), "side-slots"), shownOnSide = !find(layout(), "panel")?.hidden && find(layout(), "panel-body")?.active === "side";
-    return root.border_t(1).border_color(t.border)
-      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length))))
-      .child(v_flex().id("side-chats-list").flex_1().min_h(0).px(6).overflow_y_scrollbar().track_scroll(this.list)
-        .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W))));
+    return root
+      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length)))
+        .child(div().flex_1()).when(this.ringed, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ open"))))
+      .child(div().relative().flex_1().min_h(0)
+        .child(v_flex().id("side-chats-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
+        .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W))))
+        .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("side-chats-list").absolute().inset_0()))); // thin, as Spaces'
   }
 }

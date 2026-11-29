@@ -1,17 +1,18 @@
 // Stand-ins for Herdr's modules, so a test can draw a view: import this, then the view with `await import(…)`. One set
 // for every test file: bun runs them in one process, where a module mocked again doesn't gain names it lacked. Add a
-// name here when a view needs one. Each file sets what Herdr's functions answer, in a beforeEach: stand.herdr = { … }.
+// name here when a view needs one. A Scrollbar drawn is kept, by its list's id, in stand.bars. Each file sets what Herdr's functions answer, in a beforeEach: stand.herdr = { … }.
 import { mock } from "bun:test";
 
 // An element takes any call and is itself; the text given to its child() is kept in stand.said.
 const el = new Proxy(() => el, { get: (_t, k) => (...a) => { if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]); return el; } });
 export const colors = new Proxy({}, { get: () => "#808080" });
-export const stand = { herdr: {}, input: null, said: [] };
+export const stand = { herdr: {}, input: null, said: [], bars: [] };
 
 const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "keys", "knownAgents", "layout", "machines",
-  "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "settings", "shared", "spaces", "terminals", "theme", "window"];
+  "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "settings", "shared", "spaces", "terminals", "theme",
+  "watchFolder", "window"];
 mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => stand.herdr[name]?.(...a)])));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => el, svg: () => el, image: () => el }));
 mock.module("gpui-base", () => ({ v_flex: () => el, h_flex: () => el, Input: { new: () => el }, InputState: { new: () => stand.input },
-  ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, TextView: { markdown: () => el }, Editor: { new: () => el },
+  Scrollbar: { vertical: (id) => { stand.bars.push(id); return el; } }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, TextView: { markdown: () => el }, Editor: { new: () => el },
   EditorState: { new: () => ({ release() {} }) } }));

@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { subAgents, columnHeight } from "./lib.js";
+import { subAgents, columnHeight, FOOT_H } from "./lib.js";
 
 test("subAgents: live agent sub-terminals agents() misses, blocked from error too; not tab agents, shells or the dead", () => {
   const terms = [
@@ -160,4 +160,39 @@ test("splitColumn: a dragged Ports or Side chats keeps at least one line (32), s
 test("dragsOf: the earlier of two resizes in flight landing is the inbox's own, not a drag", () => {
   const sent = { spaces: { px: 210, prev: 200, from: 100, applied: false } };
   expect(dragsOf(sent, { spaces: 200 }).drags).toEqual({});
+});
+
+test("splitColumn: an empty Ports or Side chats takes no dragged room, and gets its size back once it has rows", () => {
+  const at = (portsMin, sideWant) => splitColumn({ H: 800, spacesWant: 200, need: 150, portsMin, sideWant, collapsed: false, sized: { ports: 151, "side-chats": 120 } });
+  expect(at(FOOT_H, 0)).toEqual({ spaces: 200, side: 0, ports: 450 }); // Working alone, with the slack: not 151
+  expect(at(101, 71)).toEqual({ spaces: 200, side: 120, ports: 151 }); // both have rows: the sizes dragged
+});
+
+import { pastInbox } from "./lib.js";
+test("pastInbox: switched off, the inbox passes the keyboard on the way it was going", () => {
+  expect(pastInbox("spaces")).toBe("ports.down"); // ctrl-j in Spaces
+  expect(pastInbox("ports")).toBe("spaces-plus.focus"); // ctrl-k in Ports
+  expect(pastInbox("side-chats")).toBe("spaces-plus.focus"); // ctrl-k there, with no ports to stop at
+  expect(pastInbox(undefined)).toBe("spaces-plus.focus"); // from nowhere known: the section always there
+});
+
+test("splitColumn: the inbox switched off takes nothing: Spaces gets its rows, Ports the slack", () => {
+  const base = { H: 800, portsMin: 101, sideWant: 71, collapsed: false, inboxOff: true };
+  for (const spacesWant of [200, 900]) {
+    const { spaces, side, ports } = splitColumn({ ...base, spacesWant, need: 500 });
+    expect({ spaces, side, total: spaces + side + ports }).toEqual({ spaces: Math.min(spacesWant, 800 - 71 - 101), side: 71, total: 800 });
+  }
+  const tight = splitColumn({ ...base, H: 150, spacesWant: 300, need: 500 });
+  expect(tight.spaces).toBeGreaterThanOrEqual(60);
+  expect(tight.spaces + tight.side + tight.ports).toBeLessThanOrEqual(161); // Spaces' 60 and Ports' 101 are the floor
+});
+
+import { taskOf } from "./lib.js";
+test("taskOf: a name you gave the tab, else what the agent is on; a name Emergence gave it (the branch) isn't the task", () => {
+  const program = { name: "Claude Code", key: "claude" }, a = { program, title: "Add rate limits" };
+  expect(taskOf(a, { id: "t1", named: true, name: "Limits" }, {})).toBe("Limits");
+  expect(taskOf(a, { id: "t1", named: true, name: "feat/rate-limit" }, { t1: "feat/rate-limit" })).toBe("Add rate limits");
+  expect(taskOf(a, { id: "t1", named: true, name: "Limits" }, { t1: "feat/rate-limit" })).toBe("Limits"); // renamed since
+  expect(taskOf({ program, title: "✳ Add rate limits" }, { id: "t1", name: "1" }, {})).toBe("Add rate limits");
+  for (const title of ["", "Claude Code", "claude", "~/code/shop", "me@mac"]) expect(taskOf({ program, title }, { id: "t1", named: true, name: "main" }, { t1: "main" })).toBe("Claude Code");
 });

@@ -12,7 +12,10 @@ bar's Update chip can keep them current. A copy works but never updates.
 
 ## What you see
 
-Left to right, no title bar, the theme's `canvas` behind cards, 1px `border` dividers:
+Left to right, no title bar. Tone and space separate things, not lines: no dividers between sidebar sections, under the
+tab bar or over the status bar. The panes and the side panel are cards (radius 12, 1px `border`; the selected pane's is
+`input`, the others veiled 0.2). Text is 11, 12 or 13px. `themes/emergence.json` (black, amber) is optional: the layout
+sets no theme. In the sidebar:
 
 - **Sidebar** (`chrome`; open 268px, folded to a 48px rail or 20px dots, by its width: under 34 dots, under 160 rail):
   - The brand row (46px, Herdr's `workspace-chrome`), hidden while folded.
@@ -23,28 +26,35 @@ Left to right, no title bar, the theme's `canvas` behind cards, 1px `border` div
     90px; before the inbox has measured, 285px at most. Rows past that scroll. The avatar is a soft tile: the space's
     colour at 15% with a 20% border, its letter in the colour, 18px, radius 5.
     - Under a repo's first main space: its other spaces' worktrees, then every worktree of the repo with no space yet,
-      greyed (28px rows: branch icon, branch name in plain Geist 12.5px, ↑/↓ counts). An open worktree is matched by
+      greyed (28px rows: branch icon, branch name in plain Geist 13px, ↑/↓ counts). An open worktree is matched by
       path or branch (git prints `/tmp` where rev-parse prints `/private/tmp`). A chevron folds a repo
       (`localStorage` `spaces.folded`); folded, it says "N worktrees". A nested space ends with its agent state:
       a 7px `blocked` dot, the still spinner (`working`) or a check (`done`).
     - Rail: a 32px cell per space (avatar, 7px status dot top right for blocked or working). Dots: an 8px square in
       the space's colour (55% unless active), in a 1.5px `blocked`/`working` ring when it needs you or is working.
       Folded, the top 36px stays clear for macOS's window buttons.
-  - **Inbox** (`inbox`), the rest of the height. Its header is "Inbox N" (11.5px, `dim`) with a key chip on the right
+  - **Shared by the sections.** Each list scrolls behind a thin bar: Herdr's `Scrollbar` (no width to set) in a 5px strip
+    that shows about 2px of it and still drags; none while folded. While a list has the keyboard, its header says what
+    the keys do on its row (Spaces `lib.js` `hintOf`, in `key()`'s order). Emergence settings hide Inbox, Ports and Side
+    chats (shared `sidebar.off`): Ports then stops polling, and the Inbox draws nothing but still sizes the column
+    (`inboxOff`, its block's `min` is 0). Spaces' ctrl-j and Ports' ctrl-k both ask for `inbox.focus`, so each section
+    writes `sidebar.keys` when it has the keyboard, and a hidden Inbox passes it on the way it was going (`pastInbox`);
+    ⌘⇧I then runs `inbox.next`. Empty Ports and Side chats take no room, and keep a dragged size for when they have rows.
+  - **Inbox** (`inbox`), the rest of the height. Its header is "Inbox N" (12px, `dim`), "N need you" (`blocked`) when any do, and its key as plain text on the right
     showing the binding of `tabs-plus.attention` (⌘⇧I).
-    - Each row is 2 lines on an 8px-radius row: the program mark (14px), the branch (else the folder) in 12.5px
+    - Each row is 2 lines on an 8px-radius row: the program mark (14px), the branch (else the folder) in 13px
       `foreground`, and the age or "Needs you" (`blocked`); under it the task (12px `muted`), indented to the text.
     - At the foot, once anything is settled, a "Settled N" shelf.
     - With nothing waiting: a circle-check and "All caught up".
     - Folded: only the count of rows, at the foot: a 22px round `blocked` badge on the rail, the number on dots.
   - **Ports** (`ports`), right under the inbox's cards: "Ports N" header (41px, as the inbox's) and its rows (30px),
-    or one 32px "Ports none" row; the slack below; then "Working N ›" (32px, spinner glyph, still), the sidebar's last
+    or only Working when there are none (an error takes one 32px line); the slack below; then "Working N ›" (32px, spinner glyph, still), the sidebar's last
     row. The inbox sizes the block (`splitColumn`, with Spaces): what Ports publishes in `shared("ports.want")` (header,
     up to 5 rows, Working; from its row count alone) plus the room under the inbox's cards. Folded: 0px, no polling.
     - A row: what it is (a 14px `muted` Lucide icon from `kindOf`: app-window web, database, bug debugger, container
-      Docker, plug other), `:port` in 12.5px, the process name (12px `muted`), and on the right a `dim`
+      Docker, plug other), `:port` in 13px, the process name (12px `muted`), and on the right a `dim`
       globe when your network can reach it, then who: the owner's program mark (12px; half strength when only
-      probable) and its branch (else folder) in Geist 11.5px `dim`. A server no Herdr terminal owns says who started
+      probable) and its branch (else folder) in Geist 12px `dim`. A server no Herdr terminal owns says who started
       it, never "no agent" (`lib.js` `startedBy` / `byLine`, from its parent chain): an agent CLI on it and the app at
       its top ("Codex in iTerm", "Claude app"; Herdr is never the app), or "Claude ended" (the card: "Started by a Claude session that has ended") when its parent is gone and
       it runs in a Claude scratchpad, else its folder; then "· age", the age in `working` past an hour. An app or agent

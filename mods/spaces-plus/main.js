@@ -6,10 +6,10 @@
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
-import { parseWorktrees, parseTrack, mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD } from "./lib.js";
+import { parseWorktrees, parseTrack, mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD, hintOf } from "./lib.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -551,7 +551,7 @@ export default class Spaces extends View {
       .gap(5)
       .justify_end()
       .items_center()
-      .text_size(11.5)
+      .text_size(12)
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
@@ -565,6 +565,7 @@ export default class Spaces extends View {
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
+      .when(Boolean(g?.linked), (el) => el.tooltip(`${g.branch ?? w.name}. Right-click to archive or delete`))
       .px(8)
       .h(rowHeight({ tree }))
       .flex_none()
@@ -616,7 +617,7 @@ export default class Spaces extends View {
           .when(!tree, el => el.child(avatar(w, t, 18)))
           .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
-          .when(folded && kids > 0, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
+          .when(folded && kids > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
           .when(Boolean(tree), el => el.child(this.mark(w.status, t))),
       );
   }
@@ -637,15 +638,15 @@ export default class Spaces extends View {
 
   // A worktree with no space yet: greyed; a click opens a space there.
   worktreeRow(r, t) {
-    return h_flex().id(`wt-${r.key}`).px(8).h(28).flex_none().rounded(8).gap(9).items_center().text_color(t.dim)
+    return h_flex().id(`wt-${r.key}`).tooltip(`${r.label}. Right-click to archive or delete`).px(8).h(28).flex_none().rounded(8).gap(9).items_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click(() => run("space.new", { folder: r.path, machine: r.on ?? "" }))
       .on_mouse_down("right", () => this.worktreeMenu(actionTarget(r)))
       .child(svg("mods/workspace-chrome/branch.svg").size(13).ml(22).flex_none())
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child(r.label))
-      .when(r.ahead > 0, (el) => el.child(div().flex_none().text_size(11.5).child(`\u2191${r.ahead}`)))
-      .when(r.behind > 0, (el) => el.child(div().flex_none().text_size(11.5).child(`\u2193${r.behind}`)));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).child(r.label))
+      .when(r.ahead > 0, (el) => el.child(div().flex_none().text_size(12).child(`\u2191${r.ahead}`)))
+      .when(r.behind > 0, (el) => el.child(div().flex_none().text_size(12).child(`\u2193${r.behind}`)));
   }
 
   // A repo's worktrees with no space, folded into one row (open: listed under it, then Clean up).
@@ -655,8 +656,8 @@ export default class Spaces extends View {
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click((_e, cx) => this.toggleOthers(r.id, cx))
       .child(svg(`mods/workspace-chrome/chevron-${r.open ? "down" : "right"}.svg`).size(12).ml(22).flex_none())
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Other worktrees"))
-      .child(div().flex_none().text_size(11.5).child(String(r.n)));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).child("Other worktrees"))
+      .child(div().flex_none().text_size(12).child(String(r.n)));
   }
 
   // Clean up: the Delete worktrees dialog with this repo's merged ones ticked; it shows changes and asks.
@@ -665,7 +666,7 @@ export default class Spaces extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click(() => this.askSweep(null, r.ticks))
-      .child(div().ml(43).text_size(12.5).child("Clean up\u2026"));
+      .child(div().ml(43).text_size(13).child("Clean up\u2026"));
   }
 
   toggleOthers(id, cx) {
@@ -760,16 +761,22 @@ export default class Spaces extends View {
     if (changed) setShared("space.colors", kept);
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
+    if (this.ringed && shared("sidebar.keys") !== "spaces") setShared("sidebar.keys", "spaces"); // which way a switched-off inbox passes the keyboard
     this.shareCursor("spaces.cursor", this.ringed && !narrow() ? cursorOf((this.rows ?? []).find((r) => r.key === this.cur)) : null);
     return v_flex().id("spaces").size_full().min_h(0).bg(t.chrome).text_size(13).on_size_change((size) => this.shown(size)) // the id: on_size_change needs one
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx))
-      .when(!dots, (el) => el.child(h_flex().h(HEADER_H + top).pt(top).pl(16).pr(10).flex_none().items_center().justify_between().text_size(11.5).text_color(t.dim)
+      .when(!dots, (el) => el.child(h_flex().h(HEADER_H + top).pt(top).pl(16).pr(10).flex_none().items_center().justify_between().text_size(12).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Spaces"))
+        .when(!collapsed, el => el.child("Spaces").child(div().flex_1())
+          .when(this.ringed, (el) => { const r = (this.rows ?? []).find((x) => x.key === this.cur); return el.child(div().flex_none().pr(6).text_size(11).text_color(t.muted).child(hintOf(r, Boolean(r?.w && this.foldedSpaces.has(r.w.id))))); }))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14)))))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pt(dots ? top + 8 : 0).pb(dots ? 8 : LIST_PAD).overflow_y_scrollbar().mode("always").track_scroll(this.list)
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .children(this.grouped(t, collapsed)));
+      .child(div().relative().flex_1().min_h(0)
+        .child(v_flex().id("spaces-list").size_full().px(collapsed ? 0 : 8).pt(dots ? top + 8 : 0).pb(dots ? 8 : LIST_PAD).overflow_y_scroll().track_scroll(this.list)
+          .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
+          .children(this.grouped(t, collapsed)))
+        // Herdr's bar, cut to about 2px by the strip it's in; it still drags. Folded, there's no room for one (the wheel scrolls).
+        .children(collapsed ? [] : [div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden()
+          .child(Scrollbar.vertical("spaces-list").mode("always").absolute().inset_0())]));
   }
 }

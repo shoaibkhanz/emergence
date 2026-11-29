@@ -4,7 +4,7 @@
 shows which agent needs you, what each one did and what it cost, and lets you question and review their work without
 leaving Herdr.
 
-![Every agent and its sub-agents, with their status, tool calls and cost](docs/images/agents.png)
+![Twelve parts of Emergence: the Inbox, agent graph, sub-agent steps, Jump, side chats, PR review, usage, harness comparison, CPU by agent, Excalidraw, the skills library and settings](docs/images/overview.png)
 
 ## Install
 
@@ -18,7 +18,7 @@ Or run it yourself:
 curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/emergence/main/install.sh | bash
 ```
 
-It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod and its agent skill (into
+It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod, its optional theme and its agent skill (into
 `~/.claude/skills`), adds the [keys](#keys) and switches to the `emergence` layout (`⌘⇧L` cycles back). Old copies of its mods are moved to
 `~/.config/herdr-app/replaced/`. Needs Herdr 0.1.15+, `git`, `python3`; `gh` (or `glab`) for pull requests; Graphviz
 (`brew install graphviz`) for agents' Excalidraw drawings. To update later, see [Update](#update-or-remove).
@@ -32,35 +32,71 @@ It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod and 
 | You have a question, but the agent is busy | **⌘⇧S** opens a [side chat](#side-chats-s) that knows its conversation; the agent keeps working |
 | An agent's branch or PR is ready | **⌘⇧R** [reviews it](#prs-r), with inline comments, beside the agent's terminal |
 | You're choosing a harness, model or skill | **⌘⇧U** compares their [cost, commits and clean runs](#usage-u) on your own work |
-| Worktrees are piling up | **⌘E** [jumps](#jump-e) to any of them; **Clean up…** in the [sidebar](#sidebar) ticks the merged ones to delete |
+| You're juggling tabs, agents and worktrees | **⌘E** [finds any of them](#jump-e) and shows what each agent is on; type "needs you" to see who's waiting |
+| Merged worktrees are piling up | **Clean up…** in the [sidebar](#sidebar) ticks them for you to delete |
 | Something is using a port | [Ports](#sidebar) shows what started it, which agent if it was one, and can stop it |
 | It's easier to draw it | **⌘⇧E** opens a [whiteboard](#excalidraw-e) you and your agents both draw on |
 
 ## What you get
 
-Screenshots use made-up data.
+Screenshots use made-up data and the optional [Emergence theme](#theme).
 
 ### Agents (⌘⇧A)
 
-Every agent as repo → worktree (with its PR) → agent → sub-agents, including the ones Claude Code and omp run
-in-process. Blocked is red, working amber, done green. Cards show tool calls and cost (≈ is an estimate at API prices),
-and each worktree adds up everything under it. Click an agent to jump to it, or a PR to review it. Switch between
-**Graph** and **List**, or **Active** and **All**.
+![Agents panel](docs/images/agents.png)
 
-![A sub-agent's details: overview and steps](docs/images/subagent-details.png)
+Every agent as repo → worktree (with its PR) → agent → sub-agents, Claude Code's and omp's in-process ones included.
+Blocked in red, working in amber, done in green; **Active | All** at the top right (A): it opens on Active while an
+agent works or needs you, else on All. Every card shows its tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at
+API prices on a subscription), a worktree adds up everything under it, and ✎ counts the files a sub-agent edited.
+Finished sub-agents fold into "4 earlier sub-agents"; ← / → or the chevrons fold and unfold any card. **Graph | List**
+switches the view. Click an agent to jump to it, a PR to review it.
 
-Open a sub-agent to see **what it did**:
-- **Overview**: its task and result, time, tokens, model and cost, and how many tool calls failed.
-- **Steps**: every tool call on a timeline, failures in red. Space shows a step's command and the start of its output.
-- **Files**: what it read and edited. Each opens beside the list as it is now: code highlighted, Markdown rendered.
+<table>
+<tr>
+<td width="50%"><img src="docs/images/subagent-overview.png" alt="A sub-agent's overview"><br><b>Overview.</b> Its task, result, time, tokens and cost.</td>
+<td width="50%"><img src="docs/images/subagent-steps.png" alt="A sub-agent's steps, with a failed test"><br><b>Steps.</b> Every call, with the failure and its output.</td>
+</tr>
+</table>
 
-Details refresh while it runs. After its agent ends, they stay for 1 day, 3 days or 1 week (your choice in Settings),
-for sessions seen while the Agents panel was open and while their transcripts last (Claude Code keeps about 30 days).
+![A sub-agent's files: the one it edited, as it is now](docs/images/subagent-files.png)
+
+Click a sub-agent (or ↵) for **what it did**:
+- **Overview**: tool calls (and how many failed), how long it ran, tokens and model, cost, the kinds of work it did, its task and its result.
+- **Steps**: every tool call on a timeline with how long it took, failures in red. Runs of the same kind fold, and Space opens one to show its command and the start of its output.
+- **Files**: what it edited (uncommitted marked) and what it read. The selected file shows beside the list as it is
+  now, as in PR review: code highlighted with line numbers, Markdown rendered. ↑/↓ or a click switches file.
+
+It refreshes every 5 s while the sub-agent runs; **Go to agent** (↵) jumps to the agent that started it. Transcripts
+are read when you open them and never stored; Claude Code keeps them about 30 days. When an agent ends, its sub-agents
+stay under an **· ended** card where it worked, details and all, for Emergence settings' Sub-agent history (1 day,
+3 days or 1 week): the graph remembers each agent's session while the Agents panel is open.
+
+### Jump (⌘E)
+
+One key to every tab, agent and worktree, from anywhere in Herdr, even outside the `emergence` layout.
+
+![Jump: recent tabs, then every space with its agents and worktrees](docs/images/jump.png)
+
+- **Go back**: ⌘E ↵ returns to the tab you were last on, and again brings you back. Your last three tabs are at the top.
+- **See what's happening**: below them is every space, as the sidebar nests them, with its tabs. Each agent shows what
+  it's on and how long it's been in its state: "working 12m", "needs you 3m".
+- **Find anything**: type part of a name, branch, agent or what it's on. Type **needs you** to see only the agents
+  waiting for you, under their spaces:
+
+  ![Jump filtered to "needs you"](docs/images/jump-needs-you.png)
+- **Open a worktree**: worktrees with no space open are listed under their repo, and ↵ opens one. Archived ones show up
+  as you type.
+- **Start a worktree**: type a branch name that isn't in use, or type "new" to be asked for one.
+
+↑/↓ moves and Esc closes it. Unnamed tabs follow their branch, so they're easy to find.
 
 ### Side chats (⌘⇧S)
 
 Ask "why did you choose this?" without interrupting the work. A side chat is a second agent that starts with the
 first one's conversation as background. Nothing you type there reaches the original.
+
+![A side chat beside the agent it was started from](docs/images/side.png)
 
 - **⌘⇧S** goes to the chat of the agent you're on, or starts one. If Side is already showing, it closes the panel.
   **⌘⌥/** always starts a new chat.
@@ -74,19 +110,20 @@ first one's conversation as background. Nothing you type there reaches the origi
 
 ![PRs window](docs/images/prs.png)
 
-Review GitHub pull requests and GitLab merge requests, or compare any two branches, including your uncommitted changes.
-Diffs are unified or side by side. Comment, reply and resolve inline, tagging comments Statement, Question, Nit, Minor
-or Major. Search code and comments with ⌘F, and step through commits with [ ]. Full size keeps the agent's terminal
-beside the review.
+The sidebar keeps its two kinds of comparison apart. **Compare two branches**: pick both sides (`branch ▾ vs main ▾`),
+your uncommitted changes included when the first is the branch you're on. **Pull requests**: the repo's GitHub PRs
+or GitLab merge requests (search, Open · Closed · All), each comparing its own branch with the one it merges into
+(`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. Comments carry a
+tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Find (⌘F) across code and comments, step
+through commits with [ ], reply, edit, resolve. Refreshes every 5 s. Full size keeps the agent's terminal beside
+it; it also opens in its own window.
 
 ### Usage (⌘⇧U)
 
-Cost and output across omp, Claude Code, Codex, OpenCode and pi, from this machine's logs and your git history. Drag
-across a chart and every number follows. Your logs never leave your machine. Claude Code deletes transcripts after 30
-days (`cleanupPeriodDays`), but Usage keeps what it has already read.
-
-<details>
-<summary><b>See all six views</b>: Overview, Compare, Harnesses, Output, Rhythm and Skills</summary>
+Cost and output across omp, Claude Code, Codex, OpenCode and pi, from their local logs and your git history. Any
+period; drag across a chart and every number follows, until you clear the pick (✕ on its chip, top right). **Skills**
+shows which of your skills do well across every harness: how often each is used, how its sessions do against the same
+harnesses' sessions without it (commits, median cost, clean runs), by harness and model, and by category. Your logs never leave your machine.
 
 <table>
 <tr>
@@ -109,53 +146,96 @@ harnesses' sessions without it: commits, cost per commit, median cost, clean run
 </tr>
 </table>
 
-</details>
-
-### Sidebar
-
-<img src="docs/images/sidebar.png" alt="The sidebar at its three sizes" width="400">
-
-- **Spaces**: every worktree under its repo, with ↑/↓ commits and agent status. ← deletes a worktree and → archives
-  it (hidden, still on disk); both ask first. Delete keeps the branch, refuses if there are uncommitted changes, and
-  warns if the branch has commits nowhere else. ⇧← ticks several. Worktrees with no space open fold into **Other
-  worktrees**, where **Clean up…** ticks the merged ones for you.
-- **Inbox**: every agent waiting on you, including blocked sub-agents that other agents started. Settle puts one away.
-- **Ports**: every server listening on this Mac and what started it. A half-strength icon means probably that agent,
-  "Claude ended" means the server outlived its session, and a globe means your network can reach it. Click one to
-  open it, go to its agent or stop it (asks first).
-- **Working N** opens the graph on what's working. ⌘B and ⌘⌥B resize the sidebar; drag the lines to resize sections.
+Only this machine's logs count. Claude Code prunes transcripts after 30 days (`cleanupPeriodDays`); Usage keeps every
+session it has read.
 
 ### Excalidraw (⌘⇧E)
 
-A whiteboard drawn natively by Herdr, with no browser. Ask an agent to "draw how checkout works in Excalidraw" and edit
-the result yourself. Drawings are ordinary `.excalidraw` files (up to 8 MB), and shapes copy to and from excalidraw.com.
-Drag from a shape's dots to connect it, or hold ⌘ and press an arrow key to add connected copies. **All drawings** (⌘O)
-has previews, search and a 30-day Trash. **SVG** and **PNG** export to Downloads.
+![A drawing of a checkout, in the side panel](docs/images/excalidraw.png)
 
-### Jump (⌘E)
+A whiteboard in the side panel, drawn natively by Herdr (no browser). Drawings are ordinary `.excalidraw` files, up
+to 8 MB (pasted images live inside them); a bigger one says so rather than opening empty. Dark
+themes get a black canvas, light themes a white one, with the Agents graph's background and grain underneath.
+**All drawings ⌘O** opens the library (previews, search, pin, rename, repos, and a Trash tab that keeps deleted drawings
+30 days, with Restore); **Full size** opens the drawing in a big window; **SVG** and **PNG** export it to Downloads as the
+canvas shows it (background, pattern and grain, the Excalifont embedded; also `herdr-app do excalidraw.export-svg` /
+`export-png`). ⌘C, ⌘X and ⌘V copy and paste shapes, also
+to and from excalidraw.com. Drag from the dots on a shape's edges to connect it; hold ⌘ and press an arrow key to
+preview connected copies that way (press again for more), then let go or press ↵ to add them; ⌥ and an arrow key moves
+to the connected shape. Agents draw on it too, through the `herdr-excalidraw` skill: ask "draw how checkout works in
+Excalidraw".
 
-Your last three tabs, then every space and worktree. ⌘E ↵ flips between your last two tabs. Type to filter, type a new
-branch name to make a worktree, or type "new" to be asked for one.
+### Library (⌘⇧K)
 
-### And the rest
+![Library panel](docs/images/library.png)
 
-- **Library (⌘⇧K)**: every skill in `~/.agents`, `~/.claude`, `~/.codex`, `~/.config/opencode` and the repo, plus
-  Claude Code plugins, in one searchable list ([screenshot](docs/images/library.png)).
-- **Status bar**: CPU, memory, disk and battery, amber or red when they need attention. Click one to see what each
-  agent uses, or how much disk each worktree takes.
-- **Settings (⌘⌥,)**: every Emergence switch in one dialog ([screenshot](docs/images/settings.png)).
+Every skill in `~/.agents`, `~/.claude`, `~/.codex`, `~/.config/opencode` and the repo, plus Claude Code plugins, in
+one searchable list showing where each lives.
+
+### Sidebar
+
+<img src="docs/images/sidebar.png" alt="The sidebar at its three sizes" width="450">
+
+While a section has the keyboard, its heading says what the keys do on the selected row: on a worktree, **← delete
+→ archive**.
+
+- **Spaces**: every worktree under its repo, with ↑/↓ commits and agent status. Worktrees with no space open fold into
+  **Other worktrees** (→ or ↵ lists them greyed, ↵ opens one); its **Clean up…** opens the bulk delete with the merged ones ticked.
+  On a worktree, ← deletes it (`git worktree remove`; refused with uncommitted changes, branch kept) and → archives it
+  (hidden, still on disk; reopen from ⌘E). Right-click for the same. Both ask first (Cancel selected), then leave
+  the keyboard in Spaces.
+- **Inbox**: every agent waiting on you (and how many need an answer), newest first, including a blocked sub-agent another agent started (click to
+  peek at it); Settle puts one away.
+- **Ports**: every server listening on this Mac and the agent that started it. One started outside Herdr says by
+  what ("Claude app", "Codex in iTerm"); "Claude ended" means the session that started it has ended but the server
+  still runs (amber past an hour); a half-strength icon means probably that agent (started in the background, matched
+  by folder); a globe means your network can reach it. Click (or ↵) for its card: address, agent, command, uptime, CPU
+  and memory, with Open, Go to agent and Stop (asks first, and checks the process still holds the port).
+  Deleting a clean worktree whose branch has commits nowhere else (not pushed or merged) says so in amber; the branch
+  keeps them. ⇧← ticks several worktrees to delete at once.
+- **Side chats**: each open side chat and its state. Ports and Side chats take no room while they're empty.
+- **Show or hide** the Inbox, Ports and Side chats in Settings. With the Inbox hidden, ⌘⇧I goes straight to the first
+  agent waiting on you; with Ports hidden, nothing checks for servers.
+- **Working N**, under Ports: opens the graph on what's working (everything at 0).
+- **Sizes**: open, rail, dots (⌘B, ⌘⌥B).
+- **Drag the lines** between Spaces, Inbox, Ports and Side chats: a section keeps the size you give it (it scrolls
+  past that); the rest fit their content. Settings (⌘⌥,) → Dragged sizes off fits them all again.
+
+### Settings (⌘⌥,)
+
+<img src="docs/images/settings.png" alt="Emergence settings" width="400">
+
+Every switch the mods keep, in one dialog, saved as you change it: how far back Agents lists finished sub-agents
+(1 day, 3 days or 1 week), what's behind the Agents graph (sparse dots by default; gravity, fading or isometric dots, graph paper, topographic lines, or none), how strongly it shows and how much film grain sits over it, which sidebar sections show (Inbox, Ports, Side chats) and how the sidebar folds, whether every
+panel button says its name, whether the status bar shows system stats, side-by-side diffs, the Library's window size, and which harnesses a
+side chat (⌘⌥/) opens for.
+
+### Status bar
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/system-cpu.png" alt="CPU by agent and process"><br><b>CPU.</b> What each agent is using, then the top processes.</td>
+<td width="33%"><img src="docs/images/system-mem.png" alt="Memory by agent and process"><br><b>Memory.</b> The same for memory, with its pressure.</td>
+<td width="33%"><img src="docs/images/system-disk.png" alt="Disk space by worktree"><br><b>Disk.</b> The size of every worktree.</td>
+</tr>
+</table>
+
+CPU, memory, free disk and (on battery) battery, amber or red when high: CPU at 80%, memory under pressure (not just
+full: macOS fills it with cache), disk under 10% / 5% free, battery under 20% / 10%. Click one for **System**: what
+each agent and the top processes use (click an agent to go to it; a port chip opens that port's card), and on Disk
+the size of every worktree of the repos you have open.
+
+### Theme
+
+Emergence uses whatever theme you've chosen. Its own, **Emergence** (black, with amber for what needs attention), is
+optional: choose it in Herdr's settings, or run `herdr-app do app.theme --name emergence`.
 
 ## Keys
 
-**⌘⇧/** lists them all. They're added without replacing yours, and all but ⌘E work only in the `emergence` layout.
-Closing something gives the keyboard back to where it was.
-
-<details>
-<summary>Every key</summary>
-
-ctrl-h / ctrl-l move the keyboard between the terminal and the side panel. Jump, the keys list, worktree dialogs and
-menus give it back to Spaces, the Inbox or the panel you opened them from; a panel's window or popup gives it back to
-the panel.
+Added without replacing yours; all but ⌘E only in the `emergence` layout. ⌘⇧/ (or the tab bar's keyboard button)
+lists them all. The keyboard stays where you put it until you move it: closing something gives it back to where it
+was (Jump, the keys list, a worktree dialog or menu to Spaces, the Inbox or the panel you opened it from; a panel's
+window or popup to the panel), and ctrl-h / ctrl-l move it between the terminal and the side panel.
 
 | Key | Where | What |
 |---|---|---|
@@ -179,16 +259,11 @@ the panel.
 
 Not ⌘⇧J (Homerow's scroll mode); not ⌘⇧B (Blueprint).
 
-</details>
-
 ## What it runs
 
 Emergence reads your session logs on your machine. Its mods use the network to look up and review pull requests (`gh`
 or `glab`) and to check for updates (`git fetch`). A side chat is another agent, so it sends the conversation to its
 model provider, and agents use the network as they normally do.
-
-<details>
-<summary>Every command, by panel</summary>
 
 - **Agents**: `git rev-parse` per agent folder; `gh pr list` (or `glab mr list`) per repo each minute;
   `mods/agent-graph/subagents.py` (with an adapter per harness in `adapters/`) reads Claude Code's and omp's session logs for sub-agents, tool calls and cost
@@ -210,8 +285,6 @@ model provider, and agents use the network as they normally do.
 - **Ports**: `lsof` and `ps` every 5 s while the sidebar is open, `git rev-parse --show-toplevel` once per agent
   folder; the card runs `ps` on its one process, and Stop runs `lsof` on it, then `kill` (SIGTERM).
 
-</details>
-
 ## Update or remove
 
 **Update**: when `main` has new commits, an **Update** chip appears in the tab bar (it checks at start and then
@@ -219,7 +292,7 @@ hourly). Click it: it pulls, relinks new mods and keys, and reloads the layout. 
 with no commits of its own; otherwise pull yourself and rerun the install command above.
 
 **Remove**: `herdr-app do layout.switch --name main`, delete the links
-(`find ~/.config/herdr-app/mods ~/.config/herdr-app/layouts ~/.claude/skills -maxdepth 1 -lname "$HOME/code/emergence/*" -delete`,
+(`find ~/.config/herdr-app/mods ~/.config/herdr-app/layouts ~/.config/herdr-app/themes ~/.claude/skills -maxdepth 1 -lname "$HOME/code/emergence/*" -delete`,
 with your `EMERGENCE_DIR` if you moved it), then remove the `tabs-plus.*`, `side.chat`, `mod.open:jump`,
 `mod.open:emergence-keys`, `mod.open:emergence-settings`, `mod:spaces-plus`, `mod:inbox`, `mod:ports` and
 `mod:side-chats` entries from `~/.config/herdr-app/keys.json` and `omp` from `programs.json`, and delete the clone.
@@ -227,9 +300,6 @@ Drawings stay in `~/.config/herdr-app/data/excalidraw`, and side chats' conversa
 `~/.config/herdr-app/data/side`.
 
 ## Optional: ctrl-h/j/k/l between panes
-
-<details>
-<summary>Move between panes, (n)vim splits included</summary>
 
 `nav-keys` moves between panes, handing the key to (n)vim where it runs. Bind it (the keys then stop reaching your
 shell):
@@ -247,14 +317,7 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
   -o ~/.config/nvim/after/plugin/herdr_nav.lua
 ```
 
-</details>
-
 ## Develop
-
-Read [`docs/platform-notes.md`](docs/platform-notes.md) first. [`RECIPE.md`](RECIPE.md) describes how every part works.
-
-<details>
-<summary>Code map, tests and how changes reach people</summary>
 
 | Path | What |
 |---|---|
@@ -271,6 +334,9 @@ Read [`docs/platform-notes.md`](docs/platform-notes.md) first. [`RECIPE.md`](REC
 | `mods/nav-keys` | ctrl-h/j/k/l |
 | `skills/herdr-excalidraw` | the agent skill for drawing on Excalidraw |
 | `layouts/emergence.json` | the layout |
+| `themes/emergence.json` | the optional theme |
+| `dev/demo` | the made-up world the screenshots are taken in (`demo.sh`, then `images.sh` cuts them) |
+| `scripts/preview.sh` | show a worktree in the Herdr running here, and go back |
 | `RECIPE.md` | how to rebuild it |
 
 `spaces-plus`, `tabs-plus`, `status-plus` and the layout are copies of Herdr 0.1.15's own.
@@ -295,8 +361,6 @@ above but `herdr-app check` on each push, and `main` is never force-pushed (clon
 
 Edits need a reload: switch to `main`, then back to `emergence`. Read [`docs/platform-notes.md`](docs/platform-notes.md)
 first.
-
-</details>
 
 MIT ([`LICENSE`](LICENSE)). Icons: [Lucide](https://lucide.dev) (ISC); omp's icon is its own (MIT). The Excalidraw mod is coyaSONG's
 (MIT), copied from [herdr-orca](https://github.com/VladTemp27/herdr-orca); it bundles Excalidraw (MIT) and Excalifont

@@ -4,7 +4,7 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay } from "herdr";
+import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared } from "herdr";
 import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, segments } from "./lib.js";
 
 const FAST_MS = 5000; // ps, vm_stat, sysctl
@@ -22,6 +22,8 @@ async function run_(cmd, args) {
   return r?.code === 0 ? r.stdout : null;
 }
 
+const isOn = () => shared("status.system") !== false; // Emergence settings: off, nothing is shown or polled
+
 export class Bar {
   constructor(cx) {
     this.cpus = []; // the last CPU_SAMPLES totals
@@ -33,7 +35,7 @@ export class Bar {
   }
 
   async fast(cx) {
-    if (this.busy) return;
+    if (this.busy || !isOn()) return;
     this.busy = true;
     try {
       const [ps, vm, sys] = await Promise.all([
@@ -56,6 +58,7 @@ export class Bar {
   }
 
   async slow(cx) {
+    if (!isOn()) return;
     const [df, batt] = await Promise.all([run_("df", ["-k", home()]), run_("pmset", ["-g", "batt"])]);
     this.disk = df && parseDf(df);
     this.battery = batt && parseBattery(batt);
@@ -63,6 +66,7 @@ export class Bar {
   }
 
   segs() {
+    if (!isOn()) return [];
     const cpu = this.cpus.length ? this.cpus.reduce((a, b) => a + b, 0) / this.cpus.length : null;
     return segments({ cpu, mem: this.mem, disk: this.disk, battery: this.battery }, this.width);
   }
@@ -89,7 +93,9 @@ export class Bar {
     openOverlay({ mod: "status-plus", kind: "window", key: "status-popup", width: POPUP.width, height: h, props: { popup: true, tab } });
   }
 
-  render() {
+  render(cx) {
+    if (isOn() && this.off) cx.timer.after(0, (cx) => { this.fast(cx); this.slow(cx); }); // back on: fresh numbers at once
+    this.off = !isOn();
     const t = theme();
     const space = spaces().find((s) => s.active);
     const list = agents();
@@ -101,12 +107,12 @@ export class Bar {
       .text_color(ink[s.level]).hover((x) => x.bg(t.hover)).tooltip(TIP[s.id]).on_click(() => this.open(s.id === "battery" ? "cpu" : s.id))
       .child(svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13))
       .child(div().child(s.text));
-    return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
+    return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .on_size_change((size, cx) => {
         const w = Math.round(size.width / (settings().zoom ?? 1));
         if (w !== this.width) { this.width = w; this.changed(cx); }
       })
-      .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
+      .when(Boolean(space?.machine), (el) => el.child(label("server", space.machine))) // this computer goes without saying
       .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
         .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))

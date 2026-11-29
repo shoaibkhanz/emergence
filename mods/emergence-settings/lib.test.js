@@ -48,7 +48,7 @@ test("side chats: a flip writes only supported harnesses, and side's decide foll
 
 test("toggles: the rows the keyboard walks, in drawn order", () => {
   const secs = sections(of({ "side.supported": OFFER }), { claude: true, opencode: true });
-  expect(toggles(secs).map((r) => r.id)).toEqual(["sidebar.dots", "prs.split", "skills.big", "side.claude", "side.opencode"]);
+  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "sidebar.dots", "tabs.names", "status.system", "prs.split", "skills.big", "side.claude", "side.opencode"]);
 });
 
 test("sub-agent history: shown only once the Agents graph offers it; 1 day, 3 days or 1 week, a week unless chosen", () => {
@@ -116,4 +116,21 @@ test("sidebar sizes: on while a section has a dragged size, flipping clears them
     expect(r).toMatchObject({ on: false, note: "none: drag a line to set one" });
     expect(r.writes).toBeUndefined();
   }
+});
+
+test("sidebar sections: Inbox, Ports and Side chats each switch, on unless switched off; a flip keeps the others", () => {
+  const ids = ["inbox", "ports", "side-chats"], at = (v) => sections(of(v), null);
+  expect(ids.map((id) => row(at({}), `show.${id}`).on)).toEqual([true, true, true]);
+  expect(row(at({}), "show.ports").writes).toEqual([["sidebar.off", { ports: true }]]);
+  const off = at({ "sidebar.off": { inbox: true, ports: true } });
+  expect(ids.map((id) => row(off, `show.${id}`).on)).toEqual([false, false, true]);
+  expect(row(off, "show.inbox").writes).toEqual([["sidebar.off", { inbox: false, ports: true }]]);
+});
+
+test("window: panel names are off and system stats on unless switched", () => {
+  const at = (v) => sections(of(v), null);
+  expect([row(at({}), "tabs.names").on, row(at({}), "status.system").on]).toEqual([false, true]);
+  expect(row(at({}), "tabs.names").writes).toEqual([["tabs.names", true]]);
+  expect(row(at({}), "status.system").writes).toEqual([["status.system", false]]);
+  expect(row(at({ "status.system": false }), "status.system").writes).toEqual([["status.system", true]]);
 });

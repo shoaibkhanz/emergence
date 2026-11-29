@@ -33,6 +33,8 @@ for m in "$clone"/mods/*/; do [ "$(readlink "$home/mods/$(basename "$m")")" = "$
 for k in "$clone"/skills/*/; do [ "$(readlink "$t/claude skills/$(basename "$k")")" = "${k%/}" ] || fail "skills/$(basename "$k") not linked"; done
 mkdir -p "$t/claude skills/mine"; install >/dev/null; [ -d "$t/claude skills/mine" ] && [ ! -L "$t/claude skills/mine" ] || fail "someone's own skill was touched"
 [ "$(readlink "$home/layouts/emergence.json")" = "$clone/layouts/emergence.json" ] || fail "layout not linked"
+[ "$(readlink "$home/themes/emergence.json")" = "$clone/themes/emergence.json" ] || fail "theme not linked"
+python3 -c 'import json, sys; sys.exit("theme" in json.load(open(sys.argv[1])))' "$clone/layouts/emergence.json" || fail "the layout sets a theme: it's the person's choice"
 is "$keys" global cmd-e mod.open:jump
 is "$keys" layout:emergence cmd-b tabs-plus.rail
 [ "$(val "$home/programs.json" programs omp)" != - ] || fail "omp not in programs.json"
@@ -54,6 +56,11 @@ install >/dev/null
 [ "$(cat "$home"/replaced/jump.*/main.js)" = old ] || fail "old copy not kept in replaced/"
 [ ! -L "$home/mods/gone" ] || fail "link to a removed mod stays"
 [ -L "$home/mods/theirs" ] || fail "someone else's link was removed"
+rm "$home/themes/emergence.json"; echo mine > "$home/themes/emergence.json"; ln -s "$clone/themes/gone.json" "$home/themes/gone.json"
+out="$(install)"; echo "$out" | grep 'kept .*themes/emergence.json' >/dev/null || fail "keeping their theme isn't reported: $out"
+[ "$(cat "$home/themes/emergence.json")" = mine ] || fail "their theme of our name was replaced"
+[ ! -L "$home/themes/gone.json" ] || fail "link to a removed theme stays"
+rm "$home/themes/emergence.json"; install >/dev/null
 
 # 4. Their keys stay; old keys of ours move; keys.json may be a link into dotfiles.
 mkdir "$t/dotfiles"; rm "$keys"; ln -s "$t/dotfiles/keys.json" "$keys"

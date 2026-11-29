@@ -13,7 +13,7 @@
   ],
   "divider": {
     "width": 1,
-    "color": "border"
+    "color": "chrome"
   },
   "children": [
     {
@@ -64,7 +64,7 @@
               "size": {
                 "weight": 1
               },
-              "min": 90,
+              "min": 0,
               "content": {
                 "mod": "inbox"
               }
@@ -137,7 +137,7 @@
                 "tab": "active",
                 "pane": {
                   "gap": 8,
-                  "radius": 10,
+                  "radius": 12,
                   "background": "background",
                   "lone": true,
                   "border": {
@@ -146,7 +146,7 @@
                   },
                   "focus": {
                     "width": 1,
-                    "color": "accent"
+                    "color": "input"
                   },
                   "header": {
                     "content": {
@@ -155,7 +155,8 @@
                     "height": 30,
                     "position": "top",
                     "reveal": "always"
-                  }
+                  },
+                  "veil": 0.2
                 }
               }
             },
@@ -309,7 +310,13 @@
                     }
                   ]
                 }
-              ]
+              ],
+              "background": "background",
+              "border": {
+                "width": 1,
+                "color": "border"
+              },
+              "radius": 12
             }
           ]
         },

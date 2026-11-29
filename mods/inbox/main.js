@@ -4,9 +4,9 @@
 // Also sizes Spaces above to its rows. Marks stay still: an endless spin redraws the window every frame.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { subAgents, columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD } from "./lib.js";
-import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused } from "herdr";
+import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
+import { subAgents, columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
+import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
 
 function find(node, id) {
@@ -28,26 +28,14 @@ function back() {
   if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
 }
 
-// Harness marks off a title ("π > ⁂Fix the build" → "Fix the build"); the same as agent-graph/lib.js cleanTitle.
-const clean = (s) =>
-  (s ?? "").replace(/^(?:[^\p{L}\p{N}\p{Ps}~/]+|\p{L}{1,2}\s*>\s*|\p{L}{1,2}\s+(?=[\p{S}\p{Co}\u2042]))+/u, "")
-    .replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim();
-
-// What the agent is on: a tab someone named, else its own title when that says more than its name or a path.
-function task(a, tab) {
-  const p = a?.program;
-  if (tab?.named && tab.name !== p?.name) return tab.name;
-  const t = clean(a?.title);
-  return t && t !== p?.name && t.toLowerCase() !== p?.key && !/^[~/]/.test(t) && !t.includes("@") ? t : p?.name ?? tab?.name ?? "";
-}
-
 function ago(ms) {
   const m = Math.floor(ms / 60000);
   return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
 const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
-const PORTS_FALLBACK = 64; // Ports' empty height ("Ports none" + Working) until it says what it needs
+const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
+const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
 const RANK = { blocked: 0, done: 1, idle: 2 };
 
@@ -63,7 +51,8 @@ export default class Inbox extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "focus") this.fh.focus();
+        if (c === "focus") isOff() ? run(pastInbox(shared("sidebar.keys"))) : this.fh.focus();
+        else if (c === "next") this.cards?.length ? this.go(this.cards[0]) : notify({ title: "No agent needs you" }); // ⌘⇧I with the inbox off
         else if (c === "toggle") run(this.fh.is_focused() ? "tabs-plus.fold" : "ports.toggle"); // then Ports, then Side chats, asks the same
         else if (c === "back") back(); // ctrl-l (keys.json mod:inbox: a binding beats on_key_down)
         cx.notify();
@@ -130,7 +119,7 @@ export default class Inbox extends View {
       return;
     }
     this.mismatch = null;
-    const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, collapsed, sized });
+    const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, collapsed, sized, inboxOff: isOff() });
     // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
     // saved above, so it comes back as itself). Each send is noted for dragsOf.
     const resize = (n, id, to) => {
@@ -177,11 +166,11 @@ export default class Inbox extends View {
       .on_click(() => this.go(a))
       .child(h_flex().h(18).gap(6).items_center()
         .child(this.mark(t, a.program, 14))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(pane?.branch || pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(pane?.branch || pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name))
         .child(a.status === "blocked"
           ? div().flex_none().text_size(11).font_medium().text_color(t.blocked).child("Needs you")
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
-      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(task(a, tab)));
+      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(taskOf(a, tab, shared("tabs.auto"))));
   }
 
   // A quiet row at the foot: the Settled shelf's header.
@@ -220,6 +209,11 @@ export default class Inbox extends View {
     const root = v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
 
+    if (isOff()) { // switched off (Emergence settings): draws nothing, but still sizes the column and orders the agents
+      if (this.ringed) back();
+      this.fitSpaces(cx, collapsed, 0);
+      return this.measured(root.id("inbox-off"));
+    }
     // Folded (⌘B, ⌘⌥B): only how many need you, at the foot: a badge on the rail, the number on the dots size.
     if (collapsed) {
       this.fitSpaces(cx, collapsed, 40);
@@ -233,21 +227,24 @@ export default class Inbox extends View {
     }
     // Header, the list's content (cards are alike: one is measured), the feet and the open shelf.
     this.fitSpaces(cx, collapsed, inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
-    const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys;
+    const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = cards.filter((a) => a.status === "blocked").length;
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
-    return this.measured(root.id("inbox").border_t(1).border_color(t.border)) // the id: on_size_change needs one
-      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(11.5).text_color(t.dim)
+    return this.measured(root.id("inbox")) // the id: on_size_change needs one
+      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(12).text_color(t.dim)
         .child(div().font_medium().child("Inbox"))
         .when(cards.length > 0, (el) => el.child(String(cards.length)))
         .child(div().flex_1())
-        .when(Boolean(bound), (el) => el.child(div().id("inbox-key").h(18).px(5).flex().items_center().rounded(4).border(1).border_color(t.border)
+        .when(needs > 0, (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
+        .when(this.ringed && cards.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
+        .when(Boolean(bound) && !this.ringed, (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
           .text_size(11).tooltip("Next agent that needs you")
           .child(bound.split("-").map((p) => GLYPH[p] ?? p.toUpperCase()).join("")))))
-      .child(v_flex().id("inbox-list").flex_1().min_h(0).px(6).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scrollbar().track_scroll(this.list)
+      .child(div().relative().flex_1().min_h(0).child(v_flex().id("inbox-list").size_full().px(6).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scroll().track_scroll(this.list)
         .when(cards.length === 0, (el) => el.child(h_flex().h(EMPTY_H).flex_none().px(10).gap(8).items_center().text_size(12).text_color(t.dim)
           .child(svg("mods/workspace-chrome/circle-check.svg").size(14).flex_none()).child("All caught up")))
         .children(cards.map((a, n) => this.card(t, a, tabs.get(a.tab), pane.get(a.pane), now)
           .when(n === 0, (el) => el.on_size_change((size, cx) => { const h = Math.round(size.height / (settings().zoom ?? 1)); if (h !== this.cardH) { this.cardH = h; cx.notify(); } })))))
+        .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("inbox-list").absolute().inset_0()))) // thin, as Spaces'
       .when(settled.length > 0, (el) => el
         .child(this.foot(t, "inbox-settled", svg("mods/workspace-chrome/archive.svg").size(12), "Settled", settled.length,
           (_e, cx) => { this.shelf = !this.shelf; cx.notify(); }, this.shelf))
@@ -258,7 +255,7 @@ export default class Inbox extends View {
               .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
               .tooltip("Bring it back").on_click(() => run("tab.select", { id: tab.id }))
               .child(this.mark(t, a?.program, 14))
-              .child(div().flex_1().min_w(0).truncate().child(task(a, tab) || tab.name))
+              .child(div().flex_1().min_w(0).truncate().child(taskOf(a, tab, shared("tabs.auto")) || tab.name))
               .child(div().flex_none().text_size(11).text_color(t.dim).child(tab.settled_at ? ago(now - tab.settled_at) : ""));
           })))));
   }
