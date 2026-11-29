@@ -103,7 +103,8 @@ export default class Side extends View {
   }
 
   // ---- ⌘⇧S opened the panel (tabs-plus: side.open, once a press): the chat with the agent you're on, else a new one ----
-  // Started as ⌘⌥/ does, with all it checks. Where it couldn't start one, the panel's hint says what to do.
+  // Started as ⌘⌥/ does, with all it checks: a start that fails says why, and the panel closes (lib sideFrame). Where
+  // none can start (a shell) nothing is tried, and with none open the panel keeps its hint.
   open() {
     const { pane, h, remote } = here();
     const to = target(h && !remote && choice(h).action !== "notice" ? pane.terminal : null);
