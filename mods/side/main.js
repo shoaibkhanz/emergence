@@ -17,6 +17,7 @@ import { exec, hc, run, theme, props, nextCommand, focused, panes, agents, termi
   openOverlay, closeOverlay, appHome, home, layout, shared, setShared } from "herdr";
 import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, bannerOf, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame } from "./lib.js";
 import { slotView } from "./slots.js";
+import { holder } from "./keyboard.js";
 
 const SUPPORTED = ["claude", "opencode", "pi", "omp"]; // harnesses with an adapter in side.py; codex comes next
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
@@ -29,6 +30,7 @@ const py = (file, args, timeout = 30000) => exec("python3", ["-B", `${appHome()}
 const SLOT_DIR = () => `${appHome()}/data/side/slots`;
 const layoutSlots = () => (find(layout(), "side-slots")?.children ?? []).map((c) => c.id);
 const view = () => slotView(terminals(), layoutSlots(), shared("side.tabs") ?? {}, Date.now());
+const onSide = () => !find(layout(), "panel")?.hidden && find(layout(), "panel-body")?.active === "side";
 const WATCHED_MS = 6000; // the header redraws at least every 5 s while shown (init's timer)
 const starting = {}; // slot -> when its host's start began (lib withoutStarting); one resident copy starts hosts
 
@@ -51,11 +53,22 @@ function show(slot, focus = true) {
   if (focus) run("pane.focus", { terminal: slot });
 }
 
+// The panel opened on purpose (⌘⇧S, its button): into the chat last shown, else the first open, as ⌘⌥/ shows one
+// (tabs-plus shows only the panel, and the chats' stack may be hidden). With none open the keyboard stays in the
+// terminal, where ⌘⌥/ starts one for its agent.
+function enter() {
+  const { open } = view(), last = find(layout(), "side-slots")?.active, slot = open.includes(last) ? last : open[0];
+  if (slot) show(slot);
+}
+
 export default class Side extends View {
   init(_props, cx) {
     const p = props() ?? {};
     if (p.view === "harnesses") return this.initChooser(cx);
-    if (p.panel) return cx.timer.every(5000, (cx) => cx.notify()); // a handed-over chat that never started drops out
+    if (p.panel) {
+      this.kb = holder({ id: "side", panel: true, focus: enter, held: () => false, shown: onSide }); // a chat's terminal has the keyboard, never this
+      return cx.timer.every(5000, (cx) => cx.notify()); // a handed-over chat that never started drops out
+    }
     if (!p.resident) return;
     this.retryAt = shared("side.retry")?.at; // a retry from before this load isn't for us
     const saved = choices(), kept = withoutStale(saved, SUPPORTED); // the first chooser's leftovers go (lib withoutStale)
@@ -169,12 +182,11 @@ export default class Side extends View {
     const marked = started(shared("side.tabs") ?? {}, terminals()); // a running chat: its end closes the panel at once
     if (marked) setShared("side.tabs", marked);
     const { open } = view(), stack = find(layout(), "side-slots"), now = Date.now();
-    const onSide = !find(layout(), "panel")?.hidden && find(layout(), "panel-body")?.active === "side";
     // Never show an idle slot: a chat that ended by itself (/exit, Ctrl-D) moves to another open one, or closes the
     // panel as ✕ does; the view opened with none keeps its hint (lib sideFrame). Watched: open on a recent frame here.
     const watched = this.seen?.slot === stack?.active && now - this.seen.at < WATCHED_MS;
-    this.seen = onSide && open.includes(stack?.active) ? { slot: stack.active, at: now } : null;
-    const d = stack && onSide ? sideFrame({ open, active: stack.active, hidden: stack.hidden, watched }) : null;
+    this.seen = onSide() && open.includes(stack?.active) ? { slot: stack.active, at: now } : null;
+    const d = stack && onSide() ? sideFrame({ open, active: stack.active, hidden: stack.hidden, watched }) : null;
     if (d?.show) show(d.show, false);
     else if (d?.close) { run("layout.hide", { id: "side-slots" }); if (d.close === "panel") run("layout.hide", { id: "panel" }); }
     const tabs = tabsOf(open, shared("side.tabs") ?? {});
@@ -239,7 +251,7 @@ export default class Side extends View {
   render(cx) {
     const t = theme(), p = props() ?? {};
     if (p.view === "harnesses") return this.renderChooser(t);
-    if (p.panel) return this.renderPanel(t);
+    if (p.panel) { this.kb.tick(cx); return this.renderPanel(t); }
     const retry = shared("side.retry"); // Done in the chooser opened by a key press: run that press again
     if (p.resident && retry && retry.at !== this.retryAt) { this.retryAt = retry.at; this.press(true); }
     if (p.resident) this.warm(); // here, not in init: the layout isn't read yet at init; warm() is idempotent
