@@ -1,0 +1,106 @@
+import { test, expect } from "bun:test";
+import { READ, parseWorktrees, parseStatus, defaultBase, conflictsWith } from "./git-read.js";
+
+const Z = (...rows) => rows.join("\0") + "\0";
+
+test("READ: the three options, for the caller to put first", () => {
+  expect(READ).toEqual(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"]);
+});
+
+test("parseWorktrees: moved unchanged", () => {
+  expect(parseWorktrees("worktree /r\nbranch refs/heads/main\n\nworktree /w\ndetached\nprunable gone\n")).toEqual([
+    { path: "/r", branch: "main", bare: false, prunable: false },
+    { path: "/w", branch: null, bare: false, prunable: true },
+  ]);
+});
+
+test("parseStatus: changed, new and conflicted files, whatever their names", () => {
+  expect(parseStatus(Z("# branch.oid abc", "# branch.head feat/x", "# branch.upstream origin/feat/x", "# branch.ab +1 -2",
+    "1 .M N... 100644 100644 100644 a a a file.js", "2 R. N... 100644 100644 100644 a a R100 new name.js", "? old.js",
+    "u UU N... 100644 100644 100644 100644 a a a clash.js", "? fresh.js")))
+    .toEqual({ oid: "abc", branch: "feat/x", ahead: 1, behind: 2, changed: 2, fresh: 1, conflicts: 1 }); // "? old.js" is the rename's old path
+  expect(parseStatus(Z("# branch.oid (initial)", "# branch.head (detached)"))).toMatchObject({ oid: null, branch: null, changed: 0 });
+});
+
+test("conflictsWith: asks once for each pair, lists files only after a conflict, and reads nothing into other codes", async () => {
+  const answers = { quiet: 1, names: "tree\0a.js\0b.js\0" }, calls = [], cache = new Map();
+  const git = async (args) => { calls.push(args); return args.includes("--quiet") ? { code: answers.quiet, stdout: "" } : { code: 1, stdout: answers.names }; };
+  expect(await conflictsWith(git, "B", "H", cache)).toEqual({ files: 2 });
+  expect(await conflictsWith(git, "B", "H", cache)).toEqual({ files: 2 });
+  expect(calls.length).toBe(2);
+  answers.names = "tree\0";
+  expect(await conflictsWith(git, "B", "H2", cache)).toEqual({ files: 0 }); // a conflict that lists no file
+  answers.quiet = 0; expect(await conflictsWith(git, "B", "H3", cache)).toBeNull();
+  answers.quiet = 129; expect(await conflictsWith(git, "B", "H4", cache)).toBeNull(); // this Git can't
+  expect(await conflictsWith(git, "B", "B", cache)).toBeNull();
+});
+
+test("conflictsWith: the exact commands, and a failed file list still shows the conflict", async () => {
+  const calls = [];
+  const git = async (args) => { calls.push(args); if (args.includes("--quiet")) return { code: 1, stdout: "" }; throw new Error("lost"); };
+  expect(await conflictsWith(git, "B", "H", new Map())).toEqual({ files: 0 });
+  expect(calls).toEqual([
+    ["merge-tree", "--write-tree", "--quiet", "B", "H"],
+    ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "B", "H"],
+  ]);
+});
+
+test("conflictsWith: two callers share one check", async () => {
+  let calls = 0;
+  const git = async () => { calls++; return { code: 0, stdout: "" }; };
+  const cache = new Map();
+  await Promise.all([conflictsWith(git, "B", "H", cache), conflictsWith(git, "B", "H", cache)]);
+  expect(calls).toBe(1);
+});
+
+test("conflictsWith: a rejected check is forgotten, so the next hover tries again", async () => {
+  let fail = true, calls = 0;
+  const git = async () => { calls++; if (fail) throw new Error("lost"); return { code: 1, stdout: "t\0a\0" }; };
+  const cache = new Map();
+  expect(await conflictsWith(git, "B", "H", cache)).toBeNull();
+  expect(cache.size).toBe(0);
+  fail = false;
+  expect(await conflictsWith(git, "B", "H", cache)).toEqual({ files: 1 });
+  expect(calls).toBe(3);
+});
+
+test("conflictsWith: keeps 200 pairs, the oldest out first", async () => {
+  let calls = 0;
+  const git = async () => { calls++; return { code: 0, stdout: "" }; };
+  const cache = new Map();
+  for (let i = 0; i < 201; i++) await conflictsWith(git, "B", `H${i}`, cache);
+  expect(cache.size).toBe(200);
+  await conflictsWith(git, "B", "H200", cache); // newest: still known
+  expect(calls).toBe(201);
+  await conflictsWith(git, "B", "H0", cache); // oldest: gone
+  expect(calls).toBe(202);
+});
+
+const route = (table) => {
+  const seen = [];
+  const git = async (args) => { seen.push(args); const hit = table.find(([re]) => re.test(args.join(" "))); return hit ? hit[1] : { code: 1, stdout: "" }; };
+  return { git, seen };
+};
+
+test("defaultBase: origin/HEAD's target first, with its short name", async () => {
+  const { git, seen } = route([[/symbolic-ref/, { code: 0, stdout: "origin/trunk\n" }], [/rev-parse/, { code: 0, stdout: "abc\n" }]]);
+  expect(await defaultBase(git)).toEqual({ ref: "origin/trunk", name: "trunk", oid: "abc" });
+  expect(seen[1]).toEqual(["rev-parse", "--verify", "--quiet", "--end-of-options", "origin/trunk^{commit}"]);
+});
+
+test("defaultBase: without origin/HEAD, the first of origin/main, origin/master, main, master that exists", async () => {
+  const { git } = route([[/symbolic-ref/, { code: 1, stdout: "" }], [/ master\^/, { code: 0, stdout: "m1\n" }]]);
+  expect(await defaultBase(git)).toEqual({ ref: "master", name: "master", oid: "m1" });
+  const { git: git2 } = route([[/origin\/main\^/, { code: 0, stdout: "o1\n" }], [/ main\^/, { code: 0, stdout: "m2\n" }]]);
+  expect(await defaultBase(git2)).toEqual({ ref: "origin/main", name: "main", oid: "o1" });
+});
+
+test("defaultBase: nothing found, or every read rejecting, is null", async () => {
+  expect(await defaultBase(route([]).git)).toBeNull();
+  expect(await defaultBase(async () => { throw new Error("lost"); })).toBeNull();
+});
+
+test("a branch named like an option never becomes one", async () => {
+  const seen = []; await defaultBase(async (args) => { seen.push(args); return { code: 0, stdout: args[0] === "symbolic-ref" ? "origin/-x\n" : "abc\n" }; });
+  for (const args of seen.filter((a) => a[0] === "rev-parse")) expect(args.indexOf("--end-of-options")).toBe(args.length - 2);
+});

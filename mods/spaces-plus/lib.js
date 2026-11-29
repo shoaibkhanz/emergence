@@ -2,20 +2,6 @@
 
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 
-// `git worktree list --porcelain`: one block per worktree; branch without refs/heads/, null when detached.
-export function parseWorktrees(text) {
-  return text.split(/\n\n+/).filter((b) => b.startsWith("worktree ")).map((b) => {
-    const lines = b.split("\n");
-    const branch = lines.find((l) => l.startsWith("branch "));
-    return {
-      path: lines[0].slice(9),
-      branch: branch ? branch.slice(7).replace(/^refs\/heads\//, "") : null,
-      bare: lines.includes("bare"),
-      prunable: lines.some((l) => l.startsWith("prunable")),
-    };
-  });
-}
-
 // `git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads`.
 export function parseTrack(text) {
   const out = {};
