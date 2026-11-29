@@ -6,7 +6,7 @@
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
 import { parseWorktrees, parseTrack, mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD } from "./lib.js";
@@ -768,8 +768,11 @@ export default class Spaces extends View {
         .when(!collapsed, el => el.child("Spaces"))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14)))))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pt(dots ? top + 8 : 0).pb(dots ? 8 : LIST_PAD).overflow_y_scrollbar().mode("always").track_scroll(this.list)
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .children(this.grouped(t, collapsed)));
+      .child(div().relative().flex_1().min_h(0)
+        .child(v_flex().id("spaces-list").size_full().px(collapsed ? 0 : 8).pt(dots ? top + 8 : 0).pb(dots ? 8 : LIST_PAD).overflow_y_scroll().track_scroll(this.list)
+          .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
+          .children(this.grouped(t, collapsed)))
+        .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden() // Herdr's bar, cut to about 2px by the strip it's in; it still drags
+          .child(Scrollbar.vertical("spaces-list").mode("always").absolute().inset_0())));
   }
 }

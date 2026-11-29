@@ -6,7 +6,7 @@
 // (rows right under its cards, the slack below them, Working last); this mod publishes what it needs as shared "ports.want".
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { exec, home, agents, terminals, panes, spaces, layout, run, theme, settings, shared, setShared, nextCommand, focused, openOverlay } from "herdr";
 import { holder, listKey } from "./keyboard.js";
 import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, cardHeight, isLocal, rootOf, CARD, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
@@ -283,8 +283,10 @@ export default class Ports extends View {
     const model = this.model();
     return root
       .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length))))
-      .child(v_flex().id("ports-list").flex_1().min_h(0).px(6).overflow_y_scrollbar().track_scroll(this.list)
-        .children(rows.map((s, n) => this.row(t, s, n, model))))
+      .child(div().relative().flex_1().min_h(0)
+        .child(v_flex().id("ports-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
+          .children(rows.map((s, n) => this.row(t, s, n, model))))
+        .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("ports-list").absolute().inset_0()))) // thin, as Spaces'
       .child(this.working(t));
   }
 }
