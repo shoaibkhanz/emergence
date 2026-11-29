@@ -30,6 +30,8 @@ jobs:
         run: for f in keys.json programs.json layouts/*.json mods/*/mod.json; do python3 -m json.tool "$f" >/dev/null || { echo "::error file=$f::not valid JSON"; exit 1; }; done
       - name: Every mod's JavaScript parses
         run: for f in mods/*/*.js; do node --input-type=module --check < "$f" || { echo "::error file=$f::doesn't parse"; exit 1; }; done
+      - name: RECIPE.md is under 64,000 bytes (herdr.dev's gallery skips one over 64 KB)
+        run: n=$(wc -c < RECIPE.md) && echo "$n bytes" && [ "$n" -le 64000 ]
       - name: Unit tests
         run: bun test mods
       - name: Shared copies (keyboard, side slots) match shared/

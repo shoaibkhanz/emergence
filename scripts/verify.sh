@@ -21,6 +21,7 @@ step() { # step <name> <command…>: run it, one line of verdict, its output onl
 step "no leftover debug code" bash -c "! grep -rnE '// ?(DEBUG|PROBE-TEMP)' mods dev install.sh"
 step "JSON parses" bash -c 'for f in keys.json programs.json layouts/*.json mods/*/mod.json dev/*/mod.json mods/*/fixtures/*.json; do [ -f "$f" ] || continue; python3 -m json.tool "$f" >/dev/null || { echo "$f"; exit 1; }; done'
 step "JavaScript parses" bash -c 'for f in mods/*/*.js dev/*/*.js shared/*.js; do node --input-type=module --check < "$f" >/dev/null 2>&1 || { echo "$f"; exit 1; }; done'
+step "RECIPE.md is under 64,000 bytes (herdr.dev's gallery skips one over 64 KB)" bash -c 'n=$(wc -c < RECIPE.md) && echo "$n bytes" && [ "$n" -le 64000 ]'
 step "unit tests (bun)" bun test mods shared
 step "shared copies match shared/" bash scripts/sync-shared.sh --check
 step "usage scanner tests" python3 mods/usage/test_scan.py

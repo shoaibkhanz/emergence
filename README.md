@@ -338,6 +338,7 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 | `dev/demo` | the made-up world the screenshots are taken in (`demo.sh`, then `images.sh` cuts them) |
 | `scripts/preview.sh` | show a worktree in the Herdr running here, and go back |
 | `RECIPE.md` | how to rebuild it |
+| `docs/implementation-notes.md` | the details `RECIPE.md` links to, kept apart so it stays under the gallery's 64 KB |
 
 `spaces-plus`, `tabs-plus`, `status-plus` and the layout are copies of Herdr 0.1.15's own.
 
