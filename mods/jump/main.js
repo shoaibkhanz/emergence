@@ -119,7 +119,7 @@ export default class Jump extends View {
       if (r.kind === "label") return div().h(24).px(16).pt(8).text_size(11).font_medium().text_color(t.dim).child(r.text);
       if (r.kind === "repo") return line(r, false, null, r.repo, [r.machine, "not open"], null, null);
       if (r.kind === "more") return line(r, on, null, `${r.count} worktrees not open`, [], null, on ? dim("↵ show them") : null);
-      if (r.kind === "new") return line(r, on, div().text_size(14).text_color(t.accent).child("+"), "New worktree", [r.branch, `from ${r.repo}`], null, null);
+      if (r.kind === "new") return line(r, on, div().text_size(14).text_color(t.accent).child("+"), r.branch ? "New worktree" : "New worktree…", [r.branch, `from ${r.repo}`], null, null); // …: Herdr asks its name
       if (r.kind === "wt") return line(r, on, svg("mods/agent-graph/branch.svg").size(14).text_color(t.muted), r.branch ?? "(detached)",
         [r.repo !== r.branch ? r.repo : null], tilde(r.path), dim(on ? "↵ open as space" : r.at > 0 ? `committed ${ago(r.at)}` : "not open"));
       if (r.kind === "tab") return line(r, on, mark(r.program), r.tb.name, [r.recent && r.s.name !== r.tb.name ? r.s.name : null, r.branch !== r.tb.name ? r.branch : null],

@@ -1,16 +1,13 @@
-// The details dialog drawn with stand-ins for Herdr's modules (an element takes any call and is itself), to count its
-// work: Herdr stops a draw that takes too long ("interrupted"), and then the view shows nothing else.
-import { test, expect, mock } from "bun:test";
-
-const el = new Proxy(() => el, { get: () => () => el });
-const colors = new Proxy({}, { get: () => "#808080" });
-const handle = { focus() {}, is_focused: () => false };
-mock.module("gpui-kit", () => ({ div: () => el }));
-mock.module("gpui-base", () => ({ v_flex: () => el, h_flex: () => el, ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
-  TextView: { markdown: () => el }, Editor: { new: () => el }, EditorState: { new: () => ({ release() {} }) } }));
-mock.module("herdr", () => ({ run() {}, exec: async () => ({}), props: () => ({ detail: {}, owner: "ended:x" }), theme: () => colors,
-  setShared() {}, closeOverlay() {}, appHome: () => "/app", home: () => "/home" }));
+// The details dialog drawn with stand-ins for Herdr's modules (mods/stand-ins.js), to count its work: Herdr stops a
+// draw that takes too long ("interrupted"), and then the view shows nothing else.
+import { test, expect, beforeEach } from "bun:test";
+import { stand, colors } from "../stand-ins.js";
 const { Detail } = await import("./detail.js");
+
+const handle = { focus() {}, is_focused: () => false };
+beforeEach(() => {
+  stand.herdr = { props: () => ({ detail: {}, owner: "ended:x" }), theme: () => colors, exec: async () => ({}), appHome: () => "/app", home: () => "/home" };
+});
 
 // How many times one draw of `tab` looks at a step, or a file it read, among n (no three of a kind in a row: none fold).
 function looks(tab, n, sel = null) {

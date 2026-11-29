@@ -75,6 +75,23 @@ test("jumpRows: a branch name nothing has offers a new worktree in your repo, la
   expect(jump("c").rows.some((r) => r.kind === "new")).toBe(false); // c exists
 });
 
+test("jumpRows: new, or new worktree, asks for a name (no branch: Herdr's dialog makes one it's given at once)", () => {
+  for (const q of ["new", "New", "new ", "new work", "new worktree"]) {
+    const made = jump(q).rows.filter((r) => r.kind === "new");
+    expect({ q, made: made.map((r) => r.branch) }).toEqual({ q, made: [null] });
+    expect(made[0]).toMatchObject({ repo: "app", space: S.A, cwd: "/r/app" });
+  }
+  expect(jump("newsletter").rows.filter((r) => r.kind === "new").map((r) => r.branch)).toEqual(["newsletter"]); // a name
+  expect(jump("ne").rows.filter((r) => r.kind === "new").map((r) => r.branch)).toEqual(["ne"]);
+  // Only sometimes ↵'s: whatever else matches "new" (here what an agent is on) is picked before it.
+  const alone = jump("new"), on = jump("new", { tabs: TABS.map((r) => (r.tb.id === "t2" ? { ...r, on: "New login page" } : r)) });
+  expect(alone.rows[alone.pick]).toMatchObject({ kind: "new", branch: null });
+  expect(on.rows[on.pick]).toMatchObject({ kind: "space", tab: { tb: { id: "t2" } } });
+  expect(on.rows.at(-1)).toMatchObject({ kind: "new", branch: null }); // still there, last
+  const nowhere = TABS.map((r) => ({ ...r, here: false }));
+  expect(jump("new", { tabs: nowhere }).rows.some((r) => r.kind === "new")).toBe(false); // not in a repo: nowhere to make one
+});
+
 test("jumpRows: a worktree of a repo no space is in gets its repo as the heading", () => {
   const rows = jumpRows({ spaces: SPACES, tabs: TABS, wts: [...WTS, wt("/r/lib", "lib", "dev", true), wt("/r/lib-dev", "lib", "dev2")], recent: RECENT, query: "dev" }).rows;
   expect(rows.map(show).slice(0, 3)).toEqual(["repo lib", "  ⑂ dev", "  ⑂ dev2"]);

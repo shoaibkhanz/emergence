@@ -105,8 +105,11 @@ export function jumpRows({ spaces, tabs, wts, recent = [], query = "", expanded 
   }
   groups.forEach(flat);
   const at = tabs.find((r) => r.here), mine = at && checkout(at.cwd, machine(at));
-  if (/^[\w./-]+$/.test(q) && mine && !wts.some((w) => repoId(w) === repoId(mine) && w.branch === q)) {
-    rows.push({ kind: "new", depth: 0, branch: q, space: at.s, cwd: at.cwd, repo: mine.repo });
+  // "new" ("new worktree") asks for a name; any other branch name nothing has is one. Herdr's dialog makes a branch it
+  // is given at once, with no chance to change it, so "new" must never be given as one.
+  const asks = words.length > 0 && words.join(" ").length >= 3 && "new worktree".startsWith(words.join(" "));
+  if (mine && (asks || (/^[\w./-]+$/.test(q) && !wts.some((w) => repoId(w) === repoId(mine) && w.branch === q)))) {
+    rows.push({ kind: "new", depth: 0, branch: asks ? null : q, space: at.s, cwd: at.cwd, repo: mine.repo });
   }
 
   const goable = (r) => r.kind !== "label" && r.kind !== "repo" && !r.dim;
