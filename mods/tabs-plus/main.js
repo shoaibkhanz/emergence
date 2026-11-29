@@ -17,6 +17,7 @@ const PANELS = [
   ["side", "Side", "mods/tabs-plus/side.svg", 620], // side chats (mods/side): a tab per copy of an agent's conversation
 ];
 const OURS = PANELS.slice(2).map(([id]) => id);
+const GROUPS = [["files", "changes", "prs"], ["graph", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -332,7 +333,9 @@ export default class Tabs extends View {
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
-      .children(PANELS.filter(([id]) => enabled.includes(id)).map(panelButton))
+      .children(GROUPS.map((ids) => ids.filter((id) => enabled.includes(id))).filter((ids) => ids.length)
+        .map((ids) => h_flex().pl(10).gap(2).flex_none().items_center().children(ids.map((id) => panelButton(PANELS.find((p) => p[0] === id))))))
+      .child(div().w(8).flex_none())
       .child(button("emergence-keys", svg("mods/tabs-plus/keyboard.svg").size(14), () => run("mod.open", { name: "emergence-keys" })).tooltip("Emergence keys (⌘⇧/)"))
       .child(button("emergence-settings", svg("mods/tabs-plus/settings.svg").size(14), () => run("mod.open", { name: "emergence-settings" })).tooltip("Emergence settings (⌘⌥,)"))
       .when(Boolean(this.update), (el) => {

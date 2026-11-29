@@ -47,7 +47,7 @@ function ago(ms) {
 }
 
 const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
-const PORTS_FALLBACK = 64; // Ports' empty height ("Ports none" + Working) until it says what it needs
+const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
 const RANK = { blocked: 0, done: 1, idle: 2 };
 
@@ -233,14 +233,15 @@ export default class Inbox extends View {
     }
     // Header, the list's content (cards are alike: one is measured), the feet and the open shelf.
     this.fitSpaces(cx, collapsed, inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
-    const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys;
+    const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = cards.filter((a) => a.status === "blocked").length;
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
     return this.measured(root.id("inbox")) // the id: on_size_change needs one
       .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(12).text_color(t.dim)
         .child(div().font_medium().child("Inbox"))
         .when(cards.length > 0, (el) => el.child(String(cards.length)))
         .child(div().flex_1())
-        .when(Boolean(bound), (el) => el.child(div().id("inbox-key").h(18).px(5).flex().items_center().rounded(4).border(1).border_color(t.border)
+        .when(needs > 0, (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
+        .when(Boolean(bound), (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
           .text_size(11).tooltip("Next agent that needs you")
           .child(bound.split("-").map((p) => GLYPH[p] ?? p.toUpperCase()).join("")))))
       .child(v_flex().id("inbox-list").flex_1().min_h(0).px(6).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scrollbar().track_scroll(this.list)

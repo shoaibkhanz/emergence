@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { subAgents, columnHeight } from "./lib.js";
+import { subAgents, columnHeight, FOOT_H } from "./lib.js";
 
 test("subAgents: live agent sub-terminals agents() misses, blocked from error too; not tab agents, shells or the dead", () => {
   const terms = [
@@ -160,4 +160,10 @@ test("splitColumn: a dragged Ports or Side chats keeps at least one line (32), s
 test("dragsOf: the earlier of two resizes in flight landing is the inbox's own, not a drag", () => {
   const sent = { spaces: { px: 210, prev: 200, from: 100, applied: false } };
   expect(dragsOf(sent, { spaces: 200 }).drags).toEqual({});
+});
+
+test("splitColumn: an empty Ports or Side chats takes no dragged room, and gets its size back once it has rows", () => {
+  const at = (portsMin, sideWant) => splitColumn({ H: 800, spacesWant: 200, need: 150, portsMin, sideWant, collapsed: false, sized: { ports: 151, "side-chats": 120 } });
+  expect(at(FOOT_H, 0)).toEqual({ spaces: 200, side: 0, ports: 450 }); // Working alone, with the slack: not 151
+  expect(at(101, 71)).toEqual({ spaces: 200, side: 120, ports: 151 }); // both have rows: the sizes dragged
 });

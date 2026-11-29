@@ -260,7 +260,7 @@ export default class Ports extends View {
 
   render(cx) {
     const t = theme(), collapsed = folded(), rows = this.rows;
-    this.want(blockHeight(rows.length, collapsed));
+    this.want(blockHeight(rows.length, collapsed, Boolean(this.error)));
     // The cursor stays on its row; when that row goes, it takes the row now in its place.
     let i = rows.findIndex((r) => r.key === this.cur);
     if (i < 0) i = Math.min(this.curI ?? 0, rows.length - 1);
@@ -277,7 +277,7 @@ export default class Ports extends View {
       .child(div().font_medium().child("Ports")).child(extra);
     if (this.error || !rows.length) {
       return root
-        .child(h_flex().h(EMPTY_H).flex_none().pl(16).pr(12).items_center().child(label(this.error ?? "none")))
+        .when(Boolean(this.error), (el) => el.child(h_flex().h(EMPTY_H).flex_none().pl(16).pr(12).items_center().child(label(this.error))))
         .child(div().flex_1()).child(this.working(t));
     }
     const model = this.model();

@@ -18,7 +18,10 @@ export const INBOX_MIN = 90, SPACES_MIN = 60, SPACES_FIRST = 285;
 // place of its want, as far as the column holds it with Spaces' 60 and the inbox's 90 (the saved size stays, so room
 // coming back restores it); a dragged Ports or Side chats keeps one line. Folded, dragged sizes don't apply.
 export function splitColumn({ H, spacesWant, need, portsMin, sideWant = 0, collapsed, sized = {} }) {
-  // A dragged Ports or Side chats keeps one line (EMPTY_H), so neither is dragged out of sight for good.
+  // A dragged Ports or Side chats keeps one line (EMPTY_H), so neither is dragged out of sight for good. With nothing
+  // to show (Ports: Working alone, FOOT_H) its dragged size waits until it has rows again.
+  const { ports: draggedPorts, "side-chats": draggedSide, ...others } = sized;
+  sized = { ...others, ...(portsMin > FOOT_H && draggedPorts != null && { ports: draggedPorts }), ...(sideWant && draggedSide != null && { "side-chats": draggedSide }) };
   sized = collapsed ? {} : { ...sized, ...Object.fromEntries(["ports", "side-chats"].filter((k) => sized[k] != null).map((k) => [k, Math.max(EMPTY_H, sized[k])])) };
   const min = collapsed ? 0 : sized.ports ?? portsMin, sideAsk = sized["side-chats"] ?? sideWant;
   const side = collapsed || !sideAsk ? 0
