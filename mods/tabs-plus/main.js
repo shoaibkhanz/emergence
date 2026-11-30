@@ -4,6 +4,7 @@ import { spaces, panes, machines, run, openOverlay, theme, window, shared, setSh
 import { panelOnSwitch, sidebarState, openWidth, needsLabel } from "./lib.js";
 import { glyphs } from "./glyphs.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
+import { isFolded, withFold } from "./fold.js";
 import { OVER, overSignal } from "./keyboard-lib.js";
 
 // Herdr's tab bar plus the Emergence panels beside Files and Changes.
@@ -31,7 +32,7 @@ function find(node, id) {
 }
 
 // The sidebar is open or hidden (lib sidebarState: dragged under 200 px it counts as folded, and is hidden). ⌘B: open -> hide it (the keyboard
-// stays where it is); hidden -> show it with the keyboard in Spaces. A hidden section isn't drawn and hears no
+// stays where it is); hidden -> show it with the keyboard in Spaces (see rail). A hidden section isn't drawn and hears no
 // commands, so showing writes shared emergence.opened and the section takes the keyboard when it is drawn again.
 
 // The widest a panel may be: the window (layout px) less the sidebar, the work row's gaps (25) and 200 for the
@@ -71,10 +72,12 @@ function showSidebar(id) {
   run("layout.show", { id: "sidebar" });
 }
 
+// ⌘B never changes a section's fold (shared sidebar.folds; a "folded" sidebar, below 200 px, is something else). A
+// folded Spaces would open to take the keyboard, so then it stays where it is.
 function rail() {
   const state = sidebarNow();
   if (state === "open") hideSidebar();
-  else if (state !== "none") showSidebar("spaces-plus");
+  else if (state !== "none") showSidebar(isFolded(shared("sidebar.folds"), "spaces") ? null : "spaces-plus");
 }
 
 // Every agent as the Inbox counts them (sub-agents included), with the tabs and parents waiting() reads.
@@ -85,12 +88,15 @@ function agentsNow() {
 }
 
 // Open: the Inbox takes the keyboard (switched off: its next agent). Hidden: show the sidebar with the Inbox holding
-// the keyboard; with the Inbox switched off nothing shows, and the next agent that needs you is gone to as the
-// Inbox's go() does.
+// the keyboard, unfolded if it was down to its heading (open, its own focus does that); with the Inbox switched off
+// nothing shows, and the next agent that needs you is gone to as the Inbox's go() does.
 function attention() {
   const state = sidebarNow(), off = shared("sidebar.off")?.inbox;
   if (state === "open" || state === "none") return run(off ? "inbox.next" : "inbox.focus");
-  if (!off) return showSidebar("inbox");
+  if (!off) {
+    if (isFolded(shared("sidebar.folds"), "inbox")) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "inbox", false));
+    return showSidebar("inbox");
+  }
   const { all, tabs, parents } = agentsNow(), [a] = waiting(all, tabs, parents);
   if (!a) return notify({ title: "No agent needs you" });
   if (a.sub) return run("terminal.peek", { terminal: a.address });

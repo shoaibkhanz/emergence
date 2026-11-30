@@ -9,6 +9,8 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { exec, home, agents, terminals, panes, spaces, layout, run, theme, settings, shared, setShared, nextCommand, focused, openOverlay } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
+import { isFolded, withFold } from "./fold.js";
+import { foldTitle } from "./fold-title.js";
 import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, cardHeight, isLocal, rootOf, CARD, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
 
 const POLL_MS = 5000;
@@ -58,7 +60,7 @@ export default class Ports extends View {
     this.rows = [];
     this.roots = new Map(); // agent folder -> git top-level (null: not a repo), asked once per folder
     this.fh = cx.focus_handle();
-    this.kb = holder({ id: "ports", panel: false, focus: () => this.fh.focus(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
+    this.kb = holder({ id: "ports", panel: false, focus: () => this.takeKeys(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
     this.list = ScrollHandle.new();
     this.cur = null; // the cursor's row key
     this.openAt = shared("ports.open")?.at; // a request from before this load isn't for us
@@ -68,13 +70,29 @@ export default class Ports extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if ((c === "focus" || c === "down" || c === "up") && this.rows.length) { this.cur ??= this.rows[0].key; this.fh.focus(); }
+        if ((c === "focus" || c === "down" || c === "up") && this.rows.length) { this.cur ??= this.rows[0].key; this.takeKeys(); }
         else if (c === "down") run("side-chats.down"); // no ports: on to the next section
         else if (c === "up") run("inbox.focus");
         else if (c === "back") back();
         cx.notify();
       }
     });
+  }
+
+  // Folded to its heading (and Working), if it has one: with no rows or an error, the saved fold (shared sidebar.folds) waits.
+  sectionFolded() { return this.rows.length > 0 && !this.error && isFolded(shared("sidebar.folds"), "ports"); }
+
+  // Its heading was clicked. Folding gives back a keyboard that was here.
+  toggleSection() {
+    const fold = !this.sectionFolded();
+    setShared("sidebar.folds", withFold(shared("sidebar.folds"), "ports", fold));
+    if (fold && this.fh.is_focused()) back();
+  }
+
+  // Every way we take the keyboard here: folded, it opens first.
+  takeKeys() {
+    if (this.sectionFolded()) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "ports", false));
+    this.fh.focus();
   }
 
   async poll(cx) {
@@ -261,8 +279,8 @@ export default class Ports extends View {
     if (isOff() && !this.off) { this.rows = []; this.error = null; this.sig = null; this.publishKeys([]); }
     else if (!isOff() && this.off) cx.timer.after(0, (cx) => this.poll(cx));
     this.off = isOff();
-    const t = theme(), hidden = sidebarHidden(), rows = this.rows;
-    this.want(blockHeight(rows.length, hidden, Boolean(this.error)));
+    const t = theme(), hidden = sidebarHidden(), rows = this.rows, folded = this.sectionFolded();
+    this.want(blockHeight(rows.length, hidden, Boolean(this.error), folded));
     // The cursor stays on its row; when that row goes, it takes the row now in its place.
     let i = rows.findIndex((r) => r.key === this.cur);
     if (i < 0) i = Math.min(this.curI ?? 0, rows.length - 1);
@@ -277,17 +295,19 @@ export default class Ports extends View {
     const root = v_flex().id("ports").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change((size) => this.shown(size)).track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
     if (hidden) return root;
-    const label = (extra) => h_flex().gap(6).items_center().text_size(12).text_color(t.dim)
-      .child(div().font_medium().child("Ports")).child(extra);
     if (this.error || !rows.length) {
       return root
-        .when(Boolean(this.error), (el) => el.child(h_flex().h(EMPTY_H).flex_none().pl(16).pr(12).items_center().child(label(this.error))))
+        .when(Boolean(this.error), (el) => el.child(h_flex().h(EMPTY_H).flex_none().pl(16).pr(12).items_center()
+          .child(h_flex().gap(6).items_center().text_size(12).text_color(t.dim).child(div().font_medium().child("Ports")).child(this.error))))
         .child(div().flex_1()).child(this.working(t));
     }
+    const section = root
+      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center()
+        .child(foldTitle(t, { id: "ports-fold", label: "Ports", count: rows.length, medium: true, folded, toggle: () => this.toggleSection() }))
+        .child(div().flex_1()).when(this.ringed && !folded, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(rows.find((r) => r.key === this.cur)?.owner.kind === "docker" ? "↵ details" : "↵ details  ← stop")))); // what key() does
+    if (folded) return section.child(div().flex_1()).child(this.working(t));
     const model = this.model();
-    return root
-      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length)))
-        .child(div().flex_1()).when(this.ringed, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(rows.find((r) => r.key === this.cur)?.owner.kind === "docker" ? "↵ details" : "↵ details  ← stop")))) // what key() does
+    return section
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("ports-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
           .children(rows.map((s, n) => this.row(t, s, n, model))))

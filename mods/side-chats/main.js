@@ -9,6 +9,8 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { run, theme, settings, layout, terminals, shared, setShared, nextCommand, focused } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
+import { isFolded, withFold } from "./fold.js";
+import { foldTitle } from "./fold-title.js";
 import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H } from "./lib.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
@@ -34,7 +36,7 @@ function show(slot) {
 export default class SideChats extends View {
   init(_props, cx) {
     this.fh = cx.focus_handle();
-    this.kb = holder({ id: "side-chats", panel: false, focus: () => this.fh.focus(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
+    this.kb = holder({ id: "side-chats", panel: false, focus: () => this.takeKeys(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
     this.list = ScrollHandle.new();
     this.cur = null; // the cursor's slot
     this.rows = [];
@@ -44,12 +46,28 @@ export default class SideChats extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "focus" || c === "down" || c === "up") {
-          if (holdsKeys(this.rows.length, sidebarHidden())) { this.cur ??= this.rows[0].slot; this.fh.focus(); }
+          if (holdsKeys(this.rows.length, sidebarHidden())) { this.cur ??= this.rows[0].slot; this.takeKeys(); }
           else if (c === "up") run("ports.up"); // nothing here: on to the section above (the last has none below)
         } else if (c === "back") back();
         cx.notify();
       }
     });
+  }
+
+  // Folded to its heading, if it has one: with no chats, the saved fold (shared sidebar.folds) waits.
+  sectionFolded() { return this.rows.length > 0 && isFolded(shared("sidebar.folds"), "side-chats"); }
+
+  // Its heading was clicked. Folding gives back a keyboard that was here.
+  toggleSection() {
+    const fold = !this.sectionFolded();
+    setShared("sidebar.folds", withFold(shared("sidebar.folds"), "side-chats", fold));
+    if (fold && this.fh.is_focused()) back();
+  }
+
+  // Every way we take the keyboard here: folded, it opens first.
+  takeKeys() {
+    if (this.sectionFolded()) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "side-chats", false));
+    this.fh.focus();
   }
 
   key(k, cx) {
@@ -108,19 +126,20 @@ export default class SideChats extends View {
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
     if (this.ringed && shared("sidebar.keys") !== "side-chats") setShared("sidebar.keys", "side-chats"); // as Ports does
-    const hidden = sidebarHidden();
+    const hidden = sidebarHidden(), folded = this.sectionFolded();
     if (this.ringed && !holdsKeys(rows.length, hidden)) back(); // its last chat ended, or the sidebar was hidden, while it had the keys
-    this.publish("side-chats.want", wantOf(rows.length, hidden));
+    this.publish("side-chats.want", wantOf(rows.length, hidden, folded));
     const root = v_flex().id("side-chats").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change((size) => this.publish("side-chats.h", Math.round(size.height / (settings().zoom ?? 1))))
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
     if (hidden || !rows.length) return root; // none: no section (lib wantOf)
-    const label = (extra) => h_flex().gap(6).items_center().text_size(12).text_color(t.dim)
-      .child(div().font_medium().child("Side chats")).child(extra);
+    const section = root
+      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center()
+        .child(foldTitle(t, { id: "side-chats-fold", label: "Side chats", count: rows.length, medium: true, folded, toggle: () => this.toggleSection() }))
+        .child(div().flex_1()).when(this.ringed && !folded, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ open"))));
+    if (folded) return section;
     const stack = find(layout(), "side-slots"), shownOnSide = !find(layout(), "panel")?.hidden && find(layout(), "panel-body")?.active === "side";
-    return root
-      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length)))
-        .child(div().flex_1()).when(this.ringed, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ open"))))
+    return section
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("side-chats-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
         .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W))))

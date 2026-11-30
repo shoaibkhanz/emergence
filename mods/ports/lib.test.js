@@ -265,6 +265,8 @@ test("blockHeight: from the row count alone (no measured size to chase); 0 hidde
   expect(blockHeight(2, false, true)).toBe(32 + 32); // as drawn: the error in place of the rows
   expect(blockHeight(2)).toBe(41 + 2 * 30 + 32);
   expect(blockHeight(9)).toBe(41 + 5 * 30 + 32);
+  expect([1, 9].map((n) => blockHeight(n, false, false, true))).toEqual([73, 73]); // folded: its heading, and Working
+  expect([blockHeight(0, false, false, true), blockHeight(2, false, true, true), blockHeight(2, true, false, true)]).toEqual([32, 64, 0]); // no heading to fold
 });
 
 test("subAgents (from inbox's lib): live agent sub-terminals agents() misses; not tab agents, shells or the dead", () => {

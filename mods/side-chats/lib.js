@@ -18,8 +18,8 @@ export function rowsOf(terminals, layoutSlots, tabs, now) {
   });
 }
 
-// Nothing while there are none: it appears with the first chat (⌘⇧S, ⌘⌥/).
-export const wantOf = (n, hidden) => (hidden || !n ? 0 : HEADER_H + Math.min(n, MAX_ROWS) * ROW_H);
+// Nothing while there are none: it appears with the first chat (⌘⇧S, ⌘⌥/). Folded: only its heading.
+export const wantOf = (n, hidden, folded = false) => (hidden || !n ? 0 : HEADER_H + (folded ? 0 : Math.min(n, MAX_ROWS) * ROW_H));
 
 // Whether the section can hold the keyboard: with no rows or a hidden sidebar it's 0px, and keys would go nowhere seen.
 export const holdsKeys = (n, hidden) => n > 0 && !hidden;

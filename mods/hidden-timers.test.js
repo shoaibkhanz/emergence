@@ -51,6 +51,20 @@ describe("spaces-plus: a space it hasn't seen yet, ring up to date", () => {
   });
 });
 
+// Folded, it draws none of its rows but is still drawn: each draw must find out what's new, or the check never stops.
+test("spaces-plus, folded: a space made then is asked for once drawn, and not again", async () => {
+  sidebar = { size: { px: 268 } };
+  stand.herdr.shared = (k) => ({ "sidebar.folds": { spaces: true } })[k];
+  const cx = await stale("spaces-plus"), view = cx.view;
+  Object.assign(view, { ringed: false, git: { '[null,"/r/new"]': null } }); // its git is known: it needn't wait for it
+  stand.herdr.spaces = () => [{ id: "new", folder: "/r/new", tabs: [] }, { id: "newer", folder: "/r/new", tabs: [] }];
+  cx.every(250);
+  expect(cx.notified).toBe(1);
+  view.render(cx);
+  for (let checks = 0; checks < 3; checks++) cx.every(250);
+  expect([cx.notified, view.rows.map((r) => r.w.id)]).toEqual([1, ["new", "newer"]]);
+});
+
 for (const name of Object.keys(SECTIONS)) {
   describe(name, () => {
     test("hidden with the sidebar: its check never asks for a redraw", async () => {

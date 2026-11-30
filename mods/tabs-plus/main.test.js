@@ -86,6 +86,65 @@ test("hide on a hidden sidebar and show on an open one do nothing", async () => 
   expect(await callsFor("show", { size: { px: 268 } })).toEqual([]);
 });
 
+describe("sections folded to their headings (shared sidebar.folds)", () => {
+  const hidden = { size: { px: 268 }, hidden: true }, SHOW = ["layout.show", { id: "sidebar" }];
+  const wrote = (key) => set.map(([k]) => k).filter((k) => k === key).length;
+  // Where each write to the folds came: before how many run()s.
+  const foldedAt = () => {
+    const at = [], write = stand.herdr.setShared;
+    stand.herdr.setShared = (k, v) => { if (k === "sidebar.folds") at.push(calls.length); write(k, v); };
+    return at;
+  };
+  test("⌘B with Spaces folded shows a hidden sidebar, asks no one to take the keyboard, and leaves the fold", async () => {
+    saved["sidebar.folds"] = { spaces: true, ports: true };
+    expect(await callsFor("rail", hidden)).toContainEqual(SHOW);
+    expect([saved["emergence.opened"], typeof saved["sidebar.shown"], saved["sidebar.folds"], wrote("sidebar.folds")]).toEqual([undefined, "number", { spaces: true, ports: true }, 0]);
+    expect(await callsFor("rail", { size: { px: 268 } })).toEqual([["layout.hide", { id: "sidebar" }]]);
+    expect(wrote("sidebar.folds")).toBe(0);
+  });
+  test("⌘B with another section folded, malformed folds, or the old sidebar.folded: Spaces takes the keyboard", async () => {
+    for (const folds of [{ inbox: true, ports: true }, "spaces", ["spaces"], { spaces: "yes" }, null]) {
+      saved = { "sidebar.folds": folds, "sidebar.folded": { spaces: true } };
+      await callsFor("rail", hidden);
+      expect([saved["emergence.opened"]?.id, saved["sidebar.folds"]]).toEqual(["spaces-plus", folds]);
+    }
+  });
+  test("⌘⇧I with the Inbox folded and the sidebar hidden unfolds it before anything is shown, even under a dialog", async () => {
+    for (const over of [undefined, { at: 5, open: true }]) {
+      saved = { "sidebar.folds": { inbox: true, spaces: true } };
+      const at = foldedAt();
+      calls.length = 0;
+      queue = ["attention"];
+      sidebar = hidden;
+      view();
+      saved[OVER] = over; // opened once this has started (starting closes an old one), before the command comes
+      await new Promise((r) => setTimeout(r, 0));
+      expect(calls).toContainEqual(SHOW);
+      expect([saved["sidebar.folds"], at, saved["emergence.opened"].id, saved[OVER]]).toEqual([{ spaces: true }, [0], "inbox", over]);
+    }
+  });
+  test("⌘⇧I with the Inbox open, or malformed folds, writes no fold", async () => {
+    for (const folds of [undefined, { spaces: true }, "dots", { inbox: "yes" }]) {
+      saved = { "sidebar.folds": folds }; set.length = 0;
+      await callsFor("attention", hidden);
+      expect([saved["emergence.opened"].id, wrote("sidebar.folds")]).toEqual(["inbox", 0]);
+    }
+  });
+  test("⌘⇧I with the sidebar open, or none in the layout, leaves the fold to the Inbox's own focus", async () => {
+    saved["sidebar.folds"] = { inbox: true };
+    for (const side of [{ size: { px: 268 } }, undefined]) expect(await callsFor("attention", side)).toEqual([["inbox.focus"]]);
+    expect(wrote("sidebar.folds")).toBe(0);
+  });
+  test("⌘⇧I with the Inbox folded and switched off unfolds nothing; nor do hide and show", async () => {
+    saved = { "sidebar.folds": { inbox: true, spaces: true }, "sidebar.off": { inbox: true } };
+    for (const side of [hidden, { size: { px: 268 } }]) await callsFor("attention", side);
+    saved["sidebar.off"] = {};
+    await callsFor("show", hidden);
+    await callsFor("hide", { size: { px: 268 } });
+    expect([saved["sidebar.folds"], wrote("sidebar.folds"), saved["emergence.opened"]]).toEqual([{ inbox: true, spaces: true }, 0, undefined]);
+  });
+});
+
 describe("⌘⇧I with the Inbox off", () => {
   const sub = (address, status) => ({ address, status, state: "live", parent: "a", program: { agent: true }, cwd: "/r" });
   beforeEach(() => { saved["sidebar.off"] = { inbox: true }; });

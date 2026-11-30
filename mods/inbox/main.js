@@ -5,9 +5,11 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
+import { columnHeight, splitColumn, foldsShown, foldedPx, dragsOf, nextTurn, askedIn, endTurn, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
+import { isFolded, withFold } from "./fold.js";
+import { foldTitle } from "./fold-title.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 
 function find(node, id) {
@@ -41,19 +43,35 @@ export default class Inbox extends View {
     cx.timer.every(30000, (cx) => cx.notify()); // the ages
     // The keyboard (mod.json focusable), as in spaces-plus.
     this.fh = cx.focus_handle();
-    this.kb = holder({ id: "inbox", panel: false, focus: () => this.fh.focus(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
+    this.kb = holder({ id: "inbox", panel: false, focus: () => this.takeKeys(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
     this.cur = null; // the cursor's agent address
     this.list = ScrollHandle.new();
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "focus") isOff() ? run(pastInbox(shared("sidebar.keys"))) : this.fh.focus();
+        if (c === "focus") isOff() ? run(pastInbox(shared("sidebar.keys"))) : this.takeKeys();
         else if (c === "next") this.cards?.length ? this.go(this.cards[0]) : notify({ title: "No agent needs you" }); // ⌘⇧I with the inbox off
         else if (c === "back") back(); // ctrl-l (keys.json mod:inbox: a binding beats on_key_down)
         cx.notify();
       }
     });
     cx.timer.every(250, (cx) => { if (!sidebarHidden() && this.fh.is_focused() !== this.ringed) cx.notify(); }); // no blur event
+  }
+
+  // Folded to its heading: saved (shared sidebar.folds, written by each section's heading), and not switched off.
+  sectionFolded() { return !isOff() && isFolded(shared("sidebar.folds"), "inbox"); }
+
+  // Its heading was clicked. Folding gives back a keyboard that was here.
+  toggleSection() {
+    const fold = !this.sectionFolded();
+    setShared("sidebar.folds", withFold(shared("sidebar.folds"), "inbox", fold));
+    if (fold && this.fh.is_focused()) back();
+  }
+
+  // Every way we take the keyboard here: folded, it opens first.
+  takeKeys() {
+    if (this.sectionFolded()) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "inbox", false));
+    this.fh.focus();
   }
 
   key(k, cx) {
@@ -87,19 +105,26 @@ export default class Inbox extends View {
   // The column is shared by Spaces, this inbox, Side chats and Ports (lib.js splitColumn): Side chats exactly what its
   // rows need (side-chats.want); Spaces the height its rows ask for (spaces.want) while the inbox's content still fits;
   // Ports what its rows need (ports.want) plus the slack under the inbox's cards, so Working stays last.
+  // A folded section is its heading's height, which its want (the inbox's need) already is, or its layout node's min.
   fitSpaces(cx, need) {
     const ms = machines().length, sp = find(layout(), "spaces"), po = find(layout(), "ports"), sc = find(layout(), "side-chats");
     if (!sp || sp.hidden) return;
     const spacesWant = shared("spaces.want") ?? 45 + (Math.max(spaces().length, 1) + (ms > 1 ? ms : 0)) * 28;
-    const portsMin = po ? shared("ports.want") ?? PORTS_FALLBACK : 0;
-    const sideWant = sc ? shared("side-chats.want") ?? 0 : 0;
+    const portsWant = po ? shared("ports.want") ?? PORTS_FALLBACK : 0, sideAsks = sc ? shared("side-chats.want") ?? 0 : 0;
+    const inboxOff = isOff(), folds = foldsShown(shared("sidebar.folds"), { portsWant, sideWant: sideAsks, inboxOff });
+    const portsMin = folds.ports ? foldedPx(po, portsWant) : portsWant, sideWant = folds["side-chats"] ? foldedPx(sc, sideAsks) : sideAsks;
     // What they share: this block's height plus Spaces', Side chats' and Ports' as drawn (lib columnHeight); none while one
     // of them hasn't drawn its new size yet: the next pass fits. The same mismatch MISMATCH_MS on isn't on its way (the
     // column can't hold what was asked): it's taken as drawn. A look is booked then, as nothing else may redraw.
     // A section the person dragged keeps that size (shared sidebar.sized; lib dragsOf tells a drag from our own resize).
     const sections = [[sp, "spaces"], [sc, "side-chats"], [po, "ports"]].filter(([n]) => n && !n.hidden);
     let sized = shared("sidebar.sized") ?? {};
-    const d = dragsOf(this.sent ?? {}, Object.fromEntries(sections.map(([n, id]) => [id, n.size?.px ?? 0])));
+    const now = Date.now();
+    if (this.rest) this.turn = endTurn(this.turn, now);
+    this.rest = false; // till this look fits the column with nothing on its way
+    this.turn = nextTurn(this.turn, folds, this.sent ?? {}, now);
+    const d = dragsOf(this.sent ?? {}, Object.fromEntries(sections.map(([n, id]) => [id, n.size?.px ?? 0])),
+      { still: { ...this.turn.still, ...folds }, asked: this.turn.asked });
     this.sent = d.sent; // kept while the sidebar is hidden: nothing is drawn or sized then, and this copy comes back
     if (Object.keys(d.drags).length) setShared("sidebar.sized", (sized = { ...sized, ...d.drags })); // used below as is: shared() may lag
     const block = (n, key) => ({ px: n.size?.px ?? 0, shown: shared(key) ?? undefined });
@@ -112,18 +137,30 @@ export default class Inbox extends View {
       return;
     }
     this.mismatch = null;
-    const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, sized, inboxOff: isOff() });
+    const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, sized, inboxOff, folds,
+      spacesFolded: foldedPx(sp, SPACES_FOLDED), inboxFolded: foldedPx(find(layout(), "inbox"), HEADER_H) });
     // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
-    // saved above, so it comes back as itself). Each send is noted for dragsOf.
+    // saved above, so it comes back as itself). Each send is noted for dragsOf. A folded section asks once: the same
+    // ask as at the last fit, with nothing it depends on changed, is on its way or was refused (a min that layout()
+    // doesn't show), and asking on every draw could redraw forever.
+    const tried = {};
     const resize = (n, id, to) => {
       if (!n || to === n.size?.px) return;
+      if (folds[id]) {
+        tried[id] = JSON.stringify([to, n.size?.px, n.min, H]);
+        if (tried[id] === this.tried?.[id]) return;
+      }
       run("layout.resize", { id, px: to });
+      this.turn = askedIn(this.turn, id, to, now);
       const was = this.sent?.[id];
       this.sent = { ...this.sent, [id]: { px: to, prev: was && !was.applied ? was.px : undefined, from: n.size?.px ?? 0, applied: false } };
     };
     resize(sp, "spaces", px);
     resize(po, "ports", ports);
     resize(sc, "side-chats", side);
+    this.tried = tried;
+    this.turn = endTurn(this.turn, now);
+    this.rest = Object.values(this.sent).every((s) => s.applied);
   }
 
   // This block's own height, measured after every layout pass (fitSpaces adds Spaces' and Ports').
@@ -203,20 +240,22 @@ export default class Inbox extends View {
       this.fitSpaces(cx, 0);
       return this.measured(root.id("inbox-off"));
     }
+    const folded = this.sectionFolded();
     // Header, the list's content (cards are alike: one is measured), the feet and the open shelf.
-    this.fitSpaces(cx, inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
+    this.fitSpaces(cx, folded ? HEADER_H : inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
     const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = needYou(tabbed, terminals());
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
-    return this.measured(root.id("inbox")) // the id: on_size_change needs one
+    const section = this.measured(root.id("inbox")) // the id: on_size_change needs one
       .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(12).text_color(t.dim)
-        .child(div().font_medium().child("Inbox"))
-        .when(cards.length > 0, (el) => el.child(String(cards.length)))
+        .child(foldTitle(t, { id: "inbox-fold", label: "Inbox", count: cards.length, medium: true, folded, toggle: () => this.toggleSection() }))
         .child(div().flex_1())
         .when(needs > 0, (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
-        .when(this.ringed && cards.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
-        .when(Boolean(bound) && !this.ringed, (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
+        .when(this.ringed && !folded && cards.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
+        .when(Boolean(bound) && (folded || !this.ringed), (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
           .text_size(11).tooltip("Next agent that needs you")
-          .child(bound.split("-").map((p) => GLYPH[p] ?? p.toUpperCase()).join("")))))
+          .child(bound.split("-").map((p) => GLYPH[p] ?? p.toUpperCase()).join("")))));
+    if (folded) return section;
+    return section
       .child(div().relative().flex_1().min_h(0).child(v_flex().id("inbox-list").size_full().px(6).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scroll().track_scroll(this.list)
         .when(cards.length === 0, (el) => el.child(h_flex().h(EMPTY_H).flex_none().px(10).gap(8).items_center().text_size(12).text_color(t.dim)
           .child(svg("mods/workspace-chrome/circle-check.svg").size(14).flex_none()).child("All caught up")))
