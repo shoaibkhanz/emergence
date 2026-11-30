@@ -230,6 +230,45 @@ describe("an open sidebar with its top row or footer hidden (saved folded, then 
     expect(drawWith(withBlocks(true, true), v)).toEqual([SHOW.brand, SHOW.footer]);
     for (let draws = 0; draws < 3; draws++) expect(drawWith(withBlocks(true, true), v)).toEqual([]);
   });
+
+  // Each block on its own, as seen live: the second one hidden while layout() still has the first hidden.
+  const hidden = (...ids) => withBlocks(ids.includes("brand"), ids.includes("sidebar-footer"));
+  const without = (id, side) => ({ ...side, children: side.children.filter((c) => c.id !== id) });
+  const show = (id) => ["layout.show", { id }];
+  describe.each([["brand", "sidebar-footer"], ["sidebar-footer", "brand"]])("%s hidden first, then %s", (first, second) => {
+    test("the second is shown too, and neither is shown twice", () => {
+      const v = view();
+      expect(drawWith(hidden(first), v)).toEqual([show(first)]);
+      expect(drawWith(hidden(first, second), v)).toEqual([show(second)]);
+      for (let draws = 0; draws < 3; draws++) expect(drawWith(hidden(first, second), v)).toEqual([]);
+      for (let draws = 0; draws < 2; draws++) expect(drawWith(hidden(second), v)).toEqual([]); // the first has landed
+      expect(drawWith(hidden(), v)).toEqual([]);
+      expect(set).toEqual([]);
+    });
+    test("the second back and hidden again before the first lands: only the second is shown again", () => {
+      const v = view();
+      drawWith(hidden(first), v); drawWith(hidden(first, second), v);
+      expect(drawWith(hidden(first), v)).toEqual([]); // the second has landed
+      expect(drawWith(hidden(first, second), v)).toEqual([show(second)]);
+      expect(drawWith(hidden(first, second), v)).toEqual([]);
+    });
+    test("the first gone from the layout before its show lands, then back and hidden: only it is shown again", () => {
+      const v = view();
+      drawWith(hidden(first, second), v);
+      expect(drawWith(without(first, hidden(second)), v)).toEqual([]);
+      expect(drawWith(hidden(first, second), v)).toEqual([show(first)]);
+      expect(drawWith(hidden(first, second), v)).toEqual([]);
+    });
+    test("only the first's show sent, then the sidebar hidden, folded or gone: open again with both hidden, one show each", () => {
+      for (const away of [{ ...hidden(first, second), hidden: true }, { ...hidden(first, second), size: { px: 199 } }, undefined]) {
+        const v = view();
+        expect(drawWith(hidden(first), v)).toEqual([show(first)]);
+        drawWith(away, v);
+        expect(drawWith(hidden(first, second), v)).toEqual([SHOW.brand, SHOW.footer]);
+        expect(drawWith(hidden(first, second), v)).toEqual([]);
+      }
+    });
+  });
 });
 
 describe("sidebar.shown: written on every show of a hidden sidebar, never on hide", () => {

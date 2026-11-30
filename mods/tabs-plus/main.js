@@ -151,7 +151,7 @@ export default class Tabs extends View {
     // dialogs are closed by a restart or layout switch, so close it, as moved on (no list takes the keyboard back).
     if (shared(OVER)?.open) setShared(OVER, overSignal(false, true));
     this.hidFolded = false; // the folded sidebar's hide has been sent (render)
-    this.shownEnds = false; // an open sidebar's hidden top row or footer has been sent a show (render)
+    this.shownEnds = []; // which of an open sidebar's hidden top row and footer have been sent a show (render)
     this.order = null; // the agent order last set while the sidebar was hidden (render)
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c, true); cx.notify(); } });
     this.update = null; // { behind, busy?, error? } once main has commits this clone lacks
@@ -348,10 +348,11 @@ export default class Tabs extends View {
     if (side !== "folded") this.hidFolded = false;
     else if (!this.hidFolded) { this.hidFolded = true; hideSidebar(); }
     // Open with its top row or footer hidden: saved at an old rail or dots width (folding hid both), then its edge
-    // dragged out. Each hidden one is shown once each time this happens; showSidebar always shows both.
+    // dragged out. Each is shown once each time it's hidden, whatever the other does: it stays in shownEnds only while
+    // layout() has it hidden. showSidebar always shows both.
     const ends = side !== "open" ? [] : ["brand", "sidebar-footer"].filter((id) => find(sidebar, id)?.hidden);
-    if (!ends.length) this.shownEnds = false;
-    else if (!this.shownEnds) { this.shownEnds = true; for (const id of ends) run("layout.show", { id }); }
+    for (const id of ends) if (!this.shownEnds.includes(id)) run("layout.show", { id });
+    this.shownEnds = ends;
     this.keepOrder(side === "hidden");
     // A dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
