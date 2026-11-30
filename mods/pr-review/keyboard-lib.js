@@ -35,7 +35,8 @@ export function decide(state, sig, now) {
     const o = sig.opened;
     if (o && o.at !== state.openedAt) {
       next.openedAt = o.at;
-      if (o.id === sig.id && now - o.at < FRESH) focus = { after: 50, check: "none" };
+      // A list shown by ⌘B may find a dialog (the shortcuts list) holding the keyboard: it waits for none, as a return does.
+      if (o.id === sig.id && now - o.at < FRESH) focus = { after: 50, check: sig.panel ? "none" : "no-dialog" };
     }
   }
   if (sig.panel && sig.shown) {

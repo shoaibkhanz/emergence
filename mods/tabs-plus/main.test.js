@@ -2,6 +2,7 @@
 // only Side's key (⌘⇧S) may start anything.
 import { test, expect, beforeEach, describe } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
+import { OVER } from "./keyboard-lib.js";
 const { default: Tabs } = await import("./main.js");
 
 // saved: what shared()/setShared() use. calls: every run() as [name] or [name, args]. orders: every setAgentOrder().
@@ -212,4 +213,22 @@ test("the hidden-only controls: the button shows the sidebar and names its key, 
   stand.clicks = {};
   saidWith({ hidden: false, size: { px: 268 } }, 2);
   expect(stand.clicks["sidebar-show"]).toBeUndefined();
+});
+
+describe("start-up: a dialog signal left open by a crash", () => {
+  const overWrites = () => set.filter(([k]) => k === OVER);
+  test("an open one is closed once, as moved on", () => {
+    saved[OVER] = { at: 5, open: true };
+    view();
+    expect(overWrites()).toHaveLength(1);
+    expect(saved[OVER]).toMatchObject({ open: false, went: true });
+  });
+  test("a closed one, or none, is left alone", () => {
+    saved[OVER] = { at: 5, open: false, went: false };
+    view();
+    expect(overWrites()).toEqual([]);
+    delete saved[OVER];
+    view();
+    expect(overWrites()).toEqual([]);
+  });
 });

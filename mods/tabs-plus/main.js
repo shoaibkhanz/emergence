@@ -4,6 +4,7 @@ import { spaces, panes, machines, run, openOverlay, theme, window, shared, setSh
 import { panelOnSwitch, sidebarState, openWidth, needsLabel } from "./lib.js";
 import { glyphs } from "./glyphs.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
+import { OVER, overSignal } from "./keyboard-lib.js";
 
 // Herdr's tab bar plus the Emergence panels beside Files and Changes.
 // [layout block id in panel-body, label, icon, default panel width px]; a button's tooltip names its key from keys.json
@@ -146,6 +147,9 @@ export default class Tabs extends View {
     const commands = { attention, rail, thinner: rail, back,
       hide: () => { if (sidebarNow() === "open") hideSidebar(); },
       show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null); } };
+    // A dialog signal saved open (Herdr crashed with one up) would stop every list taking the keyboard when shown: our
+    // dialogs are closed by a restart or layout switch, so close it, as moved on (no list takes the keyboard back).
+    if (shared(OVER)?.open) setShared(OVER, overSignal(false, true));
     this.hidFolded = false; // the folded sidebar's hide has been sent (render)
     this.order = null; // the agent order last set while the sidebar was hidden (render)
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c, true); cx.notify(); } });

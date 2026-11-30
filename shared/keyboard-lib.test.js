@@ -72,7 +72,7 @@ test("decide: a sidebar list takes a fresh opened with its id, and ignores an ol
   const list = { id: "spaces-plus", panel: false };
   const s0 = seed({ ...base, ...list });
   const a = run(s0, { ...list, opened: { id: "spaces-plus", at: 990 } }, 1000);
-  expect(a.focus).toEqual({ after: 50, check: "none" });
+  expect(a.focus).toEqual({ after: 50, check: "no-dialog" });
   expect(run(a.state, { ...list, opened: { id: "spaces-plus", at: 990 } }, 1100).focus).toBe(null); // seen
   expect(run(s0, { ...list, opened: { id: "spaces-plus", at: 990 } }, 3991).focus).toBe(null); // old
   expect(run(s0, { ...list, opened: { id: "inbox", at: 990 } }, 1000).focus).toBe(null);
@@ -110,7 +110,7 @@ describe("decide: a list shown again forgets what it missed", () => {
   });
   test("3: opened and a new since in one draw: the named list takes the keyboard", () => {
     const s = seed(held({ since: 100 }));
-    expect(run(s, held({ since: 2000, opened: { id: "spaces-plus", at: 1990 } }), 2000).focus).toEqual({ after: 50, check: "none" });
+    expect(run(s, held({ since: 2000, opened: { id: "spaces-plus", at: 1990 } }), 2000).focus).toEqual({ after: 50, check: "no-dialog" });
     expect(run(s, held({ since: 2000, opened: { id: "inbox", at: 1990 } }), 2000).focus).toBe(null);
   });
   test("4: a normal dialog return with no new since still works", () => {
