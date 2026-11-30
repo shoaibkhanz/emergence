@@ -220,6 +220,39 @@ describe.each(Object.keys(SECTIONS))("folding %s", (name) => {
     expect([s.backs().length, s.took]).toEqual([1, []]);
   });
 
+  // shared() catches up only when catchUp() says so; what's written meanwhile is kept, in order.
+  const lagging = (s) => {
+    let stale = { ...s.state };
+    stand.herdr.shared = (k) => stale[k];
+    return () => { stale = { ...s.state }; };
+  };
+  test("shared() a few draws behind the click: one write and one back(), and nothing more until it catches up", async () => {
+    const s = await live(name, { focus: true });
+    s.draw(); s.draw();
+    const open = words(s.draw()), catchUp = lagging(s);
+    s.click();
+    s.writes = []; // the click's own
+    expect([s.state["sidebar.folds"], s.backs().length]).toEqual([{ [id]: true }, 1]);
+    for (let draws = 0; draws < 4; draws++) expect(words(s.draw())).toEqual(open);
+    expect([s.writes, s.backs().length]).toEqual([[], 1]);
+    catchUp();
+    expect(words(s.draw())).toEqual(H.words);
+    catchUp(); // the height it has now shared
+    for (let draws = 0; draws < 4; draws++) s.draw();
+    expect([s.folds(), s.backs().length, s.writes.filter(([k]) => k.endsWith(".want")).length]).toEqual([[], 1, Object.keys(H.folded).length]);
+  });
+  test("shared() behind as it takes the keyboard: one write, and draws before it catches up write no fold", async () => {
+    const s = await live(name, { saved: folded });
+    s.draw();
+    const catchUp = lagging(s);
+    await s.give("focus");
+    for (let draws = 0; draws < 4; draws++) expect(words(s.draw())).toEqual(H.words);
+    expect([s.took.length, s.folds(), s.backs().length]).toEqual([1, [{}], 0]);
+    catchUp();
+    expect(words(s.draw()).length).toBeGreaterThan(H.words.length);
+    expect([s.folds().length, s.backs().length]).toEqual([1, 0]);
+  });
+
   test("the keyboard is looked at as it's clicked, not when it was drawn", async () => {
     const gone = await live(name, { focus: true }), went = gone.draw();
     gone.cx.focus = false;

@@ -77,8 +77,9 @@ export function dragsOf(sent, laid, { still = {}, asked = {} } = {}) {
 // sections that folded or unfolded can't be dragged at all (still): a late one can stop short of what was asked (a min
 // that layout() doesn't show), and nothing tells that from a drag.
 // at: when a new size was last asked for (null: no turn). It's over LANDS_MS later (endTurn): before a look's drags are
-// told apart if the look before left the column at rest, else after the first look that fits it, as resizes also land
-// while the sidebar is hidden, with no looks (main.js fitSpaces).
+// told apart if the look before left the column at rest and the sidebar hasn't been hidden since, else after the first
+// look that fits it: resizes also land while it's hidden, with no looks, and a column can seem at rest with more on
+// their way (main.js fitSpaces).
 export const LANDS_MS = 1000;
 const withAsked = (asked, id, sizes) => ({ ...asked, [id]: [...new Set([...(asked[id] ?? []), ...sizes])] });
 

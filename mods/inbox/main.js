@@ -119,9 +119,9 @@ export default class Inbox extends View {
     // A section the person dragged keeps that size (shared sidebar.sized; lib dragsOf tells a drag from our own resize).
     const sections = [[sp, "spaces"], [sc, "side-chats"], [po, "ports"]].filter(([n]) => n && !n.hidden);
     let sized = shared("sidebar.sized") ?? {};
-    const now = Date.now();
-    if (this.rest) this.turn = endTurn(this.turn, now);
-    this.rest = false; // till this look fits the column with nothing on its way
+    const now = Date.now(), showing = shared("sidebar.shown") ?? null; // new each time tabs-plus shows a hidden sidebar
+    if (this.rest === showing) this.turn = endTurn(this.turn, now);
+    this.rest = undefined; // the showing the column is at rest in, once a look fits it with nothing on its way
     this.turn = nextTurn(this.turn, folds, this.sent ?? {}, now);
     const d = dragsOf(this.sent ?? {}, Object.fromEntries(sections.map(([n, id]) => [id, n.size?.px ?? 0])),
       { still: { ...this.turn.still, ...folds }, asked: this.turn.asked });
@@ -160,7 +160,7 @@ export default class Inbox extends View {
     resize(sc, "side-chats", side);
     this.tried = tried;
     this.turn = endTurn(this.turn, now);
-    this.rest = Object.values(this.sent).every((s) => s.applied);
+    if (Object.values(this.sent).every((s) => s.applied)) this.rest = showing;
   }
 
   // This block's own height, measured after every layout pass (fitSpaces adds Spaces' and Ports').

@@ -418,6 +418,21 @@ describe("folded sections", () => {
       draws(2);
       expect(dragged()).toBeUndefined();
     });
+    test("hidden after a look that seemed at rest, with the fold's own resize still on its way: shown much later, it isn't a drag", () => {
+      saved["sidebar.shown"] = Date.now();
+      saved["spaces.want"] = 200; draws(2); // asked for 200
+      const before = { ...sent };
+      folds("spaces"); draws(2); // then 31
+      const folding = { ...sent };
+      folds();
+      lands(before); draws(2); drawn(); draws(2); // unfolded, and 200 is what it's meant to be: nothing more to ask for
+      lands(folding); wait(60000); // hidden in between
+      saved["sidebar.shown"] = Date.now(); // tabs-plus showSidebar
+      draws(2);
+      expect(dragged()).toBeUndefined();
+      drawn();
+      expect([settle().spaces, dragged()]).toEqual([200, undefined]);
+    });
     test("a restart with sections already folded: the first look takes the sizes as they are, then each is put right", () => {
       saved["sidebar.sized"] = { spaces: 250, ports: 200 };
       folds("spaces", "ports"); publish();
