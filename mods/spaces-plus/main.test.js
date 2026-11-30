@@ -260,9 +260,8 @@ test("what else a row shows hasn't changed: colours, tooltips, the name's limit,
   }
 });
 
-// What says how wide a part may be: these calls, with what they were given (true: nothing).
-const SIZING = ["flex_1", "flex_none", "flex_grow", "flex_shrink", "flex_basis", "w", "min_w", "max_w", "truncate"];
-const sizing = (el) => Object.fromEntries(el.calls.filter(([k]) => SIZING.includes(k)).map(([k, a = true]) => [k, a]));
+// What says how wide a part may be: every such call, with what it was given (true: nothing).
+const sizing = (el) => Object.fromEntries(el.calls.filter(([k]) => /^(flex_|w$|w_|min_w|max_w|truncate$)/.test(String(k))).map(([k, a = true]) => [k, a]));
 const FIXED = { flex_none: true };
 // A space row's parts: its slot, icon, name and note, then what's at its end (arrows, count, status), each only if drawn.
 const split = (id) => { const [, , name, note, ...end] = inside(line(row(id))); return { name, note, end }; };
@@ -273,7 +272,7 @@ test("a long name can shrink to nothing, is cut with an ellipsis, and is still a
   list = list.map((s) => ({ ...s, name: long }));
   const check = (id) => {
     const { name } = split(id);
-    expect([id, parts(name), sizing(name)]).toEqual([id, [long], { flex_shrink: 1, min_w: 0, max_w: 150, truncate: true }]);
+    expect([id, parts(name), sizing(name)]).toEqual([id, [long], { flex_shrink: 1000, min_w: 0, max_w: 150, truncate: true }]);
   };
   for (const id of IDS) check(id);
   view.foldedSpaces.add("shop");
@@ -309,13 +308,23 @@ test("↑ and ↓ are a part of their own that never shrinks, drawn only when th
   }
 });
 
-test("after the name and note come the arrows, the count and the status, and none of them shrinks", () => {
+test("after the name and note come the arrows, the count and the status, and the arrows and status never shrink", () => {
   view.foldedSpaces.add("shop");
   for (const [state, mark] of [["blocked", []], ["working", [HERDRS("spinner")]], ["done", [HERDRS("check")]], ["idle", []]]) {
     list = list.map((s) => ({ ...s, status: state }));
     const { name, note, end } = split("shop");
     expect([name, note, ...end].map(parts)).toEqual([["shop"], ["spike"], ["↑1", "↓2"], ["2 worktrees"], mark]);
-    expect(end.map(sizing)).toEqual([FIXED, FIXED, { w: 14, flex_none: true }]);
+    expect([end[0], end[2]].map(sizing)).toEqual([FIXED, { w: 14, flex_none: true }]);
     expect(inside(end[2]).length).toBe(state === "idle" ? 0 : 1);
   }
+});
+
+test("a folded repo's count can shrink to nothing, cut with an ellipsis, but only once its name has no room left", () => {
+  view.foldedSpaces.add("shop");
+  const { name, end: [, count] } = split("shop");
+  const { flex_shrink: ofCount, ...rest } = sizing(count), { flex_shrink: ofName } = sizing(name);
+  expect([parts(count), val(count, "text_size"), val(count, "text_color")]).toEqual([["2 worktrees"], 12, "dim"]);
+  expect(rest).toEqual({ min_w: 0, truncate: true }); // nothing that fixes it, or lets it grow
+  expect(Math.min(ofName, ofCount)).toBeGreaterThanOrEqual(1); // less in all, and flexbox takes up only part of what's over
+  expect(ofName / ofCount).toBeGreaterThanOrEqual(1000);
 });

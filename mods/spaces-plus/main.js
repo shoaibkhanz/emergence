@@ -33,7 +33,7 @@ const FALLBACK = 60000;
 
 // A row, left to right (px): PAD at each end and GAP between its parts, the chevron's SLOT (there without one too), its
 // icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all. In a full row
-// the note gives way first, then the name; nothing else shrinks.
+// the note gives way first, then the name, then the folded count; nothing else shrinks.
 const PAD = 8, GAP = 8, SLOT = 12, ICON = 14, STATUS = 14, INDENT = 20;
 const slot = () => div().w(SLOT).flex_none();
 const rowIcon = (name, t) => svg(`mods/spaces-plus/${name}.svg`).size(ICON).flex_none().text_color(t.dim);
@@ -564,10 +564,12 @@ export default class Spaces extends View {
               .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(SLOT))
             : slot())
           .child(rowIcon(iconOf(g), t))
-          .child(div().flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+          // 1000 to the count's 1: the name gives way first, so a long one doesn't cut the count short at normal widths.
+          // Neither is under 1: if the factors left add up to less, flexbox takes up only part of what doesn't fit.
+          .child(div().flex_shrink(1000).min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
           .child(this.note(g, tree, w.name, t))
           .when(g?.ahead > 0 || g?.behind > 0, el => el.child(this.arrows(g, t)))
-          .when(folded && kids > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
+          .when(folded && kids > 0, el => el.child(div().flex_shrink(1).min_w(0).truncate().text_size(12).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
           .child(this.mark(w.status, t)),
       );
   }
