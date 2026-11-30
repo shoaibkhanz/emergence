@@ -33,8 +33,14 @@ const FALLBACK = 60000;
 
 // A row, left to right (px): PAD at each end and GAP between its parts, the chevron's SLOT (there without one too), its
 // icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all. In a full row
-// the note gives way first, then the name, then the folded count; nothing else shrinks.
-const PAD = 8, GAP = 8, SLOT = 12, ICON = 14, STATUS = 14, INDENT = 20;
+// the note goes first (it needs NOTE_MIN), then the name shrinks. A folded count goes, whole, once the name's part would
+// be under NAME_FROM, and the name gets its room. The arrows and the status never shrink.
+const PAD = 8, GAP = 8, SLOT = 12, ICON = 14, STATUS = 14, INDENT = 20, NAME_FROM = 28, NOTE_MIN = 40, LINE = 20;
+// Every part between the icon and the status is LINE high, so a line of them is too.
+const oneLine = (el) => el.h(LINE).line_height(`${LINE}px`);
+// Shows only its first line: what doesn't fit on it wraps to one below (LINE + GAP down), which is cut off. No text is
+// measured: what wraps is decided by each part's starting width.
+const firstLine = (el) => oneLine(el).gap(GAP).flex_wrap().content_start().overflow_hidden();
 const slot = () => div().w(SLOT).flex_none();
 const rowIcon = (name, t) => svg(`mods/spaces-plus/${name}.svg`).size(ICON).flex_none().text_color(t.dim);
 // What a space is, from its git (null: not a repo, or not known yet).
@@ -492,20 +498,29 @@ export default class Spaces extends View {
     });
   }
 
-  // The name, then at the right only what's unusual (lib.js branchNote): "herdr \u00b7 spike". They share one part, with no
-  // base width: it takes the row's spare space, and gives up all its own before the folded count shrinks at all. In it
-  // the note has no base width either, so it gives way before the name.
+  // The name, then at the right only what's unusual (lib.js branchNote): "herdr \u00b7 spike". Their part takes the spare
+  // space. It starts from NAME_FROM, whatever the name's length, so a long name doesn't hide the count. The note wraps
+  // out of sight unless it has NOTE_MIN beside the whole name: never a few stray dots of it.
   nameAndNote({ w, g, tree }, t) {
     const note = g ? branchNote({ name: w.name, repo: g.name, branch: g.branch, tree }) : "";
-    return h_flex().flex_1().min_w(0).gap(GAP).items_center()
-      .child(div().flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
-      .when(Boolean(note), (el) => el.child(h_flex().flex_1().min_w(0).justify_end().items_center().text_size(12).text_color(t.dim)
+    return firstLine(h_flex()).flex_grow(1).flex_shrink(1).flex_basis(NAME_FROM).min_w(0).items_center()
+      .child(oneLine(div()).flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+      .when(Boolean(note), (el) => el.child(oneLine(h_flex()).flex_1().min_w(NOTE_MIN).justify_end().items_center().text_size(12).text_color(t.dim)
         .child(div().min_w(0).truncate().child(note))));
+  }
+
+  // What's between a row's icon and its status. With a count (a folded repo's worktrees, else 0) it's all in one part,
+  // where the count, being last, wraps out of sight if it doesn't fit whole. Without one they're straight in the row, where nothing wraps.
+  middle({ w, g, tree }, count, t) {
+    const parts = [this.nameAndNote({ w, g, tree }, t), ...(g?.ahead > 0 || g?.behind > 0 ? [this.arrows(g, t)] : [])];
+    if (!count) return parts;
+    return [firstLine(h_flex()).flex_1().min_w(0).items_center().children([...parts,
+      oneLine(div()).flex_none().text_size(12).text_color(t.dim).child(`${count} worktree${count === 1 ? "" : "s"}`)])];
   }
 
   // Ahead and behind, "\u21912 \u21931": never squeezed, whatever the name.
   arrows(g, t) {
-    return h_flex().flex_none().gap(5).items_center().text_size(12)
+    return oneLine(h_flex()).flex_none().gap(5).items_center().text_size(12)
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
@@ -560,6 +575,7 @@ export default class Spaces extends View {
         h_flex()
           .gap(GAP)
           .items_center()
+          .justify_end() // only matters if something can't fit (arrows of four digits): it goes past the left, not the status
           .when(Boolean(tree), el => el.pl(INDENT))
           .child(kids
             ? slot().id(`fold-${w.id}`).text_color(t.dim).hover(s => s.text_color(t.foreground))
@@ -567,9 +583,7 @@ export default class Spaces extends View {
               .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(SLOT))
             : slot())
           .child(rowIcon(iconOf(g), t))
-          .child(this.nameAndNote({ w, g, tree }, t))
-          .when(g?.ahead > 0 || g?.behind > 0, el => el.child(this.arrows(g, t)))
-          .when(folded && kids > 0, el => el.child(div().flex_shrink(1).min_w(0).truncate().text_size(12).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
+          .children(this.middle({ w, g, tree }, folded ? kids : 0, t))
           .child(this.mark(w.status, t)),
       );
   }

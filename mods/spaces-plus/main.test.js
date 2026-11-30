@@ -62,11 +62,11 @@ beforeEach(() => {
 
 const calls = (el, name) => (el?.calls ?? []).filter(([k]) => k === name); // none for words, or a part that isn't drawn
 const val = (el, name) => calls(el, name).at(-1)?.[1];
-const inside = (el) => (typeof el === "string" ? [] : el.calls.flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])));
+const inside = (el) => (el?.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : []));
 const all = (el) => [el, ...inside(el).flatMap(all)];
 const byId = (el, id) => all(el).find((e) => val(e, "id") === id);
 const saying = (el, text) => all(el).find((e) => inside(e).includes(text));
-const icon = (el) => (typeof el !== "string" && el.calls[0][0] === "svg" ? el.calls[0][1] : null);
+const icon = (el) => (el?.calls?.[0][0] === "svg" ? el.calls[0][1] : null);
 const row = (id, root = view.render(cx)) => byId(root, id.includes(":") ? id : `space-${id}`);
 const WT = `wt-p:${TAX}`, OTHERS = "others-o:shop", CLEAN = "clean-c:shop";
 const line = (el) => (el.calls[0][0] === "h_flex" ? el : inside(el).find((e) => e.calls[0][0] === "h_flex")); // a row's parts, left to right
@@ -260,84 +260,116 @@ test("what else a row shows hasn't changed: colours, tooltips, the name's limit,
   }
 });
 
-// What says how wide a part may be: every such call, with what it was given (true: nothing).
-const sizing = (el) => Object.fromEntries((el?.calls ?? []).filter(([k]) => /^(flex_|w$|w_|min_w|max_w|truncate$)/.test(String(k))).map(([k, a = true]) => [k, a]));
+// What a part was given by the calls that match, with what each was given (true: nothing): those that say how wide it
+// may be, and those that say how high it is, where its lines go and what shows.
+const given = (el, re) => Object.fromEntries((el?.calls ?? []).filter(([k]) => re.test(String(k))).map(([k, a = true]) => [k, a]));
+const sizing = (el) => given(el, /^(flex_(?!wrap|nowrap)|w$|w_|min_w|max_w|truncate$)/);
+const lined = (el) => given(el, /^(h$|h_(?!flex)|min_h|max_h|line_height|gap|content_|overflow_|flex_wrap|flex_nowrap)/);
 const FIXED = { flex_none: true }, STATUS = { w: 14, flex_none: true };
-// A space row's parts: its slot, its icon, the name and note in one part, then what's at its end (arrows, count, status),
-// each only if drawn.
-const split = (id) => {
-  const [, , group, ...end] = inside(line(row(id)));
-  return { group, note: inside(group)[1], end };
-};
+const ONE_LINE = { h: 20, line_height: "20px" };
+// One line high: a second line starts 20 + 8 px down, and what's past 20 px isn't shown.
+const WRAPS = { ...ONE_LINE, gap: 8, flex_wrap: true, content_start: true, overflow_hidden: true };
+// What's straight in a space's row between its icon and its status, and the same less the part a count is in.
+const middle = (id) => inside(line(row(id))).slice(2, -1);
+const pieces = (id) => (view.foldedSpaces.has(id) ? inside(middle(id)[0]) : middle(id));
 const ahead = (id, up, down) => Object.assign(view.git[key(`/r/${id}`)], { ahead: up, behind: down });
 
-test("the name and note share a part that grows from nothing and can shrink to nothing, so it gives way before the rest", () => {
+test("the name and note share a part that starts from 28 px, whatever its text, and can grow and shrink", () => {
   const check = (id, texts) => {
-    const { group } = split(id);
-    expect([id, sizing(group), group.calls[0], val(group, "gap"), calls(group, "items_center").length]).toEqual([id, { flex_1: true, min_w: 0 }, ["h_flex"], 8, 1]);
-    expect(inside(group).map(parts)).toEqual(texts);
+    const [group] = pieces(id);
+    expect([id, group?.calls[0], sizing(group)]).toEqual([id, ["h_flex"], { flex_grow: 1, flex_shrink: 1, flex_basis: 28, min_w: 0 }]);
+    expect([id, inside(group).map(parts)]).toEqual([id, texts]); // the name first; with no note, or no Git details, only it
   };
-  check("shop", [["shop"], ["spike"]]);
-  check("hotfix", [["hotfix"], ["billing · fix/totals"]]);
+  for (const [id, ...texts] of [["shop", "spike"], ["checkout"], ["hotfix", "billing · fix/totals"], ["notes"], ["fresh"], ["api", "payments-api"]])
+    check(id, [[id], ...texts.map((text) => [text])]);
   view.foldedSpaces.add("shop");
   check("shop", [["shop"], ["spike"]]);
 });
 
-test("a long name can shrink to nothing, is cut with an ellipsis, and is still at most 150 px", () => {
+test("the name and note's part is one line high, from the top, and hides the line that a note with no room wraps to", () => {
+  for (const id of IDS) expect([id, lined(pieces(id)[0])]).toEqual([id, WRAPS]);
+  view.foldedSpaces.add("shop");
+  expect(lined(pieces("shop")[0])).toEqual(WRAPS);
+});
+
+test("a long name can shrink to nothing, is cut with an ellipsis, is at most 150 px, and is one line high", () => {
   const long = "a-name-that-is-much-too-long-for-any-row-in-the-sidebar";
   list = list.map((s) => ({ ...s, name: long }));
   const check = (id) => {
-    const { group } = split(id);
-    expect([id, sizing(saying(group, long))]).toEqual([id, { flex_shrink: 1, min_w: 0, max_w: 150, truncate: true }]);
+    const [name] = inside(pieces(id)[0]);
+    expect([id, parts(name), sizing(name), lined(name)]).toEqual([id, [long], { flex_shrink: 1, min_w: 0, max_w: 150, truncate: true }, ONE_LINE]);
   };
   for (const id of IDS) check(id);
   view.foldedSpaces.add("shop");
   check("shop");
 });
 
-test("the note takes the spare space beside the name, at the right, and gives way first: to nothing, cut with an ellipsis", () => {
+test("the note takes the spare space after the name, at the right, has at least 40 px, and is cut with an ellipsis", () => {
   for (const [id, text] of [["shop", "spike"], ["hotfix", "billing · fix/totals"], ["api", "payments-api"]]) {
-    const { note } = split(id);
-    expect([id, sizing(note), calls(note, "justify_end").length]).toEqual([id, { flex_1: true, min_w: 0 }, 1]);
-    expect([parts(note), sizing(saying(note, text))]).toEqual([[text], { min_w: 0, truncate: true }]);
+    const [, note] = inside(pieces(id)[0]);
+    expect([id, parts(note), sizing(note), lined(note)]).toEqual([id, [text], { flex_1: true, min_w: 40 }, ONE_LINE]);
+    expect([calls(note, "justify_end").length, sizing(saying(note, text))]).toEqual([1, { min_w: 0, truncate: true }]);
   }
 });
 
-test("with no note, or no Git details, the name's part still takes the spare space, so the status is at the far right", () => {
-  for (const id of ["checkout", "notes", "fresh"]) {
-    const { group, end } = split(id);
-    expect([id, parts(group), sizing(group)]).toEqual([id, [id], { flex_1: true, min_w: 0 }]);
-    expect(inside(group).map((e) => sizing(e).flex_1)).toEqual([undefined]); // only the name, which doesn't grow
-    expect(end.map(sizing)).toEqual([STATUS]);
+test("only a row with a count has a part for it, after the name and note and the arrows: one line high, hiding what wraps", () => {
+  view.foldedSpaces.add("shop");
+  for (const branch of ["spike", "main"]) { // with a note and without
+    view.git[key("/r/shop")].branch = branch;
+    const named = branch === "main" ? ["shop"] : ["shop", "spike"];
+    for (const [up, down, arrows] of [[1, 2, [["↑1", "↓2"]]], [0, 0, []]]) {
+      ahead("shop", up, down);
+      const [outer, ...more] = middle("shop");
+      expect([sizing(outer), lined(outer), more]).toEqual([{ flex_1: true, min_w: 0 }, WRAPS, []]);
+      expect(inside(outer).map(parts)).toEqual([named, ...arrows, ["2 worktrees"]]);
+    }
   }
+});
+
+test("without a count, the name and note's part and the arrows are straight in the row", () => {
+  view.foldedSpaces.add("notes"); // folded, but with nothing to count
+  const named = { shop: ["shop", "spike"], checkout: ["checkout"], hotfix: ["hotfix", "billing · fix/totals"], notes: ["notes"], fresh: ["fresh"], api: ["api", "payments-api"] };
+  for (const id of IDS) expect([id, middle(id).map(parts)]).toEqual([id, [named[id], ...(id === "shop" ? [["↑1", "↓2"]] : [])]]);
+  ahead("checkout", 3, 0);
+  expect(middle("checkout").map(parts)).toEqual([["checkout"], ["↑3"]]);
+  for (const id of IDS) expect([id, middle(id).filter((e) => sizing(e).flex_1)]).toEqual([id, []]);
+});
+
+test("the count shows whole or not at all: it never shrinks, and isn't cut", () => {
+  view.foldedSpaces.add("shop");
+  const count = inside(middle("shop")[0]).at(-1);
+  expect([parts(count), sizing(count), lined(count)]).toEqual([["2 worktrees"], FIXED, ONE_LINE]);
+  expect([val(count, "text_size"), val(count, "text_color")]).toEqual([12, "dim"]);
 });
 
 test("↑ and ↓ are a part of their own that never shrinks, drawn only when there's one to show", () => {
-  for (const id of ["shop", "checkout"]) { // with a note and without
-    for (const [up, down, shown] of [[12, 12, ["↑12", "↓12"]], [3, 0, ["↑3"]], [0, 4, ["↓4"]]]) {
+  for (const [id, folded] of [["shop", false], ["checkout", false], ["shop", true]]) { // with a note, without, and beside a count
+    if (folded) view.foldedSpaces.add(id);
+    const rest = folded ? 2 : 1; // the name and note's part, and the count
+    for (const [up, down, shown] of [[12, 12, ["↑12", "↓12"]], [123, 123, ["↑123", "↓123"]], [3, 0, ["↑3"]], [0, 4, ["↓4"]]]) {
       ahead(id, up, down);
-      const { group, end } = split(id);
-      expect([id, parts(group).filter((s) => /[↑↓]/.test(s)), end.length, parts(end[0])]).toEqual([id, [], 2, shown]);
-      expect([sizing(end[0]), val(end[0], "gap"), val(end[0], "text_size"), inside(end[0]).map(sizing)]).toEqual([FIXED, 5, 12, shown.map(() => FIXED)]);
+      const [group, arrows, ...more] = pieces(id);
+      expect([id, parts(group).filter((s) => /[↑↓]/.test(s)), parts(arrows), more.length + 1]).toEqual([id, [], shown, rest]);
+      expect([sizing(arrows), lined(arrows), val(arrows, "text_size")]).toEqual([FIXED, { ...ONE_LINE, gap: 5 }, 12]);
+      expect(inside(arrows).map(sizing)).toEqual(shown.map(() => FIXED));
     }
     ahead(id, 0, 0);
-    expect([id, split(id).end.length]).toEqual([id, 1]); // only the status
+    expect([id, pieces(id).length]).toEqual([id, rest]);
   }
 });
 
-test("after the name and note's part come the arrows, the count and the status, and the arrows and status never shrink", () => {
-  view.foldedSpaces.add("shop");
-  for (const [state, mark] of [["blocked", []], ["working", [HERDRS("spinner")]], ["done", [HERDRS("check")]], ["idle", []]]) {
-    list = list.map((s) => ({ ...s, status: state }));
-    const { group, end } = split("shop");
-    expect([group, ...end].map(parts)).toEqual([["shop", "spike"], ["↑1", "↓2"], ["2 worktrees"], mark]);
-    expect([end[0], end[2]].map(sizing)).toEqual([FIXED, STATUS]);
-    expect(inside(end[2]).length).toBe(state === "idle" ? 0 : 1);
+test("nothing can push the status: it's last, straight in the row, never shrinks, and the row fits its end first", () => {
+  const check = (id, state) => {
+    const el = line(row(id)), status = inside(el).at(-1);
+    expect([id, state, sizing(status), inside(status).length]).toEqual([id, state, STATUS, state === "idle" ? 0 : 1]);
+    expect([sizing(el), calls(el, "justify_end").length, val(el, "gap")]).toEqual([{}, 1, 8]);
+    expect(middle(id).flatMap(all).filter((e) => val(e, "w") === 14)).toEqual([]); // not in the parts before it
+  };
+  for (const folded of [false, true]) {
+    if (folded) view.foldedSpaces.add("shop");
+    for (const state of ["blocked", "working", "done", "idle"]) {
+      list = list.map((s) => ({ ...s, status: state }));
+      for (const id of folded ? ["shop"] : IDS) check(id, state);
+    }
   }
-});
-
-test("a folded repo's count can shrink to nothing, is cut with an ellipsis, and never grows", () => {
-  view.foldedSpaces.add("shop");
-  const count = saying(row("shop"), "2 worktrees");
-  expect([sizing(count), val(count, "text_size"), val(count, "text_color")]).toEqual([{ flex_shrink: 1, min_w: 0, truncate: true }, 12, "dim"]);
 });
