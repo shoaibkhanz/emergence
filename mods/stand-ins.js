@@ -37,21 +37,37 @@ mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => ma
 export function initCx() {
   const cx = { timers: [], notified: 0, focus: false, notify: () => { cx.notified++; }, sleep: () => new Promise(() => {}),
     spawn: (f) => f(cx), focus_handle: () => ({ is_focused: () => cx.focus, focus() {} }),
-    timer: { every: (ms, fn) => cx.timers.push({ ms, fn }), after: () => {} },
+    timer: { every: (ms, fn) => cx.timers.push({ ms, fn }), after: () => ({ cancel() {}, is_done: () => false }) },
     every: (ms) => cx.timers.filter((t) => t.ms === ms).forEach((t) => t.fn(cx)) };
   return cx;
 }
 
+// For a test's cx.timer.after: books a timer ({ ms, fn }) in what list() answers, and returns its task, as Herdr does.
+export const booking = (list) => (ms, fn) => {
+  const timer = { ms, fn };
+  list().push(timer);
+  return { is_done: () => !list().includes(timer), cancel: () => {
+    timer.fn = () => {}; // it may have been taken from the list, to be called next
+    if (list().includes(timer)) list().splice(list().indexOf(timer), 1);
+  } };
+};
+
 // A text box's state, to give as stand.input. box.held: it has the keyboard, which a mod can't ask. As in Herdr, taking
 // it means cx's focus handle no longer has it (a test's own handle must let go of box.held), set_value() fires no
-// "change", and blur() does nothing unless the box has it. Its "focus" and "blur" events never fire, as they may not in
-// Herdr. box.log has each focus(), blur() and set_value(), in order.
-export function textBox(cx) {
+// "change", and blur() does nothing unless the box has it. Its "focus" and "blur" events may or may not fire in Herdr:
+// here they do only if box.events. box.log has each focus(), blur() and set_value(), in order.
+export function textBox(cx, events = false) {
   const handlers = {};
-  let text = "";
-  const box = { held: false, log: [], value: () => text, on: (event, fn) => { handlers[event] = fn; return true; },
+  let text = "", held = false;
+  const box = { events, log: [], value: () => text, on: (event, fn) => { handlers[event] = fn; return true; },
+    get held() { return held; },
+    set held(now) {
+      if (now === held) return;
+      held = now;
+      if (box.events) handlers[now ? "focus" : "blur"]?.({}, cx);
+    },
     set_value: (next) => { text = next; box.log.push(["set_value", next]); },
-    focus: () => { box.held = true; cx.focus = false; box.log.push(["focus"]); },
+    focus: () => { cx.focus = false; box.held = true; box.log.push(["focus"]); },
     blur: () => { box.held = false; box.log.push(["blur"]); },
     type: (next) => { text = next; handlers.change?.({}, cx); }, submit: () => handlers.submit?.({}, cx) };
   return box;

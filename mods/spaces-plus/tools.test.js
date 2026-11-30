@@ -1,6 +1,6 @@
 // Spaces' tools, with stand-ins for Herdr's modules (mods/stand-ins.js): the real init(), render(), rows, clicks and keys.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
-import { stand, initCx, textBox, pressInBox } from "../stand-ins.js";
+import { stand, initCx, textBox, pressInBox, booking } from "../stand-ins.js";
 const { default: Spaces } = await import("./main.js");
 
 // The same spaces as main.test.js. shop is a repo with a worktree in a space (checkout) and one in none (feat/tax);
@@ -23,8 +23,8 @@ beforeEach(() => {
   afters = []; // timers set with cx.timer.after
   took = 0; // how many times the list was given the keyboard
   cx = Object.assign(initCx(), { stopped: 0, stop_propagation: () => { cx.stopped++; },
-    focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { took++; cx.focus = true; box.held = false; } }) });
-  cx.timer.after = (ms, fn) => afters.push({ ms, fn });
+    focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { expect(view.filtering && view.inBox).toBe(false); took++; cx.focus = true; box.held = false; } }) });
+  cx.timer.after = booking(() => afters);
   box = stand.input = textBox(cx);
   stand.herdr.layout = () => null;
   view = Object.create(Spaces.prototype);
@@ -58,7 +58,7 @@ const OURS = (name) => `mods/spaces-plus/${name}.svg`, HERDRS = (name) => `mods/
 
 // Spaces' tools: the four buttons in its heading and the filter box under it, drawn and pressed for real. What keys
 // pressed in the box must never do to the list is in mods/sidebar.test.js.
-describe("Spaces' tools", () => {
+describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's focus and blur events %s)", (_fire, events) => {
   const LABELS = { filter: "Filter", current: "Show the current space", expand: "Expand all", collapse: "Collapse all" };
   const ICONS = { filter: "list-filter", current: "locate-fixed", expand: "chevrons-up-down", collapse: "chevrons-down-up" };
   const TOOLS = Object.keys(LABELS), BUTTONS = TOOLS.map((name) => `spaces-${name}`);
@@ -71,11 +71,25 @@ describe("Spaces' tools", () => {
     globalThis.localStorage = { getItem: () => null, setItem: (k, v) => { stored[k] = JSON.parse(v); } };
     stand.herdr.layout = () => ({ id: "root", children: [{ id: "sidebar", size: { px }, ...(hidden && { hidden }) }] });
     view.list = { scroll_to_item: (at) => scrolled.push(view.drawn[at]) };
+    box.events = events;
+    // During a draw Herdr refuses notify(), and its docs don't say the rest is allowed, so none of it may happen then.
+    let drawing = false;
+    const { notify } = cx, { after } = cx.timer, render = view.render.bind(view), outside = (f) => (...a) => { if (drawing) throw new Error("during a draw"); return f(...a); };
+    view.render = (c) => { drawing = true; try { return render(c); } finally { drawing = false; } };
+    cx.notify = outside(notify);
+    cx.timer.after = (...a) => { const task = after(...a); return { ...task, cancel: outside(task.cancel) }; };
+    for (const name of ["focus", "blur", "set_value"]) box[name] = outside(box[name]);
   });
   afterEach(() => { setSystemTime(); });
 
   const draws = (n = 1) => { for (let i = 0; i < n; i++) { view.render(cx); fire(); } };
-  const fire = () => afters.splice(0).forEach((t) => t.fn(cx));
+  const fire = (upTo = 300) => { // the timers booked for that long or less
+    const due = afters.filter((t) => t.ms <= upTo);
+    afters = afters.filter((t) => t.ms > upTo);
+    due.forEach((t) => t.fn(cx));
+  };
+  const keys = () => (cx.focus ? "list" : box.held ? "box" : "terminal"); // who has the keyboard
+  const onRoot = () => { const root = view.render(cx); return (id, name = "on_click") => val(byId(root, id), name); }; // handlers, kept to use with no draw between
   const heading = () => inside(view.render(cx))[0];
   const ids = (el) => inside(el).map((e) => val(e, "id"));
   const hover = (on) => val(heading(), "on_hover")(on, cx);
@@ -447,6 +461,50 @@ describe("Spaces' tools", () => {
       inList("enter", true); // held from its start in the list, it repeats, as today
       expect(ran).toEqual(Array(2).fill(["space.select", { id: "shop" }]));
     });
+
+    // A long list: 40 spaces come before the rest.
+    const long = () => {
+      const extra = Array.from({ length: 40 }, (_, n) => ({ ...list[3], id: `n${n}`, name: `n${n}`, active: false }));
+      extra.forEach((s) => view.seen.add(s.id));
+      list = [...extra, ...list];
+    };
+    test.each(Object.keys(ALL))("%s, in a long list: after the next draw, and only once, it scrolls to the cursor's row as it is by then", (k) => {
+      long();
+      for (const folds of [[], ["shop"]]) {
+        view.foldedSpaces = new Set(folds);
+        open("checkout");
+        draws(2);
+        view.cur = "s:checkout"; // its repo, kept above it, still showed, so the cursor had stayed there
+        draws(1);
+        scrolled = [];
+        ALL[k]();
+        expect([k, scrolled]).toEqual([k, []]);
+        fire();
+        expect([k, keys(), scrolled]).toEqual([k, "list", []]);
+        draws(3);
+        const at = k === "escape" && folds.length ? "s:shop" : "s:checkout"; // folded again, checkout isn't listed: its parent
+        expect([k, folds, view.cur, scrolled, view.drawn.indexOf(at) > 40]).toEqual([k, folds, at, [at], k === "escape"]);
+        close();
+      }
+    });
+    test.each(Object.keys(ALL))("%s: that scroll is cancelled by folding, another button, +, or 1 s with no draw", (k) => {
+      const START = Date.now();
+      for (const [what, stop] of [["folding", (on) => { on("spaces-fold")({}, cx); on("spaces-fold")({}, cx); }], ["Expand all", (on) => on("spaces-expand")({}, cx)],
+        ["+", (on) => on("space-new")({}, cx)], ["1 s", () => setSystemTime(START + 1001)], ["nothing", () => setSystemTime(START + 999)]]) {
+        setSystemTime(START);
+        saved["sidebar.folds"] = {};
+        open("notes");
+        draws();
+        const on = onRoot();
+        scrolled = [];
+        ALL[k]();
+        fire();
+        stop(on);
+        draws(2);
+        expect([what, scrolled]).toEqual([what, what === "nothing" ? ["s:notes"] : []]);
+        close();
+      }
+    });
   });
 
   describe("closing the box any other way", () => {
@@ -630,6 +688,97 @@ describe("Spaces' tools", () => {
       saved["sidebar.folds"] = FOLDED;
       draws();
       expect([box.held, view.filtering, box.value()]).toEqual([false, false, ""]);
+      saved["sidebar.folds"] = {};
+      open("tax");
+      inBox("escape"); // the same, after Esc is pressed: it closes the box, and the buttons go
+      saved["sidebar.folds"] = FOLDED;
+      cx.notified = 0;
+      fire();
+      expect([view.filtering, box.held, took, cx.notified]).toEqual([false, false, 0, 1]);
+    });
+    test.each(["spaces-expand", "space-new"])("Filter, then %s, before shared() catches up: the box stays, without the keyboard, and its timer later does nothing", async (other) => {
+      setSystemTime(START);
+      saved["sidebar.folds"] = FOLDED;
+      hover(true);
+      const on = onRoot(), catchUp = lag();
+      for (const id of ["spaces-filter", other]) on(id)({}, cx);
+      box.type("notes");
+      draws(4);
+      expect([view.filtering, afters.map((t) => t.ms)]).toEqual([true, [1001]]);
+      catchUp();
+      draws(3);
+      expect([saved["sidebar.folds"], filterBox() !== undefined, box.value(), focuses(), box.log]).toEqual([{}, true, "notes", 0, []]);
+      setSystemTime(START + 1001);
+      fire(1001);
+      draws(2);
+      expect([filterBox() !== undefined, box.value(), afters]).toEqual([true, "notes", []]);
+    });
+    test.each([["and nothing else", null], ["then Expand all", "spaces-expand"]])("Filter's unfold is lost (%s): its one timer closes the box after 1 s, with no draw since", (_what, other) => {
+      setSystemTime(START);
+      saved["sidebar.folds"] = FOLDED;
+      hover(true);
+      const on = onRoot();
+      for (const id of ["spaces-filter", other].filter(Boolean)) on(id)({}, cx);
+      saved["sidebar.folds"] = { spaces: true, inbox: true }; // another section's late write
+      hover(false);
+      Object.assign(cx, { notified: 0 });
+      writes = [];
+      for (let n = 0; n < 5; n++) { draws(); expect(afters.map((t) => t.ms)).toEqual([1001]); }
+      expect([view.filtering, cx.notified, writes]).toEqual([true, 0, []]);
+      setSystemTime(START + 1001);
+      fire(1001);
+      expect([view.filtering, box.log, cx.notified, afters]).toEqual([false, [["blur"], ["set_value", ""]], 1, []]);
+      draws(5);
+      expect([ids(heading()), cx.notified, writes, afters]).toEqual([["spaces-fold", undefined, "space-new"], 1, [], []]);
+    });
+    test("closed and opened again while its timer waits: still one timer, which closes the second box after its own 1 s", () => {
+      const booked = [], { after: book } = cx.timer;
+      cx.timer.after = (ms, fn) => { booked.push(ms); return book(ms, fn); };
+      setSystemTime(START);
+      saved["sidebar.folds"] = FOLDED;
+      hover(true);
+      const catchUp = lag(); // every unfold is lost
+      catchUp();
+      stand.herdr.setShared = (k) => writes.push(k);
+      const one = () => { draws(3); expect(afters.length).toBe(1); };
+      click("filter"); one();
+      setSystemTime(START + 500); click("filter"); expect(view.filtering).toBe(false); click("filter"); one();
+      Object.assign(cx, { notified: 0 });
+      writes = [];
+      setSystemTime(START + 1001); fire(1001); expect(afters.map((t) => t.ms)).toEqual([500]); // with no draw since
+      expect([view.filtering, cx.notified]).toEqual([true, 0]);
+      setSystemTime(START + 1501); fire(1001);
+      expect([view.filtering, cx.notified, afters, booked.length]).toEqual([false, 1, [], 2]);
+      draws(5);
+      expect([cx.notified, writes, booked.length]).toEqual([1, [], 2]);
+    });
+    test("no timer is booked with the box closed, or open and unfolded, however often it's drawn", () => {
+      for (const folds of [{}, FOLDED]) { saved["sidebar.folds"] = folds; for (let n = 0; n < 4; n++) { view.render(cx); expect(afters).toEqual([]); } }
+      saved["sidebar.folds"] = {};
+      open("tax");
+      draws();
+      cx.notified = 0;
+      for (let n = 0; n < 4; n++) { view.render(cx); expect([afters, cx.notified]).toEqual([[], 0]); }
+      click("current");
+      saved["sidebar.folds"] = FOLDED; // Show waits, but with no box there's nothing to close
+      view.render(cx);
+      expect(afters).toEqual([]);
+    });
+    test("a late fold just after a box that waited has got the keyboard closes it at once: the old timer isn't in the way", () => {
+      setSystemTime(START);
+      saved["sidebar.folds"] = FOLDED;
+      hover(true);
+      const catchUp = lag();
+      click("filter");
+      draws(2);
+      expect(afters.map((t) => t.ms)).toEqual([1001]);
+      catchUp();
+      draws();
+      expect([keys(), afters]).toEqual(["box", []]);
+      saved["sidebar.folds"] = FOLDED;
+      for (let n = 0; n < 3; n++) { view.render(cx); expect(afters.map((t) => t.ms)).toEqual([0]); }
+      fire();
+      expect([keys(), view.filtering, afters]).toEqual(["terminal", false, []]);
     });
     test("the box gets the keyboard just after the draw that shows it, unless it's closed, folded or hidden by then", () => {
       for (const [what, stop] of [["nothing", () => {}], ["closed", close], ["folded", clickName], ["hidden", () => { hidden = true; }]]) {

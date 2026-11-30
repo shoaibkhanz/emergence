@@ -1,6 +1,6 @@
 // Spaces drawn with stand-ins for Herdr's modules (mods/stand-ins.js).
-import { test, expect, beforeEach } from "bun:test";
-import { stand, colors, initCx } from "../stand-ins.js";
+import { describe, test, expect, beforeEach } from "bun:test";
+import { stand, colors, initCx, textBox, booking } from "../stand-ins.js";
 const { default: Spaces } = await import("./main.js");
 
 let px;
@@ -28,7 +28,7 @@ test("the list's scrollbar shows at any width: there are no narrow sizes left wi
 const key = (folder, on = null) => JSON.stringify([on, folder]);
 const SHOP = key("/r/shop/.git"), TAX = key("/w/tax");
 const IDS = ["shop", "checkout", "hotfix", "notes", "fresh", "api"];
-let saved, writes, ran, opened, list, view, cx;
+let saved, writes, ran, opened, list, view, cx, afters, took, box, next;
 beforeEach(() => {
   px = 268;
   saved = {};
@@ -39,10 +39,15 @@ beforeEach(() => {
   globalThis.localStorage ??= { getItem: () => null, setItem() {} };
   Object.assign(stand.herdr, {
     panes: () => [], machines: () => [{ name: "box", layout: "ready" }],
-    theme: () => new Proxy({}, { get: (_t, name) => name }), spaces: () => list, hc: async () => ({}), nextCommand: () => new Promise(() => {}),
+    theme: () => new Proxy({}, { get: (_t, name) => name }), spaces: () => list, hc: async () => ({}), nextCommand: () => new Promise((r) => { next = r; }),
     shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; writes.push(k); }, run: (...a) => { ran.push(a); }, openOverlay: (o) => { opened.push(o); },
   });
-  cx = Object.assign(initCx(), { stopped: 0, stop_propagation: () => { cx.stopped++; } });
+  afters = []; // timers set with cx.timer.after
+  took = 0; // how many times the list was given the keyboard
+  cx = Object.assign(initCx(), { stopped: 0, stop_propagation: () => { cx.stopped++; },
+    focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { expect(view.filtering && view.inBox).toBe(false); took++; cx.focus = true; box.held = false; } }) });
+  cx.timer.after = booking(() => afters);
+  box = stand.input = textBox(cx);
   view = Object.create(Spaces.prototype);
   view.init({}, cx);
   const git = (name, branch, more = {}) => ({ name, branch, ahead: 0, behind: 0, repo: SHOP, top: `/r/${name}`, linked: false, ...more });
@@ -372,4 +377,115 @@ test("nothing can push the status: it's last, straight in the row, never shrinks
       for (const id of folded ? ["shop"] : IDS) check(id, state);
     }
   }
+});
+
+// With the filter box open (its buttons and the rest are in tools.test.js): which match is chosen, and who gets the
+// keyboard when a dialog closes.
+describe.each([["never fire", false], ["fire", true]])("the filter box (its focus and blur events %s)", (_fire, events) => {
+  const REBUILT = { name: "box", state: "unreachable", why: 'a different core answers there ("z")' };
+  beforeEach(() => { box.events = events; });
+  const fire = () => afters.splice(0).forEach((t) => t.fn(cx));
+  const draws = (n) => { for (let i = 0; i < n; i++) { view.render(cx); fire(); } };
+  const onRoot = () => { const root = view.render(cx); return (id, name = "on_click") => val(byId(root, id), name); }; // handlers, kept to use with no draw between
+  const click = (name) => { onRoot()("spaces-heading", "on_hover")(true, cx); onRoot()(`spaces-${name}`)({}, cx); };
+  const open = (text = "") => { click("filter"); draws(1); if (text) box.type(text); };
+  const close = () => { if (view.filtering) click("filter"); };
+  const send = async (c) => { next(c); await new Promise((r) => setTimeout(r, 0)); }; // a command, to the real loop
+  const keys = () => (cx.focus ? "list" : box.held ? "box" : "terminal"); // who has the keyboard
+
+  describe("the one choice of a match", () => {
+    const names = (r) => r.w?.name ?? r.label;
+    const STATES = {
+      plain: () => {},
+      "a folded repo, its Other worktrees closed": () => Object.assign(view, { foldedSpaces: new Set(["shop"]), othersOpen: new Set() }),
+      "Other worktrees closed": () => Object.assign(view, { othersOpen: new Set() }),
+      "a folded machine": () => Object.assign(view, { folded: new Set(["box"]) }),
+      "this computer folded": () => Object.assign(view, { folded: new Set([null]) }),
+      "a rebuilt machine": () => Object.assign(view, { machines: [REBUILT] }),
+      "a reconnecting machine": () => Object.assign(view, { reconnecting: { box: { machine: REBUILT } } }),
+      "one computer": () => { list = list.filter((s) => s.id !== "api"); view.machines = []; },
+      "machines that Herdr lists first, not in name order": () => { // ↑ and ↓ go by Herdr's order, the screen by name
+        const apt = { ...list[5], id: "apt", name: "apt", machine: "aaa" };
+        view.seen.add("apt");
+        list = [list[5], apt, ...list.slice(0, 5)];
+      },
+    };
+    test.each(Object.keys(STATES))("Enter, ↓, the next draw and the screen agree, with no draw since the text changed: %s", (state) => {
+      STATES[state]();
+      const picks = {};
+      for (const text of ["tax", "e", "o", "check", "ch", "api", "ap", "a", "SHOP", "zzz", "", "  "]) {
+        const choose = (act) => { // the text before was another, and was drawn
+          close();
+          cx.focus = false;
+          open("hot");
+          draws(2);
+          const on = onRoot();
+          box.type(text);
+          view.cur = "s:nothing";
+          act(on);
+          fire();
+          return keys() === "list" ? view.cur : null;
+        };
+        const enter = choose(() => box.submit());
+        const down = choose((on) => on("spaces-box", "on_key_down")({ key: "down", keystroke: "down" }, cx));
+        choose(() => {});
+        view.render(cx);
+        const drawn = view.cur, matches = new Set(view.rows.filter((r) => names(r)?.toLowerCase().includes(text.trim().toLowerCase())).map((r) => r.key));
+        const first = view.drawn.find((k) => matches.has(k)) ?? null;
+        expect([text, enter, down]).toEqual([text, first, first]);
+        if (text.trim()) expect([text, drawn]).toEqual([text, first]); // blank text hides nothing, so it moves nothing
+        picks[text] = first;
+      }
+      expect([picks.tax, picks.check, picks.zzz]).toEqual([`p:${TAX}`, "s:checkout", null]); // not shop, only a parent
+      if (state.startsWith("a re")) expect(picks.api).toBe(null);
+      if (state.startsWith("machines")) expect([picks.ap, view.rows.map((r) => r.key).indexOf("s:api")]).toEqual(["s:apt", 0]);
+    });
+    test("the reviewer's two: a match found only past a fold, then Enter with no draw", () => {
+      for (const [text, want] of [["tax", `p:${TAX}`], ["e", "s:checkout"]]) {
+        Object.assign(view, { foldedSpaces: new Set(["shop"]), othersOpen: new Set() });
+        open();
+        draws(2);
+        box.type(text);
+        box.submit();
+        fire();
+        expect([text, keys(), view.cur]).toEqual([text, "list", want]);
+        draws(2);
+        expect([text, view.cur]).toEqual([text, want]);
+        close();
+      }
+    });
+  });
+
+  describe("a dialog, once the box has had the keyboard (held is still the list)", () => {
+    let at = 0;
+    const dialog = (then = "terminal") => { // it opens, whoever had the keyboard loses it, and it closes
+      saved["emergence.over"] = { at: ++at, open: true };
+      box.held = cx.focus = false;
+      view.render(cx);
+      saved["emergence.over"] = { at: ++at, open: false, went: false };
+      view.render(cx);
+      fire();
+      expect([took, keys()]).toEqual([0, then]);
+    };
+    const fromList = () => { cx.focus = true; draws(2); click("filter"); view.render(cx); cx.notified = 0; fire(); expect([keys(), cx.notified]).toEqual(["box", 1]); };
+    test("from the box, with no redraw since it got the keyboard: it goes back to the box", () => {
+      fromList(); // it asked for a redraw (above), which hasn't come
+      dialog("box");
+    });
+    test("from the box, after the redraw: nothing takes it back; a later focus gives it to the box", async () => {
+      fromList();
+      view.render(cx);
+      dialog();
+      await send("focus");
+      expect([took, keys(), view.inBox]).toEqual([0, "box", true]);
+    });
+    test("from the terminal, clicked since the box was used: nothing takes it from there", () => {
+      open("notes");
+      draws(2);
+      box.held = false; // the click
+      draws(2);
+      dialog();
+      expect(view.filtering).toBe(true);
+    });
+  });
 });

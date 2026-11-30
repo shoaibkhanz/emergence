@@ -13,7 +13,7 @@ import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { parseWorktrees } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
-import { parseTrack,mergedBranches, addWorktrees, matchSpaces, isMatch, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, BOX_H, BOX_GAP, hintOf } from "./lib.js";
+import { parseTrack,mergedBranches, machineOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, BOX_H, BOX_GAP, hintOf } from "./lib.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
 export function back() {
@@ -27,7 +27,6 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
-const machineOf = (r) => (r.w ? r.w.machine : r.on) ?? null;
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
@@ -109,10 +108,12 @@ export default class Spaces extends View {
     if (fold && this.fh.is_focused()) back();
   }
 
-  // Every way the list takes the keyboard: folded, it opens first.
+  // Every way Spaces takes the keyboard back (focus, dialogs, timers): to the filter box if that had it last (tools.js
+  // boxTakes), else to the list. Folded, it opens first.
   takeKeys() {
+    if (this.boxTakes()) return;
     this.unfold();
-    this.fh.focus();
+    this.focusList();
   }
 
   checkNew(cx) {
@@ -335,7 +336,7 @@ export default class Spaces extends View {
     if (a?.kind !== (kind === "force-delete" ? "archive" : kind)) return; // Delete permanently is the archive confirm's
     const { on, path, label, space } = a.target;
     if (kind === "archive") setShared("spaces.archived", { ...(shared("spaces.archived") ?? {}), [JSON.stringify([on, path])]: space });
-    if (space) { run("space.close", { id: space, confirmed: true }); if (a.keys) cx.timer.after(300, () => this.takeKeys()); } // the next space's terminal takes the keyboard
+    if (space) { run("space.close", { id: space, confirmed: true }); if (a.keys) cx.timer.after(300, (cx) => { this.takeKeys(); cx.notify(); }); } // the next space's terminal takes the keyboard
     if (kind !== "archive") {
       const r = await exec("git", ["-C", path, "worktree", "remove", ...(kind === "force-delete" ? ["--force"] : []), path], { on });
       if (r.code !== 0) notify({ title: `Couldn't delete ${label}`, body: r.stderr.trim(), level: "error" });
@@ -383,7 +384,7 @@ export default class Spaces extends View {
     setShared("spaces.sweep", null); // once
     const removed = [], failed = [];
     for (const it of s.remove) if (it.space) run("space.close", { id: it.space, confirmed: true });
-    if (this.sweepKeys && s.remove.some((it) => it.space)) cx.timer.after(300, () => this.takeKeys()); // as act's
+    if (this.sweepKeys && s.remove.some((it) => it.space)) cx.timer.after(300, (cx) => { this.takeKeys(); cx.notify(); }); // as act's
     for (const it of s.remove) {
       const r = await exec("git", ["-C", it.path, "worktree", "remove", ...(it.force ? ["--force"] : []), it.path], { on: it.on });
       if (r.code === 0) removed.push(it);
@@ -451,15 +452,10 @@ export default class Spaces extends View {
   grouped(t, sectionFolded) {
     const archived = shared("spaces.archived") ?? {}, open = (this.open = this.ordered()), back = reopened(archived, open);
     if (back.length) setShared("spaces.archived", Object.fromEntries(Object.entries(archived).filter(([k]) => !back.includes(k))));
-    const unfiltered = addWorktrees(open, this.trees, this.foldedSpaces, archived, this.othersOpen);
-    const remote = (this.remote = [...new Set([...unfiltered.map(machineOf).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort());
-    const text = this.query(), rows = text ? matchSpaces(this.everyRow(), text) : unfiltered;
-    // A folded machine draws only its header too (not with filter text).
-    const visible = (list, folds) => list.filter((r) => !remote.length || !((folds && this.folded.has(machineOf(r))) || this.headingOnly(machineOf(r))));
-    const shown = visible(rows, !text);
+    const { text, remote, rows, shown, first, unfiltered } = this.rowsNow(archived);
     this.rows = shown;
     const keys = shown.map((r) => r.key);
-    if (text && !keys.includes(this.cur) && (text !== this.searched || !this.cur)) this.cur = shown.find((r) => isMatch(r, text))?.key; // new text hid its row
+    if (text && !keys.includes(this.cur) && (text !== this.searched || !this.cur)) this.cur = first()?.key; // new text hid its row
     this.searched = text;
     this.cur = nearest(keys, this.keys, this.cur ?? `s:${spaces().find((s) => s.active)?.id}`);
     this.keys = keys;
@@ -469,7 +465,7 @@ export default class Spaces extends View {
     const publish = (want) => { if (want !== shared("spaces.want")) setShared("spaces.want", want); };
     const rowOf = { wt: this.worktreeRow, others: this.othersRow, clean: this.cleanRow };
     const draw = (r) => out(r.key, (rowOf[r.kind] ?? this.row).call(this, r, t));
-    publish(sectionFolded ? HEADER_H : HEADER_H + (this.filtering ? BOX_H + BOX_GAP : 0) + LIST_PAD + visible(unfiltered, true).length * ROW_H + (remote.length ? (remote.length + 1) * 26 : 0));
+    publish(sectionFolded ? HEADER_H : HEADER_H + (this.filtering ? BOX_H + BOX_GAP : 0) + LIST_PAD + unfiltered * ROW_H + (remote.length ? (remote.length + 1) * 26 : 0));
     if (sectionFolded) return [];
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;

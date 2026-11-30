@@ -59,6 +59,9 @@ export function addWorktrees(rows, trees, folded, archived = {}, othersOpen = ne
   return out;
 }
 
+// The machine a row is on (null: this computer).
+export const machineOf = (r) => (r.w ? r.w.machine : r.on) ?? null;
+
 // Whether a row itself matches Spaces' filter: a space's name, or the label of a worktree with none, contains the text
 // as plain text, ignoring case and the blanks around it. "Other worktrees" and "Clean up…" never do.
 export function isMatch(r, text) {
