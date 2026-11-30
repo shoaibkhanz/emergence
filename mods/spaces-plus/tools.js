@@ -4,9 +4,10 @@
 // (focusList), next (wait), opened (when the box was opened, until a draw shows it) and late (watchFold's one timer).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { spaces, shared, setShared } from "herdr";
+import { spaces, shared, setShared, run, openOverlay } from "herdr";
 import { withFold } from "./fold.js";
 import { sidebarHidden } from "./keyboard.js";
+import { OVER } from "./keyboard-lib.js";
 import { addWorktrees, matchSpaces, isMatch, machineOf, BOX_H, BOX_GAP } from "./lib.js";
 
 const TOOLS = [["filter", "list-filter", "Filter"], ["current", "locate-fixed", "Show the current space"],
@@ -93,8 +94,8 @@ export const tools = {
     this.fh.focus();
   },
 
-  // Spaces takes the keyboard back (main.js takeKeys): true if the list mustn't get it. A box that's waiting to be drawn
-  // gets it then (afterRows). One the keyboard was last in gets it now, unless the sidebar is hidden. A late fold (see
+  // Spaces takes the keyboard back (main.js takeKeys): true if the list mustn't get it. A box that's waiting for it
+  // gets it soon (afterRows). One the keyboard was last in gets it now, unless the sidebar is hidden. A late fold (see
   // watchFold) closes the box first, so a key held in it counts as one that left it.
   boxTakes() {
     if (!this.filtering) return false;
@@ -103,7 +104,8 @@ export const tools = {
       this.closeBox();
       return false;
     }
-    if (this.waiting()?.to === "box") return true;
+    if (this.boxWaits()) return true;
+    this.endWait();
     if (this.inBox) this.focusBox();
     return this.inBox;
   },
@@ -131,8 +133,9 @@ export const tools = {
   },
 
   clearBox() {
+    this.cancelNext();
     this.filtering = this.inBox = false;
-    this.next = this.opened = null;
+    this.opened = null;
     this.input.set_value("");
   },
 
@@ -157,7 +160,7 @@ export const tools = {
 
   // A press on a button. It cancels what's waiting for a draw, and never gives the list the keyboard.
   pressTool(tool, cx) {
-    this.next = null;
+    this.cancelNext();
     if (tool === "filter" && !this.filtering) this.openBox();
     else if (tool !== "expand") this.closeBox();
     if (tool === "current") this.showCurrent();
@@ -182,19 +185,64 @@ export const tools = {
   // The one thing left for the next draw with Spaces unfolded (shared() can be a few draws behind), done once: give the
   // keyboard to the "box", or scroll to the "cursor" (its row by then) or to a row's key. A new one replaces it. A
   // button, the section's name or closing the box cancels it, and after WAIT it counts as none.
-  wait(to) { this.next = { at: Date.now(), to }; },
+  // list: the list had the keyboard, and not just from this press (it was drawn with it).
+  wait(to) { this.next = { at: Date.now(), to, list: this.ringed && this.fh.is_focused() }; },
   waiting() { return this.next && Date.now() - this.next.at <= WAIT ? this.next : null; },
+  cancelNext() {
+    this.endWait();
+    this.next = null;
+  },
 
-  // Every draw, once its rows are worked out. The box is given the keyboard just after the draw that shows it; until
-  // then it's already the box's, so nothing else gives it to the list.
+  // Whether the box is waiting for the keyboard: from the click on Filter until it's given it, just after the draw that
+  // shows it. Until then the list may have it, so key() does nothing. Only the time since the click is needed to say
+  // it's over, so it always ends, drawn or not.
+  boxWaits() { return this.waiting()?.to === "box" && !this.movedOn(); },
+
+  // Ends that wait without the box. A key held since then mustn't act in the list (key()).
+  endWait() {
+    if (this.next?.to !== "box") return;
+    this.next = null;
+    this.leftBox = true;
+  },
+
+  // Has the keyboard gone somewhere else during the wait? Then the box mustn't take it back. The list had it and has
+  // lost it (ctrl-j is keys.json's: nothing tells us), or since the click one of our dialogs or something else of ours
+  // was opened, or the sidebar was hidden and shown. A click on a terminal that had the keyboard all along can't be seen.
+  movedOn() {
+    const { at, list } = this.next, since = (time) => time >= at, over = shared(OVER), opened = shared("emergence.opened");
+    return (list && !this.fh.is_focused()) || (over?.open && since(over.at)) || (opened && opened.id !== "spaces-plus" && since(opened.at))
+      || since(shared("sidebar.shown"));
+  },
+
+  // run() and openOverlay() for what takes the keyboard out of Spaces: the box mustn't take it back.
+  go(...command) {
+    this.endWait();
+    run(...command);
+  },
+  overlay(spec) {
+    this.endWait();
+    openOverlay(spec);
+  },
+
+  // Every draw, once its rows are worked out. The draw that shows the box books the timer that gives it the keyboard:
+  // only one, and only while that same wait is on. Its redraw tells the dialog holder.
   afterRows(folded, cx) {
+    if (!this.boxWaits()) this.endWait();
     if (folded) return this.watchFold(cx);
-    const to = this.waiting()?.to;
-    this.next = this.opened = null;
-    if (to === "box") {
-      this.inBox = true;
-      cx.timer.after(0, (cx) => { if (this.focusBox()) cx.notify(); }); // the redraw tells the dialog holder
-    } else if (to) this.scrollTo(to === "cursor" ? this.cur : to);
+    this.opened = null;
+    const next = this.waiting();
+    if (next?.to !== "box") {
+      this.next = null;
+      if (next) this.scrollTo(next.to === "cursor" ? this.cur : next.to);
+    } else if (!next.drawn) {
+      const mine = (this.next = { ...next, drawn: true });
+      cx.timer.after(0, (cx) => {
+        if (this.next !== mine) return;
+        if (!this.boxWaits() || !this.focusBox()) return this.endWait();
+        this.next = null;
+        cx.notify();
+      });
+    }
   },
 
   // Folded with the box open, and not just because shared() is behind (opening): a fold has come in late, not by the

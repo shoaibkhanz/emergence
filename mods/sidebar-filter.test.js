@@ -1,5 +1,5 @@
 // The keyboard and Spaces' filter box, by the section's real init(), timers, commands, holder, render() and keys.
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, afterEach, setSystemTime } from "bun:test";
 import { stand, pressInBox } from "./stand-ins.js";
 import { REPO, SECTIONS, KEYS, live, calls, val, all, byId } from "./sidebar-setup.js";
 
@@ -284,10 +284,292 @@ describe.each([["never fire", false], ["fire", true]])("keys pressed in Spaces' 
       expect([other, has(s)]).toEqual([other, other ? "list" : "terminal"]);
       stale = s.state;
       s.draw();
-      if (!other) { await s.give("focus"); expect(has(s)).toBe("box"); } // drawn, just before its timer: never the list
+      if (!other) { await s.give("focus"); expect([has(s), s.took]).toEqual(["terminal", []]); } // drawn, just before its timer, which gives it to the box: never the list
       s.fire();
       expect([other, has(s), s.took.length, s.view.filtering]).toEqual([other, other ? "list" : "box", other ? 1 : 0, true]);
     }
+  });
+
+  // From the click on Filter until the box has the keyboard, the list still has it but must do nothing with it. Filter
+  // is clicked for real, with the cursor on a worktree, and nothing is drawn until a test draws it.
+  describe("while the box waits for the keyboard", () => {
+    const START = Date.now(), WORKTREE = "s:s2", LEAVE = ["escape", "ctrl-l", "ctrl-j"];
+    afterEach(() => { setSystemTime(); });
+
+    // from: who has the keyboard. folded: Spaces is folded, and shared() stays behind until s.catchUp(). s.on(id, event,
+    // button): a handler drawn before the click. s.key(k, held): a key as it reaches the section, with no draw; it says
+    // what ran and whether anything changed.
+    async function clicked({ from = "list", folded = false, held = null } = {}) {
+      const { s } = await typing({});
+      setSystemTime(START);
+      val(byId(s.draw(), "spaces-filter"), "on_click")({}, s.cx); // closed again
+      if (folded) s.state["sidebar.folds"] = { spaces: true };
+      s.box.held = false;
+      s.cx.focus = from === "list";
+      s.draw();
+      s.view.cur = WORKTREE;
+      const root = s.draw(), state = () => JSON.stringify([s.view.cur, [...s.view.foldedSpaces], [...s.view.othersOpen], s.state["sidebar.folds"], s.view.filtering, s.took.length]);
+      const cx = Object.assign(Object.create(s.cx), { stop_propagation() {} });
+      s.on = (id, event = "on_click", button) => {
+        const handler = button ? calls(byId(root, id), event).find(([, b]) => b === button)[2] : val(byId(root, id), event);
+        return () => handler({}, cx);
+      };
+      s.key = async (k, is_held = false) => {
+        const was = state();
+        s.ran.length = 0;
+        val(root, "on_key_down")({ key: k.split("-").at(-1), keystroke: k, is_held }, s.cx);
+        for (let i = 0; i < 20; i++) await null;
+        return [s.ran.filter(([c]) => c !== "layout.resize" && c !== "git").map(([c, a, b]) => (c === "overlay" ? b ?? a : c)), state() !== was];
+      };
+      if (held) { s.key(held); s.view.cur = WORKTREE; } // pressed before the click, and not let go of
+      Object.assign(s, { took: [], afters: [], writes: [], catchUp() {} });
+      s.ran.length = 0;
+      s.box.log = [];
+      if (folded) {
+        let stale = { ...s.state };
+        stand.herdr.shared = (k) => stale[k];
+        s.catchUp = () => { stand.herdr.shared = (k) => s.state[k]; };
+      }
+      if (from === "press") s.cx.focus = true; // only the press itself gave it to the list
+      s.on("spaces-filter")();
+      return s;
+    }
+    const focused = (s) => s.box.log.filter(([what]) => what === "focus").length;
+    const NOTHING = [[], false], ASKS_DELETE = [["Delete worktree?"], false];
+    // Two moments in the wait: straight after the click, and after the draw that shows the box, just before its timer.
+    const MOMENTS = { "before the draw": () => {}, "between its draws and its timer": (s) => { for (let n = 0; n < 3; n++) { s.draw(); expect(s.afters.map((t) => t.ms)).toEqual([0]); } } };
+    // The wait is over without the box, and stays over.
+    const over = (s) => {
+      for (let n = 0; n < 2; n++) { s.catchUp(); s.draw(); s.fire(); }
+      expect([focused(s), s.box.held, s.view.inBox]).toEqual([0, false, false]);
+    };
+    // The list works as it does today: a key held since the wait does nothing, however often; a new press acts, and so do its repeats.
+    const works = async (s, k = "left") => {
+      s.cx.focus = true;
+      s.view.cur = WORKTREE;
+      expect([await s.key(k, true), await s.key(k, true)]).toEqual([NOTHING, NOTHING]);
+      expect([await s.key(k), await s.key(k, true)]).toEqual([ASKS_DELETE, ASKS_DELETE]);
+    };
+
+    test.each(Object.keys(MOMENTS))("no key does anything, new or held, %s; then the box gets the keyboard, once", async (moment) => {
+      for (const folded of [false, true]) for (const k of [...acts, ...LEAVE, "ctrl-h", "x"]) {
+        const s = await clicked({ folded });
+        if (!folded) MOMENTS[moment](s);
+        else for (let n = 0; n < 3; n++) s.draw(); // shared() behind: still drawn folded
+        expect([folded, k, has(s), await s.key(k), await s.key(k, true), await s.key(k)]).toEqual([folded, k, "list", NOTHING, NOTHING, NOTHING]);
+        s.catchUp();
+        s.draw();
+        expect([folded, k, await s.key(k)]).toEqual([folded, k, NOTHING]);
+        s.fire();
+        expect([folded, k, has(s), focused(s), s.took, s.view.next]).toEqual([folded, k, "box", 1, [], null]);
+        s.draw(); s.fire();
+        expect(focused(s)).toBe(1);
+      }
+    });
+    test("with nothing waiting, or only a scroll, every key acts as before", async () => {
+      for (const wait of [null, "cursor", "s:s1"]) {
+        const s = await clicked();
+        s.draw(); s.fire();
+        s.on("spaces-filter")(); // closed, having had the keyboard
+        s.cx.focus = true;
+        if (wait) s.view.wait(wait);
+        s.view.cur = WORKTREE;
+        expect([wait, await s.key("left", true), await s.key("left"), await s.key("ctrl-j"), await s.key("escape")])
+          .toEqual([wait, ASKS_DELETE, ASKS_DELETE, [["inbox.focus"], false], [["pane.focus"], false]]);
+        s.on("space-s1", "on_mouse_down", "left")(); s.on("space-s1", "on_mouse_up", "left")(); // a click on a row leaves a scroll alone
+        expect([wait, s.view.next?.to ?? null]).toEqual([wait, wait]);
+      }
+    });
+
+    test.each([["just before 1 s", 999, true], ["at 1 s", 1000, true], ["just after 1 s", 1001, false]])("%s, with no draw and no timer to say so", async (_when, ms, waits) => {
+      for (const folded of [false, true]) {
+        const s = await clicked({ folded });
+        setSystemTime(START + ms);
+        if (waits) { expect([await s.key("left"), await s.key("left", true), s.afters]).toEqual([NOTHING, NOTHING, []]); continue; }
+        expect(s.afters).toEqual([]);
+        s.catchUp();
+        s.state["sidebar.folds"] = {};
+        await works(s);
+        over(s);
+      }
+      for (const drawnAt of [0, 999, 1000]) { // drawn in time; what counts is when its timer comes
+        const s = await clicked();
+        setSystemTime(START + drawnAt);
+        s.draw();
+        setSystemTime(START + ms);
+        s.fire();
+        expect([drawnAt, ms, has(s), focused(s)]).toEqual([drawnAt, ms, waits ? "box" : "list", waits ? 1 : 0]);
+        if (!waits) { over(s); await works(s); }
+      }
+    });
+
+    const CANCELS = { "Expand all": ["spaces-expand"], "+": ["space-new"], "Show the current space": ["spaces-current"], "Filter again": ["spaces-filter"], "Collapse all": ["spaces-collapse"], "Spaces' name": ["spaces-fold"] };
+    test.each(Object.keys(CANCELS))("%s cancels it: the box never takes the keyboard, and the list works as before, but for a key held since", async (what) => {
+      for (const at of Object.values(MOMENTS)) for (const heldBefore of [null, "down"]) {
+        const s = await clicked({ held: heldBefore });
+        at(s);
+        if (!heldBefore) expect(await s.key("left")).toEqual(NOTHING);
+        s.on(...CANCELS[what])();
+        expect([what, s.view.boxWaits()]).toEqual([what, false]);
+        s.state["sidebar.folds"] = {};
+        s.view.foldedSpaces = new Set();
+        if (heldBefore) { s.view.cur = "s:s1"; expect([what, await s.key(heldBefore, true)]).toEqual([what, NOTHING]); } // it sent nothing during the wait
+        await works(s);
+        s.cx.focus = false;
+        over(s);
+      }
+    });
+
+    // Ways the keyboard leaves Spaces that we control, or can see: each says what it does to the keyboard itself.
+    const now = (id, more) => (s) => { s.state[id] = { at: Date.now(), ...more }; };
+    const row = (...events) => (s) => events.forEach((e) => s.on(...e)());
+    const LEAVES = {
+      "spaces-plus.back (ctrl-l, by keys.json)": (s) => s.give("back"),
+      "inbox.focus (ctrl-j, by keys.json; only the list can tell)": lose,
+      "a click on a terminal, from the list": lose,
+      "a dialog of ours opens": now("emergence.over", { open: true }),
+      "another section is opened (⌘⇧I)": now("emergence.opened", { id: "inbox" }),
+      "a panel is opened": now("emergence.opened", { id: "changes" }),
+      "the sidebar was hidden, and is shown again": (s) => { s.state["sidebar.shown"] = Date.now(); },
+      "a space's row": row(["space-s1", "on_mouse_down", "left"], ["space-s1", "on_mouse_up", "left"]),
+      "a worktree's row": row([`wt-${XY}`]),
+      "a machine's +": row(["machine-add-local"]),
+      "New space there": row(["machine-new-c-empty"]),
+      "a space's menu": row(["space-s1", "on_mouse_down", "right"]),
+      "a worktree's menu": row(["space-s2", "on_mouse_down", "right"]),
+      "Clean up": row(["clean-c:s1"]),
+      "the delete dialog": async (s) => {
+        s.view.menuFor = { on: null, path: "/r/gone", label: "gone", branch: null, space: null };
+        await s.give("ask-delete");
+        for (let i = 0; i < 20; i++) await null; // once git has answered
+      },
+      "archiving closes a space": (s) => { s.view.asked = { kind: "archive", target: worktree, keys: false }; return s.give("archive"); },
+      "a bulk delete closes a space": (s) => { s.state["spaces.sweep"] = { at: Date.now(), remove: [worktree], skip: [] }; return s.give("sweep"); },
+    };
+    const ONLY_FROM_THE_LIST = Object.keys(LEAVES).filter((k) => LEAVES[k] === lose);
+    test.each(Object.keys(LEAVES))("%s: the box never takes the keyboard back", async (what) => {
+      for (const at of Object.values(MOMENTS)) for (const drawn of [true, false]) for (const from of ONLY_FROM_THE_LIST.includes(what) ? ["list"] : ["list", "terminal"]) {
+        const s = await clicked({ from });
+        at(s);
+        setSystemTime(START + 20);
+        await LEAVES[what](s);
+        expect([what, from, s.view.boxWaits()]).toEqual([what, from, false]);
+        lose(s);
+        if (drawn) over(s);
+        await s.give("focus"); // Spaces is asked for again, at once or later: the list had it last
+        over(s);
+        expect([what, from, drawn, has(s), focused(s)]).toEqual([what, from, drawn, "list", 0]);
+        s.state["sidebar.folds"] = {};
+        await works(s);
+      }
+    });
+    test("between two draws that see nothing, what has come and gone again still counts", async () => {
+      for (const then of [(s) => { s.state["emergence.over"] = { at: Date.now(), open: false, went: false }; }, (s) => { s.state["emergence.opened"] = { id: "spaces-plus", at: Date.now() }; }]) {
+        const s = await clicked({ folded: true });
+        s.catchUp();
+        s.state["sidebar.folds"] = { spaces: true }; // still drawn folded
+        setSystemTime(START + 20);
+        now("emergence.over", { open: true })(s);
+        now("emergence.opened", { id: "inbox" })(s);
+        s.draw();
+        then(s);
+        s.state["sidebar.folds"] = {};
+        expect(s.view.boxWaits()).toBe(false);
+        s.draw();
+        expect(s.afters.filter((t) => t.ms === 0)).toEqual([]);
+      }
+    });
+    test("what was already so when Filter was clicked doesn't count, nor does a dialog closing or ⌘B for Spaces itself", async () => {
+      for (const more of [(s) => { s.state["emergence.over"] = { at: START - 1, open: true }; }, (s) => { s.state["emergence.opened"] = { id: "inbox", at: START - 1 }; },
+        (s) => { s.state["sidebar.shown"] = START - 1; }, (s) => { s.state["emergence.over"] = { at: START + 5, open: false, went: false }; },
+        (s) => { s.state["emergence.opened"] = { id: "spaces-plus", at: START + 5 }; }]) {
+        const s = await clicked({ from: "terminal" });
+        more(s);
+        setSystemTime(START + 10);
+        expect(s.view.boxWaits()).toBe(true);
+        s.draw();
+        s.fire();
+        expect([has(s), s.took]).toEqual(["box", []]);
+      }
+      const s = await clicked({ from: "press" });
+      s.cx.focus = false;
+      s.draw();
+      s.fire();
+      expect([has(s), s.took]).toEqual(["box", []]);
+    });
+    test("closed and opened again before its timer comes: that timer doesn't give the new box the keyboard; the new wait does", async () => {
+      const s = await clicked();
+      s.draw();
+      s.on("spaces-filter")(); s.on("spaces-filter")();
+      s.fire();
+      expect([has(s), focused(s), s.view.boxWaits(), await s.key("left")]).toEqual(["list", 0, true, NOTHING]);
+      s.draw();
+      s.fire();
+      expect([has(s), focused(s)]).toEqual(["box", 1]);
+    });
+
+    test("a focus command in the wait: never the list; the box gets the keyboard when its timer comes", async () => {
+      for (const at of Object.values(MOMENTS)) for (const from of ["list", "terminal"]) {
+        const s = await clicked({ from });
+        at(s);
+        await s.give("focus");
+        expect([from, has(s), s.took, focused(s), from === "list" ? await s.key("left") : NOTHING]).toEqual([from, from, [], 0, NOTHING]);
+        s.draw();
+        s.fire();
+        expect([from, has(s), s.took]).toEqual([from, "box", []]);
+      }
+    });
+    test("the sidebar hidden part-way: the box isn't given the keyboard, then or once it's shown; the list works as before", async () => {
+      for (const at of Object.values(MOMENTS)) for (const from of ["list", "terminal"]) {
+        const s = await clicked({ from }), shown = stand.herdr.layout;
+        at(s);
+        stand.herdr.layout = () => ({ id: "root", children: [{ id: "sidebar", hidden: true, children: [] }] });
+        lose(s); // Herdr gives it to the terminal
+        const booked = s.afters.length > 0;
+        s.fire();
+        expect([focused(s), has(s)]).toEqual([0, "terminal"]);
+        if (booked) expect([from, s.view.next]).toEqual([from, null]); // its timer came, and the wait is over
+        setSystemTime(START + 50);
+        stand.herdr.layout = shown;
+        s.state["sidebar.shown"] = Date.now(); // ⌘B again, with no section asked for
+        over(s);
+        await works(s);
+      }
+    });
+    test("folded part-way, not by the name: no key acts in the wait, and the box closes without the keyboard", async () => {
+      for (const at of Object.values(MOMENTS)) {
+        const s = await clicked();
+        at(s);
+        s.state["sidebar.folds"] = { spaces: true };
+        expect(await s.key("left")).toEqual(NOTHING);
+        s.draw();
+        setSystemTime(START + 1001);
+        s.fire();
+        s.draw(); s.fire();
+        expect([s.view.filtering, focused(s), s.view.boxWaits(), s.afters]).toEqual([false, 0, false, []]);
+        s.state["sidebar.folds"] = {};
+        await works(s);
+      }
+    });
+    test("folded part-way, then a focus command before its timer: the box closes, which ends the wait, and the list gets the keyboard and works", async () => {
+      const s = await clicked();
+      s.draw();
+      s.state["sidebar.folds"] = { spaces: true };
+      await s.give("focus");
+      expect([s.view.filtering, s.view.boxWaits(), s.view.next, has(s), s.took.length]).toEqual([false, false, null, "list", 1]);
+      await works(s);
+      over(s);
+    });
+    test("it's one wait: one 0 ms timer however often it's drawn, nothing written, and one redraw, when the box gets the keyboard", async () => {
+      const s = await clicked();
+      s.draw();
+      Object.assign(s, { writes: [] });
+      s.cx.notified = 0;
+      for (let n = 0; n < 5; n++) { s.draw(); expect([s.afters.map((t) => t.ms), s.writes, s.cx.notified]).toEqual([[0], [], 0]); }
+      s.fire();
+      expect([has(s), s.afters, s.writes]).toEqual(["box", [], []]);
+      expect(s.cx.notified).toBe(1);
+    });
   });
 
   test("its keys reach key() only from the box: with the box closed, nothing else in Spaces can have the keyboard", async () => {
