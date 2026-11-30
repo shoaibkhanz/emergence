@@ -121,6 +121,16 @@ describe("pressed again before layout() catches up", () => {
     clock(LATER);
     expect([...press()]).toEqual([resize(860), SHOW]);
   });
+  test("full, back, full: our late show isn't the person's, but one they make later, and hide again, still is", () => {
+    press();
+    lands({ sidebar: HIDDEN, panel: FULL }); clock(LATER);
+    press(); clock(LATER + 200);
+    press();
+    saved["sidebar.shown"] = Date.now(); clock(2 * LATER); // ours, then our hide
+    saved["sidebar.shown"] = Date.now(); sidebar = OPEN; clock(3 * LATER); // ⌘B
+    sidebar = HIDDEN; clock(4 * LATER); // and ⌘B again
+    expect([...press()]).toEqual([resize(860)]);
+  });
   test("later on, layout() is believed: a panel dragged and a sidebar hidden since are kept", () => {
     press();
     lands({ sidebar: HIDDEN, panel: FULL }); clock(LATER);

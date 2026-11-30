@@ -194,15 +194,15 @@ export default class PrReview extends View {
     const hidden = last?.hidden ?? Boolean(s?.hidden);
     setShared("pr-review.wide", !from); // tabs-plus doesn't remember the PRs width while it's full size
     if (from) {
-      const show = Boolean(s) && from.hid && hidden && (from.late || shown === from.shown);
+      const show = Boolean(s) && from.hid && hidden && (shown === from.shown || shown <= from.ours);
       run("layout.resize", { id: "panel", px: from.px });
       if (show) run("tabs-plus.show");
       this.wideSent = { px: from.px, hidden: show ? false : undefined, at: Date.now() };
       return void (this.wideFrom = null);
     }
     const { hide, px } = fullSize({ ...sidebarOf(s && { ...s, hidden }, shared("sidebar.width")), window: window.viewport_size().width, zoom: this.zoom });
-    // late: our own last show may not have written sidebar.shown yet, so a newer one isn't proof that you showed it.
-    this.wideFrom = { px: last?.px ?? find(layout(), "panel")?.size?.px ?? 860, hid: hide, shown, late: last?.hidden === false };
+    // ours: our own last show may not have written sidebar.shown yet, so one up to then isn't taken for yours.
+    this.wideFrom = { px: last?.px ?? find(layout(), "panel")?.size?.px ?? 860, hid: hide, shown, ours: last?.hidden === false ? last.at + LAG_MS : 0 };
     if (hide) run("tabs-plus.hide");
     run("layout.resize", { id: "panel", px });
     this.wideSent = { hidden: hide ? true : undefined, at: Date.now() };
