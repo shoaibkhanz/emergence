@@ -48,6 +48,10 @@ function back() {
   if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
 }
 
+// "none" when this layout has no sidebar (lib's sidebarState calls that hidden): nothing here can show or hide it.
+const stateOf = (s) => (s ? sidebarState(s) : "none");
+const sidebarNow = () => stateOf(find(layout(), "sidebar"));
+
 // Never pane.focus here: you may be typing in a panel (Herdr hands the keyboard to the terminal itself when the
 // section holding it is hidden). agent-graph reads the cursors, so a hidden list stops ringing its row.
 function hideSidebar() {
@@ -67,8 +71,9 @@ function showSidebar(id) {
 }
 
 function rail() {
-  if (sidebarState(find(layout(), "sidebar")) === "open") hideSidebar();
-  else showSidebar("spaces-plus");
+  const state = sidebarNow();
+  if (state === "open") hideSidebar();
+  else if (state !== "none") showSidebar("spaces-plus");
 }
 
 // Every agent as the Inbox counts them (sub-agents included), with the tabs and parents waiting() reads.
@@ -82,8 +87,8 @@ function agentsNow() {
 // the keyboard; with the Inbox switched off nothing shows, and the next agent that needs you is gone to as the
 // Inbox's go() does.
 function attention() {
-  const open = sidebarState(find(layout(), "sidebar")) === "open", off = shared("sidebar.off")?.inbox;
-  if (open) return run(off ? "inbox.next" : "inbox.focus");
+  const state = sidebarNow(), off = shared("sidebar.off")?.inbox;
+  if (state === "open" || state === "none") return run(off ? "inbox.next" : "inbox.focus");
   if (!off) return showSidebar("inbox");
   const { all, tabs, parents } = agentsNow(), [a] = waiting(all, tabs, parents);
   if (!a) return notify({ title: "No agent needs you" });
@@ -139,8 +144,8 @@ export default class Tabs extends View {
     // "tabs-plus.worktrees" (⌘⇧O) lists every worktree of the repo you're in, in Herdr's own dialog (Enter opens one as a space);
     // "tabs-plus.update" applies a pending update (the chip's click).
     const commands = { attention, rail, thinner: rail, back,
-      hide: () => { if (sidebarState(find(layout(), "sidebar")) === "open") hideSidebar(); },
-      show: () => { if (sidebarState(find(layout(), "sidebar")) !== "open") showSidebar(null); } };
+      hide: () => { if (sidebarNow() === "open") hideSidebar(); },
+      show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null); } };
     this.order = null; // the agent order last set while the sidebar was hidden (render)
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c, true); cx.notify(); } });
     this.update = null; // { behind, busy?, error? } once main has commits this clone lacks
@@ -332,7 +337,7 @@ export default class Tabs extends View {
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
-    const root = layout(), sidebar = find(root, "sidebar"), w = window(), side = sidebarState(sidebar);
+    const root = layout(), sidebar = find(root, "sidebar"), w = window(), side = stateOf(sidebar);
     if (side === "folded") hideSidebar(); // an old rail or dots width, saved before the sidebar was open or hidden
     this.keepOrder(side === "hidden");
     // A dragged-narrow sidebar can be smaller than the window buttons.

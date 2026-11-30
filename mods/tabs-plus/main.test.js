@@ -127,6 +127,27 @@ describe("the agent order", () => {
   });
 });
 
+describe("no sidebar node in the layout", () => {
+  test("rail, thinner, hide and show do nothing at all", async () => {
+    for (const c of ["rail", "thinner", "hide", "show"]) expect(await callsFor(c, undefined)).toEqual([]);
+    expect(saved).toEqual({});
+  });
+  test("attention only sends inbox.focus (inbox.next with the Inbox off), and writes nothing", async () => {
+    expect(await callsFor("attention", undefined)).toEqual([["inbox.focus"]]);
+    saved["sidebar.off"] = { inbox: true };
+    expect(await callsFor("attention", undefined)).toEqual([["inbox.next"]]);
+    expect(saved["emergence.opened"]).toBeUndefined();
+  });
+  test("no agent order, and neither hidden-only control, even with a blocked agent", () => {
+    agentList = [{ address: "a", status: "blocked", tab: "t1" }];
+    stand.clicks = {};
+    expect(saidWith(undefined, 1).join()).not.toContain("need");
+    expect(orders).toEqual([]);
+    expect(stand.clicks["sidebar-show"]).toBeUndefined();
+    expect(stand.clicks["sidebar-needs"]).toBeUndefined();
+  });
+});
+
 test("an old rail or dots width is hidden once, and never saved as the open width", () => {
   const first = drawWith({ size: { px: 48 } });
   expect(first).toEqual([["layout.hide", { id: "sidebar" }]]);
