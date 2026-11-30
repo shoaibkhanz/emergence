@@ -19,10 +19,6 @@ function find(node, id) {
   return null;
 }
 
-// The sidebar's rail goes by its width (as in Herdr's own sidebar mods).
-const width = () => find(layout(), "sidebar")?.size?.px ?? Infinity;
-const narrow = () => width() < 160;
-
 // Back to the pane the keyboard came from (as spaces-plus: pane.go doesn't release a keyboard this mod took).
 function back() {
   const f = focused();
@@ -91,10 +87,10 @@ export default class Inbox extends View {
   // The column is shared by Spaces, this inbox, Side chats and Ports (lib.js splitColumn): Side chats exactly what its
   // rows need (side-chats.want); Spaces the height its rows ask for (spaces.want) while the inbox's content still fits;
   // Ports what its rows need (ports.want) plus the slack under the inbox's cards, so Working stays last.
-  fitSpaces(cx, collapsed, need) {
+  fitSpaces(cx, need) {
     const ms = machines().length, sp = find(layout(), "spaces"), po = find(layout(), "ports"), sc = find(layout(), "side-chats");
     if (!sp || sp.hidden) return;
-    const spacesWant = shared("spaces.want") ?? 45 + (Math.max(spaces().length, 1) + (ms > 1 ? ms : 0)) * (collapsed ? 26 : 30);
+    const spacesWant = shared("spaces.want") ?? 45 + (Math.max(spaces().length, 1) + (ms > 1 ? ms : 0)) * 30;
     const portsMin = po ? shared("ports.want") ?? PORTS_FALLBACK : 0;
     const sideWant = sc ? shared("side-chats.want") ?? 0 : 0;
     // What they share: this block's height plus Spaces', Side chats' and Ports' as drawn (lib columnHeight); none while one
@@ -103,11 +99,9 @@ export default class Inbox extends View {
     // A section the person dragged keeps that size (shared sidebar.sized; lib dragsOf tells a drag from our own resize).
     const sections = [[sp, "spaces"], [sc, "side-chats"], [po, "ports"]].filter(([n]) => n && !n.hidden);
     let sized = shared("sidebar.sized") ?? {};
-    if (!collapsed) {
-      const d = dragsOf(this.sent ?? {}, Object.fromEntries(sections.map(([n, id]) => [id, n.size?.px ?? 0])));
-      this.sent = d.sent;
-      if (Object.keys(d.drags).length) setShared("sidebar.sized", (sized = { ...sized, ...d.drags })); // used below as is: shared() may lag
-    }
+    const d = dragsOf(this.sent ?? {}, Object.fromEntries(sections.map(([n, id]) => [id, n.size?.px ?? 0])));
+    this.sent = d.sent; // kept while the sidebar is hidden: nothing is drawn or sized then, and this copy comes back
+    if (Object.keys(d.drags).length) setShared("sidebar.sized", (sized = { ...sized, ...d.drags })); // used below as is: shared() may lag
     const block = (n, key) => ({ px: n.size?.px ?? 0, shown: shared(key) ?? undefined });
     const blocks = [[sp, "spaces.h"], [sc, "side-chats.h"], [po, "ports.h"]].filter(([n]) => n && !n.hidden).map(([n, k]) => block(n, k));
     const sig = JSON.stringify(blocks);
@@ -118,7 +112,7 @@ export default class Inbox extends View {
       return;
     }
     this.mismatch = null;
-    const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, collapsed, sized, inboxOff: isOff() });
+    const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, sized, inboxOff: isOff() });
     // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
     // saved above, so it comes back as itself). Each send is noted for dragsOf.
     const resize = (n, id, to) => {
@@ -182,7 +176,6 @@ export default class Inbox extends View {
 
   render(cx) {
     const t = theme();
-    const collapsed = narrow();
     const now = Date.now();
     const tabs = new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab]));
     const parent = new Map(terminals().map((x) => [x.address, x.parent]));
@@ -207,22 +200,11 @@ export default class Inbox extends View {
 
     if (isOff()) { // switched off (Emergence settings): draws nothing, but still sizes the column and orders the agents
       if (this.ringed) back();
-      this.fitSpaces(cx, collapsed, 0);
+      this.fitSpaces(cx, 0);
       return this.measured(root.id("inbox-off"));
     }
-    // Folded (⌘B, ⌘⌥B): only how many need you, at the foot: a badge on the rail, the number on the dots size.
-    if (collapsed) {
-      this.fitSpaces(cx, collapsed, 40);
-      const dots = width() < 34;
-      return this.measured(root.id("inbox-folded").justify_end().items_center().pb(12))
-        .when(cards.length > 0, (el) => el.child(h_flex().id("inbox-badge").flex_none().justify_center().items_center().cursor_pointer()
-          .tooltip(`${cards.length} in the inbox. Open the sidebar`).on_click(() => run("tabs-plus.rail"))
-          .when(!dots, (b) => b.size(22).rounded(11).bg(t.blocked).text_size(11).font_semibold().text_color(t.chrome))
-          .when(dots, (b) => b.text_size(10).font_semibold().text_color(t.blocked))
-          .child(String(cards.length))));
-    }
     // Header, the list's content (cards are alike: one is measured), the feet and the open shelf.
-    this.fitSpaces(cx, collapsed, inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
+    this.fitSpaces(cx, inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
     const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = needYou(tabbed, terminals());
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
     return this.measured(root.id("inbox")) // the id: on_size_change needs one

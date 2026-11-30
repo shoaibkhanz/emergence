@@ -35,7 +35,7 @@ function find(node, id) {
 // commands, so showing writes shared emergence.opened and the section takes the keyboard when it is drawn again.
 
 // The widest a panel may be: the window (layout px) less the sidebar, the work row's gaps (25) and 200 for the
-// terminal beside it. pr-review's full size leaves the terminal the open sidebar's width (≥ 268), so it fits.
+// terminal beside it. pr-review's full size leaves the terminal the sidebar's open width (≥ 200), so it fits.
 // (`window` here is herdr's; the size is GPUI's.)
 function maxPanel() {
   const s = find(layout(), "sidebar"), side = !s || s.hidden ? 0 : s.size?.px ?? 0;
@@ -141,10 +141,10 @@ export default class Tabs extends View {
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     this.widths = JSON.parse(localStorage.getItem("widths") ?? "{}");
     // keyboard (layout:emergence): "cmd-shift-a": "tabs-plus.graph" toggles that panel; "tabs-plus.attention" goes to the Inbox (⌘⇧I); "tabs-plus.rail" (⌘B)
-    // hides or shows the sidebar ("tabs-plus.thinner", ⌘⌥B, does the same until it goes); "tabs-plus.hide" and "tabs-plus.show" do each alone, never moving the keyboard;
+    // hides or shows the sidebar; "tabs-plus.hide" and "tabs-plus.show" do each alone, never moving the keyboard (pr-review's full size);
     // "tabs-plus.worktrees" (⌘⇧O) lists every worktree of the repo you're in, in Herdr's own dialog (Enter opens one as a space);
     // "tabs-plus.update" applies a pending update (the chip's click).
-    const commands = { attention, rail, thinner: rail, back,
+    const commands = { attention, rail, back,
       hide: () => { if (sidebarNow() === "open") hideSidebar(); },
       show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null); } };
     // A dialog signal saved open (Herdr crashed with one up) would stop every list taking the keyboard when shown: our
@@ -356,7 +356,7 @@ export default class Tabs extends View {
     const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...OURS].filter(id => blocks.has(id));
     this.syncPanel(space, panel, body, enabled);
     // A panel wider than the window can hold (the layout's saved state, another window's width) comes back in.
-    // Not PRs at full size: widen() folds the sidebar as it resizes, and the old sidebar width would undo it.
+    // Not PRs at full size: widen() hides the sidebar as it resizes, and the old sidebar width would undo it.
     const wide = body?.active === "prs" && shared("pr-review.wide");
     if (panel && !panel.hidden && !wide && (panel.size?.px ?? 0) > maxPanel()) run("layout.resize", { id: "panel", px: this.widthOf(body?.active) });
     const bound = keys();

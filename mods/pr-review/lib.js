@@ -291,3 +291,16 @@ export function pickerRows(branches, q, { other, here, head }) {
     .map((b) => ({ ...b, hit: at(b.name) >= 0 ? [at(b.name), at(b.name) + k.length] : null }));
   return head && here.toLowerCase().includes(k) ? [null, ...rows] : rows;
 }
+
+// The sidebar for full size, by tabs-plus' rules (its lib sidebarState and openWidth: mods can't import each other, so
+// lib.test.js holds them together). Open: there, showing, and at least OPEN_MIN wide. Anything else counts as hidden,
+// a folded one too (tabs-plus is about to hide it). sidebar: its open width, or the one it opens at (saved, or OPEN_W).
+const OPEN_W = 268, OPEN_MIN = 200;
+export function sidebarOf(node, saved) {
+  if (node && !node.hidden && node.size?.px >= OPEN_MIN) return { state: "open", sidebar: node.size.px };
+  return { state: "hidden", sidebar: Number.isFinite(saved) && saved >= OPEN_MIN ? saved : OPEN_W };
+}
+
+// Full size: hides an open sidebar; the terminal keeps the sidebar's width and the panel takes the rest of the window
+// (layout px), less 25 (the divider, the work row's padding and its gap).
+export const fullSize = ({ sidebar, state, window, zoom }) => ({ hide: state === "open", px: Math.round(window / zoom) - 25 - sidebar });

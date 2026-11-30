@@ -11,7 +11,7 @@ import { holder } from "./keyboard.js";
 import * as github from "./github.js";
 import * as gitlab from "./gitlab.js";
 import { forgeOrder } from "./gitlab-map.js";
-import { parseDiff, selectRange, commentPayload, anchorThreads, ago, firstVisible, fileTree, TAGS, tagBody, splitTag, shown, findAll, findTalk, mentions, gapBefore, hiddenRows, pairRows, tabArrows, carryThreads, toCarry, settle, threadLines, hunkTail, parseBranches, pickerRows } from "./lib.js";
+import { parseDiff, selectRange, commentPayload, anchorThreads, ago, firstVisible, fileTree, TAGS, tagBody, splitTag, shown, findAll, findTalk, mentions, gapBefore, hiddenRows, pairRows, tabArrows, carryThreads, toCarry, settle, threadLines, hunkTail, parseBranches, pickerRows, sidebarOf, fullSize } from "./lib.js";
 
 const MONO = "Geist Mono";
 const icon = (name) => svg(`mods/pr-review/${name}.svg`);
@@ -25,6 +25,7 @@ const holds = (it, ri) => (it.k === "row" && it.ri === ri) || (it.k === "pair" &
 const STATES = [["open", "Open"], ["closed", "Closed"], ["all", "All"]];
 const BLOCK = "prs"; // this mod's block id in the layout's panel-body stack
 const NARROW = 760; // panel width below which it drills down: list → PR → diff
+const LAG_MS = 1000; // how long after a press layout() may still be catching up with it (widen)
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -181,21 +182,30 @@ export default class PrReview extends View {
     openWindow();
   }
 
-  // Panel: full size for reviewing beside an agent. The sidebar folds away as ⌘B does (tabs-plus.rail),
-  // the terminal keeps the sidebar's width on the left, the PR takes the rest. Again: all back.
+  // Panel: full size for reviewing beside an agent. An open sidebar is hidden (tabs-plus.hide and show: the keyboard
+  // stays here), the terminal keeps its width on the left, the PR takes the rest. Again: the panel's old width, and
+  // the sidebar if this hid it and it's still hidden: not once you've shown it (shared sidebar.shown), even if you
+  // then hid it yourself.
+  // layout() can lag behind run(), and tabs-plus can hide or show later than the panel resizes: for LAG_MS after a
+  // press, the next one goes by what that press asked for (wideSent; hidden only if it asked).
   widen() {
-    setShared("pr-review.wide", !this.wideFrom); // tabs-plus doesn't remember the PRs width while it's full size
-    const s = find(layout(), "sidebar"), sb = s?.hidden ? 0 : s?.size?.px ?? 0, fold = sb >= 160;
-    if (this.wideFrom) {
-      run("layout.resize", { id: "panel", px: this.wideFrom[0] });
-      if (this.wideFrom[1] && s && !s.hidden && !fold) run("tabs-plus.rail");
+    const s = find(layout(), "sidebar"), from = this.wideFrom, shown = shared("sidebar.shown");
+    const last = this.wideSent && Date.now() - this.wideSent.at < LAG_MS ? this.wideSent : null;
+    const hidden = last?.hidden ?? Boolean(s?.hidden);
+    setShared("pr-review.wide", !from); // tabs-plus doesn't remember the PRs width while it's full size
+    if (from) {
+      const show = Boolean(s) && from.hid && hidden && (from.late || shown === from.shown);
+      run("layout.resize", { id: "panel", px: from.px });
+      if (show) run("tabs-plus.show");
+      this.wideSent = { px: from.px, hidden: show ? false : undefined, at: Date.now() };
       return void (this.wideFrom = null);
     }
-    this.wideFrom = [find(layout(), "panel")?.size?.px ?? 860, fold];
-    if (fold) run("tabs-plus.rail");
-    // 14: the folded strip; 25: its divider, the work row's padding and gap.
-    const side = fold ? 14 : sb, term = fold ? sb : shared("sidebar.width") ?? 268;
-    run("layout.resize", { id: "panel", px: Math.round(window.viewport_size().width / this.zoom) - side - 25 - term });
+    const { hide, px } = fullSize({ ...sidebarOf(s && { ...s, hidden }, shared("sidebar.width")), window: window.viewport_size().width, zoom: this.zoom });
+    // late: our own last show may not have written sidebar.shown yet, so a newer one isn't proof that you showed it.
+    this.wideFrom = { px: last?.px ?? find(layout(), "panel")?.size?.px ?? 860, hid: hide, shown, late: last?.hidden === false };
+    if (hide) run("tabs-plus.hide");
+    run("layout.resize", { id: "panel", px });
+    this.wideSent = { hidden: hide ? true : undefined, at: Date.now() };
   }
 
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.

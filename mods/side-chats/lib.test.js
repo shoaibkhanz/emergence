@@ -32,7 +32,7 @@ test("rowsOf: no tabs entry gives the slot as label and no from; slots the layou
   expect(rowsOf([T("side-4", true, "working")], ["side-1", "side-2"], {}, 0)).toEqual([]);
 });
 
-test("wantOf: nothing when empty; header plus rows, at most four; nothing folded", () => {
+test("wantOf: nothing when empty; header plus rows, at most four; nothing hidden", () => {
   expect([wantOf(0, false), wantOf(2, false), wantOf(9, false), wantOf(3, true), wantOf(0, true)]).toEqual([0, 101, 161, 0, 0]);
 });
 

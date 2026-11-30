@@ -257,7 +257,7 @@ test("ago: now, minutes, hours, days", () => {
   expect([ago(30), ago(12 * 60), ago(3 * 3600 + 5), ago(2 * 86400)]).toEqual(["now", "12m", "3h", "2d"]);
 });
 
-test("blockHeight: from the row count alone (no measured size to chase); 0 folded; capped rows; Working's 32px foot", () => {
+test("blockHeight: from the row count alone (no measured size to chase); 0 hidden; capped rows; Working's 32px foot", () => {
   expect(blockHeight(0, true)).toBe(0);
   expect(blockHeight(3, true)).toBe(0);
   expect(blockHeight(0)).toBe(32); // no ports: only Working

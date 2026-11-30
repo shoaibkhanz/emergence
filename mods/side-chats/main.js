@@ -1,9 +1,9 @@
 // The sidebar's Side chats, the last section, after Ports: a row per open side chat (mods/side): its harness's mark,
 // its label, where it came from and its status, in the inbox's words. A click or Enter shows it in the right panel's
 // Side view and gives it the keyboard. lib.js decides; this file draws. It asks the inbox for its height (shared
-// side-chats.want, 0 with nothing to show or a folded sidebar) and shares what it got (side-chats.h).
+// side-chats.want, 0 with nothing to show or a hidden sidebar) and shares what it got (side-chats.h).
 // The keyboard (mod.json focusable): Ctrl-J/K from the inbox and Ports arrive as down/up, and pass straight through
-// when there's nothing here; ⌘B's "is it here?" chain runs Spaces → Inbox → Ports → Side chats.
+// when there's nothing here.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
@@ -12,8 +12,6 @@ import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H } from "./lib.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
-const RAIL_W = 160; // the sidebar folds to a rail below this width (as the inbox and Ports read it)
-const folded = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < RAIL_W || !!find(layout(), "sidebar")?.hidden;
 const FOCUS_CHECK_MS = 250; // no blur event: the cursor ring follows the keyboard by polling is_focused
 const ROOMY_W = 340; // narrower than this, a row drops "from …" (its tooltip still has it): the label comes first
 const STATUS = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
@@ -46,7 +44,7 @@ export default class SideChats extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "focus" || c === "down" || c === "up") {
-          if (holdsKeys(this.rows.length, folded())) { this.cur ??= this.rows[0].slot; this.fh.focus(); }
+          if (holdsKeys(this.rows.length, sidebarHidden())) { this.cur ??= this.rows[0].slot; this.fh.focus(); }
           else if (c === "up") run("ports.up"); // nothing here: on to the section above (the last has none below)
         } else if (c === "back") back();
         cx.notify();
@@ -110,8 +108,8 @@ export default class SideChats extends View {
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
     if (this.ringed && shared("sidebar.keys") !== "side-chats") setShared("sidebar.keys", "side-chats"); // as Ports does
-    const hidden = folded();
-    if (this.ringed && !holdsKeys(rows.length, hidden)) back(); // its last chat ended, or the sidebar folded, while it had the keys
+    const hidden = sidebarHidden();
+    if (this.ringed && !holdsKeys(rows.length, hidden)) back(); // its last chat ended, or the sidebar was hidden, while it had the keys
     this.publish("side-chats.want", wantOf(rows.length, hidden));
     const root = v_flex().id("side-chats").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change((size) => this.publish("side-chats.h", Math.round(size.height / (settings().zoom ?? 1))))

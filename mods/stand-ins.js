@@ -4,12 +4,14 @@
 // given last before on_click; a test presses it with stand.clicks[id]()). Each file sets what Herdr's functions answer, in a beforeEach: stand.herdr = { … }.
 import { mock } from "bun:test";
 
-// An element takes any call and is itself; the text given to its child() is kept in stand.said.
+// An element takes any call and is itself; the text given to its child() is kept in stand.said, and when() draws what it
+// adds if its condition holds, as Herdr's does.
 let lastId;
 const el = new Proxy(() => el, { get: (_t, k) => (...a) => {
   if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
   if (k === "id") lastId = a[0];
   if (k === "on_click") stand.clicks[lastId] = a[0];
+  if (k === "when" && a[0]) a[1](el);
   return el;
 } });
 export const colors = new Proxy({}, { get: () => "#808080" });
@@ -22,7 +24,7 @@ mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) 
 mock.module("gpui-kit", () => ({ View: class {}, div: () => el, svg: () => el, image: () => el }));
 mock.module("gpui-base", () => ({ v_flex: () => el, h_flex: () => el, Input: { new: () => el }, InputState: { new: () => stand.input },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return el; } }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, TextView: { markdown: () => el }, Editor: { new: () => el },
-  EditorState: { new: () => ({ release() {} }) } }));
+  EditorState: { new: () => ({ release() {} }) }, Textarea: { new: () => el }, TextareaState: { new: () => stand.input } }));
 
 // A cx for a view's init(): its timers are kept ({ ms, fn }) in cx.timers and cx.every(ms) calls those of that period;
 // spawned tasks run at once (nextCommand never answers unless a test says so); cx.notified counts the redraws asked

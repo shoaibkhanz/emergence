@@ -17,7 +17,6 @@ export const GROUPS = [
   ]],
   ["Sidebar", [
     [{ action: "tabs-plus.rail" }, "Hide it, or show it with the keyboard in Spaces"],
-    [{ action: "tabs-plus.thinner" }, "One size thinner: open → rail → dots"],
     [{ action: "tabs-plus.attention" }, "The keyboard into the Inbox"],
     [{ keys: "↑ ↓ · ↵" }, "Move · open the space or worktree, or go to the agent"],
     [{ keys: "← →" }, "On a repo: fold or unfold it"],

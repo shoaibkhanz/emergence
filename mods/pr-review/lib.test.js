@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { parseDiff, selectRange, commentPayload, anchorThreads, ago, firstVisible, fileTree, tagBody, splitTag, findAll, mentions, gapBefore, hiddenRows, pairRows, tabArrows, carryLine, carryThreads, toCarry, settle, threadLines, hunkTail } from "./lib.js";
+import { parseDiff, selectRange, commentPayload, anchorThreads, ago, firstVisible, fileTree, tagBody, splitTag, findAll, mentions, gapBefore, hiddenRows, pairRows, tabArrows, carryLine, carryThreads, toCarry, settle, threadLines, hunkTail, fullSize, sidebarOf } from "./lib.js";
+import { sidebarState, openWidth } from "../tabs-plus/lib.js";
 
 test("findAll: smart case, every match per line, tabs as shown, hunks skipped, given file order", () => {
   const files = parseDiff([
@@ -278,4 +279,19 @@ test("pickerRows: the head side starts with this branch (null) when it matches, 
   const bs = parseBranches("refs/heads/main\tx\nrefs/heads/fix/side\tx\n");
   expect(pickerRows(bs, "", { other: "main", here: "fix/side", head: true })).toEqual([null]);
   expect(pickerRows(bs, "zzz", { other: "x", here: "fix/side", head: true })).toEqual([]);
+});
+
+test("fullSize: hides an open sidebar, and leaves one already hidden alone", () => {
+  expect(fullSize({ sidebar: 300, state: "open", window: 2000, zoom: 1 })).toEqual({ hide: true, px: 1675 });
+  expect(fullSize({ sidebar: 300, state: "hidden", window: 2000, zoom: 1 })).toEqual({ hide: false, px: 1675 });
+  expect(fullSize({ sidebar: 300, state: "open", window: 2000, zoom: 1.2 }).px).toBe(1342); // 1667 layout px
+});
+
+test("sidebarOf: open and its width as tabs-plus decides them; folded, gone or with no width it counts as hidden", () => {
+  const nodes = [{ size: { px: 200 } }, { size: { px: 330 } }, { size: { px: 199 } }, { size: { px: 48 } }, { size: { px: 20 } }, { size: { px: 330 }, hidden: true }, undefined, null];
+  for (const node of nodes) for (const saved of [330, 200, 199, 48, NaN, "300", null, undefined]) {
+    const open = sidebarState(node) === "open";
+    expect(sidebarOf(node, saved)).toEqual({ state: open ? "open" : "hidden", sidebar: open ? node.size.px : openWidth(saved) });
+  }
+  expect(sidebarOf({}, 330)).toEqual({ state: "hidden", sidebar: 330 });
 });

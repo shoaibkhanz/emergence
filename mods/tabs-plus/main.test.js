@@ -129,8 +129,8 @@ describe("the agent order", () => {
 });
 
 describe("no sidebar node in the layout", () => {
-  test("rail, thinner, hide and show do nothing at all", async () => {
-    for (const c of ["rail", "thinner", "hide", "show"]) expect(await callsFor(c, undefined)).toEqual([]);
+  test("rail, hide and show do nothing at all", async () => {
+    for (const c of ["rail", "hide", "show"]) expect(await callsFor(c, undefined)).toEqual([]);
     expect(saved).toEqual({});
   });
   test("attention only sends inbox.focus (inbox.next with the Inbox off), and writes nothing", async () => {

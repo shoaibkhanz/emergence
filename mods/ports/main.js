@@ -15,7 +15,6 @@ const POLL_MS = 5000;
 const FOCUS_CHECK_MS = 250;
 const OPEN_AFTER_MS = 150; // after the System popup has closed
 const FORGOTTEN_S = 3600; // an orphan older than this reads as forgotten (amber age)
-const RAIL_W = 160; // the sidebar folds to a rail below this width (as Inbox reads it)
 const EXEC = { timeout: 4000 };
 const ICON = (name) => `mods/ports/${name}.svg`;
 // A row leads with what the server is (lib's kindOf); who started it sits on the right, by its branch.
@@ -31,9 +30,7 @@ function find(node, id) {
   return null;
 }
 
-const width = () => find(layout(), "sidebar")?.size?.px ?? Infinity;
 const isOff = () => Boolean(shared("sidebar.off")?.ports); // Emergence settings
-const folded = () => width() < RAIL_W || !!find(layout(), "sidebar")?.hidden;
 
 // Back to the pane the keyboard came from (as inbox's back).
 function back() {
@@ -81,7 +78,7 @@ export default class Ports extends View {
   }
 
   async poll(cx) {
-    if (this.busy || folded() || isOff()) return;
+    if (this.busy || sidebarHidden() || isOff()) return;
     this.busy = true;
     try {
       const [ls, ps] = await Promise.all([
@@ -264,8 +261,8 @@ export default class Ports extends View {
     if (isOff() && !this.off) { this.rows = []; this.error = null; this.sig = null; this.publishKeys([]); }
     else if (!isOff() && this.off) cx.timer.after(0, (cx) => this.poll(cx));
     this.off = isOff();
-    const t = theme(), collapsed = folded(), rows = this.rows;
-    this.want(blockHeight(rows.length, collapsed, Boolean(this.error)));
+    const t = theme(), hidden = sidebarHidden(), rows = this.rows;
+    this.want(blockHeight(rows.length, hidden, Boolean(this.error)));
     // The cursor stays on its row; when that row goes, it takes the row now in its place.
     let i = rows.findIndex((r) => r.key === this.cur);
     if (i < 0) i = Math.min(this.curI ?? 0, rows.length - 1);
@@ -279,7 +276,7 @@ export default class Ports extends View {
     this.openAsked(cx, rows);
     const root = v_flex().id("ports").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change((size) => this.shown(size)).track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
-    if (collapsed) return root;
+    if (hidden) return root;
     const label = (extra) => h_flex().gap(6).items_center().text_size(12).text_color(t.dim)
       .child(div().font_medium().child("Ports")).child(extra);
     if (this.error || !rows.length) {

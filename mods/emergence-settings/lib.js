@@ -82,12 +82,10 @@ function showRows(get) {
 
 export function sections(get, known) {
   const names = get("tabs.names") === true, system = get("status.system") !== false;
-  const dots = get("sidebar.folded") === "dots", split = get("pr-review.split") === true, big = get("skills.big") === true;
+  const split = get("pr-review.split") === true, big = get("skills.big") === true;
   return [
     ...(get("agent-graph.historyOffered") ? [{ title: "Agents", rows: [historyRow(get), patternRow(get), dotsRow(get), grainRow(get)] }] : []),
-    { title: "Sidebar", rows: [...showRows(get), flip("sidebar.dots", "Fold to dots",
-      "⌘B folds the sidebar to a square per space, not a rail of avatars (⌘⌥B steps).",
-      dots, [["sidebar.folded", dots ? "rail" : "dots"]]), sizedRow(get)] },
+    { title: "Sidebar", rows: [...showRows(get), sizedRow(get)] },
     { title: "Window", rows: [
       flip("tabs.names", "Panel names", "Every panel button says its name, not only the open one.", names, [["tabs.names", !names]]),
       flip("status.system", "System stats", "CPU, memory, disk and battery in the status bar. Off: not checked at all.", system, [["status.system", !system]])] },

@@ -30,5 +30,7 @@ test("rows over the repo's keys.json: every sidebar move and the side chat key s
   expect(all["Ports → Inbox"]).toBe("⌃K");
   expect(all["Inbox → Spaces"]).toBe("⌃K");
   expect(all["New side chat: ask the focused agent something, in a copy beside it"]).toBe("⌘⌥/");
+  expect(Object.keys(all).join()).not.toContain("thinner"); // ⌘⌥B is gone, with the narrow sizes
+  expect(b.filter((x) => x.keys === "cmd-alt-b" || x.action === "tabs-plus.thinner")).toEqual([]);
   expect(all["Inbox → Side chats"]).toBeUndefined(); // Side chats is last, after Ports
 });

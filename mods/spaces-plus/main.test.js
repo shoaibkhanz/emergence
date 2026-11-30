@@ -18,8 +18,6 @@ function draw(width) {
   return stand.bars;
 }
 
-test("the list's scrollbar shows only while the sidebar is open: folded (rail or dots), it ran down over the squares", () => {
-  expect(draw(268)).toEqual(["spaces-list"]);
-  expect(draw(48)).toEqual([]);
-  expect(draw(20)).toEqual([]);
+test("the list's scrollbar shows at any width: there are no narrow sizes left without one", () => {
+  for (const width of [268, 48, 20]) expect(draw(width)).toEqual(["spaces-list"]);
 });

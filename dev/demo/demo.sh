@@ -92,7 +92,7 @@ shoot() {
     sleep 12; shot "system-$v"; drive '[["close"]]'; sleep 1.5
   done
   h spaces-plus.focus; sleep 1.5; shot sidebar-open; h pane.focus --terminal "$(term acme-shop-checkout)"; sleep 1
-  for v in rail dots; do h tabs-plus.thinner; sleep 2.5; shot "sidebar-$v"; done; h tabs-plus.thinner; sleep 2
+  h tabs-plus.hide; sleep 2.5; shot sidebar-hidden; h tabs-plus.show; sleep 2
   h pane.focus --terminal "$(term acme-shop-checkout)"
   safe python3 -B "$C/mods/side/host.py" send side-1 "$H/data/side/slots" "$(python3 -c 'import json,sys; print(json.dumps({"argv": sys.argv[2:], "cwd": sys.argv[1], "intro": ""}))' "$(place checkout)" "$D/bin/demo-agent" claude idle "Side chat" "$D/screens/side")"
   drive "[[\"shared\",\"side.tabs\",{\"side-1\":{\"harness\":\"claude\",\"label\":\"Claude Code · acme-shop-checkout\",\"from\":\"feat/checkout\",\"agent\":\"$(term acme-shop-checkout)\",\"at\":$(date +%s)000}}]]"

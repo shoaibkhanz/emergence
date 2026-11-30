@@ -14,7 +14,6 @@
     "cmd-shift-o": "tabs-plus.worktrees",
     "cmd-shift-u": "tabs-plus.usage",
     "cmd-b": "tabs-plus.rail",
-    "cmd-alt-b": "tabs-plus.thinner",
     "cmd-shift-/": "mod.open:emergence-keys",
     "cmd-alt-,": "mod.open:emergence-settings",
     "cmd-alt-/": "side.chat"

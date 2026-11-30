@@ -21,37 +21,33 @@ import { splitColumn } from "./lib.js";
 
 test("splitColumn: Spaces as before; the inbox gets its cards (at least 90px); Ports gets the rest, at least what it needs", () => {
   // 800px column, Spaces wants 100, the inbox's cards need 150, Ports needs 94: Ports takes the slack under the cards.
-  expect(splitColumn({ H: 800, spacesWant: 100, need: 150, portsMin: 94, collapsed: false })).toEqual({ spaces: 100, side: 0, ports: 550 });
+  expect(splitColumn({ H: 800, spacesWant: 100, need: 150, portsMin: 94 })).toEqual({ spaces: 100, side: 0, ports: 550 });
   // A long inbox: Ports keeps only what it needs; the inbox scrolls in the rest.
-  expect(splitColumn({ H: 800, spacesWant: 100, need: 900, portsMin: 94, collapsed: false })).toEqual({ spaces: 100, side: 0, ports: 94 });
+  expect(splitColumn({ H: 800, spacesWant: 100, need: 900, portsMin: 94 })).toEqual({ spaces: 100, side: 0, ports: 94 });
   // A near-empty inbox still keeps its 90px.
-  expect(splitColumn({ H: 800, spacesWant: 100, need: 41, portsMin: 94, collapsed: false })).toEqual({ spaces: 100, side: 0, ports: 610 });
-  // Folded: no Ports.
-  expect(splitColumn({ H: 800, spacesWant: 100, need: 40, portsMin: 0, collapsed: true }).ports).toBe(0);
+  expect(splitColumn({ H: 800, spacesWant: 100, need: 41, portsMin: 94 })).toEqual({ spaces: 100, side: 0, ports: 610 });
   // Before the first measure: Spaces at most 285, Ports what it needs.
-  expect(splitColumn({ H: 0, spacesWant: 400, need: 150, portsMin: 94, collapsed: false })).toEqual({ spaces: 285, side: 0, ports: 94 });
+  expect(splitColumn({ H: 0, spacesWant: 400, need: 150, portsMin: 94 })).toEqual({ spaces: 285, side: 0, ports: 94 });
   // Spaces still gives way to the inbox (never under half of what the two share) once Ports has its share.
-  expect(splitColumn({ H: 600, spacesWant: 500, need: 300, portsMin: 100, collapsed: false })).toEqual({ spaces: 250, side: 0, ports: 100 });
+  expect(splitColumn({ H: 600, spacesWant: 500, need: 300, portsMin: 100 })).toEqual({ spaces: 250, side: 0, ports: 100 });
 });
 
 test("splitColumn: Side chats takes its height first; a long inbox never squeezes it; a short column floors it", () => {
-  expect(splitColumn({ H: 800, spacesWant: 100, need: 150, portsMin: 94, sideWant: 101, collapsed: false }))
+  expect(splitColumn({ H: 800, spacesWant: 100, need: 150, portsMin: 94, sideWant: 101 }))
     .toEqual({ spaces: 100, side: 101, ports: 449 });
-  expect(splitColumn({ H: 800, spacesWant: 100, need: 900, portsMin: 94, sideWant: 101, collapsed: false }))
+  expect(splitColumn({ H: 800, spacesWant: 100, need: 900, portsMin: 94, sideWant: 101 }))
     .toEqual({ spaces: 100, side: 101, ports: 94 }); // long inbox: Side chats keeps 101
-  expect(splitColumn({ H: 350, spacesWant: 100, need: 150, portsMin: 94, sideWant: 161, collapsed: false }))
+  expect(splitColumn({ H: 350, spacesWant: 100, need: 150, portsMin: 94, sideWant: 161 }))
     .toEqual({ spaces: 60, side: 106, ports: 94 }); // short column: Side chats shrinks, the inbox keeps its 90
-  expect(splitColumn({ H: 300, spacesWant: 100, need: 150, portsMin: 94, sideWant: 161, collapsed: false }))
+  expect(splitColumn({ H: 300, spacesWant: 100, need: 150, portsMin: 94, sideWant: 161 }))
     .toEqual({ spaces: 60, side: 56, ports: 94 }); // shorter: less than a row, the list scrolls; never over the inbox
-  expect(splitColumn({ H: 800, spacesWant: 100, need: 40, portsMin: 0, sideWant: 101, collapsed: true }))
-    .toEqual(expect.objectContaining({ side: 0, ports: 0 }));
-  expect(splitColumn({ H: 0, spacesWant: 400, need: 150, portsMin: 94, sideWant: 101, collapsed: false }))
+  expect(splitColumn({ H: 0, spacesWant: 400, need: 150, portsMin: 94, sideWant: 101 }))
     .toEqual({ spaces: 285, side: 101, ports: 94 }); // before the first measure
 });
 
 test("splitColumn: a side chat never over-fills a column that fitted without it", () => {
   for (const portsMin of [94, 223]) for (let H = 150 + portsMin; H <= 700; H += 7) {
-    const { spaces, side, ports } = splitColumn({ H, spacesWant: 100, need: 150, portsMin, sideWant: 161, collapsed: false });
+    const { spaces, side, ports } = splitColumn({ H, spacesWant: 100, need: 150, portsMin, sideWant: 161 });
     expect(spaces + side + ports + 90).toBeLessThanOrEqual(H); // the inbox keeps at least its 90
   }
 });
@@ -74,7 +70,7 @@ test("columnHeight: the column only once every section has drawn the size it was
   expect(columnHeight(300, [{ px: 200 }])).toBe(500); // not shared yet: as given
   expect(columnHeight(90, [{ px: 200, shown: 200 }, { px: 437, shown: 70 }])).toBe(null); // Ports' growth not drawn yet
   expect(columnHeight(90, [{ px: 400, shown: 300 }, { px: 70, shown: 70 }], true)).toBe(460); // the same mismatch a while on: drawn is the truth
-  expect(columnHeight(300, [{ px: 0, shown: 70 }])).toBe(300); // given nothing (folded): nothing, whatever it last shared
+  expect(columnHeight(300, [{ px: 0, shown: 70 }])).toBe(300); // given nothing: nothing, whatever it last shared
 });
 
 // The sidebar flickered on another computer: Ports, handed an empty inbox's slack, grew 367px; the inbox shrank in the
@@ -88,7 +84,7 @@ test("the column settles instead of bouncing when the others report their height
     const ownH = T - px.spaces - px.side - px.ports;
     const H = columnHeight(ownH, ["spaces", "side", "ports"].map((k) => ({ px: px[k], shown: shown[k] })));
     shown = { ...px };
-    if (H !== null) px = splitColumn({ H, spacesWant: 200, need, portsMin, sideWant, collapsed: false });
+    if (H !== null) px = splitColumn({ H, spacesWant: 200, need, portsMin, sideWant });
     sizes.push(px.spaces);
   }
   expect(sizes.slice(-4)).toEqual([200, 200, 200, 200]);
@@ -113,14 +109,14 @@ test("a column too short for what was asked refits instead of waiting forever", 
     const H = columnHeight(ownH, blocks, sig === last);
     last = sig;
     shown = drawnNow;
-    if (H !== null) px = splitColumn({ H, spacesWant: 200, need, portsMin, sideWant, collapsed: false });
+    if (H !== null) px = splitColumn({ H, spacesWant: 200, need, portsMin, sideWant });
   }
   expect(px.spaces + px.side + px.ports).toBeLessThanOrEqual(T - MIN);
   expect(layout(px)).toEqual(px); // everything drawn as asked: settled
 });
 
-test("splitColumn: dragged sizes (sidebar.sized) replace a section's want; the inbox keeps its 90; folded ignores them", () => {
-  const base = { H: 800, spacesWant: 100, need: 150, portsMin: 94, collapsed: false };
+test("splitColumn: dragged sizes (sidebar.sized) replace a section's want; the inbox keeps its 90", () => {
+  const base = { H: 800, spacesWant: 100, need: 150, portsMin: 94 };
   expect(splitColumn({ ...base, sized: { spaces: 400 } })).toEqual({ spaces: 400, side: 0, ports: 250 });
   expect(splitColumn({ ...base, sized: { ports: 300 } })).toEqual({ spaces: 100, side: 0, ports: 300 });
   expect(splitColumn({ ...base, sized: { ports: 40 } }).ports).toBe(40);
@@ -128,8 +124,6 @@ test("splitColumn: dragged sizes (sidebar.sized) replace a section's want; the i
   const short = splitColumn({ ...base, H: 400, sized: { spaces: 500 } });
   expect(short.spaces).toBe(216);
   expect(short.spaces + short.side + short.ports + 90).toBeLessThanOrEqual(400);
-  expect(splitColumn({ ...base, collapsed: true, portsMin: 0, sized: { spaces: 400, ports: 300 } }))
-    .toEqual(splitColumn({ ...base, collapsed: true, portsMin: 0 }));
   expect(splitColumn({ ...base, H: 0, sized: { spaces: 150 } }).spaces).toBe(150);
 });
 
@@ -153,7 +147,7 @@ test("dragsOf: the line between Ports and Side chats moves both: both are drags"
 });
 
 test("splitColumn: a dragged Ports or Side chats keeps at least one line (32), so neither is lost at 0", () => {
-  const base = { H: 800, spacesWant: 100, need: 150, portsMin: 94, collapsed: false };
+  const base = { H: 800, spacesWant: 100, need: 150, portsMin: 94 };
   expect(splitColumn({ ...base, sized: { ports: 0 } }).ports).toBe(32);
   expect(splitColumn({ ...base, sideWant: 71, sized: { "side-chats": 0 } }).side).toBe(32);
 });
@@ -164,7 +158,7 @@ test("dragsOf: the earlier of two resizes in flight landing is the inbox's own, 
 });
 
 test("splitColumn: an empty Ports or Side chats takes no dragged room, and gets its size back once it has rows", () => {
-  const at = (portsMin, sideWant) => splitColumn({ H: 800, spacesWant: 200, need: 150, portsMin, sideWant, collapsed: false, sized: { ports: 151, "side-chats": 120 } });
+  const at = (portsMin, sideWant) => splitColumn({ H: 800, spacesWant: 200, need: 150, portsMin, sideWant, sized: { ports: 151, "side-chats": 120 } });
   expect(at(FOOT_H, 0)).toEqual({ spaces: 200, side: 0, ports: 450 }); // Working alone, with the slack: not 151
   expect(at(101, 71)).toEqual({ spaces: 200, side: 120, ports: 151 }); // both have rows: the sizes dragged
 });
@@ -178,7 +172,7 @@ test("pastInbox: switched off, the inbox passes the keyboard on the way it was g
 });
 
 test("splitColumn: the inbox switched off takes nothing: Spaces gets its rows, Ports the slack", () => {
-  const base = { H: 800, portsMin: 101, sideWant: 71, collapsed: false, inboxOff: true };
+  const base = { H: 800, portsMin: 101, sideWant: 71, inboxOff: true };
   for (const spacesWant of [200, 900]) {
     const { spaces, side, ports } = splitColumn({ ...base, spacesWant, need: 500 });
     expect({ spaces, side, total: spaces + side + ports }).toEqual({ spaces: Math.min(spacesWant, 800 - 71 - 101), side: 71, total: 800 });

@@ -18,6 +18,6 @@ for v in overview compare output harnesses skills rhythm; do cut "usage-$v" 2040
 cut library 2040x1240+1144+100 library
 cut excalidraw 2040x1826+1144+100 excalidraw
 cut prs 2664x1700+536+84 prs 2000
-# The sidebar at its three sizes, side by side.
-magick \( "$in/sidebar-open.png" -crop 643x2002+0+0 +repage \) \( -size 70x2002 xc:black \) \( "$in/sidebar-rail.png" -crop 115x2002+0+0 +repage \) \
-  \( -size 70x2002 xc:black \) \( "$in/sidebar-dots.png" -crop 48x2002+0+0 +repage \) +append -resize 900x -strip "$out/sidebar.png"
+# The sidebar open, and the same part of the window with it hidden, side by side.
+magick \( "$in/sidebar-open.png" -crop 643x2002+0+0 +repage \) \( -size 70x2002 xc:black \) \( "$in/sidebar-hidden.png" -crop 643x2002+0+0 +repage \) \
+  +append -resize 900x -strip "$out/sidebar.png"

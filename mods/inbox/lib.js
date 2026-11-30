@@ -1,7 +1,7 @@
 // The sidebar column shared by Spaces, the inbox and Ports (H, measured). Spaces gets the height its rows want while
 // the inbox's content still fits, but never under half of what the two share, never under 60px and never leaving the
 // inbox under 90px; Ports gets at least what its rows need (portsMin, from mods/ports), plus the slack under the
-// inbox's cards, so it sits right below them. Folded, Ports gets nothing. Before the first measure (H 0): Spaces at
+// inbox's cards, so it sits right below them. Before the first measure (H 0): Spaces at
 // most 285px.
 // Side chats (mods/side-chats, the last section, after Ports) is taken out first, all of what it wants (sideWant); a long
 // inbox never squeezes it (the cards scroll). A column that can't hold Spaces' 60, the inbox's 90 and Ports' minimum
@@ -9,23 +9,23 @@
 export const INBOX_MIN = 90, SPACES_MIN = 60, SPACES_FIRST = 285;
 // A section the person dragged (sized: shared sidebar.sized, {spaces?, ports?, "side-chats"?: px}) keeps that size in
 // place of its want, as far as the column holds it with Spaces' 60 and the inbox's 90 (the saved size stays, so room
-// coming back restores it); a dragged Ports or Side chats keeps one line. Folded, dragged sizes don't apply.
+// coming back restores it); a dragged Ports or Side chats keeps one line.
 // inboxOff: switched off in Emergence settings, it needs no room (it still sizes the rest).
-export function splitColumn({ H, spacesWant, need, portsMin, sideWant = 0, collapsed, sized = {}, inboxOff = false }) {
+export function splitColumn({ H, spacesWant, need, portsMin, sideWant = 0, sized = {}, inboxOff = false }) {
   const inboxMin = inboxOff ? 0 : INBOX_MIN;
   if (inboxOff) need = 0;
   // A dragged Ports or Side chats keeps one line (EMPTY_H), so neither is dragged out of sight for good. With nothing
   // to show (Ports: Working alone, FOOT_H) its dragged size waits until it has rows again.
   const { ports: draggedPorts, "side-chats": draggedSide, ...others } = sized;
   sized = { ...others, ...(portsMin > FOOT_H && draggedPorts != null && { ports: draggedPorts }), ...(sideWant && draggedSide != null && { "side-chats": draggedSide }) };
-  sized = collapsed ? {} : { ...sized, ...Object.fromEntries(["ports", "side-chats"].filter((k) => sized[k] != null).map((k) => [k, Math.max(EMPTY_H, sized[k])])) };
-  const min = collapsed ? 0 : sized.ports ?? portsMin, sideAsk = sized["side-chats"] ?? sideWant;
-  const side = collapsed || !sideAsk ? 0
+  sized = { ...sized, ...Object.fromEntries(["ports", "side-chats"].filter((k) => sized[k] != null).map((k) => [k, Math.max(EMPTY_H, sized[k])])) };
+  const min = sized.ports ?? portsMin, sideAsk = sized["side-chats"] ?? sideWant;
+  const side = !sideAsk ? 0
     : H ? Math.max(0, Math.min(sideAsk, H - SPACES_MIN - inboxMin - min)) : sideAsk;
   const rest = H ? H - side : 0, pool = rest - min;
   const spaces = Math.round(sized.spaces != null ? (rest ? Math.max(SPACES_MIN, Math.min(sized.spaces, pool - inboxMin)) : sized.spaces)
     : rest ? Math.max(SPACES_MIN, Math.min(spacesWant, pool - inboxMin, Math.max(pool - need, pool / 2))) : Math.min(spacesWant, SPACES_FIRST));
-  const ports = collapsed ? 0 : sized.ports != null ? (rest ? Math.max(0, Math.min(sized.ports, rest - spaces - inboxMin)) : sized.ports)
+  const ports = sized.ports != null ? (rest ? Math.max(0, Math.min(sized.ports, rest - spaces - inboxMin)) : sized.ports)
     : rest ? Math.max(min, Math.round(rest - spaces - Math.max(need, inboxMin))) : min;
   return { spaces, side, ports };
 }
@@ -57,7 +57,7 @@ export function dragsOf(sent, laid) {
 // later (main.js), so it isn't on its way: the column can't hold what was asked, and what's drawn is the truth.
 export function columnHeight(ownH, blocks, waited = false) {
   if (ownH == null) return 0;
-  const drawn = blocks.map(({ px = 0, shown }) => (px ? shown ?? px : 0)); // given nothing (folded): nothing, whatever it last shared
+  const drawn = blocks.map(({ px = 0, shown }) => (px ? shown ?? px : 0)); // given nothing: nothing, whatever it last shared
   const settled = blocks.every(({ px = 0 }, i) => Math.abs(drawn[i] - px) <= 1);
   return settled || waited ? ownH + drawn.reduce((a, b) => a + b, 0) : null;
 }
