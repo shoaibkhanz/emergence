@@ -21,7 +21,7 @@ async function stale(name) {
   const view = Object.create(View.prototype), cx = initCx();
   view.init({}, cx);
   view.ringed = true;
-  view.seen = new Set(["x"]); // spaces-plus: the space the stand-in lists ("new") hasn't been seen
+  view.seen = new Set(["new"]); // spaces-plus: it has seen the one space the stand-in lists, so only the ring can ask
   cx.view = view;
   view.refreshGit = () => {}; // spaces-plus: its git reading answers later, and redraws for its own reasons
   await new Promise((r) => setTimeout(r, 0)); // what init started (spaces-plus asks for its machines) has answered
@@ -33,6 +33,7 @@ describe("spaces-plus: a space it hasn't seen yet, ring up to date", () => {
   const fresh = async () => {
     const cx = await stale("spaces-plus");
     Object.assign(cx, { focus: true }); // is_focused matches ringed (true)
+    cx.view.seen = new Set(); // the space the stand-in lists ("new") is unseen
     return cx;
   };
   test("hidden: no redraw", async () => {

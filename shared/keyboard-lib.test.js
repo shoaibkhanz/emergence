@@ -101,9 +101,11 @@ describe("decide: a list shown again forgets what it missed", () => {
     expect(run(heldWithDialog(), held({ since: 100, over: { at: 1500, open: false } }), 1500).focus).toEqual({ after: 80, check: "no-dialog" });
   });
   test("2: a dialog open on the first draw after showing, then closing: no focus", () => {
-    const s = heldWithDialog();
-    const a = run(s, held({ since: 2000, held: true, over: { at: 1010, open: true } }), 2000);
+    // It held the keyboard on its last draw (no dialog yet), was hidden, and a dialog is open on the first draw after the show.
+    const s = run(seed(held({ since: 100 })), held({ since: 100, held: true }), 1000).state;
+    const a = run(s, held({ since: 2000, over: { at: 1900, open: true } }), 2000);
     expect(a.focus).toBe(null);
+    expect(a.state.resume).toBe(false);
     expect(run(a.state, held({ since: 2000, over: { at: 2500, open: false } }), 2500).focus).toBe(null);
   });
   test("3: opened and a new since in one draw: the named list takes the keyboard", () => {
