@@ -8,7 +8,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { run, theme, settings, layout, terminals, shared, setShared, nextCommand, focused } from "herdr";
-import { holder, listKey } from "./keyboard.js";
+import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H } from "./lib.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
@@ -40,7 +40,7 @@ export default class SideChats extends View {
     this.list = ScrollHandle.new();
     this.cur = null; // the cursor's slot
     this.rows = [];
-    cx.timer.every(FOCUS_CHECK_MS, (cx) => { if (this.fh.is_focused() !== this.ringed) cx.notify(); });
+    cx.timer.every(FOCUS_CHECK_MS, (cx) => { if (!sidebarHidden() && this.fh.is_focused() !== this.ringed) cx.notify(); });
     cx.timer.every(5000, (cx) => cx.notify()); // a handed-over chat that never started drops out (lib slotView)
     cx.spawn(async (cx) => {
       for (;;) {

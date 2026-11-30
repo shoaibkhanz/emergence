@@ -23,3 +23,14 @@ mock.module("gpui-kit", () => ({ View: class {}, div: () => el, svg: () => el, i
 mock.module("gpui-base", () => ({ v_flex: () => el, h_flex: () => el, Input: { new: () => el }, InputState: { new: () => stand.input },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return el; } }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, TextView: { markdown: () => el }, Editor: { new: () => el },
   EditorState: { new: () => ({ release() {} }) } }));
+
+// A cx for a view's init(): its timers are kept ({ ms, fn }) in cx.timers and cx.every(ms) calls those of that period;
+// spawned tasks run at once (nextCommand never answers unless a test says so); cx.notified counts the redraws asked
+// for; its focus handle says cx.focus (default false).
+export function initCx() {
+  const cx = { timers: [], notified: 0, focus: false, notify: () => { cx.notified++; }, sleep: () => new Promise(() => {}),
+    spawn: (f) => f(cx), focus_handle: () => ({ is_focused: () => cx.focus, focus() {} }),
+    timer: { every: (ms, fn) => cx.timers.push({ ms, fn }), after: () => {} },
+    every: (ms) => cx.timers.filter((t) => t.ms === ms).forEach((t) => t.fn(cx)) };
+  return cx;
+}

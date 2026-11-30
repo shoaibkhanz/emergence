@@ -8,7 +8,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, nextCommand, focused, notify } from "herdr";
-import { holder, listKey } from "./keyboard.js";
+import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { parseWorktrees } from "./git-read.js";
 import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD, hintOf } from "./lib.js";
 
@@ -123,8 +123,9 @@ export default class Spaces extends View {
     for (const s of sp) if (!this.seen.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes());
     if (due.size) this.refreshGit(due, cx);
-    // No blur event: the cursor ring goes when the keyboard has left (a click elsewhere, pane.go).
-    if (sp.some((s) => !this.seen.has(s.id)) || this.orderingDue(now) || this.fh.is_focused() !== this.ringed) cx.notify();
+    // No blur event: the cursor ring goes when the keyboard has left (a click elsewhere, pane.go). Hidden with the sidebar
+    // it isn't drawn, so nothing here asks for a redraw (the next draw finds out; ringed is only updated there).
+    if (!sidebarHidden() && (sp.some((s) => !this.seen.has(s.id)) || this.orderingDue(now) || this.fh.is_focused() !== this.ringed)) cx.notify();
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a

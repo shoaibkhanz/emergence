@@ -26,6 +26,11 @@ test("sidebarState: hidden wins over width; an old rail or dots width is folded;
   expect(sidebarState({})).toBe("open");
   expect(sidebarState(null)).toBe("hidden");
 });
+test("sidebarState: anything narrower than OPEN_MIN (200) is folded, a dragged edge included", () => {
+  expect(sidebarState({ size: { px: 199 } })).toBe("folded");
+  expect(sidebarState({ size: { px: 160 } })).toBe("folded");
+  expect(sidebarState({ size: { px: 200 } })).toBe("open");
+});
 test("openWidth: the saved open width, never a folded or broken one", () => {
   expect(openWidth(320)).toBe(320);
   expect([48, 20, 199, NaN, undefined, "300"].map(openWidth)).toEqual([268, 268, 268, 268, 268, 268]);

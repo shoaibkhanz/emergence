@@ -61,7 +61,7 @@ test("Side: the key that closes the panel asks for nothing", () => {
 test("⌘B: one press hides an open sidebar, and never moves the keyboard itself", async () => {
   saved["spaces.cursor"] = { id: "x" };
   expect(await callsFor("rail", { size: { px: 300 } })).toEqual([["layout.hide", { id: "sidebar" }]]);
-  expect([saved["sidebar.width"], saved["spaces.cursor"], saved["inbox.cursor"]]).toEqual([300, null, null]);
+  expect([saved["sidebar.width"], saved["spaces.cursor"], saved["inbox.cursor"]]).toEqual([300, null, undefined]); // inbox.cursor was already unset
 });
 test("⌘B: one press shows a hidden one at its last open width, and asks Spaces to take the keyboard", async () => {
   saved["sidebar.width"] = 300;
@@ -153,6 +153,47 @@ test("an old rail or dots width is hidden once, and never saved as the open widt
   expect(first).toEqual([["layout.hide", { id: "sidebar" }]]);
   expect(saved["sidebar.width"]).toBeUndefined();
   expect(drawWith({ size: { px: 48 }, hidden: true })).toEqual([]);
+});
+
+describe("folded: hidden once each time the sidebar becomes folded", () => {
+  const hides = (calls) => calls.filter(([n]) => n === "layout.hide").length;
+  test("two folded draws on the same view send one hide; folded, hidden, folded again sends a second", () => {
+    const v = view();
+    expect(hides(drawWith({ size: { px: 48 } }, v))).toBe(1);
+    expect(hides(drawWith({ size: { px: 48 } }, v))).toBe(0);
+    expect(hides(drawWith({ size: { px: 48 }, hidden: true }, v))).toBe(0);
+    expect(hides(drawWith({ size: { px: 20 } }, v))).toBe(1);
+    expect(saved["sidebar.width"]).toBeUndefined();
+  });
+  test("a width of 199 counts as folded and is never saved as the open width", () => {
+    expect(drawWith({ size: { px: 199 } })).toEqual([["layout.hide", { id: "sidebar" }]]);
+    expect(saved["sidebar.width"]).toBeUndefined();
+  });
+  test("cursors already null aren't written again", () => {
+    drawWith({ size: { px: 48 } });
+    expect(set.filter(([k]) => k.endsWith(".cursor"))).toEqual([]);
+    saved["spaces.cursor"] = { id: "x" };
+    drawWith({ size: { px: 48 } });
+    expect(set.filter(([k]) => k.endsWith(".cursor")).map(([k]) => k)).toEqual(["spaces.cursor"]);
+  });
+});
+
+describe("sidebar.shown: written on every show of a hidden sidebar, never on hide", () => {
+  test("rail, attention and show each write it, before any layout.show", async () => {
+    for (const c of ["rail", "attention", "show"]) {
+      saved = {}; set.length = 0;
+      await callsFor(c, { size: { px: 268 }, hidden: true });
+      expect(typeof saved["sidebar.shown"]).toBe("number");
+      expect(set.map(([k]) => k)[0]).toBe("sidebar.shown");
+    }
+  });
+  test("hide, an open sidebar, and a layout with no sidebar never write it", async () => {
+    await callsFor("hide", { size: { px: 268 } });
+    await callsFor("rail", { size: { px: 268 } });
+    await callsFor("attention", { size: { px: 268 } });
+    for (const c of ["rail", "attention", "show"]) await callsFor(c, undefined);
+    expect(saved["sidebar.shown"]).toBeUndefined();
+  });
 });
 
 test("the bar says who needs you only while the sidebar is hidden", () => {

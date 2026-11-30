@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect, describe } from "bun:test";
 import { seed, decide, settle, listKey, overSignal } from "./keyboard-lib.js";
 
 const base = { id: "excalidraw", panel: true, shown: true, held: false, opened: null, back: null, over: null };
@@ -77,6 +77,57 @@ test("decide: a sidebar list takes a fresh opened with its id, and ignores an ol
   expect(run(s0, { ...list, opened: { id: "spaces-plus", at: 990 } }, 3991).focus).toBe(null); // old
   expect(run(s0, { ...list, opened: { id: "inbox", at: 990 } }, 1000).focus).toBe(null);
   expect(run(s0, { ...list, back: 990 }, 1000).focus).toBe(null);
+});
+
+// sidebar.shown: tabs-plus writes it (a time) each time it shows the sidebar. A list's first draw with a new value starts
+// again from what is true now: what it saw while hidden (a dialog closing) was never seen by it.
+describe("decide: a list shown again forgets what it missed", () => {
+  const list = { id: "spaces-plus", panel: false };
+  const held = (sig) => ({ ...list, ...sig });
+  const heldWithDialog = () => {
+    let s = seed(held({ since: 100 }));
+    s = run(s, held({ since: 100, held: true }), 1000).state;
+    return run(s, held({ since: 100, held: false, over: { at: 1010, open: true } }), 1010).state; // a dialog from this list
+  };
+
+  test("1: the dialog closed while the list was hidden: the next show returns nothing", () => {
+    const s = heldWithDialog();
+    const r = run(s, held({ since: 2000, over: { at: 1500, open: false } }), 61000);
+    expect(r.focus).toBe(null);
+    expect(r.state.resume).toBe(false);
+    expect(run(r.state, held({ since: 2000, over: { at: 1500, open: false } }), 61100).focus).toBe(null);
+  });
+  test("control: without a new since, the same close does return focus", () => {
+    expect(run(heldWithDialog(), held({ since: 100, over: { at: 1500, open: false } }), 1500).focus).toEqual({ after: 80, check: "no-dialog" });
+  });
+  test("2: a dialog open on the first draw after showing, then closing: no focus", () => {
+    const s = heldWithDialog();
+    const a = run(s, held({ since: 2000, held: true, over: { at: 1010, open: true } }), 2000);
+    expect(a.focus).toBe(null);
+    expect(run(a.state, held({ since: 2000, over: { at: 2500, open: false } }), 2500).focus).toBe(null);
+  });
+  test("3: opened and a new since in one draw: the named list takes the keyboard", () => {
+    const s = seed(held({ since: 100 }));
+    expect(run(s, held({ since: 2000, opened: { id: "spaces-plus", at: 1990 } }), 2000).focus).toEqual({ after: 50, check: "none" });
+    expect(run(s, held({ since: 2000, opened: { id: "inbox", at: 1990 } }), 2000).focus).toBe(null);
+  });
+  test("4: a normal dialog return with no new since still works", () => {
+    let s = seed(held({ since: 100 }));
+    s = run(s, held({ since: 100, held: true }), 1000).state;
+    s = run(s, held({ since: 100, over: { at: 1010, open: true } }), 1010).state;
+    expect(run(s, held({ since: 100, over: { at: 1500, open: false } }), 1500).focus).toEqual({ after: 80, check: "no-dialog" });
+  });
+  test("a copy loaded after a show doesn't treat it as new", () => {
+    const s = seed(held({ since: 2000, over: { at: 5, open: false } }));
+    expect(run(s, held({ since: 2000 }), 2100).state.ovAt).toBe(5);
+    expect(s.shownAt).toBe(2000);
+  });
+  test("5: panels ignore it", () => {
+    let s = seed({ ...base, since: 100 });
+    s = run(s, { held: true, since: 100 }, 1000).state;
+    s = run(s, { since: 100, over: { at: 1010, open: true } }, 1010).state;
+    expect(run(s, { since: 2000, over: { at: 1500, open: false } }, 1500).focus).toEqual({ after: 80, check: "no-dialog" });
+  });
 });
 
 test("listKey: hjkl move; other keys unchanged", () => {

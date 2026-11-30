@@ -8,7 +8,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { exec, home, agents, terminals, panes, spaces, layout, run, theme, settings, shared, setShared, nextCommand, focused, openOverlay } from "herdr";
-import { holder, listKey } from "./keyboard.js";
+import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, cardHeight, isLocal, rootOf, CARD, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
 
 const POLL_MS = 5000;
@@ -67,7 +67,7 @@ export default class Ports extends View {
     this.openAt = shared("ports.open")?.at; // a request from before this load isn't for us
     cx.timer.every(POLL_MS, (cx) => this.poll(cx));
     cx.timer.after(0, (cx) => this.poll(cx));
-    cx.timer.every(FOCUS_CHECK_MS, (cx) => { if (this.fh.is_focused() !== this.ringed) cx.notify(); }); // no blur event
+    cx.timer.every(FOCUS_CHECK_MS, (cx) => { if (!sidebarHidden() && this.fh.is_focused() !== this.ringed) cx.notify(); }); // no blur event
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();

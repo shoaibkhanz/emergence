@@ -7,7 +7,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
-import { holder, listKey } from "./keyboard.js";
+import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 
 function find(node, id) {
@@ -57,7 +57,7 @@ export default class Inbox extends View {
         cx.notify();
       }
     });
-    cx.timer.every(250, (cx) => { if (this.fh.is_focused() !== this.ringed) cx.notify(); }); // no blur event
+    cx.timer.every(250, (cx) => { if (!sidebarHidden() && this.fh.is_focused() !== this.ringed) cx.notify(); }); // no blur event
   }
 
   key(k, cx) {

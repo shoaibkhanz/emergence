@@ -12,8 +12,9 @@ export const overSignal = (open, went = false, at = Date.now()) => (open ? { at,
 // The state a copy starts from: back and over already there were meant for someone else. opened isn't marked seen:
 // Herdr makes a panel's copy when it's first shown, so the open that showed it comes just before (freshness and id
 // still decide).
+// shownAt: the last "sidebar.shown" (see decide) a list has seen, so a copy loaded after a show doesn't take it as new.
 export function seed(sig) {
-  return { openedAt: null, backAt: sig.back ?? null, ovAt: sig.over?.at ?? null, resume: false, prevHeld: !!sig.held };
+  return { openedAt: null, backAt: sig.back ?? null, ovAt: sig.over?.at ?? null, resume: false, prevHeld: !!sig.held, shownAt: sig.since ?? null };
 }
 
 // One frame: sig = { id, panel, shown, held, opened: {id, at}?, back: at?, over: {at, open, went?}? }.
@@ -24,7 +25,11 @@ export function seed(sig) {
 //  - over: a dialog took the keyboard from here (held the frame before it opened) and closed without moving you on.
 // A hidden panel neither acts on nor consumes opened/back: shown later, a fresh one still counts. (A hidden list isn't
 // drawn, so it can't use one up either.)
+//  - since: shared "sidebar.shown", the time tabs-plus last showed the sidebar. A list not drawn while hidden missed
+//    what happened meanwhile (a dialog closing), so its first draw with a new value starts again from what is true now
+//    (seed), keeping openedAt so an `opened` in the same draw still counts. Panels ignore it.
 export function decide(state, sig, now) {
+  if (!sig.panel && (sig.since ?? null) !== state.shownAt) state = { ...seed(sig), openedAt: state.openedAt };
   let next = { ...state }, focus = null;
   if (sig.shown) {
     const o = sig.opened;

@@ -11,16 +11,15 @@ export function panelOnSwitch({ stored, enabled, carry, now }) {
   return enabled.includes(want) ? want : null;
 }
 
-// The sidebar's open width, and the widths that mean folded: an old rail (48) or dots (20) saved before the sidebar
-// could only be open or hidden.
+// The sidebar's open width, and the narrowest it may be: an old rail (48) or dots (20) saved before the sidebar could
+// only be open or hidden, and an edge dragged below 200, both count as folded.
 export const OPEN_W = 268;
 export const OPEN_MIN = 200;
-export const FOLDED_MAX = 160;
 
-// No node means hidden; hidden wins over width. Anything narrower than FOLDED_MAX is folded, the rest open.
+// No node means hidden; hidden wins over width. Anything narrower than OPEN_MIN is folded, the rest open.
 export function sidebarState(s) {
   if (!s || s.hidden) return "hidden";
-  if (s.size?.px < FOLDED_MAX) return "folded";
+  if (s.size?.px < OPEN_MIN) return "folded";
   return "open";
 }
 

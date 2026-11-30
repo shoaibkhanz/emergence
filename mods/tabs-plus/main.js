@@ -29,7 +29,7 @@ function find(node, id) {
   return null;
 }
 
-// The sidebar is open or hidden (lib sidebarState; a dragged edge still counts). ⌘B: open -> hide it (the keyboard
+// The sidebar is open or hidden (lib sidebarState: dragged under 200 px it counts as folded, and is hidden). ⌘B: open -> hide it (the keyboard
 // stays where it is); hidden -> show it with the keyboard in Spaces. A hidden section isn't drawn and hears no
 // commands, so showing writes shared emergence.opened and the section takes the keyboard when it is drawn again.
 
@@ -57,13 +57,13 @@ const sidebarNow = () => stateOf(find(layout(), "sidebar"));
 function hideSidebar() {
   const s = find(layout(), "sidebar");
   if (sidebarState(s) === "open") setShared("sidebar.width", s.size?.px);
-  setShared("spaces.cursor", null);
-  setShared("inbox.cursor", null);
+  for (const key of ["spaces.cursor", "inbox.cursor"]) if (shared(key) != null) setShared(key, null);
   run("layout.hide", { id: "sidebar" });
 }
 
 // id: the section that takes the keyboard ("spaces-plus" | "inbox"), or null to leave it where it is.
 function showSidebar(id) {
+  setShared("sidebar.shown", Date.now()); // before the first show: the lists forget what they missed while hidden (shared/keyboard-lib.js)
   if (id) setShared("emergence.opened", { id, at: Date.now() });
   for (const block of ["brand", "spaces", "sidebar-footer"]) run("layout.show", { id: block });
   run("layout.resize", { id: "sidebar", px: openWidth(shared("sidebar.width")) });
@@ -146,6 +146,7 @@ export default class Tabs extends View {
     const commands = { attention, rail, thinner: rail, back,
       hide: () => { if (sidebarNow() === "open") hideSidebar(); },
       show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null); } };
+    this.hidFolded = false; // the folded sidebar's hide has been sent (render)
     this.order = null; // the agent order last set while the sidebar was hidden (render)
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c, true); cx.notify(); } });
     this.update = null; // { behind, busy?, error? } once main has commits this clone lacks
@@ -338,7 +339,9 @@ export default class Tabs extends View {
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window(), side = stateOf(sidebar);
-    if (side === "folded") hideSidebar(); // an old rail or dots width, saved before the sidebar was open or hidden
+    // Folded (an old rail or dots width, or an edge dragged under 200): hidden once each time it becomes so.
+    if (side !== "folded") this.hidFolded = false;
+    else if (!this.hidFolded) { this.hidFolded = true; hideSidebar(); }
     this.keepOrder(side === "hidden");
     // A dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
