@@ -30,6 +30,7 @@ const SHOP = key("/r/shop/.git"), TAX = key("/w/tax");
 const IDS = ["shop", "checkout", "hotfix", "notes", "fresh", "api"];
 let saved, writes, ran, opened, list, view, cx;
 beforeEach(() => {
+  px = 268;
   saved = {};
   writes = [];
   ran = [];
@@ -37,7 +38,7 @@ beforeEach(() => {
   list = IDS.map((id) => ({ id, name: id, folder: `/r/${id}`, machine: id === "api" ? "box" : undefined, active: id === "shop", status: "idle", tabs: [] }));
   globalThis.localStorage ??= { getItem: () => null, setItem() {} };
   Object.assign(stand.herdr, {
-    layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 268 } }] }), panes: () => [], machines: () => [{ name: "box", layout: "ready" }],
+    panes: () => [], machines: () => [{ name: "box", layout: "ready" }],
     theme: () => new Proxy({}, { get: (_t, name) => name }), spaces: () => list, hc: async () => ({}), nextCommand: () => new Promise(() => {}),
     shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; writes.push(k); }, run: (...a) => { ran.push(a); }, openOverlay: (o) => { opened.push(o); },
   });
