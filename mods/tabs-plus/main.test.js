@@ -179,6 +179,59 @@ describe("folded: hidden once each time the sidebar becomes folded", () => {
   });
 });
 
+describe("an open sidebar with its top row or footer hidden (saved folded, then dragged out): each is shown, once each time", () => {
+  const SHOW = { brand: ["layout.show", { id: "brand" }], footer: ["layout.show", { id: "sidebar-footer" }] };
+  const block = (id, hidden) => ({ id, ...(hidden && { hidden }) }); // a shown block has no `hidden` key
+  const withBlocks = (brand, footer, over = {}) => ({ size: { px: 268 }, ...over, children: [block("brand", brand), block("spaces", true), block("sidebar-footer", footer)] });
+  test("both hidden: one show each, however long layout() takes to catch up, and nothing else", () => {
+    const v = view();
+    expect(drawWith(withBlocks(true, true), v)).toEqual([SHOW.brand, SHOW.footer]);
+    expect(drawWith(withBlocks(true, true), v)).toEqual([]);
+    expect(drawWith(withBlocks(false, true), v)).toEqual([]); // only the first has landed
+    expect(drawWith(withBlocks(false, false), v)).toEqual([]);
+    expect(set).toEqual([]);
+  });
+  test("only one hidden: only that one is shown", () => {
+    expect(drawWith(withBlocks(true, false))).toEqual([SHOW.brand]);
+    expect(drawWith(withBlocks(false, true))).toEqual([SHOW.footer]);
+    expect(set).toEqual([]);
+  });
+  test("once both are showing, one hidden again is shown again", () => {
+    const v = view();
+    drawWith(withBlocks(true, true), v); drawWith(withBlocks(false, false), v);
+    expect(drawWith(withBlocks(false, true), v)).toEqual([SHOW.footer]);
+    expect(drawWith(withBlocks(false, true), v)).toEqual([]);
+  });
+  test("a sidebar hidden or folded, then open again with one still hidden: it's shown again", () => {
+    for (const away of [{ hidden: true }, { size: { px: 199 } }]) {
+      const v = view();
+      drawWith(withBlocks(true, false), v); drawWith(withBlocks(true, false, away), v);
+      expect(drawWith(withBlocks(true, false), v)).toEqual([SHOW.brand]);
+      expect(drawWith(withBlocks(true, false), v)).toEqual([]);
+    }
+  });
+  test("hidden, folded or no sidebar: neither is shown (folded, its one hide is all that's sent)", () => {
+    expect(drawWith(withBlocks(true, true, { hidden: true }))).toEqual([]);
+    expect(drawWith(withBlocks(true, true, { size: { px: 199 } }))).toEqual([["layout.hide", { id: "sidebar" }]]);
+    stand.herdr.layout = () => ({ id: "root", children: [...withBlocks(true, true).children, { ...panel, children: [body] }] });
+    expect(drawWith(undefined)).toEqual([]);
+    expect(set.filter(([k]) => k.startsWith("sidebar.") || k.startsWith("emergence."))).toEqual([]);
+  });
+  test("neither hidden, or neither in the layout: nothing is sent", () => {
+    expect(drawWith(withBlocks(false, false))).toEqual([]);
+    expect(drawWith({ size: { px: 268 } })).toEqual([]);
+    expect(set).toEqual([]);
+  });
+  test("shown with ⌘B while layout() still says they're hidden: one repeat each, never a loop", async () => {
+    sidebar = withBlocks(true, true, { hidden: true }); queue = ["rail"];
+    const v = view();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toContainEqual(SHOW.brand);
+    expect(drawWith(withBlocks(true, true), v)).toEqual([SHOW.brand, SHOW.footer]);
+    for (let draws = 0; draws < 3; draws++) expect(drawWith(withBlocks(true, true), v)).toEqual([]);
+  });
+});
+
 describe("sidebar.shown: written on every show of a hidden sidebar, never on hide", () => {
   test("rail, attention and show each write it, before any layout.show", async () => {
     for (const c of ["rail", "attention", "show"]) {
