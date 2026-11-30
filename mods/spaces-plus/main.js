@@ -32,7 +32,8 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 const FALLBACK = 60000;
 
 // A row, left to right (px): PAD at each end and GAP between its parts, the chevron's SLOT (there without one too), its
-// icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all.
+// icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all. In a full row
+// the note gives way first, then the name; nothing else shrinks.
 const PAD = 8, GAP = 8, SLOT = 12, ICON = 14, STATUS = 14, INDENT = 20;
 const slot = () => div().w(SLOT).flex_none();
 const rowIcon = (name, t) => svg(`mods/spaces-plus/${name}.svg`).size(ICON).flex_none().text_color(t.dim);
@@ -491,18 +492,17 @@ export default class Spaces extends View {
     });
   }
 
-  // Only what's unusual, after the name (lib.js branchNote): "herdr \u00b7 spike \u21912 \u21931".
-  gitTail(g, tree, name, t) {
-    const where = branchNote({ name, repo: g.name, branch: g.branch, tree });
-    return h_flex()
-      .flex_1()
-      .min_w(0)
-      .gap(5)
-      .justify_end()
-      .items_center()
-      .text_size(12)
-      .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+  // Only what's unusual, after the name (lib.js branchNote): "herdr \u00b7 spike". It takes the row's spare space (with
+  // no base width, so it gives way before the name does); empty, it still keeps what follows at the row's end.
+  note(g, tree, name, t) {
+    const where = g ? branchNote({ name, repo: g.name, branch: g.branch, tree }) : "";
+    return h_flex().flex_1().min_w(0).justify_end().items_center().text_size(12).text_color(t.dim)
+      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)));
+  }
+
+  // Ahead and behind, "\u21912 \u21931": never squeezed, whatever the name.
+  arrows(g, t) {
+    return h_flex().flex_none().gap(5).items_center().text_size(12)
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
@@ -564,8 +564,9 @@ export default class Spaces extends View {
               .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(SLOT))
             : slot())
           .child(rowIcon(iconOf(g), t))
-          .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          .child(div().flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+          .child(this.note(g, tree, w.name, t))
+          .when(g?.ahead > 0 || g?.behind > 0, el => el.child(this.arrows(g, t)))
           .when(folded && kids > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
           .child(this.mark(w.status, t)),
       );

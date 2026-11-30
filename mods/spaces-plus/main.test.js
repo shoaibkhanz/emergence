@@ -174,7 +174,6 @@ test("slots, icons and names line up, with a chevron or without, 20 px further i
   expect(at(CLEAN)).toEqual({ "Clean up…": 48 });
   for (const id of [...IDS, WT, OTHERS]) expect([id, val(row(id, root), "px"), val(line(row(id, root)), "gap")]).toEqual([id, 8, 8]);
   expect(val(row(CLEAN, root), "px")).toBe(8);
-  expect(all(row("shop", root)).filter((e) => calls(e, "justify_end").length).map((e) => val(e, "gap"))).toEqual([5]); // the note's own
 });
 
 test("every row is 28 px, and the height it shares is what it draws: header, rows, machine headings and the room below", () => {
@@ -258,5 +257,65 @@ test("what else a row shows hasn't changed: colours, tooltips, the name's limit,
     view.cur = cursor;
     root = view.render(cx);
     expect(ringed()).toEqual([id]);
+  }
+});
+
+// What says how wide a part may be: these calls, with what they were given (true: nothing).
+const SIZING = ["flex_1", "flex_none", "flex_grow", "flex_shrink", "flex_basis", "w", "min_w", "max_w", "truncate"];
+const sizing = (el) => Object.fromEntries(el.calls.filter(([k]) => SIZING.includes(k)).map(([k, a = true]) => [k, a]));
+const FIXED = { flex_none: true };
+// A space row's parts: its slot, icon, name and note, then what's at its end (arrows, count, status), each only if drawn.
+const split = (id) => { const [, , name, note, ...end] = inside(line(row(id))); return { name, note, end }; };
+const ahead = (id, up, down) => Object.assign(view.git[key(`/r/${id}`)], { ahead: up, behind: down });
+
+test("a long name can shrink to nothing, is cut with an ellipsis, and is still at most 150 px", () => {
+  const long = "a-name-that-is-much-too-long-for-any-row-in-the-sidebar";
+  list = list.map((s) => ({ ...s, name: long }));
+  const check = (id) => {
+    const { name } = split(id);
+    expect([id, parts(name), sizing(name)]).toEqual([id, [long], { flex_shrink: 1, min_w: 0, max_w: 150, truncate: true }]);
+  };
+  for (const id of IDS) check(id);
+  view.foldedSpaces.add("shop");
+  check("shop");
+});
+
+test("the note takes the spare space, at the right, and gives way first: to nothing, cut with an ellipsis", () => {
+  for (const [id, text] of [["shop", "spike"], ["hotfix", "billing · fix/totals"], ["api", "payments-api"]]) {
+    const { note } = split(id);
+    expect([id, parts(note), sizing(note), calls(note, "justify_end").length]).toEqual([id, [text], { flex_1: true, min_w: 0 }, 1]);
+    expect(sizing(saying(note, text))).toEqual({ min_w: 0, truncate: true });
+  }
+});
+
+test("with no note, or no Git details, the spare space is still there before what's at the end", () => {
+  for (const id of ["checkout", "notes", "fresh"]) {
+    const { note, end } = split(id);
+    expect([id, parts(note), sizing(note).flex_1, end.length]).toEqual([id, [], true, 1]);
+    expect(end.map(sizing)).toEqual([{ w: 14, flex_none: true }]);
+  }
+});
+
+test("↑ and ↓ are a part of their own that never shrinks, drawn only when there's one to show", () => {
+  for (const id of ["shop", "checkout"]) { // with a note and without
+    for (const [up, down, shown] of [[12, 12, ["↑12", "↓12"]], [3, 0, ["↑3"]], [0, 4, ["↓4"]]]) {
+      ahead(id, up, down);
+      const { note, end } = split(id);
+      expect([id, parts(note).filter((s) => /[↑↓]/.test(s)), end.length, parts(end[0])]).toEqual([id, [], 2, shown]);
+      expect([sizing(end[0]), val(end[0], "gap"), val(end[0], "text_size"), inside(end[0]).map(sizing)]).toEqual([FIXED, 5, 12, shown.map(() => FIXED)]);
+    }
+    ahead(id, 0, 0);
+    expect([id, split(id).end.length]).toEqual([id, 1]); // only the status
+  }
+});
+
+test("after the name and note come the arrows, the count and the status, and none of them shrinks", () => {
+  view.foldedSpaces.add("shop");
+  for (const [state, mark] of [["blocked", []], ["working", [HERDRS("spinner")]], ["done", [HERDRS("check")]], ["idle", []]]) {
+    list = list.map((s) => ({ ...s, status: state }));
+    const { name, note, end } = split("shop");
+    expect([name, note, ...end].map(parts)).toEqual([["shop"], ["spike"], ["↑1", "↓2"], ["2 worktrees"], mark]);
+    expect(end.map(sizing)).toEqual([FIXED, FIXED, { w: 14, flex_none: true }]);
+    expect(inside(end[2]).length).toBe(state === "idle" ? 0 : 1);
   }
 });
