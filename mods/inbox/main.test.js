@@ -82,10 +82,31 @@ describe("folded sections", () => {
     throw new Error("it never settles");
   };
   const dragged = () => saved["sidebar.sized"];
-  const wait = (ms) => setSystemTime(Date.now() + ms);
+  // Time passes. Each cx.timer.after fires when it's due, and what it asks to redraw is drawn (looks counts those).
+  // Away (the sidebar hidden, or the window covered), they still fire, but nothing is drawn until a test draws it.
+  let timers, redraw, looks;
+  const wait = (ms, away = false) => {
+    for (let end = Date.now() + ms, left = 1000; ;) {
+      if (!left--) throw new Error("its looks never stop");
+      const at = Math.max(Date.now(), Math.min(end, ...timers.map((t) => t.at))), due = timers.filter((t) => t.at <= at);
+      setSystemTime(at);
+      timers = timers.filter((t) => t.at > at);
+      for (const t of due) t.fn(cx);
+      if (redraw && !away) { redraw = false; looks++; draw(); }
+      if (at === end && !due.length) return;
+    }
+  };
+  const away = (ms) => wait(ms, true);
+  const turnOver = () => { wait(1500); expect(timers).toEqual([]); };
   beforeEach(() => {
     mins = {};
     log = [];
+    timers = [];
+    redraw = false;
+    looks = 0;
+    setSystemTime(Date.now()); // only wait() moves the clock
+    cx.timer.after = (ms, fn) => { timers = [...timers, { at: Date.now() + ms, fn }]; };
+    cx.notify = () => { redraw = true; };
     publish();
     Object.assign(stand.herdr, {
       layout: () => ({ id: "sidebar", size: { px: 268 }, children: [{ id: "inbox", size: { weight: 1 }, ...("inbox" in mins && { min: mins.inbox }) },
@@ -297,6 +318,19 @@ describe("folded sections", () => {
       lands({ ports: ports - 90 }); drawn();
       expect([settle().ports, asks("ports"), dragged()]).toEqual([ports, [ports], { spaces: 250 }]);
     });
+    test("dragged, put back, and dragged to the same place again before it's drawn: asked for again, until it's at its heading", () => {
+      saved["sidebar.sized"] = { spaces: 250 };
+      folds("spaces"); publish(); settle(); turnOver();
+      log = [];
+      lands({ spaces: 120 }); drawn(); draws(2); // dragged
+      lands({ spaces: 31 }); draws(2); // put back, and seen, but spaces.h still says 120
+      lands({ spaces: 120 }); drawn(); draws(2); // the mouse, still down, puts it at 120 again
+      expect([asks("spaces"), sent.spaces]).toEqual([[31, 31], 31]); // each asked for once, however many draws
+      for (let i = 0; i < 50; i++) { wait(1000); draws(2); }
+      expect(asks("spaces")).toEqual([31, 31]); // the second is on its way
+      lands({ spaces: 31 }); draws(2); drawn(); draws(2);
+      expect([settle().spaces, asks("spaces"), dragged()]).toEqual([31, [31, 31], { spaces: 250 }]);
+    });
     test("dragged while folded, and first seen once it's unfolded: not saved", () => {
       folds("spaces"); publish(); settle();
       lands({ spaces: 120 });
@@ -315,25 +349,58 @@ describe("folded sections", () => {
     });
     test("a person drags an open section's edge while another is folded: saved", () => {
       folds("spaces", "ports"); publish(); settle();
+      turnOver();
       lands({ "side-chats": 110 }); draw();
       expect(dragged()).toEqual({ "side-chats": 110 });
       drawn();
       expect(settle()).toEqual({ spaces: 31, "side-chats": 110, ports: 569 });
     });
-    test("or while another is still folding, or unfolding: saved too, and the folding one isn't", () => {
-      for (const [before, after] of [[[], ["spaces"]], [["spaces"], []]]) {
+    test("in a turn (just after a fold or unfold), no section's drag is saved, and it's put back; after it, they all are", () => {
+      for (const [before, after] of [[[], ["spaces"]], [["spaces"], []], [["inbox"], []], [[], ["ports"]]]) for (const id of ["spaces", "ports", "side-chats"]) {
         saved["sidebar.sized"] = undefined;
-        folds(...before); publish(); drawn(); settle();
-        folds(...after); publish(); draws(2); // not landed
-        lands({ "side-chats": 130 }); draw();
-        expect(dragged()).toEqual({ "side-chats": 130 });
-        lands({ spaces: sent.spaces }); draw(); // now it has
-        expect(dragged()).toEqual({ "side-chats": 130 });
+        folds(...before); publish(); settle(); turnOver();
+        folds(...after); publish(); draws(2);
+        lands({ [id]: sizes[id] + 37 }); draw(); // before the fold's resizes land
+        expect(dragged()).toBeUndefined();
+        lands(); drawn();
+        const rest = settle();
+        wait(500);
+        lands({ [id]: rest[id] + 37 }); draws(2); // and once it's at rest, still in the turn
+        expect(dragged()).toBeUndefined();
+        drawn();
+        expect([settle(), dragged()]).toEqual([rest, undefined]);
+        turnOver();
+        lands({ [id]: rest[id] + 37 }); draw();
+        expect(dragged()).toEqual(after.includes(id) ? undefined : { [id]: rest[id] + 37 });
+        saved["sidebar.sized"] = undefined;
+        drawn(); settle();
       }
+    });
+    test("after a turn, a neighbour dragged to a size asked for in it is saved", () => {
+      folds("spaces"); publish(); settle(); turnOver();
+      log = [];
+      folds(); draws(2); // spaces.want is still 31: a first step
+      publish();
+      const { ports } = settle();
+      turnOver();
+      expect([asks("ports").includes(579), ports]).toEqual([true, 339]);
+      lands({ ports: 579 }); draw();
+      expect(dragged()).toEqual({ ports: 579 });
+    });
+    test("a long window resize keeps a turn going, and drags are saved once it's over", () => {
+      folds("spaces"); publish(); settle();
+      folds(); publish(); settle();
+      const fits = (column) => { others(); view.ownH = column - sizes.spaces - sizes.ports - sizes["side-chats"]; };
+      for (let column = COLUMN; column < COLUMN + 300; column += 3) { wait(100); fits(column); draw(); lands(); fits(column); }
+      expect([new Set(asks("ports")).size > 50, dragged()]).toEqual([true, undefined]);
+      turnOver();
+      lands({ ports: sizes.ports - 40 }); draw();
+      expect(dragged()).toEqual({ ports: sizes.ports });
     });
     test("the line between an open Ports and a folded Side chats: Ports' new size is saved, Side chats is put back", () => {
       folds("side-chats"); publish();
       const { ports } = settle();
+      turnOver();
       lands({ ports: ports - 60, "side-chats": 101 }); draw();
       expect(dragged()).toEqual({ ports: ports - 60 });
       drawn();
@@ -347,7 +414,7 @@ describe("folded sections", () => {
         lands({ spaces: px }); draw();
         expect(dragged()).toBeUndefined();
         drawn(); settle();
-        wait(1500); // and nothing is drawn meanwhile
+        wait(1500); // nothing is drawn meanwhile but the look booked to end the turn
         lands({ spaces: px }); draw();
         expect(dragged()).toEqual({ spaces: px });
         saved["sidebar.sized"] = undefined;
@@ -377,12 +444,12 @@ describe("folded sections", () => {
       settle();
       saved["spaces.want"] = 290; saved["ports.want"] = 133; saved["side-chats.want"] = 101; draws(2);
       lands(); // hidden from here: nothing is drawn
-      folds("spaces", "side-chats"); publish(); wait(60000);
+      folds("spaces", "side-chats"); publish(); away(60000);
       draws(3);
       expect(dragged()).toEqual({ spaces: 250 });
       drawn();
       expect(settle()).toEqual({ spaces: 31, "side-chats": 41, ports: 638 });
-      folds("side-chats"); publish(); wait(60000); // hidden again, and one unfolded there (as ⌘⇧I does the Inbox)
+      folds("side-chats"); publish(); away(60000); // hidden again, and one unfolded there (as ⌘⇧I does the Inbox)
       draws(2); drawn();
       expect([settle(), dragged()]).toEqual([{ spaces: 250, "side-chats": 41, ports: 419 }, { spaces: 250 }]);
     });
@@ -391,7 +458,7 @@ describe("folded sections", () => {
       const first = { ...sent };
       folds("spaces", "side-chats"); publish(); draws(3);
       const second = { ...sent };
-      lands(first); wait(60000); draw(); // the later ones were slower still
+      lands(first); away(60000); draw(); // the later ones were slower still
       lands(second); draw();
       expect(dragged()).toBeUndefined();
       drawn();
@@ -402,7 +469,7 @@ describe("folded sections", () => {
       const steps = [["spaces"], ["spaces", "side-chats"]].map((ids) => { folds(...ids); publish(); draws(3); return { ...sent }; });
       expect(steps[0].ports).not.toBe(steps[1].ports);
       lands(steps[0]); draw();
-      lands(steps[1]); wait(60000); // hidden in between
+      lands(steps[1]); away(60000); // hidden in between
       draws(2);
       expect(dragged()).toBeUndefined();
       drawn();
@@ -414,20 +481,18 @@ describe("folded sections", () => {
       expect(steps.map((s) => s.spaces)).toEqual([200, 31, 200]);
       lands(steps[0]); draws(2); drawn(); draws(2); // at rest, or so it looks
       lands(steps[1]); draw(); // not drawn yet
-      lands(steps[2]); wait(60000); // hidden in between
+      lands(steps[2]); away(60000); // hidden in between
       draws(2);
       expect(dragged()).toBeUndefined();
     });
     test("hidden after a look that seemed at rest, with the fold's own resize still on its way: shown much later, it isn't a drag", () => {
-      saved["sidebar.shown"] = Date.now();
       saved["spaces.want"] = 200; draws(2); // asked for 200
       const before = { ...sent };
       folds("spaces"); draws(2); // then 31
       const folding = { ...sent };
       folds();
       lands(before); draws(2); drawn(); draws(2); // unfolded, and 200 is what it's meant to be: nothing more to ask for
-      lands(folding); wait(60000); // hidden in between
-      saved["sidebar.shown"] = Date.now(); // tabs-plus showSidebar
+      lands(folding); away(60000); // hidden in between, or the window covered: nothing says which
       draws(2);
       expect(dragged()).toBeUndefined();
       drawn();
@@ -449,6 +514,172 @@ describe("folded sections", () => {
       expect(dragged()).toEqual({ spaces: 250, ports: 200 });
       lands({ "side-chats": 120 }); draw();
       expect(dragged()).toEqual({ spaces: 250, ports: 200, "side-chats": 120 });
+    });
+  });
+
+  describe("a folded Inbox, with Ports dragged", () => {
+    const inboxPx = () => COLUMN - sizes.spaces - sizes.ports - sizes["side-chats"];
+    test("it's down to its heading, or its layout's higher min, and Ports has the rest; opened, Ports' dragged height comes back", () => {
+      saved["sidebar.sized"] = { ports: 200 };
+      const open = settle();
+      expect([open, inboxPx()]).toEqual([{ spaces: 300, ports: 200, "side-chats": 71 }, 229]);
+      folds("inbox"); publish();
+      expect([settle(), inboxPx()]).toEqual([{ spaces: 300, ports: 388, "side-chats": 71 }, 41]);
+      mins.inbox = 95;
+      expect([settle(), inboxPx()]).toEqual([{ spaces: 300, ports: 334, "side-chats": 71 }, 95]);
+      folds(); publish();
+      expect([settle(), dragged()]).toEqual([open, { ports: 200 }]);
+    });
+    test("Spaces' and Side chats' dragged heights are still used; with Ports folded too, or with no rows or an error, the Inbox is 41", () => {
+      const sized = { spaces: 250, ports: 200, "side-chats": 120 };
+      saved["sidebar.sized"] = { ...sized };
+      settle();
+      folds("inbox"); publish();
+      expect([settle(), inboxPx()]).toEqual([{ spaces: 250, ports: 389, "side-chats": 120 }, 41]);
+      folds("inbox", "ports"); publish();
+      expect([settle(), inboxPx()]).toEqual([{ spaces: 250, ports: 389, "side-chats": 120 }, 41]);
+      for (const want of [32, 32 + 32]) for (const ids of [["inbox"], ["inbox", "ports"]]) {
+        folds(...ids); publish();
+        saved["ports.want"] = want;
+        expect([settle(), inboxPx()]).toEqual([{ spaces: 250, ports: 389, "side-chats": 120 }, 41]);
+      }
+      folds(); publish();
+      expect([settle(), dragged()]).toEqual([sized, sized]);
+    });
+    test("switched off as well, its fold changes nothing: Ports keeps its dragged height, and its drags are saved", () => {
+      saved["sidebar.sized"] = { ports: 200 };
+      saved["sidebar.off"] = { inbox: true };
+      const off = settle();
+      folds("inbox"); publish();
+      expect([settle(), off.ports]).toEqual([off, 200]);
+      lands({ ports: 240 }); draw();
+      expect(dragged()).toEqual({ ports: 240 });
+    });
+    test("Ports' top edge dragged under a folded Inbox is put back, and never saved", () => {
+      for (const sized of [undefined, { ports: 200 }]) {
+        saved["sidebar.sized"] = sized;
+        folds("inbox"); publish();
+        const { ports } = settle();
+        turnOver();
+        for (const px of [ports - 100, ports - 101, ports + 20]) {
+          lands({ ports: px }); drawn(); draws(2);
+          expect([settle().ports, inboxPx(), dragged()]).toEqual([ports, 41, sized]);
+        }
+        folds(); publish(); settle(); turnOver();
+      }
+    });
+    test("dragged while the Inbox is folded, and first seen once it's open, in the turn: not saved", () => {
+      saved["sidebar.sized"] = { ports: 200 };
+      folds("inbox"); publish(); settle(); turnOver();
+      lands({ ports: 288 });
+      folds(); publish(); draws(2);
+      expect(dragged()).toEqual({ ports: 200 });
+      drawn();
+      expect([settle().ports, dragged()]).toEqual([200, { ports: 200 }]);
+    });
+    test("the line between Ports and an open Side chats: only Side chats' new size is saved; Spaces' drags are saved too", () => {
+      saved["sidebar.sized"] = { ports: 200 };
+      folds("inbox"); publish();
+      const { ports } = settle();
+      turnOver();
+      lands({ ports: ports - 40, "side-chats": 111 }); draw();
+      expect(dragged()).toEqual({ ports: 200, "side-chats": 111 });
+      drawn();
+      expect([settle(), inboxPx()]).toEqual([{ spaces: 300, ports: ports - 40, "side-chats": 111 }, 41]);
+      lands({ spaces: 260 }); draw();
+      expect(dragged()).toEqual({ ports: 200, "side-chats": 111, spaces: 260 });
+      drawn();
+      expect([settle(), inboxPx()]).toEqual([{ spaces: 260, ports, "side-chats": 111 }, 41]);
+    });
+  });
+
+  describe("the look booked to end a turn", () => {
+    test("one drag, seen once, 1.5 s after an unfold is saved; after that one look, nothing more is booked", () => {
+      folds("spaces"); publish(); settle(); turnOver();
+      folds(); publish(); settle();
+      looks = 0;
+      wait(1500);
+      expect([looks, timers]).toEqual([1, []]);
+      wait(60000);
+      expect(looks).toBe(1);
+      lands({ spaces: 260 }); draw();
+      expect(dragged()).toEqual({ spaces: 260 });
+    });
+    test("an idle Inbox books none, however often it's drawn, with sections folded or not, and nor does a drag", () => {
+      draws(20); wait(60000);
+      lands({ ports: 250 }); drawn(); draws(2); settle(); // drawn at once: no mismatch, whose own look would be booked
+      expect([looks, timers, dragged()]).toEqual([0, [], { ports: 250 }]);
+      folds("spaces"); publish(); settle(); turnOver();
+      looks = 0;
+      draws(20); wait(60000); draws(20);
+      expect([looks, timers]).toEqual([0, []]);
+    });
+    test("never more than one at a time; a new size moves the end to 1 s after it, and the same one asked for again doesn't", () => {
+      folds("spaces"); publish(); settle();
+      for (let i = 0; i < 5; i++) { draws(10); expect(timers).toHaveLength(1); wait(100); }
+      saved["side-chats.want"] = 101; // 500 ms in: new sizes, never landing
+      draws(10);
+      expect(timers).toHaveLength(1);
+      for (let ms = 0; ms < 900; ms += 100) { wait(100); draws(3); expect(timers).toHaveLength(1); }
+      lands({ ports: 333 }); draw(); drawn();
+      expect(dragged()).toBeUndefined(); // 1.4 s after the fold, 0.9 s after the last new size
+      settle();
+      wait(2100);
+      expect(timers).toEqual([]);
+      lands({ "side-chats": 130 }); draw();
+      expect(dragged()).toEqual({ "side-chats": 130 });
+    });
+    test("the same sizes asked for over and over don't keep a turn going", () => {
+      folds("spaces"); publish(); settle(); turnOver();
+      folds(); publish();
+      for (let ms = 0; ms < 1200; ms += 100) { draws(3); wait(100); } // none lands
+      expect(timers).toEqual([]);
+      lands({ ports: 250 }); draw();
+      expect(dragged()).toEqual({ ports: 250 });
+    });
+    test("hidden or covered for ten minutes: it fires once, unseen, and books nothing more; drawn again, the first complete fit ends the turn", () => {
+      folds("spaces"); publish(); settle();
+      away(600000);
+      expect([timers, redraw]).toEqual([[], true]);
+      redraw = false;
+      lands({ ports: 480 }); draw(); // as one of the fold's own might land
+      expect(dragged()).toBeUndefined();
+      wait(100);
+      drawn(); settle();
+      expect(dragged()).toBeUndefined();
+      wait(1000); // the look for that mismatch: its own, not the turn's
+      expect(timers).toEqual([]);
+      lands({ ports: 480 }); draw();
+      expect(dragged()).toEqual({ ports: 480 });
+    });
+    test("a column that's never drawn as it was asked to be: the looks stop, and the turn ends", () => {
+      folds("spaces"); publish();
+      for (let i = 0; i < 6; i++) { draw(); lands(); wait(100); } // it lands, and no section ever shares the height it drew
+      wait(5000);
+      looks = 0;
+      wait(600000);
+      expect([looks, timers]).toEqual([0, []]);
+      lands({ ports: 222 }); draw();
+      expect(dragged()).toEqual({ ports: 222 });
+    });
+    test("the clock set back an hour in a turn: it still ends", () => {
+      folds("spaces"); publish(); settle();
+      setSystemTime(Date.now() - 3600000);
+      timers = timers.map((t) => ({ ...t, at: t.at - 3600000 })); // Herdr's timers don't go by the clock
+      wait(2500);
+      expect(timers).toEqual([]);
+      lands({ ports: 222 }); draw();
+      expect(dragged()).toEqual({ ports: 222 });
+    });
+    test("covered after a look that seemed at rest, as a fold's resizes land: a minute later, none is a drag", () => {
+      saved["spaces.want"] = 200; draws(2);
+      const before = { ...sent };
+      folds("spaces"); draws(2);
+      const folding = { ...sent };
+      folds();
+      lands(before); draws(2); drawn(); draws(2);
+      lands(folding); away(60000); draws(2); // no sidebar.shown: it was never hidden
+      expect(dragged()).toBeUndefined();
     });
   });
 });

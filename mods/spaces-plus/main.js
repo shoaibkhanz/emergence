@@ -686,6 +686,7 @@ export default class Spaces extends View {
     k = listKey(k); // h/j/k/l beside the arrows; h/l only move and fold, never delete or archive
     if (k === "ctrl-j") return run("inbox.focus");
     if (k === "ctrl-l" || k === "escape") return back();
+    if (["up", "down", "left", "right", "enter", "shift-left"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
     const rows = this.rows ?? [], i = rows.findIndex((r) => r.key === this.cur), r = rows[i];
     if (k === "shift-left") return this.askSweep(r && actionTarget(r)); // ← deletes one; ⇧← ticks several
     if (k === "up" || k === "down") this.cur = rows[Math.max(0, Math.min(rows.length - 1, i + (k === "up" ? -1 : 1)))]?.key ?? null;

@@ -13,15 +13,15 @@ export const INBOX_MIN = 90, SPACES_MIN = 60, SPACES_FIRST = 285, SPACES_FOLDED 
 // place of its want, as far as the column holds it with Spaces' 60 and the inbox's 90 (the saved size stays, so room
 // coming back restores it); a dragged Ports or Side chats keeps one line.
 // inboxOff: switched off in Emergence settings, it needs no room (it still sizes the rest).
-// folds: the sections folded to their headings (foldsShown). One's dragged size waits until it opens. A folded Spaces
-// is exactly spacesFolded, and a folded inbox keeps inboxFolded instead of 90 (foldedPx: a heading, or the layout's
-// own min); the folded sections' wants and need are already that short.
+// folds: the sections folded to their headings (foldsShown). Their dragged sizes wait until they open (heightWaits). A
+// folded Spaces is exactly spacesFolded, and a folded inbox keeps inboxFolded instead of 90 (foldedPx: a heading, or
+// the layout's own min); the folded sections' wants and need are already that short.
 export function splitColumn({ H, spacesWant, need, portsMin, sideWant = 0, sized = {}, inboxOff = false,
   folds = {}, spacesFolded = SPACES_FOLDED, inboxFolded = HEADER_H }) {
   const foldedSpaces = isFolded(folds, "spaces"), spacesMin = foldedSpaces ? spacesFolded : SPACES_MIN;
   const inboxMin = inboxOff ? 0 : isFolded(folds, "inbox") ? inboxFolded : INBOX_MIN;
   if (inboxOff) need = 0;
-  sized = Object.fromEntries(Object.entries(sized).filter(([id]) => !isFolded(folds, id)));
+  sized = Object.fromEntries(Object.entries(sized).filter(([id]) => !heightWaits(id, folds, inboxOff)));
   // A dragged Ports or Side chats keeps one line (EMPTY_H), so neither is dragged out of sight for good. With nothing
   // to show (Ports: Working alone, FOOT_H) its dragged size waits until it has rows again.
   const { ports: draggedPorts, "side-chats": draggedSide, ...others } = sized;
@@ -45,6 +45,10 @@ export function foldsShown(saved, { portsWant, sideWant, inboxOff }) {
   return Object.fromEntries(Object.keys(heading).filter((id) => heading[id] && isFolded(saved, id)).map((id) => [id, true]));
 }
 
+// Whether a section's dragged size waits, unused and unchanged: while it's folded and, for Ports, while the inbox is
+// too, so Ports takes the room that frees (not with the inbox switched off: its fold doesn't count then).
+export const heightWaits = (id, folds, inboxOff) => isFolded(folds, id) || (id === "ports" && !inboxOff && isFolded(folds, "inbox"));
+
 // The height to ask for a folded section: px, or its layout node's `min` if that's more, as Herdr may refuse to go
 // lower (a person's own layout can have a higher min than ours).
 export const foldedPx = (node, px) => (Number.isFinite(node?.min) ? Math.max(px, node.min) : px);
@@ -57,46 +61,36 @@ export const foldedPx = (node, px) => (Number.isFinite(node?.min) ? Math.max(px,
 // splitColumn never asks for more than the column holds, so Herdr doesn't trim the inbox's sends. -> {drags: {id: px}, sent}.
 // ponytail: Herdr shrinking a section itself (a window too short for the inbox's 90) reads as a drag; the settings
 // switch resets it.
-// Folding (nextTurn): the size of a section that's folded, or has just folded or unfolded (still: {id: true}), is never
-// a drag, nor is one asked for while the folds changed (asked: {id: [px]}).
-export function dragsOf(sent, laid, { still = {}, asked = {} } = {}) {
+export function dragsOf(sent, laid) {
   const drags = {}, next = { ...sent };
   for (const [id, px] of Object.entries(laid)) {
     const s = sent[id];
     if (s && !s.applied && px === s.from) continue;
-    const ours = still[id] || asked[id]?.some((a) => Math.abs(px - a) <= 1);
-    if (s && !ours && Math.abs(px - s.px) > 1 && Math.abs(px - (s.prev ?? s.px)) > 1) drags[id] = px; // either send in flight is ours
+    if (s && Math.abs(px - s.px) > 1 && Math.abs(px - (s.prev ?? s.px)) > 1) drags[id] = px; // either send in flight is ours
     next[id] = { px, from: px, applied: true };
   }
   return { drags, sent: next };
 }
 
-// A turn: what isn't a drag while the folds change. One click resizes several sections, some in steps (a section
-// shares its new want a draw after the click), so more resizes can be on their way than `sent` keeps. From the look
-// that finds the folds changed, every size asked for is kept (asked), with those already on their way, and the
-// sections that folded or unfolded can't be dragged at all (still): a late one can stop short of what was asked (a min
-// that layout() doesn't show), and nothing tells that from a drag.
-// at: when a new size was last asked for (null: no turn). It's over LANDS_MS later (endTurn): before a look's drags are
-// told apart if the look before left the column at rest and the sidebar hasn't been hidden since, else after the first
-// look that fits it: resizes also land while it's hidden, with no looks, and a column can seem at rest with more on
-// their way (main.js fitSpaces).
+// A turn: just after the folds change, when no size is saved as a drag (main.js fitSpaces). One click resizes several
+// sections, some in steps (a section shares its new want a draw after the click), so more resizes can be on their way
+// than `sent` keeps, and nothing tells a late one from a drag. A real drag made then is put back.
+// at: when a size not asked for yet this turn (asked) last was (null: no turn). It's over more than LANDS_MS later, at
+// the end of a look that fits the column: resizes also land with no looks (the sidebar hidden, the window covered).
 export const LANDS_MS = 1000;
-const withAsked = (asked, id, sizes) => ({ ...asked, [id]: [...new Set([...(asked[id] ?? []), ...sizes])] });
 
-export const endTurn = (turn, now) => (turn.at !== null && now - turn.at > LANDS_MS ? { ...turn, at: null, still: {}, asked: {} } : turn);
-
-export function nextTurn(turn, folds, sent, now) {
-  if (!turn) return { folds, at: null, still: {}, asked: {} }; // the first look: folded already, not now
-  const changed = [...new Set([...Object.keys(turn.folds), ...Object.keys(folds)])].filter((id) => turn.folds[id] !== folds[id]);
-  if (!changed.length) return turn;
-  const onWay = Object.entries(sent).filter(([, s]) => !s.applied);
-  return { folds, at: now, still: { ...turn.still, ...Object.fromEntries(changed.map((id) => [id, true])) },
-    asked: onWay.reduce((asked, [id, s]) => withAsked(asked, id, [s.px, s.prev ?? s.px]), turn.asked) };
+export function nextTurn(turn, folds, now) {
+  if (!turn) return { folds, at: null, asked: [] }; // the first look: folded already, not now
+  return JSON.stringify(turn.folds) === JSON.stringify(folds) ? turn : { folds, at: now, asked: [] };
 }
 
 // Asking for the same size again (an open section does, on every draw until it lands) doesn't make the turn longer.
-export const askedIn = (turn, id, px, now) =>
-  turn.at === null || turn.asked[id]?.includes(px) ? turn : { ...turn, at: now, asked: withAsked(turn.asked, id, [px]) };
+export function askedIn(turn, id, px, now) {
+  const ask = `${id} ${px}`;
+  return turn.at === null || turn.asked.includes(ask) ? turn : { ...turn, at: now, asked: [...turn.asked, ask] };
+}
+
+export const endTurn = (turn, now) => (turn.at !== null && Math.abs(now - turn.at) > LANDS_MS ? { ...turn, at: null } : turn); // abs: the clock can be set back
 
 // The column's height (splitColumn's H): the inbox's own (ownH, null before its first measure: 0) plus what each other
 // section drew (shown, from its shared ".h"; px, what the layout gives it, until it shares one). Null while a resize

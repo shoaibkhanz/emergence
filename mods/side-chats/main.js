@@ -73,6 +73,7 @@ export default class SideChats extends View {
   key(k, cx) {
     k = listKey(k); // h/j/k/l beside the arrows
     if (k === "ctrl-l" || k === "escape") return back();
+    if (["up", "down", "enter"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
     const i = this.rows.findIndex((r) => r.slot === this.cur);
     if (k === "up" || k === "down") {
       const j = Math.max(0, Math.min(this.rows.length - 1, i + (k === "up" ? -1 : 1)));

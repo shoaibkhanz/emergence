@@ -229,6 +229,19 @@ describe("splitColumn with folded sections", () => {
     expect(splitColumn({ ...open, H: 600, sized: given, ...ALL })).toEqual({ spaces: 31, side: 41, ports: 487 });
     expect(given).toEqual(sized);
   });
+  test("with the Inbox folded, Ports' dragged height isn't used either: the Inbox is its heading, or its layout's min", () => {
+    const shut = { ...open, sized, ...fold("inbox") };
+    expect(splitColumn(shut)).toEqual({ spaces: 300, side: 120, ports: 339 }); // and the Inbox 41
+    expect(splitColumn({ ...shut, inboxFolded: 95 })).toEqual({ spaces: 300, side: 120, ports: 285 });
+    expect(splitColumn({ ...shut, portsMin: 64 })).toEqual({ spaces: 300, side: 120, ports: 339 }); // only an error
+    expect(splitColumn({ ...shut, portsMin: FOOT_H })).toEqual({ spaces: 300, side: 120, ports: 339 }); // no rows
+    expect(splitColumn({ ...shut, ...fold("inbox", "ports") })).toEqual({ spaces: 300, side: 120, ports: 339 });
+    expect(splitColumn({ ...shut, H: 0 })).toEqual({ spaces: 300, side: 120, ports: 103 }); // before the first measure: what its rows need
+    expect(splitColumn({ ...shut, H: 450 })).toEqual({ spaces: 186, side: 120, ports: 103 }); // Spaces gives way first
+    expect(splitColumn({ ...shut, H: 300 })).toEqual({ spaces: 60, side: 96, ports: 103 }); // then Side chats; the Inbox still has its 41
+    expect(splitColumn({ ...shut, H: 190 })).toEqual({ spaces: 60, side: 0, ports: 103 }); // too short for the floors, as before
+    for (const H of [0, 190, 300, 450, 800]) expect(splitColumn({ ...shut, H, inboxOff: true })).toEqual(splitColumn({ ...open, sized, H, inboxOff: true })); // switched off: as today
+  });
   test("a column too short for everything: Side chats gives way first, then nothing goes under its floor", () => {
     expect(splitColumn({ ...open, H: 186, ...ALL })).toEqual({ spaces: 31, side: 41, ports: 73 }); // just fits, with the Inbox's 41
     expect(splitColumn({ ...open, H: 150, ...ALL })).toEqual({ spaces: 31, side: 5, ports: 73 });
@@ -259,31 +272,31 @@ test("foldsShown: a fold counts only where there's a heading to fold, and not wi
   for (const bad of [undefined, null, "dots", ["spaces"], { spaces: "yes" }]) expect(foldsShown(bad, { portsWant: 73, sideWant: 41, inboxOff: false })).toEqual({});
 });
 
-test("dragsOf: a section that's still folding isn't dragged, nor one at a size asked for while folds changed; another is", () => {
-  const at = (px) => ({ px, from: px, applied: true });
-  const sent = { spaces: at(31), ports: at(487), "side-chats": at(71) }, laid = { spaces: 120, ports: 430, "side-chats": 200 };
-  expect(Object.keys(dragsOf(sent, laid).drags)).toEqual(["spaces", "ports", "side-chats"]);
-  expect(dragsOf(sent, laid, { still: { spaces: true }, asked: { ports: [400, 431], spaces: [1] } }))
-    .toEqual({ drags: { "side-chats": 200 }, sent: { spaces: at(120), ports: at(430), "side-chats": at(200) } });
-  expect(dragsOf(sent, laid, { asked: { ports: [432] } }).drags.ports).toBe(430); // 2 px away: not where it was asked
+import { heightWaits } from "./lib.js";
+test("heightWaits: a folded section's dragged height does, and Ports' with the Inbox folded, unless that's switched off", () => {
+  const waits = (folds, inboxOff = false) => ["spaces", "ports", "side-chats"].filter((id) => heightWaits(id, folds, inboxOff));
+  expect([waits({}), waits({ spaces: true, "side-chats": true }), waits({ ports: true })]).toEqual([[], ["spaces", "side-chats"], ["ports"]]);
+  expect([waits({ inbox: true }), waits({ inbox: true, spaces: true }), waits({ inbox: true }, true), waits({ inbox: true, ports: true }, true)])
+    .toEqual([["ports"], ["spaces", "ports"], [], ["ports"]]);
+  for (const bad of [undefined, null, "inbox", ["inbox"], { inbox: "yes", ports: 1 }]) expect(waits(bad)).toEqual([]);
 });
 
 import { nextTurn, askedIn, endTurn, LANDS_MS } from "./lib.js";
-test("a turn: it starts when the folds change, keeps what was on its way and what's asked for next, and ends a while after the last new size", () => {
-  const first = nextTurn(undefined, { spaces: true }, {}, 5), over = { at: null, still: {}, asked: {} };
-  expect(first).toEqual({ folds: { spaces: true }, ...over }); // already folded at the start: no change
-  expect(nextTurn(first, { spaces: true }, {}, 6)).toBe(first);
-  expect(askedIn(first, "ports", 300, 6)).toBe(first); // no turn: nothing to keep
-  expect(endTurn(first, 99999)).toBe(first);
-  const sent = { ports: { px: 200, prev: 150, from: 100, applied: false }, spaces: { px: 31, from: 31, applied: true } };
-  const turn = nextTurn(first, {}, sent, 10);
-  expect(turn).toEqual({ folds: {}, at: 10, still: { spaces: true }, asked: { ports: [200, 150] } });
-  const asked = askedIn(askedIn(turn, "ports", 300, 20), "spaces", 60, 30);
-  expect(asked).toEqual({ ...turn, at: 30, asked: { ports: [200, 150, 300], spaces: [60] } });
-  expect(askedIn(asked, "ports", 300, 40)).toBe(asked); // asked again on every draw while it lands: no longer wait, no longer list
-  expect(turn.asked).toEqual({ ports: [200, 150] }); // nothing given is changed
-  expect(nextTurn(asked, { inbox: true }, {}, 50)).toEqual({ folds: { inbox: true }, at: 50, still: { spaces: true, inbox: true }, asked: asked.asked });
-  expect(nextTurn(asked, {}, {}, 99999)).toBe(asked); // only endTurn ends it
+test("a turn: it starts when the folds change, and ends a while after the last new size was asked for", () => {
+  const first = nextTurn(undefined, { spaces: true }, 5);
+  expect(first).toEqual({ folds: { spaces: true }, at: null, asked: [] }); // already folded at the start: no turn
+  expect(nextTurn(first, { spaces: true }, 6)).toBe(first);
+  expect([askedIn(first, "ports", 300, 6), endTurn(first, 99999)]).toEqual([first, first]);
+  const turn = nextTurn(first, {}, 10);
+  expect(turn).toMatchObject({ folds: {}, at: 10 });
+  expect(nextTurn(turn, {}, 99999)).toBe(turn); // only endTurn ends it
+  const asked = askedIn(askedIn(turn, "ports", 300, 20), "spaces", 300, 30);
+  expect(asked.at).toBe(30); // the same size for another section is new
+  for (const [id, px] of [["ports", 300], ["spaces", 300]]) expect(askedIn(asked, id, px, 40)).toBe(asked); // asked again on every draw while it lands
+  expect(askedIn(asked, "ports", 301, 40).at).toBe(40);
+  expect(turn).toEqual(nextTurn(first, {}, 10)); // nothing given is changed
+  expect(nextTurn(asked, { inbox: true }, 50)).toEqual({ folds: { inbox: true }, at: 50, asked: [] });
   expect(endTurn(asked, 30 + LANDS_MS)).toBe(asked);
-  expect(endTurn(asked, 31 + LANDS_MS)).toEqual({ folds: {}, ...over });
+  expect(endTurn(asked, 31 + LANDS_MS)).toMatchObject({ folds: {}, at: null });
+  expect(endTurn(asked, 29 - LANDS_MS).at).toBe(null); // the clock was set back
 });

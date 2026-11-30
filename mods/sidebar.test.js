@@ -328,6 +328,102 @@ describe.each(Object.keys(SECTIONS))("folding %s", (name) => {
   });
 });
 
+// A folded section can still hold the keyboard: there was no terminal for back() to give it to, or it was folded some
+// other way. Each key is pressed on every kind of row the section can have, with the section folded and open.
+// acts: the keys that act on its rows. leaves: those that leave or change section, and what each runs.
+const KEYS = {
+  "spaces-plus": { acts: ["up", "down", "left", "right", "enter", "shift-left", "h", "j", "k", "l"], leaves: { "ctrl-j": ["inbox.focus"] } },
+  inbox: { acts: ["up", "down", "enter", "j", "k"], leaves: { "ctrl-k": ["spaces-plus.focus"] } },
+  ports: { acts: ["up", "down", "enter", "left", "j", "k"], leaves: { "ctrl-k": ["inbox.focus"], "ctrl-j": ["side-chats.down"] } },
+  "side-chats": { acts: ["up", "down", "enter", "j", "k"], leaves: {} },
+};
+const BACK = ["pane.focus", { pane: "p1" }];
+const OTHERS = ["ctrl-h", "ctrl-j", "ctrl-k", "x", "tab", "space"]; // whichever of these a section doesn't use does nothing
+
+describe.each(Object.keys(KEYS))("keys in %s, folded with the keyboard still in it", (name) => {
+  const { acts, leaves } = KEYS[name], id = OPENED[name], H = HEADING[name], row = SECTIONS.ports.has.rows[0];
+  // What each can list: Spaces' Other worktrees open, or closed; its repo with a worktree in a space, open or folded.
+  const tree = { name: "shop", branch: "x", ahead: 0, behind: 0, repo: REPO, top: "/r/shop-x", linked: true };
+  const repo = (folded) => ({ ...SECTIONS[name].has, othersOpen: new Set(), foldedSpaces: new Set(folded), seen: new Set(["s1", "s2"]),
+    git: { ...SECTIONS[name].has.git, [JSON.stringify([null, "/r/shop-x"])]: tree } });
+  const LISTS = { "spaces-plus": [() => ({ ...SECTIONS[name].has, othersOpen: new Set(["s1"]) }), () => ({ ...SECTIONS[name].has, othersOpen: new Set() }), () => repo([]), () => repo(["s1"])],
+    ports: [() => ({ rows: [row, { ...row, key: "2:80", port: 80 }] })] }[name] ?? [() => ({})];
+  const rowsOf = (view) => (view.cards ?? view.rows).map((r) => r.key ?? r.address ?? r.slot);
+
+  // The cursor on row n. press(k) says what key k did: what it ran or opened, and what it changed.
+  async function pressing({ list = LISTS[0], n, foldIt }) {
+    const has = list(), s = await live(name, { has, focus: true }), [shop] = stand.herdr.spaces();
+    if (has.seen) stand.herdr.spaces = () => [shop, { id: "s2", name: "x", folder: "/r/shop-x", tabs: [] }];
+    if (name === "side-chats") {
+      const root = stand.herdr.layout(), [chat] = stand.herdr.terminals();
+      root.children[1].children[1].children = [{ id: "side-1" }, { id: "side-2" }];
+      Object.assign(stand.herdr, { layout: () => root, terminals: () => [chat, { ...chat, name: "side-2" }] });
+    }
+    Object.assign(stand.herdr, { focused: () => null, notify: (a) => s.ran.push(["notify", a.title]),
+      exec: async (cmd, args) => { s.ran.push([cmd, args]); return { code: 0, stdout: "", stderr: "" }; } });
+    s.draw();
+    const rows = rowsOf(s.view);
+    s.view.cur = rows[n];
+    s.draw();
+    if (foldIt) { s.click(); s.draw(); expect([s.cx.focus, s.backs()]).toEqual([true, []]); } // back() had nowhere to send it
+    stand.herdr.focused = () => ({ pane: "p1" });
+    s.writes = [];
+    s.took = [];
+    const { view } = s, cursor = () => [view.cur, [...(view.foldedSpaces ?? [])], [...(view.othersOpen ?? [])]];
+    const press = async (k) => {
+      s.ran.length = 0;
+      val(s.draw(), "on_key_down")({ keystroke: k }, s.cx);
+      for (let i = 0; i < 20; i++) await null; // a dialog opens once git has answered, which it does at once here
+      return { ran: s.ran.filter(([c]) => c !== "layout.resize"), cursor: cursor() };
+    };
+    return { s, rows, press, cursor };
+  }
+
+  test("every key that acts on its rows only opens it; the next press does what it does with the section open", async () => {
+    const did = new Set();
+    for (const list of LISTS) for (let i = 0, n = (await pressing({ list, n: 0 })).rows.length; i < n; i++) for (const k of acts) {
+      expect(n).toBeGreaterThan(0); // a folded repo alone is one row
+      const open = await pressing({ list, n: i }), was = open.cursor(), want = await open.press(k);
+      if (want.ran.length || JSON.stringify(want.cursor) !== JSON.stringify(was)) did.add(k);
+      expect(open.s.folds()).toEqual([]);
+      const { s, press } = await pressing({ list, n: i, foldIt: true });
+      expect([i, k, await press(k), s.folds(), s.took]).toEqual([i, k, { ran: [], cursor: was }, [{}], [{}]]);
+      expect(words(s.draw()).length).toBeGreaterThan(H.words.length);
+      expect([i, k, await press(k), s.folds().length]).toEqual([i, k, want, 1]);
+    }
+    expect([...did].sort()).toEqual([...acts].sort()); // each of them does act on some row
+  });
+
+  test("the keys that leave or change section do that without opening it, and the rest still do nothing", async () => {
+    const all = { ...Object.fromEntries(OTHERS.map((k) => [k, null])), ...leaves, "ctrl-l": BACK, escape: BACK };
+    for (const foldIt of [true, false]) for (const [k, ran] of Object.entries(all)) {
+      const { s, press, cursor } = await pressing({ n: 0, foldIt }), was = cursor();
+      expect([k, await press(k), s.folds(), s.took]).toEqual([k, { ran: ran ? [ran] : [], cursor: was }, [], []]);
+      expect(s.state["sidebar.folds"]).toEqual(foldIt ? { [id]: true } : undefined);
+    }
+  });
+});
+
+test("Ports takes the keyboard with an error showing, and the next good look folds it: the next key only opens it", async () => {
+  for (const k of KEYS.ports.acts) {
+    const s = await live("ports", { has: { rows: SECTIONS.ports.has.rows, error: "Couldn't read ports" }, saved: { "sidebar.folds": { ports: true } } });
+    s.draw();
+    await s.give("focus");
+    expect([s.took.length, s.folds()]).toEqual([1, []]); // no heading yet, so nothing to open
+    stand.herdr.exec = async (cmd, args) => ({ code: 0, stderr: "", stdout: cmd === "ps" ? "    7     1 01:00 /usr/bin/node\n"
+      : args.includes("cwd") ? "p7\nn/h/shop\n" : "p7\ncnode\nn127.0.0.1:5173\n" });
+    s.cx.every(5000);
+    await tick();
+    expect([words(s.draw()), s.cx.focus, s.backs(), s.folds()]).toEqual([["Ports", "1", "Working", "0"], true, [], []]);
+    const press = (key) => { val(s.draw(), "on_key_down")({ keystroke: key }, s.cx); };
+    press(k);
+    expect([k, s.ran, s.folds(), s.view.cur]).toEqual([k, [], [{}], "7:5173"]);
+    expect(words(s.draw())).toContain(":5173");
+    press("enter");
+    expect([s.ran, s.folds().length]).toEqual([[["overlay", "port-card"]], 1]);
+  }
+});
+
 describe("folded Spaces", () => {
   const folded = { "sidebar.folds": { spaces: true } };
   test("it still works out its rows and its cursor's row, and shares no cursor without the keyboard", async () => {

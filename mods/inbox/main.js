@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { columnHeight, splitColumn, foldsShown, foldedPx, dragsOf, nextTurn, askedIn, endTurn, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
+import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
@@ -78,6 +78,7 @@ export default class Inbox extends View {
     k = listKey(k); // h/j/k/l beside the arrows
     if (k === "ctrl-k") return run("spaces-plus.focus");
     if (k === "ctrl-l" || k === "escape") return back();
+    if (["up", "down", "enter"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
     const i = this.cards.findIndex((a) => a.address === this.cur);
     if (k === "up" || k === "down") {
       const j = Math.max(0, Math.min(this.cards.length - 1, i + (k === "up" ? -1 : 1)));
@@ -116,17 +117,16 @@ export default class Inbox extends View {
     // What they share: this block's height plus Spaces', Side chats' and Ports' as drawn (lib columnHeight); none while one
     // of them hasn't drawn its new size yet: the next pass fits. The same mismatch MISMATCH_MS on isn't on its way (the
     // column can't hold what was asked): it's taken as drawn. A look is booked then, as nothing else may redraw.
-    // A section the person dragged keeps that size (shared sidebar.sized; lib dragsOf tells a drag from our own resize).
+    // A section the person dragged keeps that size (shared sidebar.sized; lib dragsOf tells a drag from our own resize),
+    // but not in a turn (lib nextTurn), nor one whose dragged size waits (lib heightWaits): those are put back.
     const sections = [[sp, "spaces"], [sc, "side-chats"], [po, "ports"]].filter(([n]) => n && !n.hidden);
     let sized = shared("sidebar.sized") ?? {};
-    const now = Date.now(), showing = shared("sidebar.shown") ?? null; // new each time tabs-plus shows a hidden sidebar
-    if (this.rest === showing) this.turn = endTurn(this.turn, now);
-    this.rest = undefined; // the showing the column is at rest in, once a look fits it with nothing on its way
-    this.turn = nextTurn(this.turn, folds, this.sent ?? {}, now);
-    const d = dragsOf(this.sent ?? {}, Object.fromEntries(sections.map(([n, id]) => [id, n.size?.px ?? 0])),
-      { still: { ...this.turn.still, ...folds }, asked: this.turn.asked });
+    const now = Date.now();
+    this.turn = nextTurn(this.turn, folds, now);
+    const d = dragsOf(this.sent ?? {}, Object.fromEntries(sections.map(([n, id]) => [id, n.size?.px ?? 0])));
     this.sent = d.sent; // kept while the sidebar is hidden: nothing is drawn or sized then, and this copy comes back
-    if (Object.keys(d.drags).length) setShared("sidebar.sized", (sized = { ...sized, ...d.drags })); // used below as is: shared() may lag
+    const drags = Object.entries(d.drags).filter(([id]) => this.turn.at === null && !heightWaits(id, folds, inboxOff));
+    if (drags.length) setShared("sidebar.sized", (sized = { ...sized, ...Object.fromEntries(drags) })); // used below as is: shared() may lag
     const block = (n, key) => ({ px: n.size?.px ?? 0, shown: shared(key) ?? undefined });
     const blocks = [[sp, "spaces.h"], [sc, "side-chats.h"], [po, "ports.h"]].filter(([n]) => n && !n.hidden).map(([n, k]) => block(n, k));
     const sig = JSON.stringify(blocks);
@@ -142,13 +142,14 @@ export default class Inbox extends View {
     // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
     // saved above, so it comes back as itself). Each send is noted for dragsOf. A folded section asks once: the same
     // ask as at the last fit, with nothing it depends on changed, is on its way or was refused (a min that layout()
-    // doesn't show), and asking on every draw could redraw forever.
+    // doesn't show), and asking on every draw could redraw forever. One that has landed (applied) is asked for again:
+    // its size has moved since.
     const tried = {};
     const resize = (n, id, to) => {
       if (!n || to === n.size?.px) return;
       if (folds[id]) {
         tried[id] = JSON.stringify([to, n.size?.px, n.min, H]);
-        if (tried[id] === this.tried?.[id]) return;
+        if (tried[id] === this.tried?.[id] && !this.sent[id]?.applied) return;
       }
       run("layout.resize", { id, px: to });
       this.turn = askedIn(this.turn, id, to, now);
@@ -160,7 +161,11 @@ export default class Inbox extends View {
     resize(sc, "side-chats", side);
     this.tried = tried;
     this.turn = endTurn(this.turn, now);
-    if (Object.values(this.sent).every((s) => s.applied)) this.rest = showing;
+    // Nothing else may draw as a turn runs out, so a look is booked to end it, one at a time (a mismatch above books its own).
+    if (this.turn.at !== null && !this.booked) {
+      this.booked = true;
+      cx.timer.after(this.turn.at + LANDS_MS + 50 - now, (cx) => { this.booked = false; cx.notify(); });
+    }
   }
 
   // This block's own height, measured after every layout pass (fitSpaces adds Spaces' and Ports').

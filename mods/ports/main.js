@@ -200,6 +200,7 @@ export default class Ports extends View {
     if (k === "ctrl-k") return run("inbox.focus");
     if (k === "ctrl-j") return run("side-chats.down");
     if (k === "ctrl-l" || k === "escape") return back();
+    if (["up", "down", "enter", "left"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
     const rows = this.rows, i = rows.findIndex((r) => r.key === this.cur);
     if (k === "up" || k === "down") {
       const j = Math.max(0, Math.min(rows.length - 1, i + (k === "up" ? -1 : 1)));
