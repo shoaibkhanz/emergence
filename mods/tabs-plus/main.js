@@ -1,8 +1,9 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, machines, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, agents, terminals, focused, exec, appHome, keys } from "herdr";
-import { panelOnSwitch } from "./lib.js";
+import { spaces, panes, machines, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, agents, terminals, focused, exec, appHome, keys, setAgentOrder, notify } from "herdr";
+import { panelOnSwitch, sidebarState, openWidth, needsLabel } from "./lib.js";
 import { glyphs } from "./glyphs.js";
+import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 
 // Herdr's tab bar plus the Emergence panels beside Files and Changes.
 // [layout block id in panel-body, label, icon, default panel width px]; a button's tooltip names its key from keys.json
@@ -28,11 +29,9 @@ function find(node, id) {
   return null;
 }
 
-// The sidebar's three sizes, by its width (a dragged edge counts too): open, rail (48, a cell per space) and dots
-// (20, a square per space). ⌘B: folded → open with the keyboard in Spaces; open → fold to the last folded size,
-// but only when the sidebar holds the keyboard (no blur event: spaces-plus.toggle asks Spaces, then the inbox),
-// else it takes the keyboard. ⌘⌥B: one size thinner, dots wrapping to open. A hidden sidebar comes back.
-const sizeOf = (s) => ((s.size?.px ?? Infinity) < 34 ? "dots" : (s.size?.px ?? Infinity) < 160 ? "rail" : "open");
+// The sidebar is open or hidden (lib sidebarState; a dragged edge still counts). ⌘B: open -> hide it (the keyboard
+// stays where it is); hidden -> show it with the keyboard in Spaces. A hidden section isn't drawn and hears no
+// commands, so showing writes shared emergence.opened and the section takes the keyboard when it is drawn again.
 
 // The widest a panel may be: the window (layout px) less the sidebar, the work row's gaps (25) and 200 for the
 // terminal beside it. pr-review's full size leaves the terminal the open sidebar's width (≥ 268), so it fits.
@@ -49,38 +48,48 @@ function back() {
   if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
 }
 
-// ⌘B moves the keyboard with the sidebar (`keys`); ⌘⌥B only changes the size.
-function open(keys) {
-  for (const id of ["brand", "spaces", "sidebar-footer"]) run("layout.show", { id });
-  run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 });
-  if (keys) run("spaces-plus.focus");
+// Never pane.focus here: you may be typing in a panel (Herdr hands the keyboard to the terminal itself when the
+// section holding it is hidden). agent-graph reads the cursors, so a hidden list stops ringing its row.
+function hideSidebar() {
+  const s = find(layout(), "sidebar");
+  if (sidebarState(s) === "open") setShared("sidebar.width", s.size?.px);
+  setShared("spaces.cursor", null);
+  setShared("inbox.cursor", null);
+  run("layout.hide", { id: "sidebar" });
 }
 
-function fold(to = shared("sidebar.folded") ?? "rail", keys = false) {
-  const s = find(layout(), "sidebar");
-  if (!s) return;
-  if (sizeOf(s) === "open") setShared("sidebar.width", s.size?.px);
-  for (const id of ["brand", "sidebar-footer"]) run("layout.hide", { id });
-  run("layout.show", { id: "spaces" }); // the old 14px fold hid it
-  run("layout.resize", { id: "sidebar", px: to === "dots" ? 20 : 48 });
-  setShared("sidebar.folded", to);
-  if (keys) back();
+// id: the section that takes the keyboard ("spaces-plus" | "inbox"), or null to leave it where it is.
+function showSidebar(id) {
+  if (id) setShared("emergence.opened", { id, at: Date.now() });
+  for (const block of ["brand", "spaces", "sidebar-footer"]) run("layout.show", { id: block });
+  run("layout.resize", { id: "sidebar", px: openWidth(shared("sidebar.width")) });
+  run("layout.show", { id: "sidebar" });
 }
 
 function rail() {
-  const s = find(layout(), "sidebar");
-  if (!s) return;
-  if (s.hidden) { run("layout.show", { id: "sidebar" }); return open(true); }
-  if (sizeOf(s) !== "open") return open(true);
-  run("spaces-plus.toggle");
+  if (sidebarState(find(layout(), "sidebar")) === "open") hideSidebar();
+  else showSidebar("spaces-plus");
 }
 
-function thinner() {
-  const s = find(layout(), "sidebar");
-  if (!s) return;
-  if (s.hidden) run("layout.show", { id: "sidebar" });
-  const size = s.hidden ? "open" : sizeOf(s);
-  size === "open" ? fold("rail") : size === "rail" ? fold("dots") : open();
+// Every agent as the Inbox counts them (sub-agents included), with the tabs and parents waiting() reads.
+function agentsNow() {
+  const tabbed = agents(), terms = terminals();
+  return { all: [...tabbed, ...subAgents(terms, new Set(tabbed.map((a) => a.address)))],
+    tabs: new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab])), parents: new Map(terms.map((x) => [x.address, x.parent])) };
+}
+
+// Open: the Inbox takes the keyboard (switched off: its next agent). Hidden: show the sidebar with the Inbox holding
+// the keyboard; with the Inbox switched off nothing shows, and the next agent that needs you is gone to as the
+// Inbox's go() does.
+function attention() {
+  const open = sidebarState(find(layout(), "sidebar")) === "open", off = shared("sidebar.off")?.inbox;
+  if (open) return run(off ? "inbox.next" : "inbox.focus");
+  if (!off) return showSidebar("inbox");
+  const { all, tabs, parents } = agentsNow(), [a] = waiting(all, tabs, parents);
+  if (!a) return notify({ title: "No agent needs you" });
+  if (a.sub) return run("terminal.peek", { terminal: a.address });
+  run("agent.focus", { terminal: a.address });
+  run("pane.focus", { terminal: a.address });
 }
 
 // Updates. The curl install links every mod into a clone of this repo, so this mod can find it: every hour it
@@ -126,12 +135,13 @@ export default class Tabs extends View {
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     this.widths = JSON.parse(localStorage.getItem("widths") ?? "{}");
     // keyboard (layout:emergence): "cmd-shift-a": "tabs-plus.graph" toggles that panel; "tabs-plus.attention" goes to the Inbox (⌘⇧I); "tabs-plus.rail" (⌘B)
-    // and "tabs-plus.thinner" (⌘⌥B) size the sidebar ("tabs-plus.fold" is ⌘B's fold, asked for by spaces-plus or the inbox);
+    // hides or shows the sidebar ("tabs-plus.thinner", ⌘⌥B, does the same until it goes); "tabs-plus.hide" and "tabs-plus.show" do each alone, never moving the keyboard;
     // "tabs-plus.worktrees" (⌘⇧O) lists every worktree of the repo you're in, in Herdr's own dialog (Enter opens one as a space);
     // "tabs-plus.update" applies a pending update (the chip's click).
-    // ⌘⇧I: the keyboard into the Inbox (↑↓ pick, ↵ goes to the agent, Esc back), the sidebar opening if folded.
-    const attention = () => { if (shared("sidebar.off")?.inbox) return run("inbox.next"); const s = find(layout(), "sidebar"); if (!s || sizeOf(s) !== "open") open(false); run("inbox.focus"); };
-    const commands = { attention, rail, thinner, back, fold: () => fold(undefined, true) };
+    const commands = { attention, rail, thinner: rail, back,
+      hide: () => { if (sidebarState(find(layout(), "sidebar")) === "open") hideSidebar(); },
+      show: () => { if (sidebarState(find(layout(), "sidebar")) !== "open") showSidebar(null); } };
+    this.order = null; // the agent order last set while the sidebar was hidden (render)
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c, true); cx.notify(); } });
     this.update = null; // { behind, busy?, error? } once main has commits this clone lacks
     cx.spawn(async (cx) => { await cx.sleep(16); this.checkUpdate(cx); }); // host calls before the first frame never resolve
@@ -273,6 +283,16 @@ export default class Tabs extends View {
     return this.repos.get(k);
   }
 
+  // The Inbox sets the agent order whenever it is drawn, so only a hidden sidebar needs us to: once for the same
+  // agents. Shown again, forget it: the Inbox may have set another by the next hide.
+  keepOrder(hidden) {
+    if (!hidden) { this.order = null; return; }
+    const { all, tabs, parents } = agentsNow(), order = agentOrder(waiting(all, tabs, parents), all);
+    if (JSON.stringify(order) === this.order) return;
+    this.order = JSON.stringify(order);
+    setAgentOrder(order);
+  }
+
   render(cx) {
     this.autoName(cx);
     // Tabs in the order last shown, for Jump (⌘E).
@@ -312,8 +332,10 @@ export default class Tabs extends View {
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
-    const root = layout(), sidebar = find(root, "sidebar"), w = window();
-    // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
+    const root = layout(), sidebar = find(root, "sidebar"), w = window(), side = sidebarState(sidebar);
+    if (side === "folded") hideSidebar(); // an old rail or dots width, saved before the sidebar was open or hidden
+    this.keepOrder(side === "hidden");
+    // A dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
@@ -335,8 +357,18 @@ export default class Tabs extends View {
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click(() => this.toggle(id)).tooltip(key ? `${label} (${glyphs(key)})` : label).child(svg(icon).size(15)).when(named, el => el.child(label));
     };
+    // Hidden only: a button to show the sidebar, and who needs you (the Inbox is hidden with it).
+    const needs = needsLabel(needYou(agents(), terminals())), railKey = bound.find((b) => b.action === "tabs-plus.rail")?.keys;
+    const hiddenOnly = side !== "hidden" ? [] : [
+      h_flex().id("sidebar-show").size(28).flex_none().items_center().justify_center().rounded(8).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", stop).on_click(() => run("tabs-plus.rail")).tooltip(railKey ? `Show the sidebar (${glyphs(railKey)})` : "Show the sidebar")
+        .child(svg("mods/tabs-plus/panel-left.svg").size(15)),
+      ...(needs ? [h_flex().id("sidebar-needs").h(28).px(6).gap(6).flex_none().items_center().rounded(8).text_size(12).text_color(t.blocked).hover(s => s.bg(t.hover))
+        .on_mouse_down("left", stop).on_click(() => run("tabs-plus.attention")).child(div().size(6).rounded(3).bg(t.blocked)).child(needs)] : []),
+    ];
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome)
       .on_mouse_up("left", () => { this.pressed = null; })
+      .children(hiddenOnly)
       .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })

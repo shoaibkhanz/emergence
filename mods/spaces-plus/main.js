@@ -93,7 +93,7 @@ export default class Spaces extends View {
     this.foldedSpaces = new Set(JSON.parse(localStorage.getItem("spaces.folded") ?? "[]"));
     this.trees = {}; // repo -> { list, track, merged }: its worktrees, their branches' ahead/behind, the merged branches
     this.othersOpen = new Set(JSON.parse(localStorage.getItem("spaces.others") ?? "[]")); // repos (main space ids) showing Other worktrees
-    // The keyboard (mod.json focusable): pane.go or spaces-plus.focus gives it; ⌘B asks toggle whether it's here.
+    // The keyboard (mod.json focusable): pane.go or spaces-plus.focus gives it.
     this.fh = cx.focus_handle();
     this.kb = holder({ id: "spaces-plus", panel: false, focus: () => this.fh.focus(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
     this.cur = null; // the cursor's row key
@@ -103,7 +103,6 @@ export default class Spaces extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "focus") this.fh.focus();
-        else if (c === "toggle") run(this.fh.is_focused() ? "tabs-plus.fold" : "inbox.toggle");
         else if (c === "back") back(); // ctrl-l (keys.json mod:spaces-plus: a binding beats on_key_down)
         else if (c === "archive" || c === "delete" || c === "force-delete") this.act(c, cx); // the confirm dialog's choice (see ask)
         else if (c === "ask-archive" || c === "ask-delete") { if (this.menuFor) this.ask(c.slice(4), this.menuFor, cx); } // row-menu

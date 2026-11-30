@@ -75,7 +75,6 @@ export default class Ports extends View {
         else if (c === "down") run("side-chats.down"); // no ports: on to the next section
         else if (c === "up") run("inbox.focus");
         else if (c === "back") back();
-        else if (c === "toggle") run(this.fh.is_focused() ? "tabs-plus.fold" : "side-chats.toggle"); // ⌘B: then Side chats, the last
         cx.notify();
       }
     });

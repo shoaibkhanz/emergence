@@ -48,8 +48,7 @@ export default class SideChats extends View {
         if (c === "focus" || c === "down" || c === "up") {
           if (holdsKeys(this.rows.length, folded())) { this.cur ??= this.rows[0].slot; this.fh.focus(); }
           else if (c === "up") run("ports.up"); // nothing here: on to the section above (the last has none below)
-        } else if (c === "toggle") run(this.fh.is_focused() ? "tabs-plus.fold" : "spaces-plus.focus"); // ⌘B: the last
-        else if (c === "back") back();
+        } else if (c === "back") back();
         cx.notify();
       }
     });

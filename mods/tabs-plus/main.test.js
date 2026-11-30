@@ -1,17 +1,42 @@
 // tabs-plus's panel keys and buttons with stand-ins for Herdr's modules (mods/stand-ins.js): both open a panel, and
 // only Side's key (⌘⇧S) may start anything.
-import { test, expect, beforeEach } from "bun:test";
-import { stand } from "../stand-ins.js";
+import { test, expect, beforeEach, describe } from "bun:test";
+import { stand, colors } from "../stand-ins.js";
 const { default: Tabs } = await import("./main.js");
 
-let ran, set, panel, body;
+// saved: what shared()/setShared() use. calls: every run() as [name] or [name, args]. orders: every setAgentOrder().
+// sidebar: the layout's sidebar node (none by default). queue: the commands nextCommand hands out.
+let ran, set, panel, body, saved, calls, orders, told, sidebar, queue, agentList, terminalList;
+const cx = { spawn: (f) => f(cx), timer: { every() {} }, sleep: () => new Promise(() => {}), notify() {} };
+globalThis.localStorage ??= { getItem: () => null, setItem() {} };
 beforeEach(() => {
-  ran = []; set = [];
+  ran = []; set = []; saved = {}; calls = []; orders = []; told = []; sidebar = undefined; queue = []; agentList = []; terminalList = [];
   panel = { id: "panel", hidden: true, size: { px: 400 } };
   body = { id: "panel-body", active: "files", children: ["files", "usage", "side"].map((id) => ({ id })) };
-  stand.herdr = { run: (name, args) => ran.push([name, ...Object.values(args ?? {})].join(" ")), setShared: (k, v) => set.push([k, v.id]), shared: () => undefined,
-    layout: () => ({ id: "root", children: [{ ...panel, children: [body] }] }) };
+  stand.said = [];
+  stand.herdr = { run: (name, args) => { ran.push([name, ...Object.values(args ?? {})].join(" ")); calls.push(args ? [name, args] : [name]); },
+    setShared: (k, v) => { saved[k] = v; set.push([k, v?.id]); }, shared: (k) => saved[k],
+    layout: () => ({ id: "root", children: [...(sidebar ? [{ id: "sidebar", ...sidebar }] : []), { ...panel, children: [body] }] }),
+    nextCommand: () => (queue.length ? Promise.resolve(queue.shift()) : new Promise(() => {})),
+    setAgentOrder: (o) => orders.push(o), notify: (n) => told.push(n.title),
+    theme: () => colors, spaces: () => [{ id: "s", tabs: [{ id: "t1", changed_at: 1 }, { id: "t2", changed_at: 9 }] }], panes: () => [], machines: () => [],
+    focused: () => undefined, window: () => ({ platform: "linux" }), settings: () => ({ zoom: 1 }), keys: () => [{ action: "tabs-plus.rail", keys: "cmd-b" }],
+    agents: () => agentList, terminals: () => terminalList };
 });
+const view = () => { const v = Object.create(Tabs.prototype); v.init({}, cx); return v; };
+const drawWith = (side, v = view()) => { sidebar = side; calls.length = 0; v.render(cx); return [...calls]; };
+const callsFor = async (command, side) => {
+  sidebar = side; queue = [command]; calls.length = 0;
+  view();
+  await new Promise((r) => setTimeout(r, 0));
+  return [...calls];
+};
+const saidWith = (side, blocked) => {
+  agentList = Array.from({ length: blocked }, (_x, i) => ({ address: `a${i}`, status: "blocked", tab: "t1" }));
+  stand.said = [];
+  drawWith(side);
+  return [...stand.said];
+};
 function open(...how) {
   const tabs = Object.create(Tabs.prototype);
   Object.assign(tabs, { remember() {}, widthOf: () => 400 });
@@ -31,4 +56,98 @@ test("Side: the key that closes the panel asks for nothing", () => {
   body.active = "side";
   expect(open("side", true)).toEqual({ sent: [], set: [], shown: false });
   expect(ran).toEqual(["layout.hide panel"]);
+});
+
+test("⌘B: one press hides an open sidebar, and never moves the keyboard itself", async () => {
+  saved["spaces.cursor"] = { id: "x" };
+  expect(await callsFor("rail", { size: { px: 300 } })).toEqual([["layout.hide", { id: "sidebar" }]]);
+  expect([saved["sidebar.width"], saved["spaces.cursor"], saved["inbox.cursor"]]).toEqual([300, null, null]);
+});
+test("⌘B: one press shows a hidden one at its last open width, and asks Spaces to take the keyboard", async () => {
+  saved["sidebar.width"] = 300;
+  expect(await callsFor("rail", { size: { px: 48 }, hidden: true })).toEqual([["layout.show", { id: "brand" }], ["layout.show", { id: "spaces" }],
+    ["layout.show", { id: "sidebar-footer" }], ["layout.resize", { id: "sidebar", px: 300 }], ["layout.show", { id: "sidebar" }]]);
+  expect(saved["emergence.opened"]).toMatchObject({ id: "spaces-plus" });
+});
+test("⌘⇧I opens a hidden sidebar and asks the Inbox to take the keyboard; with it open, it sends inbox.focus as today", async () => {
+  expect(await callsFor("attention", { size: { px: 268 }, hidden: true })).toContainEqual(["layout.show", { id: "sidebar" }]);
+  expect(saved["emergence.opened"]).toMatchObject({ id: "inbox" });
+  expect(await callsFor("attention", { size: { px: 268 } })).toEqual([["inbox.focus"]]);
+});
+test("hide and show never ask anyone to take the keyboard", async () => {
+  await callsFor("hide", { size: { px: 268 } });
+  await callsFor("show", { size: { px: 268 }, hidden: true });
+  expect(saved["emergence.opened"]).toBeUndefined();
+  expect(calls).toContainEqual(["layout.show", { id: "sidebar" }]);
+});
+test("hide on a hidden sidebar and show on an open one do nothing", async () => {
+  expect(await callsFor("hide", { size: { px: 268 }, hidden: true })).toEqual([]);
+  expect(await callsFor("show", { size: { px: 268 } })).toEqual([]);
+});
+
+describe("⌘⇧I with the Inbox off", () => {
+  const sub = (address, status) => ({ address, status, state: "live", parent: "a", program: { agent: true }, cwd: "/r" });
+  beforeEach(() => { saved["sidebar.off"] = { inbox: true }; });
+  test("hidden: a blocked agent before a newer finished one, with no sidebar and no inbox.next", async () => {
+    agentList = [{ address: "d", status: "done", tab: "t2" }, { address: "b", status: "blocked", tab: "t1" }];
+    expect(await callsFor("attention", { hidden: true })).toEqual([["agent.focus", { terminal: "b" }], ["pane.focus", { terminal: "b" }]]);
+  });
+  test("hidden: a sub-agent's terminal is peeked at", async () => {
+    terminalList = [sub("s", "blocked")];
+    expect(await callsFor("attention", { hidden: true })).toEqual([["terminal.peek", { terminal: "s" }]]);
+  });
+  test("hidden: with none waiting it says so", async () => {
+    expect(await callsFor("attention", { hidden: true })).toEqual([]);
+    expect(told).toEqual(["No agent needs you"]);
+  });
+  test("open: it sends inbox.next as today", async () => {
+    expect(await callsFor("attention", { size: { px: 268 } })).toEqual([["inbox.next"]]);
+  });
+});
+
+describe("the agent order", () => {
+  const blocked = (address) => ({ address, status: "blocked", tab: "t1" });
+  test("hidden: set once for the same agents, again when one changes", () => {
+    const v = view();
+    agentList = [blocked("a")];
+    drawWith({ hidden: true }, v); drawWith({ hidden: true }, v);
+    expect(orders).toEqual([["a"]]);
+    agentList = [blocked("a"), blocked("b")];
+    drawWith({ hidden: true }, v);
+    expect(orders).toEqual([["a"], ["a", "b"]]);
+  });
+  test("open: tabs-plus never sets it, and the next hide sets it again even if the same", () => {
+    const v = view();
+    agentList = [blocked("a")];
+    drawWith({ hidden: true }, v);
+    drawWith({ size: { px: 268 } }, v);
+    expect(orders).toEqual([["a"]]);
+    drawWith({ hidden: true }, v);
+    expect(orders).toEqual([["a"], ["a"]]);
+  });
+});
+
+test("an old rail or dots width is hidden once, and never saved as the open width", () => {
+  const first = drawWith({ size: { px: 48 } });
+  expect(first).toEqual([["layout.hide", { id: "sidebar" }]]);
+  expect(saved["sidebar.width"]).toBeUndefined();
+  expect(drawWith({ size: { px: 48 }, hidden: true })).toEqual([]);
+});
+
+test("the bar says who needs you only while the sidebar is hidden", () => {
+  expect(saidWith({ hidden: true }, 1)).toContain("1 needs you");
+  expect(saidWith({ hidden: true }, 0).join()).not.toContain("need");
+  expect(saidWith({ hidden: false, size: { px: 268 } }, 1).join()).not.toContain("needs you");
+});
+
+test("the hidden-only controls: the button shows the sidebar and names its key, the label runs attention", () => {
+  stand.clicks = {};
+  saidWith({ hidden: true }, 2);
+  calls.length = 0;
+  stand.clicks["sidebar-show"]();
+  stand.clicks["sidebar-needs"]();
+  expect(calls).toEqual([["tabs-plus.rail"], ["tabs-plus.attention"]]);
+  stand.clicks = {};
+  saidWith({ hidden: false, size: { px: 268 } }, 2);
+  expect(stand.clicks["sidebar-show"]).toBeUndefined();
 });

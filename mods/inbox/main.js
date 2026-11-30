@@ -8,7 +8,7 @@ import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
-import { subAgents, needYou } from "./waiting.js";
+import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -38,13 +38,12 @@ const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
 const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
-const RANK = { blocked: 0, done: 1, idle: 2 };
 
 export default class Inbox extends View {
   init(_props, cx) {
     this.shelf = true; // the Settled shelf is open
     cx.timer.every(30000, (cx) => cx.notify()); // the ages
-    // The keyboard (mod.json focusable), as in spaces-plus; toggle is ⌘B's question "is it here?".
+    // The keyboard (mod.json focusable), as in spaces-plus.
     this.fh = cx.focus_handle();
     this.kb = holder({ id: "inbox", panel: false, focus: () => this.fh.focus(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
     this.cur = null; // the cursor's agent address
@@ -54,7 +53,6 @@ export default class Inbox extends View {
         const c = await nextCommand();
         if (c === "focus") isOff() ? run(pastInbox(shared("sidebar.keys"))) : this.fh.focus();
         else if (c === "next") this.cards?.length ? this.go(this.cards[0]) : notify({ title: "No agent needs you" }); // ⌘⇧I with the inbox off
-        else if (c === "toggle") run(this.fh.is_focused() ? "tabs-plus.fold" : "ports.toggle"); // then Ports, then Side chats, asks the same
         else if (c === "back") back(); // ctrl-l (keys.json mod:inbox: a binding beats on_key_down)
         cx.notify();
       }
@@ -190,10 +188,7 @@ export default class Inbox extends View {
     const parent = new Map(terminals().map((x) => [x.address, x.parent]));
     const pane = new Map(panes().map((p) => [p.pane, p]));
     const tabbed = agents(), all = [...tabbed, ...subAgents(terminals(), new Set(tabbed.map((a) => a.address)))]; // + sub-agents (no tab)
-    // Waiting on you: blocked anywhere, else finished or idle where the tab isn't settled. A sub-agent's
-    // finish is its parent's news. Blocked first, then done, then idle; the newest first in each.
-    const cards = all.filter((a) => a.status === "blocked" || (RANK[a.status] !== undefined && !tabs.get(a.tab)?.settled && !parent.get(a.address)))
-      .sort((x, y) => RANK[x.status] - RANK[y.status] || (tabs.get(y.tab)?.changed_at ?? 0) - (tabs.get(x.tab)?.changed_at ?? 0));
+    const cards = waiting(all, tabs, parent); // blocked anywhere, else done or idle in an unsettled tab (shared/waiting.js)
     // The cursor stays on its agent; when that card goes (answered, settled) it takes the card now in its place.
     let i = cards.findIndex((a) => a.address === this.cur);
     if (i < 0) i = Math.min(this.curI ?? 0, cards.length - 1);
@@ -204,7 +199,7 @@ export default class Inbox extends View {
     this.ringed = this.fh.is_focused();
     this.shareCursor("inbox.cursor", this.ringed && this.cur ? { kind: "agent", id: this.cur } : null);
     if (!cards.some((a) => a.address === this.hovered)) this.hovered = null; // gone without a hover-out
-    setAgentOrder([...cards, ...all.filter((a) => !cards.includes(a))].map((a) => a.address)); // ⌘] / ⌘[ walk the inbox first
+    setAgentOrder(agentOrder(cards, all)); // ⌘] / ⌘[ walk the inbox first
     const settled = [...tabs.values()].filter((tab) => tab.settled).sort((x, y) => (y.settled_at ?? 0) - (x.settled_at ?? 0));
     const lead = (tab) => all.find((a) => a.tab === tab.id && !parent.get(a.address));
     const root = v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)

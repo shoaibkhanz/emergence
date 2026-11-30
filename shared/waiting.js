@@ -9,3 +9,14 @@ export const subAgents = (terminals, known) => terminals
 // How many agents need you: the tabs' blocked ones and the blocked sub-agents. The Inbox and the tab bar both say this number.
 export const needYou = (agents, terminals) =>
   [...agents, ...subAgents(terminals, new Set(agents.map((a) => a.address)))].filter((a) => a.status === "blocked").length;
+
+// The Inbox's cards, in its order: blocked anywhere, else finished or idle where the tab isn't settled; a sub-agent's
+// finish is its parent's news. Blocked, then done, then idle; the newest first in each. all: agents() + subAgents();
+// tabs: tab id -> tab; parents: terminal address -> its parent.
+const RANK = { blocked: 0, done: 1, idle: 2 };
+export const waiting = (all, tabs, parents) =>
+  all.filter((a) => a.status === "blocked" || (RANK[a.status] !== undefined && !tabs.get(a.tab)?.settled && !parents.get(a.address)))
+    .sort((x, y) => RANK[x.status] - RANK[y.status] || (tabs.get(y.tab)?.changed_at ?? 0) - (tabs.get(x.tab)?.changed_at ?? 0));
+
+// What ⌘] / ⌘[ walk: the cards' addresses first, then the rest.
+export const agentOrder = (cards, all) => [...cards, ...all.filter((a) => !cards.includes(a))].map((a) => a.address);

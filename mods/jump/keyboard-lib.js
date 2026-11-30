@@ -19,18 +19,21 @@ export function seed(sig) {
 // One frame: sig = { id, panel, shown, held, opened: {id, at}?, back: at?, over: {at, open, went?}? }.
 // Returns the next state and whether to focus: after ms, and "no-dialog" when the wiring must first check that no
 // dialog is open again (a menu closing straight into a confirm).
-//  - opened: tabs-plus opened this panel on purpose (⌘⇧E, its tab) -> take the keyboard.
+//  - opened: tabs-plus opened this panel, or showed this sidebar list, on purpose (⌘⇧E, its tab, ⌘B) -> take the keyboard.
 //  - back: a panel's own window or popup closed -> the side panel showing takes it (panels only).
 //  - over: a dialog took the keyboard from here (held the frame before it opened) and closed without moving you on.
-// A hidden panel neither acts on nor consumes opened/back: shown later, a fresh one still counts.
+// A hidden panel neither acts on nor consumes opened/back: shown later, a fresh one still counts. (A hidden list isn't
+// drawn, so it can't use one up either.)
 export function decide(state, sig, now) {
   let next = { ...state }, focus = null;
-  if (sig.panel && sig.shown) {
+  if (sig.shown) {
     const o = sig.opened;
     if (o && o.at !== state.openedAt) {
       next.openedAt = o.at;
       if (o.id === sig.id && now - o.at < FRESH) focus = { after: 50, check: "none" };
     }
+  }
+  if (sig.panel && sig.shown) {
     if (sig.back && sig.back !== state.backAt) {
       next.backAt = sig.back;
       if (now - sig.back < FRESH) focus ??= { after: 80, check: "none" };

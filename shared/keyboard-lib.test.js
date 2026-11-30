@@ -68,6 +68,17 @@ test("decide: a sidebar list returns after dialogs too", () => {
   expect(run(s, { panel: false, over: { at: 1500, open: false } }, 1500).focus).toEqual({ after: 80, check: "no-dialog" });
 });
 
+test("decide: a sidebar list takes a fresh opened with its id, and ignores an old one, another id and any back", () => {
+  const list = { id: "spaces-plus", panel: false };
+  const s0 = seed({ ...base, ...list });
+  const a = run(s0, { ...list, opened: { id: "spaces-plus", at: 990 } }, 1000);
+  expect(a.focus).toEqual({ after: 50, check: "none" });
+  expect(run(a.state, { ...list, opened: { id: "spaces-plus", at: 990 } }, 1100).focus).toBe(null); // seen
+  expect(run(s0, { ...list, opened: { id: "spaces-plus", at: 990 } }, 3991).focus).toBe(null); // old
+  expect(run(s0, { ...list, opened: { id: "inbox", at: 990 } }, 1000).focus).toBe(null);
+  expect(run(s0, { ...list, back: 990 }, 1000).focus).toBe(null);
+});
+
 test("listKey: hjkl move; other keys unchanged", () => {
   expect(["j", "k", "h", "l"].map(listKey)).toEqual(["down", "up", "left", "right"]);
   expect(listKey("x", false)).toBe("x");
