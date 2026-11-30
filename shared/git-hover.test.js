@@ -1,87 +1,147 @@
 import { test, expect } from "bun:test";
-import { hoverLines, readHover } from "./git-hover.js";
+import { cardParts, readHover } from "./git-hover.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const never = new Promise(() => {});
 
-const base = { branch: "feat/checkout", base: "main", isBase: false, push: 0, pull: 0, behind: 2, conflict: null, agent: null, last: null };
+const base = { branch: "feat/x", base: "main", isBase: false, push: 0, pull: 0, behind: 0, status: { changed: 0, fresh: 0, conflicts: 0 }, conflict: null, agent: null, last: { at: 0, subject: "Draft" } };
+const now = 5 * 3600e3;
 const clean = { changed: 0, fresh: 0, conflicts: 0 };
 
-test("hoverLines: at most three short lines", () => {
-  expect(hoverLines({ ...base, status: { changed: 2, fresh: 1, conflicts: 0 }, agent: { name: "Claude Code", task: "Add address validation" } }, 0))
-    .toEqual(["feat/checkout, 2 behind main", "2 changed, 1 new", "Claude Code is working: Add address validation"]);
-  expect(hoverLines({ ...base, push: 1, behind: 3, status: clean, conflict: { files: 2 }, last: { at: 0, subject: "Draft" } }, 5 * 3600e3))
-    .toEqual(["feat/checkout, 1 to push, 3 behind main", "Would conflict with main: 2 files", "Last commit 5h ago: Draft"]);
-  expect(hoverLines({ ...base, status: { changed: 1, fresh: 0, conflicts: 1 }, conflict: { files: 0 } }, 0)[1])
-    .toBe("1 conflict, 1 changed, would conflict with main");
-  expect(hoverLines({ ...base, branch: "main", isBase: true, behind: 0, status: clean }, 0)).toEqual(["main, up to date", "No uncommitted changes"]);
-  expect(hoverLines({ ...base, branch: "main", isBase: true, behind: 0, pull: 3, status: clean }, 0)[0]).toBe("main, 3 to pull");
-  expect(hoverLines({ ...base, base: null, behind: 0, status: null }, 0)).toEqual(["feat/checkout"]); // slow, and no default branch
+test("cardParts: a branch that would conflict, with a commit to push", () => {
+  expect(cardParts({ ...base, push: 1, behind: 3, conflict: { files: 2 } }, now)).toEqual({ branch: "feat/x", push: 1, pull: 0,
+    files: { text: "Nothing to commit", kind: "quiet" }, main: { text: "Would conflict with main: 2 files", kind: "problem" },
+    latest: { text: "Draft, 5h ago", kind: "commit" } });
+});
+test("cardParts: conflicts to fix come before a possible one", () => {
+  const p = cardParts({ ...base, behind: 4, status: { changed: 3, fresh: 0, conflicts: 2 }, conflict: { files: 2 } }, now);
+  expect([p.files, p.main]).toEqual([{ text: "2 conflicts to fix", kind: "problem" }, { text: "4 behind main", kind: "quiet" }]);
+});
+test("cardParts: uncommitted work and a working agent's task", () => {
+  const p = cardParts({ ...base, status: { changed: 2, fresh: 1, conflicts: 0 }, agent: { name: "Claude Code", task: "Add address validation" } }, now);
+  expect([p.files, p.latest]).toEqual([{ text: "Not committed: 2 changed, 1 new", kind: "todo" }, { text: "Add address validation", kind: "task" }]);
+});
+test("cardParts: says \"or push\" only when it knows, and nothing about files it couldn't read", () => {
+  expect(cardParts(base, now).files.text).toBe("Nothing to commit or push");
+  expect(cardParts({ ...base, push: null }, now).files.text).toBe("Nothing to commit");
+  expect(cardParts({ ...base, status: null }, now).files).toBeNull();
 });
 
-test("hoverLines: counts and words", () => {
-  const f = { ...base, status: { changed: 1, fresh: 0, conflicts: 2 }, conflict: { files: 1 } };
-  expect(hoverLines(f, 0)[1]).toBe("2 conflicts, 1 changed, would conflict with main: 1 file");
-  expect(hoverLines({ ...base, status: clean, conflict: { files: 0 } }, 0)[1]).toBe("Would conflict with main");
+test("cardParts: branch is its name, or detached", () => {
+  expect(cardParts(base, now).branch).toBe("feat/x");
+  expect(cardParts({ ...base, branch: null }, now).branch).toBe("detached");
 });
 
-test("hoverLines: no upstream says nothing, and the default branch may still have something to push", () => {
-  const main = { ...base, branch: "main", isBase: true, behind: 0, status: null };
-  expect(hoverLines({ ...main, push: null, pull: null }, 0)).toEqual(["main"]);
-  expect(hoverLines({ ...main, push: 2, pull: 0 }, 0)).toEqual(["main, 2 to push"]);
-  expect(hoverLines({ ...main, push: 2, pull: 1 }, 0)).toEqual(["main, 2 to push, 1 to pull"]);
-  expect(hoverLines({ ...base, push: null, pull: null, behind: 0, status: null }, 0)).toEqual(["feat/checkout"]);
+test("cardParts: push is a count, 0 for null or 0; pull only on the default branch", () => {
+  const push = (v) => cardParts({ ...base, push: v }, now).push;
+  expect([push(null), push(0), push(1), push(3)]).toEqual([0, 0, 1, 3]);
+  const main = { ...base, branch: "main", isBase: true };
+  const pull = (f, v) => cardParts({ ...f, pull: v }, now).pull;
+  expect([pull(main, null), pull(main, 0), pull(main, 1), pull(main, 4)]).toEqual([0, 0, 1, 4]);
+  expect([pull(base, null), pull(base, 1), pull(base, 4)]).toEqual([0, 0, 0]);
 });
 
-test("hoverLines: detached", () => {
-  expect(hoverLines({ ...base, branch: null, behind: 0, status: null }, 0)).toEqual(["detached"]);
+test("cardParts: files words and counts, leaving out a part that is 0", () => {
+  const files = (status, extra = {}) => cardParts({ ...base, status, ...extra }, now).files;
+  expect(files({ changed: 0, fresh: 0, conflicts: 1 })).toEqual({ text: "1 conflict to fix", kind: "problem" });
+  expect(files({ changed: 5, fresh: 5, conflicts: 2 }).text).toBe("2 conflicts to fix");
+  expect(files({ changed: 1, fresh: 0, conflicts: 0 })).toEqual({ text: "Not committed: 1 changed", kind: "todo" });
+  expect(files({ changed: 0, fresh: 1, conflicts: 0 })).toEqual({ text: "Not committed: 1 new", kind: "todo" });
+  expect(files({ changed: 1, fresh: 1, conflicts: 0 }).text).toBe("Not committed: 1 changed, 1 new");
+  expect(files(clean, { push: 2 })).toEqual({ text: "Nothing to commit", kind: "quiet" });
+  expect(files(clean, { push: 0 })).toEqual({ text: "Nothing to commit or push", kind: "quiet" });
+  expect(files(clean, { push: null })).toEqual({ text: "Nothing to commit", kind: "quiet" });
 });
 
-test("hoverLines: a slow status leaves line 2 out even when a conflict is known", () => {
-  expect(hoverLines({ ...base, status: null, conflict: { files: 2 }, last: { at: 0, subject: "x" } }, 0))
-    .toEqual(["feat/checkout, 2 behind main", "Last commit just now: x"]);
+test("cardParts: main is null on the default branch (any name) and with no base", () => {
+  const busy = { behind: 3, conflict: { files: 2 } };
+  expect(cardParts({ ...base, ...busy, branch: "main", isBase: true }, now).main).toBeNull();
+  expect(cardParts({ ...base, ...busy, branch: "trunk", base: "trunk", isBase: true }, now).main).toBeNull();
+  expect(cardParts({ ...base, ...busy, base: null }, now).main).toBeNull();
 });
 
-test("hoverLines: ages", () => {
-  const age = (ms) => hoverLines({ ...base, status: null, last: { at: 0, subject: "s" } }, ms)[1];
-  expect(age(59e3)).toBe("Last commit just now: s");
-  expect(age(-5e3)).toBe("Last commit just now: s"); // dated in the future
-  expect(age(9 * 60e3)).toBe("Last commit 9m ago: s");
-  expect(age(5 * 3600e3)).toBe("Last commit 5h ago: s");
-  expect(age(3 * 86400e3)).toBe("Last commit 3d ago: s");
+test("cardParts: main words, using the real default branch's name", () => {
+  const main = (extra, name = "main") => cardParts({ ...base, base: name, ...extra }, now).main;
+  expect(main({ conflict: { files: 0 } })).toEqual({ text: "Would conflict with main", kind: "problem" });
+  expect(main({ conflict: { files: 1 } }).text).toBe("Would conflict with main: 1 file");
+  expect(main({ conflict: { files: 2 } }, "develop").text).toBe("Would conflict with develop: 2 files");
+  expect(main({ behind: 3 }, "develop")).toEqual({ text: "3 behind develop", kind: "quiet" });
+  expect(main({ behind: 1 }).text).toBe("1 behind main");
+  expect(main({ behind: 0 })).toBeNull();
+  expect(main({ behind: null })).toBeNull();
+  expect(main({ behind: 3, conflict: { files: 2 }, status: null }).text).toBe("Would conflict with main: 2 files"); // status unknown: still shown
+  expect(main({ behind: 3, conflict: { files: 2 }, status: { ...clean, conflicts: 1 } }).text).toBe("3 behind main");
+  expect(main({ conflict: { files: 2 }, status: { ...clean, conflicts: 1 } })).toBeNull();
 });
 
-test("hoverLines: tasks and subjects collapse whitespace and stop at 72 characters, whole emoji only", () => {
-  const line = (subject) => hoverLines({ ...base, status: null, last: { at: 0, subject } }, 0)[1].replace("Last commit just now: ", "");
+test("cardParts: latest is the task, else the commit with its age, else null", () => {
+  expect(cardParts({ ...base, agent: { name: "Claude Code", task: "Go" } }, now).latest).toEqual({ text: "Go", kind: "task" });
+  expect(cardParts({ ...base, agent: { name: "Claude Code", task: "  \n " } }, now).latest).toEqual({ text: "Draft, 5h ago", kind: "commit" });
+  expect(cardParts({ ...base, agent: { name: "Claude Code", task: "" }, last: null }, now).latest).toBeNull();
+  expect(cardParts({ ...base, last: { at: 0, subject: " \n " } }, now).latest).toBeNull();
+  expect(cardParts({ ...base, last: null }, now).latest).toBeNull();
+  expect(cardParts({ ...base, agent: { name: "Claude Code", task: "Go", status: "working" } }, now).latest).toEqual({ text: "Go", kind: "task" });
+});
+
+test("cardParts: a slow status leaves files out even when a conflict is known", () => {
+  const p = cardParts({ ...base, behind: 2, status: null, conflict: { files: 2 } }, 0);
+  expect([p.files, p.main.text, p.latest.text]).toEqual([null, "Would conflict with main: 2 files", "Draft, just now"]);
+});
+
+test("cardParts: does not change its input", () => {
+  const facts = { ...base, push: 1, behind: 3, conflict: { files: 2 }, agent: { name: "A", task: "t" }, status: { changed: 1, fresh: 1, conflicts: 1 } };
+  const frozen = Object.freeze({ ...facts, status: Object.freeze({ ...facts.status }), agent: Object.freeze({ ...facts.agent }),
+    conflict: Object.freeze({ ...facts.conflict }), last: Object.freeze({ ...facts.last }) });
+  const before = JSON.stringify(frozen);
+  const a = cardParts(frozen, now);
+  expect(JSON.stringify(frozen)).toBe(before);
+  expect(cardParts(frozen, now)).toEqual(a);
+});
+
+test("cardParts: ages", () => {
+  const age = (ms) => cardParts({ ...base, last: { at: 0, subject: "s" } }, ms).latest.text;
+  expect(age(59e3)).toBe("s, just now");
+  expect(age(-5e3)).toBe("s, just now"); // dated in the future
+  expect(age(9 * 60e3)).toBe("s, 9m ago");
+  expect(age(5 * 3600e3)).toBe("s, 5h ago");
+  expect(age(3 * 86400e3)).toBe("s, 3d ago");
+});
+
+test("cardParts: tasks and subjects collapse whitespace and stop at 72 characters, whole emoji only", () => {
+  const line = (subject) => cardParts({ ...base, last: { at: 0, subject } }, 0).latest.text.replace(/, just now$/, "");
   expect(line("fix:\n  the   thing\t\n")).toBe("fix: the thing");
   expect(line("a".repeat(72))).toBe("a".repeat(72));
   expect(line("a".repeat(73))).toBe("a".repeat(71) + "…");
   expect(line("a".repeat(70) + "👨\u{200D}👩\u{200D}👧\u{200D}👦 tail")).toBe("a".repeat(70) + "👨\u{200D}👩\u{200D}👧\u{200D}👦…"); // the family is one character, kept whole
   expect(line("a".repeat(71) + "😀😀")).toBe("a".repeat(71) + "…");
-  const task = "t".repeat(100);
-  expect(line("a".repeat(70) + "👨\u{200D}👩\u{200D}👧\u{200D}👦 tail")).toBe("a".repeat(70) + "👨\u{200D}👩\u{200D}👧\u{200D}👦…");
-  expect(hoverLines({ ...base, status: null, agent: { name: "Claude Code", task } }, 0)[1]).toBe(`Claude Code is working: ${"t".repeat(71)}…`);
+  const task = (t) => cardParts({ ...base, agent: { name: "Claude Code", task: t } }, 0).latest.text;
+  expect(task("t".repeat(100))).toBe("t".repeat(71) + "…");
+  expect(task("go\n  on")).toBe("go on");
+});
+
+test("cardParts: the age is never cut off, even after a subject that was cut", () => {
+  expect(cardParts({ ...base, last: { at: 0, subject: "a".repeat(100) } }, now).latest.text).toBe("a".repeat(71) + "…, 5h ago");
 });
 
 const WHOLE = { family: "👨\u{200D}👩\u{200D}👧\u{200D}👦", flag: "🇯🇵", "skin tone": "👍🏽", keycap: "1️⃣", "heart on fire": "❤️\u{200D}🔥", emoji: "😀" };
-const subjectLine = (subject) => hoverLines({ ...base, status: null, last: { at: 0, subject } }, 0)[1].replace("Last commit just now: ", "");
+const subjectLine = (subject) => cardParts({ ...base, last: { at: 0, subject } }, 0).latest.text.replace(/, just now$/, "");
 
 for (const [name, c] of Object.entries(WHOLE)) {
-  test(`hoverLines: a ${name} at the cut-off is kept whole or left out whole`, () => {
+  test(`cardParts: a ${name} at the cut-off is kept whole or left out whole`, () => {
     expect(subjectLine("a".repeat(70) + c + "bb")).toBe("a".repeat(70) + c + "…"); // the 71st character still fits
     expect(subjectLine("a".repeat(71) + c + "b")).toBe("a".repeat(71) + "…"); // the 72nd is the ellipsis's place
     expect(subjectLine("a".repeat(71) + c)).toBe("a".repeat(71) + c); // exactly 72: not cut
   });
 }
 
-test("hoverLines: works where Intl does not exist (QuickJS), and puts it back", () => {
+test("cardParts: works where Intl does not exist (QuickJS), and puts it back", () => {
   const saved = globalThis.Intl;
   try {
     delete globalThis.Intl;
     expect(typeof Intl).toBe("undefined");
     expect(subjectLine("a".repeat(70) + WHOLE.family + "bb")).toBe("a".repeat(70) + WHOLE.family + "…");
-    expect(hoverLines({ ...base, status: null, agent: { name: "Claude Code", task: "go" } }, 0)[1]).toBe("Claude Code is working: go");
+    expect(cardParts({ ...base, agent: { name: "Claude Code", task: "go" } }, 0).latest.text).toBe("go");
   } finally { globalThis.Intl = saved; }
 });
 
@@ -135,14 +195,14 @@ test("readHover: on the default branch, with no upstream, there is no push, pull
   const facts = await readHover(git, opts());
   expect(facts).toMatchObject({ branch: "main", isBase: true, push: null, pull: null, behind: 0, conflict: null });
   expect(run("merge-tree")(calls)).toEqual([]);
-  expect(hoverLines({ ...facts }, 5000)[0]).toBe("main");
+  expect(cardParts({ ...facts }, 5000).branch).toBe("main");
 });
 
 test("readHover: detached has no branch, and still counts behind and checks for conflicts", async () => {
   const { git } = fake([[/^symbolic-ref --short -q HEAD$/, { code: 1, stdout: "" }]]);
   const facts = await readHover(git, opts());
   expect(facts).toMatchObject({ branch: null, isBase: false, behind: 4, conflict: { files: 1 } });
-  expect(hoverLines(facts, 5000)[0]).toBe("detached, 1 to push, 4 behind main");
+  expect(cardParts(facts, 5000)).toMatchObject({ branch: "detached", push: 1, main: { text: "Would conflict with main: 1 file" } });
 });
 
 test("readHover: a branch read that rejects, or exits with anything but 0 or 1, rejects (and leaves nothing unhandled)", async () => {
@@ -180,7 +240,7 @@ test("readHover: a status slower than the timeout is null, and the rest is still
   const { git } = fake([[/^status /, () => never]]);
   const facts = await readHover(git, opts({ timeout: 5 }));
   expect(facts).toMatchObject({ status: null, branch: "feat/x", last: { subject: "Fix the thing" } });
-  expect(hoverLines(facts, 1000000 + 9 * 60e3)).toEqual(["feat/x, 1 to push, 4 behind main", "Last commit 9m ago: Fix the thing"]);
+  expect(cardParts(facts, 1000000 + 9 * 60e3)).toMatchObject({ branch: "feat/x", push: 1, files: null, main: { text: "Would conflict with main: 1 file" }, latest: { text: "Fix the thing, 9m ago", kind: "commit" } });
 });
 
 test("readHover: a slow conflict check is left out now and ready on the next call", async () => {

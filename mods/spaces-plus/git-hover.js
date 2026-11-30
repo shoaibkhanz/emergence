@@ -1,4 +1,4 @@
-// The hover text for a space or worktree: at most three short lines about its Git state, and the reads behind them.
+// What a space's Git card says (cardParts: branch, files, main, latest), and the reads behind it.
 // No Herdr import. Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI.
 import { parseStatus, defaultBase, conflictsWith } from "./git-read.js";
 
@@ -18,31 +18,41 @@ function age(ms) {
   return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
 }
 
-function branchLine(f) {
-  const parts = [f.branch ?? "detached"];
-  if (f.push > 0) parts.push(`${f.push} to push`);
-  if (f.isBase) {
-    if (f.pull > 0) parts.push(`${f.pull} to pull`);
-    else if (f.pull === 0 && f.push === 0) parts.push("up to date"); // never claimed without an upstream
-  } else if (f.base && f.behind > 0) parts.push(`${f.behind} behind ${f.base}`);
-  return parts.join(", ");
-}
+const clean = (s) => clip(typeof s === "string" ? s : ""); // "" when there is nothing left to show
 
-function changesLine(f) {
+function filesPart(f) {
+  if (!f.status) return null; // too slow: left out, never a "Loading"
   const { conflicts, changed, fresh } = f.status;
-  const parts = [conflicts && plural(conflicts, "conflict"), changed && `${changed} changed`, fresh && `${fresh} new`].filter(Boolean);
-  if (f.conflict && f.base) parts.push(`would conflict with ${f.base}${f.conflict.files ? `: ${plural(f.conflict.files, "file")}` : ""}`);
-  if (!parts.length) return "No uncommitted changes";
-  const text = parts.join(", ");
-  return text[0].toUpperCase() + text.slice(1);
+  if (conflicts > 0) return { text: `${plural(conflicts, "conflict")} to fix`, kind: "problem" };
+  const todo = [changed > 0 && `${changed} changed`, fresh > 0 && `${fresh} new`].filter(Boolean);
+  if (todo.length) return { text: `Not committed: ${todo.join(", ")}`, kind: "todo" };
+  return { text: f.push === 0 ? "Nothing to commit or push" : "Nothing to commit", kind: "quiet" }; // "or push" only when known
 }
 
-export function hoverLines(facts, now) {
-  const lines = [branchLine(facts)];
-  if (facts.status) lines.push(changesLine(facts)); // a status that was too slow leaves the line out, never a "Loading"
-  if (facts.agent) lines.push(`${facts.agent.name} is working: ${clip(facts.agent.task)}`);
-  else if (facts.last) lines.push(`Last commit ${age(now - facts.last.at)}: ${clip(facts.last.subject)}`);
-  return lines;
+function mainPart(f) {
+  if (f.isBase || !f.base) return null;
+  if (f.conflict && !(f.status?.conflicts > 0)) // conflicts to fix come first
+    return { text: `Would conflict with ${f.base}${f.conflict.files ? `: ${plural(f.conflict.files, "file")}` : ""}`, kind: "problem" };
+  return f.behind > 0 ? { text: `${f.behind} behind ${f.base}`, kind: "quiet" } : null;
+}
+
+function latestPart(f, now) {
+  const task = clean(f.agent?.task);
+  if (task) return { text: task, kind: "task" };
+  const subject = f.last ? clean(f.last.subject) : "";
+  return subject ? { text: `${subject}, ${age(now - f.last.at)}`, kind: "commit" } : null; // clipped before the age, so it stays whole
+}
+
+// What a space's card says, as parts for the view to draw. Pure: never changes `facts`.
+export function cardParts(facts, now) {
+  return {
+    branch: facts.branch ?? "detached",
+    push: facts.push > 0 ? facts.push : 0,
+    pull: facts.isBase && facts.pull > 0 ? facts.pull : 0,
+    files: filesPart(facts),
+    main: mainPart(facts),
+    latest: latestPart(facts, now),
+  };
 }
 
 // Answers in time, or null: a lost race, a failed read and a rejected one all leave only this fact out.
@@ -78,7 +88,7 @@ async function lastCommit(git) {
   return m ? { at: Number(m[1]) * 1000, subject: m[2] } : null;
 }
 
-// Facts for hoverLines. Line 1's reads never wait for status; `sleep(ms)` (Herdr has no setTimeout) ends the wait for status
+// Facts for cardParts. The branch, push/pull and last-commit reads never wait for status; `sleep(ms)` (Herdr has no setTimeout) ends the wait for status
 // and the conflict check after `timeout`, but the check carries on so the next hover finds it ready. Rejects only when the
 // branch can't be read, so the caller keeps its old text. `git` gets bare arguments: the caller adds READ.
 export async function readHover(git, { cache, timeout = 400, sleep }) {
