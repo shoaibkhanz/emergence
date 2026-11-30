@@ -60,7 +60,7 @@ beforeEach(() => {
   });
 });
 
-const calls = (el, name) => (typeof el === "string" ? [] : el.calls.filter(([k]) => k === name));
+const calls = (el, name) => (el?.calls ?? []).filter(([k]) => k === name); // none for words, or a part that isn't drawn
 const val = (el, name) => calls(el, name).at(-1)?.[1];
 const inside = (el) => (typeof el === "string" ? [] : el.calls.flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])));
 const all = (el) => [el, ...inside(el).flatMap(all)];
@@ -261,37 +261,54 @@ test("what else a row shows hasn't changed: colours, tooltips, the name's limit,
 });
 
 // What says how wide a part may be: every such call, with what it was given (true: nothing).
-const sizing = (el) => Object.fromEntries(el.calls.filter(([k]) => /^(flex_|w$|w_|min_w|max_w|truncate$)/.test(String(k))).map(([k, a = true]) => [k, a]));
-const FIXED = { flex_none: true };
-// A space row's parts: its slot, icon, name and note, then what's at its end (arrows, count, status), each only if drawn.
-const split = (id) => { const [, , name, note, ...end] = inside(line(row(id))); return { name, note, end }; };
+const sizing = (el) => Object.fromEntries((el?.calls ?? []).filter(([k]) => /^(flex_|w$|w_|min_w|max_w|truncate$)/.test(String(k))).map(([k, a = true]) => [k, a]));
+const FIXED = { flex_none: true }, STATUS = { w: 14, flex_none: true };
+// A space row's parts: its slot, its icon, the name and note in one part, then what's at its end (arrows, count, status),
+// each only if drawn.
+const split = (id) => {
+  const [, , group, ...end] = inside(line(row(id)));
+  return { group, note: inside(group)[1], end };
+};
 const ahead = (id, up, down) => Object.assign(view.git[key(`/r/${id}`)], { ahead: up, behind: down });
+
+test("the name and note share a part that grows from nothing and can shrink to nothing, so it gives way before the rest", () => {
+  const check = (id, texts) => {
+    const { group } = split(id);
+    expect([id, sizing(group), group.calls[0], val(group, "gap"), calls(group, "items_center").length]).toEqual([id, { flex_1: true, min_w: 0 }, ["h_flex"], 8, 1]);
+    expect(inside(group).map(parts)).toEqual(texts);
+  };
+  check("shop", [["shop"], ["spike"]]);
+  check("hotfix", [["hotfix"], ["billing · fix/totals"]]);
+  view.foldedSpaces.add("shop");
+  check("shop", [["shop"], ["spike"]]);
+});
 
 test("a long name can shrink to nothing, is cut with an ellipsis, and is still at most 150 px", () => {
   const long = "a-name-that-is-much-too-long-for-any-row-in-the-sidebar";
   list = list.map((s) => ({ ...s, name: long }));
   const check = (id) => {
-    const { name } = split(id);
-    expect([id, parts(name), sizing(name)]).toEqual([id, [long], { flex_shrink: 1000, min_w: 0, max_w: 150, truncate: true }]);
+    const { group } = split(id);
+    expect([id, sizing(saying(group, long))]).toEqual([id, { flex_shrink: 1, min_w: 0, max_w: 150, truncate: true }]);
   };
   for (const id of IDS) check(id);
   view.foldedSpaces.add("shop");
   check("shop");
 });
 
-test("the note takes the spare space, at the right, and gives way first: to nothing, cut with an ellipsis", () => {
+test("the note takes the spare space beside the name, at the right, and gives way first: to nothing, cut with an ellipsis", () => {
   for (const [id, text] of [["shop", "spike"], ["hotfix", "billing · fix/totals"], ["api", "payments-api"]]) {
     const { note } = split(id);
-    expect([id, parts(note), sizing(note), calls(note, "justify_end").length]).toEqual([id, [text], { flex_1: true, min_w: 0 }, 1]);
-    expect(sizing(saying(note, text))).toEqual({ min_w: 0, truncate: true });
+    expect([id, sizing(note), calls(note, "justify_end").length]).toEqual([id, { flex_1: true, min_w: 0 }, 1]);
+    expect([parts(note), sizing(saying(note, text))]).toEqual([[text], { min_w: 0, truncate: true }]);
   }
 });
 
-test("with no note, or no Git details, the spare space is still there before what's at the end", () => {
+test("with no note, or no Git details, the name's part still takes the spare space, so the status is at the far right", () => {
   for (const id of ["checkout", "notes", "fresh"]) {
-    const { note, end } = split(id);
-    expect([id, parts(note), sizing(note).flex_1, end.length]).toEqual([id, [], true, 1]);
-    expect(end.map(sizing)).toEqual([{ w: 14, flex_none: true }]);
+    const { group, end } = split(id);
+    expect([id, parts(group), sizing(group)]).toEqual([id, [id], { flex_1: true, min_w: 0 }]);
+    expect(inside(group).map((e) => sizing(e).flex_1)).toEqual([undefined]); // only the name, which doesn't grow
+    expect(end.map(sizing)).toEqual([STATUS]);
   }
 });
 
@@ -299,8 +316,8 @@ test("↑ and ↓ are a part of their own that never shrinks, drawn only when th
   for (const id of ["shop", "checkout"]) { // with a note and without
     for (const [up, down, shown] of [[12, 12, ["↑12", "↓12"]], [3, 0, ["↑3"]], [0, 4, ["↓4"]]]) {
       ahead(id, up, down);
-      const { note, end } = split(id);
-      expect([id, parts(note).filter((s) => /[↑↓]/.test(s)), end.length, parts(end[0])]).toEqual([id, [], 2, shown]);
+      const { group, end } = split(id);
+      expect([id, parts(group).filter((s) => /[↑↓]/.test(s)), end.length, parts(end[0])]).toEqual([id, [], 2, shown]);
       expect([sizing(end[0]), val(end[0], "gap"), val(end[0], "text_size"), inside(end[0]).map(sizing)]).toEqual([FIXED, 5, 12, shown.map(() => FIXED)]);
     }
     ahead(id, 0, 0);
@@ -308,23 +325,19 @@ test("↑ and ↓ are a part of their own that never shrinks, drawn only when th
   }
 });
 
-test("after the name and note come the arrows, the count and the status, and the arrows and status never shrink", () => {
+test("after the name and note's part come the arrows, the count and the status, and the arrows and status never shrink", () => {
   view.foldedSpaces.add("shop");
   for (const [state, mark] of [["blocked", []], ["working", [HERDRS("spinner")]], ["done", [HERDRS("check")]], ["idle", []]]) {
     list = list.map((s) => ({ ...s, status: state }));
-    const { name, note, end } = split("shop");
-    expect([name, note, ...end].map(parts)).toEqual([["shop"], ["spike"], ["↑1", "↓2"], ["2 worktrees"], mark]);
-    expect([end[0], end[2]].map(sizing)).toEqual([FIXED, { w: 14, flex_none: true }]);
+    const { group, end } = split("shop");
+    expect([group, ...end].map(parts)).toEqual([["shop", "spike"], ["↑1", "↓2"], ["2 worktrees"], mark]);
+    expect([end[0], end[2]].map(sizing)).toEqual([FIXED, STATUS]);
     expect(inside(end[2]).length).toBe(state === "idle" ? 0 : 1);
   }
 });
 
-test("a folded repo's count can shrink to nothing, cut with an ellipsis, but only once its name has no room left", () => {
+test("a folded repo's count can shrink to nothing, is cut with an ellipsis, and never grows", () => {
   view.foldedSpaces.add("shop");
-  const { name, end: [, count] } = split("shop");
-  const { flex_shrink: ofCount, ...rest } = sizing(count), { flex_shrink: ofName } = sizing(name);
-  expect([parts(count), val(count, "text_size"), val(count, "text_color")]).toEqual([["2 worktrees"], 12, "dim"]);
-  expect(rest).toEqual({ min_w: 0, truncate: true }); // nothing that fixes it, or lets it grow
-  expect(Math.min(ofName, ofCount)).toBeGreaterThanOrEqual(1); // less in all, and flexbox takes up only part of what's over
-  expect(ofName / ofCount).toBeGreaterThanOrEqual(1000);
+  const count = saying(row("shop"), "2 worktrees");
+  expect([sizing(count), val(count, "text_size"), val(count, "text_color")]).toEqual([{ flex_shrink: 1, min_w: 0, truncate: true }, 12, "dim"]);
 });

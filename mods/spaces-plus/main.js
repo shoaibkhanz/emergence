@@ -492,12 +492,15 @@ export default class Spaces extends View {
     });
   }
 
-  // Only what's unusual, after the name (lib.js branchNote): "herdr \u00b7 spike". It takes the row's spare space (with
-  // no base width, so it gives way before the name does); empty, it still keeps what follows at the row's end.
-  note(g, tree, name, t) {
-    const where = g ? branchNote({ name, repo: g.name, branch: g.branch, tree }) : "";
-    return h_flex().flex_1().min_w(0).justify_end().items_center().text_size(12).text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)));
+  // The name, then at the right only what's unusual (lib.js branchNote): "herdr \u00b7 spike". They share one part, with no
+  // base width: it takes the row's spare space, and gives up all its own before the folded count shrinks at all. In it
+  // the note has no base width either, so it gives way before the name.
+  nameAndNote({ w, g, tree }, t) {
+    const note = g ? branchNote({ name: w.name, repo: g.name, branch: g.branch, tree }) : "";
+    return h_flex().flex_1().min_w(0).gap(GAP).items_center()
+      .child(div().flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+      .when(Boolean(note), (el) => el.child(h_flex().flex_1().min_w(0).justify_end().items_center().text_size(12).text_color(t.dim)
+        .child(div().min_w(0).truncate().child(note))));
   }
 
   // Ahead and behind, "\u21912 \u21931": never squeezed, whatever the name.
@@ -564,10 +567,7 @@ export default class Spaces extends View {
               .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(SLOT))
             : slot())
           .child(rowIcon(iconOf(g), t))
-          // 1000 to the count's 1: the name gives way first, so a long one doesn't cut the count short at normal widths.
-          // Neither is under 1: if the factors left add up to less, flexbox takes up only part of what doesn't fit.
-          .child(div().flex_shrink(1000).min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
-          .child(this.note(g, tree, w.name, t))
+          .child(this.nameAndNote({ w, g, tree }, t))
           .when(g?.ahead > 0 || g?.behind > 0, el => el.child(this.arrows(g, t)))
           .when(folded && kids > 0, el => el.child(div().flex_shrink(1).min_w(0).truncate().text_size(12).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
           .child(this.mark(w.status, t)),
