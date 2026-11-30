@@ -57,7 +57,7 @@ const press = (el, name, button, ...a) => calls(el, name).find(([, b]) => b === 
 const OURS = (name) => `mods/spaces-plus/${name}.svg`, HERDRS = (name) => `mods/workspace-chrome/${name}.svg`;
 
 // Spaces' tools: the four buttons in its heading and the filter box under it, drawn and pressed for real. What keys
-// pressed in the box must never do to the list is in mods/sidebar.test.js.
+// pressed in the box must never do to the list is in mods/sidebar-filter.test.js.
 describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's focus and blur events %s)", (_fire, events) => {
   const LABELS = { filter: "Filter", current: "Show the current space", expand: "Expand all", collapse: "Collapse all" };
   const ICONS = { filter: "list-filter", current: "locate-fixed", expand: "chevrons-up-down", collapse: "chevrons-down-up" };
