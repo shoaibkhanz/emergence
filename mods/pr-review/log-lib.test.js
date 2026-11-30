@@ -17,12 +17,13 @@ const gitEnv = (author) => ({
   GIT_AUTHOR_NAME: author, GIT_AUTHOR_EMAIL: "t@example.com", GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
   GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "t@example.com", GIT_COMMITTER_DATE: "2026-01-02T00:00:00Z",
 });
-// The only way these tests run Git. The refusal test passes its own `run`, so it can't start a process.
-function git(dir, args, author = "Test", run = spawnSync) {
+// The only way these tests run Git. The refusal test passes its own `run`, so it can't start a process. `input` goes to
+// Git's stdin (never a shell), for `hash-object --stdin` and `commit -F -`.
+function git(dir, args, author = "Test", run = spawnSync, input = undefined) {
   let real;
   try { real = realpathSync(dir); } catch { throw new Error(`refused: ${dir} doesn't exist`); }
   if (!real.startsWith(ROOT + sep)) throw new Error(`refused: ${real} isn't inside ${ROOT}`);
-  const out = run("git", ["-C", real, "-c", "commit.gpgsign=false", ...args], { env: gitEnv(author), encoding: "utf8" });
+  const out = run("git", ["-C", real, "-c", "commit.gpgsign=false", ...args], { env: gitEnv(author), encoding: "utf8", input });
   if (out.status !== 0) throw new Error(`git ${args.join(" ")}: ${out.stderr || out.error}`);
   return out.stdout;
 }
@@ -34,8 +35,12 @@ test("git helper: refuses this worktree and every folder outside its own, withou
   symlinkSync(import.meta.dir, join(ROOT, "link-out"));
   const outside = [import.meta.dir, join(import.meta.dir, "../.."), process.cwd(), homedir(), tmpdir(), "/", ROOT, join(ROOT, ".."), join(ROOT, "inside/../.."), join(ROOT, "link-out"), join(ROOT, "not-there")];
   for (const dir of outside) expect(() => git(dir, ["status"], "Test", run)).toThrow("refused");
+  for (const dir of outside) expect(() => git(dir, ["hash-object", "-t", "commit", "-w", "--stdin"], "Test", run, "tree x\n")).toThrow("refused");
   expect(calls).toEqual([]);
   git(join(ROOT, "inside"), ["status"], "Test", run);
+  git(join(ROOT, "inside"), ["hash-object", "--stdin"], "Test", run, "some input");
+  expect(calls[1][2].input).toBe("some input");
+  expect(calls.length).toBe(2);
   const [[command, args, { env }]] = calls;
   expect([command, ...args]).toEqual(["git", "-C", join(ROOT, "inside"), "-c", "commit.gpgsign=false", "status"]);
   expect(env).toEqual(gitEnv("Test"));
@@ -45,25 +50,52 @@ test("git helper: refuses this worktree and every folder outside its own, withou
 
 // ---- parseLog ----
 
-const record = ({ oid = "a1", parents = "", author = "Ana", refs = "", trailers = "", subject = "s" } = {}) =>
-  `\x1e${[oid, parents, author, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", refs, trailers, subject].join("\x1f")}\n`;
+// Real-looking commit IDs: 40 lower-case hex characters, as SHA-1 Git prints them.
+const id = (digit) => digit.repeat(40);
+// One commit as `git log -z --format=<LOG_FORMAT>` prints it: 8 fields, each ending in NUL.
+const record = ({ oid = id("a"), parents = "", author = "Ana", refs = "", trailers = "", subject = "s" } = {}) =>
+  `${[oid, parents, author, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", refs, trailers, subject].join("\0")}\0`;
 
-test("LOG_FORMAT: the fields parseLog reads, in order", () => {
-  expect(LOG_FORMAT).toBe("%x1e%H%x1f%P%x1f%an%x1f%aI%x1f%cI%x1f%D%x1f%(trailers:key=Co-authored-by,valueonly,separator=%x1d)%x1f%s");
+test("LOG_FORMAT: 8 fields joined by NUL, in the order parseLog reads them", () => {
+  expect(LOG_FORMAT).toBe("%H%x00%P%x00%an%x00%aI%x00%cI%x00%D%x00%(trailers:key=Co-authored-by,valueonly,separator=%x1d)%x00%s");
+  expect(LOG_FORMAT.split("%x00").length).toBe(8);
 });
 
-test("parseLog: every field, the whole subject, and only Git's own line ending dropped", () => {
-  const out = record({ parents: "p1 p2", author: "A | B", subject: "  two \x1f separators\x1f, and spaces  " }) + record({ oid: "b2", subject: "" });
+test("parseLog: every field exactly as it is, including a subject with spaces, newlines and old separators", () => {
+  const subject = "  two \x1e one \x1f, \x1d and spaces \\0 %x00 \n";
+  const out = record({ parents: `${id("b")} ${id("c")}`, author: " A | B\n", subject }) + record({ oid: id("d"), subject: "" });
   expect(parseLog(out)).toEqual([
-    { oid: "a1", parents: ["p1", "p2"], author: "A | B", at: "2026-01-01T00:00:00Z", committed: "2026-01-02T00:00:00Z", refs: [], agents: [], subject: "  two \x1f separators\x1f, and spaces  " },
-    { oid: "b2", parents: [], author: "Ana", at: "2026-01-01T00:00:00Z", committed: "2026-01-02T00:00:00Z", refs: [], agents: [], subject: "" },
+    { oid: id("a"), parents: [id("b"), id("c")], author: " A | B\n", at: "2026-01-01T00:00:00Z", committed: "2026-01-02T00:00:00Z", refs: [], agents: [], subject },
+    { oid: id("d"), parents: [], author: "Ana", at: "2026-01-01T00:00:00Z", committed: "2026-01-02T00:00:00Z", refs: [], agents: [], subject: "" },
   ]);
-  expect(parseLog(record().trimEnd())[0].subject).toBe("s"); // the last record, with its line ending already trimmed
+  expect(parseLog(record({ oid: "a".repeat(64), parents: "b".repeat(64) }))[0]).toMatchObject({ oid: "a".repeat(64), parents: ["b".repeat(64)] });
 });
 
-test("parseLog: empty records and ones with too few fields are skipped, and nothing throws", () => {
-  expect(parseLog(`\x1e\n\x1ea\x1fb\x1fc\n${record({ oid: "" })}${record({ oid: "ok" })}\x1e`).map((r) => r.oid)).toEqual(["ok"]);
-  for (const nothing of ["", "\n", undefined, null]) expect(parseLog(nothing)).toEqual([]);
+test("parseLog: the final NUL starts no commit, and an unfinished group at the end is skipped", () => {
+  const two = record() + record({ oid: id("b") });
+  expect(parseLog(two).map((r) => r.oid)).toEqual([id("a"), id("b")]);
+  for (const cut of [1, 2, 7, 8, 40, 41]) expect(parseLog(two.slice(0, two.length - cut)).map((r) => r.oid)).toEqual([id("a")]);
+  expect(parseLog(two.slice(0, two.indexOf("\0") + 1)).map((r) => r.oid)).toEqual([]); // 1 field of the first commit
+  expect(parseLog(two + "\0").map((r) => r.oid)).toEqual([id("a"), id("b")]); // an extra NUL isn't a commit
+  expect(parseLog(two + "x\0y").map((r) => r.oid)).toEqual([id("a"), id("b")]);
+});
+
+test("parseLog: a group whose ID or parent isn't a full commit ID ends the list, and nothing after it is trusted", () => {
+  const good = (digit, parents = "") => record({ oid: id(digit), parents });
+  const ids = (out) => parseLog(out).map((r) => r.oid);
+  const bad = [
+    record({ oid: "abc123" }), record({ oid: "A".repeat(40) }), record({ oid: "a".repeat(41) }), record({ oid: "a".repeat(39) }),
+    record({ oid: "a".repeat(63) }), record({ oid: "" }), record({ oid: "g".repeat(40) }), record({ oid: `${id("a")} ` }), record({ oid: `\n${id("a")}` }),
+    record({ parents: "abc" }), record({ parents: `${id("b")} abc` }), record({ parents: `abc ${id("b")}` }), record({ parents: `${id("b")}  ${id("c")}` }),
+    record({ parents: ` ${id("b")}` }), record({ parents: `${id("b")} ` }), record({ parents: id("B") }), record({ parents: `${id("b")}\n${id("c")}` }),
+  ];
+  for (const group of bad) {
+    expect(ids(good("1") + group + good("2"))).toEqual([id("1")]);
+    expect(ids(group + good("2"))).toEqual([]);
+  }
+  // The second parent is wrong, and the commit after it is fine: still stops, so the row it made up can't appear.
+  expect(parseLog(good("1", `${id("2")} nope`) + good("3"))).toEqual([]);
+  for (const nothing of ["", "\0", "\n", "\0\0\0", undefined, null, 5, {}]) expect(parseLog(nothing)).toEqual([]);
 });
 
 test("parseLog: branches, remotes, tags and a HEAD on its own; every remote's HEAD and other refs are left out", () => {
@@ -102,7 +134,7 @@ test("parseLog: real Git output, and lanes drawn from it", () => {
     git(repo, ["commit", "-q", "--allow-empty", "-m", subject, ...(body ? ["-m", body] : [])], author);
     return run("rev-parse", "HEAD").trim();
   };
-  const read = () => parseLog(run("log", "--all", "--topo-order", "--decorate=full", `--format=${LOG_FORMAT}`));
+  const read = () => parseLog(run("log", "-z", "--all", "--topo-order", "--decorate=full", `--format=${LOG_FORMAT}`));
   run("init", "-q", "-b", "main");
   const root = commit("🎉\tfirst \x1f one", "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nCo-authored-by: Codex <codex@openai.com>", "A | B");
   const second = commit("second", "Co-authored-by: Claudette Smith <claude@example.com>");
@@ -130,6 +162,103 @@ test("parseLog: real Git output, and lanes drawn from it", () => {
 
   run("switch", "-q", "--detach");
   expect(names(read()[0])).toEqual(["branch main", "head HEAD", "remote origin/main"]);
+});
+
+// A throwaway repo of its own, and the one way these tests ask Git for the log.
+function newRepo(name) {
+  const repo = join(ROOT, name);
+  mkdirSync(repo);
+  const run = (...args) => git(repo, args);
+  run("init", "-q", "-b", "main");
+  const commit = (subject, { body, author = "Test", cleanup = "strip" } = {}) => {
+    git(repo, ["commit", "-q", "--allow-empty", `--cleanup=${cleanup}`, "-m", subject, ...(body ? ["-m", body] : [])], author);
+    return run("rev-parse", "HEAD").trim();
+  };
+  const raw = (...extra) => run("log", "-z", "--topo-order", "--decorate=full", ...extra, `--format=${LOG_FORMAT}`);
+  return { repo, run, commit, raw };
+}
+
+test("real Git: with -z, the log is one flat list, 8 fields for each commit, each ending in NUL and nothing else", () => {
+  const { repo, run, commit, raw } = newRepo("raw");
+  const one = raw("--all"); // no commits yet: Git prints nothing
+  expect(one).toBe("");
+  const root = commit("one");
+  expect(raw()).toBe([root, "", "Test", "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "HEAD -> refs/heads/main", "", "one", ""].join("\0")); // one commit, no parent, no co-author
+  git(repo, ["commit", "-q", "--allow-empty", "--allow-empty-message", "-F", "-"], "Test", spawnSync, ""); // an empty subject
+  commit("with agents", { body: "Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\nCo-authored-by: Codex <codex@openai.com>" });
+  run("tag", "v1");
+  run("switch", "-q", "-c", "side", root);
+  commit("🎉\tside");
+  run("switch", "-q", "main");
+  run("merge", "-q", "--no-ff", "-m", "merge", "side");
+  run("update-ref", "refs/remotes/origin/main", "HEAD");
+
+  const out = raw("--all");
+  const fields = out.split("\0");
+  expect(fields.pop()).toBe(""); // nothing after the last NUL
+  const listed = run("rev-list", "--parents", "--all", "--topo-order").trim().split("\n").map((line) => line.split(" "));
+  expect(listed.length).toBe(5);
+  expect(fields.length).toBe(8 * listed.length);
+  listed.forEach(([oid, ...parents], i) => {
+    const [got, gotParents, author, at, committed, refs, trailers, subject] = fields.slice(8 * i, 8 * i + 8);
+    expect([got, gotParents]).toEqual([oid, parents.join(" ")]);
+    expect(author).toBe("Test");
+    expect(at).toMatch(/^2026-01-01T00:00:00Z$/);
+    expect(committed).toMatch(/^2026-01-02T00:00:00Z$/);
+    expect(subject.includes("\n")).toBe(false);
+    expect(refs.includes("\n") || trailers.includes("\n")).toBe(false);
+  });
+  expect(out.includes("\n")).toBe(false); // nothing between commits but the NULs
+  expect(listed.map((parents) => parents.length - 1).sort()).toEqual([0, 1, 1, 1, 2]); // a root, a merge and chains
+  expect(parseLog(out).map((r) => [r.oid, ...r.parents].join(" "))).toEqual(listed.map((line) => line.join(" ")));
+  expect(parseLog(out).filter((r) => r.subject === "").length).toBe(1);
+});
+
+test("real Git: text that looks like a separator, a NUL or a made-up row stays inside its own commit", () => {
+  const { repo, run, commit, raw } = newRepo("forge");
+  const [f1, f2, f3, f4, f5, f6] = ["1", "2", "3", "4", "5", "6"].map(id);
+  const row = (oid, parent) => `${oid}\x1f${parent}\x1fMallory\x1f2026-01-01T00:00:00Z\x1f2026-01-01T00:00:00Z\x1f\x1f\x1ffake`;
+  const expected = []; // oldest first: what parseLog must read for each commit
+  let tip = null;
+  const add = (subject, { author = "Test", agents = [], ...options } = {}) => {
+    const oid = commit(subject, { author, ...options });
+    expected.push({ oid, parents: tip ? [tip] : [], author, agents, subject });
+    tip = oid;
+  };
+  add("root");
+  add(`old\x1e${row(f1, f2)}`);                                          // the old separators and a made-up row, in a subject
+  add("name", { author: `N\x1e${row(f3, f4)}\x1dM` });                   // and in an author's name
+  add("a \\0 and %x00 and \x1d and \x1e", {                              // NUL look-alikes, and a co-author line with them
+    agents: ["Claude", "Codex"],
+    body: `Co-authored-by: Claude \x1e${row(f5, f6)}\x1d Codex <x@y>\nCo-authored-by: Pi Jones <p@y>`,
+  });
+  add(" kept", { cleanup: "verbatim" });                                 // a space at the start of a subject is kept
+  add("🎉 ok\ttab");
+  add("last one");
+
+  const rows = parseLog(raw());
+  expect(rows.map(({ oid, parents, author, agents, subject }) => ({ oid, parents, author, agents, subject }))).toEqual([...expected].reverse());
+  for (const forged of [f1, f2, f3, f4, f5, f6]) expect(rows.some((r) => r.oid === forged || r.parents.includes(forged))).toBe(false);
+
+  // A commit object with a NUL in its message, made through `hash-object`. Git cuts the subject there. The next commit is still right.
+  const tree = run("rev-parse", "HEAD^{tree}").trim();
+  const message = `first\0hidden\x1e${row(f1, f2)}\n`;
+  const object = `tree ${tree}\nparent ${tip}\nauthor Test <t@example.com> 1767225600 +0000\ncommitter Test <t@example.com> 1767225600 +0000\n\n${message}`;
+  const made = git(repo, ["hash-object", "-t", "commit", "-w", "--literally", "--stdin"], "Test", spawnSync, object).trim();
+  run("update-ref", "refs/heads/main", made);
+  const after = commit("after the NUL");
+  const withNul = parseLog(raw());
+  expect(withNul.slice(0, 3).map(({ oid, parents, subject }) => ({ oid, parents, subject }))).toEqual([
+    { oid: after, parents: [made], subject: "after the NUL" },
+    { oid: made, parents: [tip], subject: "first" },
+    { oid: tip, parents: [expected.at(-2).oid], subject: "last one" },
+  ]);
+  expect(withNul.length).toBe(rows.length + 2);
+
+  // The output cut short, as a killed process would leave it: the last commit is lost and the rest is right.
+  const whole = raw();
+  expect(parseLog(whole.slice(0, -5)).length).toBe(rows.length + 1);
+  expect(parseLog(whole.slice(0, -5)).map((r) => r.oid)).toEqual(withNul.slice(0, -1).map((r) => r.oid));
 });
 
 // ---- withUncommitted ----

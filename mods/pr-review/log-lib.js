@@ -1,8 +1,12 @@
 // The Git log's data: `git log` output becomes commits, uncommitted work becomes rows, and rows become lanes.
 // It never runs Git, imports nothing, and never changes what it's given.
 
-export const LOG_FORMAT = "%x1e%H%x1f%P%x1f%an%x1f%aI%x1f%cI%x1f%D%x1f%(trailers:key=Co-authored-by,valueonly,separator=%x1d)%x1f%s";
+// The fields of one commit, joined by NUL. Always used with `git log -z`, which ends each commit with a NUL too, so the
+// output is one flat list: 8 fields for each commit. Git never prints a NUL inside text, so nothing a commit says (its
+// subject, name or co-author line) can add a field, a commit or a parent.
+export const LOG_FORMAT = ["%H", "%P", "%an", "%aI", "%cI", "%D", "%(trailers:key=Co-authored-by,valueonly,separator=%x1d)", "%s"].join("%x00");
 const FIELDS = 8;
+const FULL_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 // Agents that sign commits as a co-author, by the word their name starts with, in lower case. agent-graph's list
 // is its own, and a mod can't import from another.
@@ -28,21 +32,31 @@ function refOf(text) {
   return null;
 }
 
-// `git log --decorate=full --format=<LOG_FORMAT>` output -> commits. Records with too few fields are skipped.
+// `git log -z --decorate=full --format=<LOG_FORMAT>` output -> commits. Every field is kept exactly as Git printed it
+// (the subject isn't trimmed). The text after the last NUL isn't a commit, and nor is a group cut short. If a commit's
+// ID or one of its parents isn't a full commit ID, the output isn't what we asked for: it stops there, and only the
+// commits before it are returned. It never throws.
 export function parseLog(out) {
-  return (out ?? "").split("\x1e")
-    .map((record) => record.replace(/\n$/, "").split("\x1f"))
-    .filter((fields) => fields.length >= FIELDS && fields[0])
-    .map(([oid, parents, author, at, committed, refs, coAuthors, ...subject]) => ({
+  const fields = (typeof out === "string" ? out : "").split("\0");
+  fields.pop(); // what follows the last NUL: nothing, or a commit that never finished
+  const commits = [];
+  for (let i = 0; i + FIELDS <= fields.length; i += FIELDS) {
+    const [oid, parents, author, at, committed, refs, coAuthors, subject] = fields.slice(i, i + FIELDS);
+    const parentIds = parents === "" ? [] : parents.split(" ");
+    if (![oid, ...parentIds].every((id) => FULL_ID.test(id))) break;
+    commits.push({
       oid,
-      parents: parents.split(" ").filter(Boolean),
+      parents: parentIds,
       author,
       at,
       committed,
       refs: refs.split(", ").map(refOf).filter(Boolean),
+      // A co-author value can hold a %x1d itself. That only splits it into more names, for this commit's agents.
       agents: [...new Set(coAuthors.split("\x1d").map(agentOf).filter(Boolean))],
-      subject: subject.join("\x1f"),
-    }));
+      subject,
+    });
+  }
+  return commits;
 }
 
 // Adds a row for each worktree with changes, just before its HEAD commit, or first if that isn't loaded.
