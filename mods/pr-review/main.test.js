@@ -5,10 +5,10 @@ import { stand } from "../stand-ins.js";
 const { default: PrReview } = await import("./main.js");
 
 const START = Date.now(), LATER = 5000; // LATER: long after layout() has caught up
-let sidebar, panel, saved, calls, view, realWindow;
+let sidebar, panel, saved, calls, wrote, view, realWindow; // calls: what the last press ran; wrote: the keys it shared
 const lands = (to) => { if ("sidebar" in to) sidebar = to.sidebar; if ("panel" in to) panel = to.panel; };
 const clock = (ms) => setSystemTime(START + ms);
-const press = () => { calls = []; view.widen(); return calls; };
+const press = () => { calls = []; wrote = []; view.widen(); return calls; };
 const resize = (px) => ["layout.resize", { id: "panel", px }];
 const HIDE = ["tabs-plus.hide"], SHOW = ["tabs-plus.show"];
 const OPEN = { size: { px: 300 } }, HIDDEN = { size: { px: 300 }, hidden: true };
@@ -21,7 +21,7 @@ beforeEach(() => {
   sidebar = OPEN; panel = 860; saved = {}; calls = [];
   stand.herdr = {
     layout: () => ({ id: "root", children: [...(sidebar ? [{ id: "sidebar", ...sidebar }] : []), { id: "panel", size: { px: panel } }] }),
-    shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; },
+    shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; wrote.push(k); },
     run: (...a) => { calls.push(a); if (a[1]?.id === "panel") calls.wide = saved["pr-review.wide"]; }, // what tabs-plus reads as the panel resizes
   };
   view = Object.assign(Object.create(PrReview.prototype), { zoom: 1 });
@@ -65,11 +65,7 @@ describe("full size and back", () => {
     expect([...press()]).toEqual([resize(860)]);
     lands({ sidebar: OPEN, panel: 860 }); clock(2 * LATER);
     press();
-    lands({ sidebar: undefined, panel: FULL }); // gone straight after our hide, then (below) long after
-    expect([...press()]).toEqual([resize(860)]);
-    lands({ sidebar: OPEN, panel: 860 }); clock(3 * LATER);
-    press();
-    lands({ sidebar: undefined, panel: FULL }); clock(4 * LATER);
+    lands({ sidebar: undefined, panel: FULL }); clock(3 * LATER);
     expect([...press()]).toEqual([resize(860)]);
   });
 });
@@ -82,62 +78,68 @@ describe("at full size, the person showed the sidebar: back only resizes the pan
   });
   const shows = () => { saved["sidebar.shown"] = Date.now(); sidebar = OPEN; }; // ⌘B: tabs-plus' showSidebar
   test("with ⌘B", () => { clock(LATER); shows(); expect([...press()]).toEqual([resize(860)]); });
-  test("with ⌘B, at once", () => { clock(100); shows(); clock(200); expect([...press()]).toEqual([resize(860)]); });
-  test("another way, which writes no sidebar.shown", () => { clock(LATER); sidebar = OPEN; expect([...press()]).toEqual([resize(860)]); });
-  test("and is dragging it narrow, so tabs-plus is about to hide it", () => { clock(LATER); sidebar = { size: { px: 199 } }; expect([...press()]).toEqual([resize(860)]); });
+  test("with ⌘B, at once", () => { clock(100); shows(); clock(500); expect([...press()]).toEqual([resize(860)]); });
+  test("another way, which writes no sidebar.shown", () => { clock(500); sidebar = OPEN; expect([...press()]).toEqual([resize(860)]); });
+  test("and is dragging it narrow, so tabs-plus is about to hide it", () => { clock(500); sidebar = { size: { px: 199 } }; expect([...press()]).toEqual([resize(860)]); });
   test("and hid it again: now it's theirs", () => { clock(LATER); shows(); clock(LATER + 2000); sidebar = HIDDEN; expect([...press()]).toEqual([resize(860)]); });
 });
 
-describe("pressed again before layout() catches up", () => {
-  // What layout() may say at the next press: none of the last one's changes, or only the panel's (the sidebar's go
-  // through tabs-plus, so they can land later), or only the sidebar's.
-  const cases = { neither: {}, "only the panel": { panel: 860 }, "only the sidebar": { sidebar: OPEN } };
-  for (const [name, landed] of Object.entries(cases)) {
-    test(`full, back, full, with ${name} back yet: the old width and the sidebar still come back`, () => {
-      press();
-      lands({ sidebar: HIDDEN, panel: FULL }); clock(LATER);
-      press();
-      lands(landed); clock(LATER + 200);
-      expect([...press()]).toEqual([HIDE, resize(FULL)]); // our show is still on its way: it must be hidden again
-      saved["sidebar.shown"] = Date.now(); // tabs-plus handles that show, then the hide: not the person showing it
-      lands({ sidebar: HIDDEN, panel: FULL }); clock(2 * LATER);
-      expect([...press()]).toEqual([resize(860), SHOW]);
-    });
-  }
-  for (const [name, landed] of Object.entries({ neither: {}, "only the panel": { panel: FULL }, "only the sidebar": { sidebar: HIDDEN } })) {
-    test(`full, back, with ${name} at full size yet: the sidebar it's hiding is shown again`, () => {
-      press();
-      lands(landed); clock(200);
-      expect([...press()]).toEqual([resize(860), SHOW]);
-    });
-  }
-  test("full, back, full, back, all before layout() moves at all", () => {
-    expect([press(), press(), press(), press()].map((c) => [...c])).toEqual([[HIDE, resize(FULL)], [resize(860), SHOW], [HIDE, resize(FULL)], [resize(860), SHOW]]);
-  });
-  test("full, back, full, with the first full size landing only before the third press", () => {
-    press(); press();
-    lands({ sidebar: HIDDEN, panel: FULL }); clock(200);
-    expect([...press()]).toEqual([HIDE, resize(FULL)]);
-    clock(LATER);
+describe("a press within 500 ms of the last one that counted is ignored", () => {
+  const ignored = () => { const wide = saved["pr-review.wide"]; expect([...press()]).toEqual([]); expect(wrote).toEqual([]); expect(saved["pr-review.wide"]).toBe(wide); };
+  test("after going full: at 499 ms it stays full size, at 500 ms it goes back", () => {
+    press();
+    lands({ sidebar: HIDDEN, panel: FULL }); clock(499);
+    ignored();
+    expect(view.wideFrom).toBeTruthy();
+    clock(500);
     expect([...press()]).toEqual([resize(860), SHOW]);
   });
-  test("full, back, full: our late show isn't the person's, but one they make later, and hide again, still is", () => {
+  test("after going back: at 499 ms it stays back, at 500 ms it goes full, and the next back restores the panel and the sidebar", () => {
     press();
     lands({ sidebar: HIDDEN, panel: FULL }); clock(LATER);
-    press(); clock(LATER + 200);
     press();
-    saved["sidebar.shown"] = Date.now(); clock(2 * LATER); // ours, then our hide
-    saved["sidebar.shown"] = Date.now(); sidebar = OPEN; clock(3 * LATER); // ⌘B
-    sidebar = HIDDEN; clock(4 * LATER); // and ⌘B again
-    expect([...press()]).toEqual([resize(860)]);
+    saved["sidebar.shown"] = Date.now(); lands({ sidebar: OPEN, panel: 860 }); clock(LATER + 499);
+    ignored();
+    expect(view.wideFrom).toBeFalsy();
+    clock(LATER + 500);
+    expect([...press()]).toEqual([HIDE, resize(FULL)]);
+    lands({ sidebar: HIDDEN, panel: FULL }); clock(LATER + 1000);
+    expect([...press()]).toEqual([resize(860), SHOW]);
   });
-  test("later on, layout() is believed: a panel dragged and a sidebar hidden since are kept", () => {
+  test("an ignored press doesn't restart the 500 ms", () => {
     press();
-    lands({ sidebar: HIDDEN, panel: FULL }); clock(LATER);
+    lands({ sidebar: HIDDEN, panel: FULL }); clock(400);
+    ignored();
+    clock(500);
+    expect([...press()]).toEqual([resize(860), SHOW]);
+  });
+  test("full, back, full, back, 500 ms apart: our own show isn't taken for the person's", () => {
     press();
-    lands({ sidebar: HIDDEN, panel: 700 }); clock(2 * LATER);
+    lands({ sidebar: HIDDEN, panel: FULL }); clock(500);
+    press();
+    saved["sidebar.shown"] = Date.now(); lands({ sidebar: OPEN, panel: 860 }); clock(1000); // tabs-plus handled our show
+    press();
+    lands({ sidebar: HIDDEN, panel: FULL }); clock(1500);
+    expect([...press()]).toEqual([resize(860), SHOW]);
+  });
+  test("the first press counts whatever the clock says, and so does one after the clock was set back", () => {
+    setSystemTime(new Date(100));
+    expect([...press()]).toEqual([HIDE, resize(FULL)]);
+    lands({ sidebar: HIDDEN, panel: FULL }); clock(0);
+    expect([...press()]).toEqual([resize(860), SHOW]);
+    lands({ sidebar: OPEN, panel: 860 }); clock(-LATER);
+    expect([...press()]).toEqual([HIDE, resize(FULL)]);
+  });
+});
+
+describe("any other press goes by layout() alone", () => {
+  test("a panel dragged and a sidebar hidden since the last back are kept", () => {
+    press();
+    lands({ sidebar: HIDDEN, panel: FULL }); clock(500);
+    press();
+    lands({ sidebar: HIDDEN, panel: 700 }); clock(1000);
     expect([...press()]).toEqual([resize(2000 - 25 - 268)]);
-    lands({ panel: 1707 }); clock(3 * LATER);
+    lands({ panel: 1707 }); clock(1500);
     expect([...press()]).toEqual([resize(700)]);
   });
 });

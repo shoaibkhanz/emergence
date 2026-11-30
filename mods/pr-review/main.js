@@ -25,7 +25,7 @@ const holds = (it, ri) => (it.k === "row" && it.ri === ri) || (it.k === "pair" &
 const STATES = [["open", "Open"], ["closed", "Closed"], ["all", "All"]];
 const BLOCK = "prs"; // this mod's block id in the layout's panel-body stack
 const NARROW = 760; // panel width below which it drills down: list → PR → diff
-const LAG_MS = 1000; // how long after a press layout() may still be catching up with it (widen)
+const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -186,26 +186,22 @@ export default class PrReview extends View {
   // stays here), the terminal keeps its width on the left, the PR takes the rest. Again: the panel's old width, and
   // the sidebar if this hid it and it's still hidden: not once you've shown it (shared sidebar.shown), even if you
   // then hid it yourself.
-  // layout() can lag behind run(), and tabs-plus can hide or show later than the panel resizes: for LAG_MS after a
-  // press, the next one goes by what that press asked for (wideSent; hidden only if it asked).
+  // layout() lags a little behind run(), so a press within WIDEN_MS of the last one that counted (a double-click) is
+  // ignored: every other press finds layout() caught up.
   widen() {
+    if (Math.abs(Date.now() - this.widenedAt) < WIDEN_MS) return; // none yet: NaN, so it counts; abs: the clock may be set back
+    this.widenedAt = Date.now();
     const s = find(layout(), "sidebar"), from = this.wideFrom, shown = shared("sidebar.shown");
-    const last = this.wideSent && Date.now() - this.wideSent.at < LAG_MS ? this.wideSent : null;
-    const hidden = last?.hidden ?? Boolean(s?.hidden);
     setShared("pr-review.wide", !from); // tabs-plus doesn't remember the PRs width while it's full size
     if (from) {
-      const show = Boolean(s) && from.hid && hidden && (shown === from.shown || shown <= from.ours);
       run("layout.resize", { id: "panel", px: from.px });
-      if (show) run("tabs-plus.show");
-      this.wideSent = { px: from.px, hidden: show ? false : undefined, at: Date.now() };
+      if (from.hid && s?.hidden && shown === from.shown) run("tabs-plus.show");
       return void (this.wideFrom = null);
     }
-    const { hide, px } = fullSize({ ...sidebarOf(s && { ...s, hidden }, shared("sidebar.width")), window: window.viewport_size().width, zoom: this.zoom });
-    // ours: our own last show may not have written sidebar.shown yet, so one up to then isn't taken for yours.
-    this.wideFrom = { px: last?.px ?? find(layout(), "panel")?.size?.px ?? 860, hid: hide, shown, ours: last?.hidden === false ? last.at + LAG_MS : 0 };
+    const { hide, px } = fullSize({ ...sidebarOf(s, shared("sidebar.width")), window: window.viewport_size().width, zoom: this.zoom });
+    this.wideFrom = { px: find(layout(), "panel")?.size?.px ?? 860, hid: hide, shown };
     if (hide) run("tabs-plus.hide");
     run("layout.resize", { id: "panel", px });
-    this.wideSent = { hidden: hide ? true : undefined, at: Date.now() };
   }
 
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.
