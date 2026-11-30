@@ -90,7 +90,7 @@ export default class Inbox extends View {
   fitSpaces(cx, need) {
     const ms = machines().length, sp = find(layout(), "spaces"), po = find(layout(), "ports"), sc = find(layout(), "side-chats");
     if (!sp || sp.hidden) return;
-    const spacesWant = shared("spaces.want") ?? 45 + (Math.max(spaces().length, 1) + (ms > 1 ? ms : 0)) * 30;
+    const spacesWant = shared("spaces.want") ?? 45 + (Math.max(spaces().length, 1) + (ms > 1 ? ms : 0)) * 28;
     const portsMin = po ? shared("ports.want") ?? PORTS_FALLBACK : 0;
     const sideWant = sc ? shared("side-chats.want") ?? 0 : 0;
     // What they share: this block's height plus Spaces', Side chats' and Ports' as drawn (lib columnHeight); none while one

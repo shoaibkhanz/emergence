@@ -1,5 +1,5 @@
-// The sidebar's sections draw to one rhythm, but mods can't import each other, so each keeps its own copy of the
-// sizes. This holds the copies together: change one and this fails until the others match.
+// The sidebar's sections draw to one rhythm (Spaces' rows are a little shorter), but mods can't import each other, so
+// each keeps its own copy of the sizes. This holds the copies together: change one and this fails until the others match.
 import { describe, test, expect } from "bun:test";
 import { stand, colors, initCx } from "./stand-ins.js";
 import * as spaces from "./spaces-plus/lib.js";
@@ -12,7 +12,8 @@ test("the sidebar's sections share a header, a row, an empty line, a foot and th
     expect(m.HEADER_H).toBe(41);
     expect(m.EMPTY_H).toBe(32);
   }
-  for (const m of [spaces, inbox, side, ports]) expect(m.ROW_H).toBe(30);
+  for (const m of [inbox, side, ports]) expect(m.ROW_H).toBe(30);
+  expect([spaces.ROW_H, spaces.SUB_ROW_H]).toEqual([28, 28]); // Spaces' own: quieter rows, all one height
   expect(ports.FOOT_H).toBe(inbox.FOOT_H);
   expect(spaces.LIST_PAD).toBe(inbox.LIST_PAD);
 });
@@ -31,11 +32,11 @@ const SECTIONS = {
         { name: "c-empty", state: "connected" }, { name: "d-loading", state: "connected" }, { name: "e-asleep", state: "asleep" }],
       reconnecting: { "f-again": { machine: { name: "f-again", state: "unreachable" }, busy: true, error: "No route" } },
     },
-    says: ["Spaces", "← fold", "S", "shop", "spike", "↑1", "Other worktrees", "This computer", "+", "a-login", "needs a login: run", "hc machine login a-login", "Copy",
+    says: ["Spaces", "← fold", "shop", "spike", "↑1", "Other worktrees", "This computer", "+", "a-login", "needs a login: run", "hc machine login a-login", "Copy",
       "New space there", "b-new", "rebuilt ·", "Connect", "c-empty", "d-loading", "Loading…", "e-asleep", "asleep", "f-again", "No route", "Connecting…"],
     clicks: ["space-new", "machine-local", "machine-add-local", "machine-login-copy-a-login", "machine-new-a-login", "machine-connect-b-new", "machine-new-c-empty"],
     list: [null, "s:s1", "o:s1", ...Array(9).fill(null)], // this computer, then a-login's 3 and c's, d's and e's 2 (a rebuilt machine's lone header isn't in it)
-    shares: { "spaces.want": 31 + 14 + (30 + 28) + (6 + 1) * 26, "spaces.cursor": { kind: "space", id: "s1" } }, // header, pad, the rows, a head a machine
+    shares: { "spaces.want": 31 + 14 + (28 + 28) + (6 + 1) * 26, "spaces.cursor": { kind: "space", id: "s1" } }, // header, pad, the rows, a head a machine
   },
   inbox: {
     has: { ownH: 400 },

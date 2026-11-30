@@ -52,3 +52,10 @@ test("drawn again, it still knows its own sizes: the next one the person drags i
   draw();
   expect(saved["sidebar.sized"]).toEqual({ spaces: sizes.spaces });
 });
+
+test("before Spaces has shared the height it needs, the inbox guesses: its header and room below, and 28 px a row", () => {
+  delete saved["spaces.want"];
+  stand.herdr.spaces = () => ["a", "b", "c"].map((id) => ({ id, name: id, tabs: [] }));
+  draw();
+  expect(sent.spaces).toBe(45 + 3 * 28);
+});

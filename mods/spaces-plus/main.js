@@ -1,8 +1,8 @@
-// Herdr's spaces list (cloned from 0.1.15). Changed here: soft avatars (the space's colour at 15% with its
-// letter in the colour, instead of a solid tile with a white letter).
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
+// Herdr's spaces list (cloned from 0.1.15). Changed here: a plain line icon for each row (a repo, a worktree or a
+// folder) instead of a coloured tile with the space's letter, and its agent's state at the end.
+// Workspace spaces: worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
+// its first terminal is in now, only where unusual: branch, ahead/behind. Click to
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, svg } from "gpui-kit";
@@ -10,7 +10,7 @@ import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, nextCommand, focused, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { parseWorktrees } from "./git-read.js";
-import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD, hintOf } from "./lib.js";
+import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, hintOf } from "./lib.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
 export function back() {
@@ -24,7 +24,6 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
-const rowHeight = ({ tree, kind }) => (tree || (kind && kind !== "space") ? SUB_ROW_H : ROW_H); // worktree, Others, Clean up: sub rows
 const machineOf = (r) => (r.w ? r.w.machine : r.on) ?? null;
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
@@ -32,22 +31,13 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
 
-// What a stored color name looks like on an avatar (the same in every mod
-// that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-
-// A space's colour (shared space.colors, MARK as every Herdr mod draws it).
-function fill(w, t) {
-  const color = (shared("space.colors") ?? {})[w.id] ?? "ansi6";
-  return color.startsWith("#") ? color : (MARK[color] ?? t[color]);
-}
-
-// A space's avatar: its colour as a soft tile with its letter.
-function avatar(w, t, size) {
-  const c = fill(w, t);
-  return h_flex().size(size).flex_none().rounded(5).bg(c + "26").border(1).border_color(c + "33").items_center().justify_center()
-    .text_size(11).font_semibold().text_color(c).child([...w.name][0]?.toUpperCase() ?? "?");
-}
+// A row, left to right (px): PAD at each end and GAP between its parts, the chevron's SLOT (there without one too), its
+// icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all.
+const PAD = 8, GAP = 8, SLOT = 12, ICON = 14, STATUS = 14, INDENT = 20;
+const slot = () => div().w(SLOT).flex_none();
+const rowIcon = (name, t) => svg(`mods/spaces-plus/${name}.svg`).size(ICON).flex_none().text_color(t.dim);
+// What a space is, from its git (null: not a repo, or not known yet).
+const iconOf = (g) => (g ? (g.linked ? "git-branch" : "folder-git-2") : "folder");
 
 export default class Spaces extends View {
   init(_props, cx) {
@@ -445,7 +435,7 @@ export default class Spaces extends View {
     const publish = (want) => { if (want !== shared("spaces.want")) setShared("spaces.want", want); };
     const rowOf = { wt: this.worktreeRow, others: this.othersRow, clean: this.cleanRow };
     const draw = (r) => out(r.key, (rowOf[r.kind] ?? this.row).call(this, r, t));
-    publish(HEADER_H + LIST_PAD + shown.reduce((h, r) => h + rowHeight(r), 0) + (remote.length ? (remote.length + 1) * 26 : 0));
+    publish(HEADER_H + LIST_PAD + shown.length * ROW_H + (remote.length ? (remote.length + 1) * 26 : 0));
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
@@ -501,15 +491,9 @@ export default class Spaces extends View {
     });
   }
 
-  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
-  // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one.
+  // Only what's unusual, after the name (lib.js branchNote): "herdr \u00b7 spike \u21912 \u21931".
   gitTail(g, tree, name, t) {
-    const raw = g.branch ?? "detached";
-    const same = (a) => a.toLowerCase() === name.toLowerCase();
-    const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
-    const repo = tree || same(g.name) ? "" : g.name;
-    const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
+    const where = branchNote({ name, repo: g.name, branch: g.branch, tree });
     return h_flex()
       .flex_1()
       .min_w(0)
@@ -531,8 +515,8 @@ export default class Spaces extends View {
       .relative()
       .id(`space-${w.id}`)
       .when(Boolean(g?.linked), (el) => el.tooltip(`${g.branch ?? w.name}. Right-click to archive or delete`))
-      .px(8)
-      .h(rowHeight({ tree }))
+      .px(PAD)
+      .h(ROW_H)
       .flex_none()
       .justify_center()
       .rounded(8)
@@ -571,19 +555,19 @@ export default class Spaces extends View {
       .on_mouse_down("right", () => { const a = actionTarget({ kind: "space", g, w }); a ? this.worktreeMenu(a) : this.menu(w); })
       .child(
         h_flex()
-          .gap(9)
+          .gap(GAP)
           .items_center()
-          .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
-          .when(!tree, el => el.child(kids
-            ? div().id(`fold-${w.id}`).flex_none().text_color(t.dim).hover(s => s.text_color(t.foreground))
+          .when(Boolean(tree), el => el.pl(INDENT))
+          .child(kids
+            ? slot().id(`fold-${w.id}`).text_color(t.dim).hover(s => s.text_color(t.foreground))
               .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.fold(w.id, cx); })
-              .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12))
-            : div().w(12).flex_none()))
-          .when(!tree, el => el.child(avatar(w, t, 18)))
+              .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(SLOT))
+            : slot())
+          .child(rowIcon(iconOf(g), t))
           .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
           .when(folded && kids > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${kids} worktree${kids === 1 ? "" : "s"}`)))
-          .when(Boolean(tree), el => el.child(this.mark(w.status, t))),
+          .child(this.mark(w.status, t)),
       );
   }
 
@@ -593,45 +577,49 @@ export default class Spaces extends View {
     cx.notify();
   }
 
-  // A worktree's agent state, at the end of its row: needs you, working, done; nothing when idle.
+  // A space's agent state, in the column at the end of its row: needs you, working, done, each its own shape; empty when
+  // idle or with no space, so nothing moves when one shows.
   mark(status, t) {
-    if (status === "blocked") return div().size(7).rounded(4).flex_none().bg(t.blocked);
-    if (status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working);
-    if (status === "done") return svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.done);
-    return div();
+    const column = h_flex().w(STATUS).flex_none().items_center().justify_center();
+    if (status === "blocked") return column.child(div().size(7).rounded(4).flex_none().bg(t.blocked));
+    if (status === "working") return column.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working));
+    if (status === "done") return column.child(svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.done));
+    return column;
   }
 
   // A worktree with no space yet: greyed; a click opens a space there.
   worktreeRow(r, t) {
-    return h_flex().id(`wt-${r.key}`).tooltip(`${r.label}. Right-click to archive or delete`).px(8).h(28).flex_none().rounded(8).gap(9).items_center().text_color(t.dim)
+    return h_flex().id(`wt-${r.key}`).tooltip(`${r.label}. Right-click to archive or delete`).px(PAD).h(ROW_H).flex_none().rounded(8).gap(GAP).items_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click(() => run("space.new", { folder: r.path, machine: r.on ?? "" }))
       .on_mouse_down("right", () => this.worktreeMenu(actionTarget(r)))
-      .child(svg("mods/workspace-chrome/branch.svg").size(13).ml(22).flex_none())
+      .child(slot().ml(INDENT))
+      .child(rowIcon("git-branch", t))
       .child(div().flex_1().min_w(0).truncate().text_size(13).child(r.label))
       .when(r.ahead > 0, (el) => el.child(div().flex_none().text_size(12).child(`\u2191${r.ahead}`)))
-      .when(r.behind > 0, (el) => el.child(div().flex_none().text_size(12).child(`\u2193${r.behind}`)));
+      .when(r.behind > 0, (el) => el.child(div().flex_none().text_size(12).child(`\u2193${r.behind}`)))
+      .child(this.mark(null, t));
   }
 
   // A repo's worktrees with no space, folded into one row (open: listed under it, then Clean up).
   othersRow(r, t) {
-    return h_flex().id(`others-${r.key}`).px(8).h(28).flex_none().rounded(8).gap(9).items_center().text_color(t.dim)
+    return h_flex().id(`others-${r.key}`).px(PAD).h(ROW_H).flex_none().rounded(8).gap(GAP).items_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click((_e, cx) => this.toggleOthers(r.id, cx))
-      .child(svg(`mods/workspace-chrome/chevron-${r.open ? "down" : "right"}.svg`).size(12).ml(22).flex_none())
+      .child(svg(`mods/workspace-chrome/chevron-${r.open ? "down" : "right"}.svg`).size(SLOT).ml(INDENT).flex_none())
       .child(div().flex_1().min_w(0).truncate().text_size(13).child("Other worktrees"))
       .child(div().flex_none().text_size(12).child(String(r.n)));
   }
 
   // Clean up: the Delete worktrees dialog with this repo's merged ones ticked; it shows changes and asks.
   cleanRow(r, t) {
-    return h_flex().id(`clean-${r.key}`).px(8).h(28).flex_none().rounded(8).items_center().text_color(t.dim)
+    return h_flex().id(`clean-${r.key}`).px(PAD).h(ROW_H).flex_none().rounded(8).items_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click(() => this.askSweep(null, r.ticks))
-      .child(div().ml(43).text_size(13).child("Clean up\u2026"));
+      .child(div().ml(INDENT + SLOT + GAP).text_size(13).child("Clean up\u2026"));
   }
 
   toggleOthers(id, cx) {
@@ -685,6 +673,7 @@ export default class Spaces extends View {
 
   render(cx) {
     const t = theme();
+    // A colour for each space (shared space.colors): nothing here draws it, Herdr's own picker does.
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));

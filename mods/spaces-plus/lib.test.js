@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseWorktrees } from "./git-read.js";
-import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote } from "./lib.js";
+import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote } from "./lib.js";
 
 const PORCELAIN = ["worktree /r", "HEAD a", "branch refs/heads/main", "",
   "worktree /w/feat", "HEAD b", "branch refs/heads/feat/x", "",
@@ -230,4 +230,28 @@ test("hintOf: what the arrows and ↵ do on each kind of row, as main.js key() d
   expect(hintOf({ kind: "clean" }, false)).toBe("↵ choose");
   expect(hintOf({ kind: "space", w: { id: "s1" }, g: null, kids: 0 }, false)).toBe("↵ open");
   expect(hintOf(undefined, false)).toBe("");
+});
+
+test("branchNote: leaves out main, master and a branch that only repeats the row's name", () => {
+  const note = (name, branch, tree = true, repo = "acme") => branchNote({ name, repo, branch, tree });
+  expect([note("checkout", "feat/checkout"), note("Checkout", "checkout"), note("x", "main"), note("x", "master")]).toEqual(["", "", "", ""]);
+  expect(note("out", "feat/checkout")).toBe("feat/checkout"); // ends the same, but it's another word
+  expect(note("pay", "feat/rate-limit", false, "payments-api")).toBe("payments-api · feat/rate-limit");
+  expect(note("x", null)).toBe("detached");
+});
+
+test("branchNote: the name is compared with the whole branch or its last part, as plain text, ignoring case", () => {
+  const note = (name, branch) => branchNote({ name, repo: "acme", branch, tree: "└─" });
+  expect([note("checkout", "sam/feat/Checkout"), note("CHECKOUT", "feat/checkout"), note("feat/x", "feat/x")]).toEqual(["", "", ""]);
+  expect(note("feat", "sam/feat/checkout")).toBe("sam/feat/checkout"); // only the last part counts
+  expect(note("feat/checkout", "sam/feat/checkout")).toBe("sam/feat/checkout");
+  expect(note("checkout", "feat/checkout/tax")).toBe("feat/checkout/tax");
+  expect([note("v1.0 (a+b)[", "feat/v1.0 (a+b)["), note("a.c", "feat/abc"), note(".*", "feat/x")]).toEqual(["", "feat/abc", "feat/x"]);
+  expect([note("x", "fix/main"), note("x", "Main")]).toEqual(["fix/main", "Main"]); // only main and master themselves
+});
+
+test("branchNote: the repo goes when the name is its own, ignoring case, or under its main checkout", () => {
+  const note = (name, tree) => branchNote({ name, repo: "Acme", branch: "main", tree });
+  expect([note("acme", null), note("shop", null), note("shop", "└─"), note("cme", null)]).toEqual(["", "Acme", "", "Acme"]);
+  expect(branchNote({ name: "feat", repo: "acme", branch: "feat", tree: null })).toBe("acme");
 });
