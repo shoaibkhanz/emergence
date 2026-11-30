@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseWorktrees } from "./git-read.js";
-import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote } from "./lib.js";
+import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, matchSpaces, isMatch } from "./lib.js";
 
 const PORCELAIN = ["worktree /r", "HEAD a", "branch refs/heads/main", "",
   "worktree /w/feat", "HEAD b", "branch refs/heads/feat/x", "",
@@ -254,4 +254,44 @@ test("branchNote: the repo goes when the name is its own, ignoring case, or unde
   const note = (name, tree) => branchNote({ name, repo: "Acme", branch: "main", tree });
   expect([note("acme", null), note("shop", null), note("shop", "└─"), note("cme", null)]).toEqual(["", "Acme", "", "Acme"]);
   expect(branchNote({ name: "feat", repo: "acme", branch: "feat", tree: null })).toBe("acme");
+});
+
+// Spaces' filter, over real rows: T (a repo, "Shop") with F ("Checkout") and its other worktree det, then D ("shop.notes").
+const NAMES = { T: "Shop", F: "Checkout", D: "shop.notes" };
+const unfolded = () => addWorktrees(fixture().map((r) => ({ ...r, w: { ...r.w, name: NAMES[r.w.id] } })), TREES, new Set(), {}, new Set(["T"]));
+const found = (text) => matchSpaces(unfolded(), text).map((r) => r.key);
+
+test("matchSpaces: blank text gives every row back", () => {
+  const rows = unfolded();
+  expect(rows.map((r) => r.kind)).toEqual(["space", "space", "others", "wt", "clean", "space"]);
+  for (const text of ["", "  ", "\t"]) expect(matchSpaces(rows, text)).toEqual(rows);
+});
+
+test("matchSpaces: names and labels that contain the text, whatever its case and the blanks around it", () => {
+  for (const text of ["notes", "NOTES", "  Notes "]) expect([text, found(text)]).toEqual([text, ["s:D"]]);
+  expect(found("nothing like it")).toEqual([]);
+  expect(found("feat/x")).toEqual([]); // F's branch: only a space's name counts
+});
+
+test("matchSpaces: the text is plain, never a pattern", () => {
+  for (const text of [".", "p.n"]) expect([text, found(text)]).toEqual([text, ["s:D"]]);
+  for (const text of [".*", "s.op", "[", "(", "\\", "^Shop$", "$"]) expect([text, found(text)]).toEqual([text, []]);
+});
+
+test("matchSpaces: a match keeps its parent, in order, but a matching repo doesn't bring its worktrees", () => {
+  expect(found("check")).toEqual(["s:T", "s:F"]);
+  expect(found("det")).toEqual(["s:T", 'p:[null,"/w/det"]']);
+  expect(found("shop")).toEqual(["s:T", "s:D"]);
+  expect(found("e")).toEqual(["s:T", "s:F", 'p:[null,"/w/det"]', "s:D"]);
+});
+
+test("matchSpaces: never Other worktrees or Clean up, and each row it keeps is the row itself", () => {
+  for (const text of ["other", "worktrees", "clean", "o:", "c:T"]) expect([text, found(text)]).toEqual([text, []]);
+  const rows = unfolded();
+  for (const r of matchSpaces(rows, "e")) expect(rows.includes(r)).toBe(true);
+});
+
+test("isMatch: a row that matches itself, not a parent kept above it", () => {
+  expect(matchSpaces(unfolded(), "det").map((r) => isMatch(r, " DET "))).toEqual([false, true]);
+  expect(unfolded().filter((r) => isMatch(r, "")).map((r) => r.kind)).toEqual(["space", "space", "wt", "space"]);
 });

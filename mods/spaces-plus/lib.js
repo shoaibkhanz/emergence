@@ -59,6 +59,20 @@ export function addWorktrees(rows, trees, folded, archived = {}, othersOpen = ne
   return out;
 }
 
+// Whether a row itself matches Spaces' filter: a space's name, or the label of a worktree with none, contains the text
+// as plain text, ignoring case and the blanks around it. "Other worktrees" and "Clean up…" never do.
+export function isMatch(r, text) {
+  const name = r.kind === "space" ? r.w.name : r.kind === "wt" ? r.label : null;
+  return name !== null && name.toLowerCase().includes(text.trim().toLowerCase());
+}
+
+// addWorktrees' rows, filtered: each match and its parent, in the same order. Blank text: every row.
+export function matchSpaces(rows, text) {
+  if (!text.trim()) return rows;
+  const keep = new Set(rows.filter((r) => isMatch(r, text)).flatMap((r) => [r.key, r.parent]));
+  return rows.filter((r) => keep.has(r.key));
+}
+
 // The cursor after a refresh: kept if still there, else the nearest row before it that is, else the first.
 export function nearest(keys, old, cur) {
   if (keys.includes(cur)) return cur;
@@ -161,3 +175,5 @@ export function branchNote({ name, repo, branch, tree }) {
 // worktree's too), and the room under the list, which the inbox leaves under its cards too
 // (mods/sidebar.test.js holds the sections' copies together).
 export const HEADER_H = 31, ROW_H = 28, SUB_ROW_H = ROW_H, LIST_PAD = 14;
+// The filter box, while it's open, and the room under it.
+export const BOX_H = 30, BOX_GAP = 6;

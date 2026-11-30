@@ -20,14 +20,14 @@ const make = (...made) => {
   return el;
 };
 export const colors = new Proxy({}, { get: () => "#808080" });
-export const stand = { herdr: {}, input: null, said: [], bars: [], clicks: {} };
+export const stand = { herdr: {}, input: null, inputOptions: null, said: [], bars: [], clicks: {} };
 
 const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "keys", "knownAgents", "layout", "machines",
   "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "setAgentOrder", "settings", "shared", "spaces", "terminals", "theme",
   "watchFolder", "window"];
 mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => stand.herdr[name]?.(...a)])));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image") }));
-mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: () => stand.input },
+mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: (options) => { stand.inputOptions = options; return stand.input ?? textBox(initCx()); } },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, TextView: { markdown: () => make("markdown") }, Editor: { new: () => make("Editor") },
   EditorState: { new: () => ({ release() {} }) }, Textarea: { new: () => make("Textarea") }, TextareaState: { new: () => stand.input } }));
 
@@ -40,4 +40,35 @@ export function initCx() {
     timer: { every: (ms, fn) => cx.timers.push({ ms, fn }), after: () => {} },
     every: (ms) => cx.timers.filter((t) => t.ms === ms).forEach((t) => t.fn(cx)) };
   return cx;
+}
+
+// A text box's state, to give as stand.input. box.held: it has the keyboard, which a mod can't ask. As in Herdr, taking
+// it means cx's focus handle no longer has it (a test's own handle must let go of box.held), set_value() fires no
+// "change", and blur() does nothing unless the box has it. Its "focus" and "blur" events never fire, as they may not in
+// Herdr. box.log has each focus(), blur() and set_value(), in order.
+export function textBox(cx) {
+  const handlers = {};
+  let text = "";
+  const box = { held: false, log: [], value: () => text, on: (event, fn) => { handlers[event] = fn; return true; },
+    set_value: (next) => { text = next; box.log.push(["set_value", next]); },
+    focus: () => { box.held = true; cx.focus = false; box.log.push(["focus"]); },
+    blur: () => { box.held = false; box.log.push(["blur"]); },
+    type: (next) => { text = next; handlers.change?.({}, cx); }, submit: () => handlers.submit?.({}, cx) };
+  return box;
+}
+
+// A key pressed in the text box drawn in root, as Herdr sends it: to every on_key_down from the box out to root (the way
+// there is settled before any runs) until one stops it. A character is typed only if none did. Returns whether one did.
+// skip: the ids of elements whose handler is left out.
+export function pressInBox(root, keystroke, cx, box, { skip = [], held = false } = {}) {
+  const inside = (el) => (el.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : []));
+  const path = (el) => (el.calls?.[0][0] === "Input" ? [el] : inside(el).map(path).filter(Boolean).map((p) => [...p, el])[0]);
+  const last = (el, name) => el.calls.filter(([k]) => k === name).at(-1)?.[1];
+  const handlers = path(root).filter((el) => !skip.includes(last(el, "id"))).map((el) => last(el, "on_key_down")).filter(Boolean);
+  let stopped = false;
+  const pressed = Object.assign(Object.create(cx), { stop_propagation: () => { stopped = true; } });
+  const key = keystroke.split("-").at(-1);
+  for (const handle of handlers) if (!stopped) handle({ key, keystroke, is_held: held }, pressed);
+  if (!stopped && keystroke.length === 1) box.type(box.value() + keystroke);
+  return stopped;
 }

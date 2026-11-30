@@ -12,7 +12,8 @@ import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { parseWorktrees } from "./git-read.js";
-import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, hintOf } from "./lib.js";
+import { tools, noMatch } from "./tools.js";
+import { parseTrack,mergedBranches, addWorktrees, matchSpaces, isMatch, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, BOX_H, BOX_GAP, hintOf } from "./lib.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
 export function back() {
@@ -77,6 +78,7 @@ export default class Spaces extends View {
     this.cur = null; // the cursor's row key
     this.keys = [];
     this.list = ScrollHandle.new();
+    this.initTools();
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -98,16 +100,18 @@ export default class Spaces extends View {
   // Folded to its heading (shared sidebar.folds). Not its own folds: this.folded (machines), this.foldedSpaces (repos).
   sectionFolded() { return isFolded(shared("sidebar.folds"), "spaces"); }
 
-  // Its heading was clicked. Folding gives back a keyboard that was here.
+  // Its name was clicked. Folding closes the filter box, and gives back a keyboard that was in the list.
   toggleSection() {
     const fold = !this.sectionFolded();
+    this.next = null;
+    if (fold) this.closeBox();
     setShared("sidebar.folds", withFold(shared("sidebar.folds"), "spaces", fold));
     if (fold && this.fh.is_focused()) back();
   }
 
-  // Every way we take the keyboard here: folded, it opens first.
+  // Every way the list takes the keyboard: folded, it opens first.
   takeKeys() {
-    if (this.sectionFolded()) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "spaces", false));
+    this.unfold();
     this.fh.focus();
   }
 
@@ -443,16 +447,20 @@ export default class Spaces extends View {
 
   // The rows, under a header per machine once one isn't this computer. Each repo's worktrees go under it. With Spaces
   // folded none is drawn, but they're still worked out: a space not seen would have checkNew ask for redraws forever.
+  // Filter text looks past every fold and changes none; spaces.want stays what it is without the text.
   grouped(t, sectionFolded) {
-    const archived = shared("spaces.archived") ?? {}, open = this.ordered(), back = reopened(archived, open);
+    const archived = shared("spaces.archived") ?? {}, open = (this.open = this.ordered()), back = reopened(archived, open);
     if (back.length) setShared("spaces.archived", Object.fromEntries(Object.entries(archived).filter(([k]) => !back.includes(k))));
-    const rows = addWorktrees(open, this.trees, this.foldedSpaces, archived, this.othersOpen);
-    const remote = [...new Set([...rows.map(machineOf).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
-    // A folded machine draws only its header, a rebuilt one only its header: their rows aren't the cursor's.
-    const hidden = (m) => remote.length > 0 && (this.folded.has(m) || !!this.reconnecting[m] || this.rebuilt(this.machines.find((k) => k.name === m)));
-    const shown = rows.filter((r) => !hidden(machineOf(r)));
+    const unfiltered = addWorktrees(open, this.trees, this.foldedSpaces, archived, this.othersOpen);
+    const remote = (this.remote = [...new Set([...unfiltered.map(machineOf).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort());
+    const text = this.query(), rows = text ? matchSpaces(this.everyRow(), text) : unfiltered;
+    // A folded machine draws only its header too (not with filter text).
+    const visible = (list, folds) => list.filter((r) => !remote.length || !((folds && this.folded.has(machineOf(r))) || this.headingOnly(machineOf(r))));
+    const shown = visible(rows, !text);
     this.rows = shown;
     const keys = shown.map((r) => r.key);
+    if (text && !keys.includes(this.cur) && (text !== this.searched || !this.cur)) this.cur = shown.find((r) => isMatch(r, text))?.key; // new text hid its row
+    this.searched = text;
     this.cur = nearest(keys, this.keys, this.cur ?? `s:${spaces().find((s) => s.active)?.id}`);
     this.keys = keys;
     // The key of each drawn child (null: a header, a note), for scroll_to_item.
@@ -461,7 +469,7 @@ export default class Spaces extends View {
     const publish = (want) => { if (want !== shared("spaces.want")) setShared("spaces.want", want); };
     const rowOf = { wt: this.worktreeRow, others: this.othersRow, clean: this.cleanRow };
     const draw = (r) => out(r.key, (rowOf[r.kind] ?? this.row).call(this, r, t));
-    publish(sectionFolded ? HEADER_H : HEADER_H + LIST_PAD + shown.length * ROW_H + (remote.length ? (remote.length + 1) * 26 : 0));
+    publish(sectionFolded ? HEADER_H : HEADER_H + (this.filtering ? BOX_H + BOX_GAP : 0) + LIST_PAD + visible(unfiltered, true).length * ROW_H + (remote.length ? (remote.length + 1) * 26 : 0));
     if (sectionFolded) return [];
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
@@ -469,20 +477,23 @@ export default class Spaces extends View {
         || spaces().some(s => (s.machine ?? null) === m && !this.seen.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(8).items_center().text_size(12).text_color(t.dim).child("Loading…");
-    if (!remote.length) return loading(null) && !rows.length ? [out(null, loadingRow(null))] : rows.map(draw);
+    const none = text && !shown.length ? [out(null, noMatch(t))] : [];
+    if (!remote.length) return !text && loading(null) && !rows.length ? [out(null, loadingRow(null))] : [...none, ...rows.map(draw)];
     const machineNames = [null, ...remote];
-    return machineNames.flatMap((m) => {
+    return none.concat(machineNames.flatMap((m) => {
       const mine = rows.filter((r) => machineOf(r) === m);
       const repair = this.reconnecting[m];
       const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
       const connected = !m || machine?.state === "connected";
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
-      const folded = this.folded.has(m);
+      if (text && !rebuilt && !mine.length) return [];
+      const folded = !text && this.folded.has(m);
       const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(8).gap(7).items_center().text_size(11).text_color(t.dim)
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
+          if (this.query()) return; // it looks unfolded, and stays as saved
           folded ? this.folded.delete(m) : this.folded.add(m);
           localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
           cx.notify();
@@ -515,7 +526,7 @@ export default class Spaces extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
       return [out(null, head), ...guidance.map((g) => out(null, g)), ...(folded ? [] : mine.length ? mine.map(draw) : [out(null, loading(m) ? loadingRow(m) : empty)])];
-    });
+    }));
   }
 
   // The name, then at the right only what's unusual (lib.js branchNote): "herdr \u00b7 spike". Their part takes the spare
@@ -547,7 +558,7 @@ export default class Spaces extends View {
 
   row({ w, i, g, tree, kids }, t) {
     const on = w.active;
-    const folded = this.foldedSpaces.has(w.id);
+    const folded = !this.query() && this.foldedSpaces.has(w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     return v_flex()
       .relative()
@@ -609,8 +620,8 @@ export default class Spaces extends View {
   }
 
   fold(id, cx) {
-    this.foldedSpaces.has(id) ? this.foldedSpaces.delete(id) : this.foldedSpaces.add(id);
-    localStorage.setItem("spaces.folded", JSON.stringify([...this.foldedSpaces]));
+    if (this.query()) return; // every repo looks unfolded, and stays as saved
+    this.saveFolds(this.foldedSpaces.has(id) ? [...this.foldedSpaces].filter((k) => k !== id) : [...this.foldedSpaces, id]);
     cx.notify();
   }
 
@@ -681,7 +692,12 @@ export default class Spaces extends View {
   // Keys while the list holds the keyboard. pane.go releases only
   // a keyboard pane.go gave, not one this mod took (spaces-plus.focus, ⌘B): so ctrl-j goes to the inbox by name, and
   // ctrl-l / Esc focus the pane focused() still reports, the one you came from.
-  key(k, cx) {
+  // The first check stays first: a key pressed in the filter box can come this far (tools.js boxKey), and then the list
+  // doesn't have the keyboard. held: a key still down since it left the box does nothing here.
+  key(k, cx, held = false) {
+    if (!this.fh.is_focused()) return;
+    if (held && this.leftBox) return;
+    this.leftBox = false;
     const vim = k === "h" || k === "l";
     k = listKey(k); // h/j/k/l beside the arrows; h/l only move and fold, never delete or archive
     if (k === "ctrl-j") return run("inbox.focus");
@@ -698,8 +714,7 @@ export default class Spaces extends View {
     else if (k === "left" && r.parent) this.cur = r.parent;
     else if (k === "left" && r.kids && !this.foldedSpaces.has(r.w.id)) this.fold(r.w.id, cx);
     else if (k === "enter") run(r.kind === "wt" ? "space.new" : "space.select", r.kind === "wt" ? { folder: r.path, machine: r.on ?? "" } : { id: r.w.id });
-    const at = (this.drawn ?? []).indexOf(this.cur);
-    if (at >= 0) this.list.scroll_to_item(at);
+    this.scrollTo(this.cur);
     cx.notify();
   }
 
@@ -728,18 +743,20 @@ export default class Spaces extends View {
     this.ringed = this.fh.is_focused();
     if (this.ringed && shared("sidebar.keys") !== "spaces") setShared("sidebar.keys", "spaces"); // which way a switched-off inbox passes the keyboard
     this.shareCursor("spaces.cursor", this.ringed ? cursorOf((this.rows ?? []).find((r) => r.key === this.cur)) : null);
-    const sectionFolded = this.sectionFolded();
+    const sectionFolded = this.sectionFolded(), showTools = this.onHeading || this.filtering;
     const section = v_flex().id("spaces").size_full().min_h(0).bg(t.chrome).text_size(13).on_size_change((size) => this.shown(size)) // the id: on_size_change needs one
-      .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx))
-      .child(h_flex().h(HEADER_H).pl(16).pr(10).flex_none().items_center().justify_between().text_size(12).text_color(t.dim)
+      .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx, e.is_held))
+      .child(h_flex().id("spaces-heading").on_hover((on, cx) => this.hoverHeading(on, cx)).h(HEADER_H).pl(16).pr(10).flex_none().items_center().justify_between().text_size(12).text_color(t.dim)
         .child(foldTitle(t, { id: "spaces-fold", label: "Spaces", folded: sectionFolded, toggle: () => this.toggleSection() }))
         .child(div().flex_1())
-        .when(this.ringed && !sectionFolded, (el) => { const r = (this.rows ?? []).find((x) => x.key === this.cur); return el.child(div().flex_none().pr(6).text_size(11).text_color(t.muted).child(hintOf(r, Boolean(r?.w && this.foldedSpaces.has(r.w.id))))); })
+        .when(showTools, (el) => el.children(this.toolButtons(t)))
+        .when(this.ringed && !sectionFolded && !showTools, (el) => { const r = (this.rows ?? []).find((x) => x.key === this.cur); return el.child(div().flex_none().pr(6).text_size(11).text_color(t.muted).child(hintOf(r, Boolean(r?.w && this.foldedSpaces.has(r.w.id))))); })
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))));
+          .on_click(() => { this.next = null; run("space.new"); }).child(svg("mods/workspace-chrome/plus.svg").size(14))));
     const rows = this.grouped(t, sectionFolded);
+    this.afterRows(sectionFolded, cx);
     if (sectionFolded) return section;
-    return section
+    return section.when(this.filtering, (el) => el.child(this.filterBox(t)))
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("spaces-list").size_full().px(8).pb(LIST_PAD).overflow_y_scroll().track_scroll(this.list)
           .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
@@ -749,3 +766,5 @@ export default class Spaces extends View {
           .child(Scrollbar.vertical("spaces-list").mode("always").absolute().inset_0())));
   }
 }
+
+Object.assign(Spaces.prototype, tools);
