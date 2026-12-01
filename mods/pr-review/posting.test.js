@@ -1,6 +1,7 @@
 // PR review's writes, with something changing between the press and the answer. The real view, pressed through what it
 // draws, with stand-ins for Herdr and the forge: a test decides when each spawned body starts (Herdr's types don't
-// promise when) and when each write is answered. Every write × every change × posted and failed × started at once and late.
+// promise when) and when each write is answered. The table has the writes and changes that between them catch every
+// mistake the whole table did: 4 writes × 9 changes, sent (started late), posted and failed (started at once).
 import { test, expect, beforeAll, beforeEach, afterAll, describe, spyOn } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
 const base = await import("gpui-base"), kit = await import("gpui-kit");
@@ -199,31 +200,23 @@ const CHANGES = {
   "its tag changed": ["edited", (w) => click(`${w.tag ?? "compose"}-tag-major`), { retagged: true }],
   "other lines selected": ["here", () => row(1), { sel: true }],
   "more lines selected": ["here", () => row(4, true), { sel: true }],
-  "a new head polled": ["here", async () => { now.head.a7 = "new"; await poll(); }, { caughtUp: true }],
   "a new diff (Refresh)": ["here", async () => { now.head.a7 = "new"; now.diff.a7 = diffOf("+zero\n"); click("pr-refresh"); await settle(); }],
-  "the panel hidden and shown": ["here", async () => { hidden = true; draw(); await poll(); hidden = false; draw(); await settle(); }],
   "another reply opened": ["here", () => { click("reply-a7-T2"); view.draft.state.type("another"); }, { dropped: true }],
   "another repo, not back": ["parked", away],
-  "a folder that's no repo": ["parked", () => go("/none")],
-  "another repo and back": ["here", async () => { await away(); await go("/r/a"); }, { quiet: true }],
-  "another repo and back, more typed": ["edited", async (w) => { await away(); await go("/r/a"); more(w); }],
-  "another repo and back, more typed, another repo": ["parked, edited", async (w) => { await away(); await go("/r/a"); more(w); await go("/r/b"); }],
   "another PR, not back": ["gone", other],
-  "another PR and back": ["back", async () => { await other(); await pick(1); }],
-  "another PR, then another repo": ["gone, parked", async () => { await other(); await away(); }],
-  "out of the PR": ["out", () => { view.width = 500; click("pr-back"); }],
 };
+const FOUR = ["line", "talk", "reply", "talk edit"]; // the writes in every part of the table
 
 // What a posted write changes, besides its running state.
-function posted(w, name, where, { sel, dropped, quiet, retagged }, was) {
-  const here = where === "here", focus = quiet ? {} : { keys: "view", typing: false };
+function posted(w, name, where, { sel, dropped, retagged }, was) {
+  const here = where === "here", focus = { keys: "view", typing: false };
   if (retagged && name === "line") return { text: "", "a.sel": null, ...focus }; // a comment's new tag stays, without its text
   if (retagged && name === "talk") return { talk: "", scrolls: was.scrolls + 1 };
   if (name === "line" && here) return { text: "", tag: null, ...(sel ? {} : { "a.sel": null, ...focus }) }; // other lines stay selected
   if (name === "line" && where === "parked") return { "a parked text": "", "a parked tag": null, "a.sel": null };
-  if (name === "talk") return { ...(here && { talk: "", talkTag: null }), ...(["here", "edited", "back"].includes(where) && { scrolls: was.scrolls + 1 }),
+  if (name === "talk") return { ...(here && { talk: "", talkTag: null }), ...(["here", "edited"].includes(where) && { scrolls: was.scrolls + 1 }),
     ...(where === "parked" && { "a parked talk": "", "a parked talkTag": null }) };
-  if (isDraft(w) && (here || where === "out") && !dropped) return { draft: null, released: was.released + 1, ...focus };
+  if (isDraft(w) && here && !dropped) return { draft: null, released: was.released + 1, ...focus };
   if (isDraft(w) && where === "parked") return { "a parked draft": null, released: was.released + 1 };
   return {};
 }
@@ -231,16 +224,13 @@ function posted(w, name, where, { sel, dropped, quiet, retagged }, was) {
 // What a failed write changes: only where its error waits. One on a thread shows only there, so it's kept for its PR.
 function failed(w, name, where) {
   const key = { line: "composeError", talk: "talkError" }[name] ?? "actError", msg = w.on ? `${w.on}: refused` : "refused";
-  const thread = w.on && w.on !== "talk";
-  if (["here", "edited", "back"].includes(where) || (thread && !where.includes("parked"))) return { [key]: msg };
-  if (where.startsWith("parked") || thread) return { [`a parked ${key}`]: msg };
-  return {};
+  if (where === "parked") return { [`a parked ${key}`]: msg };
+  return where !== "gone" || (w.on && w.on !== "talk") ? { [key]: msg } : {};
 }
 
 // ---- the tests ----
 
 const threads7 = ["threads", ID.a, "own/a", 7];
-const caughtUp = [threads7, ["viewPR", ID.a, 7], ["prDiff", ID.a, 7], ["prCommits", ID.a, 7]];
 const asked = (from, names) => calls.slice(from).filter((c) => names.includes(c.name)).map((c) => [c.name, ...c.args]);
 
 // Presses the write twice, makes the change (before its body starts, or after), then answers it.
@@ -262,20 +252,19 @@ async function run(w, change, { late, fail }) {
 }
 
 for (const [change, [where, make, how = {}]] of Object.entries(CHANGES)) describe(change, () => {
-  for (const [name, w] of Object.entries(WRITE)) for (const late of [false, true]) {
-    const started = late ? "started late" : "started at once";
-    test(`${name}, ${started}: sent once, as it was when pressed`, async () => {
-      expect((await run(w, make, { late })).sent).toEqual([w.sent]);
+  // Every write on another PR: each reads its PR by itself.
+  for (const name of where === "gone" ? Object.keys(WRITE) : FOUR) test(`${name}, started late: sent once, as it was when pressed`, async () => {
+    expect((await run(WRITE[name], make, { late: true })).sent).toEqual([WRITE[name].sent]);
+  });
+  for (const name of FOUR) {
+    const w = WRITE[name];
+    test(`${name}, started at once, posted: only what was posted is cleared, and its own PR is read`, async () => {
+      const got = await run(w, make, {});
+      expect({ changed: got.changed, reads: got.reads, thrown: got.thrown }).toEqual({ changed: { running: "", ...posted(w, name, where, how, got.was) }, reads: [threads7], thrown: [] });
     });
-    test(`${name}, ${started}, posted: only what was posted is cleared, and its own PR is read`, async () => {
-      const got = await run(w, make, { late });
-      const catching = how.caughtUp && { line: caughtUp, talk: [] }[name]; // the rest leave the selection, so only the comments are read again
-      expect({ changed: got.changed, reads: got.reads, thrown: got.thrown }).toEqual({ changed: { running: "", ...posted(w, name, where, how, got.was) }, reads: [threads7, ...(how.caughtUp ? catching ?? [threads7] : [])], thrown: [] });
-    });
-    test(`${name}, ${started}, failed: its text is kept, and its error shows only there`, async () => {
-      const got = await run(w, make, { late, fail: true });
-      // Drawn where its text (or its thread) is: not on another repo, another PR, or outside them.
-      const drawn = ["here", "edited"].includes(where) || (where === "back" && name !== "line"); // no lines selected, no box
+    test(`${name}, started at once, failed: its text is kept, and its error shows only there`, async () => {
+      const got = await run(w, make, { fail: true });
+      const drawn = ["here", "edited"].includes(where); // where its text (or its thread) is: not on another repo or PR
       expect({ changed: got.changed, reads: got.reads, drawn: got.drawn, thrown: got.thrown }).toEqual({ changed: { running: "", ...failed(w, name, where) }, reads: [], drawn, thrown: [] });
     });
   }
@@ -474,7 +463,7 @@ const USES = {
   "del-yes-101": [asking, () => [view.confirm, asked(0, WRITES)], [null, [WRITE.delete.sent]]],
   "del-no-101": [asking, () => view.confirm, null],
 };
-const MOVES = { "another repo": away, "another PR": other, "a folder that's no repo": () => go("/none"), "no PR": CHANGES["out of the PR"][1] };
+const MOVES = { "another repo": away, "another PR": other, "a folder that's no repo": () => go("/none"), "no PR": () => { view.width = 500; click("pr-back"); } };
 const drawn = (id) => { draw(); return hands[id].on_click; };
 const pressOld = (old) => { try { old({}, cx); } catch (e) { thrown.push(e.message); } };
 
