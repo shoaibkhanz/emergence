@@ -37,6 +37,8 @@ const LABELS = ["Changes", "Pull requests", "Extra", "Bare"], TWO = { root: "/r/
 const KEYS = [["enter"], ["enter", { platform: true }], ["up"], ["down"], ["left"], ["right"], ["a"], ["f"], ["/"], ["["], ["]"],
   ["f", { platform: true }], ["\\", { platform: true }], ["escape"], ["escape"], ["escape"], ["escape"]];
 const live = () => w.watches.filter((x) => x.live).length;
+const changes = () => { const c = view.changesPane; return [c.finding, c.picking, c.cur?.level, c.cur?.diffs.get("changes").fi]; };
+const openFile = async () => { await pickFile("a.js"); await press("find-open"); }; // on Changes, where Esc would close find
 
 // PR 7, with a line comment, a Conversation comment, a selected line, and a reply or an edit.
 const note = { id: "c1", databaseId: 1, body: "Why?", author: { login: "ann" }, createdAt: "2026-12-01T10:00:00Z", viewerCanUpdate: true };
@@ -72,11 +74,10 @@ describe("no key on another tab reaches Pull requests, so nothing half-written i
     for (const tab of first) {
       await pick(tab);
       for (const [k, more] of KEYS) { key(k, more); expect([tab, k, kept()]).toEqual([tab, k, was]); }
-      await pickFile("a.js");
-      await press("find-open"); // Esc on Changes would close it
+      await openFile();
     }
     await pick("extra");
-    const c = view.changesPane, changes = () => [c.finding, c.picking, c.cur?.level, c.cur?.diffs.get("changes").fi], had = changes(), n = w.runs.length;
+    const had = changes(), n = w.runs.length;
     expect(had[0]).toBe(first.length > 0);
     Object.assign(did, { sent: [] });
     asked = [];
@@ -94,11 +95,20 @@ describe("no key on another tab reaches Pull requests, so nothing half-written i
     expect([askedTo("key"), did.sent]).toEqual([["key escape"], []]);
   });
 
+  test.each([["panel", false], ["window", true]])("nor on Pull requests, in a %s: only one with nothing left to step out of does", async (_what, window) => {
+    await writing("reply-t1", { window });
+    const escape = () => [key("escape"), Boolean(view.draft), Boolean(view.cur.sel), view.cur.entry, did.sent.length + did.closed.length];
+    expect([1, 2, 3, 4].map(escape)).toEqual([[true, false, true, 7, 0], [true, false, false, 7, 0], [true, false, false, null, 0], [false, false, false, null, 1]]);
+  });
+
   test.each([["panel", false], ["window", true]])("a tab with no entry, in a %s: it's only the header, with no keys, and Esc only steps out", async (_what, window) => {
     const [kept, was] = await writing("reply-t1", { window });
+    await pick("changes");
+    await openFile();
     await pick("bare");
-    const n = w.runs.length;
-    for (const [k, more] of KEYS) expect([k, key(k, more), kept()]).toEqual([k, false, was]);
+    const had = changes(), n = w.runs.length;
+    expect(had[0]).toBe(true);
+    for (const [k, more] of KEYS) expect([k, key(k, more), kept(), changes()]).toEqual([k, false, was, had]);
     expect([did.sent, did.closed]).toEqual(window ? [[], Array(4).fill("o1")] : [Array(4).fill(["tabs-plus.back"]), []]);
     expect([words(draw()), inside(inside(byId(draw(), "pr-review"))[1])]).toEqual([["Bare", ...LABELS], []]);
     await press("pr-refresh");

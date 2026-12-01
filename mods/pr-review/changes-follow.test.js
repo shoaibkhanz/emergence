@@ -20,9 +20,11 @@ test("the worktree is found and follows the pane, with a redraw, and only its fo
   expect([await move("/r/shop/lib"), await move("/r/shop-2"), cx.notified > redraws]).toEqual(["/r/shop", "/r/shop-2", true]);
   view.refreshChanges(cx); // the folder again
   await settle();
+  for (const on of [false, true]) view.followWorktree(on, cx); // and again, though nothing's drawn in between
+  await settle();
   for (const kind of ["list", "file"]) view.readChanges(kind, cx);
   for (let i = 0; i < 3; i++) await later(10000);
-  expect([asked(), w.watches, c().visit]).toEqual([["/r/shop", "/r/shop/lib", "/r/shop-2", "/r/shop-2"].map((cwd) => ["rev-parse", cwd]), [], null]);
+  expect([asked(), w.watches, c().visit]).toEqual([["/r/shop", "/r/shop/lib", "/r/shop-2", "/r/shop-2", "/r/shop-2"].map((cwd) => ["rev-parse", cwd]), [], null]);
 });
 
 test("a pinned worktree stays until the pane moves to another repo or worktree, and goes to the window", async () => {
