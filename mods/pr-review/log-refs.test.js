@@ -1,5 +1,5 @@
 import { setDefaultTimeout, test, expect } from "bun:test";
-import { readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultBase } from "./git-read.js";
 import { findCommit, fingerprint, readBranches } from "./log-read.js";
@@ -119,6 +119,46 @@ test("fingerprint: changes with a commit, a branch, a tag, a switch, or a new fi
   expect(filesIn(join(dir, ".git"))).not.toEqual(before); // so this would have noticed
 });
 
+test("fingerprint: a worktree Git can't fully read has an unknown count, never 0, and every kind of working one is counted", async () => {
+  const { dir, g, commit } = newRepo("kinds");
+  const source = newRepo("kinds-source"); source.commit("inside");
+  writeFileSync(join(dir, ".gitignore"), "trees/\n"); g("add", "."); commit("one");
+  g("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", `file://${source.dir}`, "inside");
+  const head = commit("two");
+  const add = (name, ...options) => {
+    const path = join(dir, "trees", name);
+    g("worktree", "add", "-q", ...options, "-b", name, path);
+    writeFileSync(join(path, "new"), "x");
+    return path;
+  };
+  const state = async (path) => JSON.parse(await fingerprint(gitIn(dir), [{ path }]))[1].slice(1);
+  expect(readFileSync(join(add("absolute"), ".git"), "utf8").startsWith("gitdir: /")).toBe(true);
+  writeFileSync(join(add("relative"), ".git"), "gitdir: ../../.git/worktrees/relative\n"); // as newer Git can write it
+  add("locked", "--lock");
+  for (const name of ["absolute", "relative", "locked"]) expect(await state(join(dir, "trees", name))).toEqual([head, name, 1]);
+  writeFileSync(join(dir, "new"), "x"); writeFileSync(join(dir, "inside/new"), "x");
+  expect(await state(dir)).toEqual([head, "main", 2]); // its own new file, and the submodule's
+  expect(await state(join(dir, "inside"))).toEqual([source.g("rev-parse", "HEAD"), "main", 1]);
+
+  const closed = add("closed"); // Git only gives a warning, and leaves out the new file inside
+  rmSync(join(closed, "new")); mkdirSync(join(closed, "no-access")); writeFileSync(join(closed, "no-access/new"), "x");
+  chmodSync(join(closed, "no-access"), 0);
+  const unread = await state(closed).finally(() => chmodSync(join(closed, "no-access"), 0o700));
+  expect(unread).toEqual([head, "closed", null]);
+  expect(await state(closed)).toEqual([head, "closed", 1]);
+  const harm = {
+    blank: (path) => writeFileSync(join(path, ".git"), ""),
+    nowhere: (path) => writeFileSync(join(path, ".git"), "gitdir: /nowhere/at/all\n"),
+    index: () => writeFileSync(join(dir, ".git/worktrees/index/index"), "garbage"),
+    deleted: (path) => rmSync(path, { recursive: true }),
+  };
+  for (const [name, change] of Object.entries(harm)) {
+    const path = add(name);
+    change(path);
+    expect([name, ...await state(path)]).toEqual([name, null, null, null]);
+  }
+});
+
 test("fingerprint: four worktrees at a time, one that can't be read is unknown, a cut status keeps its HEAD, and no refs is an error", async () => {
   const worktrees = Array.from({ length: 9 }, (_, i) => ({ path: `/w${i}` }));
   let now = 0, most = 0;
@@ -132,7 +172,11 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
   const ok = (head, extra = "") => ({ code: 0, stdout: `# branch.oid ${head}\0# branch.head main\0${extra}`, stderr: "" });
   const first = await fingerprint(git((path) => { if (path === "/w3") throw null; return path === "/w4" ? { code: 128, stdout: "", stderr: "" } : ok("a"); }), worktrees);
   expect(most).toBe(4);
-  expect(JSON.parse(first).slice(1).map((state) => state.slice(1))).toEqual(worktrees.map((_, i) => (i === 3 || i === 4 ? [null] : ["a", "main", 0])));
+  expect(JSON.parse(first).slice(1).map((state) => state.slice(1))).toEqual(worktrees.map((_, i) => (i === 3 || i === 4 ? [null, null, null] : ["a", "main", 0])));
+  for (const change of [{ stderr: "warning: x\n" }, { stderr: undefined }, { code: 1 }, { code: -1 }]) {
+    const unsure = await fingerprint(git(() => ({ ...ok("a", "? new\0"), ...change })), [{ path: "/w" }]);
+    expect(JSON.parse(unsure)[1]).toEqual(["/w", "a", "main", null]); // what it said about HEAD stays
+  }
   const long = (head, files) => git(() => ok(head, `? ${"x".repeat(100)}\0`.repeat(files)));
   const cut = await fingerprint(long("a", 30000), [{ path: "/w" }]);
   expect(JSON.parse(cut)[1]).toEqual(["/w", "a", "main", null]); // not a count of the files that fitted

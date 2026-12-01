@@ -253,16 +253,16 @@ export async function readBranches(given, base) {
   });
 }
 
-// A worktree's path, HEAD's commit and branch, and how many files have changed. The path alone means it couldn't be
-// read: if that were an error, one broken worktree would hide every other change. HEAD comes first, so it's right
-// even when the list of files was cut off. Only the number of files is unknown then.
+// A worktree's path, HEAD's commit and branch, and how many files have changed. Each is null if it's unknown: if that
+// were an error, one broken worktree would hide every other change. HEAD comes first, so it's right even when the list
+// of files was cut off. Git can leave files out and still exit with 0, with only a warning (such as a folder it can't
+// open), so the number is known only if it printed nothing to stderr.
 async function worktreeState(git, path) {
   try {
-    const { code, stdout } = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
-    if (code !== 0) return [path, null];
+    const { code, stdout, stderr } = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
     const { oid, branch, changed, fresh, conflicts } = parseStatus(stdout);
-    return [path, oid, branch, isWhole(stdout) ? changed + fresh + conflicts : null];
-  } catch { return [path, null]; }
+    return [path, oid, branch, code === 0 && stderr === "" && isWhole(stdout) ? changed + fresh + conflicts : null];
+  } catch { return [path, null, null, null]; }
 }
 
 // Text that changes when the log would: the refs, and each worktree's HEAD and number of changed files. `worktrees`
