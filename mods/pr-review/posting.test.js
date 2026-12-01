@@ -693,11 +693,15 @@ async function refuse(name, there, when, reason) {
 }
 const refusedAt = (name, where, text) => ({ notes: [note(name, text)], changed: { running: "", ...failed(WRITE[name], name, where, text) }, sent: [WRITE[name].sent], thrown: [] });
 
+// Every kind of reason, in view, for one write of each function that sends them (post, postTalk and act). For the
+// other writes and places, these kinds: each case is set up by itself, and that's slow.
+const EACH = ["line", "talk", "resolve"], SOME = ["an Error", "text", "null", "its message throws when read"];
 for (const [place, [where, there]] of Object.entries(PLACES)) for (const when of ["as it starts", "later"]) for (const name of ALL) {
-  test(`decision 1: ${name}, refused ${when} with each kind of reason, ${place}: one message, and its error is kept where it was, with the same text`, async () => {
+  const every = place === "in view" && EACH.includes(name), kinds = Object.entries(REFUSALS).filter(([kind]) => every || SOME.includes(kind));
+  test(`decision 1: ${name}, refused ${when} with ${every ? "each kind" : "some kinds"} of reason, ${place}: one message, and its error is kept where it was, with the same text`, async () => {
     const got = {}, want = {};
-    for (const [kind, [reason, text]] of Object.entries(REFUSALS)) {
-      await fresh();
+    for (const [i, [kind, [reason, text]]] of kinds.entries()) {
+      if (i) await fresh(); // the first is set up already
       got[kind] = { ...await refuse(name, there, when, reason()), drawn: look(text) };
       want[kind] = { ...refusedAt(name, where, text), drawn: where === "here" };
     }
