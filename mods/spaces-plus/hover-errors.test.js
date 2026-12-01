@@ -1,0 +1,128 @@
+// The card beside a row, when something fails once (hover-setup.js says how these work). It's still reported: thrown by
+// the timer or the handler, or it rejects the read. Then there's no hover, or it still has its one timer, and
+// everything works for a new arrival.
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { stand } from "../stand-ins.js";
+import { arrive, at, booked, card, cardRow, cx, draw, facts, gone, now, open, pass, point, popup, quiet, reads, rowOf,
+  shut, tick, view, zero, start, stop } from "./hover-setup.js";
+
+let errors, release;
+beforeEach(async () => {
+  await start();
+  errors = [];
+  release = () => {};
+  cx.spawn = (f) => f(cx).catch((e) => { errors.push(e.message); });
+});
+afterEach(stop);
+
+const OF = { layout: () => stand.herdr, shared: () => stand.herdr, offset: () => view.list, spawn: () => cx, notify: () => cx, after: () => cx.timer };
+// Its nth call from now fails, and no other.
+const fails = (name, nth = 1) => {
+  const of = OF[name](), real = of[name];
+  of[name] = (...a) => { if (--nth) return real(...a); of[name] = real; throw new Error(`${name} failed`); };
+};
+const tried = async (act) => { try { await act(); } catch (e) { errors.push(e.message); } await quiet(); };
+const works = async () => { await gone(); await release(); await open("hotfix"); };
+
+test("the list's scroll can't be read at the open card's 10 s: it's not left open with no timer", async () => {
+  await open();
+  fails("offset");
+  await tried(() => pass(10000));
+  const left = booked();
+  for (let i = 0; i < 240; i++) { at(now + 250); tick(); }
+  draw();
+  expect([errors, left, card()]).toEqual([["offset failed"], [], null]);
+});
+
+// Up to just before each step, then what makes it happen.
+const at400 = async () => { arrive("shop"); await pass(399); return () => pass(1); };
+const STEPS = {
+  "a first arrival": async () => () => point("shop"),
+  "a repeated arrival": async () => { await open(); return () => point("shop"); },
+  "another row's arrival": async () => { await open(); return () => point("checkout"); },
+  "150 ms": async () => { arrive("shop"); await pass(149); return () => pass(1); },
+  "400 ms": at400,
+  "400 ms, when its answer has got too old": async () => { await open(); point("shop", false); draw(); await pass(9450); return at400(); },
+  "the wait's end": async () => { release = shut("/r/shop"); arrive("shop"); await pass(11999); return () => pass(1); },
+  "the open card's 10 s": async () => { await open(); await pass(9749); return () => pass(1); },
+  "the open card's 12 s": async () => { await open(); await pass(11999); return () => pass(1); },
+  "a read's answer": async () => { const answer = shut("/r/shop"); arrive("shop"); await pass(1000); return answer; },
+  "an open card's new answer": async () => { await open(); facts["/r/shop"] = { subject: "newer" }; const answer = shut("/r/shop"); await pass(9750); return answer; },
+  "a read's end, with another row waiting": async () => { const status = shut("/r/shop status"); arrive("shop"); await pass(1000); arrive("checkout"); await pass(1000); return status; },
+  "the 250 ms check": async () => { await open(); return tick; },
+};
+for (const step of Object.keys(STEPS)) for (const check of ["layout", "shared", "offset"]) test(`${check}() fails in the check at ${step}: the hover ends`, async () => {
+  const act = await STEPS[step]();
+  fails(check);
+  await tried(act);
+  expect([errors, view.hovered]).toEqual([[`${check} failed`], null]);
+  await works();
+});
+
+// What a step does itself: the call that fails, which one it is, the step, and the one timer left (ms; 0: no hover).
+const WORK = [
+  ["after", 1, "a first arrival", 0], ["notify", 1, "a first arrival", 150],
+  ["after", 1, "another row's arrival", 0], ["notify", 1, "another row's arrival", 0],
+  ["after", 1, "150 ms", 0], ["spawn", 1, "150 ms", 250],
+  ["after", 1, "400 ms", 0], ["after", 2, "400 ms", 11600], ["notify", 1, "400 ms", 9750],
+  ["spawn", 1, "400 ms, when its answer has got too old", 11600],
+  ["after", 1, "a read's answer", 11600], ["notify", 1, "a read's answer", 10000], ["notify", 1, "an open card's new answer", 2250],
+  ["after", 1, "the open card's 10 s", 0], ["spawn", 1, "the open card's 10 s", 2250],
+  ["notify", 1, "the open card's 12 s", 0], ["notify", 1, "the wait's end", 0], ["notify", 1, "the 250 ms check", 0],
+  ["spawn", 1, "a read's end, with another row waiting", 11600],
+];
+for (const [what, nth, step, left] of WORK) test(`${what}() fails at ${step} (its call ${nth}): ${left ? `its ${left} ms timer is still booked` : "no hover is left"}`, async () => {
+  const act = await STEPS[step]();
+  if (step === "the 250 ms check") view.pressed = "shop"; // so that it ends the hover
+  fails(what, nth);
+  await tried(act);
+  view.pressed = null;
+  expect([errors, Boolean(view.hovered), booked()]).toEqual([[`${what} failed`], left > 0, left ? [left] : []]);
+  if (left) await pass(24000); // at most a 12 s wait, then 12 s open
+  expect(view.hovered).toBe(null);
+  await works();
+});
+
+describe("and", () => {
+  test("cancelling its timer fails: the closing redraw is still asked for, and the old timer does nothing", async () => {
+    await open();
+    cx.notified = 0;
+    view.hoverTimer.cancel = () => { throw new Error("cancel failed"); };
+    await tried(() => point("shop", false));
+    expect([errors, view.hovered, cx.notified]).toEqual([["cancel failed"], null, 1]);
+    await open("hotfix");
+    await pass(11999);
+    expect(view.hovered).not.toBe(null);
+  });
+  test("an answer's check fails while status is running: its place is kept until that ends, then the row waiting gets it", async () => {
+    const status = shut("/r/shop status");
+    arrive("shop");
+    await pass(549);
+    fails("layout");
+    await tried(() => pass(1)); // readHover gives up on status
+    expect([view.hovered, view.reading.size]).toEqual([null, 1]);
+    arrive("checkout");
+    await pass(1000);
+    expect(reads()).toEqual(["/r/shop"]);
+    await status();
+    draw();
+    expect([errors, reads(), cardRow()]).toEqual([["layout failed"], ["/r/shop", "/r/checkout"], "space-checkout"]);
+  });
+  test("a check fails in a draw, once or every time: the list is drawn without the card, and its hover ends", async () => {
+    for (const times of [1, Infinity]) {
+      await open();
+      const { layout } = stand.herdr;
+      let n = 0;
+      stand.herdr.layout = () => { if (n++ < times) throw new Error("layout failed"); return layout(); };
+      draw();
+      expect([times, Boolean(rowOf("shop")), popup()]).toEqual([times, true, undefined]);
+      if (times === 1) await pass(12000); // the next draw would show it again: its timers end it
+      else zero();
+      stand.herdr.layout = layout;
+      expect(view.hovered).toBe(null);
+      await works();
+      point("hotfix", false);
+      draw();
+    }
+  });
+});

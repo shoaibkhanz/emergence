@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseWorktrees } from "./git-read.js";
-import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, matchSpaces, isMatch, hoverKey, isOutside, agentIn, agentTask } from "./lib.js";
+import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, matchSpaces, isMatch, hoverKey, isOutside, hasRoom, agentIn, agentTask } from "./lib.js";
 import { taskOf } from "../inbox/lib.js";
 
 const PORCELAIN = ["worktree /r", "HEAD a", "branch refs/heads/main", "",
@@ -307,6 +307,12 @@ test("hoverKey: a space's worktree or one with no space, by machine and folder, 
   for (const r of [spaceRow(null, null), spaceRow(null, g(undefined)), { kind: "others", on: null, id: "x" }, { kind: "clean", on: null }]) expect(hoverKey(r)).toBe(null);
 });
 
+test("hasRoom: the sidebar less the list's 8, the 24 px gap, the 300 px card and 8 at the edge, to the pixel", () => {
+  expect([591, 591.9, 592, 593].map((w) => hasRoom(w, 268))).toEqual([false, false, true, true]);
+  expect([523, 524].map((w) => hasRoom(w, 200))).toEqual([false, true]);
+  for (const sidebar of [undefined, null, NaN, Infinity, "268"]) expect([803, 804].map((w) => hasRoom(w, sidebar))).toEqual([false, true]);
+  for (const w of [0, -1, NaN, Infinity, undefined, null, "500"]) expect([w, hasRoom(w, 268)]).toEqual([w, true]);
+});
 test("isOutside: only a pointer past an edge; an edge is inside, and a move it can't judge never is", () => {
   const at = (x, y, bounds = { x: 500, y: 900, width: 301.2, height: 33.6 }) => isOutside({ position: { x: 0, y: 0 }, local_position: { x, y }, bounds });
   for (const [x, y] of [[0, 0], [301.2, 33.6], [0, 33.6], [301.2, 0], [150, 17]]) expect([x, y, at(x, y)]).toEqual([x, y, false]);

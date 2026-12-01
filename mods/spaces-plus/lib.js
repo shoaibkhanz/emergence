@@ -190,6 +190,14 @@ export function isOutside(e) {
   return x < 0 || y < 0 || x > width || y > height;
 }
 
+// Whether a window this wide (layout px) has room for the card beside a row of a sidebar this wide. Without room, Herdr
+// would move the card left, over its own row. If the window's width isn't known, there's room. If the sidebar's isn't,
+// it counts as the widest it can be.
+export function hasRoom(width, sidebar) {
+  const from = (Number.isFinite(sidebar) ? sidebar : SIDEBAR_MAX) - LIST_SIDE; // the rows' right edge
+  return !Number.isFinite(width) || width <= 0 || width >= from + CARD_GAP + CARD_W + CARD_EDGE;
+}
+
 // The first working agent (of agents(), in its order) in the worktree at hoverKey `key`. An agent is where its pane's
 // folder is, on its space's machine: in the deepest of `worktrees` ([machine, folder]) that holds it, by whole names
 // (/a/b doesn't hold /a/bc). One whose folder or machine isn't known is nowhere.
@@ -220,5 +228,10 @@ export function agentTask(a, tab, auto) {
 // worktree's too), and the room under the list, which the inbox leaves under its cards too
 // (mods/sidebar.test.js holds the sections' copies together).
 export const HEADER_H = 31, ROW_H = 28, SUB_ROW_H = ROW_H, LIST_PAD = 14;
+// The room at each side of the list's rows, and the widest the sidebar can be (layouts/emergence.json's max).
+export const LIST_SIDE = 8, SIDEBAR_MAX = 480;
+// The card beside a row: from the row to the card, its width (card.js draws it; hover.test.js holds the two together),
+// and the least room from there to the window's edge.
+export const CARD_GAP = 24, CARD_W = 300, CARD_EDGE = 8;
 // The filter box, while it's open, and the room under it.
 export const BOX_H = 30, BOX_GAP = 6;

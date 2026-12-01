@@ -1,145 +1,23 @@
-// The card beside a row, with stand-ins for Herdr's modules (mods/stand-ins.js): the real init(), render(), rows and
-// handlers. Nothing happens by itself here: the time, each draw, Spaces' 250 ms check (tick) and each thing the pointer
-// does happen only when a test says so. So a test that sends one signal has every other one turned off.
-import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
-import { stand, initCx, textBox } from "../stand-ins.js";
+// The card beside a row: when it opens and closes, its reads, and what's drawn (hover-setup.js says how these work).
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { stand } from "../stand-ins.js";
 import { READ } from "./git-read.js";
+import * as lib from "./lib.js";
+import { BOUNDS, CLEAN, OTHERS, SHOP, SPACES, TIP, WT, all, arrive, at, booked, calls, card, cardRow, cx, draw, facts, gone,
+  having, inside, key, move, moveTo, now, open, pass, point, popup, pressARow, reads, reply, root, rowOf, saved, shut,
+  tick, val, view, wait, watcher, world, zero, start, stop } from "./hover-setup.js";
 const { div } = await import("gpui-kit");
-const { default: Spaces } = await import("./main.js");
 
-// shop is a repo with a worktree in a space (checkout) and one in none (/w/tax). hotfix is a worktree, and twin a second
-// space in it. notes isn't a repo. api and site are repos on two other machines.
-const key = (folder, on = null) => JSON.stringify([on, folder]);
-const SHOP = key("/r/shop/.git"), BILLING = key("/r/billing/.git"), WT = `wt-p:${key("/w/tax")}`, OTHERS = "others-o:shop", CLEAN = "clean-c:shop";
-const SPACES = [["shop"], ["checkout"], ["hotfix"], ["twin"], ["notes"], ["api", "box"], ["site", "vps"]];
-const TIP = { checkout: "feat/checkout. Right-click to archive or delete", hotfix: "fix/totals. Right-click to archive or delete", [WT]: "feat/tax. Right-click to archive or delete" };
-
-let now, timers, cancels, drawing, root, saved, hidden, scroll, list, crew, extra, facts, gates, execs, ran, opened, view, cx, box;
-const at = (ms) => { now = ms; setSystemTime(new Date(ms)); };
-const quiet = async () => { for (const _ of "123") await new Promise((r) => setTimeout(r, 0)); }; // what's been answered is dealt with
-const wait = (ms, fn, sleep = false) => {
-  const timer = { ms, due: now + ms, fn, sleep };
-  timers.push(timer);
-  return { is_done: () => !timers.includes(timer), cancel: () => { if (drawing) throw new Error("cancelled in a draw"); if (cancels) timers = timers.filter((t) => t !== timer); } };
-};
-const booked = () => timers.filter((t) => !t.sleep).map((t) => t.ms); // sleeps are readHover's own
-const pass = async (ms) => { // the time goes by, with no draw and no tick
-  const end = now + ms;
-  for (let next; (next = timers.filter((t) => t.due <= end).sort((a, b) => a.due - b.due)[0]);) {
-    timers = timers.filter((t) => t !== next);
-    at(Math.max(now, next.due));
-    next.fn(cx);
-    await quiet();
-  }
-  at(end);
-  await quiet();
-};
-const zero = () => { const due = timers.filter((t) => t.ms === 0); timers = timers.filter((t) => t.ms !== 0); due.forEach((t) => t.fn(cx)); };
-const tick = () => cx.every(250);
-const draw = () => {
-  const before = [view.hovered, view.answers?.size, view.reading?.size];
-  drawing = true;
-  try { root = view.render(cx); } finally { drawing = false; }
-  expect([view.hovered, view.answers?.size, view.reading?.size]).toEqual(before);
-  expect(view.hovered).toBe(before[0]);
-  return root;
-};
-
-// What Git says in a folder, unless facts[folder] says otherwise. fail: the branch can't be read. gates[folder] (or one
-// for a command, "folder status") holds the answers back until it's opened.
-const shut = (name) => { let open; const held = new Promise((r) => { open = r; }); gates[name] = held; return () => { delete gates[name]; open(); return quiet(); }; };
-function reply(args, cwd, on) {
-  const f = { branch: `on-${cwd}`, subject: `last in ${cwd}`, head: `head${cwd}`, behind: 0, merge: 0, status: "", ...facts[cwd], ...facts[`${on}:${cwd}`] };
-  const said = args.slice(READ.length), what = said.join(" "), ok = (stdout, code = 0) => ({ code, stdout, stderr: "" });
-  expect(args.slice(0, READ.length)).toEqual(READ);
-  if (what === "symbolic-ref --short -q HEAD") { if (f.fail) throw new Error("the machine is away"); return ok(`${f.branch}\n`); }
-  if (what === "symbolic-ref --short -q refs/remotes/origin/HEAD") return ok("origin/main\n");
-  if (what.endsWith("origin/main^{commit}")) return ok("base\n");
-  if (what.endsWith("HEAD^{commit}")) return ok(`${f.head}\n`);
-  if (what.startsWith("rev-list --left-right")) return ok("1\t0\n");
-  if (what.startsWith("rev-list --count")) return ok(`${f.behind}\n`);
-  if (said[0] === "log") return ok(`${Math.floor(now / 1000) - 3600} ${f.subject}\n`);
-  if (said[0] === "status") return ok(f.status);
-  if (said[0] === "merge-tree") return ok(f.merge === 1 && said.includes("--name-only") ? "tree\0a\0b\0" : "", f.merge);
-  throw new Error(`unexpected: git ${what}`);
-}
-
-beforeEach(async () => {
-  at(1_700_000_000_000);
-  Object.assign(globalThis, { localStorage: { getItem: () => null, setItem() {} } });
-  [timers, execs, ran, opened, crew, extra, saved, facts, gates] = [[], [], [], [], [], [], {}, {}, {}];
-  [drawing, hidden, scroll, cancels] = [false, false, 0, true];
-  list = SPACES.map(([id, machine]) => ({ id, name: id, folder: `/r/${id}`, machine, active: id === "shop", status: "idle", tabs: [{ id: `t-${id}`, name: "1", named: false }] }));
-  stand.herdr = { machines: () => ["box", "vps"].map((name) => ({ name, layout: "ready" })), settings: () => ({ zoom: 1.2 }), window: () => ({ active: false }),
-    focused: () => null, theme: () => new Proxy({}, { get: (_t, name) => name }), spaces: () => list, hc: async () => ({}), nextCommand: () => new Promise(() => {}),
-    layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 268 }, hidden }] }), shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; },
-    run: (...a) => { ran.push(a); }, openOverlay: (o) => { opened.push(o); }, agents: () => crew,
-    panes: () => [...SPACES.map(([id]) => ({ pane: `first-${id}`, tab: `t-${id}`, cwd: `/r/${id}` })), ...extra],
-    exec: (command, args, { cwd, on }) => {
-      if (drawing) throw new Error("read in a draw");
-      execs.push({ command, args: args.slice(READ.length), cwd, on });
-      return Promise.all([gates[`${cwd} ${args[READ.length]}`], gates[cwd]]).then(() => reply(args, cwd, on));
-    } };
-  cx = Object.assign(initCx(), { stop_propagation: () => { throw new Error("stopped an event"); }, notify: () => { if (drawing) throw new Error("redraw asked for in a draw"); cx.notified++; } });
-  cx.sleep = (ms) => new Promise((done) => wait(ms, done, true));
-  cx.timer.after = (ms, fn) => { if (drawing && ms !== 0) throw new Error(`a draw booked ${ms} ms`); return wait(ms, fn); };
-  box = stand.input = textBox(cx);
-  view = Object.create(Spaces.prototype);
-  view.init({}, cx);
-  const git = (id, branch, repo, more = {}) => ({ name: id, branch, ahead: 0, behind: 0, repo, top: `/r/${id}`, linked: false, ...more });
-  Object.assign(view, {
-    foldedSpaces: new Set(), folded: new Set(), othersOpen: new Set(["shop"]), reconnecting: {}, refreshGit() {}, refreshMachines() {},
-    machines: ["box", "vps"].map((name) => ({ name, state: "connected" })),
-    git: { [key("/r/shop")]: git("shop", "main", SHOP), [key("/r/checkout")]: git("checkout", "feat/checkout", SHOP, { linked: true }),
-      [key("/r/hotfix")]: git("hotfix", "fix/totals", BILLING, { linked: true }), [key("/r/twin")]: git("twin", "fix/totals", BILLING, { linked: true, top: "/r/hotfix" }),
-      [key("/r/notes")]: null, [key("/r/api", "box")]: git("api", "main", key("/r/api/.git", "box")), [key("/r/site", "vps")]: git("site", "main", key("/r/site/.git", "vps")) },
-    trees: { [SHOP]: { list: [{ path: "/r/shop", branch: "main" }, { path: "/r/checkout", branch: "feat/checkout" }, { path: "/w/tax", branch: "feat/tax" }], track: {} } },
-    list: { scroll_to_item() {}, offset: () => { if (drawing) throw new Error("scroll read in a draw"); return { x: 0, y: scroll }; } },
-  });
-  await quiet(); // init() asked for its machines, and redraws when they're in
-  draw();
-  cx.notified = 0;
-});
-afterEach(() => { setSystemTime(); });
-
-const calls = (el, name) => (el?.calls ?? []).filter(([k]) => k === name);
-const val = (el, name) => calls(el, name).at(-1)?.[1];
-const inside = (el) => (el?.calls ?? []).flatMap(([k, a]) => (k === "child" || k === "content" ? [a] : k === "children" ? a : []));
-const all = (el) => [el, ...inside(el).flatMap(all)];
-const byId = (id) => all(root).find((e) => val(e, "id") === id);
-const rowOf = (id) => byId(id.includes(":") ? id : `space-${id}`);
-const having = (name) => all(root).filter((e) => calls(e, name).length);
-// What the pointer does, with the handlers of the last draw.
-const point = (id, on = true) => val(rowOf(id), "on_hover")(on, cx);
-const watcher = () => having("on_window_mouse_move")[0];
-const BOUNDS = { x: 9, y: 130, width: 301.2, height: 33.6 }; // a row at zoom 1.2, in window px
-const moveTo = (x, y, more) => ({ position: { x: BOUNDS.x + x, y: BOUNDS.y + y }, local_position: { x, y }, bounds: BOUNDS, ...more });
-const move = (...a) => val(watcher(), "on_window_mouse_move")(moveTo(...a), cx);
-const pressARow = () => having("on_mouse_down_out").forEach((e) => val(e, "on_mouse_down_out")({ button: "left" }, cx)); // before any other handler can stop it
-// The card drawn: its row's id, and its words.
-const popup = () => all(root).find((e) => e.calls?.[0][0] === "Popup");
-const card = () => (val(popup(), "content") ? all(val(popup(), "content")).filter((e) => typeof e === "string") : null);
-const cardRow = () => having("on_hover").find((e) => card() && all(e).includes(popup())) && val(having("on_hover").find((e) => all(e).includes(popup())), "id");
-const reads = (cwd) => execs.filter((e) => e.args.join(" ") === "symbolic-ref --short -q HEAD" && (!cwd || e.cwd === cwd)).map((e) => e.cwd);
-const arrive = (id) => { point(id); draw(); };
-const open = async (id = "shop") => { arrive(id); await pass(400); draw(); expect([id, cardRow()]).toEqual([id, id.includes(":") ? id : `space-${id}`]); };
-const gone = async () => { // the card and all that came with it, and it doesn't come back by itself
-  draw();
-  expect([watcher(), popup(), having("on_mouse_down_out"), booked()]).toEqual([undefined, undefined, [], []]);
-  const { length } = execs;
-  await pass(30000);
-  tick();
-  draw();
-  expect([popup(), execs.length]).toEqual([undefined, length]);
-};
+beforeEach(start);
+afterEach(stop);
 
 describe("opening", () => {
   test("it reads after 150 ms on the row, and opens after 400 ms with that row's facts", async () => {
     arrive("shop");
     await pass(149);
-    expect(execs).toEqual([]);
+    expect(world.execs).toEqual([]);
     await pass(1);
-    expect([reads(), execs.every((e) => e.command === "git" && e.cwd === "/r/shop" && e.on === null)]).toEqual([["/r/shop"], true]);
+    expect([reads(), world.execs.every((e) => e.command === "git" && e.cwd === "/r/shop" && e.on === null)]).toEqual([["/r/shop"], true]);
     await pass(249);
     draw();
     expect(card()).toBe(null); // the answer is in
@@ -151,10 +29,10 @@ describe("opening", () => {
   });
   test("a row on another machine is read there, and a worktree with no space in its own folder", async () => {
     await open("api");
-    expect(execs.map((e) => [e.cwd, e.on])).toEqual(execs.map(() => ["/r/api", "box"]));
-    execs = [];
+    expect(world.execs.map((e) => [e.cwd, e.on])).toEqual(world.execs.map(() => ["/r/api", "box"]));
+    world.execs = [];
     await open(WT);
-    expect(execs.map((e) => [e.cwd, e.on])).toEqual(execs.map(() => ["/w/tax", null]));
+    expect(world.execs.map((e) => [e.cwd, e.on])).toEqual(world.execs.map(() => ["/w/tax", null]));
   });
   test("moving across the list reads nothing, whether or not the departures are reported", async () => {
     for (const leaves of [true, false]) {
@@ -162,7 +40,7 @@ describe("opening", () => {
       arrive("notes");
       await gone();
     }
-    expect(execs).toEqual([]);
+    expect(world.execs).toEqual([]);
   });
   for (const [ms, read] of [[149, 0], [151, 1], [399, 1]]) test(`leaving after ${ms} ms: ${read ? "its read finishes and is kept, but" : "no read, and"} no card opens`, async () => {
     arrive("shop");
@@ -194,7 +72,7 @@ describe("opening", () => {
     point("shop"); // neither of these gives it longer
     move(5, 5);
     await pass(timer ? 6000 : 5999);
-    if (!timer) { timers = []; at(now + 1); }
+    if (!timer) { world.timers = []; at(now + 1); }
     await answer();
     draw();
     expect(card()).toBe(null);
@@ -219,7 +97,7 @@ describe("opening", () => {
   });
   test("an arrival on the same row after the list scrolled is a new one: the hover it was on was about to end", async () => {
     await open();
-    scroll = 12; // no tick yet
+    world.scroll = 12; // no tick yet
     arrive("shop");
     tick();
     expect([card(), Boolean(watcher())]).toEqual([null, true]);
@@ -228,11 +106,12 @@ describe("opening", () => {
     expect(card()).not.toBe(null);
   });
   test("rows that aren't in a repo never open one, and pointing at them does nothing", async () => {
-    for (const id of ["notes", OTHERS, CLEAN]) { arrive(id); point(id, false); arrive(id); await pass(500); expect([id, watcher(), booked(), cx.notified, execs]).toEqual([id, undefined, [], 0, []]); }
+    for (const id of ["notes", OTHERS, CLEAN]) { arrive(id); point(id, false); arrive(id); await pass(500); expect([id, watcher(), booked(), cx.notified, world.execs]).toEqual([id, undefined, [], 0, []]); }
   });
   const REASONS = { "the filter box is open": [() => { view.filtering = true; }, () => { view.filtering = false; }], "there's a drag": [() => { view.pressed = "notes"; }, () => { view.pressed = null; }],
     "a dialog or our row menu is open": [() => { saved["emergence.over"] = { at: now, open: true }; }, () => { saved["emergence.over"] = { at: now, open: false }; }],
-    "the sidebar is hidden": [() => { hidden = true; }, () => { hidden = false; }], "Spaces is folded": [() => { saved["sidebar.folds"] = { spaces: true }; }, () => { saved["sidebar.folds"] = {}; }] };
+    "the sidebar is hidden": [() => { world.hidden = true; }, () => { world.hidden = false; }], "Spaces is folded": [() => { saved["sidebar.folds"] = { spaces: true }; }, () => { saved["sidebar.folds"] = {}; }],
+    "the window is too narrow": [() => { world.width = 710; }, () => { world.width = 711; }] }; // it needs 592 px, which is 710.4 at zoom 1.2
   for (const [name, [start, stop]] of Object.entries(REASONS)) test(`not while ${name}, when it arrives or just before it would open; then it works again`, async () => {
     start();
     point("shop");
@@ -245,6 +124,32 @@ describe("opening", () => {
     stop();
     await gone();
     await open();
+  });
+  test("it needs 592 px beside a 268 px sidebar, and as if it's 480 px wide if its width isn't known", async () => {
+    world.zoom = undefined;
+    const sidebars = [[[{ id: "sidebar", size: { px: 268 } }], 592], ...[[], [{ id: "sidebar" }], [{ id: "sidebar", size: { weight: 1 } }], [{ id: "sidebar", size: { px: "268" } }]].map((s) => [s, 804])];
+    for (const [children, room] of sidebars) {
+      stand.herdr.layout = () => ({ id: "root", children });
+      world.width = room - 1;
+      arrive("shop");
+      expect([children, booked(), watcher()]).toEqual([children, [], undefined]);
+      world.width = room;
+      await open();
+      point("shop", false);
+      draw();
+    }
+  });
+  test("there's room if Herdr can't say how wide the window is, in handlers, timers and draws", async () => {
+    const no = () => { throw new Error("no window now"); };
+    for (const viewport_size of [() => ({ width: 0 }), () => ({ width: NaN }), () => ({ width: null }), () => ({}), () => null, no, undefined]) {
+      globalThis.window = viewport_size && { viewport_size };
+      await open();
+      tick();
+      draw();
+      expect(card()).not.toBe(null);
+      point("shop", false);
+      draw();
+    }
   });
   test("a dialog that was open when Herdr last stopped isn't open now", async () => { saved["emergence.over"] = { at: now - 1, open: true }; await open(); });
   test("the filter box closes it at once, and it works as before once the box closes", async () => {
@@ -269,8 +174,8 @@ describe("closing", () => {
     "another row's arrival": () => point("notes"),
     "a press on any row": () => pressARow(),
     "the pointer moving off the row": () => move(20, 33.7),
-    "the list scrolling (the 250 ms check)": () => { scroll = 12; tick(); },
-    "the sidebar hiding (the 250 ms check)": () => { hidden = true; tick(); expect(cx.notified).toBe(0); hidden = false; },
+    "the list scrolling (the 250 ms check)": () => { world.scroll = 12; tick(); },
+    "the sidebar hiding (the 250 ms check)": () => { world.hidden = true; tick(); world.hidden = false; },
   };
   for (const [name, send] of Object.entries(ONE)) for (const when of ["waiting", "open"]) test(`${when}: ${name}`, async () => {
     if (when === "open") await open();
@@ -278,7 +183,7 @@ describe("closing", () => {
     cx.notified = 0;
     send();
     expect(view.hovered).toBe(null);
-    if (!name.startsWith("the sidebar")) expect(cx.notified).toBe(1);
+    expect(cx.notified).toBe(1); // a hidden sidebar's too: what layout() says may be behind
     await gone();
   });
   test("12 s after it opened, and not before", async () => {
@@ -291,7 +196,7 @@ describe("closing", () => {
   });
   // What a draw finds: that draw leaves it out, and books the one timer that ends it.
   const FOUND = {
-    "its space closes": ["checkout", () => { list = list.filter((s) => s.id !== "checkout"); }],
+    "its space closes": ["checkout", () => { world.list = world.list.filter((s) => s.id !== "checkout"); }],
     "its repo is folded": ["checkout", () => view.foldedSpaces.add("shop")],
     "Other worktrees is folded": [WT, () => view.othersOpen.clear()],
     "its machine is folded": ["api", () => view.folded.add("box")],
@@ -302,6 +207,8 @@ describe("closing", () => {
     "a dialog or our row menu opens": ["shop", () => { saved["emergence.over"] = { at: now, open: true }; }, true],
     "the filter box opens": ["shop", () => { view.filtering = true; }, true],
     "Spaces folds": ["shop", () => { saved["sidebar.folds"] = { spaces: true }; }, true],
+    "the window gets too narrow": ["shop", () => { world.width = 710; }, true],
+    "the window is zoomed too far in": ["shop", () => { world.zoom = 2.8; }, true],
   };
   for (const [name, [id, change, checked]] of Object.entries(FOUND)) {
     test(`${name}, found by a draw`, async () => {
@@ -333,6 +240,7 @@ describe("closing", () => {
     draw();
     arrive("shop");
     expect(["top", "bottom", "left", "right"].map((side) => val(watcher(), side))).toEqual([-1, -1, -1, -1]);
+    expect(val(having("on_mouse_down_out")[0], "left")).toBe(-2); // still 1 px outside it
   });
   test("a move in the row, on its edge, or with numbers that make no sense keeps it open", async () => {
     await open();
@@ -345,13 +253,13 @@ describe("closing", () => {
 
 describe("only for its own hover", () => {
   test("an earlier hover's timers never act on a newer one, even on the same row and even if cancelling them fails", async () => {
-    cancels = false;
+    world.cancels = false;
     arrive("shop");
     await pass(100);
     point("shop", false);
     arrive("shop"); // again, 100 ms later
     await pass(149); // the first would have read by now
-    expect(execs).toEqual([]);
+    expect(world.execs).toEqual([]);
     await pass(1);
     expect(reads().length).toBe(1);
     await pass(249); // the first would have opened
@@ -479,10 +387,10 @@ describe("reads", () => {
   });
   test("at most the newest 50 answers are kept", async () => {
     for (let i = 0; i < 51; i++) { facts[`/w/${i}`] = {}; view.git[key(`/r/${i}`)] = { ...view.git[key("/r/hotfix")], top: `/w/${i}` }; }
-    list = Array.from({ length: 51 }, (_, i) => ({ ...list[2], id: `n${i}`, folder: `/r/${i}`, tabs: [] }));
-    view.seen = new Set(list.map((s) => s.id));
+    world.list = Array.from({ length: 51 }, (_, i) => ({ ...world.list[2], id: `n${i}`, folder: `/r/${i}`, tabs: [] }));
+    view.seen = new Set(world.list.map((s) => s.id));
     draw();
-    for (const s of list) { arrive(s.id); await pass(150); point(s.id, false); draw(); }
+    for (const s of world.list) { arrive(s.id); await pass(150); point(s.id, false); draw(); }
     expect([view.answers.size, view.answers.has(key("/w/0")), view.answers.has(key("/w/1")), view.answers.has(key("/w/50"))]).toEqual([50, false, true, true]);
   });
   test("a failed read: no card, its tooltip comes back, and it isn't tried again for 10 s; a later answer takes the tooltip away", async () => {
@@ -521,15 +429,15 @@ describe("reads", () => {
       expect(val(rowOf("checkout"), "tooltip")).toBe(fail ? TIP.checkout : undefined);
     }
   });
-  test("the sidebar hidden with a read running: nothing opens or redraws, and the answer is kept", async () => {
+  test("the sidebar hidden with a read running: nothing opens, one redraw is asked for, and the answer is kept", async () => {
     const answer = shut("/r/shop");
     arrive("shop");
     await pass(1000);
-    hidden = true;
+    world.hidden = true;
     cx.notified = 0;
     await answer(); // no draw and no tick
-    expect([cx.notified, view.hovered, booked(), view.answers.size]).toEqual([0, null, [], 1]);
-    hidden = false;
+    expect([cx.notified, view.hovered, booked(), view.answers.size]).toEqual([1, null, [], 1]);
+    world.hidden = false;
     await gone();
   });
   test("this computer and the other machines each read one place at a time, so a slow machine never holds this one up", async () => {
@@ -564,6 +472,31 @@ describe("reads", () => {
     draw();
     expect([reads(), cardRow()]).toEqual([["/r/shop", "/r/checkout"], "space-checkout"]);
   });
+  for (const fail of [true, false]) test(fail ? "a failed read starts no more commands, and keeps its place until those it did start end"
+    : "an answered read keeps its place through both parts of a slow conflict check", async () => {
+    const { exec } = stand.herdr, running = [], places = [];
+    facts["/r/shop"] = { branch: "feat/x", behind: 2, merge: 1 };
+    stand.herdr.exec = async (command, args, o) => { // each takes 500 ms; failed: shop's folder isn't a repo any more
+      running.push(o.cwd);
+      places.push(new Set(running).size);
+      await new Promise((done) => wait(500, done, true));
+      running.splice(running.indexOf(o.cwd), 1);
+      return fail && o.cwd === "/r/shop" ? { code: 128, stdout: "", stderr: "" } : exec(command, args, o);
+    };
+    arrive("shop");
+    await pass(160);
+    arrive("checkout"); // it waits for the place
+    await pass(8000);
+    draw();
+    expect([Math.max(...places), cardRow()]).toEqual([1, "space-checkout"]); // never two places' commands at once
+    expect(world.execs.filter((e) => e.cwd === "/r/shop" && e.args[0] === "merge-tree").length).toBe(fail ? 0 : 2);
+  });
+  test("a command may take 5 s, but the conflict check, whose answer is kept, has Herdr's own limit", async () => {
+    facts["/r/checkout"] = { behind: 2, merge: 1 };
+    await open("checkout");
+    const limits = (conflict) => world.execs.filter((e) => (e.args[0] === "merge-tree") === conflict).map((e) => e.timeout);
+    expect([limits(true), limits(false)]).toEqual([[undefined, undefined], Array(8).fill(5000)]);
+  });
   test("a read that fails at once frees its place", async () => {
     facts["/r/shop"] = { fail: true };
     const { exec } = stand.herdr;
@@ -575,7 +508,7 @@ describe("reads", () => {
     await open("checkout");
   });
   test("conflict checks: once for a pair of commits in a repo, each machine and repo has its own, and only 50 of those are kept", async () => {
-    const same = { head: "h", behind: 2, merge: 1 }, checks = () => execs.filter((e) => e.args[0] === "merge-tree" && e.args.includes("--quiet")).map((e) => e.cwd);
+    const same = { head: "h", behind: 2, merge: 1 }, checks = () => world.execs.filter((e) => e.args[0] === "merge-tree" && e.args.includes("--quiet")).map((e) => e.cwd);
     Object.assign(facts, { "/r/checkout": same, "/w/tax": same, "/r/hotfix": same, "/r/api": { ...same, merge: 129 }, "/r/site": same });
     await open("api"); // its Git is too old to check, which isn't an answer for the others
     expect(card()).toContain("2 behind main");
@@ -645,38 +578,38 @@ describe("reads", () => {
 
 describe("what's drawn", () => {
   const PROGRAM = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: true, tile: null, color: null };
-  const join = (cwd, more = {}) => { const n = crew.length; crew = [...crew, { address: `a${n}`, pane: `pane${n}`, space: "shop", tab: "t-shop", status: "working", title: "✳ Add rate limits", program: PROGRAM, ...more }]; extra = [...extra, { pane: `pane${n}`, tab: "t-shop", cwd }]; };
-  test("the card is 16 px past a 1 px trigger at the row's top right, and can't be clicked", async () => {
+  const join = (cwd, more = {}) => { const n = world.crew.length; world.crew = [...world.crew, { address: `a${n}`, pane: `pane${n}`, space: "shop", tab: "t-shop", status: "working", title: "✳ Add rate limits", program: PROGRAM, ...more }]; world.extra = [...world.extra, { pane: `pane${n}`, tab: "t-shop", cwd }]; };
+  test("the card is 24 px past a 1 px trigger at the row's top right, and can't be clicked", async () => {
     await open();
     const holder = val(popup(), "content");
-    expect([holder.calls.slice(0, 2), val(inside(holder)[0], "w")]).toEqual([[["div"], ["pl", 16]], 300]);
+    expect([holder.calls.slice(0, 2), val(inside(holder)[0], "w"), lib.CARD_W]).toEqual([[["div"], ["pl", 24]], 300, 300]); // CARD_W: what the room is worked out with
     expect(all(popup()).flatMap((e) => (e.calls ?? []).map(([k]) => k)).filter((k) => /^(on_|tooltip|hover|occlude|track_focus)/.test(k))).toEqual([]);
   });
   test("a working agent's task and icon replace the last commit, as they are at each draw, with no new read", async () => {
     await open();
-    const { length } = execs, last = () => inside(inside(val(popup(), "content"))[0]).at(-1);
+    const { length } = world.execs, last = () => inside(inside(val(popup(), "content"))[0]).at(-1);
     join("/r/shop/src");
     draw();
     expect([card().at(-1), inside(last())[0].calls]).toEqual(["Add rate limits", [["svg", "icons/claude.svg"], ["size", 14], ["flex_none"], ["text_color", "foreground"]]]);
-    crew = [{ ...crew[0], program: { ...PROGRAM, tile: "#111", color: "#eee" } }];
+    world.crew = [{ ...world.crew[0], program: { ...PROGRAM, tile: "#111", color: "#eee" } }];
     draw();
     const tile = inside(last())[0];
     expect([val(tile, "size"), calls(tile, "flex_none").length, val(tile, "bg"), inside(tile)[0].calls]).toEqual([14, 1, "#111", [["svg", "icons/claude.svg"], ["size", 9], ["text_color", "#eee"]]]);
-    crew = [{ ...crew[0], program: { ...PROGRAM, tint: false } }];
+    world.crew = [{ ...world.crew[0], program: { ...PROGRAM, tint: false } }];
     draw();
     expect(["w", "h", "rounded"].map((k) => val(inside(last())[0], k)).concat(calls(inside(last())[0], "flex_none").length)).toEqual([14, 14, 5, 1]);
-    crew = [{ ...crew[0], program: { ...PROGRAM, icon: null } }];
+    world.crew = [{ ...world.crew[0], program: { ...PROGRAM, icon: null } }];
     draw();
     expect(inside(last())[0].calls[0]).toEqual(["svg", "mods/spaces-plus/bot.svg"]);
-    list = list.map((s) => (s.id === "shop" ? { ...s, tabs: [{ ...s.tabs[0], name: "Limits", named: true }] } : s));
+    world.list = world.list.map((s) => (s.id === "shop" ? { ...s, tabs: [{ ...s.tabs[0], name: "Limits", named: true }] } : s));
     draw();
     expect(card().at(-1)).toBe("Limits");
     saved["tabs.auto"] = { "t-shop": "Limits" };
     draw();
     expect(card().at(-1)).toBe("Add rate limits");
-    crew = [{ ...crew[0], status: "idle" }];
+    world.crew = [{ ...world.crew[0], status: "idle" }];
     draw();
-    expect([card().at(-1), execs.length]).toEqual(["last in /r/shop, 1h ago", length]);
+    expect([card().at(-1), world.execs.length]).toEqual(["last in /r/shop, 1h ago", length]);
   });
   test("an agent in another worktree (one inside it too), on another machine, or somewhere unknown isn't this row's", async () => {
     view.trees = { [SHOP]: { ...view.trees[SHOP], list: [...view.trees[SHOP].list, { path: "/r/shop/.claude/worktrees/x", branch: "x" }] } };
@@ -711,12 +644,12 @@ describe("what's drawn", () => {
       await before();
       draw();
       await pass(1000);
-      const [read, asked] = [execs.length, cx.notified];
+      const [read, asked] = [world.execs.length, cx.notified];
       view.list.offset = () => { throw new Error("read the scroll"); };
       for (let i = 0; i < 240; i++) { at(now + 250); tick(); }
       draw();
-      expect([timers, execs.length, cx.notified]).toEqual([[], read, asked]);
-      view.list.offset = () => ({ x: 0, y: scroll });
+      expect([world.timers, world.execs.length, cx.notified]).toEqual([[], read, asked]);
+      view.list.offset = () => ({ x: 0, y: world.scroll });
     }
   });
 });

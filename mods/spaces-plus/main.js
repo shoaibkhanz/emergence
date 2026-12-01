@@ -14,7 +14,7 @@ import { foldTitle } from "./fold-title.js";
 import { parseWorktrees } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
 import { hover } from "./hover.js";
-import { parseTrack,mergedBranches, machineOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, BOX_H, BOX_GAP, hintOf } from "./lib.js";
+import { parseTrack,mergedBranches, machineOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
 export function back() {
@@ -127,7 +127,7 @@ export default class Spaces extends View {
     const due = this.due(now, sp, panes());
     if (due.size) this.refreshGit(due, cx);
     // No blur event: the cursor ring goes when the keyboard has left (a click elsewhere, pane.go). Hidden with the sidebar
-    // it isn't drawn, so nothing here asks for a redraw (the next draw finds out; ringed is only updated there).
+    // it isn't drawn, so this asks for no redraw (the next draw finds out; ringed is only updated there).
     if (!sidebarHidden() && (sp.some((s) => !this.seen.has(s.id)) || this.orderingDue(now) || this.fh.is_focused() !== this.ringed)) cx.notify();
   }
 
@@ -759,7 +759,7 @@ export default class Spaces extends View {
     if (sectionFolded) return section;
     return section.when(this.filtering, (el) => el.child(this.filterBox(t)))
       .child(div().relative().flex_1().min_h(0)
-        .child(v_flex().id("spaces-list").size_full().px(8).pb(LIST_PAD).overflow_y_scroll().track_scroll(this.list)
+        .child(v_flex().id("spaces-list").size_full().px(LIST_SIDE).pb(LIST_PAD).overflow_y_scroll().track_scroll(this.list)
           .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
           .children(rows))
         // Herdr's bar, cut to about 2px by the strip it's in; it still drags.
