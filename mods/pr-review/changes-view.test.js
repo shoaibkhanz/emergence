@@ -303,9 +303,11 @@ describe("the worktree picker", () => {
 
   test("pinWorktree before it's ever shown, or while it's hidden, isn't undone by the pane it was opened from", async () => {
     await start();
+    expect(w.saved).toEqual({ "pr-review.wide": false }); // init()'s own: full size ends with the copy
+    w.saved["pr-review.wide"] = true; // full size since
     view.pinWorktree({ root: "/r/shop-2", machine: "box" }, cx);
     await settle();
-    expect([w.runs, view.tab, w.saved["git.last"]]).toEqual([[], "prs", undefined]); // it only sets which worktree Changes shows
+    expect([w.runs, view.tab, w.saved]).toEqual([[], "prs", { "pr-review.wide": true }]); // it only sets which worktree Changes shows
     view.showChanges(true, cx);
     draw();
     await settle();

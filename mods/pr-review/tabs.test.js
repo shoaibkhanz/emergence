@@ -188,8 +188,10 @@ describe("openChanges shows a worktree on Changes, in one call", () => {
       for (const tab of ["changes", from]) await pick(tab);
       const n = w.runs.length, visited = [], { startVisit } = view;
       view.startVisit = (cx) => { visited.push(view.changesPane.cur.id.repo); startVisit.call(view, cx); };
+      w.saved["pr-review.wide"] = true;
+      const saved = { ...w.saved, ...(!window && { "git.last": "changes" }) };
       view.openChanges(null, TWO, cx);
-      expect([from, ...now()]).toEqual([from, "changes", "/r/shop-2", window ? undefined : "changes"]);
+      expect([from, ...now(), w.saved]).toEqual([from, "changes", "/r/shop-2", window ? undefined : "changes", saved]);
       await show();
       expect([from, visited, ours(n).filter((r) => kindOf(r.args) === "status").map((r) => r.cwd), says().includes("3 files")]).toEqual([from, ["/r/shop-2"], ["/r/shop-2"], true]);
     }
