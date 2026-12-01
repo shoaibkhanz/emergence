@@ -57,6 +57,25 @@ test("logArgs: a branch is a full ref name or commit ID after --end-of-options, 
   for (const limit of [0, -1, 1.5, NaN, Infinity, "10", null, undefined]) expect(() => logArgs(none, limit)).toThrow(RangeError);
 });
 
+test("a typed filter of 10,000 characters is read, and 10,001 is refused before any Git command", async () => {
+  const TOO_LONG = "That filter is too long";
+  for (const name of ["author", "since", "path", "text"]) {
+    const sent = [];
+    const stand = async (args) => { sent.push(args); return { code: 128, stdout: "", stderr: "stand-in" }; };
+    const filter = (size) => ({ ...none, [name]: "a".repeat(size) });
+    expect(() => logArgs(filter(10000), 10)).not.toThrow();
+    await expect(readLog(stand, filter(10000), 10, still)).rejects.not.toThrow(TOO_LONG); // it got as far as asking Git
+    expect(sent.length).toBeGreaterThan(0);
+    sent.length = 0;
+    expect(() => logArgs(filter(10001), 10)).toThrow(TOO_LONG);
+    await expect(readLog(stand, filter(10001), 10, still)).rejects.toThrow(TOO_LONG);
+    await expect(readLog(stand, filter(500000), 10, still)).rejects.toThrow(TOO_LONG);
+    expect(sent).toEqual([]);
+  }
+  expect(() => logArgs({ ...none, author: null, since: null, path: null, text: null }, 10)).not.toThrow();
+  expect(() => logArgs({ ...none, author: "Ana", since: "7 days ago", path: "src", text: "fix" }, 10)).not.toThrow();
+});
+
 // ---- readLog: what it reads ----
 
 test("readLog: text, author and path are found as they're written, and none of them can be an option or a pattern", async () => {

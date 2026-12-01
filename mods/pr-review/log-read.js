@@ -10,6 +10,7 @@ export const COMMITS = 10001; // commits in one read, and the last one only show
 const AGENT_COMMITS = COMMITS - 1; // commits the agent filter looks through
 const STATUS_START = 10000; // characters parsed of a worktree's status that was cut off
 const COUNTED = 50; // branches counted one by one, for a Git without %(ahead-behind:)
+const TYPED = 10000; // characters in each typed filter: much more takes too long in one turn
 const AT_ONCE = 4; // Git commands at the same time, when there's one for each branch or worktree
 
 // A full name, with nothing in it that Git reads as a range, a pattern, an older commit or a file. The `s` makes "."
@@ -69,6 +70,7 @@ const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line 
 export function logArgs({ refs, author, agent, since, path, text }, limit, head = true, heads = []) {
   if (!Number.isInteger(limit) || limit < 1 || limit >= COMMITS) throw new RangeError(`limit must be a whole number from 1 to ${COMMITS - 1}`);
   checkRefs(refs);
+  if ([author, since, path, text].some((typed) => (typed ?? "").length > TYPED)) throw new Error("That filter is too long");
   if (!heads.every((id) => typeof id === "string" && FULL_ID.test(id))) throw new Error("A worktree's HEAD isn't a full commit ID");
   const grep = oneLine(text).trim() ? oneLine(text) : "";
   const everything = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads];
