@@ -61,7 +61,7 @@ A repo can commit ordinary files (`HEAD`, `config`, `objects/`, `refs/`) that al
 folder. Git run there uses the author's committed config, so some commands run the author's programs (filters, hooks,
 fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
 ahead/behind and branch reads, Jump's branch dates, `status` and the "commits only here" check before a delete or
-archive (Spaces and the bulk delete), the branch Spaces reads before them, the graph's ahead/behind and
+archive (Spaces and the bulk delete), the branch that both read before them, the graph's ahead/behind and
 `subagents.py`'s `status`, and `output.py`'s `log` and `show`.
 
 The other commands don't have it, because they ran nothing:
@@ -93,13 +93,21 @@ safe.**
 - **A "commits only here" check that fails never counts as 0.** Git must exit with 0 and print only digits, then at
   most one newline (`onlyHereCount` in each mod's lib.js). Anything else, such as a `\r\n` ending, is "Couldn't check
   for commits that are only here.". A worktree with no commits can't be checked either, so it says so too.
-- **The bulk delete** goes by the worktree list Spaces last read, where a detached worktree has no branch. If one is
-  detached after that, the bulk delete can still say that its branch keeps its commits. With no changes, a row says
-  "1 not merged" when its branch has the commits, "1 on no branch" when none has, or "commits not checked".
+- **The bulk delete** also reads each worktree's branch first, with the same rule (its own `headOf`; a test keeps the
+  two the same). The branch in Spaces' list can be old, so only the row's name uses it, and that can differ from the
+  branch in its tooltip, which is the one just read. When the branch is unknown, the commits check doesn't run, its
+  commits count as not checked, and nothing says that branches stay. Until it's read, nothing says that either. With
+  no changes, a row says "1 not merged" when its branch has the commits, "1 on no branch" when none has, or "commits
+  not checked".
+- **The branch can still change before the delete,** or before the commits check: Spaces reads it just before its
+  dialog opens, and the bulk delete as its dialog opens. If a worktree is detached and gets a commit after that, either
+  dialog can still say that its branch keeps that commit, or that its branch stays.
 - **The line under the list and the question** start with what matters most: (1) commits on no branch, (2) changes,
   which Delete skips, (3) failed checks, (4) commits that a branch keeps, (5) that the branches stay, only when every
-  ticked worktree is on one. Changed worktrees' commits go only with Delete permanently, so the question counts them
-  apart: "1 leaves commits on no branch (3 if permanent)". If any `status` failed, part 2 says "changed or unchecked".
+  ticked worktree is on a branch that was just read. Only the question says (5): the line of instructions at the top
+  and the notice afterwards never do (with nothing skipped or refused, the notice is only its title). Changed
+  worktrees' commits go only with Delete permanently, so the question counts them apart: "1 leaves commits on no
+  branch (3 if permanent)". If any `status` failed, part 2 says "changed or unchecked".
 - **Both have two lines of fixed height, and the rest is cut off, with no "…".** The dialog is 70% of the window, so
   a line is `0.7 × window ÷ zoom − 48` px wide. With up to 99 worktrees, parts 1 to 3 fit in a window 800 px wide at
   zoom 1.2 (419 px a line), with 8% to spare. That was measured in macOS's own font at 12 px, not in Geist. Parts 4

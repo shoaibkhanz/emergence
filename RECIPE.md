@@ -530,9 +530,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   `git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads`; a machine that stops answering keeps
   its last list. Commands `focus`, `toggle`, and for its dialogs `archive`, `delete`, `force-delete`, `sweep` and the
   row menu's `ask-*`.
-- **`mods/worktree-sweep`**: the bulk delete dialog. Props `{ items, ticked }` from spaces-plus, `exec` (`git status
-  --porcelain` per row), `setShared("spaces.sweep" | "emergence.over")`, `run("spaces-plus.sweep")`. `lib.js`
-  (`plan`, `tally`, `question`, `choices`, `tick`, `step`) is pure and tested.
+- **`mods/worktree-sweep`**: the bulk delete dialog. Props `{ items, ticked }` from spaces-plus, `exec` (per row,
+  `git symbolic-ref`, `status --porcelain` and `rev-list`), `setShared("spaces.sweep" | "emergence.over")`,
+  `run("spaces-plus.sweep")`. `lib.js` (`plan`, `tally`, `question`, `choices`, `tick`, `step`) is pure and tested.
 - **`mods/excalidraw`**: coyaSONG's Excalidraw mod (MIT) as copied from herdr-orca, bundling `@excalidraw/math`,
   `common` and `element`; our parts are `theme.js` and `handoff.js` (tested in `excalidraw.test.js`), called from lines
   in `main.js` marked `// herdr-mods:`.

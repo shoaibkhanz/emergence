@@ -37,7 +37,7 @@ async function worktrees() {
     const [list, refs] = await Promise.all([git(cwd, machine, "worktree", "list", "--porcelain"),
       // The option stops Git using a folder that a repo's ordinary files also make a Git folder: its author's config
       // could name a download program, which this would run. Git older than 2.38 isn't protected. Its cost: from inside
-      // a real bare repo Git refuses too, so its branches stay listed, but with no dates (0), not newest first.
+      // a real bare repo Git refuses too, so its worktrees stay listed, but with no dates (0), not newest first.
       git(cwd, machine, "-c", "safe.bareRepository=explicit", "for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads")]);
     if (list.code !== 0) return [];
     const when = new Map((refs.stdout ?? "").trim().split("\n").map((l) => l.split("\t")).map(([b, at]) => [b, Number(at) * 1000 || 0]));
