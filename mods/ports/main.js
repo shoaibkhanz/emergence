@@ -63,10 +63,14 @@ export default class Ports extends View {
     this.kb = holder({ id: "ports", panel: false, focus: () => this.takeKeys(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
     this.list = ScrollHandle.new();
     this.cur = null; // the cursor's row key
-    this.openAt = shared("ports.open")?.at; // a request from before this load isn't for us
+    this.asked = new Set([shared("ports.open")?.at]); // the requests dealt with (openAsked): one from before this load isn't for us
+    this.publishKeys([]); // nor are the last copy's rows ours: hidden, we don't look for our own
     cx.timer.every(POLL_MS, (cx) => this.poll(cx));
     cx.timer.after(0, (cx) => this.poll(cx));
-    cx.timer.every(FOCUS_CHECK_MS, (cx) => { if (!sidebarHidden() && this.fh.is_focused() !== this.ringed) cx.notify(); }); // no blur event
+    cx.timer.every(FOCUS_CHECK_MS, (cx) => {
+      if (sidebarHidden()) this.openAsked(cx, isOff() ? [] : this.rows); // no draw does then, nor empties rows when switched off
+      else if (this.fh.is_focused() !== this.ringed) cx.notify(); // no blur event
+    });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -213,11 +217,12 @@ export default class Ports extends View {
   }
 
   // The System popup's port chip (shared "ports.open" { key, at }): that row's card, once the popup has closed. The
-  // popup chips only keys this list published (ports.rows).
+  // popup chips only keys this list published (ports.rows). Draws look for one, and while hidden the 250 ms check does.
+  // Each is dealt with once, card or not, even if shared() falls behind and says the one before again.
   openAsked(cx, rows) {
     const want = shared("ports.open");
-    if (!want || want.at === this.openAt) return;
-    this.openAt = want.at;
+    if (!want || this.asked.has(want.at)) return;
+    this.asked.add(want.at);
     const r = rows.find((x) => x.key === want.key);
     if (r) cx.timer.after(OPEN_AFTER_MS, () => this.card(r, this.who(r, this.model())));
   }
