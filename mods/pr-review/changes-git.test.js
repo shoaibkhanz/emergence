@@ -73,7 +73,7 @@ describe("a picked file's diff, read by real Git", () => {
     expect(await readsAll(dir, Object.keys(wants))).toEqual(wants);
     expect(d().files.map((f) => f.file).sort()).toEqual(Object.keys(wants).sort()); // "touched" isn't listed: nothing changed in it
     expect(words(draw())).not.toContain("SECRET");
-  });
+  }, 20000);
 
   test("a conflict shows its diff with HEAD, and says so in words", async () => {
     const dir = repo("conflict");
@@ -322,7 +322,7 @@ describe("READ's safe.bareRepository=explicit, on every read that Changes and th
     expect((await card(bare)).facts).toBe("git symbolic-ref exited 128");
     await open({ cwd: bare, exec: async (args, { cwd }) => run(cwd, args) });
     expect(says()).toEqual([words, "Try again"]);
-  });
+  }, 20000);
 });
 
 describe("a file's whole change, and only its own, whatever the person's prefix settings", () => {

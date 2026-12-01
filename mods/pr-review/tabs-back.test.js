@@ -238,6 +238,22 @@ describe("the read's 16 ms wait", () => {
     expect(reads(n)).toEqual(["graphql", "list"]);
   });
 
+  test("if it's rejected, its error isn't hidden, and nothing is read then: the next return reads once, at once", async () => {
+    await opened("rail-1", () => {});
+    await pick("changes");
+    const n = w.runs.length, { pollBack } = view, tasks = [];
+    const fails = Object.assign(Object.create(cx), { sleep: () => Promise.reject(new Error("gone")) });
+    const catches = Object.assign(Object.create(cx), { spawn: (f) => { tasks.push(f(fails).then(() => "no error", (e) => e.message)); } });
+    view.pollBack = (s) => pollBack.call(view, s, catches);
+    await pick("prs");
+    delete view.pollBack; // the prototype's again
+    for (let i = 0; i < 3; i++) await show();
+    expect([await Promise.all(tasks), reads(n)]).toEqual([["gone"], []]);
+    for (const tab of ["changes", "prs"]) await pick(tab);
+    for (let i = 0; i < 3; i++) await show();
+    expect(reads(n)).toEqual(["graphql", "list"]);
+  });
+
   test("two quick switches, and another known repo: only that one is read, once", async () => {
     await opened("rail-1", () => {});
     await moveTo("/r/other");

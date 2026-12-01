@@ -277,8 +277,7 @@ export default class PrReview extends View {
     if (!s?.info || this.backWaits) return;
     this.backWaits = true;
     cx.spawn(async (cx) => {
-      await cx.sleep(16);
-      this.backWaits = false;
+      try { await cx.sleep(16); } finally { this.backWaits = false; } // rejected: nothing's read until the next return, or the 5 s timer
       if (this.tab !== "prs" || this.cur !== s || this.returned || this.repoll) return;
       if (this.shown() && !this.yields()) this.poll(s, cx);
       else this.returned = true;

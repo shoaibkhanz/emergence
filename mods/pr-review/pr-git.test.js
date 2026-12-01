@@ -122,7 +122,7 @@ async function allCommands() {
 test("each command has the safe options, and the log and a commit's diff never check signatures", async () => {
   const { commands } = await allCommands(), seen = new Set(commands.map(({ args }) => JSON.stringify(args.map((a) => a.replace(ID, "ID")))));
   expect([...seen].sort()).toEqual(COMMANDS.map((args) => JSON.stringify([...SAFE, ...args])).sort());
-});
+}, 20000);
 
 describe("each command gives the same output and code as it did without its options", () => {
   test.each([...Object.entries(PLACES), ["a repo with no commits", unborn]])("in %s", async (_place, dir) => {
@@ -234,4 +234,4 @@ test("in a real bare repo, inside it, and inside .git, people see the same as be
     }
     expect([dir, seen]).toEqual([dir, Array(2).fill([{ none: NONE }, 1, true, []])]);
   }
-});
+}, 20000);

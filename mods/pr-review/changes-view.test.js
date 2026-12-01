@@ -1,6 +1,6 @@
 // Changes: what it reads and when, what it draws, its keys, and that PR review is left alone (changes-setup.js says how).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { stand, colors, textBox } from "../stand-ins.js";
+import { stand, textBox } from "../stand-ins.js";
 import { READ } from "./git-read.js";
 import { w, view, cx, STATUS, WORKTREES, FILES, ok, failed, listed, patch, ran, kindOf, start, settle, draw, open, c, d, picked, click, pick, key, wake,
   changed, later, says, rowsOf, hold, begin, end } from "./changes-setup.js";
@@ -33,6 +33,22 @@ describe("what's read, and when", () => {
     "Herdr's window is out of sight": () => { w.visible = false; return () => { w.visible = true; }; },
     "another tab shows": () => { view.showChanges(false, cx); return () => view.showChanges(true, cx); },
   };
+  test("hidden, and the pane moves to another repo: shown again, nothing else is read or watched until its folder is checked", async () => {
+    await open();
+    const slow = hold(), runs = w.runs.length, watches = w.watches.length;
+    const since = () => [w.runs.slice(runs).map((r) => [kindOf(r.args), r.cwd]), w.watches.slice(watches).map((x) => x.path)];
+    w.hidden = true;
+    cx.every(1000);
+    w.git["rev-parse"] = () => slow;
+    Object.assign(w, { hidden: false, cwd: "/r/other" });
+    draw();
+    await settle();
+    expect(since()).toEqual([[["rev-parse", "/r/other"]], []]);
+    slow.answer(ok("/r/other\n"));
+    await settle();
+    expect([since(), c().cur.name]).toEqual([[[["rev-parse", "/r/other"], ["status", "/r/other"], ["worktree", "/r/other"]], ["/r/other"]], "other"]);
+  });
+
   test.each(Object.keys(HIDE))("when %s, nothing runs; shown again, it reads once", async (why) => {
     await open();
     await pick("a.js");
