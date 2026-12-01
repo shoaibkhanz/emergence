@@ -73,46 +73,111 @@ export function withUncommitted(commits, worktrees) {
   return [...first, ...commits.flatMap((commit) => [...(before.get(commit.oid) ?? []), commit])];
 }
 
-// For each row (children before parents, as --topo-order gives them): the lane its commit is in, and the line pieces
-// beside it. ["top", from, to] comes in from the row above, ["bottom", from, to] goes out to the row below, and
-// ["all", lane, lane] passes straight through. Lane 0 is only for the default branch while mainTip, its newest commit,
-// is in these rows.
-export function lanes(rows, mainTip, { lines = true } = {}) {
-  if (!lines) return rows.map(() => ({ at: 0, pieces: [] }));
+// Lines are drawn for at most this many rows, and this many parents in all: Herdr stops one turn of JavaScript at 500 ms.
+export const LINE_ROWS = 5000;
+export const LINE_PARENTS = 10000;
+const PARENT_LINES = 64; // only a commit's first 64 different parents get lines
+
+// Why these rows are too many to draw lines for, or null when they aren't.
+export function overLimit(rows) {
+  if (rows.length > LINE_ROWS) return "rows";
+  return rows.reduce((sum, { parents }) => sum + parents.length, 0) > LINE_PARENTS ? "parents" : null;
+}
+
+// The lanes from `first` on that nothing uses: `take` gives the lowest, and `give` hands one back. The lanes handed back
+// are a heap (none is lower than the one at half its position), so neither has to look through the lanes in use.
+function freeLanes(first) {
+  const heap = [];
+  let unused = first; // no lane from here on has been taken yet
+  const give = (lane) => {
+    if (lane < first) return;
+    let i = heap.length;
+    for (let up = (i - 1) >> 1; i > 0 && heap[up] > lane; up = (i - 1) >> 1) {
+      heap[i] = heap[up];
+      i = up;
+    }
+    heap[i] = lane;
+  };
+  const take = () => {
+    if (!heap.length) return unused++;
+    const lowest = heap[0];
+    const moved = heap.pop();
+    let i = 0;
+    for (let down = 1; down < heap.length; down = 2 * i + 1) {
+      if (heap[down + 1] < heap[down]) down++;
+      if (heap[down] >= moved) break;
+      heap[i] = heap[down];
+      i = down;
+    }
+    if (heap.length) heap[i] = moved;
+    return lowest;
+  };
+  return { give, take };
+}
+
+// One more lane going to a commit. Its list grows, and is never copied: thousands of lanes can go to one commit.
+function headFor(heading, oid, lane) {
+  const known = heading.get(oid);
+  if (!known) heading.set(oid, { lowest: lane, all: [lane] });
+  else {
+    known.lowest = Math.min(known.lowest, lane);
+    known.all.push(lane);
+  }
+}
+
+// For each row (children before parents, as --topo-order gives them): the place its commit's dot is drawn at, and the
+// line pieces beside it. ["top", from, to] comes in from the row above, ["bottom", from, to] goes out to the row below,
+// and ["all", place, place] passes straight through. Lane 0 is only for the default branch while mainTip, its newest
+// commit, is in these rows.
+// Every lane has its own number, but only `shown` places are drawn: lane `shown - 1` and every lane after it share the
+// last one. Identical pieces there are one piece, and `more` is true when the commit's own lane is past the last one
+// shown. So the work for a row depends on `shown` and the row's own lines, not on how many lanes are open.
+export function lanes(rows, mainTip, { lines = true, shown = 8 } = {}) {
+  if (!Number.isInteger(shown) || shown < 2) throw new RangeError("shown must be a whole number of at least 2");
+  if (!lines) return rows.map(() => ({ at: 0, pieces: [], more: false }));
+  const last = shown - 1;
+  const place = (lane) => Math.min(lane, last);
   const loaded = new Set(rows.map(({ oid }) => oid));
   const hasMain = loaded.has(mainTip);
-  const waiting = hasMain ? [mainTip] : []; // lane -> the commit it's heading for, or null when it's free
-  const lanesOf = new Map(hasMain ? [[mainTip, [0]]] : []); // the same, from each commit to its lanes
+  const free = freeLanes(hasMain ? 1 : 0);
+  const heading = new Map(hasMain ? [[mainTip, { lowest: 0, all: [0] }]] : []); // commit -> the lanes going to it
+  const waiting = hasMain ? [mainTip] : []; // each lane before the last place -> the commit it's heading for, or null
+  let further = 0; // how many lanes at the last place are in use
   let firstDrawn = hasMain ? 1 : 0; // lane 0 isn't drawn until a line goes into it
-  const free = () => {
-    let lane = hasMain ? 1 : 0;
-    while (waiting[lane] != null) lane++;
-    return lane;
+  const use = (lane, oid) => {
+    if (lane < last) waiting[lane] = oid;
+    else further += oid === null ? -1 : 1;
   };
   return rows.map(({ oid, parents }) => {
-    const mine = lanesOf.get(oid) ?? [];
-    const at = mine.length ? Math.min(...mine) : free();
+    const mine = heading.get(oid) ?? { lowest: free.take(), all: [] };
+    const at = mine.lowest;
     const pieces = [];
     for (let lane = firstDrawn; lane < waiting.length; lane++) {
-      if (waiting[lane] != null) pieces.push(waiting[lane] === oid ? ["top", lane, at] : ["all", lane, lane]);
+      if (waiting[lane] != null) pieces.push(waiting[lane] === oid ? ["top", lane, place(at)] : ["all", lane, lane]);
     }
-    for (const lane of mine) waiting[lane] = null;
-    lanesOf.delete(oid);
+    const ending = mine.all.filter((lane) => lane >= last).length;
+    if (further > ending) pieces.push(["all", last, last]);
+    if (ending) pieces.push(["top", last, place(at)]);
+    heading.delete(oid);
+    for (const lane of mine.all) {
+      use(lane, null);
+      if (lane !== at) free.give(lane);
+    }
 
-    const ended = []; // lanes to missing parents: taken until this row ends
-    [...new Set(parents)].forEach((parent, i) => {
-      const known = lanesOf.get(parent) ?? [];
-      const joins = i > 0 && known.length > 0;
-      const to = i === 0 ? at : joins ? Math.min(...known) : free(); // never `at`: the first parent has it
-      if (!joins) {
-        waiting[to] = parent;
-        if (loaded.has(parent)) lanesOf.set(parent, [...known, to]);
-        else ended.push(to);
+    const ended = parents.length ? [] : [at]; // lanes free again after this row, such as those to missing parents
+    const out = new Set(); // the places its lines go out to
+    [...new Set(parents)].slice(0, PARENT_LINES).forEach((parent, i) => {
+      const known = heading.get(parent);
+      const to = i === 0 ? at : known?.lowest ?? free.take(); // never `at`: the first parent has it
+      if (!loaded.has(parent)) ended.push(to);
+      else if (i === 0 || !known) {
+        headFor(heading, parent, to);
+        use(to, parent);
       }
       if (to === 0) firstDrawn = 0;
-      pieces.push(["bottom", at, to]);
+      out.add(place(to));
     });
-    for (const lane of ended) waiting[lane] = null;
-    return { at, pieces };
+    ended.forEach(free.give);
+    return { at: place(at), pieces: [...pieces, ...[...out].map((to) => ["bottom", place(at), to])], more: at > last };
   });
 }

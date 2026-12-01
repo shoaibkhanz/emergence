@@ -293,9 +293,9 @@ test("withUncommitted: what a row holds, ties in order, and a HEAD that's missin
 test("withUncommitted: two rows on the same HEAD each have their own line to it", () => {
   const rows = withUncommitted([c("M")], [{ path: "/1", head: "M", files: 1 }, { path: "/2", head: "M", files: 1 }]);
   expect(lanes(rows, "M")).toEqual([
-    { at: 1, pieces: [["bottom", 1, 1]] },
-    { at: 2, pieces: [["all", 1, 1], ["bottom", 2, 2]] },
-    { at: 0, pieces: [["top", 1, 0], ["top", 2, 0]] },
+    { at: 1, pieces: [["bottom", 1, 1]], more: false },
+    { at: 2, pieces: [["all", 1, 1], ["bottom", 2, 2]], more: false },
+    { at: 0, pieces: [["top", 1, 0], ["top", 2, 0]], more: false },
   ]);
 });
 
@@ -332,11 +332,11 @@ test("lanes: a branch that merged main's newest commit goes into main's lane, an
   expect(joins(drawn)).toBe(true);
 });
 test("lanes: a missing parent ends with a short line, and the next row can use its lane", () => {
-  expect(lanes([c("a", "missing"), c("b")], null)).toEqual([{ at: 0, pieces: [["bottom", 0, 0]] }, { at: 0, pieces: [] }]);
+  expect(lanes([c("a", "missing"), c("b")], null)).toEqual([{ at: 0, pieces: [["bottom", 0, 0]], more: false }, { at: 0, pieces: [], more: false }]);
 });
 test("lanes: no default branch leaves lane 0 to the first row, and filtered rows are dots", () => {
   expect(lanes([c("a", "b"), c("b")], null).map((r) => r.at)).toEqual([0, 0]);
-  expect(lanes([c("a", "z"), c("q")], "a", { lines: false })).toEqual([{ at: 0, pieces: [] }, { at: 0, pieces: [] }]);
+  expect(lanes([c("a", "z"), c("q")], "a", { lines: false })).toEqual([{ at: 0, pieces: [], more: false }, { at: 0, pieces: [], more: false }]);
 });
 test("lanes: 10,000 commits over 200 branches take under 500 ms", () => {
   const rows = Array.from({ length: 10000 }, (_, i) => c(`n${i}`, ...(i + 200 < 10000 ? [`n${i + 200}`] : [])));
@@ -456,7 +456,7 @@ test("lanes: a duplicate parent counts once, a freed lane is used by the next ro
 });
 test("lanes: filtered rows are dots whatever their shape, and the rows passed in aren't changed", () => {
   const rows = Object.freeze([c("a", "b", "d"), c("b", "gone"), c("d")].map((row) => Object.freeze({ ...row, parents: Object.freeze(row.parents) })));
-  expect(lanes(rows, "a", { lines: false })).toEqual(rows.map(() => ({ at: 0, pieces: [] })));
+  expect(lanes(rows, "a", { lines: false })).toEqual(rows.map(() => ({ at: 0, pieces: [], more: false })));
   expect(lanes(rows, "a", {})).toEqual(lanes(rows, "a"));
 });
 
@@ -586,7 +586,7 @@ test("lanes: 4,000 small made-up histories have every parent link and no other l
   const seen = {};
   for (let n = 0; n < 4000; n++) {
     const made = history(pick);
-    const errors = check(made.rows, lanes(made.rows, made.mainTip), made.mainTip);
+    const errors = check(made.rows, lanes(made.rows, made.mainTip, { shown: 100 }), made.mainTip); // room for every lane
     if (errors.length) throw new Error(`${JSON.stringify(made)}: ${errors.join("; ")}`);
     for (const [shape, has] of Object.entries(shapes(made))) seen[shape] = (seen[shape] ?? 0) + Number(has);
   }
