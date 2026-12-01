@@ -1,9 +1,9 @@
 // The Git panel's tabs: the keys on Changes, the header at each width, the window and full size. Through the real init()
 // and render() (tabs-setup.js says how).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { w, view, NOW, begin } from "./changes-setup.js";
+import { w, view, NOW, hold, begin } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
-import { ONE_COMMIT, did, go, end, frame, draw, show, copy, press, pick, pickFile, ask, key, says, header, forge, ours } from "./tabs-setup.js";
+import { ONE_COMMIT, did, go, end, frame, draw, show, copy, press, pick, pickFile, ask, link, key, says, header, forge, ours } from "./tabs-setup.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -141,6 +141,105 @@ describe("the window, and full size", () => {
       expect([win.cur.entry, w.saved["git.last"]]).toEqual([entry, tab === "changes" ? "changes" : undefined]);
       expect((await copy({ panel: true })).tab).toBe(tab); // the PR that went with it isn't a link
     }
+  });
+
+  describe("the open PR goes with it only while the focused pane is where that PR was chosen", () => {
+    // ⤢, then the window's Pull requests.
+    async function carried() {
+      w.saved["pr-review.window"] = null; // the last one has closed
+      await press("pr-expand");
+      const win = await copy({ ...did.opened.at(-1).props, overlay: "o2" });
+      if (win.tab === "changes") await pick("prs", win);
+      return win;
+    }
+    const at = (v) => [v.cur.name, v.cur.entry], sent = () => w.saved["pr-review.open"].focus, move = async (cwd) => { w.cwd = cwd; await show(); };
+    const SHOP = "null|/r/shop", OTHER = "null|/r/other";
+
+    test("chosen in the pane's repo: it goes, and after a move in that repo too", async () => {
+      await go();
+      await press("rail-1");
+      expect(at(await carried())).toEqual(["shop", 7]);
+      w.saved["pr-review.window"] = null;
+      await move("/r/shop/lib");
+      expect([at(await carried()), sent()]).toEqual([["shop", 7], `${SHOP}/lib`]);
+    });
+
+    test.each([["picked", () => press("rail-1")], ["opened by a link", async () => { link(7); await show(); }]])("%s, then the pane moves to another repo while on Changes: it doesn't go", async (_how, choose) => {
+      await go();
+      await choose();
+      expect(at(view)).toEqual(["shop", 7]);
+      await pick("changes");
+      await move("/r/other");
+      const win = await carried();
+      expect([win.changesPane.cur.name, at(win), sent()]).toEqual(["other", ["other", null], SHOP]);
+      await pick("prs");
+      expect(at(view)).toEqual(["other", null]);
+    });
+
+    test("opened by a link from another repo's pane: it goes, and ends when the focus moves, as in the panel", async () => {
+      await go({ cwd: "/r/other" });
+      link(7);
+      await show();
+      const win = await carried();
+      expect([at(win), sent()]).toEqual([["shop", 7], OTHER]);
+      w.cwd = "/r/third";
+      await show(win);
+      await show();
+      expect([at(win), at(view)]).toEqual([["third", null], ["third", null]]);
+    });
+
+    test("while the new repo is being found, it's still the old one's", async () => {
+      await go();
+      await press("rail-1");
+      const slow = hold(), top = w.git["rev-parse"];
+      w.git["rev-parse"] = () => slow;
+      await move("/r/other");
+      expect([view.cur.name, view.cur.entry]).toEqual(["shop", 7]);
+      await press("pr-expand");
+      w.git["rev-parse"] = top;
+      const win = await copy({ ...did.opened.at(-1).props, overlay: "o2" });
+      expect([at(win), sent()]).toEqual([["other", null], SHOP]);
+      slow.answer(top({ cwd: w.cwd }));
+      await show();
+      await press("rail-1");
+      expect([at(await carried()), sent()]).toEqual([["other", 7], OTHER]);
+    });
+
+    test("while a newer link's repo is being found, it's still the old one's", async () => {
+      await go();
+      await press("rail-1");
+      const slow = hold(), top = w.git["rev-parse"];
+      w.git["rev-parse"] = () => slow;
+      w.cwd = "/r/other";
+      link(8, { repo: "/r/third" });
+      await show();
+      await press("pr-expand");
+      w.git["rev-parse"] = top;
+      const win = await copy({ ...did.opened.at(-1).props, overlay: "o2" });
+      expect([at(win), w.saved["pr-review.open"].number, sent()]).toEqual([["other", null], 7, SHOP]);
+    });
+
+    test("a link's is the focus when it was taken, even if it's shown again with no pane focused", async () => {
+      await go();
+      link(7);
+      await show();
+      for (const [cwd, tab] of [["/r/shop", "changes"], [null, "prs"], [null, "changes"]]) { w.cwd = cwd; await pick(tab); }
+      await move("/r/other");
+      expect([at(await carried()), sent()]).toEqual([["other", null], SHOP]);
+    });
+
+    test("a link taken with no pane focused: it goes, until one is", async () => {
+      await go({ cwd: null });
+      link(7);
+      await show();
+      const win = await carried();
+      expect(at(win)).toEqual(["shop", 7]);
+      await pick("changes"); // so the panel doesn't follow the pane
+      w.cwd = "/r/other";
+      await show(win);
+      expect([at(win), at(view)]).toEqual([["other", null], ["shop", 7]]);
+      expect(at(await carried())).toEqual(["other", null]);
+    });
   });
 
   test("on Changes it shows the worktree the panel does", async () => {

@@ -157,12 +157,13 @@ export default class PrReview extends View {
   dismiss() { closeOverlay(props().overlay); }
 
   // Panel → the window, carrying over the tab (with Changes' worktree) and the open PR, which may be behind Changes
-  // (stay: it picks no tab, as a link would). (Not `expand`: that's the hidden lines' below.)
+  // (stay: it picks no tab, as a link would). focus: the window doesn't open it if the pane has moved since it was
+  // chosen ("": no pane was focused, so any pane is a move). (Not `expand`: that's the hidden lines' below.)
   popOut() {
     const s = this.cur, shows = this.tab === "changes" ? this.changesPane.cur?.id : null;
     this.handledAt = Date.now();
     // "This branch" too: a stale request (another PR, within 30 s) would reopen that PR instead.
-    setShared("pr-review.open", typeof s?.entry === "number" ? { repo: s.id.repo, machine: s.id.machine, number: s.entry, at: this.handledAt, stay: true } : null);
+    setShared("pr-review.open", typeof s?.entry === "number" ? { repo: s.id.repo, machine: s.id.machine, number: s.entry, at: this.handledAt, stay: true, focus: this.followed ?? "" } : null);
     setShared("pr-review.wsize", null); // a hand-made size stays with the window it was made in: ⤢ opens big
     openWindow({ tab: this.tab, ...(shows && { root: shows.repo, machine: shows.machine }) });
   }
@@ -235,7 +236,7 @@ export default class PrReview extends View {
     if (link) {
       const f = this.focusInfo();
       this.handledAt = link.at;
-      this.pin = { dir: link.repo, machine: link.machine ?? null, number: link.number, at: link.at, focus: f && `${f.machine}|${f.dir}` };
+      this.pin = { dir: link.repo, machine: link.machine ?? null, number: link.number, at: link.at, focus: link.focus ?? (f && `${f.machine}|${f.dir}`) };
     }
     const [to] = [link && !link.stay && { tab: "prs", at: link.at }, asked].filter((r) => isTab(r?.tab)).sort((a, b) => b.at - a.at);
     if (!to) return;
@@ -276,6 +277,7 @@ export default class PrReview extends View {
       await cx.sleep(16); // host calls started before a copy's first frame never resolve
       const top = (await git({ repo: want.dir, machine: want.machine }, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim();
       if (this.wantKey !== asked) return;
+      this.followed = want.focus ?? fk; // what cur is chosen by: a pin's focus, or this one. Set with cur, not before (popOut)
       if (!top) { this.leave(); this.cur = { none: "This folder isn't a git repository." }; cx.notify(); return; }
       const rk = `${want.machine}|${top}`;
       let s = this.repos.get(rk), fresh = !s;
