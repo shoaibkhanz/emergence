@@ -1,7 +1,6 @@
 // What the sidebar's tests share (sidebar.test.js, sidebar-filter.test.js): its four sections with something of
 // everything they list, what Herdr answers, a section at work, and how to read what it draws. Not a test, nor a mod.
-import { expect } from "bun:test";
-import { stand, colors, initCx, textBox, booking } from "./stand-ins.js";
+import { stand, colors, initCx, textBox, booking, noKeyAsks } from "./stand-ins.js";
 
 export const REPO = JSON.stringify([null, "/r/shop/.git"]);
 const program = { agent: true, key: "claude", name: "Claude Code" };
@@ -75,7 +74,7 @@ export const OPENED = { "spaces-plus": "spaces", inbox: "inbox", ports: "ports",
 // A section at work. state: shared (setShared writes it); writes: each write; ran: each run(); took: how many times it
 // took the keyboard, with the folds saved by then; afters: timers set with cx.timer.after. give(command) sends it one.
 // box: Spaces' filter box's text state (the others have none).
-export async function live(name, { saved = {}, has = SECTIONS[name].has, focus = false, events = false } = {}) {
+export async function live(name, { saved = {}, has = SECTIONS[name].has, focus = false } = {}) {
   const { default: View } = await import(`./${name}/main.js`);
   const s = { state: { "side.tabs": { "side-1": { label: "Claude Code · shop", from: "main", at: 1 } }, ...saved }, writes: [], ran: [], took: [], afters: [], orders: [] };
   let next;
@@ -83,10 +82,11 @@ export async function live(name, { saved = {}, has = SECTIONS[name].has, focus =
     keys: () => [{ action: "tabs-plus.attention", keys: "cmd-shift-i" }], focused: () => ({ pane: "p1" }),
     nextCommand: () => new Promise((r) => { next = r; }), setAgentOrder: (o) => s.orders.push(o), openOverlay: (o) => s.ran.push(["overlay", o.mod]) };
   globalThis.localStorage ??= { getItem: () => null, setItem() {} };
-  const cx = initCx(), view = Object.create(View.prototype), box = (stand.input = textBox(cx, events));
-  Object.assign(cx, { focus, focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { expect(Boolean(view.filtering && view.inBox)).toBe(false); s.took.push(s.state["sidebar.folds"]); cx.focus = true; box.held = false; } }) });
+  const cx = initCx(), view = Object.create(View.prototype), box = (stand.input = textBox(cx));
+  Object.assign(cx, { focus, focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { s.took.push(s.state["sidebar.folds"]); cx.focus = true; box.held = false; } }) });
   cx.timer.after = booking(() => s.afters);
   view.init({}, cx);
+  if (name === "spaces-plus") noKeyAsks(view);
   await tick();
   Object.assign(view, has);
   s.afters = [];

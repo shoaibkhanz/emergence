@@ -1,13 +1,14 @@
 // Spaces' tools: four buttons in its heading (Filter, Show the current space, Expand all, Collapse all) and the filter
-// box under it. They're methods of Spaces (main.js adds them), which has the rows and the folds. Their own state:
-// filtering (the box is open), input (its text), onHeading (the pointer is on the heading), inBox (boxHas), leftBox
-// (focusList), next (wait), opened (when the box was opened, until a draw shows it) and late (watchFold's one timer).
+// box under it. They're methods of Spaces (main.js adds them), which has the rows and the folds. Nothing can tell whether
+// the box has the keyboard, so nothing here tracks it: while the box is open, key() never asks to delete or archive.
+// Their own state: filtering (the box is open), boxes (how many times it's been opened), input (its text), onHeading
+// (the pointer is on the heading), next (wait), opened (when the box was opened, until a draw shows it) and late
+// (watchFold's one timer).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { spaces, shared, setShared, run, openOverlay } from "herdr";
+import { spaces, shared, setShared } from "herdr";
 import { withFold } from "./fold.js";
 import { sidebarHidden } from "./keyboard.js";
-import { OVER } from "./keyboard-lib.js";
 import { addWorktrees, matchSpaces, isMatch, machineOf, BOX_H, BOX_GAP } from "./lib.js";
 
 const TOOLS = [["filter", "list-filter", "Filter"], ["current", "locate-fixed", "Show the current space"],
@@ -20,21 +21,23 @@ export const noMatch = (t) => h_flex().id("spaces-none").h(28).flex_none().px(8)
 
 export const tools = {
   initTools() {
-    this.filtering = this.onHeading = this.inBox = this.leftBox = false;
+    this.filtering = this.onHeading = false;
+    this.boxes = 0;
     this.next = this.opened = this.late = null;
     this.input = InputState.new({ placeholder: "Filter spaces" });
-    this.input.on("focus", () => this.boxHas()); // may never fire: only one sign of several
-    this.input.on("change", (_e, cx) => { this.boxHas(); cx.notify(); });
-    this.input.on("submit", (_e, cx) => { this.boxHas(); this.leaveBox(false, cx); });
+    this.input.on("change", (_e, cx) => cx.notify());
+    this.input.on("submit", (_e, cx) => this.leaveBox(false, cx));
   },
 
   // What the rows are filtered by: "" when the box is closed or blank.
   query() { return this.filtering ? this.input.value().trim() : ""; },
 
-  // Drawn like +, and made only while they show: hidden, they take no room and no clicks.
+  // Drawn like +, and made only while they show: hidden, they take no room and no clicks. Filter looks switched on while
+  // the box is open.
   toolButtons(t) {
     return TOOLS.map(([tool, icon, label]) => div().id(`spaces-${tool}`).size(26).flex_none().flex().items_center().justify_center().rounded(6)
       .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip(label).role("button").accessibility_label(label)
+      .when(tool === "filter" && this.filtering, (el) => el.bg(t.selected).text_color(t.foreground))
       .on_click((_e, cx) => this.pressTool(tool, cx)).child(svg(`mods/spaces-plus/${icon}.svg`).size(14)));
   },
 
@@ -47,7 +50,7 @@ export const tools = {
 
   // A press in the box stops there, or the section would take the keyboard from it.
   filterBox(t) {
-    const press = (_e, cx) => { cx.stop_propagation(); this.boxHas(); };
+    const press = (_e, cx) => cx.stop_propagation();
     return v_flex().h(BOX_H + BOX_GAP).flex_none().px(8)
       .child(h_flex().id("spaces-box").h(BOX_H).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.input).text_color(t.dim)
         .on_mouse_down("left", press).on_mouse_down("right", press).on_mouse_down("middle", press).on_key_down((e, cx) => this.boxKey(e, cx))
@@ -55,68 +58,38 @@ export const tools = {
         .child(Input.new(this.input).id("spaces-input").flex_1().min_w(0).h_full().text_size(13).text_color(t.foreground).accessibility_label("Filter spaces")));
   },
 
-  // A key pressed in the box, on its way to the section's key(), where ← and → ask to delete or archive. Arrows, Enter
-  // and Esc stop here, whatever is held with them. A letter can't, or it wouldn't be typed: it goes on, as the rest do,
-  // to key()'s first check. Without that check, h/j/k/l could move the cursor or fold rows, but never delete or archive.
-  // Enter is the box's "submit" (initTools). ctrl-j and ctrl-l are keys.json's: they leave the box open.
+  // A key pressed in the box, on its way to the section's key(). Arrows, Enter and Esc stop here, whatever is held with
+  // them. A letter can't, or it wouldn't be typed: it goes on, as the rest do, to key()'s first check. Enter is the box's
+  // "submit" (initTools). ctrl-j and ctrl-l are keys.json's: they leave the box open.
   boxKey(e, cx) {
-    this.boxHas();
     if (!BOX_KEYS.includes(e.key)) return;
     cx.stop_propagation();
     if (e.key === "escape") this.leaveBox(true, cx);
     else if (e.keystroke === "down") this.leaveBox(false, cx);
   },
 
-  // Any sign that the box has the keyboard. From then on it's the box's (inBox): when Spaces takes the keyboard back, it
-  // goes there, and never to the list, until Esc, Enter or ↓ gives it to the list, or the box closes. Nothing says that
-  // it has left the box, so this never takes it from a terminal by itself (held, in main.js, is only the list's).
-  // Drawn, so watchFold's timer for a box still opening isn't needed, and mustn't be in the way of one for a late fold.
-  boxHas() {
-    if (!this.filtering) return;
-    this.inBox = true;
-    if (this.sectionFolded()) return;
+  // The only place the box is given the keyboard, and only once it's been drawn and while it shows. Returns whether it
+  // was. A late fold's timer isn't needed for a box that was still opening, and mustn't be in the way of a new one.
+  focusBox() {
+    if (!this.filtering || this.opened !== null || this.sectionFolded() || sidebarHidden()) return false;
+    if (this.next?.to === "box") this.next = null;
     this.late?.cancel();
     this.late = null;
-  },
-
-  // The only place the box is given the keyboard, and only while it's drawn. Returns whether it was.
-  focusBox() {
-    if (!this.filtering || this.sectionFolded() || sidebarHidden()) return false;
-    this.boxHas();
     this.input.focus();
     return true;
   },
 
-  // The only place the list is given the keyboard. With the box open, a key held down there could go on to repeat in the
-  // list: key() ignores repeats (leftBox) until a new press.
-  focusList() {
-    if (this.filtering) this.leftBox = true;
-    this.fh.focus();
-  },
-
-  // Spaces takes the keyboard back (main.js takeKeys): true if the list mustn't get it. A box that's waiting for it
-  // gets it soon (afterRows). One the keyboard was last in gets it now, unless the sidebar is hidden. A late fold (see
-  // watchFold) closes the box first, so a key held in it counts as one that left it.
-  boxTakes() {
-    if (!this.filtering) return false;
-    if (this.sectionFolded() && !this.opening()) {
-      this.leftBox = true;
-      this.closeBox();
-      return false;
-    }
-    if (this.boxWaits()) return true;
-    this.endWait();
-    if (this.inBox) this.focusBox();
-    return this.inBox;
-  },
+  // The only place the list is given the keyboard.
+  focusList() { this.fh.focus(); },
 
   // Esc (close), Enter and ↓ are the only ways from the box to the list. The list gets the keyboard once the press is
   // over: Enter sends "submit" and can arrive as a key too, which must not find the keyboard in the list. Esc's box
-  // stays until the list has it, so it's never in a box that has gone. Closed by then (folding closes it): nothing to
-  // do. Folded or hidden: Esc only closes it. The next draw scrolls to the cursor's row.
+  // stays until the list has it, so it's never in a box that has gone. If that box has closed by then, nothing happens,
+  // even if it's open again. Folded or hidden: Esc only closes it. The next draw scrolls to the cursor's row.
   leaveBox(close, cx) {
+    const { boxes } = this;
     cx.timer.after(0, (cx) => {
-      if (!this.filtering) return;
+      if (!this.filtering || this.boxes !== boxes) return;
       if (this.sectionFolded() || sidebarHidden()) {
         if (close) { this.closeBox(); cx.notify(); }
         return;
@@ -124,7 +97,6 @@ export const tools = {
       const first = close ? null : this.rowsNow().first();
       if (!close && !first) return;
       if (first) this.cur = first.key;
-      this.inBox = false;
       this.focusList();
       if (close) this.clearBox();
       this.wait("cursor");
@@ -133,9 +105,8 @@ export const tools = {
   },
 
   clearBox() {
-    this.cancelNext();
-    this.filtering = this.inBox = false;
-    this.opened = null;
+    this.filtering = false;
+    this.next = this.opened = null;
     this.input.set_value("");
   },
 
@@ -150,6 +121,7 @@ export const tools = {
   openBox() {
     this.unfold();
     this.filtering = true;
+    this.boxes++;
     if (shared("sidebar.keys") !== "spaces") setShared("sidebar.keys", "spaces"); // as when the list has the keyboard
     this.opened = Date.now();
     this.wait("box");
@@ -160,7 +132,7 @@ export const tools = {
 
   // A press on a button. It cancels what's waiting for a draw, and never gives the list the keyboard.
   pressTool(tool, cx) {
-    this.cancelNext();
+    this.next = null;
     if (tool === "filter" && !this.filtering) this.openBox();
     else if (tool !== "expand") this.closeBox();
     if (tool === "current") this.showCurrent();
@@ -184,78 +156,33 @@ export const tools = {
 
   // The one thing left for the next draw with Spaces unfolded (shared() can be a few draws behind), done once: give the
   // keyboard to the "box", or scroll to the "cursor" (its row by then) or to a row's key. A new one replaces it. A
-  // button, the section's name or closing the box cancels it, and after WAIT it counts as none.
-  // list: the list had the keyboard, and not just from this press (it was drawn with it).
-  wait(to) { this.next = { at: Date.now(), to, list: this.ringed && this.fh.is_focused() }; },
+  // button, +, the section's name or closing the box cancels it (spaces-plus.back, only the box's), and after WAIT it
+  // counts as none.
+  wait(to) { this.next = { at: Date.now(), to }; },
   waiting() { return this.next && Date.now() - this.next.at <= WAIT ? this.next : null; },
-  cancelNext() {
-    this.endWait();
-    this.next = null;
-  },
 
-  // Whether the box is waiting for the keyboard: from the click on Filter until it's given it, just after the draw that
-  // shows it. Until then the list may have it, so key() does nothing. Only the time since the click is needed to say
-  // it's over, so it always ends, drawn or not.
-  boxWaits() { return this.waiting()?.to === "box" && !this.movedOn(); },
-
-  // Ends that wait without the box. A key held since then mustn't act in the list (key()).
-  endWait() {
-    if (this.next?.to !== "box") return;
-    this.next = null;
-    this.leftBox = true;
-  },
-
-  // Has the keyboard gone somewhere else during the wait? Then the box mustn't take it back. The list had it and has
-  // lost it (ctrl-j is keys.json's: nothing tells us), or since the click one of our dialogs or something else of ours
-  // was opened, or the sidebar was hidden and shown. A click on a terminal that had the keyboard all along can't be seen.
-  movedOn() {
-    const { at, list } = this.next, since = (time) => time >= at, over = shared(OVER), opened = shared("emergence.opened");
-    return (list && !this.fh.is_focused()) || (over?.open && since(over.at)) || (opened && opened.id !== "spaces-plus" && since(opened.at))
-      || since(shared("sidebar.shown"));
-  },
-
-  // run() and openOverlay() for what takes the keyboard out of Spaces: the box mustn't take it back.
-  go(...command) {
-    this.endWait();
-    run(...command);
-  },
-  overlay(spec) {
-    this.endWait();
-    openOverlay(spec);
-  },
-
-  // Every draw, once its rows are worked out. The draw that shows the box books the timer that gives it the keyboard:
-  // only one, and only while that same wait is on. Its redraw tells the dialog holder.
+  // Every draw, once its rows are worked out. The draw that first shows the box books the one timer that gives it the
+  // keyboard, if it's still waiting for it then. The redraw tells the dialog holder.
   afterRows(folded, cx) {
-    if (!this.boxWaits()) this.endWait();
     if (folded) return this.watchFold(cx);
+    const next = this.waiting(), first = this.opened !== null;
     this.opened = null;
-    const next = this.waiting();
     if (next?.to !== "box") {
       this.next = null;
       if (next) this.scrollTo(next.to === "cursor" ? this.cur : next.to);
-    } else if (!next.drawn) {
-      const mine = (this.next = { ...next, drawn: true });
-      cx.timer.after(0, (cx) => {
-        if (this.next !== mine) return;
-        if (!this.boxWaits() || !this.focusBox()) return this.endWait();
-        this.next = null;
-        cx.notify();
-      });
-    }
+    } else if (first) cx.timer.after(0, (cx) => { if (this.next === next && this.waiting() && this.focusBox()) cx.notify(); });
   },
 
   // Folded with the box open, and not just because shared() is behind (opening): a fold has come in late, not by the
   // name, or it undid the box's own unfold. Then the box goes. One timer does it, as a draw can't, and as there may be no
-  // more draws: at once, or once the box has had its time to open. It's only booked again if the box has been drawn, or
-  // closed and opened, since.
+  // more draws: at once, or once the box has had its time to open. It's only booked again if the box was closed and
+  // opened since, and is still opening.
   watchFold(cx) {
-    if (!this.filtering || this.late || !this.sectionFolded()) return;
-    const { opened } = this;
-    this.late = cx.timer.after(this.opening() ? opened + WAIT + 1 - Date.now() : 0, (cx) => {
+    if (!this.filtering || this.late) return;
+    this.late = cx.timer.after(this.opening() ? this.opened + WAIT + 1 - Date.now() : 0, (cx) => {
       this.late = null;
-      if (this.opened !== opened) return this.watchFold(cx);
       if (!this.filtering || !this.sectionFolded()) return;
+      if (this.opening()) return this.watchFold(cx);
       this.closeBox();
       cx.notify();
     });

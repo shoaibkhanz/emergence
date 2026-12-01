@@ -1,6 +1,6 @@
 // Spaces' tools, with stand-ins for Herdr's modules (mods/stand-ins.js): the real init(), render(), rows, clicks and keys.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
-import { stand, initCx, textBox, pressInBox, booking } from "../stand-ins.js";
+import { stand, initCx, textBox, pressInBox, booking, noKeyAsks } from "../stand-ins.js";
 const { default: Spaces } = await import("./main.js");
 
 // The same spaces as main.test.js. shop is a repo with a worktree in a space (checkout) and one in none (feat/tax);
@@ -23,11 +23,11 @@ beforeEach(() => {
   afters = []; // timers set with cx.timer.after
   took = 0; // how many times the list was given the keyboard
   cx = Object.assign(initCx(), { stopped: 0, stop_propagation: () => { cx.stopped++; },
-    focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { expect(view.filtering && view.inBox).toBe(false); took++; cx.focus = true; box.held = false; } }) });
+    focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { took++; cx.focus = true; box.held = false; } }) });
   cx.timer.after = booking(() => afters);
   box = stand.input = textBox(cx);
   stand.herdr.layout = () => null;
-  view = Object.create(Spaces.prototype);
+  view = noKeyAsks(Object.create(Spaces.prototype));
   view.init({}, cx);
   const git = (name, branch, more = {}) => ({ name, branch, ahead: 0, behind: 0, repo: SHOP, top: `/r/${name}`, linked: false, ...more });
   Object.assign(view, {
@@ -57,8 +57,8 @@ const press = (el, name, button, ...a) => calls(el, name).find(([, b]) => b === 
 const OURS = (name) => `mods/spaces-plus/${name}.svg`, HERDRS = (name) => `mods/workspace-chrome/${name}.svg`;
 
 // Spaces' tools: the four buttons in its heading and the filter box under it, drawn and pressed for real. What keys
-// pressed in the box must never do to the list is in mods/sidebar-filter.test.js.
-describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's focus and blur events %s)", (_fire, events) => {
+// must never do while the box is open, and who has the keyboard, is in mods/sidebar-filter.test.js.
+describe("Spaces' tools", () => {
   const LABELS = { filter: "Filter", current: "Show the current space", expand: "Expand all", collapse: "Collapse all" };
   const ICONS = { filter: "list-filter", current: "locate-fixed", expand: "chevrons-up-down", collapse: "chevrons-down-up" };
   const TOOLS = Object.keys(LABELS), BUTTONS = TOOLS.map((name) => `spaces-${name}`);
@@ -71,7 +71,6 @@ describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's
     globalThis.localStorage = { getItem: () => null, setItem: (k, v) => { stored[k] = JSON.parse(v); } };
     stand.herdr.layout = () => ({ id: "root", children: [{ id: "sidebar", size: { px }, ...(hidden && { hidden }) }] });
     view.list = { scroll_to_item: (at) => scrolled.push(view.drawn[at]) };
-    box.events = events;
     // During a draw Herdr refuses notify(), and its docs don't say the rest is allowed, so none of it may happen then.
     let drawing = false;
     const { notify } = cx, { after } = cx.timer, render = view.render.bind(view), outside = (f) => (...a) => { if (drawing) throw new Error("during a draw"); return f(...a); };
@@ -99,7 +98,7 @@ describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's
   const listed = () => ids(byId(view.render(cx), "spaces-list"));
   const open = (text = "") => { click("filter"); draws(); if (text) box.type(text); };
   const close = () => { if (view.filtering) click("filter"); };
-  const inBox = (k, options) => pressInBox(view.render(cx), k, cx, box, options);
+  const inBox = (k) => pressInBox(view.render(cx), k, cx, box);
   const inList = (k, is_held = false) => val(view.render(cx), "on_key_down")({ key: k, keystroke: k, is_held }, cx);
   const focuses = () => box.log.filter(([what]) => what === "focus").length;
   const lag = () => { // shared() falls behind: what's written shows only once the function this returns is called
@@ -133,7 +132,7 @@ describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's
     });
     test("each is like +, with its own icon, tooltip and label", () => {
       hover(true);
-      const root = view.render(cx), plus = byId(root, "space-new"), own = ["id", "tooltip", "role", "accessibility_label", "on_click", "hover", "child"];
+      const root = view.render(cx), plus = byId(root, "space-new"), own = ["id", "tooltip", "role", "accessibility_label", "when", "on_click", "hover", "child"];
       const look = (el) => el.calls.filter(([k]) => !own.includes(k));
       const hovered = (el) => { const got = [], style = new Proxy({}, { get: (_t, k) => (c) => { got.push([k, c]); return style; } }); val(el, "hover")(style); return got; };
       expect([val(plus, "size"), hovered(plus)]).toEqual([26, [["bg", "hover"], ["text_color", "foreground"]]]);
@@ -323,29 +322,35 @@ describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's
       box.type("notes");
       expect(listed()).toEqual(["machine-local", "space-notes"]);
     });
-    test("a drag, a click, a right-click and the keys act on the real row", async () => {
+    test("a drag (from a repo with no chevron too), a click, a right-click, its menu's commands and Enter act on the real row", async () => {
       stand.herdr.exec = async () => ({ code: 0, stdout: "", stderr: "" });
       open("notes");
       box.type("o");
       press(row("hotfix"), "on_mouse_down", "left");
       val(row("notes"), "on_mouse_move")({}, cx);
       press(row("notes"), "on_mouse_up", "left", {}, cx);
+      box.type("ho"); // shop and hotfix, and none of shop's worktrees
+      expect([listed(), byId(row("shop"), "fold-shop")]).toEqual([["machine-local", "space-shop", "space-hotfix"], undefined]);
+      for (const to of ["shop", "hotfix"]) {
+        press(row("shop"), "on_mouse_down", "left");
+        val(row(to), "on_mouse_move")({}, cx);
+        press(row(to), "on_mouse_up", "left", {}, cx);
+      }
       box.type("tax");
       val(row(WT), "on_click")();
       press(row(WT), "on_mouse_down", "right");
-      expect(ran).toEqual([["space.move", { id: "hotfix", index: 4 }], ["space.new", { folder: "/w/tax", machine: "" }]]);
+      expect(ran).toEqual([["space.move", { id: "hotfix", index: 4 }], ["space.select", { id: "shop" }], ["space.move", { id: "shop", index: 3 }], ["space.new", { folder: "/w/tax", machine: "" }]]);
       expect(view.menuFor).toEqual({ on: null, path: "/w/tax", label: "feat/tax", branch: "feat/tax", space: null });
-      cx.focus = true;
-      view.cur = `p:${TAX}`;
-      for (const [k, title] of [["left", "Delete worktree?"], ["right", "Archive worktree?"]]) {
+      for (const [kind, title] of [["delete", "Delete worktree?"], ["archive", "Archive worktree?"]]) {
         opened = [];
-        inList(k);
-        for (let i = 0; i < 20; i++) await null; // it asks once git has answered
-        expect([k, opened.map((o) => [o.props.title, o.props.path])]).toEqual([k, [[title, "/w/tax"]]]);
+        await view.ask(kind, view.menuFor, cx);
+        expect([kind, opened.map((o) => [o.props.title, o.props.path])]).toEqual([kind, [[title, "/w/tax"]]]);
       }
       opened = [];
-      inList("shift-left");
+      view.askSweep(view.menuFor);
       expect(opened[0].props.ticked).toEqual([TAX]);
+      cx.focus = true;
+      view.cur = `p:${TAX}`;
       ran = [];
       inList("enter");
       expect(ran).toEqual([["space.new", { folder: "/w/tax", machine: "" }]]);
@@ -433,7 +438,7 @@ describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's
       expect([cx.focus, box.held, took, box.value(), filterBox(), box.log, ran]).toEqual([true, false, 1, "", undefined, [["set_value", ""]], []]);
     });
     test.each(Object.keys(ALL))("%s, then the box is closed, Spaces folded (shared() behind or not) or the sidebar hidden: the list isn't given the keyboard", (k) => {
-      for (const [what, stop] of [["closed", close], ["folded", clickName], ["folded, behind", () => { const catchUp = lag(); clickName(); return catchUp; }], ["hidden", () => { hidden = true; }]]) {
+      for (const [what, stop] of [["closed", close], ["closed and opened again", () => { const on = onRoot(); on("spaces-filter")({}, cx); on("spaces-filter")({}, cx); }], ["folded", clickName], ["folded, behind", () => { const catchUp = lag(); clickName(); return catchUp; }], ["hidden", () => { hidden = true; }]]) {
         saved["sidebar.folds"] = {};
         hidden = false;
         open("tax");
@@ -444,22 +449,20 @@ describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's
         catchUp?.();
         expect([what, took, cx.focus, saved["sidebar.folds"]]).toEqual([what, 0, false, what.startsWith("folded") ? FOLDED : {}]);
         // Hidden, Esc still clears and closes it, and lets go of the keyboard, in case it's still there.
-        expect([what, view.filtering, box.held, box.value()]).toEqual(what === "hidden" && k !== "escape" ? [what, true, true, "tax"] : [what, false, false, ""]);
+        const left = { hidden: k === "escape" ? null : [true, true, "tax"], "closed and opened again": [true, false, ""] }[what] ?? [false, false, ""];
+        expect([what, view.filtering, box.held, box.value()]).toEqual([what, ...left]);
         close();
       }
     });
-    test.each(Object.keys(ALL))("%s, held down: what it repeats in the list does nothing, until another press", (k) => {
-      const name = k.split(",")[0];
-      stand.herdr.focused = () => ({ pane: "p1" }); // Esc in the list goes back to it
+    test.each(Object.keys(LEAVE).filter((k) => k !== "down"))("%s, held down: its repeats in the list open nothing, until another press", (k) => {
       open("o");
       draws();
-      ALL[k]();
+      LEAVE[k]();
       fire();
-      for (const _ of "123") inList(name, true);
+      for (const _ of "123") inList("enter", true);
       expect([ran, view.cur, took]).toEqual([[], "s:shop", 1]);
       inList("enter");
-      inList("enter", true); // held from its start in the list, it repeats, as today
-      expect(ran).toEqual(Array(2).fill(["space.select", { id: "shop" }]));
+      expect(ran).toEqual([["space.select", { id: "shop" }]]);
     });
 
     // A long list: 40 spaces come before the rest.
@@ -779,20 +782,6 @@ describe.each([["never fire", false], ["fire", true]])("Spaces' tools (the box's
       for (let n = 0; n < 3; n++) { view.render(cx); expect(afters.map((t) => t.ms)).toEqual([0]); }
       fire();
       expect([keys(), view.filtering, afters]).toEqual(["terminal", false, []]);
-    });
-    test("the box gets the keyboard just after the draw that shows it, unless it's closed, folded or hidden by then", () => {
-      for (const [what, stop] of [["nothing", () => {}], ["closed", close], ["folded", clickName], ["hidden", () => { hidden = true; }]]) {
-        saved["sidebar.folds"] = {};
-        click("filter");
-        expect([what, afters]).toEqual([what, []]);
-        view.render(cx);
-        expect([what, afters.map((t) => t.ms), box.held]).toEqual([what, [0], false]);
-        stop();
-        fire();
-        expect([what, box.held]).toEqual([what, what === "nothing"]);
-        hidden = false;
-        close();
-      }
     });
   });
 });

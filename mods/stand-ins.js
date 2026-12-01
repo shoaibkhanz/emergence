@@ -54,18 +54,12 @@ export const booking = (list) => (ms, fn) => {
 
 // A text box's state, to give as stand.input. box.held: it has the keyboard, which a mod can't ask. As in Herdr, taking
 // it means cx's focus handle no longer has it (a test's own handle must let go of box.held), set_value() fires no
-// "change", and blur() does nothing unless the box has it. Its "focus" and "blur" events may or may not fire in Herdr:
-// here they do only if box.events. box.log has each focus(), blur() and set_value(), in order.
-export function textBox(cx, events = false) {
+// "change", and blur() does nothing unless the box has it. Its "focus" and "blur" events never fire (in Herdr they may
+// not either). box.log has each focus(), blur() and set_value(), in order.
+export function textBox(cx) {
   const handlers = {};
-  let text = "", held = false;
-  const box = { events, log: [], value: () => text, on: (event, fn) => { handlers[event] = fn; return true; },
-    get held() { return held; },
-    set held(now) {
-      if (now === held) return;
-      held = now;
-      if (box.events) handlers[now ? "focus" : "blur"]?.({}, cx);
-    },
+  let text = "";
+  const box = { held: false, log: [], value: () => text, on: (event, fn) => { handlers[event] = fn; return true; },
     set_value: (next) => { text = next; box.log.push(["set_value", next]); },
     focus: () => { cx.focus = false; box.held = true; box.log.push(["focus"]); },
     blur: () => { box.held = false; box.log.push(["blur"]); },
@@ -73,10 +67,23 @@ export function textBox(cx, events = false) {
   return box;
 }
 
+// For every test that opens Spaces' filter box: while it's open, a key that asks to delete or archive (one worktree, or
+// several) fails the test. Only what key() itself calls counts: menus, clicks and commands may still ask.
+export function noKeyAsks(view) {
+  const { key, ask, askSweep } = view;
+  let open = false; // a key is being handled, and the box was open when it came
+  const unless = (name, f) => (...a) => {
+    if (open) throw new Error(`a key called ${name}() with the filter box open`);
+    return f.apply(view, a);
+  };
+  return Object.assign(view, { ask: unless("ask", ask), askSweep: unless("askSweep", askSweep),
+    key: (...a) => { open = view.filtering; try { return key.apply(view, a); } finally { open = false; } } });
+}
+
 // A key pressed in the text box drawn in root, as Herdr sends it: to every on_key_down from the box out to root (the way
 // there is settled before any runs) until one stops it. A character is typed only if none did. Returns whether one did.
 // skip: the ids of elements whose handler is left out.
-export function pressInBox(root, keystroke, cx, box, { skip = [], held = false } = {}) {
+export function pressInBox(root, keystroke, cx, box, { skip = [] } = {}) {
   const inside = (el) => (el.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : []));
   const path = (el) => (el.calls?.[0][0] === "Input" ? [el] : inside(el).map(path).filter(Boolean).map((p) => [...p, el])[0]);
   const last = (el, name) => el.calls.filter(([k]) => k === name).at(-1)?.[1];
@@ -84,7 +91,7 @@ export function pressInBox(root, keystroke, cx, box, { skip = [], held = false }
   let stopped = false;
   const pressed = Object.assign(Object.create(cx), { stop_propagation: () => { stopped = true; } });
   const key = keystroke.split("-").at(-1);
-  for (const handle of handlers) if (!stopped) handle({ key, keystroke, is_held: held }, pressed);
+  for (const handle of handlers) if (!stopped) handle({ key, keystroke, is_held: false }, pressed);
   if (!stopped && keystroke.length === 1) box.type(box.value() + keystroke);
   return stopped;
 }

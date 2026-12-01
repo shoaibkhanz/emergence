@@ -7,7 +7,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { spaces, machines, panes, run, exec, hc, theme, settings, shared, setShared, watchFolder, window, nextCommand, focused, notify } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, nextCommand, focused, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
@@ -82,7 +82,7 @@ export default class Spaces extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "focus") this.takeKeys();
-        else if (c === "back") { this.endWait(); back(); } // ctrl-l (keys.json mod:spaces-plus: a binding beats on_key_down)
+        else if (c === "back") { if (this.next?.to === "box") this.next = null; back(); } // ctrl-l (keys.json mod:spaces-plus: a binding beats on_key_down)
         else if (c === "archive" || c === "delete" || c === "force-delete") this.act(c, cx); // the confirm dialog's choice (see ask)
         else if (c === "ask-archive" || c === "ask-delete") { if (this.menuFor) this.ask(c.slice(4), this.menuFor, cx); } // row-menu
         else if (c === "ask-sweep") this.askSweep(this.menuFor); // row-menu
@@ -102,16 +102,17 @@ export default class Spaces extends View {
   // Its name was clicked. Folding closes the filter box, and gives back a keyboard that was in the list.
   toggleSection() {
     const fold = !this.sectionFolded();
-    this.cancelNext();
+    this.next = null;
     if (fold) this.closeBox();
     setShared("sidebar.folds", withFold(shared("sidebar.folds"), "spaces", fold));
     if (fold && this.fh.is_focused()) back();
   }
 
-  // Every way Spaces takes the keyboard back (focus, dialogs, timers): to the filter box if that had it last (tools.js
-  // boxTakes), else to the list. Folded, it opens first.
+  // Every way Spaces takes the keyboard back (focus, dialogs, timers): to the filter box if it's open (one not drawn yet
+  // is left to that draw), else to the list. A late fold (tools.js watchFold) closes the box first. Folded, it opens.
   takeKeys() {
-    if (this.boxTakes()) return;
+    if (this.sectionFolded() && !this.opening()) this.closeBox();
+    if (this.filtering) return this.focusBox();
     this.unfold();
     this.focusList();
   }
@@ -322,7 +323,7 @@ export default class Spaces extends View {
     this.asked = { kind, target, keys: this.kb.resume || this.ringed }; // asked from the keyboard (or its menu), not a click from the terminal
     const del = kind === "delete";
     // Every close (Confirm, Cancel, Esc) gives the keyboard back to Spaces if it was here (shared/keyboard.js).
-    this.overlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (del ? 0 : 50) + (note ? 40 : 0), props: {
+    openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (del ? 0 : 50) + (note ? 40 : 0), props: {
       title: `${del ? "Delete" : "Archive"} worktree?`, name: label,
       detail: del ? "Removes this folder from disk. Its branch stays." : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
       path, warn: space ? "Its open space and terminals close." : null, note, action: del ? "Delete" : "Archive", danger: del,
@@ -336,7 +337,7 @@ export default class Spaces extends View {
     if (a?.kind !== (kind === "force-delete" ? "archive" : kind)) return; // Delete permanently is the archive confirm's
     const { on, path, label, space } = a.target;
     if (kind === "archive") setShared("spaces.archived", { ...(shared("spaces.archived") ?? {}), [JSON.stringify([on, path])]: space });
-    if (space) { this.go("space.close", { id: space, confirmed: true }); if (a.keys) cx.timer.after(300, (cx) => { this.takeKeys(); cx.notify(); }); } // the next space's terminal takes the keyboard
+    if (space) { run("space.close", { id: space, confirmed: true }); if (a.keys) cx.timer.after(300, (cx) => { this.takeKeys(); cx.notify(); }); } // the next space's terminal takes the keyboard
     if (kind !== "archive") {
       const r = await exec("git", ["-C", path, "worktree", "remove", ...(kind === "force-delete" ? ["--force"] : []), path], { on });
       if (r.code !== 0) notify({ title: `Couldn't delete ${label}`, body: r.stderr.trim(), level: "error" });
@@ -357,7 +358,7 @@ export default class Spaces extends View {
       ["Delete worktree…", "spaces-plus.ask-delete", {}, "mods/row-menu/trash.svg", "←", false, true],
       ["Delete worktrees…", "spaces-plus.ask-sweep", {}, "mods/row-menu/trash.svg", "⇧←", false, true],
     ];
-    this.overlay({ mod: "row-menu", kind: "popup", width: 230, height: 190, props: { items } });
+    openOverlay({ mod: "row-menu", kind: "popup", width: 230, height: 190, props: { items } });
   }
 
   // ⇧← (or the row menu): tick several worktrees to delete at once (worktree-sweep), every repo's in one list, `target`
@@ -371,7 +372,7 @@ export default class Spaces extends View {
     const items = sweepItems(this.trees, opens, shared("spaces.archived") ?? {});
     this.sweepKeys = this.kb.resume || this.ringed; // asked from the keyboard (or its menu), as ask's
     // a large window, to read the whole list (it scrolls past what fits)
-    this.overlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep", width: 0.7, height: 0.85,
+    openOverlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep", width: 0.7, height: 0.85,
       // An open space's top can be /private/tmp where git lists /tmp: its space id finds it too.
       props: { items, ticked: items.filter((it) => ticks.includes(it.key) || (target && (it.path === target.path || (target.space && it.space === target.space)))).map((it) => it.key) } });
   }
@@ -383,7 +384,7 @@ export default class Spaces extends View {
     if (!Array.isArray(s?.remove) || Date.now() - s.at > 10000) return;
     setShared("spaces.sweep", null); // once
     const removed = [], failed = [];
-    for (const it of s.remove) if (it.space) this.go("space.close", { id: it.space, confirmed: true });
+    for (const it of s.remove) if (it.space) run("space.close", { id: it.space, confirmed: true });
     if (this.sweepKeys && s.remove.some((it) => it.space)) cx.timer.after(300, (cx) => { this.takeKeys(); cx.notify(); }); // as act's
     for (const it of s.remove) {
       const r = await exec("git", ["-C", it.path, "worktree", "remove", ...(it.force ? ["--force"] : []), it.path], { on: it.on });
@@ -398,7 +399,7 @@ export default class Spaces extends View {
 
   menu(w) {
     // A popup is as tall as its items; height is only the most.
-    this.overlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
   }
 
   orderingDue(now) {
@@ -505,12 +506,12 @@ export default class Spaces extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
             .child(repair?.busy ? "Connecting…" : "Connect"))))
         .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); this.go("space.new", { machine: m ?? "" }); }).child("+")))
+          .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
         .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
         .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none());
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => this.go("space.new", { machine: m ?? "" }))
+        .on_click(() => run("space.new", { machine: m ?? "" }))
         .child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there");
       if (rebuilt) return [head];
       const guidance = login ? [v_flex().px(8).pb(6).gap(3).flex_none()
@@ -594,7 +595,7 @@ export default class Spaces extends View {
         if (from !== null && over === w.id && from !== w.id) {
           const index = spaces().findIndex(s => s.id === w.id);
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) this.go("space.select", { id: w.id });
+        } else if (from === w.id) run("space.select", { id: w.id });
         cx.notify();
       })
       .on_mouse_down("right", () => { const a = actionTarget({ kind: "space", g, w }); a ? this.worktreeMenu(a) : this.menu(w); })
@@ -604,7 +605,7 @@ export default class Spaces extends View {
           .items_center()
           .justify_end() // only matters if something can't fit (arrows of four digits): it goes past the left, not the status
           .when(Boolean(tree), el => el.pl(INDENT))
-          .child(kids
+          .child((this.query() ? this.rows.some((r) => r.parent === `s:${w.id}`) : kids) // with filter text, only if one of them shows
             ? slot().id(`fold-${w.id}`).text_color(t.dim).hover(s => s.text_color(t.foreground))
               .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.fold(w.id, cx); })
               .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(SLOT))
@@ -636,7 +637,7 @@ export default class Spaces extends View {
     return h_flex().id(`wt-${r.key}`).tooltip(`${r.label}. Right-click to archive or delete`).px(PAD).h(ROW_H).flex_none().rounded(8).gap(GAP).items_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
-      .on_click(() => this.go("space.new", { folder: r.path, machine: r.on ?? "" }))
+      .on_click(() => run("space.new", { folder: r.path, machine: r.on ?? "" }))
       .on_mouse_down("right", () => this.worktreeMenu(actionTarget(r)))
       .child(slot().ml(INDENT))
       .child(rowIcon("git-branch", t))
@@ -688,23 +689,22 @@ export default class Spaces extends View {
   // Keys while the list holds the keyboard. pane.go releases only
   // a keyboard pane.go gave, not one this mod took (spaces-plus.focus, ⌘B): so ctrl-j goes to the inbox by name, and
   // ctrl-l / Esc focus the pane focused() still reports, the one you came from.
-  // The first check stays first: a key pressed in the filter box can come this far (tools.js boxKey), and then the list
-  // doesn't have the keyboard. Nor does a key act while the box waits for the keyboard (boxWaits). held: a key still
-  // down since it left the box, or since that wait, does nothing here.
+  // The first check stays first: a key pressed in the filter box can come this far (tools.js boxKey). While the box is open,
+  // whoever has the keyboard, no key opens a delete or archive dialog, and a held Enter (maybe from the box) does nothing.
+  // Accepted: just after Filter's click the list may still act on ↑, ↓, j, k, h and a new Enter (it can open a space or worktree).
   key(k, cx, held = false) {
-    if (!this.fh.is_focused() || this.boxWaits()) return;
-    this.endWait();
-    if (held && this.leftBox) return;
-    this.leftBox = false;
+    if (!this.fh.is_focused()) return;
+    const rows = this.rows ?? [], i = rows.findIndex((r) => r.key === this.cur), r = rows[i];
+    if (this.filtering && (["left", "right", "shift-left"].includes(k) || (k === "enter" && (held || r?.kind === "clean")))) return;
     const vim = k === "h" || k === "l";
-    k = listKey(k); // h/j/k/l beside the arrows; h/l only move and fold, never delete or archive
+    k = listKey(k); // h/j/k/l beside the arrows; h/l only move and fold (with the box open, h only moves), never delete or archive
     if (k === "ctrl-j") return run("inbox.focus");
     if (k === "ctrl-l" || k === "escape") return back();
     if (["up", "down", "left", "right", "enter", "shift-left"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
-    const rows = this.rows ?? [], i = rows.findIndex((r) => r.key === this.cur), r = rows[i];
     if (k === "shift-left") return this.askSweep(r && actionTarget(r)); // ← deletes one; ⇧← ticks several
     if (k === "up" || k === "down") this.cur = rows[Math.max(0, Math.min(rows.length - 1, i + (k === "up" ? -1 : 1)))]?.key ?? null;
     else if (!r) return;
+    else if (vim && this.filtering) this.cur = (k === "left" && r.parent) || this.cur; // no saved fold changes
     else if (!vim && (k === "left" || k === "right") && actionTarget(r)) this.ask(k === "left" ? "delete" : "archive", actionTarget(r), cx);
     else if (r.kind === "others" && (k === "enter" || (k === "right" && !r.open) || (k === "left" && r.open))) this.toggleOthers(r.id, cx); // → opens, ← closes
     else if (r.kind === "clean" && k === "enter") this.askSweep(null, r.ticks);
@@ -750,7 +750,7 @@ export default class Spaces extends View {
         .when(showTools, (el) => el.children(this.toolButtons(t)))
         .when(this.ringed && !sectionFolded && !showTools, (el) => { const r = (this.rows ?? []).find((x) => x.key === this.cur); return el.child(div().flex_none().pr(6).text_size(11).text_color(t.muted).child(hintOf(r, Boolean(r?.w && this.foldedSpaces.has(r.w.id))))); })
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => { this.cancelNext(); run("space.new"); }).child(svg("mods/workspace-chrome/plus.svg").size(14))));
+          .on_click(() => { this.next = null; run("space.new"); }).child(svg("mods/workspace-chrome/plus.svg").size(14))));
     const rows = this.grouped(t, sectionFolded);
     this.afterRows(sectionFolded, cx);
     if (sectionFolded) return section;

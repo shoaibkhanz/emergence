@@ -3,580 +3,506 @@ import { describe, test, expect, afterEach, setSystemTime } from "bun:test";
 import { stand, pressInBox } from "./stand-ins.js";
 import { REPO, SECTIONS, KEYS, live, calls, val, all, byId } from "./sidebar-setup.js";
 
-// Keys pressed in Spaces' filter box go from it out to the section's own on_key_down, where ← and → ask to delete or
-// archive. Two things stop them: the box's handler (arrows, Enter and Esc, but never a letter, which would then not be
-// typed), and the check at the start of key(). Each is tried alone: skip leaves the box's out, and a handle that
-// always says it has the keyboard passes the check.
-describe.each([["never fire", false], ["fire", true]])("keys pressed in Spaces' filter box (its focus and blur events %s)", (_fire, events) => {
-  const git = (branch, linked) => ({ name: "shop", branch, ahead: 0, behind: 0, repo: REPO, top: linked ? `/r/shop-${branch}` : "/r/shop", linked });
-  const { acts } = KEYS["spaces-plus"], MOVES = ["left", "right", "up", "down", "enter", "escape"];
-  const held = ["cmd", "ctrl", "alt", "shift", "cmd-shift", "fn"].flatMap((m) => MOVES.map((k) => `${m}-${k}`));
-  const others = ["ctrl-j", "ctrl-l", "ctrl-k", "ctrl-h", "delete", "backspace", "cmd-backspace", "home", "end", "pageup", "pagedown", "tab", "space", "x", "X", "5"];
-  const every = [...new Set([...acts, "h", "j", "k", "l", ...MOVES, ...held, ...others])];
+const { acts } = KEYS["spaces-plus"], XY = 'p:[null,"/r/shop-xy"]', START = Date.now(), FOLDED = { spaces: true };
+const ROWS = ["s:s1", "s:s2", "o:s1", XY, "c:s1"]; // the repo, its worktree in a space (x), Other worktrees, one in none (xy), Clean up
+const DIALOGS = [["left", "s:s2", "Delete worktree?"], ["right", "s:s2", "Archive worktree?"], ["left", XY, "Delete worktree?"], ["right", XY, "Archive worktree?"],
+  ...ROWS.map((row) => ["shift-left", row, "worktree-sweep"]), ["enter", "c:s1", "worktree-sweep"]]; // what keys ask, and on which row
 
-  // Filtered by text, with the cursor on row n of: the repo, its worktree in a space (x), Other worktrees, one in none
-  // (xy), Clean up, as the text leaves them. press(k) says what the press ran or opened, and what it changed.
-  // came: Herdr's focus command gave the list the keyboard first.
-  async function typing({ text = "", n = 0, folds = [], skip = [], fooled = false, came = false } = {}) {
-    const has = { ...SECTIONS["spaces-plus"].has, othersOpen: new Set(["s1"]), foldedSpaces: new Set(folds), seen: new Set(["s1", "s2"]),
-      git: { [JSON.stringify([null, "/r/shop"])]: git("main", false), [JSON.stringify([null, "/r/shop-x"])]: git("x", true) },
-      trees: { [REPO]: { list: [{ path: "/r/shop", branch: "main" }, { path: "/r/shop-x", branch: "x" }, { path: "/r/shop-xy", branch: "xy" }], track: {} } } };
-    const s = await live("spaces-plus", { has, events }), [shop] = stand.herdr.spaces();
-    if (came) { await s.give("focus"); s.took = []; }
-    s.view.refreshGit = () => {}; // archiving asks Git again: these spaces stay as they are
-    Object.assign(stand.herdr, { spaces: () => [shop, { id: "s2", name: "x", folder: "/r/shop-x", tabs: [] }], notify: (a) => s.ran.push(["notify", a.title]),
-      watchFolder: () => new Promise(() => {}), // it answers when something changes, and nothing does
-      openOverlay: (o) => s.ran.push(["overlay", o.mod, o.props.title]), exec: async (cmd, args) => { s.ran.push([cmd, args]); return { code: 0, stdout: "", stderr: "" }; } });
-    val(byId(s.draw(), "spaces-heading"), "on_hover")(true, s.cx);
-    val(byId(s.draw(), "spaces-filter"), "on_click")({}, s.cx);
-    s.draw();
-    s.fire();
-    s.box.type(text);
-    s.draw();
-    const rows = s.view.rows.map((r) => r.key), { view } = s;
-    view.cur = rows[n];
-    s.draw();
-    expect([s.box.held, s.cx.focus, view.cur]).toEqual([true, false, rows[n]]);
-    if (fooled) view.fh.is_focused = () => true;
-    const state = () => JSON.stringify([view.cur, [...view.foldedSpaces], [...view.othersOpen], [...view.folded], view.filtering, s.folds(), s.took.length, s.box.held]);
-    const press = async (k) => {
-      const root = s.draw(), was = state();
-      s.ran.length = 0;
-      const stopped = pressInBox(root, k, s.cx, s.box, { skip });
-      for (let i = 0; i < 20; i++) await null; // a dialog opens once git has answered, which it does at once here
-      return { stopped, ran: s.ran.filter(([c]) => c !== "layout.resize"), same: state() === was };
-    };
-    return { s, rows, press };
+const has = (s) => (s.cx.focus ? "list" : s.box.held ? "box" : "terminal"); // who has the keyboard
+const put = (s, place) => { s.box.held = place === "box"; s.cx.focus = place === "list"; }; // it goes there by itself, with no event
+const lose = (s) => put(s, "terminal"); // to a popup, a click, another section
+const draw = (s) => { s.root = s.draw(); };
+const press = (s, id, event = "on_click", button) => { // a handler as it was last drawn
+  const on = calls(byId(s.root, id), event);
+  (button ? on.find(([, b]) => b === button) : on.at(-1)).at(-1)({}, Object.assign(Object.create(s.cx), { stop_propagation() {} }));
+};
+const settled = async () => { for (let i = 0; i < 20; i++) await null; }; // a dialog opens once git has answered, which it does at once here
+const overlays = (s) => s.ran.filter(([c]) => c === "overlay").map(([, what]) => what);
+
+// Spaces with ROWS listed, and the pointer on its heading. s.behind(): shared() stays as it is until s.catchUp().
+async function section({ from = "terminal", folds = [] } = {}) {
+  const git = (branch, linked) => ({ name: "shop", branch, ahead: 0, behind: 0, repo: REPO, top: linked ? `/r/shop-${branch}` : "/r/shop", linked });
+  const s = await live("spaces-plus", { has: { ...SECTIONS["spaces-plus"].has, othersOpen: new Set(["s1"]), foldedSpaces: new Set(folds), seen: new Set(["s1", "s2"]),
+    git: { [JSON.stringify([null, "/r/shop"])]: git("main", false), [JSON.stringify([null, "/r/shop-x"])]: git("x", true) },
+    trees: { [REPO]: { list: [{ path: "/r/shop", branch: "main" }, { path: "/r/shop-x", branch: "x" }, { path: "/r/shop-xy", branch: "xy" }], track: {} } } } });
+  const [shop] = stand.herdr.spaces();
+  s.view.refreshGit = () => {}; // archiving asks Git again: these spaces stay as they are
+  Object.assign(stand.herdr, { spaces: () => [shop, { id: "s2", name: "x", folder: "/r/shop-x", tabs: [] }], notify: (a) => s.ran.push(["notify", a.title]),
+    watchFolder: () => new Promise(() => {}), // it answers when something changes, and nothing does
+    openOverlay: (o) => s.ran.push(["overlay", o.props.title ?? o.mod]), exec: async (cmd, args) => { s.ran.push([cmd, args]); return { code: 0, stdout: "", stderr: "" }; } });
+  s.behind = () => { const stale = { ...s.state }; stand.herdr.shared = (k) => stale[k]; };
+  s.catchUp = () => { stand.herdr.shared = (k) => s.state[k]; };
+  put(s, from);
+  draw(s);
+  val(byId(s.root, "spaces-heading"), "on_hover")(true, s.cx);
+  draw(s);
+  return Object.assign(s, { took: [], afters: [] });
+}
+// Filter has been clicked, and nothing drawn since. late: Spaces was folded, and shared() is behind.
+async function clicked({ from = "list", late = false, folds } = {}) {
+  const s = await section({ from, folds });
+  if (late) { s.state["sidebar.folds"] = FOLDED; draw(s); s.behind(); }
+  s.view.cur = "s:s2";
+  press(s, "spaces-filter");
+  s.ran.length = 0;
+  return s;
+}
+// The box has the keyboard, with text typed in it and the cursor on row n.
+async function typing({ text = "", n = 0, folds } = {}) {
+  const s = await clicked({ from: "terminal", folds });
+  draw(s); s.fire();
+  s.box.type(text);
+  draw(s);
+  s.rows = s.view.rows.map((r) => r.key);
+  s.view.cur = s.rows[n];
+  draw(s);
+  expect([has(s), s.view.cur]).toEqual(["box", s.rows[n]]);
+  return s;
+}
+// A key as it reaches the section, with no draw: what it ran (a dialog by its name), and whether it changed anything.
+const state = (s) => JSON.stringify([s.view.cur, [...s.view.foldedSpaces], [...s.view.othersOpen], s.state["sidebar.folds"], s.view.filtering, s.took.length, has(s)]);
+async function inList(s, k, is_held = false) {
+  const was = state(s);
+  s.ran.length = 0;
+  val(s.root, "on_key_down")({ key: k.split("-").at(-1), keystroke: k, is_held }, s.cx);
+  await settled();
+  return [s.ran.filter(([c]) => c !== "layout.resize" && c !== "git").map(([c, what]) => (c === "overlay" ? what : c)), state(s) !== was];
+}
+const NOTHING = [[], false];
+async function asks(s) { // with the box closed, every key that asks does, new or held
+  s.state["sidebar.folds"] = {};
+  Object.assign(s.view, { othersOpen: new Set(["s1"]), foldedSpaces: new Set() });
+  draw(s);
+  for (const [k, row, dialog] of DIALOGS) for (const is_held of [false, true]) {
+    put(s, "list");
+    s.view.cur = row;
+    expect([k, row, is_held, await inList(s, k, is_held)]).toEqual([k, row, is_held, [[dialog], false]]);
   }
-  // Every row of each list: blank text, a folded repo, and two that filter.
-  async function places() {
+}
+
+afterEach(() => { setSystemTime(); });
+
+// Rule 1. Nothing can tell who has the keyboard, so this must hold wherever it is and however it got there.
+describe("while the box is open, no key opens a delete, archive or bulk-delete dialog", () => {
+  test("the list loses the keyboard for one draw after the click, and gets it back by itself", async () => {
+    for (const [k, row] of DIALOGS) for (const is_held of [false, true]) {
+      const s = await clicked();
+      lose(s); draw(s);
+      put(s, "list"); draw(s); s.fire();
+      put(s, "list");
+      s.view.cur = row;
+      expect([k, row, is_held, s.view.filtering, (await inList(s, k, is_held))[0]]).toEqual([k, row, is_held, true, []]);
+    }
+  });
+
+  const EVENTS = {
+    draw, timers: (s) => s.fire(), list: (s) => put(s, "list"), terminal: lose, // these four are tried in longer orders
+    box: (s) => put(s, "box"), "focus command": (s) => s.give("focus"), "back command": (s) => s.give("back"), "1 s": () => setSystemTime(START + 1001),
+    text: (s) => s.box.type("xy"), "other text": (s) => s.box.type("x"), submit: (s) => s.box.submit(), "Expand all": (s) => press(s, "spaces-expand"), "+": (s) => press(s, "space-new"),
+    "late fold": (s) => { s.state["sidebar.folds"] = FOLDED; }, "shared() catches up": (s) => s.catchUp(),
+    "⌘B": (s) => { s.state["emergence.opened"] = { id: "spaces-plus", at: Date.now() }; },
+    "a dialog opens": (s) => { s.state["emergence.over"] = { at: Date.now(), open: true }; }, "a dialog closes": (s) => { s.state["emergence.over"] = { at: Date.now() + 1, open: false, went: false }; },
+  };
+  const ALL = Object.keys(EVENTS), orders = (names, n) => (n ? orders(names, n - 1).flatMap((o) => names.map((e) => [...o, e])) : [[]]);
+  const STARTS = { "from the list": {}, "from a terminal": { from: "terminal" }, "from the list, folded, with shared() behind": { late: true } };
+
+  // Every key, new and held, on every row drawn, wherever the keyboard is, with the box's own handler and the check at
+  // the start of key() (a handle that always says it's focused passes it) each there and not. Returns those that ask.
+  function wrong(s) {
+    const { view, root, state: saved } = s, rows = view.rows.map((r) => r.key), kept = { filtering: true, opened: view.opened, next: view.next }, out = [];
+    const real = view.fh.is_focused, own = val(byId(root, "spaces-box"), "on_key_down"), outer = val(root, "on_key_down");
+    let stopped;
+    const cx = Object.assign(Object.create(s.cx), { stop_propagation: () => { stopped = true; } });
+    for (const place of ["list", "box", "terminal"]) for (const handler of [true, false]) for (const check of [true, false]) for (const row of rows) for (const k of acts) for (const is_held of [false, true]) {
+      s.ran.length = 0;
+      stopped = false;
+      s.state = saved; // a key can open a folded Spaces, which closes a box left open in it
+      Object.assign(view, kept, { cur: row });
+      put(s, place);
+      view.fh.is_focused = check ? real : () => true;
+      const e = { key: k.split("-").at(-1), keystroke: k, is_held };
+      if (place === "box" && handler) own?.(e, cx);
+      if (!stopped) outer(e, cx);
+      if (s.ran.some(([c]) => c === "git" || c === "overlay")) out.push({ place, handler, check, row, k, is_held }); // to delete or archive, it asks git first
+    }
+    view.fh.is_focused = real;
+    return out;
+  }
+  async function tried(s, order) {
+    for (const e of order) await EVENTS[e](s);
+    const open = s.view.filtering;
+    if (open) expect([order, wrong(s).slice(0, 3)]).toEqual([order, []]);
+    else { s.catchUp(); await asks(s); } // closed: they all work again
+    return open;
+  }
+  test.each(Object.keys(STARTS))("%s: whatever happens since the click, in any order", async (start) => {
+    const opens = new Set();
+    for (const order of [0, 1, 2].flatMap((n) => orders(ALL, n))) {
+      setSystemTime(START);
+      opens.add(await tried(await clicked(STARTS[start]), order));
+    }
+    expect(opens.has(true)).toBe(true);
+  }, 60000);
+  test("the keyboard moving between its draws and timers", async () => {
+    for (const order of orders(ALL.slice(0, 4), 4)) expect([order, await tried(await clicked(), order)]).toEqual([order, true]);
+  }, 60000);
+  test("once the box has had the keyboard, with blank text, a folded repo and two texts", async () => {
+    for (const at of [{}, { folds: ["s1"] }, { text: "x" }, { text: "xy" }]) for (const order of [0, 1].flatMap((n) => orders(ALL, n))) {
+      setSystemTime(START);
+      await tried(await typing(at), order);
+    }
+  }, 60000);
+
+  test("in a Spaces folded late too: they do not open it, which would close the box and let the next repeat ask", async () => {
+    for (const late of [false, true]) for (const [k, row] of [...DIALOGS, ...ROWS.map((r) => ["enter", r])]) {
+      const s = late ? await clicked({ late }) : await typing();
+      s.state["sidebar.folds"] = FOLDED;
+      put(s, "list");
+      s.view.cur = row;
+      for (const _ of "123") expect([late, k, row, await inList(s, k, true), s.view.filtering]).toEqual([late, k, row, NOTHING, true]);
+    }
+  });
+
+  test("but the right-click menus, a click on Clean up and the dialog commands still do, from the click on", async () => {
+    const menu = (id) => (s) => press(s, id, "on_mouse_down", "right");
+    const WAYS = { "row-menu": [menu("space-s2"), menu(`wt-${XY}`)], menu: [menu("space-s1")], "Delete worktree?": [(s) => s.give("ask-delete")],
+      "Archive worktree?": [(s) => s.give("ask-archive")], "worktree-sweep": [(s) => s.give("ask-sweep"), (s) => press(s, "clean-c:s1")] };
+    for (const [dialog, ways] of Object.entries(WAYS)) for (const way of ways) for (const drawn of [false, true]) for (const place of ["list", "box", "terminal"]) {
+      const s = await clicked();
+      s.view.menuFor = { on: null, path: "/r/shop-xy", label: "xy", branch: "xy", space: null };
+      if (drawn) { draw(s); s.fire(); draw(s); }
+      put(s, place);
+      await way(s);
+      await settled();
+      expect([dialog, drawn, place, s.view.filtering, overlays(s)]).toEqual([dialog, drawn, place, true, [dialog]]);
+    }
+  });
+
+  test("it ends when the box closes, however it closes: the next focus opens Spaces and goes to the list, and they all ask again, new or held", async () => {
+    const tool = (id) => (s) => press(s, id);
+    const WAYS = { Filter: tool("spaces-filter"), Show: tool("spaces-current"), "Collapse all": tool("spaces-collapse"), "its name": tool("spaces-fold"),
+      "a late fold": (s) => { s.state["sidebar.folds"] = FOLDED; draw(s); s.fire(); }, Esc: (s) => { pressInBox(s.root, "escape", s.cx, s.box); s.fire(); } };
+    for (const [way, close] of Object.entries(WAYS)) {
+      const s = await typing({ text: "xy", n: 1 });
+      close(s);
+      expect([way, s.view.filtering]).toEqual([way, false]);
+      lose(s);
+      s.box.log = [];
+      await s.give("focus");
+      expect([way, has(s), s.box.log, s.state["sidebar.folds"] ?? {}]).toEqual([way, "list", [], {}]);
+      await asks(s);
+    }
+  });
+});
+
+describe("the list's keys while the box is open", () => {
+  const OPENS = { "s:s1": ["space.select"], "s:s2": ["space.select"], [XY]: ["space.new"] };
+  test("a held Enter does nothing, from the click on; a new one acts. With the box closed, both act", async () => {
+    for (const start of [typing, clicked, async () => { const s = await clicked(); draw(s); return s; }]) for (const row of ROWS) {
+      const s = await start();
+      put(s, "list");
+      s.view.cur = row;
+      expect([row, await inList(s, "enter", true), await inList(s, "enter", true)]).toEqual([row, NOTHING, NOTHING]);
+      expect([row, await inList(s, "enter")]).toEqual([row, [OPENS[row] ?? [], row === "o:s1"]]); // Other worktrees opens or closes
+      press(s, "spaces-filter");
+      put(s, "list");
+      for (const is_held of [false, true]) expect([row, is_held, (await inList(s, "enter", is_held))[0]]).toEqual([row, is_held, row === "c:s1" ? ["worktree-sweep"] : OPENS[row] ?? []]);
+    }
+  });
+  test("no key changes a saved fold: ←, → and l do nothing, and h only goes to a row's repo. ↑, ↓, j, k and the keys that leave work", async () => {
+    for (const folds of [[], ["s1"]]) for (const text of ["", "x"]) for (const k of ["left", "right", "shift-left", "h", "l"]) {
+      const s = await typing({ text, folds });
+      for (const row of s.rows) for (const is_held of [false, true]) {
+        put(s, "list");
+        s.view.cur = row;
+        const [ran] = await inList(s, k, is_held);
+        expect([folds, text, k, row, ran, s.view.cur, [...s.view.foldedSpaces], [...s.view.othersOpen]]).toEqual([folds, text, k, row, [], k === "h" ? "s:s1" : row, folds, ["s1"]]);
+      }
+    }
+    const s = await typing();
+    put(s, "list");
+    for (const [k, cur] of [["down", "s:s2"], ["j", "o:s1"], ["k", "s:s2"], ["up", "s:s1"]]) { await inList(s, k); expect([k, s.view.cur]).toEqual([k, cur]); }
+    for (const [k, ran] of [["ctrl-j", "inbox.focus"], ["ctrl-l", "pane.focus"], ["escape", "pane.focus"]]) expect([k, await inList(s, k)]).toEqual([k, [[ran], false]]);
+    press(s, "fold-s1", "on_mouse_down", "left"); // blank text: its chevron still folds it
+    expect([...s.view.foldedSpaces]).toEqual(["s1"]);
+  });
+});
+
+// A key pressed in the box goes from it out to the section's own on_key_down. The box's handler stops arrows, Enter and
+// Esc (never a letter, which would then not be typed), and the check at the start of key() the rest. Each is tried alone.
+describe("keys pressed in the box", () => {
+  const MOVES = ["left", "right", "up", "down", "enter", "escape"], mods = ["cmd", "ctrl", "alt", "shift", "cmd-shift", "fn"].flatMap((m) => MOVES.map((k) => `${m}-${k}`));
+  const others = ["ctrl-j", "ctrl-l", "ctrl-k", "ctrl-h", "delete", "backspace", "cmd-backspace", "home", "end", "pageup", "pagedown", "tab", "space", "x", "X", "5"];
+  const every = [...new Set([...acts, ...MOVES, ...mods, ...others])];
+  async function places() { // every row of each list: blank text, a folded repo, and two that filter
     const out = [];
     for (const at of [{ text: "" }, { text: "", folds: ["s1"] }, { text: "x" }, { text: "xy" }]) out.push(...(await typing(at)).rows.map((_, n) => ({ ...at, n })));
     return out;
   }
+  async function pressed(s, k, skip) {
+    const was = state(s);
+    s.ran.length = 0;
+    const stopped = pressInBox(s.root, k, s.cx, s.box, { skip });
+    await settled();
+    return { stopped, ran: s.ran.filter(([c]) => c !== "layout.resize"), same: state(s) === was };
+  }
 
-  test("there's a row of each kind to act on, and from the list ← and → would ask to delete or archive", async () => {
-    expect((await typing()).rows).toEqual(["s:s1", "s:s2", "o:s1", 'p:[null,"/r/shop-xy"]', "c:s1"]);
-    expect((await typing({ text: "xy" })).rows).toEqual(["s:s1", 'p:[null,"/r/shop-xy"]']);
-    for (const [text, n] of [["", 1], ["", 3], ["x", 1], ["xy", 1]]) for (const [k, title] of [["left", "Delete worktree?"], ["right", "Archive worktree?"]]) {
-      const { press } = await typing({ text, n, skip: ["spaces-box"], fooled: true }); // both protections gone
-      expect([text, n, k, (await press(k)).ran.at(-1)]).toEqual([text, n, k, ["overlay", "confirm-safe", title]]);
-    }
-  });
-
-  test.each([["both protections", {}], ["only the check in key()", { skip: ["spaces-box"] }]])("%s: no key runs, opens, folds or moves anything", async (_what, how) => {
+  test.each([["both protections", []], ["only the check in key()", ["spaces-box"]]])("%s: no key runs, opens, folds or moves anything", async (_what, skip) => {
     for (const at of await places()) {
-      const { s, press } = await typing({ ...at, ...how });
+      const s = await typing(at);
       for (const k of every) {
-        const { ran, same, stopped } = await press(k);
-        expect([at, k, ran, same]).toEqual([at, k, [], true]);
-        expect([k, stopped]).toEqual([k, !how.skip && MOVES.includes(k.split("-").at(-1))]);
+        expect([at, k, await pressed(s, k, skip)]).toEqual([at, k, { stopped: !skip.length && MOVES.includes(k.split("-").at(-1)), ran: [], same: true }]);
         expect([k, s.box.value()]).toEqual([k, k.length === 1 ? at.text + k : at.text]); // a character is still typed
         s.box.type(at.text);
       }
-      expect([s.took, s.cx.focus]).toEqual([[], false]);
+      expect([s.took, has(s)]).toEqual([[], "box"]);
     }
   });
-
-  test("only the box's handler: no ← or → asks to delete or archive, and only letters can act on the list", async () => {
+  test("only the box's handler: only letters, ctrl-j and ctrl-l can act on the list, and no letter opens anything", async () => {
     const did = new Set();
     for (const at of await places()) for (const k of every) {
-      const { ran, same } = await (await typing({ ...at, fooled: true })).press(k);
+      const s = await typing(at);
+      s.view.fh.is_focused = () => true;
+      const { ran, same } = await pressed(s, k);
       if (ran.length || !same) did.add(k);
       expect([at, k, ran.filter(([what]) => what !== "inbox.focus" && what !== "pane.focus")]).toEqual([at, k, []]);
     }
-    expect([...did].sort()).toEqual(["ctrl-j", "ctrl-l", "h", "j", "k", "l"]); // known: these move or fold, never delete or archive
+    expect([...did].sort()).toEqual(["ctrl-j", "ctrl-l", "h", "j", "k"]);
   });
 
   // Enter sends submit, before or after it arrives as a key (if it does). during: the timer that gives the list the
   // keyboard fires after each step of the press, not once it's over.
   test.each([["after the press", false], ["before the press reaches the section", true]])("one press never both gives the list the keyboard and acts on a row: the timer %s", async (_when, during) => {
     for (const [text, n] of [["x", 0], ["xy", 1], ["", 1]]) for (const [k, submit] of [["down"], ["escape"], ["enter", "first"], ["enter", "last"], ["enter", "only"]]) {
-      const { s } = await typing({ text, n }), root = s.draw();
+      const s = await typing({ text, n });
       let stopped = false;
       const event = { key: k, keystroke: k }, cx = Object.assign(Object.create(s.cx), { stop_propagation: () => { stopped = true; } });
-      const steps = [["first", "only"].includes(submit) && (() => s.box.submit()), submit !== "only" && (() => val(byId(root, "spaces-box"), "on_key_down")(event, cx)),
-        submit !== "only" && (() => { if (!stopped) val(root, "on_key_down")(event, cx); }), submit === "last" && (() => s.box.submit())];
+      const steps = [["first", "only"].includes(submit) && (() => s.box.submit()), submit !== "only" && (() => val(byId(s.root, "spaces-box"), "on_key_down")(event, cx)),
+        submit !== "only" && (() => { if (!stopped) val(s.root, "on_key_down")(event, cx); }), submit === "last" && (() => s.box.submit())];
       s.ran.length = 0;
       for (const step of steps.filter(Boolean)) { step(); if (during) s.fire(); }
       s.fire();
-      for (let i = 0; i < 20; i++) await null;
-      expect([text, k, submit, s.took.length > 0, s.cx.focus, s.ran.filter(([c]) => c !== "layout.resize")]).toEqual([text, k, submit, true, true, []]);
+      await settled();
+      expect([text, k, submit, s.took.length > 0, has(s), s.ran.filter(([c]) => c !== "layout.resize")]).toEqual([text, k, submit, true, "list", []]);
     }
   });
   test("with only the check in key(), Enter's submit and its key do no more than give the list the keyboard", async () => {
     for (const first of [true, false]) {
-      const { s } = await typing({ text: "xy", n: 1, skip: ["spaces-box"] });
-      s.ran.length = 0;
+      const s = await typing({ text: "xy", n: 1 });
       if (first) s.box.submit();
-      pressInBox(s.draw(), "enter", s.cx, s.box, { skip: ["spaces-box"] });
+      expect((await pressed(s, "enter", ["spaces-box"])).ran).toEqual([]);
       if (!first) s.box.submit();
-      expect([s.cx.focus, s.ran]).toEqual([false, []]);
+      expect(has(s)).toBe("box");
       s.fire();
-      expect([s.cx.focus, s.took.length, s.ran, s.view.cur]).toEqual([true, 1, [], 'p:[null,"/r/shop-xy"]']);
+      expect([has(s), s.took.length, s.ran, s.view.cur]).toEqual(["list", 1, [], XY]);
     }
   });
+  test("with the box closed, nothing else in Spaces can have the keyboard", async () => {
+    const { root } = await section();
+    expect(all(root).filter((e) => calls(e, "track_focus").length || calls(e, "on_key_down").length)).toEqual([root]);
+    expect(all(root).filter((e) => ["Input", "Textarea", "Editor"].includes(e.calls?.[0][0]) || calls(e, "tab_index").length || calls(e, "tab_stop").length)).toEqual([]);
+  });
+});
 
-  // Every way Spaces takes the keyboard back, through its real command loop, holder and timers.
+// Every way Spaces takes the keyboard back, through its real command loop, holder and timers.
+describe("Spaces takes the keyboard back", () => {
   const worktree = { key: "k", on: null, path: "/r/gone", label: "gone", space: "s9" };
   const ASKS = {
     "focus (pane.go, ctrl-k in the Inbox, or sent again after a popup)": (s) => s.give("focus"),
-    "⌘B (a fresh opened)": (s) => { s.state["emergence.opened"] = { id: "spaces-plus", at: Date.now() }; s.draw(); s.fire(); },
+    "⌘B (a fresh opened)": (s) => { s.state["emergence.opened"] = { id: "spaces-plus", at: Date.now() }; draw(s); s.fire(); },
     "a dialog from the list closing": (s) => {
-      s.cx.focus = true; s.draw(); s.cx.focus = false; // what the last draw saw
-      for (const over of [{ at: 1, open: true }, { at: 2, open: false, went: false }]) { s.state["emergence.over"] = over; s.draw(); }
+      put(s, "list"); draw(s); lose(s); // what the last draw saw
+      for (const over of [{ at: 1, open: true }, { at: 2, open: false, went: false }]) { s.state["emergence.over"] = over; draw(s); }
       s.fire();
     },
-    "300 ms after archiving": async (s) => { s.view.asked = { kind: "archive", target: worktree, keys: true }; s.afters = []; await s.give("archive"); s.cx.notified = 0; s.fire(); expect(s.cx.notified).toBe(1); },
-    "300 ms after a bulk delete": async (s) => { s.view.sweepKeys = true; s.state["spaces.sweep"] = { at: Date.now(), remove: [worktree], skip: [] }; s.afters = [];
-      await s.give("sweep"); s.cx.notified = 0; s.fire(); expect(s.cx.notified).toBe(1); },
+    "300 ms after archiving": async (s) => { s.view.asked = { kind: "archive", target: worktree, keys: true }; await s.give("archive"); s.cx.notified = 0; s.fire(); expect(s.cx.notified).toBe(1); },
+    "300 ms after a bulk delete": async (s) => { s.view.sweepKeys = true; s.state["spaces.sweep"] = { at: Date.now(), remove: [worktree], skip: [] }; await s.give("sweep"); s.cx.notified = 0; s.fire(); expect(s.cx.notified).toBe(1); },
   };
-  const XY = 'p:[null,"/r/shop-xy"]', has = (s) => (s.cx.focus ? "list" : s.box.held ? "box" : "terminal");
-  const lose = (s) => { s.box.held = s.cx.focus = false; }; // to a popup, a click, another section
-  const inList = async (s, k, is_held = false) => {
-    s.ran.length = 0;
-    val(s.draw(), "on_key_down")({ key: k, keystroke: k, is_held }, s.cx);
-    for (let i = 0; i < 20; i++) await null;
-    return s.ran.filter(([c]) => c === "overlay").map(([, , title]) => title);
-  };
-  const toList = (s) => { pressInBox(s.draw(), "down", s.cx, s.box); s.fire(); expect(has(s)).toBe("list"); };
+  const toList = (s) => { pressInBox(s.root, "down", s.cx, s.box); s.fire(); expect(has(s)).toBe("list"); draw(s); };
+  const given = (s) => [has(s), s.took.length, focuses(s)];
+  const focuses = (s) => s.box.log.filter(([what]) => what === "focus").length;
+  const fresh = (s) => { Object.assign(s, { took: [], afters: [] }); s.box.log = []; };
 
-  test.each(Object.keys(ASKS))("the box had the keyboard last, then %s: the box gets it, and no new or held key acts on a row", async (ask) => {
-    for (const came of [true, false]) for (const k of acts) {
-      const { s, press } = await typing({ text: "xy", n: 1, came });
-      if (came) val(byId(s.draw(), `wt-${XY}`), "on_mouse_down"); // the row a menu would open over
+  test.each(Object.keys(ASKS))("%s: with the box open it gets it, whichever part had it last", async (ask) => {
+    for (const last of ["box", "list", "terminal"]) for (const text of ["", "xy"]) {
+      const s = await typing({ text });
+      if (last === "list") toList(s); else put(s, last);
+      draw(s);
       lose(s);
+      fresh(s);
       await ASKS[ask](s);
-      expect([ask, k, has(s), s.took]).toEqual([ask, k, "box", []]);
-      for (const is_held of [false, true]) {
-        const { ran, same } = await press(k); // in the box, where the keyboard is
-        expect([k, ran, same || ["down", "enter"].includes(k)]).toEqual([k, [], true]);
-        expect([k, is_held, await inList(s, k, is_held)]).toEqual([k, is_held, []]); // and if it reached the section
-      }
+      expect([ask, last, text, given(s), s.view.filtering, s.box.value()]).toEqual([ask, last, text, ["box", 0, 1], true, text]);
     }
   });
-
-  test.each(Object.keys(ASKS))("the list had it last, with a filter on, then %s: the list gets it, as before", async (ask) => {
-    const { s } = await typing({ text: "xy", n: 1 });
-    toList(s);
-    s.took = [];
-    lose(s);
-    await ASKS[ask](s);
-    expect([ask, has(s), s.took.length, s.view.filtering]).toEqual([ask, "list", 1, true]);
-    expect(await inList(s, "left", true)).toEqual([]); // a key still down from before: nothing
-    expect(await inList(s, "left")).toEqual(["Delete worktree?"]); // a new press works
-  });
-
-  const onBox = (s, name, button) => calls(byId(s.draw(), "spaces-box"), name).find(([, b]) => b === button)?.at(-1);
-  const SIGNS = {
-    ...Object.fromEntries(["left", "right", "middle"].map((button) => [`a ${button} press in it`, (s) => onBox(s, "on_mouse_down", button)({}, s.press)])),
-    "typing in it": (s) => s.box.type("xyz"),
-    "Enter in it, with no matches, sent only as submit": (s) => { s.box.set_value("zzz"); s.box.submit(); s.fire(); s.box.set_value("xy"); },
-    ...Object.fromEntries(["left", "shift-right", "a", "delete", "home", "tab"].map((k) => [`${k} in it`, (s) => val(byId(s.draw(), "spaces-box"), "on_key_down")({ key: k.split("-").at(-1), keystroke: k }, s.press)])),
-  };
-  test.each(Object.keys(SIGNS))("after the list had it, %s means the box has it again, whether or not its focus event fires", async (sign) => {
-    const { s } = await typing({ text: "xy", n: 1 });
-    toList(s);
-    let stopped = 0;
-    s.press = Object.assign(Object.create(s.cx), { stop_propagation: () => { stopped++; } });
-    s.took = [];
-    s.cx.focus = false; // a click, or Tab, with no event we can count on
-    SIGNS[sign](s);
-    expect([sign, s.view.inBox, sign.includes("press") ? stopped : 1]).toEqual([sign, true, 1]);
-    await s.give("focus");
-    expect([sign, has(s), s.took]).toEqual([sign, "box", []]);
-  });
-  test("its focus event alone means it too, if it fires; its blur event never means it has gone", async () => {
-    const { s } = await typing({ text: "xy", n: 1 });
-    toList(s);
-    s.took = [];
-    s.cx.focus = false;
-    s.box.held = true;
-    expect(s.view.inBox).toBe(events);
-    if (!events) s.box.type("xy");
-    s.box.held = false;
-    expect(s.view.inBox).toBe(true);
-    await s.give("focus");
-    expect([has(s), s.took]).toEqual(["box", []]);
-  });
-
-  test("closed any way but Esc, the next focus goes to the list, as before; so it does after Esc", async () => {
-    const tool = (id) => (s) => { val(byId(s.draw(), "spaces-heading"), "on_hover")(true, s.cx); val(byId(s.draw(), id), "on_click")({}, s.cx); };
-    const WAYS = { filter: tool("spaces-filter"), show: tool("spaces-current"), collapse: tool("spaces-collapse"), name: (s) => s.click(),
-      late: (s) => { s.state["sidebar.folds"] = { spaces: true }; s.draw(); s.fire(); }, Esc: (s) => { pressInBox(s.draw(), "escape", s.cx, s.box); s.fire(); } };
-    for (const [way, close] of Object.entries(WAYS)) {
-      const { s } = await typing({ text: "xy", n: 1 });
-      close(s);
-      expect([way, s.view.filtering, s.view.inBox]).toEqual([way, false, false]);
+  test.each(Object.keys(ASKS))("%s: with it closed, the list gets it, as before, and held keys act", async (ask) => {
+    for (const opened of [false, true]) {
+      const s = opened ? await typing() : await section();
+      if (opened) { press(s, "spaces-filter"); draw(s); }
       lose(s);
-      s.took = [];
-      await s.give("focus");
-      expect([way, has(s), s.took, s.state["sidebar.folds"] ?? {}]).toEqual([way, "list", [["name", "late"].includes(way) ? {} : s.state["sidebar.folds"]], {}]);
-      val(byId(s.draw(), "spaces-filter") ?? (tool("spaces-filter")(s), null), "on_click")?.({}, s.cx); // opened again: it starts as the list's
-      expect([way, s.view.filtering, s.view.inBox]).toEqual([way, true, false]);
-    }
-  });
-
-  test("a late fold, then focus before it's drawn: the box closes with blur(), then the list gets the keyboard; a held key does nothing, a new one works", async () => {
-    const { s } = await typing({ text: "xy", n: 1 });
-    pressInBox(s.draw(), "left", s.cx, s.box, { held: true });
-    s.state["sidebar.folds"] = { spaces: true };
-    s.box.log = [];
-    await s.give("focus");
-    expect([s.box.log, s.view.filtering, s.took, has(s)]).toEqual([[["blur"], ["set_value", ""]], false, [{}], "list"]);
-    s.draw();
-    s.view.cur = "s:s2";
-    expect(await inList(s, "left", true)).toEqual([]);
-    expect(await inList(s, "left")).toEqual(["Delete worktree?"]);
-  });
-
-  test("a key held in the box, or while Esc, Enter or ↓ leaves it: its repeats do nothing in the list, and a new press works", async () => {
-    for (const k of ["escape", "enter", "down"]) for (const [held, title] of [["left", "Delete worktree?"], ["right", "Archive worktree?"]]) {
-      const { s } = await typing({ text: "xy", n: 1 });
-      pressInBox(s.draw(), held, s.cx, s.box, { held: true });
-      if (k === "enter") s.box.submit(); else pressInBox(s.draw(), k, s.cx, s.box);
-      const focus = s.view.fh.focus; // the flag is set before the list has the keyboard
-      s.view.fh.focus = () => { expect(s.view.leftBox).toBe(true); focus(); };
-      s.fire();
-      s.draw();
-      s.view.cur = k === "escape" ? "s:s2" : XY;
-      expect([k, await inList(s, held, true), await inList(s, held, true)]).toEqual([k, [], []]);
-      expect([k, await inList(s, held)]).toEqual([k, [title]]);
-    }
-  });
-  test("with no box, every way to the list is as before: a held key acts, from its first repeat", async () => {
-    for (const ask of Object.keys(ASKS)) {
-      const { s } = await typing({});
-      val(byId(s.draw(), "spaces-filter"), "on_click")({}, s.cx);
-      lose(s);
-      s.took = [];
+      fresh(s);
       await ASKS[ask](s);
-      s.draw();
-      s.view.cur = "s:s2";
-      expect([ask, has(s), s.took.length, await inList(s, "left", true)]).toEqual([ask, "list", 1, ["Delete worktree?"]]);
+      expect([ask, opened, given(s)]).toEqual([ask, opened, ["list", 1, 0]]);
+      await asks(s);
     }
   });
-
-  test("with the sidebar hidden, neither the box nor the list gets a keyboard that was in the box", async () => {
-    const { s } = await typing({ text: "xy", n: 1 }), shown = stand.herdr.layout;
+  test("with the sidebar hidden, neither gets it; once it's shown again, the box does", async () => {
+    const s = await typing({ text: "xy" }), { layout } = stand.herdr;
     lose(s);
-    s.box.log = [];
+    fresh(s);
     stand.herdr.layout = () => ({ id: "root", children: [{ id: "sidebar", hidden: true, children: [] }] });
-    await s.give("focus");
-    expect([has(s), s.took, s.box.log]).toEqual(["terminal", [], []]);
-    stand.herdr.layout = shown;
-    await s.give("focus");
-    expect([has(s), s.took]).toEqual(["box", []]);
-  });
-
-  test("a box waiting for its unfolded draw: focus leaves it to that draw; if Expand all cancelled it, the list gets the keyboard, and the box stays", async () => {
-    for (const other of [null, "spaces-expand"]) {
-      const { s } = await typing({});
-      s.click(); // folded, so the box closes
-      lose(s);
-      Object.assign(s, { took: [], afters: [] });
-      let stale = { ...s.state };
-      stand.herdr.shared = (k) => stale[k];
-      val(byId(s.draw(), "spaces-heading"), "on_hover")(true, s.cx);
-      const root = s.draw();
-      for (const id of ["spaces-filter", other].filter(Boolean)) val(byId(root, id), "on_click")({}, s.cx);
-      await s.give("focus");
-      expect([other, has(s)]).toEqual([other, other ? "list" : "terminal"]);
-      stale = s.state;
-      s.draw();
-      if (!other) { await s.give("focus"); expect([has(s), s.took]).toEqual(["terminal", []]); } // drawn, just before its timer, which gives it to the box: never the list
-      s.fire();
-      expect([other, has(s), s.took.length, s.view.filtering]).toEqual([other, other ? "list" : "box", other ? 1 : 0, true]);
+    for (const ask of ["focus (pane.go, ctrl-k in the Inbox, or sent again after a popup)", "300 ms after archiving", "300 ms after a bulk delete"]) {
+      await ASKS[ask](s);
+      expect([ask, given(s)]).toEqual([ask, ["terminal", 0, 0]]);
     }
+    stand.herdr.layout = layout;
+    await s.give("focus");
+    expect(given(s)).toEqual(["box", 0, 1]);
   });
-
-  // From the click on Filter until the box has the keyboard, the list still has it but must do nothing with it. Filter
-  // is clicked for real, with the cursor on a worktree, and nothing is drawn until a test draws it.
-  describe("while the box waits for the keyboard", () => {
-    const START = Date.now(), WORKTREE = "s:s2", LEAVE = ["escape", "ctrl-l", "ctrl-j"];
-    afterEach(() => { setSystemTime(); });
-
-    // from: who has the keyboard. folded: Spaces is folded, and shared() stays behind until s.catchUp(). s.on(id, event,
-    // button): a handler drawn before the click. s.key(k, held): a key as it reaches the section, with no draw; it says
-    // what ran and whether anything changed.
-    async function clicked({ from = "list", folded = false, held = null } = {}) {
-      const { s } = await typing({});
-      setSystemTime(START);
-      val(byId(s.draw(), "spaces-filter"), "on_click")({}, s.cx); // closed again
-      if (folded) s.state["sidebar.folds"] = { spaces: true };
-      s.box.held = false;
-      s.cx.focus = from === "list";
-      s.draw();
-      s.view.cur = WORKTREE;
-      const root = s.draw(), state = () => JSON.stringify([s.view.cur, [...s.view.foldedSpaces], [...s.view.othersOpen], s.state["sidebar.folds"], s.view.filtering, s.took.length]);
-      const cx = Object.assign(Object.create(s.cx), { stop_propagation() {} });
-      s.on = (id, event = "on_click", button) => {
-        const handler = button ? calls(byId(root, id), event).find(([, b]) => b === button)[2] : val(byId(root, id), event);
-        return () => handler({}, cx);
-      };
-      s.key = async (k, is_held = false) => {
-        const was = state();
-        s.ran.length = 0;
-        val(root, "on_key_down")({ key: k.split("-").at(-1), keystroke: k, is_held }, s.cx);
-        for (let i = 0; i < 20; i++) await null;
-        return [s.ran.filter(([c]) => c !== "layout.resize" && c !== "git").map(([c, a, b]) => (c === "overlay" ? b ?? a : c)), state() !== was];
-      };
-      if (held) { s.key(held); s.view.cur = WORKTREE; } // pressed before the click, and not let go of
-      Object.assign(s, { took: [], afters: [], writes: [], catchUp() {} });
-      s.ran.length = 0;
+  test.each(Object.keys(ASKS).filter((ask) => !ask.includes("⌘B") && !ask.includes("dialog")))("%s: a late fold, with no draw since: the box closes with blur(), then Spaces opens and the list gets it", async (ask) => {
+    for (const place of ["box", "terminal", "list"]) {
+      const s = place === "list" ? await clicked() : await typing({ text: "xy" });
+      draw(s); // clicked: its timer hasn't come yet
+      put(s, place);
+      s.state["sidebar.folds"] = FOLDED;
+      Object.assign(s, { took: [] });
       s.box.log = [];
-      if (folded) {
-        let stale = { ...s.state };
-        stand.herdr.shared = (k) => stale[k];
-        s.catchUp = () => { stand.herdr.shared = (k) => s.state[k]; };
-      }
-      if (from === "press") s.cx.focus = true; // only the press itself gave it to the list
-      s.on("spaces-filter")();
-      return s;
+      await ASKS[ask](s);
+      s.fire();
+      expect([place, s.box.log, s.view.filtering, s.took, has(s)]).toEqual([place, [["blur"], ["set_value", ""]], false, [{}], "list"]);
+      await asks(s);
     }
-    const focused = (s) => s.box.log.filter(([what]) => what === "focus").length;
-    const NOTHING = [[], false], ASKS_DELETE = [["Delete worktree?"], false];
-    // Two moments in the wait: straight after the click, and after the draw that shows the box, just before its timer.
-    const MOMENTS = { "before the draw": () => {}, "between its draws and its timer": (s) => { for (let n = 0; n < 3; n++) { s.draw(); expect(s.afters.map((t) => t.ms)).toEqual([0]); } } };
-    // The wait is over without the box, and stays over.
-    const over = (s) => {
-      for (let n = 0; n < 2; n++) { s.catchUp(); s.draw(); s.fire(); }
-      expect([focused(s), s.box.held, s.view.inBox]).toEqual([0, false, false]);
-    };
-    // The list works as it does today: a key held since the wait does nothing, however often; a new press acts, and so do its repeats.
-    const works = async (s, k = "left") => {
-      s.cx.focus = true;
-      s.view.cur = WORKTREE;
-      expect([await s.key(k, true), await s.key(k, true)]).toEqual([NOTHING, NOTHING]);
-      expect([await s.key(k), await s.key(k, true)]).toEqual([ASKS_DELETE, ASKS_DELETE]);
-    };
-
-    test.each(Object.keys(MOMENTS))("no key does anything, new or held, %s; then the box gets the keyboard, once", async (moment) => {
-      for (const folded of [false, true]) for (const k of [...acts, ...LEAVE, "ctrl-h", "x"]) {
-        const s = await clicked({ folded });
-        if (!folded) MOMENTS[moment](s);
-        else for (let n = 0; n < 3; n++) s.draw(); // shared() behind: still drawn folded
-        expect([folded, k, has(s), await s.key(k), await s.key(k, true), await s.key(k)]).toEqual([folded, k, "list", NOTHING, NOTHING, NOTHING]);
-        s.catchUp();
-        s.draw();
-        expect([folded, k, await s.key(k)]).toEqual([folded, k, NOTHING]);
-        s.fire();
-        expect([folded, k, has(s), focused(s), s.took, s.view.next]).toEqual([folded, k, "box", 1, [], null]);
-        s.draw(); s.fire();
-        expect(focused(s)).toBe(1);
-      }
-    });
-    test("with nothing waiting, or only a scroll, every key acts as before", async () => {
-      for (const wait of [null, "cursor", "s:s1"]) {
-        const s = await clicked();
-        s.draw(); s.fire();
-        s.on("spaces-filter")(); // closed, having had the keyboard
-        s.cx.focus = true;
-        if (wait) s.view.wait(wait);
-        s.view.cur = WORKTREE;
-        expect([wait, await s.key("left", true), await s.key("left"), await s.key("ctrl-j"), await s.key("escape")])
-          .toEqual([wait, ASKS_DELETE, ASKS_DELETE, [["inbox.focus"], false], [["pane.focus"], false]]);
-        s.on("space-s1", "on_mouse_down", "left")(); s.on("space-s1", "on_mouse_up", "left")(); // a click on a row leaves a scroll alone
-        expect([wait, s.view.next?.to ?? null]).toEqual([wait, wait]);
-      }
-    });
-
-    test.each([["just before 1 s", 999, true], ["at 1 s", 1000, true], ["just after 1 s", 1001, false]])("%s, with no draw and no timer to say so", async (_when, ms, waits) => {
-      for (const folded of [false, true]) {
-        const s = await clicked({ folded });
-        setSystemTime(START + ms);
-        if (waits) { expect([await s.key("left"), await s.key("left", true), s.afters]).toEqual([NOTHING, NOTHING, []]); continue; }
-        expect(s.afters).toEqual([]);
-        s.catchUp();
-        s.state["sidebar.folds"] = {};
-        await works(s);
-        over(s);
-      }
-      for (const drawnAt of [0, 999, 1000]) { // drawn in time; what counts is when its timer comes
-        const s = await clicked();
-        setSystemTime(START + drawnAt);
-        s.draw();
-        setSystemTime(START + ms);
-        s.fire();
-        expect([drawnAt, ms, has(s), focused(s)]).toEqual([drawnAt, ms, waits ? "box" : "list", waits ? 1 : 0]);
-        if (!waits) { over(s); await works(s); }
-      }
-    });
-
-    const CANCELS = { "Expand all": ["spaces-expand"], "+": ["space-new"], "Show the current space": ["spaces-current"], "Filter again": ["spaces-filter"], "Collapse all": ["spaces-collapse"], "Spaces' name": ["spaces-fold"] };
-    test.each(Object.keys(CANCELS))("%s cancels it: the box never takes the keyboard, and the list works as before, but for a key held since", async (what) => {
-      for (const at of Object.values(MOMENTS)) for (const heldBefore of [null, "down"]) {
-        const s = await clicked({ held: heldBefore });
-        at(s);
-        if (!heldBefore) expect(await s.key("left")).toEqual(NOTHING);
-        s.on(...CANCELS[what])();
-        expect([what, s.view.boxWaits()]).toEqual([what, false]);
-        s.state["sidebar.folds"] = {};
-        s.view.foldedSpaces = new Set();
-        if (heldBefore) { s.view.cur = "s:s1"; expect([what, await s.key(heldBefore, true)]).toEqual([what, NOTHING]); } // it sent nothing during the wait
-        await works(s);
-        s.cx.focus = false;
-        over(s);
-      }
-    });
-
-    // Ways the keyboard leaves Spaces that we control, or can see: each says what it does to the keyboard itself.
-    const now = (id, more) => (s) => { s.state[id] = { at: Date.now(), ...more }; };
-    const row = (...events) => (s) => events.forEach((e) => s.on(...e)());
-    const LEAVES = {
-      "spaces-plus.back (ctrl-l, by keys.json)": (s) => s.give("back"),
-      "inbox.focus (ctrl-j, by keys.json; only the list can tell)": lose,
-      "a click on a terminal, from the list": lose,
-      "a dialog of ours opens": now("emergence.over", { open: true }),
-      "another section is opened (⌘⇧I)": now("emergence.opened", { id: "inbox" }),
-      "a panel is opened": now("emergence.opened", { id: "changes" }),
-      "the sidebar was hidden, and is shown again": (s) => { s.state["sidebar.shown"] = Date.now(); },
-      "a space's row": row(["space-s1", "on_mouse_down", "left"], ["space-s1", "on_mouse_up", "left"]),
-      "a worktree's row": row([`wt-${XY}`]),
-      "a machine's +": row(["machine-add-local"]),
-      "New space there": row(["machine-new-c-empty"]),
-      "a space's menu": row(["space-s1", "on_mouse_down", "right"]),
-      "a worktree's menu": row(["space-s2", "on_mouse_down", "right"]),
-      "Clean up": row(["clean-c:s1"]),
-      "the delete dialog": async (s) => {
-        s.view.menuFor = { on: null, path: "/r/gone", label: "gone", branch: null, space: null };
-        await s.give("ask-delete");
-        for (let i = 0; i < 20; i++) await null; // once git has answered
-      },
-      "archiving closes a space": (s) => { s.view.asked = { kind: "archive", target: worktree, keys: false }; return s.give("archive"); },
-      "a bulk delete closes a space": (s) => { s.state["spaces.sweep"] = { at: Date.now(), remove: [worktree], skip: [] }; return s.give("sweep"); },
-    };
-    const ONLY_FROM_THE_LIST = Object.keys(LEAVES).filter((k) => LEAVES[k] === lose);
-    test.each(Object.keys(LEAVES))("%s: the box never takes the keyboard back", async (what) => {
-      for (const at of Object.values(MOMENTS)) for (const drawn of [true, false]) for (const from of ONLY_FROM_THE_LIST.includes(what) ? ["list"] : ["list", "terminal"]) {
-        const s = await clicked({ from });
-        at(s);
-        setSystemTime(START + 20);
-        await LEAVES[what](s);
-        expect([what, from, s.view.boxWaits()]).toEqual([what, from, false]);
-        lose(s);
-        if (drawn) over(s);
-        await s.give("focus"); // Spaces is asked for again, at once or later: the list had it last
-        over(s);
-        expect([what, from, drawn, has(s), focused(s)]).toEqual([what, from, drawn, "list", 0]);
-        s.state["sidebar.folds"] = {};
-        await works(s);
-      }
-    });
-    test("between two draws that see nothing, what has come and gone again still counts", async () => {
-      for (const then of [(s) => { s.state["emergence.over"] = { at: Date.now(), open: false, went: false }; }, (s) => { s.state["emergence.opened"] = { id: "spaces-plus", at: Date.now() }; }]) {
-        const s = await clicked({ folded: true });
-        s.catchUp();
-        s.state["sidebar.folds"] = { spaces: true }; // still drawn folded
-        setSystemTime(START + 20);
-        now("emergence.over", { open: true })(s);
-        now("emergence.opened", { id: "inbox" })(s);
-        s.draw();
-        then(s);
-        s.state["sidebar.folds"] = {};
-        expect(s.view.boxWaits()).toBe(false);
-        s.draw();
-        expect(s.afters.filter((t) => t.ms === 0)).toEqual([]);
-      }
-    });
-    test("what was already so when Filter was clicked doesn't count, nor does a dialog closing or ⌘B for Spaces itself", async () => {
-      for (const more of [(s) => { s.state["emergence.over"] = { at: START - 1, open: true }; }, (s) => { s.state["emergence.opened"] = { id: "inbox", at: START - 1 }; },
-        (s) => { s.state["sidebar.shown"] = START - 1; }, (s) => { s.state["emergence.over"] = { at: START + 5, open: false, went: false }; },
-        (s) => { s.state["emergence.opened"] = { id: "spaces-plus", at: START + 5 }; }]) {
-        const s = await clicked({ from: "terminal" });
-        more(s);
-        setSystemTime(START + 10);
-        expect(s.view.boxWaits()).toBe(true);
-        s.draw();
-        s.fire();
-        expect([has(s), s.took]).toEqual(["box", []]);
-      }
-      const s = await clicked({ from: "press" });
-      s.cx.focus = false;
-      s.draw();
-      s.fire();
-      expect([has(s), s.took]).toEqual(["box", []]);
-    });
-    test("closed and opened again before its timer comes: that timer doesn't give the new box the keyboard; the new wait does", async () => {
-      const s = await clicked();
-      s.draw();
-      s.on("spaces-filter")(); s.on("spaces-filter")();
-      s.fire();
-      expect([has(s), focused(s), s.view.boxWaits(), await s.key("left")]).toEqual(["list", 0, true, NOTHING]);
-      s.draw();
-      s.fire();
-      expect([has(s), focused(s)]).toEqual(["box", 1]);
-    });
-
-    test("a focus command in the wait: never the list; the box gets the keyboard when its timer comes", async () => {
-      for (const at of Object.values(MOMENTS)) for (const from of ["list", "terminal"]) {
-        const s = await clicked({ from });
-        at(s);
-        await s.give("focus");
-        expect([from, has(s), s.took, focused(s), from === "list" ? await s.key("left") : NOTHING]).toEqual([from, from, [], 0, NOTHING]);
-        s.draw();
-        s.fire();
-        expect([from, has(s), s.took]).toEqual([from, "box", []]);
-      }
-    });
-    test("the sidebar hidden part-way: the box isn't given the keyboard, then or once it's shown; the list works as before", async () => {
-      for (const at of Object.values(MOMENTS)) for (const from of ["list", "terminal"]) {
-        const s = await clicked({ from }), shown = stand.herdr.layout;
-        at(s);
-        stand.herdr.layout = () => ({ id: "root", children: [{ id: "sidebar", hidden: true, children: [] }] });
-        lose(s); // Herdr gives it to the terminal
-        const booked = s.afters.length > 0;
-        s.fire();
-        expect([focused(s), has(s)]).toEqual([0, "terminal"]);
-        if (booked) expect([from, s.view.next]).toEqual([from, null]); // its timer came, and the wait is over
-        setSystemTime(START + 50);
-        stand.herdr.layout = shown;
-        s.state["sidebar.shown"] = Date.now(); // ⌘B again, with no section asked for
-        over(s);
-        await works(s);
-      }
-    });
-    test("folded part-way, not by the name: no key acts in the wait, and the box closes without the keyboard", async () => {
-      for (const at of Object.values(MOMENTS)) {
-        const s = await clicked();
-        at(s);
-        s.state["sidebar.folds"] = { spaces: true };
-        expect(await s.key("left")).toEqual(NOTHING);
-        s.draw();
-        setSystemTime(START + 1001);
-        s.fire();
-        s.draw(); s.fire();
-        expect([s.view.filtering, focused(s), s.view.boxWaits(), s.afters]).toEqual([false, 0, false, []]);
-        s.state["sidebar.folds"] = {};
-        await works(s);
-      }
-    });
-    test("folded part-way, then a focus command before its timer: the box closes, which ends the wait, and the list gets the keyboard and works", async () => {
-      const s = await clicked();
-      s.draw();
-      s.state["sidebar.folds"] = { spaces: true };
+  });
+  test("a box that hasn't been drawn yet is left to that draw, and one just drawn is given it only once", async () => {
+    for (const late of [false, true]) for (const from of ["list", "terminal"]) {
+      const s = await clicked({ from, late });
+      fresh(s);
       await s.give("focus");
-      expect([s.view.filtering, s.view.boxWaits(), s.view.next, has(s), s.took.length]).toEqual([false, false, null, "list", 1]);
-      await works(s);
-      over(s);
-    });
-    test("it's one wait: one 0 ms timer however often it's drawn, nothing written, and one redraw, when the box gets the keyboard", async () => {
-      const s = await clicked();
-      s.draw();
+      expect([late, from, given(s), s.view.filtering]).toEqual([late, from, [from, 0, 0], true]);
+      s.catchUp();
+      draw(s); s.fire();
+      expect([late, from, given(s)]).toEqual([late, from, ["box", 0, 1]]);
+
+      const t = await clicked({ from });
+      fresh(t);
+      draw(t);
+      await t.give("focus"); // just before its timer
+      expect(given(t)).toEqual(["box", 0, 1]);
+      lose(t);
+      t.fire();
+      expect(given(t)).toEqual(["terminal", 0, 1]);
+    }
+  });
+  test("a box that hasn't been drawn, and was told not to take it (Expand all): it's left alone; once drawn, it gets it", async () => {
+    const s = await clicked({ late: true });
+    fresh(s);
+    press(s, "spaces-expand");
+    await s.give("focus");
+    s.catchUp();
+    draw(s); s.fire();
+    expect([given(s), s.view.filtering]).toEqual([["list", 0, 0], true]);
+    await s.give("focus");
+    expect(given(s)).toEqual(["box", 0, 1]);
+  });
+  test("it leaves a waiting scroll alone", async () => {
+    const s = await typing({ text: "xy" }), scrolled = [];
+    s.view.list = { scroll_to_item: (at) => scrolled.push(s.view.drawn[at]) };
+    pressInBox(s.root, "down", s.cx, s.box); s.fire();
+    await s.give("focus");
+    draw(s); draw(s);
+    expect([has(s), scrolled]).toEqual(["box", [XY]]);
+  });
+});
+
+describe("opening the box gives it the keyboard", () => {
+  const given = (s) => [has(s), s.box.log.filter(([what]) => what === "focus").length];
+  const MOMENTS = { "before the draw": () => {}, "between its draws and its timer": (s) => { for (let n = 0; n < 3; n++) { draw(s); expect(s.afters.map((t) => t.ms)).toEqual([0]); } } };
+  const over = (s) => { for (let n = 0; n < 2; n++) { s.catchUp(); draw(s); s.fire(); } };
+
+  test("once: one 0 ms timer however often it's drawn, nothing written until then, and one redraw", async () => {
+    setSystemTime(START);
+    for (const from of ["list", "terminal"]) for (const late of [false, true]) {
+      const s = await clicked({ from, late });
+      if (late) { for (let n = 0; n < 3; n++) draw(s); expect([given(s), s.afters.map((t) => t.ms)]).toEqual([[from, 0], [1001]]); s.catchUp(); }
+      s.afters = [];
+      draw(s);
       Object.assign(s, { writes: [] });
       s.cx.notified = 0;
-      for (let n = 0; n < 5; n++) { s.draw(); expect([s.afters.map((t) => t.ms), s.writes, s.cx.notified]).toEqual([[0], [], 0]); }
+      for (let n = 0; n < 5; n++) { draw(s); expect([s.afters.map((t) => t.ms), s.writes, s.cx.notified]).toEqual([[0], [], 0]); }
       s.fire();
-      expect([has(s), s.afters, s.writes]).toEqual(["box", [], []]);
-      expect(s.cx.notified).toBe(1);
-    });
+      expect([from, late, given(s), s.took, s.afters, s.cx.notified]).toEqual([from, late, ["box", 1], [], [], 1]);
+      lose(s);
+      over(s);
+      expect([from, late, given(s)]).toEqual([from, late, ["terminal", 1]]);
+    }
   });
-
-  test("its keys reach key() only from the box: with the box closed, nothing else in Spaces can have the keyboard", async () => {
-    const { s } = await typing();
-    val(byId(s.draw(), "spaces-filter"), "on_click")({}, s.cx);
-    const root = s.draw();
-    expect(all(root).filter((e) => calls(e, "track_focus").length || calls(e, "on_key_down").length)).toEqual([root]);
-    expect(all(root).filter((e) => ["Input", "Textarea", "Editor"].includes(e.calls?.[0][0]) || calls(e, "tab_index").length || calls(e, "tab_stop").length)).toEqual([]);
+  test("however the keyboard has moved since the click, and whatever was open", async () => {
+    for (const place of ["list", "terminal"]) for (const at of Object.values(MOMENTS)) {
+      const s = await clicked();
+      at(s);
+      put(s, place);
+      for (const id of ["emergence.over", "emergence.opened"]) s.state[id] = { at: Date.now(), open: true, id: "inbox" };
+      draw(s); s.fire();
+      expect([place, given(s)]).toEqual([place, ["box", 1]]);
+    }
+  });
+  test("within 1 s of the click, when its timer comes", async () => {
+    for (const drawnAt of [0, 999, 1000, 1001]) for (const firedAt of [999, 1000, 1001]) if (firedAt >= drawnAt) {
+      setSystemTime(START);
+      const s = await clicked();
+      setSystemTime(START + drawnAt);
+      draw(s);
+      setSystemTime(START + firedAt);
+      s.fire();
+      const in1s = firedAt <= 1000;
+      expect([drawnAt, firedAt, given(s)]).toEqual([drawnAt, firedAt, in1s ? ["box", 1] : ["list", 0]]);
+      if (!in1s) { over(s); expect([given(s), s.view.next]).toEqual([["list", 0], null]); }
+    }
+  });
+  const tool = (id) => (s) => press(s, id);
+  const CANCELS = { "Expand all": tool("spaces-expand"), "+": tool("space-new"), "Show the current space": tool("spaces-current"), "Filter again": tool("spaces-filter"),
+    "Collapse all": tool("spaces-collapse"), "Spaces' name": tool("spaces-fold"), "spaces-plus.back": (s) => s.give("back") };
+  test.each(Object.keys(CANCELS))("%s cancels it", async (what) => {
+    for (const [moment, at] of Object.entries(MOMENTS)) for (const from of ["list", "terminal"]) {
+      const s = await clicked({ from });
+      at(s);
+      await CANCELS[what](s);
+      s.state["sidebar.folds"] = {};
+      over(s);
+      expect([what, moment, from, given(s)]).toEqual([what, moment, from, [from, 0]]);
+    }
+  });
+  test("spaces-plus.back leaves a waiting scroll alone", async () => {
+    const s = await section(), scrolled = [];
+    s.view.list = { scroll_to_item: (at) => scrolled.push(s.view.drawn[at]) };
+    press(s, "spaces-current");
+    await s.give("back");
+    draw(s);
+    expect(scrolled).toEqual(["s:s1"]);
+  });
+  test("closed and opened again before its timer comes: that timer does nothing, and the new one's does", async () => {
+    setSystemTime(START); // both are opened in the same millisecond
+    const s = await clicked();
+    draw(s);
+    press(s, "spaces-filter"); press(s, "spaces-filter");
+    s.fire();
+    expect([given(s), s.view.filtering]).toEqual([["list", 0], true]);
+    draw(s); s.fire();
+    expect(given(s)).toEqual(["box", 1]);
+  });
+  test("with the sidebar hidden or Spaces folded when its timer comes, it isn't given it, then or later", async () => {
+    for (const [what, stop] of [["hidden", () => { stand.herdr.layout = () => ({ id: "root", children: [{ id: "sidebar", hidden: true, children: [] }] }); }],
+      ["folded", (s) => { s.state["sidebar.folds"] = FOLDED; }]]) {
+      const s = await clicked(), { layout } = stand.herdr;
+      draw(s);
+      stop(s);
+      lose(s);
+      s.cx.notified = 0;
+      s.fire();
+      expect([what, given(s), s.cx.notified]).toEqual([what, ["terminal", 0], 0]);
+      stand.herdr.layout = layout;
+      s.state["sidebar.folds"] = {};
+      over(s);
+      expect([what, given(s)]).toEqual([what, ["terminal", 0]]);
+    }
   });
 });

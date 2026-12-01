@@ -1,6 +1,6 @@
 // Spaces drawn with stand-ins for Herdr's modules (mods/stand-ins.js).
 import { describe, test, expect, beforeEach } from "bun:test";
-import { stand, colors, initCx, textBox, booking } from "../stand-ins.js";
+import { stand, colors, initCx, textBox, booking, noKeyAsks } from "../stand-ins.js";
 const { default: Spaces } = await import("./main.js");
 
 let px;
@@ -45,10 +45,10 @@ beforeEach(() => {
   afters = []; // timers set with cx.timer.after
   took = 0; // how many times the list was given the keyboard
   cx = Object.assign(initCx(), { stopped: 0, stop_propagation: () => { cx.stopped++; },
-    focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { expect(view.filtering && view.inBox).toBe(false); took++; cx.focus = true; box.held = false; } }) });
+    focus_handle: () => ({ is_focused: () => cx.focus, focus: () => { took++; cx.focus = true; box.held = false; } }) });
   cx.timer.after = booking(() => afters);
   box = stand.input = textBox(cx);
-  view = Object.create(Spaces.prototype);
+  view = noKeyAsks(Object.create(Spaces.prototype));
   view.init({}, cx);
   const git = (name, branch, more = {}) => ({ name, branch, ahead: 0, behind: 0, repo: SHOP, top: `/r/${name}`, linked: false, ...more });
   Object.assign(view, {
@@ -379,11 +379,10 @@ test("nothing can push the status: it's last, straight in the row, never shrinks
   }
 });
 
-// With the filter box open (its buttons and the rest are in tools.test.js): which match is chosen, and who gets the
-// keyboard when a dialog closes.
-describe.each([["never fire", false], ["fire", true]])("the filter box (its focus and blur events %s)", (_fire, events) => {
+// With the filter box open (its buttons and the rest are in tools.test.js): how Filter and the chevrons look, which
+// match is chosen, and who gets the keyboard when a dialog closes.
+describe("the filter box", () => {
   const REBUILT = { name: "box", state: "unreachable", why: 'a different core answers there ("z")' };
-  beforeEach(() => { box.events = events; });
   const fire = () => afters.splice(0).forEach((t) => t.fn(cx));
   const draws = (n) => { for (let i = 0; i < n; i++) { view.render(cx); fire(); } };
   const onRoot = () => { const root = view.render(cx); return (id, name = "on_click") => val(byId(root, id), name); }; // handlers, kept to use with no draw between
@@ -392,6 +391,49 @@ describe.each([["never fire", false], ["fire", true]])("the filter box (its focu
   const close = () => { if (view.filtering) click("filter"); };
   const send = async (c) => { next(c); await new Promise((r) => setTimeout(r, 0)); }; // a command, to the real loop
   const keys = () => (cx.focus ? "list" : box.held ? "box" : "terminal"); // who has the keyboard
+
+  test("while the box is open Filter alone looks switched on, with the same size, place and hover", () => {
+    const BUTTONS = ["filter", "current", "expand", "collapse"].map((name) => `spaces-${name}`), heading = () => inside(byId(view.render(cx), "spaces-heading")).map((e) => val(e, "id"));
+    const drawn = () => { const root = view.render(cx); return Object.fromEntries(BUTTONS.map((id) => [id, byId(root, id)])); };
+    const look = (el) => el.calls.filter(([k]) => !["when", "hover", "on_click", "child"].includes(k));
+    const hovered = (el) => { const got = [], style = new Proxy({}, { get: (_t, k) => (c) => { got.push([k, c]); return style; } }); val(el, "hover")(style); return got; };
+    onRoot()("spaces-heading", "on_hover")(true, cx);
+    const off = drawn();
+    for (const text of ["", "notes", "zzz"]) {
+      open(text);
+      const on = drawn();
+      expect([text, heading().slice(2, -1)]).toEqual([text, BUTTONS]);
+      for (const id of BUTTONS) {
+        expect([text, id, look(on[id])]).toEqual([text, id, [...look(off[id]), ...(id === "spaces-filter" ? [["bg", "selected"], ["text_color", "foreground"]] : [])]]);
+        expect([hovered(on[id]), inside(on[id])[0].calls]).toEqual([hovered(off[id]), inside(off[id])[0].calls]); // its icon takes the button's colour
+      }
+      close();
+      for (const [id, el] of Object.entries(drawn())) expect([text, id, look(el)]).toEqual([text, id, look(off[id])]);
+    }
+  });
+  test("with text, a repo has a chevron only if one of its worktrees shows; without one nothing moves, and a press there is the row's", () => {
+    view.trees = { ...view.trees, [key("/r/api/.git", "box")]: { list: [{ path: "/r/api", branch: "main" }, { path: "/w/v2", branch: "v2" }], track: {} } };
+    const slotOf = (id) => inside(inside(row(id)).at(-1))[0], chevron = (id) => parts(slotOf(id)), sizes = (el) => el.calls.filter(([k]) => ["w", "flex_none"].includes(k));
+    for (const folds of [[], ["shop", "api"]]) {
+      view.foldedSpaces = new Set(folds);
+      open();
+      const blank = [HERDRS(`chevron-${folds.length ? "right" : "down"}`)];
+      expect([folds, chevron("shop"), chevron("api")]).toEqual([folds, blank, blank]);
+      const withOne = inside(inside(row("shop")).at(-1)).slice(1, 2).map((el) => el.calls);
+      for (const [text, shop, api] of [["shop", 0, null], ["tax", 1, null], ["check", 1, null], ["a", 1, 0], ["v2", null, 1], ["api", null, 0]]) {
+        box.type(text);
+        for (const [id, has] of [["shop", shop], ["api", api]]) if (has !== null) {
+          expect([text, id, chevron(id)]).toEqual([text, id, has ? [HERDRS("chevron-down")] : []]);
+          expect([text, id, sizes(slotOf(id))]).toEqual([text, id, [["w", 12], ["flex_none"]]]);
+          expect([text, id, Boolean(calls(slotOf(id), "on_mouse_down").length)]).toEqual([text, id, Boolean(has)]);
+        }
+        if (shop !== null) expect(inside(inside(row("shop")).at(-1)).slice(1, 2).map((el) => el.calls)).toEqual(withOne);
+      }
+      box.type(" ");
+      expect([folds, chevron("shop"), chevron("api")]).toEqual([folds, blank, blank]);
+      close();
+    }
+  });
 
   describe("the one choice of a match", () => {
     const names = (r) => r.w?.name ?? r.label;
@@ -477,7 +519,7 @@ describe.each([["never fire", false], ["fire", true]])("the filter box (its focu
       view.render(cx);
       dialog();
       await send("focus");
-      expect([took, keys(), view.inBox]).toEqual([0, "box", true]);
+      expect([took, keys()]).toEqual([0, "box"]);
     });
     test("from the terminal, clicked since the box was used: nothing takes it from there", () => {
       open("notes");
