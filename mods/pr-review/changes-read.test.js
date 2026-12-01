@@ -209,6 +209,36 @@ describe("a read that throws", () => {
   });
 });
 
+describe("an answer that Herdr may have cut off", () => {
+  const most = 2796202; // characters, at up to 3 bytes each: under 8 MiB
+  test("a list: the last one is kept, whole, and it says so", async () => {
+    await open();
+    const long = listed(...Array.from({ length: 60 }, (_, i) => ["A.", `${i}-${"x".repeat(50000)}`]), ["U", "conflicted.js"]);
+    for (const cut of [long.slice(0, most + 1), `${listed([".M", "a.js"])}? part-of-a-na`, long.slice(0, most)]) {
+      w.git.status = () => ok(cut);
+      await later(10000);
+      expect([rowsOf(), says().includes("Too many changes to show here."), says().includes("Try again")]).toEqual([FILES.map(([, f]) => f).sort()
+        .map((f) => [f === "new.js" ? "A" : "M", ...f.split("/").reverse()]), true, true]);
+    }
+    w.git.status = () => ok(listed([".M", "a.js"], [".M", "x".repeat(most - listed([".M", "a.js"], [".M", ""]).length)]));
+    await later(10000);
+    expect([rowsOf().length, says().includes("Too many changes to show here.")]).toEqual([2, false]);
+  });
+
+  test("the worktrees: the last ones are kept, with an error", async () => {
+    await open();
+    const trees = `worktree /r/one\n\nworktree /r/two\n`;
+    w.git.worktree = () => ok(trees.padEnd(most + 1, "x"));
+    await later(10000);
+    expect([c().cur.worktrees.length, c().cur.treesError, rowsOf().length]).toEqual([3, "Too many worktrees to show here.", 3]);
+    await click("changes-worktree");
+    expect(says()).toContain("Too many worktrees to show here.");
+    w.git.worktree = () => ok(trees); // it doesn't end in NUL
+    await later(10000);
+    expect([c().cur.worktrees.length, c().cur.treesError]).toEqual([2, null]);
+  });
+});
+
 describe("the focused folder is checked again", () => {
   const ways = { "Refresh": async () => { view.refreshChanges(cx); await settle(); }, "showing it": reshow };
   test.each(Object.keys(ways))("on %s, once: a repo made there meanwhile shows", async (way) => {

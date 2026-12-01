@@ -80,6 +80,11 @@ export function agentsIn(root, machine, agents, panes, worktrees = []) {
 // The first line that says something in what Git or Herdr answered, or else `other`.
 export const firstLine = (text, other) => String(text ?? "").split("\n").map((line) => line.trim()).find(Boolean) ?? other;
 
+// Whether that's all a command printed. Past 8 MiB, Herdr's exec drops the rest and doesn't say so, and a character can
+// take 3 bytes, so some whole answers are refused too. nul: each record ends in NUL, so a cut-off last one shows.
+const EXEC_BYTES = 8388608;
+export const complete = (stdout, { nul = false } = {}) => stdout.length * 3 < EXEC_BYTES && (!nul || !stdout || stdout.endsWith("\0"));
+
 // How a listed file's diff is read ({ args, noIndex }), or what to say when there's nothing to read ({ say }). oid is
 // null in a repo with no commits. Paths are literal, after --; --no-index gets ./ first, so "-" isn't standard input.
 // --no-textconv: a driver that caches its text (diff.<driver>.cachetextconv) would write refs/notes/textconv.
@@ -95,10 +100,12 @@ export function diffOf({ path, letter, untracked }, oid) {
 // --no-index answers 1 for a difference, and prints it. It also answers 1 when it can't read the file, and prints
 // nothing. Given a folder, or a link to one, it reads a file named "null" in there (after /dev/null): never show that.
 export function drawnDiff({ path, letter }, { noIndex }, { code, stdout, stderr }) {
-  const inside = `./${path}/null`, folder = { say: "A folder, or a link to one" };
+  const inside = `./${path}/null`, folder = { say: "A folder, or a link to one" }, large = { say: "Too large to preview" };
+  const worked = code === 0 || (noIndex && code === 1 && stdout);
+  if (worked && !complete(stdout)) return large;
   if (noIndex && stderr.includes(`'${inside}'`)) return folder;
-  if (code !== 0 && !(noIndex && code === 1 && stdout)) throw new Error(firstLine(stderr, `Git stopped with code ${code}`));
-  if (stdout.length > MAX_DIFF) return { say: "Too large to preview" };
+  if (!worked) throw new Error(firstLine(stderr, `Git stopped with code ${code}`));
+  if (stdout.length > MAX_DIFF) return large;
   if (!stdout) return { say: letter === "D" ? "Deleted before its first commit" : "Same as the last commit" };
   const f = parseDiff(stdout)[0];
   if (!f) return { say: "No preview" };

@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { agentIn } from "../spaces-plus/lib.js";
-import { parseChanges, keepTicks, gitState, agentsIn, diffOf, drawnDiff } from "./changes-lib.js";
+import { parseChanges, keepTicks, gitState, agentsIn, complete, diffOf, drawnDiff } from "./changes-lib.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 const flat = (out) => parseChanges(out).files.map((f) => [f.letter, f.path, f.untracked]);
@@ -202,6 +202,17 @@ describe("a file's diff", () => {
     expect(drawnDiff(file("link"), plan, answer(1, "", "error: Could not access './link/null'\n"))).toEqual({ say });
     expect(drawnDiff(file("link"), plan, answer(1, NEW.replaceAll("./n", "./link/null")))).toEqual({ say });
     expect(drawnDiff(file("null"), diffOf(file("null", "A", true), "abc"), answer(1, NEW.replaceAll("./n", "./null")))).toMatchObject({ additions: 1 }); // a file called null
+  });
+  test("complete: under 8 MiB even at 3 bytes a character, and with nul, ending in NUL", () => {
+    const most = "x".repeat(2796202);
+    expect([complete(""), complete(most), complete(`${most}x`), complete("", { nul: true }), complete("a\0", { nul: true }), complete("a\0b", { nul: true }),
+      complete(`${most}\0`, { nul: true })]).toEqual([true, true, false, true, true, false, false]);
+  });
+  test("a diff that may be cut off says only that, but a failed read still says why", () => {
+    const fresh = diffOf(file("link", "A", true), "abc"), long = NEW.padEnd(2796203, "x"), say = "Too large to preview";
+    expect(drawnDiff(file("link"), fresh, answer(1, long, "error: Could not access './link/null'\n"))).toEqual({ say });
+    expect(drawnDiff(file("link"), fresh, answer(1, long.replaceAll("./n", "./link/null")))).toEqual({ say });
+    expect(() => drawnDiff(file("n"), diffOf(file("n"), "abc"), answer(128, long, "fatal: no"))).toThrow(/^fatal: no$/);
   });
   test("what's said in place of a diff that can't be drawn", () => {
     const tracked = diffOf(file("f"), "abc"), fresh = diffOf(file("f", "A", true), "abc");

@@ -2,7 +2,7 @@
 // changes-view.js adds with its own.
 import { exec, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
-import { parseChanges, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
+import { parseChanges, complete, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
 
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
 const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
@@ -282,12 +282,14 @@ export const changesReads = {
   async readList(s, current, cx) {
     const [status, trees] = await Promise.all([ask(current, s.id, STATUS), ask(current, s.id, WORKTREES)]);
     if (!current()) return;
-    Object.assign(s, { error: status.error ?? null, treesError: trees.error ?? null });
-    if (!trees.error) {
+    const error = status.error ?? (complete(status.stdout, { nul: true }) ? null : "Too many changes to show here.");
+    const treesError = trees.error ?? (complete(trees.stdout) ? null : "Too many worktrees to show here.");
+    Object.assign(s, { error, treesError });
+    if (!treesError) {
       const found = parseWorktrees(trees.stdout);
       Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: found.filter((w) => !w.bare && !w.prunable) });
     }
-    if (status.error) return;
+    if (error) return;
     relist(s, parseChanges(status.stdout));
     if (!picked(this.changesPane, s)) this.dropFind();
     if (!this.showPicked(cx) && s.showing) this.readChanges("file", cx);
