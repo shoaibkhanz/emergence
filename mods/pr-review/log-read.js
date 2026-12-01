@@ -287,20 +287,25 @@ const commonFolder = ({ code, stdout, stderr }) => (code === 0 && stderr === "" 
 // 2. Whose it is, which catches another repo: one around it, in its place or in its own files, or one that its .git or
 //    commondir leads to. Its common Git folder must be the log's own, in exactly the same text.
 // Known limits. Both paths are Git's own text: if the repo's folder, or one above it, was renamed only in letter case
-// or Unicode form after the worktree was made (or a .git or commondir is written by hand in another spelling of the
-// same folder, such as through /System/Volumes/Data), they differ, so the worktree is unknown until the folder is
-// renamed back or the path is corrected. A linked worktree with its own core.worktree elsewhere is unknown too: it
-// can't be told from a broken one. Asking Git again inside the folder it named wouldn't be safe: a Git folder anywhere
-// whose own commondir names this repo's would give this repo's answer.
+// or Unicode form after the worktree was made, they differ, so the worktree is unknown until the folder is renamed
+// back. So is one whose .git or commondir spells the same folder another way (such as through /System/Volumes/Data):
+// written by hand, or by `git --git-dir=<another spelling>/.git worktree add`. A linked worktree with its own
+// core.worktree elsewhere is unknown too: it can't be told from a broken one. Asking Git again inside the folder it
+// named wouldn't be safe: a Git folder anywhere whose own commondir names this repo's would give this repo's answer.
 // Neither check catches a mix-up inside the log's own repo. A .git, a link or a commondir that leads to another of its
 // worktrees, to its main Git folder or to any Git folder whose commondir names it gives that one's state; so does a
-// broken worktree if the repo's core.worktree is this very folder. Only the repo's own config is used then, UNLESS it
-// has extensions.worktreeConfig: `status` then also runs programs from that Git folder's config.worktree. The worktree's
-// own files can be such a folder (HEAD, commondir, config.worktree and index, with .git gone); PR 2's
+// broken worktree if the repo's core.worktree is this very folder. No config from that Git folder is used then, unless
+// the repo has extensions.worktreeConfig: `status` then also runs programs from that Git folder's config.worktree. The
+// worktree's own files can be such a folder (HEAD, commondir, config.worktree and index, with .git gone); READ's
 // safe.bareRepository stops that one, but not in a folder called .git, or under .git/modules or .git/worktrees.
-// The commands aren't one, so a swap after the checks isn't caught. And if the log itself is opened where Git already
-// reads another repo (inside a committed Git folder, or in a work tree whose Git folder's path ends in newlines or
-// carriage returns, which Git drops from a .git file), both answers are that repo's.
+// `status` also runs Git in each checked-out submodule (any repo at a gitlink), with that repo's own config, filters
+// included. safe.bareRepository doesn't stop that, and a plain `git status` does the same.
+// The commands aren't one, so a swap after the checks isn't caught. And if the log itself is opened where Git reads
+// another repo, both answers are that repo's: for example inside a committed Git folder; in a work tree whose .git
+// names another repo, or whose Git folder's path ends in newlines or carriage returns (which Git drops from a .git
+// file); in a repo whose main .git has a commondir naming another; or where .git is gone, inside another repo. A
+// committed Git folder whose commondir is ../.git leads to the log's own repo instead, and with
+// extensions.worktreeConfig its filter could run there: safe.bareRepository refuses that folder.
 async function worktreeState(git, path, repo, ownTurn) {
   if (repo === null) return [path, null, null, null]; // unknown: there's nothing to compare it with
   let answer;

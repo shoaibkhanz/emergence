@@ -1,4 +1,5 @@
-// What the Git log's tests share (log-read.test.js, log-refs.test.js): real Git, and the rule that it only reads.
+// What the Git log's tests share (log-read.test.js, log-refs.test.js, log-repos.test.js, log-whose.test.js, and quietGit
+// in log-lib.test.js): real Git, and the rule that it only reads.
 // Not a test, nor part of the mod.
 import { afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -19,8 +20,10 @@ const gitEnv = (ROOT, author = "Test") => ({
 });
 
 // The file GIT_CONFIG_GLOBAL names in ROOT. It turns off the background maintenance and gc that Git can start after a
-// commit: that process can outlive its test, and once crashed (in a folder the test had already removed). Every Git the
-// tests start reads it, including the ones Git starts itself.
+// commit: that process can outlive its test. Three crash reports on this project's Mac show it crashing while checking
+// whether to prune a worktree. In two, a path it needed couldn't be resolved, which fits a test that had already removed
+// its folder. They don't say which test it was. Every Git the tests start reads this file, including the ones Git
+// starts itself.
 export function quietGit(ROOT) {
   writeFileSync(join(ROOT, "gitconfig"), "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n");
 }
