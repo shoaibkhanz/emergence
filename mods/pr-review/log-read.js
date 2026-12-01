@@ -290,6 +290,7 @@ async function worktreeState(git, path, ownTurn) {
     if (code !== 0 || stderr !== "" || !own) return [path, null, null, null]; // unknown
     answer = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
   } catch { return [path, null, null, null]; } // unknown
+  if (typeof answer?.stdout !== "string") return [path, null, null, null]; // unknown: there's nothing to parse
   await ownTurn();
   const { code, stdout, stderr } = answer;
   const whole = isWhole(stdout);

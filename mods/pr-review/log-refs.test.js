@@ -367,6 +367,23 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
   }
 });
 
+test("fingerprint: a status with no text makes only its own worktree unknown, and the rest stays the same", async () => {
+  const worktrees = ["/a", "/odd", "/b"].map((path) => ({ path }));
+  const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
+  const read = async (odd) => JSON.parse(await fingerprint(async (args) => {
+    if (subcommand(args)[0] === "for-each-ref") return ok("a refs/heads/a \n");
+    if (subcommand(args)[0] === "rev-parse") return ok(asks(args, "--show-prefix") ? TOP : "false\n");
+    const path = args[args.indexOf("-C") + 1];
+    return path === "/odd" ? odd : ok(`# branch.oid ${path}\0# branch.head main\0? new\0`);
+  }, worktrees));
+  const expected = [[["a refs/heads/a "], ["false"]], ["/a", "/a", "main", 1], ["/odd", null, null, null], ["/b", "/b", "main", 1]];
+  const texts = [undefined, null, 0, 5, true, {}, [], ["# branch.oid x\0"], new Uint8Array([35])];
+  for (const odd of [...texts.map(ok), ...texts.map((stdout) => ({ ...ok(stdout), code: 128 })), { code: 1, stderr: "x" }, {}, undefined, null, 5, ""]) {
+    expect([odd, await read(odd)]).toEqual([odd, expected]);
+  }
+  expect((await read(ok("")))[2]).toEqual(["/odd", null, null, 0]); // empty text is still text, as before
+});
+
 test("fingerprint: each status is parsed in its own turn, and only the first 10,000 characters of one that was cut off", async () => {
   const start = `# branch.oid ${"a".repeat(40)}\0# branch.head main\0`;
   const texts = { cut: start + "? aaaa\0".repeat(1190000), whole: `${start}? b\0`, failed: start + "? c\0".repeat(1000000), tiny: start };
