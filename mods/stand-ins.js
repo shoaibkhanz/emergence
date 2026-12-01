@@ -15,4 +15,4 @@ mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) 
 mock.module("gpui-kit", () => ({ View: class {}, div: () => el, svg: () => el, image: () => el }));
 mock.module("gpui-base", () => ({ v_flex: () => el, h_flex: () => el, Input: { new: () => el }, InputState: { new: () => stand.input },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return el; } }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, TextView: { markdown: () => el }, Editor: { new: () => el },
-  EditorState: { new: () => ({ release() {} }) } }));
+  EditorState: { new: () => ({ release() {} }) }, Textarea: { new: () => make("Textarea") }, TextareaState: { new: () => stand.input } }));
