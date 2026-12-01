@@ -296,7 +296,7 @@ test("the rows, the line under them and the question: known counts, commits on n
 
 const NEVER = new Promise(() => {});
 
-test("a row says its changes and its commits mark together, and \"clean\" only once both checks say so", async () => {
+test("a row says its changes and its commits mark together, \"…\" for a check that hasn't ended, and \"clean\" only once both say so", async () => {
   const [FAIL, AWAY] = [NO_COUNT[0], FAILED[0]], merged = (n) => [`${n} not merged`, `${n} commit${n === 1 ? "" : "s"} only on main: not pushed or merged.`];
   const rows = [[[NEVER, count(0)], "…"], [[CLEAN, NEVER], "…"], [[CLEAN, NEVER, DETACHED], "…"], [[CLEAN, count(0), NEVER], "…"],
     [[CLEAN, count(0)], "clean"], [[CLEAN, count(0), DETACHED], "clean"], [[CLEAN, count(2)], ...merged(2)], [[CLEAN, count(1), DETACHED], "1 on no branch", LOST_ONE],
@@ -304,9 +304,11 @@ test("a row says its changes and its commits mark together, and \"clean\" only o
   for (const [checks, words, tip] of rows) for (const [status, changes] of [[CLEAN], [CHANGED, "1 change"], [BROKEN, "couldn't check"], [AWAY, "couldn't check"]]) {
     const [was, ...rest] = checks, { view } = checked([[was === CLEAN ? status : was, ...rest]]), item = { key: "k0", label: "w0" };
     await Bun.sleep(1);
-    // With changes, "clean" goes, and so does an unfinished commits check's "…"; an unfinished branch read or status is always "…".
-    const waits = was === NEVER || rest[1] === NEVER, all = changes && !waits ? [changes, ...(["clean", "…"].includes(words) ? [] : [words])].join(" · ") : words;
+    // With changes, "clean" goes, but an unfinished commits check's "…" stays beside them: the row never looks finished
+    // before it is. An unfinished branch read or status is always "…" alone.
+    const waits = was === NEVER || rest[1] === NEVER, all = changes && !waits ? [changes, ...(words === "clean" ? [] : [words])].join(" · ") : words;
     expect([checks, changes, rowOf(view, item, 0)]).toEqual([checks, changes, [all, "w0", tip ?? null]]);
+    if (all.includes("…")) expect([checks, changes, given(around("…"), "text_color")]).toEqual([checks, changes, "dim"]);
     const dots = made.filter((el) => given(el, "rounded") === 3 && given(el, "size") === 6).map((el) => [given(el, "bg"), given(around(el), "text_color")]);
     expect(dots).toEqual([...(changes && !waits ? [["blocked", "blocked"]] : []), ...(tip ? [["working", "muted"]] : [])]);
     expect([made.find((el) => given(el, "tooltip"))?.calls.some(([k, text]) => k === "child" && text === words) ?? false]).toEqual([tip !== undefined]); // the tooltip is the mark's

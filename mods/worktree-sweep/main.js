@@ -2,12 +2,13 @@
 // worktrees…" on a worktree's right-click), props { items, ticked } from spaces-plus lib's sweepItems. Each row: a
 // checkbox, the branch, its repo (and "open" / "archived"), its state and Open (O: go there, to look first). The
 // state: uncommitted changes, counted here with `git status --porcelain` (red dot and count), and the commits check's
-// mark (amber dot), or both; "clean" when neither. ↑/↓ move, Space or a click ticks, ↵ asks once each ticked one's
-// checks end: the line under the list turns into the question (red for a risk) and the buttons into Back (selected),
-// Delete N clean and, at the far left in red, Delete permanently, including N with changes (←/→/Tab as confirm-safe;
-// they wrap when they don't fit). The plan (lib.js) goes to Spaces in shared "spaces.sweep",
-// then spaces-plus.sweep removes them (it outlives this dialog): plain `git worktree remove`, --force only for the
-// changed ones and only on the red choice. Never a branch. Closing gives the keyboard back (shared emergence.over).
+// mark (amber dot), or both; "…" for a check that hasn't ended; "clean" when neither. ↑/↓ move, Space or a click
+// ticks, ↵ asks once each ticked one's checks end: the line under the list turns into the question (red for a risk)
+// and the buttons into Back (selected), Delete N clean and, at the far left in red, Delete permanently, including N
+// with changes (←/→/Tab as confirm-safe; they wrap when they don't fit). The plan (lib.js) goes to Spaces in shared
+// "spaces.sweep", then spaces-plus.sweep removes them (it outlives this dialog): plain `git worktree remove`, --force
+// only for the changed ones and only on the red choice. Never a branch. Closing gives the keyboard back (shared
+// emergence.over).
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
@@ -94,13 +95,15 @@ export default class WorktreeSweep extends View {
   }
 
   // A row's state: its changes (the caution: Delete skips it unless forced), its commits mark, or both. It's "clean"
-  // only once both checks say so, and "…" until then.
+  // only once both checks say so. Until `status` ends it's "…", and until the commits check ends it has a "…": alone
+  // with no changes, or after them ("1 change · …"), so a row never looks finished before it is.
   state(it, i, t) {
     const n = this.counts[it.key], only = this.only[it.key], mark = commitsMark(only, this.branches[it.key]);
     if (n === undefined || (n === 0 && only === undefined)) return div().text_color(t.dim).child("…");
     const part = (el, dot, words) => el.gap(6).items_center().child(div().size(6).rounded(3).bg(dot)).child(words);
     const changes = n !== 0 && part(h_flex().text_color(t.blocked), t.blocked, n === null ? "couldn't check" : `${n} change${n === 1 ? "" : "s"}`);
-    const commits = mark && part(h_flex().id(`wo-${i}`).text_color(t.muted).tooltip(mark[1]), t.working, mark[0]);
+    const commits = !mark && only === undefined ? div().text_color(t.dim).child("…")
+      : mark && part(h_flex().id(`wo-${i}`).text_color(t.muted).tooltip(mark[1]), t.working, mark[0]);
     if (changes && commits) return h_flex().gap(6).items_center().child(changes).child(div().text_color(t.dim).child("·")).child(commits);
     return changes || commits || div().text_color(t.dim).child("clean");
   }

@@ -208,8 +208,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     a main checkout, a bare or a prunable one: `lib.js` `sweepItems`), the cursor's ticked. A 32px row: checkbox,
     branch (13/500), repo · open · archived (12 `dim`), then its uncommitted changes from `git status --porcelain` (a
     6px `blocked` dot and "3 changes" in `blocked`, else its commits ("1 on no branch") or "clean" `dim`; "couldn't
-    check" counts as changed; changes and commits show together; "…", never "clean", until both checks end). ↑/↓ move,
-    Space or a click ticks, ↵ asks once both checks of each ticked one end: the line under the list becomes the question
+    check" counts as changed; changes and commits show together; "…" for a check that hasn't ended, as in
+    "1 change · …", and never "clean" before both end). ↑/↓ move, Space or a click ticks, ↵ asks once both checks of each ticked one end: the line under the list becomes the question
     ("Delete 3 worktrees? 1 has uncommitted changes: Delete skips it.") and the buttons Back (selected), Delete N
     clean, and at the far left in red Delete permanently, including N with changes (←/→/Tab). Its `lib.js` decides
     (`plan`, `choices`, tested). The plan goes back in shared `spaces.sweep` and `spaces-plus.sweep` runs it (the

@@ -104,8 +104,10 @@ safe.**
   commits count as not checked, and nothing says that branches stay.
 - **A row in the bulk delete** shows its changes, its commits, or both, such as "1 change · 1 on no branch". Its
   commits are "1 not merged" when its branch has them, "1 on no branch" when none has, or "commits not checked". With
-  no changes, it says "…" until its commits check ends, and "clean" only if that finds none. With changes, it shows
-  only those until then. A long name is cut off first, with "…".
+  no changes, it says "…" until its commits check ends, and "clean" only if that finds none. With changes (or
+  "couldn't check"), it shows them, then "·" and "…" until then, as in "1 change · …": the commits take the place of
+  the "…", or the "·" and the "…" both go if there are none. So no row looks finished before both its checks have
+  ended. A long name is cut off first, with "…".
 - **↵ and Delete… wait** until `status` and the commits check have both ended for every ticked worktree, but never for
   an unticked one. A worktree's three reads run one after another, and Herdr stops each after 30 seconds by default,
   so they always end. A check that fails counts as not checked.
