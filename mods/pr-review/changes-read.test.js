@@ -239,6 +239,92 @@ describe("an answer that Herdr may have cut off", () => {
   });
 });
 
+// Nothing here calls the 1 s timer while it's hidden: each wait has to notice by itself.
+describe("hidden, nothing starts", () => {
+  const started = () => [w.runs.length, w.watches.length, w.sleeps.length];
+  const show = async () => { w.hidden = false; draw(); await settle(); };
+  test("in the 150 ms after a change, or just before one", async () => {
+    await open();
+    await pick("a.js");
+    await changed();
+    const before = started();
+    w.hidden = true;
+    await wake(150);
+    expect([started(), c().visit, live()]).toEqual([[before[0], before[1], 0], null, 0]);
+    await show();
+    const again = started();
+    w.hidden = true;
+    await changed();
+    await wake(150);
+    expect([started(), c().visit]).toEqual([again, null]);
+  });
+
+  test("in the folder check's 16 ms, then the visit's; the check runs once it's shown", async () => {
+    await start({ holds: [16] });
+    view.showChanges(true, cx);
+    draw();
+    w.hidden = true;
+    await wake(16);
+    expect([w.runs, w.sleeps]).toEqual([[], []]);
+    await show();
+    await wake(16);
+    expect([counts(), w.sleeps.length]).toEqual([{ "rev-parse": 1, status: 0, worktree: 0, diff: 0 }, 1]);
+    w.hidden = true;
+    await wake(16);
+    expect([w.runs.length, w.watches, w.sleeps, c().visit]).toEqual([1, [], [], null]);
+    await show();
+    await wake(16);
+    expect([counts(), live(), rowsOf().length]).toEqual([{ "rev-parse": 2, status: 1, worktree: 1, diff: 0 }, 1, 3]);
+  });
+
+  test("while its folder is checked: the answer is dropped, and it's asked again once it's shown", async () => {
+    const slow = hold();
+    await open({ git: { "rev-parse": () => slow } });
+    w.hidden = true;
+    const redraws = cx.notified;
+    slow.answer(ok("/r/old\n"));
+    await settle();
+    expect([c().cur, c().home, cx.notified, started()]).toEqual([null, null, redraws, [1, 0, 0]]);
+    w.git["rev-parse"] = () => ok("/r/shop\n");
+    await show();
+    expect([c().cur.name, counts()]).toEqual(["shop", { "rev-parse": 2, status: 1, worktree: 1, diff: 0 }]);
+  });
+
+  test.each(["list", "file"])("while the %s is read: its answer is dropped, and nothing follows it", async (kind) => {
+    await open();
+    await pick("a.js");
+    const slow = hold(), command = kind === "list" ? "status" : "diff", answer = { status: ok(listed([".M", "a.js"])), diff: ok(patch("a.js", "old")) };
+    w.git[command] = () => slow;
+    view.refreshChanges(cx);
+    await settle();
+    view.readChanges(kind, cx); // another waits
+    const before = started(), redraws = cx.notified;
+    w.hidden = true;
+    slow.answer(answer[command]);
+    await settle();
+    expect([started(), cx.notified, rowsOf().length, picked().rows.at(-1).text]).toEqual([before, redraws, 3, "x"]);
+    w.git[command] = () => ok(kind === "list" ? listed([".M", "a.js"]) : patch("a.js", "new"));
+    await show();
+    expect([rowsOf().length, picked().rows.at(-1).text]).toEqual(kind === "list" ? [1, "x"] : [3, "new"]);
+  });
+
+  test("when Herdr starts a read's task late", async () => {
+    await open();
+    await pick("a.js");
+    const before = w.runs.length;
+    w.late = [];
+    view.refreshChanges(cx);
+    await pick("new.js");
+    const tasks = w.late;
+    w.late = null;
+    expect(tasks.length).toBe(3); // the folder's, the list's and the file's
+    w.hidden = true;
+    tasks.forEach((task) => task());
+    await settle();
+    expect([w.runs.length, c().cur.lanes.list.busy, c().cur.lanes.file.busy, c().visit]).toEqual([before, false, false, null]);
+  });
+});
+
 describe("the focused folder is checked again", () => {
   const ways = { "Refresh": async () => { view.refreshChanges(cx); await settle(); }, "showing it": reshow };
   test.each(Object.keys(ways))("on %s, once: a repo made there meanwhile shows", async (way) => {

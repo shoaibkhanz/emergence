@@ -25,7 +25,7 @@ export const TREES = [["/r/shop", "main"], ["/r/shop/.claude/worktrees/tax", "fe
 
 // What Herdr answers, and what it's asked. git: what each kind of command answers. As in Herdr, a command or a watch
 // started before the copy's first frame (framed) never answers. That frame comes once the code that made the copy is done.
-// holds: how long the sleeps are that wait for wake(), besides 150 ms.
+// holds: how long the sleeps are that wait for wake(), besides 150 ms. late: a list to keep tasks in, to start later.
 export let w, view, cx, real;
 export const ran = (kind) => w.runs.filter((r) => kindOf(r.args) === kind);
 export async function start({ width = 1200, ...more } = {}) {
@@ -34,7 +34,7 @@ export async function start({ width = 1200, ...more } = {}) {
   setTimeout(() => { world.framed = true; }, 0);
   w.git = { "rev-parse": ({ cwd }) => ok(`${/^\/r\/[^/]+(\/\.claude\/worktrees\/[^/]+)?/.exec(cwd)[0]}\n`), status: () => ok(listed(...FILES)),
     worktree: () => ok(TREES), diff: ({ args }) => ok(patch(args.at(-1), "x")), ...more.git };
-  cx = Object.assign(initCx(), { stop_propagation() {}, sleep: (ms) => new Promise((wake) => (ms === 16 && !w.holds.includes(16) ? setTimeout(wake, 0) : w.sleeps.push({ ms, wake }))) });
+  cx = Object.assign(initCx(), { stop_propagation() {}, spawn: (task) => (w.late ? void w.late.push(() => task(cx)) : task(cx)), sleep: (ms) => new Promise((wake) => (ms === 16 && !w.holds.includes(16) ? setTimeout(wake, 0) : w.sleeps.push({ ms, wake }))) });
   stand.herdr = {
     props: () => (w.window ? { placed: true, overlay: "o1" } : { panel: true }), shared: (k) => w.saved[k], setShared: (k, v) => { w.saved[k] = v; },
     layout: () => ({ id: "root", children: [{ id: "panel", ...(w.hidden && { hidden: true }), children: [{ id: "panel-body", active: w.body }] }] }),

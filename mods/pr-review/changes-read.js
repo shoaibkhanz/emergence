@@ -105,13 +105,16 @@ export const changesReads = {
   // Drawn: its tab is chosen, the panel shows it, with no window over it (yields), in a Herdr window that's in sight.
   changesLive() { return Boolean(this.changesOn) && this.shown() && !this.yields() && herdrWindow()?.visible !== false; },
 
-  // Whether it's drawn. If it isn't, its visit ends, and the pane's folder is asked about again once it's shown.
+  // Asked just before anything starts, and after each wait: whether it's drawn. If it isn't, its visit ends, and the
+  // pane's folder is asked about again once it's shown. The 1 s timer may be up to a second late to notice.
   changesMayRun() {
     if (this.changesLive()) return true;
     this.changesPane.folder = null;
     this.endVisit();
     return false;
   },
+
+  staysOn(visit) { return this.changesMayRun() && this.changesPane.visit === visit; },
 
   // Called by each draw, every second, and when the worktree changes: while Changes isn't drawn, nothing runs. A visit
   // is one stay on one worktree: an answer asked for in another is dropped. One that still isn't ready when its next
@@ -133,7 +136,7 @@ export const changesReads = {
     const visit = (c.visit = { s: c.cur, due: Date.now() + EVERY_MS, ready: false, soon: false, watch: null });
     cx.spawn(async (cx) => {
       await cx.sleep(FRAME_MS);
-      if (!this.changesMayRun() || c.visit !== visit) return;
+      if (!this.staysOn(visit)) return;
       visit.ready = true;
       if (visit.s.id.machine == null) this.watchVisit(visit, cx); // before the read, so no change falls between them
       this.readChanges("list", cx);
@@ -152,7 +155,7 @@ export const changesReads = {
     const c = this.changesPane;
     cx.spawn(async (cx) => {
       try {
-        while (c.visit === visit) {
+        while (this.staysOn(visit)) {
           visit.watch = watchFolder(visit.s.id.repo);
           if (!(await visit.watch).length) return; // cancelled
           if (c.visit === visit) this.readSoon(visit, cx);
@@ -184,7 +187,7 @@ export const changesReads = {
   // While another check waits, this one's answer is old, even for the same folder.
   checkFolder(cx) {
     const c = this.changesPane, { folder } = c, lane = c.lanes.folder;
-    if (folder !== null) this.inLane(c, "folder", () => !lane.again, (current, cx) => this.readFolder(folder, current, cx), cx);
+    if (folder !== null) this.inLane(c, "folder", () => this.changesMayRun() && !lane.again, (current, cx) => this.readFolder(folder, current, cx), cx);
   },
 
   // A pin ends when that's another worktree than when it was set, but only if the folder, or the repo found there, isn't
@@ -272,11 +275,11 @@ export const changesReads = {
 
   // Reads the "list" or the picked "file". Before the visit is ready, nothing: it reads them once it is.
   readChanges(kind, cx) {
-    const c = this.changesPane, { visit } = c;
+    const { visit } = this.changesPane;
     if (!visit?.ready) return;
     if (kind === "list") visit.due = Date.now() + EVERY_MS;
     const read = (current, cx) => (kind === "list" ? this.readList(visit.s, current, cx) : this.readPicked(visit.s, current));
-    this.inLane(visit.s, kind, () => c.visit === visit, read, cx);
+    this.inLane(visit.s, kind, () => this.staysOn(visit), read, cx);
   },
 
   async readList(s, current, cx) {
