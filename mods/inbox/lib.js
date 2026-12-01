@@ -51,9 +51,19 @@ export function dragsOf(sent, laid) {
     const s = sent[id];
     if (s && !s.applied && px === s.from) continue;
     if (s && Math.abs(px - s.px) > 1 && Math.abs(px - (s.prev ?? s.px)) > 1) drags[id] = px; // either send in flight is ours
-    next[id] = { px, from: px, applied: true };
+    next[id] = { px: s && Math.abs(px - s.px) <= 1 ? s.px : px, from: px, applied: true };
   }
   return { drags, sent: next };
+}
+
+// The size fitSpaces sends a section (layout.resize), or null to leave it as the layout has it (current). At a zoom
+// like 0.9 a section's edge can fall between two pixels: the inbox and Ports then measure themselves a pixel apart from
+// one pass to the next, and sending each new size back made Ports flick between two heights many times a second. A
+// pixel either way is zoom's rounding (as columnHeight and dragsOf read it), never worth a resize: no loop can start.
+// Folding to nothing always goes.
+export function resizeTo(px, current) {
+  if (current == null || px === 0) return px === current ? null : px;
+  return Math.abs(px - current) > 1 ? px : null;
 }
 
 // The column's height (splitColumn's H): the inbox's own (ownH, null before its first measure: 0) plus what each other
