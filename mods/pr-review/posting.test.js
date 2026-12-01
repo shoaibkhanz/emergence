@@ -859,15 +859,17 @@ test("link: a second one once the forge is known, but not the default branch: it
   expect([went, at(), troubles()]).toEqual([["c6"], "c", []]);
 });
 
-test("link: Compare branches opened before the lookup ends: it stays open, and the link's used up", async () => {
+test("link: Compare branches opened before either lookup ends: the first one to end uses up the link, so the other opens nothing", async () => {
   useGh();
   now.noDefault = true;
   const named = holdGit("symbolic-ref");
   await link("c", 5);
-  await ends("works");
+  await refresh();
+  await ends("works", 0); // all but the default branch's name
   await pick(0); // the only one listed yet
-  await named();
+  await ends("works", 1);
   esc();
+  await named();
   await hideAndShow();
   expect([went, at()]).toEqual([["clocal"], "c"]);
 });
