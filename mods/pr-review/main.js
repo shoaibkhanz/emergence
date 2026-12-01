@@ -13,7 +13,7 @@ import * as github from "./github.js";
 import * as gitlab from "./gitlab.js";
 import { forgeOrder } from "./gitlab-map.js";
 import { parseDiff, fileTree, TABS, isTab, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
-import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK } from "./ui.js";
+import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason } from "./ui.js";
 import { diffView } from "./diff-view.js";
 import { commentsView } from "./comments-view.js";
 import { railView } from "./rail-view.js";
@@ -261,7 +261,9 @@ export default class PrReview extends View {
   }
 
   // A link to a PR (pr-review.open), and, for the panel only, a tab that a key or a link asks for (git.tab): a window
-  // gets its tab as it opens (startTab). The later one picks the tab. The panel clears what it took.
+  // gets its tab as it opens (startTab). The later one picks the tab: a link picks Pull requests, but what Open in window
+  // sends (stay) picks none, so its PR opens once Pull requests shows. The panel clears the git.tab it took, and
+  // whatever link is there when that clearing starts.
   takeRequests(cx) {
     const link = this.request("pr-review.open", this.handledAt), asked = this.panel ? this.request("git.tab", this.tabAt) : null;
     if (asked) {
@@ -272,7 +274,10 @@ export default class PrReview extends View {
       });
     }
     if (link) {
-      if (this.panel) cx.spawn(async () => setShared("pr-review.open", null)); // a window opening right after still gets it (30 s)
+      // The panel clears the link at once, with no wait: while it's there, any other copy that's drawn opens its PR too,
+      // over what's half-written on another PR of that repo. It doesn't look at what it clears, so a newer link, or what
+      // Open in window sends, that comes before this starts goes with it.
+      if (this.panel) cx.spawn(async () => setShared("pr-review.open", null));
       const f = this.focusInfo();
       this.handledAt = link.at;
       this.pin = { dir: link.repo, machine: link.machine ?? null, number: link.number, at: link.at, focus: link.focus ?? (f && `${f.machine}|${f.dir}`) };
@@ -347,9 +352,12 @@ export default class PrReview extends View {
       if (this.cur !== s) { this.leave(); this.enter(s); this.cur = s; }
       const { number } = want;
       want.number = null; // a link opens its PR once: shown again, it would drop what's half-written on another since
-      if (fresh) this.loadRepo(s, cx, number);
-      else if (number) this.open(s, number, cx);
-      if (number) s.level = "pr";
+      if (number) {
+        s.link = s.info ? null : number; // until its repo loads, the latest link waits for loadRepo
+        if (s.info) this.open(s, number, cx);
+        s.level = "pr";
+      }
+      if (fresh) this.loadRepo(s, cx);
       if (this.repoll) { this.repoll = false; this.poll(s, cx); }
       this.search.set_value(s.search);
       cx.notify();
@@ -358,25 +366,34 @@ export default class PrReview extends View {
 
   // ---- reads ----
 
-  loadRepo(s, cx, number) {
+  loadRepo(s, cx) {
     s.loading = true;
     cx.spawn(async (cx) => {
-      s.branch = (await git(s.id, ["branch", "--show-current"]).catch(() => "")).trim() || "detached HEAD";
+      const branch = (await git(s.id, ["branch", "--show-current"]).catch(() => "")).trim() || "detached HEAD";
+      if (!s.info) s.branch = branch; // shown while it loads
       try {
         // The repo's forge: GitHub (gh) or GitLab (glab), the likelier first by its origin remote, else the other;
-        // the rest of the panel calls s.api.
+        // the rest of the panel calls s.api. Refresh can start a second lookup while the first is slow: the first
+        // that works decides the forge, with its branch, and a later one changes neither. Else what's written on an
+        // open PR would go to the same number on another forge.
         const order = forgeOrder((await git(s.id, ["remote", "get-url", "origin"]).catch(() => "")).trim()), apis = { github, gitlab };
         let why; // the likelier forge's error: the other's only says this isn't its kind of remote
         for (const name of order) {
-          try { s.info = await apis[name].repoInfo(s.id); s.api = apis[name]; break; } catch (e) { why ??= e; }
+          try { const info = await apis[name].repoInfo(s.id); if (!s.info) Object.assign(s, { info, api: apis[name], branch }); break; } catch (e) { why ??= e; }
         }
         if (!s.info) throw why;
-        s.info.defaultBranch ??= (await git(s.id, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "main")).trim().replace(/^origin\//, "");
+        const named = s.info.defaultBranch ?? (await git(s.id, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "main")).trim().replace(/^origin\//, "");
+        s.info.defaultBranch ??= named; // two lookups can both have asked: the first answer stays
       } catch (e) {
-        s.error = /remote|not a github|no known/i.test(e.message) ? "No GitHub or GitLab remote for this repository." : e.message;
+        const text = reason(e);
+        s.error = /remote|not a github|no known/i.test(text) ? "No GitHub or GitLab remote for this repository." : text;
       }
       s.loading = false;
-      if (s.info) { this.loadPRs(s, cx); if (number) this.open(s, number, cx); }
+      if (s.info) { // the first lookup to end with the repo loaded uses up the link; a later one never changes the PR open
+        this.loadPRs(s, cx);
+        if (s.link && s.entry == null) { s.level = "pr"; this.open(s, s.link, cx); } // level: the PR shows in a narrow panel, whatever was opened and left meanwhile
+        s.link = null;
+      }
       cx.notify();
     });
   }
@@ -398,7 +415,7 @@ export default class PrReview extends View {
   }
 
   open(s, entry, cx, reload) {
-    if (s.entry !== entry) { s.entry = entry; this.dropWork(s); }
+    if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); else this.dropParked(s); }
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
     if (s.diffs.has(entry) && !reload) return;
@@ -456,13 +473,14 @@ export default class PrReview extends View {
   }
 
   // Another repo shows: what's half-written here (the comment and conversation boxes, tags, a reply or edit) waits
-  // on this repo, its line selection too (s.sel), and comes back with it. No handle.focus(): the keyboard went
-  // wherever you clicked.
+  // on this repo, its line selection too (s.sel), and comes back with it. So do the errors shown, and any error a
+  // write has while it waits (keepError). No handle.focus(): the keyboard went wherever you clicked.
   leave() {
     const s = this.cur;
     if (!s?.id) return;
-    s.parked = { composer: this.composer.value(), talk: this.talkBox.value(), tag: this.tag, talkTag: this.talkTag, draft: this.draft };
-    this.draft = null;
+    s.parked = { composer: this.composer.value(), talk: this.talkBox.value(), tag: this.tag, talkTag: this.talkTag, draft: this.draft,
+      actError: this.actError, composeError: this.composeError, talkError: this.talkError };
+    this.draft = this.actError = null;
     this.typing = this.basePick = false;
     this.tag = this.talkTag = this.talkError = this.composeError = this.confirm = null;
     this.composer.set_value("");
@@ -475,7 +493,7 @@ export default class PrReview extends View {
     s.parked = null;
     this.composer.set_value(p.composer);
     this.talkBox.set_value(p.talk);
-    Object.assign(this, { tag: p.tag, talkTag: p.talkTag, draft: p.draft });
+    Object.assign(this, { tag: p.tag, talkTag: p.talkTag, draft: p.draft, actError: p.actError, composeError: p.composeError, talkError: p.talkError });
   }
 
   // Everything half-written or pending about the shown PR, dropped when another PR shows.
@@ -488,6 +506,15 @@ export default class PrReview extends View {
     this.composer.set_value("");
     this.talkBox.set_value("");
     if (this.actError?.thread === TALK.id) this.actError = null;
+  }
+
+  // The same for a repo that doesn't show (the boxes are another repo's): what's parked there. A review thread is on
+  // one PR, so its error stays.
+  dropParked(s) {
+    const { draft, actError } = s.parked;
+    s.parked = { composer: "", talk: "", tag: null, talkTag: null, draft: null, composeError: null, talkError: null,
+      actError: actError?.thread === TALK.id ? null : actError };
+    draft?.state.release();
   }
 
   // A focused text box that goes away takes the keyboard with it: hand it back to the view.
@@ -725,18 +752,27 @@ export default class PrReview extends View {
     return this.quiet(t, s.error, this.button(t, "pr-retry", "Try again", (cx) => this.refresh(cx)));
   }
 
+  // Asked when a button or link is clicked: whether the tab it was drawn on still shows and, on Pull requests, the same
+  // repo and PR. If not, the click does nothing. (Changes' Try again is its worktree's, whatever Pull requests has.)
+  sameShows() {
+    const { tab, cur: s } = this, n = s?.entry;
+    return () => this.tab === tab && (tab !== "prs" || (this.cur === s && s?.entry === n));
+  }
+
   button(t, id, label, onClick, primary, disabled) {
+    const same = this.sameShows();
     return h_flex().id(id).h(28).px(12).flex_none().items_center().rounded(6).text_size(12)
       .when(primary, (el) => el.bg(t.accent).text_color(t.accent_foreground).font_medium())
       .when(!primary, (el) => el.border_1().border_color(t.input).hover((x) => x.bg(t.hover)))
       .when(disabled, (el) => el.opacity(0.45))
-      .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => { onClick(cx); cx.notify(); }))
+      .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => { if (same()) onClick(cx); cx.notify(); }))
       .child(label);
   }
 
   link(t, id, label, onClick, color) {
+    const same = this.sameShows();
     return div().id(id).text_size(12).text_color(color ?? t.muted).cursor_pointer().hover((x) => x.text_color(t.foreground))
-      .on_click((_e, cx) => { onClick(cx); cx.notify(); }).child(label);
+      .on_click((_e, cx) => { if (same()) onClick(cx); cx.notify(); }).child(label);
   }
 
   chip(t, label, color) {

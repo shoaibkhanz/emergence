@@ -93,13 +93,14 @@ export const railView = {
       .child(icon("chevron-down").size(12).flex_none().text_color(on ? t.foreground : t.dim));
   },
 
-  // A PR's two branches into Compare branches, opened there: to swap them or try another base. A PR is what's on the
-  // remote, so each side is origin's copy when there is one.
+  // A PR's two branches into Compare branches, opened there if the PR is still the one open: to swap them or try another
+  // base. A PR is what's on the remote, so each side is origin's copy when there is one.
   comparePR(s, pr, cx) {
     this.pickTab("prs", cx); // now, not once Git answers: you may have left for Changes by then
     cx.spawn(async (cx) => {
       const ref = async (b) => (await git(s.id, ["rev-parse", "--verify", "--quiet", `origin/${b}`]).then(() => true, () => false)) ? `origin/${b}` : b;
       const [h, b] = await Promise.all([ref(pr.headRefName), ref(pr.baseRefName)]);
+      if (this.cur !== s || s.entry !== pr.number) return; // not shows(): Changes may show by now, and it still opens behind it
       setShared("pr-review.heads", { ...shared("pr-review.heads"), [s.id.repo]: h });
       setShared("pr-review.bases", { ...shared("pr-review.bases"), [s.id.repo]: b });
       s.cursor = 0; s.level = "pr";
@@ -127,7 +128,7 @@ export const railView = {
     const row = (i, active, entry, content) => h_flex().id(`rail-${i}`).h(52).flex_none().mx(8).px(12).gap(10).items_center().rounded(8).cursor_pointer()
       .when(active, (el) => el.bg(t.selected)).when(!active && s.cursor === i, (el) => el.bg(t.hover))
       .hover((x) => x.bg(active ? t.selected : t.hover))
-      .on_click((_e, cx) => { s.cursor = i; s.level = "pr"; this.open(s, entry, cx); cx.notify(); })
+      .on_click((_e, cx) => { if (this.cur === s) { s.cursor = i; s.level = "pr"; this.open(s, entry, cx); } cx.notify(); }) // else its repo's text would be on another PR
       .child(content);
     const empty = s.prsError ?? (s.prs == null ? "Loading pull requests…" : prs.length ? null
       : s.search.trim() ? `No pull requests match “${s.search.trim()}”.` : `No ${s.state === "all" ? "" : s.state + " "}pull requests.`);

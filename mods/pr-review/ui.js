@@ -38,4 +38,11 @@ export async function git(id, args) {
   return r.stdout;
 }
 
+// Why a write or a repo's lookup failed, always as text: anything can be thrown, even something that throws when it's read.
+export function reason(e) {
+  let message;
+  try { message = e?.message; } catch { /* it can't be read, so it isn't text */ }
+  return [message, e].find((x) => typeof x === "string" && x.trim()) ?? "No reason was given.";
+}
+
 export const TALK = { id: "talk", where: "issues" }; // the conversation, standing in for a thread in the comment writes (busy, drafts, errors)

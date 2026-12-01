@@ -55,6 +55,8 @@ async function useAll(dir, { who = home, as } = {}) {
   view.openBase(s, cx, "base");
   await settle();
   const branches = s.branches.map((b) => b.ref);
+  view.open(s, 7, cx); // a PR's compare only opens while that PR is the one open
+  await settle();
   view.comparePR(s, { ...pr(7, "Two"), headRefName: s.branch }, cx);
   await show();
   return { ...got, branches, two: [view.compareTitle(s), files(), d().commits?.map((c) => c.headline), await lines()] };

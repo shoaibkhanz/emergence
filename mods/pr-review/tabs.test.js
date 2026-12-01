@@ -430,6 +430,7 @@ test("Compare branches and each PR open on Pull requests, which is where they're
   for (const id of ["rail-0", "rail-1"]) { await press(id); expect([view.tab, view.cur.entry]).toEqual(["prs", id === "rail-0" ? "local" : 7]); }
   await press("pr-compare");
   expect([view.tab, view.cur.entry]).toEqual(["prs", "local"]);
+  await press("rail-1"); // PR 7 again: its compare only opens while it's the one open
   await pick("changes");
   view.comparePR(view.cur, pr(7), cx);
   expect(view.tab).toBe("prs");
