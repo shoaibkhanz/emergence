@@ -25,7 +25,7 @@ events, name its tools' kinds, and say a transcript is gone. A new harness is a 
 prints their sub-agents and recent edits: Claude by pid → `~/.claude/sessions/<pid>.json` → `~/.claude/projects/*/
 <sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`; omp by tty → `~/.omp/agent/terminal-sessions/<tty>` → the
 session's `<session>/<Task>.jsonl` (nested a level down; `__*` skipped). Edited = Edit/Write paths plus the files a
-Bash call changed (`bashEditDiff`), omp's edit/write paths; uncommitted from `git --no-optional-locks status --porcelain -z` (no index.lock while agents commit). Each log
+Bash call changed (`bashEditDiff`), omp's edit/write paths; uncommitted from `git --no-optional-locks -c safe.bareRepository=explicit status --porcelain -z` (no index.lock while agents commit; the option: "A repo's committed Git folder" below). Each log
 is read from a byte offset kept in `data/agent-graph/subagents-2.json`, with its totals; a first read takes the
 whole log, skipping lines that hold nothing it counts (an agent's own transcript: only usage lines before its last
 8 MiB), and a finished sub-agent's entry drops the ids it deduplicated by. Metrics: Claude counts `tool_use`
@@ -48,11 +48,25 @@ included); the rest is side requests Claude Code doesn't write to the transcript
   changed logs are parsed across processes once there are 32 or more (a first scan: about 8 s for 8 GB of logs, was
   27 s on one).
 - `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
-  --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), then runs
+  --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
+  `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
   `gh pr list` or `glab mr list` and `git worktree list`.
 - Every copy shares one scan (a copy opened mid-scan waits for it), and the sessions show as soon as `scan.py`
   returns; Output fills in after `output.py`. While nothing is read yet the panel counts the seconds, and past 5 s
   says why ("The first scan reads every session these harnesses have kept…").
+
+## A repo's committed Git folder
+
+A repo can commit ordinary files (`HEAD`, `config`, `objects/`, `refs/`) that also make one of its folders a Git
+folder. Git run there uses the author's committed config, so some commands run the author's programs (filters, hooks,
+fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
+ahead/behind and branch reads and its delete and archive `status`, the bulk delete's `status`, the graph's
+ahead/behind and `subagents.py`'s `status`, and `output.py`'s `log` and `show`. It isn't on Jump's branch dates (Git
+would refuse a real bare repo too, and Jump would lose its order) or the two "commits only here" checks before a
+delete or archive (a failed one drops its warning), so those can still run a program. The other commands ran nothing
+in the tests. Git older than 2.38 isn't protected. Git can't tell this from a repo whose work folder you set yourself
+(`core.worktree`): opened from inside its Git folder, it loses its worktree list, ahead/behind, change counts and
+Usage commits. Tests: `shared/hostile_repo.py`. PR review isn't covered here.
 
 ## GitLab in the PRs panel
 
