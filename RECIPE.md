@@ -114,8 +114,9 @@ exactly one is filled: the one Enter presses (`solid`; a destructive one `blocke
 fill; the others are `raised` with an `input` border, Stop and Delete in `blocked` text. A destructive third choice
 (confirm-safe's `extra`) stands apart at the far left in `blocked` text, ← from Cancel, never selected first, with a
 `blocked` line under the box saying what it loses. A question or status sits left of the buttons (12 `muted`, two lines
-at most), so asking never changes a dialog's height. A boxed subject is `surface` with a `border`. Widths: 440 (a
-question), 560 (a card), 680 (a list or palette). Movable windows (`kind: "window"` with a `key`: drag one anywhere and it opens there next time; each
+at most; in Delete worktrees above them, at least two lines, `blocked` for a risk, and its buttons wrap), so asking
+never changes a dialog's height. A boxed subject is `surface` with a `border`. Widths: 440 (a question), 560 (a
+card), 680 (a list or palette). Movable windows (`kind: "window"` with a `key`: drag one anywhere and it opens there next time; each
 closes itself on Esc, since Herdr only does that for dialogs), centred the first time, as tall as their content where it's known
 up front, else a fixed height (or a share of the window, as the keys list's 0.9) whose lists scroll inside.
 Grouped rows (settings, the keys list) sit in one card per section: `surface`, a 1px `border`, radius 6, the header
@@ -190,28 +191,31 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     the worktree (`space.new {folder, machine}`). Inbox: ↑/↓, ↵ focuses the agent.
   - On a worktree (greyed, or an open space in a linked worktree; not a main checkout: lib.js `actionTarget`), ←
     deletes and → archives, each after `confirm-safe` (Herdr's confirm with Cancel selected: Enter alone cancels;
-    a short title, one sentence, the branch (none or unknown: the folder's name) and its path (shortened in the middle) in a box, an amber line when a space closes, and a
-    button named for the action, red for Delete). Every close gives the keyboard back to Spaces if it was there (the
-    Focus rule below; asked by a click from the terminal, it stays in the terminal), and after a `space.close`
-    Spaces takes it again 300 ms later (the next space's terminal grabs it).
-    Delete: `git symbolic-ref -q HEAD` (its branch), then `git status --porcelain` (dirty: a warning toast pointing at →, no dialog), then `space.close` if
-    open and `git worktree remove` (the branch stays). Archive: shared `spaces.archived` (JSON [machine, path] → the
-    space it closed), skipped by `addWorktrees`; reopening it in another space drops it from the archive (`reopened`).
+    a short title, one sentence, the branch (none or unknown: the folder's name) and its path (shortened in the
+    middle) in a box, an amber line when a space closes, and a button named for the action, red for Delete). Every
+    close gives the keyboard back to Spaces if it was there (the Focus rule below; asked by a click from the terminal,
+    it stays in the terminal), and after a `space.close` Spaces takes it again 300 ms later (the next space's terminal
+    grabs it).
+    Delete: `git symbolic-ref -q HEAD` (its branch), then `git status --porcelain` (dirty: a warning toast pointing
+    at →, no dialog), then `space.close` if open and `git worktree remove` (no branch is deleted). Archive:
+    shared `spaces.archived` (JSON [machine, path] → the space it closed), skipped by `addWorktrees`; reopening it in
+    another space drops it from the archive (`reopened`).
     The archive confirm also offers Delete permanently (red, at its left: ← from Cancel, then ↵), dirty or not:
-    `space.close` if open, then `git worktree remove --force` (the branch stays; the folder's uncommitted changes and
-    untracked files go). Its red line counts them from the same `git status --porcelain` (`lib.js` `forceWarn`).
-  - ⇧← anywhere in Spaces (or Delete worktrees… on a worktree's right-click) opens `worktree-sweep`, a 680px dialog
-    listing every linked worktree of the repos Spaces knows (archived ones too; never a main checkout, a bare or a
-    prunable one: `lib.js` `sweepItems`), the cursor's ticked. A 32px row: checkbox, branch (13/500), repo · open ·
-    archived (12 `dim`), then its uncommitted changes from `git status --porcelain` (a 6px `blocked` dot and "3
-    changes" in `blocked`, else "clean" `dim`; "couldn't check" counts as changed). ↑/↓ move, Space or a click ticks,
-    ↵ asks once the ticked counts are in: the line under the list becomes the question ("Delete 3 worktrees? 1 has
-    uncommitted changes: Delete skips it.") and the buttons Back (selected), Delete N clean, and at the far left in
-    red Delete permanently, including N with changes (←/→/Tab). Its `lib.js` decides (`plan`, `choices`, tested).
-    The plan goes back in shared `spaces.sweep` and `spaces-plus.sweep` runs it (the dialog is gone by then):
-    `space.close` for open ones, then `git worktree remove` one at a time, `--force` only for a changed one on the red
-    choice, dropping removed ones from `spaces.archived`; a notice says what went, what was skipped, what git refused
-    (`sweepReport`). Never a branch.
+    `space.close` if open, then `git worktree remove --force` (no branch is deleted; the folder's uncommitted changes
+    and untracked files go). Its red line counts them from the same `git status --porcelain` (`lib.js` `forceWarn`).
+  - ⇧← anywhere in Spaces (or Delete worktrees… on a worktree's right-click) opens `worktree-sweep`,
+    a dialog 70% of the window wide listing every linked worktree of the repos Spaces knows (archived ones too; never
+    a main checkout, a bare or a prunable one: `lib.js` `sweepItems`), the cursor's ticked. A 32px row: checkbox,
+    branch (13/500), repo · open · archived (12 `dim`), then its uncommitted changes from `git status --porcelain` (a
+    6px `blocked` dot and "3 changes" in `blocked`, else its commits ("1 on no branch") or "clean" `dim`; "couldn't
+    check" counts as changed; changes and commits show together; "…", never "clean", until both checks end). ↑/↓ move,
+    Space or a click ticks, ↵ asks once both checks of each ticked one end: the line under the list becomes the question
+    ("Delete 3 worktrees? 1 has uncommitted changes: Delete skips it.") and the buttons Back (selected), Delete N
+    clean, and at the far left in red Delete permanently, including N with changes (←/→/Tab). Its `lib.js` decides
+    (`plan`, `choices`, tested). The plan goes back in shared `spaces.sweep` and `spaces-plus.sweep` runs it (the
+    dialog is gone by then): `space.close` for open ones, then `git worktree remove` one at a time, `--force` only for
+    a changed one on the red choice, dropping removed ones from `spaces.archived`; a notice says what went, what was
+    skipped, what git refused (`sweepReport`). Never a branch.
   - Right-click on a worktree opens `row-menu` (Herdr's `menu` has fixed items): Open (greyed) or Rename and Close
     space (open), then Archive worktree… (→), Delete worktree… (←) and Delete worktrees… (⇧←), which run
     `spaces-plus.ask-archive` / `ask-delete` / `ask-sweep`; the target waits in `menuFor`. Main checkouts keep Herdr's space menu.

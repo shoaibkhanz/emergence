@@ -4,7 +4,7 @@
 //   name, path: what it acts on (a branch) and where, in a mono box (the path with home as ~, shortened in the middle);
 //   action: the button's verb ("Delete"); danger: draw it in the blocked colour;
 //   warn (optional): a second consequence, on its own line with an amber dot; note (optional): another such line
-//   (Spaces: commits only on the branch, which keeps them);
+//   (Spaces: commits only on its branch, which keeps them, or on no branch, or that it couldn't check);
 //   extra (optional): { action, warn, command }, a destructive third choice: a red button at the far left, reached by
 //   ← from Cancel (Tab wraps to it too), never selected when the dialog opens; its warn is a red line under the box.
 // Every close (Confirm, Cancel, Esc) gives the keyboard back to where it was (shared emergence.over).

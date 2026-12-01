@@ -183,7 +183,7 @@ While a section has the keyboard, its heading says what the keys do on the selec
 
 - **Spaces**: every worktree under its repo, with ↑/↓ commits and agent status. Worktrees with no space open fold into
   **Other worktrees** (→ or ↵ lists them greyed, ↵ opens one); its **Clean up…** opens the bulk delete with the merged ones ticked.
-  On a worktree, ← deletes it (`git worktree remove`; refused with uncommitted changes, branch kept) and → archives it
+  On a worktree, ← deletes it (`git worktree remove`; refused with uncommitted changes, any branch kept) and → archives it
   (hidden, still on disk; reopen from ⌘E). Right-click for the same. Both ask first (Cancel selected), then leave
   the keyboard in Spaces.
 - **Inbox**: every agent waiting on you (and how many need an answer), newest first, including a blocked sub-agent another agent started (click to
@@ -194,7 +194,8 @@ While a section has the keyboard, its heading says what the keys do on the selec
   by folder); a globe means your network can reach it. Click (or ↵) for its card: address, agent, command, uptime, CPU
   and memory, with Open, Go to agent and Stop (asks first, and checks the process still holds the port).
   Deleting a clean worktree whose branch has commits nowhere else (not pushed or merged) says so in amber; the branch
-  keeps them. ⇧← ticks several worktrees to delete at once.
+  keeps them. If they're on no branch or remote, deleting leaves them behind: it says that, or that it couldn't check. ⇧←
+  ticks several worktrees to delete at once.
 - **Side chats**: each open side chat and its state. Ports and Side chats take no room while they're empty.
 - **Show or hide** the Inbox, Ports and Side chats in Settings. With the Inbox hidden, ⌘⇧I goes straight to the first
   agent waiting on you; with Ports hidden, nothing checks for servers.

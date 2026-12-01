@@ -100,23 +100,39 @@ safe.**
 - **The bulk delete** also reads each worktree's branch first, with the same rule (its own `headOf`; a test keeps the
   two the same). The branch in Spaces' list can be old, so only the row's name uses it, and that can differ from the
   branch in its tooltip, which is the one just read. When the branch is unknown, the commits check doesn't run, its
-  commits count as not checked, and nothing says that branches stay. With no changes, a row says "1 not merged" when
-  its branch has the commits, "1 on no branch" when none has, or "commits not checked".
+  commits count as not checked, and nothing says that branches stay.
+- **A row in the bulk delete** shows its changes, its commits, or both, such as "1 change · 1 on no branch". Its
+  commits are "1 not merged" when its branch has them, "1 on no branch" when none has, or "commits not checked". With
+  no changes, it says "…" until its commits check ends, and "clean" only if that finds none. With changes, it shows
+  only those until then. A long name is cut off first, with "…".
+- **↵ and Delete… wait** until `status` and the commits check have both ended for every ticked worktree, but never for
+  an unticked one. A worktree's three reads run one after another, and Herdr stops each after 30 seconds by default,
+  so they always end. A check that fails counts as not checked.
 - **The branch can still change before the delete,** or before the commits check: Spaces reads it just before its
   dialog opens, and the bulk delete as its dialog opens. If a worktree is detached and gets a commit after that, either
   dialog can still say that its branch keeps that commit, or that its branch stays.
+  A commit made after the commits check isn't counted, so neither dialog warns about it.
 - **The line under the list and the question** start with what matters most: (1) commits on no branch, (2) changes,
-  which Delete skips, (3) failed checks, (4) commits that a branch keeps, (5) that the branches stay, only when that's
-  known for every ticked worktree (above). Only the question says (5): the line of instructions at the top
-  and the notice afterwards never do (with nothing skipped or refused, the notice is only its title). Changed
-  worktrees' commits go only with Delete permanently, so the question counts them apart: "1 leaves commits on no
-  branch (3 if permanent)". If any `status` failed, part 2 says "changed or unchecked".
-- **Both have two lines of fixed height, and the rest is cut off, with no "…".** The dialog is 70% of the window, so
-  a line is `0.7 × window ÷ zoom − 48` px wide. With up to 99 worktrees, parts 1 to 3 fit in a window 800 px wide at
-  zoom 1.2 (419 px a line), with 8% to spare. That was measured in macOS's own font at 12 px, not in Geist. Parts 4
-  and 5 can be cut off there.
+  which Delete skips, (3) failed checks, (4) commits that a branch keeps, (5) that the folders go, and that their
+  branches stay only when that's known for every ticked worktree (above). Only the question says (5), in the singular
+  for one worktree, and not with changes: the line of instructions at the top and the notice afterwards never say that
+  branches stay (with nothing skipped or refused, the notice is only its title). Changed worktrees' commits go only
+  with Delete permanently, so the question counts them apart: "1 leaves commits on no branch (3 if permanent)". If any
+  `status` failed, part 2 says "changed or unchecked".
+- **The question is red** if any ticked worktree has changes, couldn't be checked for changes or commits, or has
+  commits on no branch. Otherwise, it's muted, as the line always is.
+- **Both are at least two lines tall, and grow if they need to,** so no words are cut off: the list gives up the room.
+  The dialog is 70% of the window, so a line is `0.7 × window ÷ zoom − 48` px wide. With up to 99 worktrees, parts 1
+  to 3 fit two lines in a window 800 px wide at zoom 1.2 (419 px a line), with 8% to spare, so the list doesn't move
+  for them. That was measured in macOS's own font at 12 px, not in Geist. Parts 4 and 5 can add a line there.
+- **The buttons wrap when they don't fit in one row:** Delete permanently stays at the left of the first line, and
+  Back and Delete go together at the right of the next. Below about 575 px at zoom 1.2, the window is too narrow even
+  for Delete permanently by itself.
 - The buttons, the first selection, the skipped worktrees and `--force` still go by `status` alone.
-- **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them until Git cleans them up (two weeks by default), `git show <id>` shows a commit's message, to find yours by, and `git branch <name> <id>` keeps it; this isn't guaranteed.
+- **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them
+  until Git cleans them up (by default, that can be any written over two weeks ago, even right after the delete),
+  `git show <id>` shows a commit's message, to find yours by, and `git branch <name> <id>` keeps it; this isn't
+  guaranteed. Packed commits weren't tested.
 
 ### Limits
 
@@ -135,6 +151,16 @@ safe.**
 - **Ordinary partial clones:** Git can still download what's missing from their remote.
 - **Programs you set up** yourself (filters, hooks, fsmonitor, and diff, merge and other drivers, in your own or the
   clone's own config) still run.
+
+What the delete dialogs can't promise (the first four are also on `main`):
+- **"On a remote" means this computer's last copy of it.** If the server's branch is gone, a later `fetch --prune` can
+  remove the last thing that kept those commits.
+- **A branch that's a symbolic ref** to `HEAD`, or to a ref that goes with the worktree, counts as keeping them.
+- **Submodules:** Delete permanently also removes a submodule's own commits, even if the main repo's branch names
+  them. The dialog says nothing about them.
+- **A worktree inside another's ignored folder:** deleting the outer one also deletes the inner one, with its unsaved
+  files.
+- **Recovering commits isn't guaranteed** (above).
 
 ## GitLab in the PRs panel
 

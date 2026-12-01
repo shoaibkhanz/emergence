@@ -1,9 +1,11 @@
 // Delete several worktrees at once: a dialog Spaces opens, 70% of the window wide (⇧← in Spaces, or "Delete
-// worktrees…" on a worktree's right-click), props { items, ticked } from spaces-plus lib's sweepItems. Each row: a checkbox, the
-// branch, its repo (and "open" / "archived"), its uncommitted changes and Open (O: go there, to look first), counted here with `git status --porcelain`
-// (red dot and count; "clean"). ↑/↓ move, Space or a click ticks, ↵ asks: the line under the list turns into the
-// question and the buttons into Back (selected), Delete N clean and, at the far left in red, Delete permanently,
-// including N with changes (←/→/Tab as confirm-safe). The plan (lib.js) goes to Spaces in shared "spaces.sweep",
+// worktrees…" on a worktree's right-click), props { items, ticked } from spaces-plus lib's sweepItems. Each row: a
+// checkbox, the branch, its repo (and "open" / "archived"), its state and Open (O: go there, to look first). The
+// state: uncommitted changes, counted here with `git status --porcelain` (red dot and count), and the commits check's
+// mark (amber dot), or both; "clean" when neither. ↑/↓ move, Space or a click ticks, ↵ asks once each ticked one's
+// checks end: the line under the list turns into the question (red for a risk) and the buttons into Back (selected),
+// Delete N clean and, at the far left in red, Delete permanently, including N with changes (←/→/Tab as confirm-safe;
+// they wrap when they don't fit). The plan (lib.js) goes to Spaces in shared "spaces.sweep",
 // then spaces-plus.sweep removes them (it outlives this dialog): plain `git worktree remove`, --force only for the
 // changed ones and only on the red choice. Never a branch. Closing gives the keyboard back (shared emergence.over).
 
