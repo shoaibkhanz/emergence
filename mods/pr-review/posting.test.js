@@ -11,6 +11,10 @@ const { default: PrReview } = await import("./main.js");
 
 let view, queue, timers, hands, said, keys, released, scrolls, thrown, hidden, folder, held; // held: the read not answered yet
 let notes, frames; // Herdr's messages, and the redraws asked for
+// The time (Date.now() too) and what sleeps in it, how many draws shared() is behind, every draw so far and each value
+// set since, the other copies of the view, and whether a draw's bodies start last first.
+let clock = 0, naps, lag, draws, saved, copies, backwards;
+const FRAME = 16; // a sleep this short is over at once; a longer one ends when later() gets to it
 
 // An element that draws what when() adds, keeps its handlers by its id, and the text it's given.
 const element = () => {
@@ -36,11 +40,17 @@ function textBox({ placeholder, value: text = "" } = {}) {
     enter: () => on.submit({ secondary: true }, cx) }; // ⌘Enter
 }
 
-const cx = { notify() { frames++; }, stop_propagation() {}, sleep: async () => {}, spawn: (f) => { queue.push(() => f(cx)); },
+const cx = { notify() { frames++; }, stop_propagation() {}, spawn: (f) => { queue.push(() => f(cx)); },
+  sleep: (ms) => (ms > FRAME ? new Promise((ok, fail) => naps.push({ due: clock + ms, ok, fail })) : Promise.resolve()),
   focus_handle: () => ({ focus: () => { keys = "view"; }, is_focused: () => keys === "view" }),
   timer: { every: (ms, fn) => timers.push({ ms, fn }), after() {} } };
-const start = (bodies) => bodies.forEach((body) => Promise.resolve(body()).catch((e) => thrown.push(e.message)));
+const start = (bodies) => (backwards ? bodies.toReversed() : bodies).forEach((body) => Promise.resolve(body()).catch((e) => thrown.push(e.message)));
 const tick = () => new Promise((ok) => setImmediate(ok)); // after every promise already answered; a setTimeout takes 1 ms
+// A copy of the view whose draws are counted, for shared().
+function counted(copy) {
+  const { render } = copy;
+  return Object.assign(copy, { render: (c) => { draws++; return render.call(copy, c); } });
+}
 
 let spies = [], hadWindow, hadHerdr;
 beforeAll(() => {
@@ -50,6 +60,8 @@ beforeAll(() => {
   spies = [...["v_flex", "h_flex"].map((name) => spyOn(base, name)), ...["div", "svg"].map((name) => spyOn(kit, name)), spyOn(base.Textarea, "new"), spyOn(base.Input, "new")];
   spies.forEach((spy) => spy.mockImplementation(element));
   for (const kind of [base.InputState, base.TextareaState]) spies.push(spyOn(kind, "new").mockImplementation(textBox));
+  const began = Date.now();
+  spies.push(spyOn(Date, "now").mockImplementation(() => began + clock));
 });
 afterAll(() => {
   spies.forEach((spy) => spy.mockRestore());
@@ -135,12 +147,13 @@ async function fresh() {
   [queue, timers, calls, thrown, scrolls, released, hidden, keys, held] = [[], [], [], [], 0, 0, false, "terminal", null];
   [notes, frames] = [[], 0];
   now = { head: {}, diff: {}, commits: [] };
-  const saved = {};
-  stand.herdr = { props: () => ({ panel: true }), theme: () => colors, settings: () => ({ zoom: 1 }), shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; },
+  [clock, naps, lag, draws, saved, copies, backwards] = [0, [], 0, 0, {}, [], false];
+  stand.herdr = { props: () => ({ panel: true }), theme: () => colors, settings: () => ({ zoom: 1 }),
+    shared: (k) => saved[k]?.findLast((set) => set.draw <= draws - lag)?.value, setShared: (k, value) => { saved[k] = [...(saved[k] ?? []), { draw: draws, value }]; },
     panes: () => [], spaces: () => [], run() {}, nextCommand: () => new Promise(() => {}), focused: () => ({ cwd: folder, space: "s" }),
     layout: () => ({ id: "panel", hidden, children: [{ id: "panel-body", active: "prs" }] }), notify: (m) => { notes.push(m); },
     exec: async (_cmd, _args, { cwd }) => (cwd.startsWith("/r/") ? { code: 0, stdout: `${cwd}\n`, stderr: "" } : { code: 128, stdout: "", stderr: "not a git repository" }) };
-  view = new PrReview();
+  view = counted(new PrReview());
   view.init({}, cx);
   Object.assign(view, { width: 1400, talkScroll: { scroll_to_item: () => { scrolls++; } } });
   for (const name of ["a", "b"]) view.repos.set(`null|/r/${name}`, { id: ID[name], name, state: "open", search: "", diffs: new Map(), scroll: {}, entry: null, cursor: 0,
@@ -813,7 +826,8 @@ function useGh(both) {
     return new Promise((ok) => posts.push({ to: args[1] === "graphql" ? args.at(-1) : `${args[2]} ${args[3]}`, posted: () => ok(answered({})), refused: () => ok(refusal("refused")) }));
   };
 }
-const pressLink = (repo, number) => { stand.herdr.setShared("pr-review.open", { repo: `/r/${repo}`, number, at: Date.now() + ++links }); draw(); };
+const sendLink = (repo, number) => stand.herdr.setShared("pr-review.open", { repo: `/r/${repo}`, number, at: Date.now() + ++links });
+const pressLink = (repo, number) => { sendLink(repo, number); draw(); };
 const link = async (repo, number) => { pressLink(repo, number); await settle(); };
 const ends = async (how, i = lookups.length - 1) => { lookups[i][how](); await settle(); };
 const hideAndShow = async () => { hidden = true; draw(); hidden = false; draw(); await settle(); };
@@ -1191,5 +1205,191 @@ test("link: in a narrow panel, Compare branches opened and left before the defau
   await tap("pr-back");
   await named();
   expect([went, at(), view.cur.level, thrown]).toEqual([["clocal", "c5"], "c5", "pr", []]);
+});
+
+// ---- a link's request: only the one that was taken is cleared, a second after it's taken ----
+// The panel shows a's PR 7. One link is to a's PR 8, the next to b's PR 7.
+
+const CLEAR = 1000, WINDOW = { placed: true, overlay: "w1" };
+const request = () => saved["pr-review.open"]?.at(-1)?.value ?? null; // what's really there, whatever a copy sees yet
+// Time passes: every sleep that's due ends, and all that follows.
+async function later(ms) {
+  clock += ms;
+  const due = naps.filter((nap) => nap.due <= clock);
+  naps = naps.filter((nap) => nap.due > clock);
+  due.forEach((nap) => nap.ok());
+  await settle();
+}
+// Enough draws of every copy for shared() to catch up, and what each draw starts runs before the next.
+const redraw = async () => { for (let i = 0; i <= lag; i++) { draw(); copies.forEach((other) => other.render(cx)); await settle(); } };
+const taken = () => { for (let i = 0; i <= lag; i++) draw(); }; // the same for the panel alone, and nothing it starts has run
+const linkTo = async (repo, number) => { sendLink(repo, number); await redraw(); };
+// Another copy of the view, with the same repos loaded: a second panel, or the window. Its own opens are in its went.
+function copy(as = { panel: true }) {
+  const { props } = stand.herdr;
+  stand.herdr.props = () => as;
+  const other = counted(new PrReview());
+  other.init({}, cx);
+  stand.herdr.props = props;
+  const { open } = other;
+  Object.assign(other, { width: 1400, went: [], open: (s, entry, ...more) => { other.went.push(`${s.name}${entry}`); return open.call(other, s, entry, ...more); } });
+  for (const [key, s] of view.repos) other.repos.set(key, { ...s, diffs: new Map(), entry: null, parked: null, sel: null });
+  copies.push(other);
+  return other;
+}
+// Where a copy is, and how often it opened that PR.
+const has = (v, pr) => ({ at: `${v.cur.name}${v.cur.entry ?? ""}`, opened: v.went.filter((x) => x === pr).length });
+const ONCE = (pr) => ({ at: pr, opened: 1 });
+
+// What's done, and what's seen: the same whether shared() is up to date or 5 draws behind, and whichever of a draw's
+// bodies starts first.
+const REQUESTS = {
+  "a second link before the panel's drawn: only its PR opens, and it's cleared a second after": [async () => {
+    sendLink("a", 8);
+    sendLink("b", 7);
+    await redraw();
+    const then = [has(view, "b7"), went.includes("a8"), request()?.number];
+    await later(CLEAR);
+    await redraw();
+    return [then, request()];
+  }, [[ONCE("b7"), false, 7], null]],
+  "a second link once the first is taken, before anything that started has run: it isn't erased, and its PR opens": [async () => {
+    sendLink("a", 8);
+    taken();
+    sendLink("b", 7);
+    await settle();
+    await redraw();
+    const then = [has(view, "b7"), request()?.number];
+    await later(CLEAR);
+    await redraw();
+    return [then, request(), has(view, "b7")];
+  }, [[ONCE("b7"), 7], null, ONCE("b7")]],
+  "a second link while the panel's hidden, once the first is taken: it isn't erased, and its PR opens when the panel shows": [async () => {
+    sendLink("a", 8);
+    taken();
+    hidden = true;
+    draw();
+    sendLink("b", 7);
+    await settle();
+    hidden = false;
+    await redraw();
+    return [has(view, "b7"), request()?.number];
+  }, [ONCE("b7"), 7]],
+  "a second link during the first one's wait: the first one's clearing leaves it, and its own clears it": [async () => {
+    await linkTo("a", 8);
+    await later(CLEAR / 2);
+    await linkTo("b", 7);
+    const then = [has(view, "b7"), has(view, "a8").opened];
+    await later(CLEAR / 2);
+    await redraw();
+    const left = request()?.number;
+    await later(CLEAR / 2);
+    await redraw();
+    return [then, left, request(), has(view, "b7")];
+  }, [[ONCE("b7"), 1], 7, null, ONCE("b7")]],
+  "a second link after the first one's wait: each is cleared, and each PR opens once": [async () => {
+    await linkTo("a", 8);
+    const first = [has(view, "a8"), request()?.number];
+    await later(CLEAR);
+    await redraw();
+    const cleared = request();
+    await linkTo("b", 7);
+    const then = [has(view, "b7"), request()?.number];
+    await later(CLEAR);
+    await redraw();
+    return [first, cleared, then, request()];
+  }, [[ONCE("a8"), 8], null, [ONCE("b7"), 7], null]],
+  "Open in window once a link is taken, before anything that started has run: what the window is sent isn't erased, and it opens that PR once": [async () => {
+    sendLink("a", 8);
+    taken();
+    view.popOut();
+    const win = copy(WINDOW);
+    await settle();
+    await redraw();
+    return [request()?.number, has(win, "a7")];
+  }, [7, ONCE("a7")]],
+  "Open in window within a second of a link, with text on its PR: the link's clearing leaves what the window is sent, and the text stays": [async () => {
+    await linkTo("a", 8);
+    view.talkBox.type(TALK);
+    await later(CLEAR / 2);
+    view.popOut();
+    const win = copy(WINDOW);
+    await redraw();
+    await later(CLEAR / 2);
+    await redraw();
+    return [request()?.number, win.cur.entry, [...new Set(win.went)], at(), view.talkBox.value()];
+  }, [8, 8, ["a8"], "a8", TALK]],
+  "the same link pressed again within a second, with text on its PR: the text stays, and the second request is cleared by its own wait": [async () => {
+    await linkTo("a", 8);
+    view.talkBox.type(TALK);
+    await later(CLEAR / 2);
+    await linkTo("a", 8);
+    await later(CLEAR / 2);
+    await redraw();
+    const left = request()?.number;
+    await later(CLEAR / 2);
+    await redraw();
+    return [left, request(), at(), view.talkBox.value()];
+  }, [8, null, "a8", TALK]],
+  "a second panel: the link's PR opens once in each, and a third one opened after the wait doesn't take it": [async () => {
+    const second = copy();
+    await redraw();
+    await linkTo("a", 8);
+    const both = [has(view, "a8"), has(second, "a8")];
+    await later(CLEAR);
+    await redraw();
+    const third = copy();
+    await redraw();
+    return [both, request(), has(view, "a8"), has(second, "a8"), third.went];
+  }, [[ONCE("a8"), ONCE("a8")], null, ONCE("a8"), ONCE("a8"), []]],
+  "a panel opened or reloaded during the wait: the link's PR opens there once, and nowhere again": [async () => {
+    await linkTo("a", 8);
+    await later(CLEAR / 2);
+    const opened = copy();
+    await redraw();
+    const then = has(opened, "a8");
+    await later(CLEAR / 2);
+    await redraw();
+    const cleared = request();
+    await later(CLEAR);
+    await redraw();
+    return [then, cleared, request(), has(opened, "a8"), has(view, "a8")];
+  }, [ONCE("a8"), null, null, ONCE("a8"), ONCE("a8")]],
+  "a window opened during the wait, and one after it: the first opens the link's PR once, and the second doesn't": [async () => {
+    await linkTo("a", 8);
+    await later(CLEAR / 2);
+    const during = copy(WINDOW);
+    await redraw();
+    await later(CLEAR / 2);
+    await redraw();
+    const after = copy(WINDOW);
+    await redraw();
+    return [has(during, "a8"), request(), after.went, has(view, "a8")];
+  }, [ONCE("a8"), null, [], ONCE("a8")]],
+  "the wait is stopped: the request stays, the panel doesn't take it again, and a window does only for 30 seconds": [async () => {
+    await linkTo("a", 8);
+    naps.splice(0).forEach((nap) => nap.fail(new Error("stopped")));
+    await settle();
+    await hideAndShow();
+    await later(29000);
+    const soon = copy(WINDOW);
+    await redraw();
+    await later(2000);
+    const late = copy(WINDOW);
+    await redraw();
+    return [thrown.splice(0), request()?.number, has(view, "a8"), has(soon, "a8"), late.went];
+  }, [["stopped"], 8, ONCE("a8"), ONCE("a8"), []]],
+};
+const EVERY = [[0, false], [0, true], [5, false], [5, true]]; // how far shared() is behind, and whether a draw's bodies start last first
+for (const [what, [steps, want]] of Object.entries(REQUESTS)) test(`request: ${what}`, async () => {
+  const got = [];
+  for (const [i, [behind, lastFirst]] of EVERY.entries()) {
+    if (i) await fresh(); // the first is set up already
+    [lag, backwards] = [behind, lastFirst];
+    useGh();
+    view.went = went;
+    got.push([...await steps(), thrown]);
+  }
+  expect(got).toEqual(EVERY.map(() => [...want, []]));
 });
 
