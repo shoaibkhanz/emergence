@@ -4,15 +4,15 @@
 // `branches`: key -> the branch just read, never the item's saved one; null: detached; missing: unknown, or not read yet.
 
 const s = (n) => (n === 1 ? "" : "s");
-// Anything but a known 0 counts as changed: Git refuses to remove it without --force.
+// Anything but a known 0 counts as changed, also when only `status` failed: Git might remove that one without --force.
 const changed = (counts, key) => counts[key] !== 0;
 // Detached, with commits that no branch or remote has: deleting leaves them behind.
 const lost = (key, only, branches) => branches[key] === null && only[key] > 0;
 // Its commits weren't checked: the check failed, or its count or its branch read is missing or odd (that can't be once
 // both checks have ended, but then it's never safe).
 const unsure = (key, only, branches) => !Number.isInteger(only[key]) || only[key] < 0 || branches[key] === undefined;
-// Whether a worktree could lose work. The one rule for the plan, the buttons, the question and its colour. Commits
-// that its own branch keeps aren't a risk.
+// Whether the checks find a worktree at risk. The one rule for the plan, the buttons, the question and its colour.
+// Commits that its own branch keeps don't count. One that isn't at risk can still lose work, such as ignored files.
 const atRisk = (key, counts, only, branches) => changed(counts, key) || unsure(key, only, branches) || lost(key, only, branches);
 
 // The selected button after a key, of `n` in a row: ←/→ move and stop at the ends, Tab wraps (as confirm-safe).
@@ -31,9 +31,9 @@ export function tick(ticked, key) {
   return next;
 }
 
-// What a delete does with the ticked items. Delete skips each one that could lose work, and removes the rest with
-// plain `git worktree remove` (git checks again). With `force` (the red choice), all go: with --force only the changed
-// ones, as git refuses them without it.
+// What a delete asks git to do with the ticked items. Delete skips each one at risk, and the rest go with plain
+// `git worktree remove` (git checks for changes again). With `force` (the red choice), none is skipped, and --force is
+// only for the changed ones: git refuses the changes it sees without it. Git can still refuse some, such as locked ones.
 export function plan(items, ticked, counts, only, branches, force) {
   const picked = items.filter((it) => ticked.has(it.key)), risk = (it) => atRisk(it.key, counts, only, branches);
   return {
@@ -66,10 +66,10 @@ export function commitsMark(n, branch) {
   return [`${n} on no branch`, `${n} commit${s(n)} here ${n === 1 ? "is" : "are"} on no branch or remote: deleting leaves ${n === 1 ? "it" : "them"} behind.`];
 }
 
-// How many are ticked (n) and could lose work (r): they have commits on no branch (a), have changes or couldn't be
+// How many are ticked (n) and at risk (r): they have commits on no branch (a), have changes or couldn't be
 // checked for them (b; `failed` of them couldn't), or their commits weren't checked (c; u of those checks failed: the
 // line says only those, as it also shows before a check ends). One worktree can be in more than one. And how many are
-// on a branch that was just read (stay: that's said only when none could lose work, so each one's commits check gave
+// on a branch that was just read (stay: that's said only when none is at risk, so each one's commits check gave
 // a number; HEAD can name a branch that doesn't exist, and that check fails without one), or have commits that only
 // their branch has (kept).
 function facts(items, ticked, counts, only, branches) {
@@ -88,8 +88,8 @@ export function tally(items, ticked, counts, only, branches) {
     u && `${u} not checked for commits`, kept && `${kept} with commits only on ${kept === 1 ? "its branch" : "their branches"}`].filter(Boolean).join(" · ");
 }
 
-// The confirm's question: how many Delete skips, and why (when all could lose work, there's no plain Delete), then the
-// commits that a branch keeps. With nothing to lose, that the folders go, and that the branches stay if that's known.
+// The confirm's question: how many Delete skips, and why (when all are at risk, there's no plain Delete), then the
+// commits that a branch keeps. With none at risk, that the folders go, and that the branches stay if that's known.
 // Up to the reasons, it's shorter than what was measured to fit two lines in a window 800 px wide at zoom 1.2
 // (lib.test.js). A longer one grows, and then the list moves.
 export function question(items, ticked, counts, only, branches) {
@@ -106,8 +106,8 @@ export function question(items, ticked, counts, only, branches) {
   return [`Delete ${n}?`, ...why, keeps].filter(Boolean).join(" ");
 }
 
-// The confirm's buttons, [label, what], left to right, for `r` of `n` that could lose work, and the selected one:
-// Back, never the red one. The red one removes all, so it's there whenever one could lose work; Delete, the rest.
+// The confirm's buttons, [label, what], left to right, for `r` of `n` at risk, and the selected one: Back, never
+// the red one. The red one skips none, so it's there whenever one is at risk. Delete skips those at risk.
 export function choices(n, r) {
   const list = [
     ...(r ? [[n === 1 ? "Delete permanently" : `Delete all ${n} permanently`, "force"]] : []),
