@@ -75,7 +75,7 @@ export const subcommand = (args) => parts(args).command;
 export const asks = (args, ...words) => words.every((word) => args.includes(word));
 
 // Each command the Git log may use, and every option it may have, so a new one has to be added here on purpose. "--x="
-// takes any value, `before` goes before the name, and `names` is how many arguments that aren't options it may have.
+// takes any value, `before` goes before the name (as --no-replace-objects can in all of them), and `names` is how many arguments that aren't options it may have.
 // Nothing is an option after "--end-of-options" or "--". (Only git-read.js uses merge-tree.)
 const ALLOWED = {
   "for-each-ref": { options: ["--format="] },
@@ -100,5 +100,5 @@ export function allowed(args) {
   const end = rest.findIndex((arg) => arg === "--end-of-options" || arg === "--");
   const used = (end < 0 ? rest : rest.slice(0, end)).filter((arg) => arg.startsWith("-"));
   const known = (arg) => options.some((option) => (option.endsWith("=") ? arg.startsWith(option) : arg === option));
-  return before.every((option) => first.includes(option)) && used.every(known) && rest.filter((arg) => !arg.startsWith("-")).length <= names;
+  return before.every((option) => option === "--no-replace-objects" || first.includes(option)) && used.every(known) && rest.filter((arg) => !arg.startsWith("-")).length <= names;
 }

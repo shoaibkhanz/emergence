@@ -26,6 +26,10 @@ function failure({ code, stderr }) {
   return new Error((lines.find((line) => line.startsWith("fatal: ")) ?? lines[0]) || `Git stopped with code ${code}`);
 }
 
+// Every read goes through this, so it shows what's really in the repo, not what `git replace` would show instead. It
+// doesn't turn off a grafts file (.git/info/grafts): no option does.
+const asStored = (git) => (args) => git(["--no-replace-objects", ...args]);
+
 // All of Git's answer, or an error. It's never part of an answer.
 async function ask(git, args) {
   const answer = await git(args);
@@ -81,8 +85,9 @@ export function logArgs({ refs, author, agent, since, path, text }, limit, head 
 }
 
 // The full ID of the commit whose ID starts with `text`, or null. Rejects if Git can't be run.
-export async function findCommit(git, text) {
+export async function findCommit(given, text) {
   if (!/^[0-9a-f]{4,64}$/i.test(text)) return null;
+  const git = asStored(given);
   const { code, stdout } = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${text}^{commit}`]);
   const oid = code === 0 ? stdout.trim() : "";
   return FULL_ID.test(oid) && oid.startsWith(text.toLowerCase()) ? oid : null; // a branch called cafe isn't an ID
@@ -162,7 +167,8 @@ async function findCommits(git, filter, limit, head, pause) {
 // Uncommitted changes aren't rows here: adding them (withUncommitted) means working out overLimit and lanes again.
 // The refs can change while it reads. The default branch and `unpushed` are read after the log, so a branch that has
 // moved on since gives no tip, not an old one. Take the fingerprint BEFORE this read, or that change is never noticed.
-export async function readLog(git, filter, limit, pause) {
+export async function readLog(given, filter, limit, pause) {
+  const git = asStored(given);
   const [head, before, refs] = await Promise.all([headExists(git), remoteState(git), currentIds(git, filter.refs)]);
   const wanted = { ...filter, refs };
   const { lines } = logArgs(wanted, limit, head);
@@ -217,7 +223,8 @@ async function countEach(git, baseOid, branches) {
 // Branches, remote branches and tags, each at the commit it leads to (one that leads to none is left out), with how far
 // each branch is from `base` (from defaultBase). `ahead` and `behind` are null for tags, and whenever they're unknown.
 // It rejects unless the whole list came back.
-export async function readBranches(git, base) {
+export async function readBranches(given, base) {
+  const git = asStored(given);
   const format = "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)";
   const listed = (await askLines(git, ["for-each-ref", format, "refs/heads", "refs/remotes", "refs/tags"])).flatMap((line) => {
     const [ref, type, id, innerType, inner] = line.split("\0");
@@ -248,7 +255,8 @@ async function worktreeState(git, path) {
 // Text that changes when the log would: the refs, and each worktree's HEAD and number of changed files. `worktrees`
 // comes from parseWorktrees. It rejects when the refs can't be read: that's unknown, not a change. It never looks at
 // the objects in .git, so a conflict check can't change it.
-export async function fingerprint(git, worktrees) {
+export async function fingerprint(given, worktrees) {
+  const git = asStored(given);
   const [refs, states] = await Promise.all([
     askLines(git, ["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes", "refs/tags"]),
     fewAtATime(worktrees.filter(({ bare, prunable }) => !bare && !prunable), ({ path }) => worktreeState(git, path)),

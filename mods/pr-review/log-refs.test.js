@@ -18,7 +18,7 @@ test("findCommit: a commit by its ID, short or whole, and null for a word, a nam
   for (const text of ["HEAD", "main", "--all", "abc", "", `${one}\n`, "a".repeat(65), `${one}^`, "--exec", "^abcd"]) expect(await findCommit(git, text)).toBeNull();
   expect(calls.length).toBe(before); // Git isn't asked
   expect(await findCommit(git, "deadbeef")).toBeNull();
-  expect(calls.at(-1)).toEqual(["rev-parse", "--verify", "--quiet", "--end-of-options", "deadbeef^{commit}"]);
+  expect(calls.at(-1)).toEqual(["--no-replace-objects", "rev-parse","--verify", "--quiet", "--end-of-options", "deadbeef^{commit}"]);
   g("branch", "cafe"); g("tag", "deadbeef");
   expect([await findCommit(git, "cafe"), await findCommit(git, "deadbeef")]).toEqual([null, null]); // names, not IDs
   expect(await findCommit(git, g("rev-parse", "HEAD^{tree}"))).toBeNull();
@@ -123,11 +123,11 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
   const worktrees = Array.from({ length: 9 }, (_, i) => ({ path: `/w${i}` }));
   let now = 0, most = 0;
   const git = (status, refs = { code: 0, stdout: "a refs/heads/a \n", stderr: "" }) => async (args) => {
-    if (args[0] === "for-each-ref") return refs;
+    if (subcommand(args)[0] === "for-each-ref") return refs;
     most = Math.max(most, ++now);
     await Bun.sleep(1);
     now--;
-    return status(args[1]);
+    return status(args[args.indexOf("-C") + 1]);
   };
   const ok = (head, extra = "") => ({ code: 0, stdout: `# branch.oid ${head}\0# branch.head main\0${extra}`, stderr: "" });
   const first = await fingerprint(git((path) => { if (path === "/w3") throw null; return path === "/w4" ? { code: 128, stdout: "", stderr: "" } : ok("a"); }), worktrees);
