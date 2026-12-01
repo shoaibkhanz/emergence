@@ -12,7 +12,7 @@ const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "ho
   "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "settings", "shared", "spaces", "terminals", "theme",
   "watchFolder", "window"];
 mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => stand.herdr[name]?.(...a)])));
-mock.module("gpui-kit", () => ({ View: class {}, div: () => el, svg: () => el, image: () => el }));
+mock.module("gpui-kit", () => ({ View: class {}, div: () => el, svg: () => el, image: () => el, PathBuilder: class {} }));
 mock.module("gpui-base", () => ({ v_flex: () => el, h_flex: () => el, Input: { new: () => el }, InputState: { new: () => stand.input },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return el; } }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, TextView: { markdown: () => el }, Editor: { new: () => el },
   EditorState: { new: () => ({ release() {} }) } }));

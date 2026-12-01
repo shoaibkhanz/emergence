@@ -44,7 +44,9 @@ async function facts(on, cwd) {
     const r = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--abbrev-ref", "HEAD"], { cwd, on });
     const f = r.code === 0 ? parseRevParse(r.stdout) : null;
     if (f?.branch) {
-      const ab = await exec("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on });
+      // Stops Git using a folder that a repo's ordinary files also make a Git folder: its author's config could name a
+      // download program, which this would run. Git older than 2.38 isn't protected.
+      const ab = await exec("git", ["-c", "safe.bareRepository=explicit", "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on });
       if (ab.code === 0) [f.ahead, f.behind] = ab.stdout.trim().split(/\s+/).map(Number);
     }
     return f;

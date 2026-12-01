@@ -14,6 +14,8 @@ sys.path.insert(0, HERE)
 import subagents as sa  # noqa: E402
 import transcripts as tr  # noqa: E402
 from adapters import claude, omp  # noqa: E402
+sys.path.insert(1, os.path.join(HERE, "..", "..", "shared"))
+from hostile_repo import programs_run  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "detail.json")
 
@@ -711,6 +713,12 @@ class ProtocolTest(Base):
         out = sa.scan([{"address": "t1", "pid": "x", "harness": "claude"}, {"address": "t3", "harness": "codex"}], env(self.home))
         self.assertIn("error", out["agents"]["t1"])
         self.assertNotIn("t3", out["agents"])  # not a harness v1 reads
+
+    def test_status_in_a_committed_git_folder_runs_none_of_its_programs(self) -> None:
+        def status(kit: str) -> None:
+            sa.real_env().git_status(kit)
+        self.assertEqual(programs_run(status, True), ["status"])  # it would, without the option
+        self.assertEqual(programs_run(status), [])
 
     def test_cli_always_json(self):
         r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "subagents.py"), "--json", "{bad"],
