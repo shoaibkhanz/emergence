@@ -157,11 +157,11 @@ export default class PrReview extends View {
 
   dismiss() { closeOverlay(props().overlay); }
 
-  // Panel → the window, carrying over the tab (with worktreeToSend, on Changes) and the open PR, which may be behind it
-  // (stay: it picks no tab, as a link would). focus: the window doesn't open it if the pane has moved since it was
-  // chosen ("": no pane was focused, so any pane is a move). (Not `expand`: that's the hidden lines' below.)
+  // Panel → the window, carrying over the tab (with worktreeToSend, if it has a worktree) and the open PR, which may be
+  // behind it (stay: it picks no tab, as a link would). focus: the window doesn't open it if the pane has moved since it
+  // was chosen ("": no pane was focused, so any pane is a move). (Not `expand`: that's the hidden lines' below.)
   popOut() {
-    const s = this.cur, shows = this.tab === "changes" ? this.worktreeToSend() : null;
+    const s = this.cur, shows = this.tabEntry(this.tab).worktree ? this.worktreeToSend() : null;
     this.handledAt = Date.now();
     // "This branch" too: a stale request (another PR, within 30 s) would reopen that PR instead.
     setShared("pr-review.open", typeof s?.entry === "number" ? { repo: s.id.repo, machine: s.id.machine, number: s.entry, at: this.handledAt, stay: true, focus: this.followed ?? "" } : null);
@@ -199,6 +199,36 @@ export default class PrReview extends View {
 
   // ---- tabs ----
 
+  // What that tab does its own way, so nothing else has to ask which tab it is. A tab that isn't here has an empty entry:
+  // it draws nothing, reads nothing and has no keys. (__proto__: null, so that's true of "toString" too.)
+  // - show(on, cx): it's been picked, or another has. follow(cx): each draw while it shows, the first one too.
+  // - body(t, cx), refresh(cx), and key(e, cx): whether it used the key. If not, Esc steps out.
+  // - head(), once the body is drawn: name (else the tab's label), branch, machine, and busy, which turns Refresh.
+  //   ownBack: the body has Back, so there are no tabs. back: { title, press }, a panel's Back, instead of all but busy.
+  // - worktree: the one Changes shows goes with it to a window, and one that comes with it is shown.
+  tabEntry(tab) {
+    return { __proto__: null,
+      changes: {
+        show: (on, cx) => this.showChanges(on, cx),
+        follow: (cx) => { if (!this.changesOn) this.showChanges(true, cx); }, // a copy that started on it, if nothing has asked for another
+        body: (t, cx) => this.drawChanges(t, cx), // it never waits for the forge (empty)
+        refresh: (cx) => this.refreshChanges(cx),
+        key: (e, cx) => this.changesKey(e, cx),
+        head: () => { const c = this.changesPane.cur; return { name: c?.name, machine: c?.id.machine, busy: c?.lanes.list.busy, // its body says its branch
+          ownBack: c?.level === "diff" && (this.width ?? NARROW) < NARROW }; },
+        worktree: true,
+      },
+      prs: {
+        show: (on) => { if (on) Object.assign(this, { returned: true, ticks: 0 }); }, // followRepo reads it once, its list too
+        follow: (cx) => this.followRepo(cx),
+        body: (t) => this.prBody(t, this.cur, this.prLevel()),
+        refresh: (cx) => this.refresh(cx),
+        key: (e, cx) => this.prKey(e, cx),
+        head: () => this.prHead(),
+      },
+    }[tab] ?? {};
+  }
+
   // The tab a copy starts on: the one its window was given (popOut), else the panel's last, else Pull requests.
   startTab(given, cx) {
     this.tab = [given.tab, shared("git.last"), "prs"].find(isTab);
@@ -212,15 +242,16 @@ export default class PrReview extends View {
   pickTab(tab, cx) {
     if (this.panel) setShared("git.last", tab);
     if (tab === this.tab) return;
+    const left = this.tabEntry(this.tab);
     Object.assign(this, { tab, typing: false, inFind: false, inSearch: false, dragging: false, bar: null });
-    if (tab === "prs") Object.assign(this, { returned: true, ticks: 0 }); // render reads it once, its list too
-    this.showChanges(tab === "changes", cx);
+    left.show?.(false, cx);
+    this.tabEntry(tab).show?.(true, cx);
   }
 
-  // Changes' worktree, if `to` names one. It's read at once, so not before the copy's first frame (as in syncTarget). By
-  // then, another tab may have been picked: it picks none.
+  // The worktree that came with a tab that has one. It's read at once, so not before the copy's first frame (as in
+  // syncTarget). By then, another tab may have been picked: it picks none.
   showWorktree(to, cx) {
-    if (to.tab === "changes" && to.root) cx.spawn(async (cx) => { await cx.sleep(16); this.pinWorktree(to, cx); });
+    if (this.tabEntry(to.tab).worktree && to.root) cx.spawn(async (cx) => { await cx.sleep(16); this.pinWorktree(to, cx); });
   }
 
   // Another mod's request, unless this copy has had it (seen: that one's `at`) or it's too old.
@@ -252,22 +283,24 @@ export default class PrReview extends View {
     this.showWorktree(to, cx);
   }
 
-  // Each draw while it's showing. Pull requests' repo is followed, and read, only while that tab shows.
+  // Each draw while it's showing.
   follow(cx) {
     this.takeRequests(cx);
-    if (this.tab === "changes" && !this.changesOn) this.showChanges(true, cx); // it started on Changes, and nothing has asked for another
-    if (this.tab === "prs") {
-      const was = this.wantKey;
-      // Shown again after a while: re-resolve the target and poll it once.
-      if (this.stale && !this.yields()) { this.stale = false; this.wantKey = null; this.repoll = true; }
-      this.syncTarget(cx);
-      if (this.returned && !this.yields()) { // back from Changes: once too, and if the repo has changed, that one
-        this.returned = false;
-        if (this.wantKey === was && !this.repoll) this.pollBack(this.cur, cx);
-        else this.repoll = true;
-      }
-    }
+    this.tabEntry(this.tab).follow?.(cx);
     if (this.panel) { this.kb.tick(cx); this.held = this.handle.is_focused(); } // the keyboard (shared/keyboard.js)
+  }
+
+  // Pull requests' repo is followed, and read, only while that tab shows.
+  followRepo(cx) {
+    const was = this.wantKey;
+    // Shown again after a while: re-resolve the target and poll it once.
+    if (this.stale && !this.yields()) { this.stale = false; this.wantKey = null; this.repoll = true; }
+    this.syncTarget(cx);
+    if (this.returned && !this.yields()) { // back from another tab: once too, and if the repo has changed, that one
+      this.returned = false;
+      if (this.wantKey === was && !this.repoll) this.pollBack(this.cur, cx);
+      else this.repoll = true;
+    }
   }
 
   // Polls it once this draw is over: with nothing to wait for, a poll asks for a redraw at once, and a draw can't. One
@@ -465,10 +498,9 @@ export default class PrReview extends View {
   // Esc, with nothing left to step out of: the window closes, the panel gives the keyboard back to the terminal.
   stepOut() { return this.panel ? run("tabs-plus.back") : this.dismiss(); }
 
-  // On Changes, every key is its own. Of those it doesn't use, only Esc does anything: none reaches PR review.
+  // Every key is the showing tab's own. Of those it doesn't use, only Esc does anything: none reaches another tab.
   key(e, cx) {
-    if (this.tab !== "changes") return this.prKey(e, cx);
-    if (!this.changesKey(e, cx) && e.key === "escape") this.stepOut();
+    if (!this.tabEntry(this.tab).key?.(e, cx) && e.key === "escape") this.stepOut();
   }
 
   // Pull requests' Esc: steps out of one thing. Returns whether there was one.
@@ -486,13 +518,14 @@ export default class PrReview extends View {
     return true;
   }
 
+  // Pull requests' keys. Returns true if it used this one.
   prKey(e, cx) {
     const s = this.cur?.info ? this.cur : null;
     const k = e.key;
     if (k === "f" && e.modifiers.platform && s && this.findable(s)) this.openFind(s);
     else if (k === "\\" && e.modifiers.platform && s) this.railOpen = !this.railOpen; // ⌘\: the PR list beside the diff
     else if (k === "escape") {
-      if (!this.prEscape(s)) return this.stepOut();
+      if (!this.prEscape(s)) return;
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret
       const n = this.bases(this.cur).length;
       if (n) { this.baseCursor = (this.baseCursor + (k === "down" ? 1 : n - 1)) % n; this.baseList.scroll_to_item(this.baseCursor); }
@@ -528,6 +561,7 @@ export default class PrReview extends View {
     } else return;
     cx.stop_propagation();
     cx.notify();
+    return true;
   }
 
   listShows(s) { return this.narrow ? s.entry == null : this.railOpen || s.entry == null; }
@@ -575,13 +609,10 @@ export default class PrReview extends View {
     if (this.shown()) this.follow(cx);
     else this.stale = true;
     const t = theme();
-    const s = this.cur, changes = this.tab === "changes";
     this.zoom = settings().zoom ?? 1;
     if (!this.panel) this.width = this.W;
     this.narrow = this.panel && (this.width ?? NARROW) < NARROW;
-    const view = !changes && this.narrow && s?.info ? (s.entry == null ? "list" : s.level ?? "list") : null;
-    // The body first: it reads the scroll the diff clamps. Changes never waits for the forge (empty).
-    const body = changes ? this.drawChanges(t, cx) : this.prBody(t, s, view);
+    const body = this.tabEntry(this.tab).body?.(t, cx) ?? []; // first: it reads the scroll the diff clamps
     const ui = v_flex().id("pr-review").track_focus(this.handle).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .rounded(10).overflow_hidden().border_1().border_color(t.border)
       .when(this.panel, (el) => el.size_full()
@@ -590,7 +621,7 @@ export default class PrReview extends View {
       .on_key_down((e, cx) => this.key(e, cx))
       .on_mouse_up("left", (_e, cx) => this.mouseUp(cx))
       .on_mouse_move((e, cx) => this.barMove(e, cx))
-      .child(this.header(t, s, view))
+      .child(this.header(t))
       // The window drags by any press nobody stops: only the header bar drags it. A press here gives the view the
       // keyboard (a layout panel doesn't get it by being clicked); text boxes stop their own presses first.
       .child(h_flex().flex_1().min_h(0).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.handle.focus(); }).children([body].flat()))
@@ -610,6 +641,9 @@ export default class PrReview extends View {
       .child(ui);
   }
 
+  // What a narrow Pull requests shows: its "list", a "pr" or a "diff". Wide, or with no forge, it's null.
+  prLevel() { const s = this.cur; return this.narrow && s?.info ? (s.entry == null ? "list" : s.level ?? "list") : null; }
+
   prBody(t, s, view) {
     return !s?.info ? this.empty(t, s)
       : view === "list" ? this.rail(t, s, true)
@@ -626,21 +660,25 @@ export default class PrReview extends View {
       .child(spin ? icon("spinner").size(14).spin(900) : icon(name).size(15));
   }
 
-  // The showing tab's repo and the tabs, or Back from a narrow PR or diff.
-  header(t, s, view) {
-    const btn = (...a) => this.iconBtn(...a);
-    const changes = this.tab === "changes", c = changes ? this.changesPane.cur : null;
-    const busy = Boolean(changes ? c?.lanes.list.busy : s?.loading || s?.prsLoading || s?.diffs?.get(s.entry)?.loading);
-    const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => (changes ? this.refreshChanges(cx) : this.refresh(cx)), busy);
-    const name = changes ? c?.name ?? "Changes" : s?.id ? s.name : "Pull requests"; // Changes says its branch itself
-    const start = (el, size) => el.child(this.repoLine(t, size, name, changes ? null : s?.branch, (changes ? c : s)?.id?.machine))
-      // A narrow file in Changes has its own Back, so it has no tabs either.
-      .when(!(c?.level === "diff" && (this.width ?? NARROW) < NARROW), (el) => el.child(this.tabBar(t)));
+  // Pull requests' part of the header. A narrow PR or diff has Back.
+  prHead() {
+    const s = this.cur, view = this.prLevel(), d = s?.diffs?.get(s.entry);
+    const title = () => (view === "diff" ? d?.files?.[d.fi]?.path.split("/").pop() ?? "Changes" : this.entryInfo(s).title);
+    return { name: s?.name, branch: s?.branch, machine: s?.id?.machine, busy: s?.loading || s?.prsLoading || d?.loading,
+      back: view === "pr" || view === "diff" ? { title: title(), press: () => this.back(s) } : null };
+  }
+
+  // The showing tab's repo and the tabs, or its Back (tabEntry's head).
+  header(t) {
+    const btn = (...a) => this.iconBtn(...a), entry = this.tabEntry(this.tab), label = TABS.find(([tab]) => tab === this.tab)?.[1];
+    const { name = label, branch, machine, busy, ownBack, back } = entry.head?.() ?? {};
+    const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => entry.refresh?.(cx), Boolean(busy));
+    const start = (el, size) => el.child(this.repoLine(t, size, name, branch, machine)).when(!ownBack, (el) => el.child(this.tabBar(t)));
     if (this.panel) {
-      const back = view === "pr" || view === "diff", wide = this.isWide();
+      const wide = this.isWide();
       return h_flex().h(42).flex_none().pl(back ? 8 : 14).pr(8).gap(8).items_center().border_b(1).border_color(t.border)
-        .when(back, (el) => el.child(btn("pr-back", "chevron-left", "Back", () => this.back(s)))
-          .child(div().min_w(0).truncate().font_semibold().child(view === "diff" ? s.diffs.get(s.entry)?.files?.[s.diffs.get(s.entry).fi]?.path.split("/").pop() ?? "Changes" : this.entryInfo(s).title))
+        .when(Boolean(back), (el) => el.child(btn("pr-back", "chevron-left", "Back", back.press))
+          .child(div().min_w(0).truncate().font_semibold().child(back.title))
           .child(div().flex_1()))
         .when(!back, (el) => start(el, 13))
         .child(refresh)
