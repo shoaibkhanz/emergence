@@ -135,7 +135,8 @@ async function remoteState(git) {
 }
 
 // The newest commits that no remote branch known here has ("Not pushed"). The remote can still have one, if pushing it
-// didn't update a remote branch here: in a --single-branch clone, or after a push to a URL. `before` is remoteState from
+// didn't update a remote branch here: in a --single-branch clone, or after a push to a URL. Known limit: it's Git's own
+// `rev-list` that lists these, and it can list a pushed commit if many of the commits' dates are out of order. `before` is remoteState from
 // before the log was read. If it's null, has changed since, or any read isn't whole, we can't tell, so it's empty. (With
 // its remote gone, every commit would be listed.)
 async function readUnpushed(git, head, heads, before) {
@@ -270,9 +271,15 @@ export async function readBranches(given, base) {
 // were an error, one broken worktree would hide every other change. HEAD comes first, so it's right even when the list
 // of files was cut off. Git can leave files out and still exit with 0, with only a warning (such as a folder it can't
 // open), so the number is known only if it printed nothing to stderr. `ownTurn` waits for a turn that parses no other.
+// If the worktree's own .git is gone, Git would read the repo around it, and `status` would describe that one. So
+// `--show-prefix` runs first: the worktree is its own repo's top only if it prints exactly "\n" (a folder inside another
+// repo prints that repo's path to it). Known limit: the two commands aren't one, so if .git goes away between them
+// `status` can still read the outer repo. A real repo put where the worktree was is read as itself, not as unknown.
 async function worktreeState(git, path, ownTurn) {
   let answer;
   try {
+    const top = await git(["-C", path, "rev-parse", "--show-prefix"]);
+    if (top.code !== 0 || top.stdout !== "\n" || top.stderr !== "") return [path, null, null, null]; // unknown
     answer = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
   } catch { return [path, null, null, null]; } // unknown
   await ownTurn();
