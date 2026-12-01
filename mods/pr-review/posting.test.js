@@ -1,7 +1,8 @@
 // PR review's writes, with something changing between the press and the answer. The real view, pressed through what it
 // draws, with stand-ins for Herdr and the forge: a test decides when each spawned body starts (Herdr's types don't
 // promise when) and when each write is answered. The table has the writes and changes that between them catch every
-// mistake the whole table did: 4 writes × 9 changes, sent (started late), posted and failed (started at once).
+// mistake the whole table did: 4 writes × 12 changes (three with another tab picked), sent (started late), posted and
+// failed (started at once).
 import { test, expect, beforeAll, beforeEach, afterAll, describe, spyOn } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
 const base = await import("gpui-base"), kit = await import("gpui-kit");
@@ -126,6 +127,8 @@ const row = (i, shift = false) => { draw(); hands[`r-0-${i}`].on_mouse_down({ mo
 const go = async (to) => { folder = to; keys = "terminal"; draw(); await settle(); };
 const pick = async (i) => { click(`rail-${i}`); await settle(); }; // the list's ith PR
 const poll = async () => { timers.filter((t) => t.ms === 5000).forEach((t) => t.fn(cx)); await settle(); };
+const tab = async (name) => { click(`git-tab-${name}`); draw(); await settle(); }; // the header's tabs: picked, and drawn
+const toChanges = () => tab("changes"), toPRs = () => tab("prs");
 
 const LINE = "on these lines", TALK = "on all of it";
 // A comment on lines 2 and 3, and one in the Conversation: the same words and tags on every PR. The box has the keyboard.
@@ -145,17 +148,26 @@ function busyWith(pr) {
   half();
 }
 
+// Git: any command in a repo answers with its folder. For Changes, its status says nothing has changed, or fails
+// (now.noStatus), and each time it's asked is counted.
+async function git(_cmd, args, { cwd }) {
+  if (!cwd.startsWith("/r/")) return { code: 128, stdout: "", stderr: "not a git repository" };
+  if (!args.includes("status")) return { code: 0, stdout: `${cwd}\n`, stderr: "" };
+  now.statuses++;
+  return now.noStatus ? { code: 1, stdout: "", stderr: "status failed" } : { code: 0, stdout: "# branch.oid abc\0# branch.head main\0", stderr: "" };
+}
+
 async function fresh() {
   spies.forEach((spy) => spy.mockClear()); // else they keep every element ever drawn
   [queue, timers, calls, thrown, scrolls, released, hidden, keys, held] = [[], [], [], [], 0, 0, false, "terminal", null];
   [notes, frames] = [[], 0];
-  now = { head: {}, diff: {}, commits: [] };
+  now = { head: {}, diff: {}, commits: [], statuses: 0 };
   [clock, naps, lag, draws, saved, copies, backwards] = [0, [], 0, 0, {}, [], false];
   stand.herdr = { props: () => ({ panel: true }), theme: () => colors, settings: () => ({ zoom: 1 }),
     shared: (k) => saved[k]?.findLast((set) => set.draw <= draws - lag)?.value, setShared: (k, value) => { saved[k] = [...(saved[k] ?? []), { draw: draws, value }]; },
     panes: () => [], spaces: () => [], run() {}, nextCommand: () => new Promise(() => {}), focused: () => ({ cwd: folder, space: "s" }),
     layout: () => ({ id: "panel", hidden, children: [{ id: "panel-body", active: "prs" }] }), notify: (m) => { notes.push(m); },
-    exec: async (_cmd, _args, { cwd }) => (cwd.startsWith("/r/") ? { code: 0, stdout: `${cwd}\n`, stderr: "" } : { code: 128, stdout: "", stderr: "not a git repository" }) };
+    agents: () => [], window: () => ({ visible: true }), watchFolder: () => Object.assign(new Promise(() => {}), { cancel() {} }), exec: git };
   view = counted(new PrReview());
   view.init({}, cx);
   Object.assign(view, { width: 1400, talkScroll: { scroll_to_item: () => { scrolls++; } } });
@@ -223,12 +235,17 @@ const CHANGES = {
   "another reply opened": ["here", () => { click("reply-a7-T2"); view.draft.state.type("another"); }, { dropped: true }],
   "another repo, not back": ["parked", away],
   "another PR, not back": ["gone", other],
+  // Another tab: its repo and PR still show behind it, so the write's text is in its boxes, but nothing of it is drawn.
+  "Changes shown, not back": ["behind", toChanges],
+  "another repo, then Changes shown": ["parked", async () => { await away(); await toChanges(); }],
+  "Changes shown, the pane moved to another repo, then Pull requests again": ["parked", async () => { await toChanges(); await go("/r/b"); await toPRs(); await away(); }],
 };
 const FOUR = ["line", "talk", "reply", "talk edit"]; // the writes in every part of the table
 
 // What a posted write changes, besides its running state.
 function posted(w, name, where, { sel, dropped, retagged }, was) {
-  const here = where === "here", focus = { keys: "view", typing: false };
+  const behind = where === "behind", here = where === "here" || behind; // behind another tab: picking that ended its typing, so the keyboard isn't moved
+  const focus = behind ? {} : { keys: "view", typing: false };
   if (retagged && name === "line") return { text: "", "a.sel": null, ...focus }; // a comment's new tag stays, without its text
   if (retagged && name === "talk") return { talk: "", scrolls: was.scrolls + 1 };
   if (name === "line" && here) return { text: "", tag: null, ...(sel ? {} : { "a.sel": null, ...focus }) }; // other lines stay selected
@@ -276,7 +293,7 @@ async function run(w, change, { late, fail }) {
 
 for (const [change, [where, make, how = {}]] of Object.entries(CHANGES)) describe(change, () => {
   // Every write on another PR: each reads its PR by itself.
-  for (const name of where === "gone" ? Object.keys(WRITE) : FOUR) test(`${name}, started late: sent once, as it was when pressed`, async () => {
+  for (const name of ["gone", "behind"].includes(where) ? Object.keys(WRITE) : FOUR) test(`${name}, started late: sent once, as it was when pressed`, async () => {
     expect((await run(WRITE[name], make, { late: true })).sent).toEqual([WRITE[name].sent]);
   });
   for (const name of FOUR) {
@@ -360,7 +377,7 @@ test("a tag put on and taken off again is no change: the comment is cleared", as
   expect([view.composer.value(), view.cur.sel]).toEqual(["", null]);
 });
 
-for (const name of ["line", "talk"]) for (const [to, move] of [["another repo", away], ["another PR", other]]) {
+for (const name of ["line", "talk"]) for (const [to, move] of [["another repo", away], ["another PR", other], ["Changes", toChanges]]) {
   test(`${name}, ${to} opened while its PR's comments are read again: nothing there is caught up or scrolled`, async () => {
     await pick(2);
     row(2);
@@ -378,6 +395,17 @@ for (const name of ["line", "talk"]) for (const [to, move] of [["another repo", 
     expect({ reads: asked(from, Object.keys(READS)), scrolls: scrolls - scrolled, thrown }).toEqual({ reads: [], scrolls: 0, thrown: [] });
   });
 }
+
+test("line, posted while Changes shows, with a newer head: its diff is read again only once Pull requests shows", async () => {
+  await press("line");
+  now.head.a7 = "new";
+  await toChanges();
+  const sent = calls.length;
+  await answer();
+  const diffs = (from, to) => calls.slice(from, to).filter((c) => ["viewPR", "prDiff"].includes(c.name)).map((c) => `${c.name} ${c.args[1]}`), back = calls.length;
+  await toPRs();
+  expect([diffs(sent, back), diffs(back), thrown]).toEqual([[], ["viewPR 7", "prDiff 7"], []]);
+});
 
 const errors = () => [view.composeError, view.talkError, view.actError].filter(Boolean);
 const LOST = { diff: (s) => s.diffs.delete(7), Conversation: (s) => { s.diffs.get(7).talk = undefined; now.noTalk = true; } };
@@ -520,6 +548,26 @@ test("5: Try again works: it's drawn with a repo that failed to load and no PR, 
   await go("/none");
   draw();
   expect(hands["pr-retry"]).toBe(undefined);
+});
+
+// Another tab is another place. A button() and a link() are enough, as each asks the same thing (sameShows).
+for (const id of ONE_EACH) test(`5: ${id}, drawn before Changes showed: its click does nothing`, async () => {
+  USES[id][0]();
+  const old = drawn(id);
+  await toChanges();
+  const was = snap();
+  pressOld(old);
+  await settle();
+  expect({ sent: asked(0, WRITES), changed: changed(was, snap()), thrown }).toEqual({ sent: [], changed: {}, thrown: [] });
+});
+
+test("5: Changes' Try again, with Pull requests' PR changed behind it since it was drawn: its click still reads the changes again", async () => {
+  now.noStatus = true;
+  let old, before;
+  await compare(async () => { await toChanges(); old = drawn("changes-retry"); before = now.statuses; }); // Compare branches opens behind Changes
+  pressOld(old);
+  await settle();
+  expect([view.tab, view.cur.entry, now.statuses > before, thrown]).toEqual(["changes", "local", true, []]);
 });
 
 test("5: an old Resolve, then the new one at the same time: only the new one is sent", async () => {
@@ -866,6 +914,8 @@ const LINKS = {
   "a slow lookup": [async () => { await link("c", 5); await poll(); await ends("works"); }, ["c5"]],
   "a slow lookup, by way of another repo": [async () => { await link("c", 5); await go("/r/b"); await go("/r/c"); await ends("works"); }, ["c5"]],
   "a slow lookup, which ends in another repo": [async () => { await link("c", 5); await go("/r/b"); await ends("works"); await go("/r/c"); }, ["c5"]],
+  "a slow lookup, which ends while Changes shows": [async () => { await link("c", 5); await toChanges(); await ends("works"); await toPRs(); }, ["c5"]],
+  "a link while Changes shows, to a repo whose lookup ends once Changes shows again": [async () => { await toChanges(); await link("c", 5); await toChanges(); await ends("works"); await toPRs(); }, ["c5"]],
   "a second link, once its repo has loaded": [async () => { await link("c", 5); await ends("works"); await link("c", 6); }, ["c5", "c6"]],
   "a second link, before its folder is read": [async () => { pressLink("c", 5); await link("c", 6); await ends("works"); }, ["c6"]],
   "a failed lookup, then Try again": [async () => { await link("c", 5); await ends("fails"); await again(); await ends("works"); }, ["c5"]],
@@ -1011,7 +1061,7 @@ async function sendAll([, button]) { for (const id of ["compose-post", "talk-pos
 const onPR7 = ([, , to]) => ["POST repos/own/c/pulls/7/comments", "POST repos/own/c/issues/7/comments", to];
 async function answerAll(result) { posts.forEach((p) => p[result]()); await settle(); }
 const onC = () => { const is = snap(); return { ...mine(is), errors: [is.composeError, is.talkError, is.actError], sel: is["c.sel"], at: at() }; };
-const WHERE = { "it shows": [() => {}, () => {}], "another repo shows": [away, () => go("/r/c")] };
+const WHERE = { "it shows": [() => {}, () => {}], "another repo shows": [away, () => go("/r/c")], "Changes shows": [toChanges, toPRs] };
 
 for (const [name, dr] of Object.entries(DRAFT)) for (const how of ["works", "fails", "never ends"]) for (const [where, [there, back]] of Object.entries(WHERE)) {
   const when = `the link's lookup ${how} while ${where}`, errors = ["refused", "refused", `${dr[3]}: refused`];
@@ -1422,6 +1472,18 @@ const REQUESTS = {
     await linkTo("a", 8);
     return [request(), at(), view.talkBox.value()];
   }, [null, "a8", TALK]],
+  "Open in window from Changes, with half-written text on PR 7 behind it: the window opens on Changes, its PR 7 opens once, when Pull requests is picked there, and the panel's text stays": [async () => {
+    busyWith("a7");
+    const was = mine(snap());
+    await toChanges();
+    view.popOut();
+    const win = copy({ ...WINDOW, tab: "changes" });
+    await redraw();
+    const first = [win.tab, [...win.went]];
+    await inCopy(win, toPRs);
+    await redraw();
+    return [first, has(win, "a7"), view.tab, Bun.deepEquals(mine(snap()), was) && was.talk];
+  }, [["changes", []], ONCE("a7"), "changes", TALK]],
   // The three below are what's left of the old clearing: it doesn't look at what it clears.
   "a known limit: a second link once the first is taken, before its clearing has started, is cleared with it, and its PR never opens": [async () => {
     sendLink("a", 8);
