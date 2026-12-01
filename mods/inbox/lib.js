@@ -67,7 +67,7 @@ export function dragsOf(sent, laid) {
     const s = sent[id];
     if (s && !s.applied && px === s.from) continue;
     if (s && Math.abs(px - s.px) > 1 && Math.abs(px - (s.prev ?? s.px)) > 1) drags[id] = px; // either send in flight is ours
-    next[id] = { px, from: px, applied: true };
+    next[id] = { px: s && Math.abs(px - s.px) <= 1 ? s.px : px, from: px, applied: true };
   }
   return { drags, sent: next };
 }
@@ -91,6 +91,18 @@ export function askedIn(turn, id, px, now) {
 }
 
 export const endTurn = (turn, now) => (turn.at !== null && Math.abs(now - turn.at) > LANDS_MS ? { ...turn, at: null } : turn); // abs: the clock can be set back
+
+// The size fitSpaces sends a section (layout.resize), or null to leave it as the layout has it (current). At a zoom
+// like 0.9 a section's edge can fall between two pixels: the inbox and Ports then measure themselves a pixel apart from
+// one pass to the next, and sending each new size back made Ports flick between two heights many times a second. A
+// pixel either way is zoom's rounding (as columnHeight and dragsOf read it), never worth a resize, so a one-pixel loop
+// can't start. A size of 0 always goes. A folded section goes to its exact size instead (main.js): Spaces' and Side
+// chats' come from a heading or a min, not a measurement (while the column holds them), so they can't loop. A
+// folded Ports can: it still takes the measured slack.
+export function resizeTo(px, current) {
+  if (current == null || px === 0) return px === current ? null : px;
+  return Math.abs(px - current) > 1 ? px : null;
+}
 
 // The column's height (splitColumn's H): the inbox's own (ownH, null before its first measure: 0) plus what each other
 // section drew (shown, from its shared ".h"; px, what the layout gives it, until it shares one). Null while a resize

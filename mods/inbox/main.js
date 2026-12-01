@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
+import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
@@ -140,13 +140,13 @@ export default class Inbox extends View {
     const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, sized, inboxOff, folds,
       spacesFolded: foldedPx(sp, SPACES_FOLDED), inboxFolded: foldedPx(find(layout(), "inbox"), HEADER_H) });
     // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
-    // saved above, so it comes back as itself). Each send is noted for dragsOf. A folded section asks once: the same
-    // ask as at the last fit, with nothing it depends on changed, is on its way or was refused (a min that layout()
-    // doesn't show), and asking on every draw could redraw forever. One that has landed (applied) is asked for again:
-    // its size has moved since.
+    // saved above, so it comes back as itself), unless only a pixel off (lib resizeTo). Each send is noted for dragsOf.
+    // A folded section goes to its exact size and asks once: the same ask as at the last fit, with nothing it depends
+    // on changed, is on its way or was refused (a min that layout() doesn't show), and asking on every draw could
+    // redraw forever. One that has landed (applied) is asked for again: its size has moved since.
     const tried = {};
     const resize = (n, id, to) => {
-      if (!n || to === n.size?.px) return;
+      if (!n || (folds[id] ? to === n.size?.px : resizeTo(to, n.size?.px) === null)) return;
       if (folds[id]) {
         tried[id] = JSON.stringify([to, n.size?.px, n.min, H]);
         if (tried[id] === this.tried?.[id] && !this.sent[id]?.applied) return;
