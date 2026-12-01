@@ -13,6 +13,7 @@ import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { parseWorktrees } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
+import { hover } from "./hover.js";
 import { parseTrack,mergedBranches, machineOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, BOX_H, BOX_GAP, hintOf } from "./lib.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
@@ -78,6 +79,7 @@ export default class Spaces extends View {
     this.keys = [];
     this.list = ScrollHandle.new();
     this.initTools();
+    this.initHover();
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -121,6 +123,7 @@ export default class Spaces extends View {
     const now = Date.now();
     const sp = spaces();
     for (const s of sp) if (!this.seen.has(s.id)) this.born[s.id] ??= now;
+    this.checkHover(cx);
     const due = this.due(now, sp, panes());
     if (due.size) this.refreshGit(due, cx);
     // No blur event: the cursor ring goes when the keyboard has left (a click elsewhere, pane.go). Hidden with the sidebar
@@ -465,7 +468,7 @@ export default class Spaces extends View {
     const out = (key, el) => { drawn.push(key); return el; };
     const publish = (want) => { if (want !== shared("spaces.want")) setShared("spaces.want", want); };
     const rowOf = { wt: this.worktreeRow, others: this.othersRow, clean: this.cleanRow };
-    const draw = (r) => out(r.key, (rowOf[r.kind] ?? this.row).call(this, r, t));
+    const draw = (r) => out(r.key, this.withHover((rowOf[r.kind] ?? this.row).call(this, r, t), r, t));
     publish(sectionFolded ? HEADER_H : HEADER_H + (this.filtering ? BOX_H + BOX_GAP : 0) + LIST_PAD + unfiltered * ROW_H + (remote.length ? (remote.length + 1) * 26 : 0));
     if (sectionFolded) return [];
     const loading = m => {
@@ -560,7 +563,6 @@ export default class Spaces extends View {
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
-      .when(Boolean(g?.linked), (el) => el.tooltip(`${g.branch ?? w.name}. Right-click to archive or delete`))
       .px(PAD)
       .h(ROW_H)
       .flex_none()
@@ -634,7 +636,7 @@ export default class Spaces extends View {
 
   // A worktree with no space yet: greyed; a click opens a space there.
   worktreeRow(r, t) {
-    return h_flex().id(`wt-${r.key}`).tooltip(`${r.label}. Right-click to archive or delete`).px(PAD).h(ROW_H).flex_none().rounded(8).gap(GAP).items_center().text_color(t.dim)
+    return h_flex().id(`wt-${r.key}`).px(PAD).h(ROW_H).flex_none().rounded(8).gap(GAP).items_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click(() => run("space.new", { folder: r.path, machine: r.on ?? "" }))
@@ -753,6 +755,7 @@ export default class Spaces extends View {
           .on_click(() => { this.next = null; run("space.new"); }).child(svg("mods/workspace-chrome/plus.svg").size(14))));
     const rows = this.grouped(t, sectionFolded);
     this.afterRows(sectionFolded, cx);
+    this.afterHover(cx);
     if (sectionFolded) return section;
     return section.when(this.filtering, (el) => el.child(this.filterBox(t)))
       .child(div().relative().flex_1().min_h(0)
@@ -761,8 +764,8 @@ export default class Spaces extends View {
           .children(rows))
         // Herdr's bar, cut to about 2px by the strip it's in; it still drags.
         .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden()
-          .child(Scrollbar.vertical("spaces-list").mode("always").absolute().inset_0())));
+          .child(Scrollbar.vertical("spaces-list").absolute().inset_0())));
   }
 }
 
-Object.assign(Spaces.prototype, tools);
+Object.assign(Spaces.prototype, tools, hover);

@@ -174,6 +174,48 @@ export function branchNote({ name, repo, branch, tree }) {
   return [tree || same(repo) ? "" : repo, said ? "" : on].filter(Boolean).join(" \u00b7 ");
 }
 
+// What the card beside a row is about: JSON [machine, folder] of its worktree, the same for a space's row and a greyed
+// worktree's at one place. null: not in a Git repo (or not a place at all), so there's no card.
+export function hoverKey(r) {
+  const path = r.kind === "wt" ? r.path : r.kind === "space" ? r.g?.top : null;
+  return path ? JSON.stringify([machineOf(r), path]) : null;
+}
+
+// Whether a pointer move is past the edges of the element that heard it. On an edge is inside, and so is a move that
+// can't be judged (no box yet). It uses local_position and the box's size, as they are: Herdr's docs give positions in
+// window px and don't say for the box, but its own win98 mod takes both to be the same.
+export function isOutside(e) {
+  const { x, y } = e?.local_position ?? {}, { width, height } = e?.bounds ?? {};
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return false;
+  return x < 0 || y < 0 || x > width || y > height;
+}
+
+// The first working agent (of agents(), in its order) in the worktree at hoverKey `key`. An agent is where its pane's
+// folder is, on its space's machine: in the deepest of `worktrees` ([machine, folder]) that holds it, by whole names
+// (/a/b doesn't hold /a/bc). One whose folder or machine isn't known is nowhere.
+export function agentIn(key, worktrees, { agents, panes, spaces }) {
+  const [on, place] = JSON.parse(key);
+  const tops = worktrees.filter(([machine]) => machine === on).map(([, top]) => top);
+  const holds = (top, cwd) => `${cwd}/`.startsWith(`${top.replace(/\/+$/, "")}/`);
+  return agents.find((a) => {
+    if (a.status !== "working") return false;
+    const cwd = panes.find((p) => p.pane === a.pane)?.cwd, space = spaces.find((s) => s.id === a.space);
+    if (!cwd || typeof cwd !== "string" || !space || (space.machine ?? null) !== on) return false;
+    return tops.filter((top) => holds(top, cwd)).reduce((a, b) => (b.length > a.length ? b : a), "") === place;
+  }) ?? null;
+}
+
+// An agent's task as the Inbox shows it: the same as mods/inbox/lib.js taskOf (lib.test.js holds them together), but a
+// title that isn't text counts as none.
+export function agentTask(a, tab, auto) {
+  const p = a.program;
+  if (tab?.named && tab.name !== p?.name && tab.name !== auto?.[tab.id]) return tab.name;
+  const t = (typeof a.title === "string" ? a.title : "")
+    .replace(/^(?:[^\p{L}\p{N}\p{Ps}~/]+|\p{L}{1,2}\s*>\s*|\p{L}{1,2}\s+(?=[\p{S}\p{Co}\u2042]))+/u, "")
+    .replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim();
+  return t && t !== p?.name && t.toLowerCase() !== p?.key && !/^[~/]/.test(t) && !t.includes("@") ? t : p?.name ?? tab?.name ?? "";
+}
+
 // Spaces' sizes (px): its header (shorter than the other sections': it tops the sidebar), a row (all alike, a
 // worktree's too), and the room under the list, which the inbox leaves under its cards too
 // (mods/sidebar.test.js holds the sections' copies together).

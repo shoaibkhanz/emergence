@@ -28,7 +28,7 @@ const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "ho
 mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => stand.herdr[name]?.(...a)])));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image") }));
 mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: (options) => { stand.inputOptions = options; return stand.input ?? textBox(initCx()); } },
-  Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, TextView: { markdown: () => make("markdown") }, Editor: { new: () => make("Editor") },
+  Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) }, Popup: { new: (id, trigger) => make("Popup", id, trigger) }, TextView: { markdown: () => make("markdown") }, Editor: { new: () => make("Editor") },
   EditorState: { new: () => ({ release() {} }) }, Textarea: { new: () => make("Textarea") }, TextareaState: { new: () => stand.input } }));
 
 // A cx for a view's init(): its timers are kept ({ ms, fn }) in cx.timers and cx.every(ms) calls those of that period;

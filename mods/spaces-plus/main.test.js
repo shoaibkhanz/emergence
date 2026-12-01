@@ -250,6 +250,9 @@ test("what else a row shows hasn't changed: colours, tooltips, the name's limit,
   const hovered = (el) => calls(el, "hover").map(([, f]) => f({ bg: (c) => c }));
   expect([val(row("shop", root), "bg"), hovered(row("shop", root))]).toEqual(["selected", []]);
   for (const id of ["notes", WT]) expect([id, val(row(id, root), "bg"), hovered(row(id, root))]).toEqual([id, undefined, ["hover"]]);
+  expect([...IDS, WT].map((id) => val(row(id, root), "tooltip"))).toEqual(Array(7).fill(undefined)); // a card instead
+  for (const folder of ["/r/shop", "/r/checkout", "/r/hotfix", "/w/tax"]) view.answers.set(key(folder), { at: 0, failed: true });
+  root = view.render(cx);
   expect([...IDS, WT].map((id) => val(row(id, root), "tooltip"))).toEqual([undefined, "feat/checkout. Right-click to archive or delete",
     "fix/totals. Right-click to archive or delete", undefined, undefined, undefined, "feat/tax. Right-click to archive or delete"]);
   for (const id of IDS) expect([val(saying(row(id, root), id), "max_w"), val(saying(row(id, root), id), "text_color")]).toEqual([150, "foreground"]);

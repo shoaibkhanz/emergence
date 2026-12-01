@@ -119,6 +119,7 @@ export const tools = {
   },
 
   openBox() {
+    this.endHover(); // no card while it's open: pressTool asks for the redraw
     this.unfold();
     this.filtering = true;
     this.boxes++;
