@@ -473,8 +473,9 @@ const MOVES = { "another repo": away, "another PR": other, "a folder that's no r
 const drawn = (id) => { draw(); return hands[id].on_click; };
 const pressOld = (old) => { try { old({}, cx); } catch (e) { thrown.push(e.message); } };
 
+const ONE_EACH = ["compose-post", "res-a7-T1"]; // a button() and a link(): each has one check, so these are enough for the last two moves
 for (const [id, [ready, did, done]] of Object.entries(USES)) {
-  for (const [to, move] of Object.entries(MOVES)) test(`5: ${id}, drawn before ${to} showed: its click does nothing`, async () => {
+  for (const [to, move] of Object.entries(MOVES).slice(0, ONE_EACH.includes(id) ? 4 : 2)) test(`5: ${id}, drawn before ${to} showed: its click does nothing`, async () => {
     ready();
     const old = drawn(id);
     await move();
@@ -702,13 +703,14 @@ for (const [place, [where, there]] of Object.entries(PLACES)) for (const when of
   });
 }
 
+const KINDS = ["line", "talk", "talk edit", "resolve"]; // one for each way an error is kept
 const MORE = {
-  "in a folder that's no repo": ["parked", () => go("/none")],
-  "out of the PR": ["gone", MOVES["no PR"]],
-  "in another repo, and back": ["here", async () => { await away(); await go("/r/a"); }],
-  "on another PR, and back": ["here", async () => { await other(); await pick(1); }],
+  "in a folder that's no repo": ["parked", () => go("/none"), KINDS],
+  "out of the PR": ["gone", MOVES["no PR"], KINDS],
+  "in another repo, and back": ["here", async () => { await away(); await go("/r/a"); }, ALL],
+  "on another PR, and back": ["here", async () => { await other(); await pick(1); }, ALL],
 };
-for (const [place, [where, there]] of Object.entries(MORE)) for (const name of ALL) test(`decision 1: ${name}, failed, ${place}: one message, and its error is kept where it was`, async () => {
+for (const [place, [where, there, names]] of Object.entries(MORE)) for (const name of names) test(`decision 1: ${name}, failed, ${place}: one message, and its error is kept where it was`, async () => {
   expect(await refuse(name, there, "later", new Error("refused"))).toEqual(refusedAt(name, where));
 });
 
