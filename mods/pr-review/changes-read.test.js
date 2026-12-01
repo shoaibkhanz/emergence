@@ -269,6 +269,12 @@ describe("a picked file with a fixed message, which no command is run for", () =
     expect([says().includes(SEPARATE), cx.notified > redraws, ran("diff"), c().cur.lanes.file.busy]).toEqual([true, true, [], false]);
   });
 
+  test.each([[".M"], [".D"], ["U"], ["?"]])("a name that isn't UTF-8 (%s): no preview, and Git isn't asked about another name", async (xy) => {
+    await open({ git: { status: () => ok(listed([xy, "caf\ufffd.txt"])), diff: () => ok() } });
+    await pick("caf\ufffd.txt");
+    expect([picked().file, picked().say, ran("diff")]).toEqual(["caf\ufffd.txt", "No preview", []]);
+  });
+
   test("hidden by then: nothing is shown or redrawn, and it's read once it's back", async () => {
     await waiting();
     const redraws = cx.notified;

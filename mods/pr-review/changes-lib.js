@@ -110,8 +110,12 @@ const PREFIXES = ["--src-prefix=a/", "--dst-prefix=b/"];
 
 // How a listed file's diff is read ({ args, noIndex }), or what to say when there's nothing to read ({ say }). oid is
 // null in a repo with no commits. Paths are literal, after --; --no-index gets ./ first, so "-" isn't standard input.
+// In a name that isn't UTF-8, what can't be decoded becomes U+FFFD. To Git, that's another name, so its answer (often
+// nothing) could look like a deleted or unchanged file. A name that really has U+FFFD in it isn't read either.
+// Known limit: two names that decode to the same one share a row in the list.
 export function diffOf({ path, letter, untracked }, oid) {
   if (path.endsWith("/")) return { say: "A separate Git repo" };
+  if (path.includes("\ufffd")) return { say: "No preview" };
   if (!oid && letter === "D") return { say: "Deleted before its first commit" };
   if (untracked || !oid) return { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", ...SAFE_DIFF, ...PREFIXES, "--", "/dev/null", `./${path}`] };
   return { noIndex: false, args: ["--literal-pathspecs", "diff", ...SAFE_DIFF, ...PREFIXES, "--no-renames", "HEAD", "--", path] };

@@ -1,6 +1,6 @@
 // What Changes reads, with real Git in throwaway repos (changes-setup.js says how, and how the rest works).
 import { describe, test, expect, beforeEach, afterEach, afterAll } from "bun:test";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { w, view, cx, kindOf, settle, draw, open, c, d, picked, click, pick, says, rowsOf, realGit, everything, begin, end } from "./changes-setup.js";
 import { hostile } from "./hostile-setup.js";
@@ -128,6 +128,45 @@ describe("a picked file's diff, read by real Git", () => {
     await click("changes-retry");
     expect([picked().file, says().includes("error: Could not access './f'")]).toEqual(["g", false]); // the list moved on
   });
+});
+
+describe("a name that isn't UTF-8: Latin-1's caf\u00e9.txt", () => {
+  const NAME = "caf\ufffd.txt", bytes = (dir) => Buffer.concat([Buffer.from(`${dir}/caf`), Buffer.from([0xe9]), Buffer.from(".txt")]);
+  const canWrite = (() => { try { writeFileSync(bytes(home), ""); rmSync(bytes(home)); return true; } catch { return false; } })();
+  // Committed without its file, by a patch that quotes its name, so any file system can do it.
+  function latin(name) {
+    const dir = repo(name);
+    put(dir, { f: "1\n" });
+    commit(dir);
+    put(home, { "latin.patch": 'diff --git "a/caf\\351.txt" "b/caf\\351.txt"\nnew file mode 100644\n--- /dev/null\n+++ "b/caf\\351.txt"\n@@ -0,0 +1 @@\n+committed\n' });
+    git(dir, "apply", "--cached", join(home, "latin.patch"));
+    git(dir, "commit", "-qm", "2");
+    expect(git(dir, "ls-tree", "--name-only", "HEAD")).toBe('"caf\\351.txt"\nf\n');
+    return dir;
+  }
+  async function saysNoPreview(dir) { // not openReal(): everything() can't read such a file
+    await open({ cwd: dir, exec: async (args, { cwd }) => run(cwd, args) });
+    await pick(NAME);
+    expect([picked()?.file, picked()?.say, picked()?.error, w.runs.filter((r) => kindOf(r.args) === "diff")]).toEqual([NAME, "No preview", null, []]);
+  }
+  test("in the repo where it was committed, with its file missing, and in a clone, whether or not that could write it", async () => {
+    const dir = latin("latin"), clone = join(home, "latin clone");
+    await saysNoPreview(dir);
+    const { code } = run(home, ["clone", "-q", `file://${dir}`, clone]);
+    if (canWrite) rmSync(bytes(clone));
+    expect(code).toBe(canWrite ? 0 : 128);
+    await saysNoPreview(clone);
+  }, 20000);
+  test.skipIf(!canWrite)("changed, staged and new files (skipped where the file system refuses such a name, as macOS's does)", async () => {
+    const dir = latin("latin changed"), fresh = repo("latin fresh");
+    writeFileSync(bytes(dir), "changed\n");
+    await saysNoPreview(dir);
+    git(dir, "add", "-A");
+    await saysNoPreview(dir);
+    writeFileSync(bytes(fresh), "new\n");
+    await saysNoPreview(fresh);
+    for (const at of [dir, fresh]) rmSync(bytes(at));
+  }, 20000);
 });
 
 describe("a changed submodule", () => {

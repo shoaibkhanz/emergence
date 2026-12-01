@@ -211,6 +211,11 @@ describe("a file's diff", () => {
     expect(diffOf(file("gone", "D"), null)).toEqual({ say: "Deleted before its first commit" });
     expect(diffOf(file("inner/", "A", true), null)).toEqual({ say: "A separate Git repo" });
   });
+  test("a name that isn't UTF-8, or may not have been, is never asked about; a separate repo's still says what it is", () => {
+    for (const path of ["caf\ufffd.txt", "\ufffd", "in\ufffd/x"]) for (const letter of ["M", "A", "D", "U"]) for (const untracked of [false, true]) for (const oid of ["abc", null])
+      expect([path, letter, untracked, oid, diffOf(file(path, letter, untracked), oid)]).toEqual([path, letter, untracked, oid, { say: "No preview" }]);
+    for (const oid of ["abc", null]) expect(diffOf(file("caf\ufffd/", "D", true), oid)).toEqual({ say: "A separate Git repo" });
+  });
   const diff = (header, ...rows) => [`diff --git ${header}`, ...rows].join("\n");
   const answer = (code, stdout = "", stderr = "") => ({ code, stdout, stderr });
   const NEW = diff("a/./n b/./n", "new file mode 100644", "--- /dev/null", "+++ b/./n", "@@ -0,0 +1 @@", "+hi\n");
