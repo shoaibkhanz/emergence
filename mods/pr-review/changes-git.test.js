@@ -321,4 +321,22 @@ describe("a file's whole change, and only its own, whatever the person's prefix 
     expect(listed.length).toBe(names.length * 2);
     expect(await readsAll(dir, listed)).toEqual(Object.fromEntries(listed.map((name) => [name, name.endsWith("2") ? "+fresh" : "-old|+new"])));
   }, 20000);
+
+  const MANY = { "2,500 empty files, with 240 tabs in each name": [2500, (i) => `${"\t".repeat(240)}${i}`, ""], "5,000 small files, with Japanese names": [5000, (i) => `日本語の書類ファイル${i}.md`, "a\n"] };
+  test.each(Object.keys(MANY))("a file that replaced a folder of %s, in a merge that stopped: it's too large, as its headers are", async (what) => {
+    const [count, name, text] = MANY[what], dir = repo(`many ${count}`);
+    put(dir, { clash: "base\n", ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`p/${name(i)}`, text])) });
+    commit(dir);
+    git(dir, "switch", "-qc", "side");
+    rmSync(join(dir, "p"), { recursive: true });
+    put(dir, { p: "a file now\n", clash: "side\n" });
+    commit(dir);
+    git(dir, "switch", "-q", "main");
+    put(dir, { clash: "main\n" });
+    commit(dir);
+    expect(run(dir, ["merge", "-q", "side"]).code).toBe(1);
+    await openReal(dir);
+    await pick("p");
+    expect([picked().file, picked().say, picked().error]).toEqual(["p", "Too large to preview", null]);
+  }, 60000);
 });

@@ -271,4 +271,32 @@ describe("a file's diff", () => {
     expect(own("n", two(10000)).rows.length).toBe(20000);
     expect(own("n", two(10001))).toEqual({ say: "Too large to preview" });
   });
+
+  // What f gives, and what each call it makes of that function is called on. This counts its work, however long it takes.
+  function counted(object, name, f) {
+    const real = object[name], on = [];
+    object[name] = function (...args) { on.push(this); return real.apply(this, args); };
+    try { return [f(), on]; } finally { object[name] = real; }
+  }
+  const LARGE = { say: "Too large to preview" };
+  // A patch whose first line is that long. A real one's is always even: an odd one can't be read.
+  const headed = (length) => { const half = "x".repeat(Math.floor((length - 20) / 2)); return gone(`"a/${half}" "b/${half}"${length % 2 ? "x" : ""}`, "?"); };
+  test.each([[99998, { additions: 1 }, 4], [99999, { say: "No preview" }, 2], [100000, { additions: 1 }, 4], [100001, LARGE, 0], [100002, LARGE, 0]])(
+    "all the patches' first lines are added up before any name is worked out: %i characters", (length, got, names) => {
+      const stdout = MADE + headed(50000) + headed(length - 50000 - "diff --git a/n b/n".length);
+      expect(stdout.split("\n").filter((line) => line.startsWith("diff --git ")).reduce((n, line) => n + line.length, 0)).toBe(length);
+      const [said, worked] = counted(globalThis, "decodeURIComponent", () => own("n", stdout));
+      expect([said, worked.length]).toMatchObject([got, names]);
+    });
+  test.each([["as many patches as there can be", "diff --git \n".repeat(233016)], ["one first line, as long as it can be", `diff --git "a/${"\\t".repeat(1398088)}`]])(
+    "%s: it stops at the limit, and splits nothing", (_what, stdout) => {
+      expect([stdout.length <= 2796202, complete(stdout)]).toEqual([true, true]);
+      const [[said, searches], splits] = counted(String.prototype, "split", () => counted(String.prototype, "indexOf", () => own("n", stdout)));
+      expect([said, splits.length, searches.length <= 2 * 9092]).toEqual([LARGE, 0, true]);
+    });
+  test("the lines are parsed without their header's name, which can be slow to match", () => {
+    const path = `${" b/".repeat(1000)}x\u2028x`;
+    const [said, matched] = counted(String.prototype, "match", () => own(path, MADE.replace("a/n b/n", `a/${path} b/${path}`)));
+    expect([said, matched.filter((line) => line.length > 20)]).toMatchObject([{ status: "added", additions: 1, rows: [{ kind: "hunk" }, { text: "hi" }] }, []]);
+  });
 });

@@ -4,6 +4,10 @@ import { parseDiff } from "./lib.js";
 
 const MAX_FILES = 1000;
 const MAX_DIFF = 400000, MAX_ROWS = 20000; // in a file: its characters, and its rows (hunk headers too)
+// In a diff: the first lines of all its patches together, in characters. Undoing the quoting of their names is slow, and
+// a file that replaced a folder has a patch for everything that was in it. It's at most 9,090 patches too, as each first
+// line has HEADER's 11 characters, so splitting them is quick.
+const MAX_HEADERS = 100000;
 // Fields before the path (the kind included) in `git status --porcelain=v2 -z`: "1 XY sub mH mI mW hH hI path", "2 XY sub mH mI mW hH hI Xscore path" + old path
 // as the next NUL field, "u XY sub m1 m2 m3 mW h1 h2 h3 path", "? path".
 const BEFORE_PATH = { 1: 8, 2: 9, u: 10, "?": 1 };
@@ -107,6 +111,18 @@ export function diffOf({ path, letter, untracked }, oid) {
 const HEADER = "diff --git ";
 const patchesIn = (stdout) => `\n${stdout}`.split(`\n${HEADER}`).slice(1).map((patch) => HEADER + patch);
 
+// Whether the patches' first lines come to over MAX_HEADERS. It finds them as patchesIn does, but stops there.
+function longHeaders(stdout) {
+  const text = `\n${stdout}`, next = (from) => text.indexOf(`\n${HEADER}`, from);
+  let length = 0;
+  for (let at = next(0), end; at >= 0 && length <= MAX_HEADERS; at = next(end)) {
+    end = text.indexOf("\n", at + 1);
+    if (end < 0) end = text.length;
+    length += end - at - 1;
+  }
+  return length > MAX_HEADERS;
+}
+
 // A name with Git's quoting (as in C) undone exactly, or null if it can't be. lib.js's unquote gets some escapes wrong.
 const ESCAPED = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
 function unquoted(name) {
@@ -157,12 +173,14 @@ export function drawnDiff({ path, letter }, { noIndex }, { code, stdout, stderr 
   if (noIndex && stderr.includes(`'${inside}'`)) return folder;
   if (!worked) throw new Error(firstLine(stderr, `Git stopped with code ${code}`));
   if (!stdout) return { say: letter === "D" ? "Deleted before its first commit" : "Same as the last commit" };
+  if (longHeaders(stdout)) return large;
   const patches = patchesIn(stdout), paths = patches.map(patchPath), own = patches.filter((_, i) => paths[i] === name);
   if (noIndex && paths.includes(inside)) return folder;
   if (!own.length || paths.includes(null)) return { say: "No preview" };
   const text = own.join("\n");
   if (text.length > MAX_DIFF || own.reduce((n, patch) => n + rowCount(patch), 0) > MAX_ROWS) return large;
-  const f = joined(parseDiff(text));
+  // Without its names, which aren't needed: with a line separator (U+2028) in one, parseDiff can take seconds to match them.
+  const f = joined(parseDiff(own.map((patch) => HEADER + patch.slice(patch.indexOf("\n"))).join("\n")));
   if (f.status === "added" && !f.rows.length && !f.binary) return { say: "Empty file" };
   return { ...f, text };
 }
