@@ -127,8 +127,8 @@ safe.**
   to 3 fit two lines in a window 800 px wide at zoom 1.2 (419 px a line), with 8% to spare, so the list doesn't move
   for them. That was measured in macOS's own font at 12 px, not in Geist. Parts 4 and 5 can add a line there.
 - **The buttons wrap when they don't fit in one row:** Delete permanently stays at the left of the first line, and
-  Back and Delete go together at the right of the next. Below about 575 px at zoom 1.2, the window is too narrow even
-  for Delete permanently by itself.
+  Back and Delete go together at the right of the next. The list gives up that room (40 px) too, so then it moves.
+  Below about 575 px at zoom 1.2, the window is too narrow even for Delete permanently by itself.
 - The buttons, the first selection, the skipped worktrees and `--force` still go by `status` alone.
 - **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them
   until Git cleans them up (by default, that can be any written over two weeks ago, even right after the delete),
