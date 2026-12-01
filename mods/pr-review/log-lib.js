@@ -7,6 +7,7 @@
 export const LOG_FORMAT = ["%H", "%P", "%an", "%aI", "%cI", "%D", "%(trailers:key=Co-authored-by,valueonly,separator=%x1d)", "%s"].join("%x00");
 export const FIELDS = 8;
 export const FULL_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+export const CO_AUTHORS = 20000; // co-author values read from one log: Herdr stops one turn of JavaScript at 500 ms
 
 // Agents that sign commits as a co-author, by the word their name starts with, in lower case. agent-graph's list
 // is its own, and a mod can't import from another.
@@ -15,8 +16,8 @@ const AGENTS = new Map(["Claude", "Codex", "Copilot", "Cursor", "Gemini", "OpenC
 
 // "Name <email>" -> the agent's name, or undefined. Only the name counts: a first word with "@" is an email on its own.
 function agentOf(coAuthor) {
-  const name = coAuthor.split("<")[0].trim().toLowerCase();
-  const first = name.split(/\s/)[0];
+  const name = coAuthor.split("<", 1)[0].trim().toLowerCase(); // the 1 stops it making millions of pieces
+  const first = name.split(/\s/, 1)[0];
   const word = /^[\p{L}\p{M}\p{N}_]*/u.exec(first)[0];
   if (first.includes("@") || (word === "pi" && name !== "pi")) return undefined; // "Pi" can be a person's first name
   return AGENTS.get(word);
@@ -36,15 +37,20 @@ export function refOf(text) {
 // `git log -z --decorate=full --format=<LOG_FORMAT>` output -> commits. Every field is kept exactly as Git printed it
 // (the subject isn't trimmed). The text after the last NUL isn't a commit, and nor is a group cut short. If a commit's
 // ID or one of its parents isn't a full commit ID, the output isn't what we asked for: it stops there, and only the
-// commits before it are returned. It never throws.
+// commits before it are returned. It also stops after the commit whose co-author values go over CO_AUTHORS for the whole
+// log. That commit's `agents` is null (unknown), and no other's ever is. It never throws.
 export function parseLog(out) {
   const fields = (typeof out === "string" ? out : "").split("\0");
   fields.pop(); // what follows the last NUL: nothing, or a commit that never finished
   const commits = [];
-  for (let i = 0; i + FIELDS <= fields.length; i += FIELDS) {
+  let left = CO_AUTHORS;
+  for (let i = 0; i + FIELDS <= fields.length && left >= 0; i += FIELDS) {
     const [oid, parents, author, at, committed, refs, coAuthors, subject] = fields.slice(i, i + FIELDS);
     const parentIds = parents === "" ? [] : parents.split(" ");
     if (![oid, ...parentIds].every((id) => FULL_ID.test(id))) break;
+    // A value can hold a %x1d itself. That only splits it into more names, for this commit's agents.
+    const names = coAuthors === "" ? [] : coAuthors.split("\x1d", left + 1); // one too many is enough to know
+    left -= names.length;
     commits.push({
       oid,
       parents: parentIds,
@@ -52,8 +58,7 @@ export function parseLog(out) {
       at,
       committed,
       refs: refs.split(", ").map(refOf).filter(Boolean),
-      // A co-author value can hold a %x1d itself. That only splits it into more names, for this commit's agents.
-      agents: [...new Set(coAuthors.split("\x1d").map(agentOf).filter(Boolean))],
+      agents: left < 0 ? null : [...new Set(names.map(agentOf).filter(Boolean))],
       subject,
     });
   }

@@ -2,12 +2,14 @@ import { setDefaultTimeout, test, expect } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultBase } from "./git-read.js";
-import { findCommit, fingerprint, readBranches } from "./log-read.js";
-import { allowed, asks, gitFolder, subcommand } from "./log-setup.js";
+import { findCommit, fingerprint as fingerprintWith, readBranches } from "./log-read.js";
+import { allowed, asks, gitFolder, subcommand, watchText } from "./log-setup.js";
 
 setDefaultTimeout(30000); // real Git is slow on a busy machine
 const { ROOT, calls, gitIn, make, manyCommits, newRepo, run } = gitFolder("log-refs-");
 const LIMIT = 8388608; // what Herdr keeps of a program's output, in bytes
+const still = async () => {}; // a pause that does not wait
+const fingerprint = (git, worktrees, pause = still) => fingerprintWith(git, worktrees, pause);
 
 test("findCommit: a commit by its ID, short or whole, and null for a word, a name, an option or two matches", async () => {
   const { dir, g, commit } = newRepo("find");
@@ -200,6 +202,41 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
   for (const refs of [{ code: 128, stdout: "", stderr: "" }, { code: 0, stdout: "x\n".repeat(LIMIT / 4), stderr: "" }, { code: 0, stdout: "x", stderr: "" }]) {
     await expect(fingerprint(git(() => ok("a"), refs), worktrees)).rejects.toThrow();
   }
+});
+
+test("fingerprint: each status is parsed in its own turn, and only the first 10,000 characters of one that was cut off", async () => {
+  const start = `# branch.oid ${"a".repeat(40)}\0# branch.head main\0`;
+  const texts = { cut: start + "? aaaa\0".repeat(1190000), whole: `${start}? b\0`, failed: start + "? c\0".repeat(1000000), tiny: start };
+  expect(texts.cut.length).toBeGreaterThan(LIMIT - 100000);
+  const git = async (args) => {
+    if (subcommand(args)[0] !== "status") return { code: 0, stdout: "x\n", stderr: "" };
+    const name = args[args.indexOf("-C") + 1];
+    return { code: name === "failed" ? 1 : 0, stdout: texts[name], stderr: "" };
+  };
+  // Every pause waiting at the same time ends in the same turn, as they might in Herdr.
+  const parsed = [];
+  let turn = 0, pauses = 0, waiting = [];
+  const pause = () => { pauses++; return new Promise((done) => waiting.push(done)); };
+  const worktrees = Object.keys(texts).map((path) => ({ path }));
+  let result = null;
+  const seen = (name, text, arg) => { if (arg === "\0" && text.startsWith(start)) parsed.push([turn, text.length]); }; // not what another test left running
+  const reading = watchText(seen, () => fingerprintWith(git, worktrees, pause));
+  reading.then((text) => { result = text; });
+  for (let i = 0; i < 200 && result === null; i++) {
+    await Bun.sleep(1);
+    turn++;
+    const ending = waiting;
+    waiting = [];
+    ending.forEach((done) => done());
+  }
+  expect(JSON.parse(await reading).slice(1).map((state) => state.slice(2))).toEqual([["main", null], ["main", 1], ["main", null], ["main", 0]]);
+  expect([pauses, parsed.length, new Set(parsed.map(([when]) => when)).size, parsed.every(([when]) => when > 0)]).toEqual([4, 4, 4, true]);
+  expect(Math.max(...parsed.map(([, length]) => length))).toBeLessThanOrEqual(10000);
+  // Only whole rows are parsed, so half a name is never taken for the branch.
+  const long = `# branch.oid ${"a".repeat(40)}\0# branch.head ${"b".repeat(12000)}\0${"? x\0".repeat(1000000)}`;
+  const half = await fingerprint(async (args) => ({ code: 0, stdout: subcommand(args)[0] === "status" ? long : "x\n", stderr: "" }), [{ path: "/w" }]);
+  expect(JSON.parse(half)[1]).toEqual(["/w", "a".repeat(40), null, null]);
+  await expect(fingerprint(git, worktrees, async () => { throw new Error("closed"); })).rejects.toThrow("closed");
 });
 
 test("read-only: every Git command these tests ran only reads", () => {

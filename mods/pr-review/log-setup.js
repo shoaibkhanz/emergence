@@ -61,6 +61,24 @@ export function gitFolder(prefix) {
   return { ROOT, calls, gitIn, make, manyCommits, newRepo, run };
 }
 
+// Runs `work`, and calls `seen(name, text, arg, result)` for each text.split(arg) and text.indexOf(arg) in it. It
+// shows how much work was done, which doesn't depend on how fast this computer is.
+export async function watchText(seen, work) {
+  const { split, indexOf } = String.prototype;
+  const watched = (name, original) => function (...args) {
+    const result = original.apply(this, args);
+    seen(name, this, args[0], result);
+    return result;
+  };
+  try {
+    String.prototype.split = watched("split", split);
+    String.prototype.indexOf = watched("indexOf", indexOf);
+    return await work();
+  } finally {
+    Object.assign(String.prototype, { split, indexOf });
+  }
+}
+
 // What comes before a command's name ("-c" with its value, "-C" without its folder), and then the name and what follows.
 function parts(args) {
   const before = [];

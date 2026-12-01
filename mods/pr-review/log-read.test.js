@@ -1,9 +1,9 @@
 import { setDefaultTimeout, test, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LINE_PARENTS, LINE_ROWS } from "./log-lib.js";
-import { logArgs, newestOnly, readLog } from "./log-read.js";
-import { allowed, asks, gitFolder, subcommand } from "./log-setup.js";
+import { CO_AUTHORS, LINE_PARENTS, LINE_ROWS, parseLog } from "./log-lib.js";
+import { COMMITS, logArgs, newestOnly, readLog } from "./log-read.js";
+import { allowed, asks, gitFolder, subcommand, watchText } from "./log-setup.js";
 
 setDefaultTimeout(30000); // real Git is slow on a busy machine
 const { ROOT, calls, gitIn, make, manyCommits, newRepo, run } = gitFolder("log-read-");
@@ -222,13 +222,91 @@ test("readLog: pauses between reading the log and drawing it, and says why it dr
 
   const order = [];
   const git = gitIn(dir, (args, real) => { order.push(subcommand(args)[0]); return real(); });
-  let go;
-  const reading = readLog(git, none, 10, () => new Promise((done) => { order.push("pause"); go = done; })).then(() => order.push("done"));
-  while (!go) await Bun.sleep(1);
-  expect([order.indexOf("log") < order.indexOf("pause"), order.at(-1)]).toEqual([true, "pause"]);
-  go();
+  const waiting = [];
+  const reading = readLog(git, none, 10, () => new Promise((done) => { order.push("pause"); waiting.push(done); })).then(() => order.push("done"));
+  for (const i of [0, 1, 2]) { // before counting the NULs, before using the answer, and before drawing it
+    while (waiting.length === i) await Bun.sleep(1);
+    expect([order.indexOf("log") < order.indexOf("pause"), order.at(-1), order.includes("symbolic-ref")]).toEqual([true, "pause", i === 2]);
+    waiting[i]();
+  }
   await reading;
   expect(order.at(-1)).toBe("done");
+});
+
+// ---- No turn runs too long: how much work is done, not how long it takes ----
+
+const commitWith = (coAuthors, i = 1) => `${[String(i).padStart(40, "0"), "", "A", "", "", "", coAuthors, ""].join("\0")}\0`;
+const repeat = (unit, length) => unit.repeat(Math.floor(length / unit.length));
+
+test("parseLog: past CO_AUTHORS co-author values in the whole log, it stops at once and says that commit's agents are unknown", async () => {
+  const values = (count, last) => `${"x\x1d".repeat(count - 1)}${last}`;
+  const most = commitWith(values(CO_AUTHORS - 2, "Claude"), 1) + commitWith("", 2).repeat(5) + commitWith("Codex", 3) + commitWith("Gemini", 4) + commitWith("", 5);
+  expect(parseLog(most).map(({ agents }) => agents)).toEqual([["Claude"], [], [], [], [], [], ["Codex"], ["Gemini"], []]); // "" is no value
+  const over = parseLog(most + commitWith("Devin", 6) + commitWith("Amp", 7));
+  expect([over.length, over.at(-1).oid, over.at(-1).agents]).toEqual([10, "6".padStart(40, "0"), null]);
+
+  const inputs = [commitWith("\x1d".repeat(2700000)), repeat(commitWith("\x1d".repeat(64)), 2700000), repeat(commitWith("pi\x1d".repeat(1000)), 2700000)];
+  for (const out of inputs) {
+    let made = 0;
+    const commits = await watchText((name, text, arg, result) => { if (name === "split" && arg === "\x1d") made += result.length; }, () => parseLog(out));
+    expect([made, commits.at(-1).agents, commits.slice(0, -1).every(({ agents }) => agents !== null)]).toEqual([CO_AUTHORS + 1, null, true]);
+  }
+  for (const out of [commitWith(repeat("<", 2700000)), commitWith(repeat("a ", 2700000)), commitWith(`Claude ${repeat("a ", 2700000)}`)]) {
+    const made = [];
+    await watchText((name, text, arg, result) => { if (name === "split" && (arg === "<" || arg instanceof RegExp)) made.push(result.length); }, () => parseLog(out));
+    expect(made).toEqual([1, 1]);
+  }
+});
+
+test("readLog: too many co-authors is an error, from a real commit too, and never shows only some of the agents", async () => {
+  const { dir, g, commit } = newRepo("co-authors");
+  commit("one\n\nCo-authored-by: Codex <x@example.com>");
+  const tree = g("rev-parse", "HEAD^{tree}");
+  for (const [count, agents] of [[CO_AUTHORS - 1, [["Claude"], ["Codex"]]], [CO_AUTHORS, null]]) {
+    const text = `tree ${tree}\nparent ${g("rev-parse", "main")}\nauthor T <t@x> 1 +0000\ncommitter T <t@x> 1 +0000\n\nmany\n\nCo-authored-by: Claude${"\x1d".repeat(count - 1)}\n`;
+    g("update-ref", "refs/heads/many", make(dir, ["hash-object", "-t", "commit", "-w", "--stdin"], { input: text }));
+    for (const agent of [false, true]) {
+      const reading = read(dir, { agent });
+      if (agents) expect((await reading).rows.map((row) => row.agents)).toEqual(agents);
+      else await expect(reading).rejects.toThrow(/^This log has too many co-authors to show\.$/);
+    }
+  }
+});
+
+test("readLog: parses, counts the NULs and draws in separate turns, and stops counting at one too many", async () => {
+  const { dir } = newRepo("turns");
+  manyCommits(dir, 5, (i) => `n${i}`);
+  const events = [];
+  const add = (event) => { if (events.at(-1) !== event || event === "pause") events.push(event); };
+  const seen = (name, text, arg) => { if (arg === "\0") add(name === "split" ? "parse" : "count"); };
+  const steps = async (filter, limit) => {
+    events.length = 0;
+    await watchText(seen, () => readLog(gitIn(dir, (args, answer) => { if (asks(args, "log")) add("git"); return answer(); }), { ...none, ...filter }, limit, async () => add("pause")));
+    return events.join(" ");
+  };
+  expect(await steps({}, 10)).toBe("git parse pause count pause pause"); // the last pause is before lanes()
+  expect(await steps({ agent: true }, 2)).toBe("git parse pause count pause pause ".repeat(3).trim()); // one between its reads
+
+  const extra = onLog((real) => ({ ...real, stdout: `${record("x")}${"\0".repeat(1000000)}` }));
+  let counted = 0;
+  const counting = (name, text, arg, at) => { if (name === "indexOf" && arg === "\0" && at >= 0) counted++; };
+  await watchText(counting, () => expect(read(dir, {}, 10, extra)).rejects.toThrow("didn't make sense"));
+  expect(counted).toBeLessThanOrEqual(10); // one commit's 8, and then one or two more
+});
+
+test("logArgs and readLog: at most 10,000 commits, and one more to know if there are more", async () => {
+  expect(COMMITS).toBe(10001);
+  expect(logArgs(none, 10000).args).toContain("--max-count=10001");
+  const before = calls.length;
+  for (const limit of [10001, 20000]) {
+    expect(() => logArgs(none, limit)).toThrow(RangeError);
+    for (const agent of [false, true]) await expect(read(ROOT, { agent }, limit)).rejects.toThrow(RangeError);
+  }
+  expect(calls.length).toBe(before);
+  const { dir } = newRepo("ten-thousand");
+  manyCommits(dir, 10001);
+  const { rows, more, plain } = await read(dir, {}, 10000);
+  expect([rows.length, more, plain]).toEqual([10000, true, "rows"]);
 });
 
 // ---- readLog: what could be a guess ----
@@ -331,7 +409,7 @@ test("the agent filter: stops at 10,000 commits and says so, but not when that's
   manyCommits(dir, 10001, (i) => (i < 2 ? `n${i}\n\nCo-authored-by: Codex <x@example.com>` : `n${i}`));
   expect(await read(dir, { agent: true }, 4000)).toMatchObject({ rows: [{ subject: "n1" }], more: false, stopped: true });
   g("update-ref", "refs/heads/main", "HEAD~1");
-  expect(await read(dir, { agent: true }, 20000)).toMatchObject({ rows: [{ subject: "n1" }, { subject: "n0" }], more: false, stopped: false });
+  expect(await read(dir, { agent: true }, 10000)).toMatchObject({ rows: [{ subject: "n1" }, { subject: "n0" }], more: false, stopped: false });
 });
 
 // ---- Read-only ----

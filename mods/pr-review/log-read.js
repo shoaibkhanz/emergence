@@ -6,7 +6,9 @@ import { FIELDS, FULL_ID, LOG_FORMAT, lanes, overLimit, parseLog, refOf } from "
 
 const OUTPUT_LIMIT = 8388608; // bytes. Herdr's exec drops the rest, keeps the program's exit code, and never says so
 const UNPUSHED = 10000; // commits listed as on no remote
-const AGENT_COMMITS = 10000; // commits the agent filter looks through
+export const COMMITS = 10001; // commits in one read, and the last one only shows that there are more: so "Load more" stops at 10,000
+const AGENT_COMMITS = COMMITS - 1; // commits the agent filter looks through
+const STATUS_START = 10000; // characters parsed of a worktree's status that was cut off
 const COUNTED = 50; // branches counted one by one, for a Git without %(ahead-behind:)
 const AT_ONCE = 4; // Git commands at the same time, when there's one for each branch or worktree
 
@@ -64,7 +66,7 @@ const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line 
 // commit. `heads`: the worktrees' commits, as full IDs, for when there's no Branch filter. It throws if it can't make a
 // safe command. Git that's too old for an option gives an error, never a list with commits left out: `since` needs 2.37.
 export function logArgs({ refs, author, agent, since, path, text }, limit, head = true, heads = []) {
-  if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("limit must be a whole number of at least 1");
+  if (!Number.isInteger(limit) || limit < 1 || limit >= COMMITS) throw new RangeError(`limit must be a whole number from 1 to ${COMMITS - 1}`);
   checkRefs(refs);
   if (!heads.every((id) => typeof id === "string" && FULL_ID.test(id))) throw new Error("A worktree's HEAD isn't a full commit ID");
   const grep = oneLine(text).trim() ? oneLine(text) : "";
@@ -144,13 +146,23 @@ async function readUnpushed(git, head, heads, before) {
   } catch { return new Set(); } // unknown
 }
 
+// Whether there are exactly `count` NULs, the last of them at the end. It makes no second copy of the output, and looks
+// no further than one too many.
+function hasNuls(out, count) {
+  let nuls = 0;
+  for (let at = out.indexOf("\0"); at >= 0 && nuls <= count; at = out.indexOf("\0", at + 1)) nuls++;
+  return nuls === count && (out === "" || out.endsWith("\0"));
+}
+
 // Every commit in one log, or an error. A commit can't hold a NUL, so the number of them shows if any was left out.
-async function readCommits(git, args) {
+// Parsing the output and counting them each have a turn of their own, and the answer is used only after both.
+async function readCommits(git, args, pause) {
   const out = await ask(git, args);
   const commits = parseLog(out);
-  let nuls = 0; // counted without a second copy of the output, in the same turn as parseLog
-  for (let at = out.indexOf("\0"); at >= 0; at = out.indexOf("\0", at + 1)) nuls++;
-  if ((out && !out.endsWith("\0")) || commits.length * FIELDS !== nuls) throw new Error("Git's log didn't make sense");
+  if (commits.at(-1)?.agents === null) throw new Error("This log has too many co-authors to show.");
+  await pause();
+  if (!hasNuls(out, commits.length * FIELDS)) throw new Error("Git's log didn't make sense");
+  await pause();
   return commits;
 }
 
@@ -159,9 +171,9 @@ async function readCommits(git, args) {
 // two reads, so a page could leave a gap. `stopped`: it looked through AGENT_COMMITS, and there are more.
 // `argsFor(size)` gives the command that asks for that many, and one more.
 async function findCommits(git, argsFor, limit, agent, pause) {
-  if (!agent) return { found: await readCommits(git, argsFor(limit)), stopped: false };
-  for (let size = Math.min(limit, AGENT_COMMITS); ; size = Math.min(size + limit, AGENT_COMMITS)) {
-    const commits = await readCommits(git, argsFor(size));
+  if (!agent) return { found: await readCommits(git, argsFor(limit), pause), stopped: false };
+  for (let size = limit; ; size = Math.min(size + limit, AGENT_COMMITS)) {
+    const commits = await readCommits(git, argsFor(size), pause);
     const found = commits.slice(0, size).filter(({ agents }) => agents.length > 0);
     const all = commits.length <= size;
     if (all || found.length > limit || size === AGENT_COMMITS) return { found, stopped: !all && found.length <= limit };
@@ -256,25 +268,33 @@ export async function readBranches(given, base) {
 // A worktree's path, HEAD's commit and branch, and how many files have changed. Each is null if it's unknown: if that
 // were an error, one broken worktree would hide every other change. HEAD comes first, so it's right even when the list
 // of files was cut off. Git can leave files out and still exit with 0, with only a warning (such as a folder it can't
-// open), so the number is known only if it printed nothing to stderr.
-async function worktreeState(git, path) {
+// open), so the number is known only if it printed nothing to stderr. `ownTurn` waits for a turn that parses no other.
+async function worktreeState(git, path, ownTurn) {
+  let answer;
   try {
-    const { code, stdout, stderr } = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
-    const { oid, branch, changed, fresh, conflicts } = parseStatus(stdout);
-    return [path, oid, branch, code === 0 && stderr === "" && isWhole(stdout) ? changed + fresh + conflicts : null];
-  } catch { return [path, null, null, null]; }
+    answer = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
+  } catch { return [path, null, null, null]; } // unknown
+  await ownTurn();
+  const { code, stdout, stderr } = answer;
+  const whole = isWhole(stdout);
+  const end = stdout.lastIndexOf("\0", whole ? stdout.length : STATUS_START - 1) + 1; // each row ends with a NUL
+  const { oid, branch, changed, fresh, conflicts } = parseStatus(stdout.slice(0, end));
+  return [path, oid, branch, code === 0 && stderr === "" && whole ? changed + fresh + conflicts : null];
 }
 
 // Text that changes when the log would: the refs, whether the repo is shallow (so when its other commits arrive, but not
 // when only some of them do), and each worktree's HEAD and number of changed files. `worktrees` comes from
 // parseWorktrees. It rejects when the refs, or whether it's shallow, can't be read: that's unknown, not a change. It
-// never looks at the objects in .git, so a conflict check can't change it.
-export async function fingerprint(given, worktrees) {
+// never looks at the objects in .git, so a conflict check can't change it. `pause` is the same as readLog's. There's one
+// for each status, and only one at a time, so two are never parsed in the same turn.
+export async function fingerprint(given, worktrees, pause) {
   const git = asStored(given);
+  let turn = Promise.resolve();
+  const ownTurn = () => (turn = turn.then(() => pause()));
   const [refs, shallow, states] = await Promise.all([
     askLines(git, ["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes", "refs/tags"]),
     askLines(git, ["rev-parse", "--is-shallow-repository"]),
-    fewAtATime(worktrees.filter(({ bare, prunable }) => !bare && !prunable), ({ path }) => worktreeState(git, path)),
+    fewAtATime(worktrees.filter(({ bare, prunable }) => !bare && !prunable), ({ path }) => worktreeState(git, path, ownTurn)),
   ]);
   return JSON.stringify([[refs, shallow], ...states]);
 }
