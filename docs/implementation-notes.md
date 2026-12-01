@@ -63,10 +63,10 @@ The Inbox sizes all four sections (`fitSpaces`, with the sums in `lib.js` `split
 switched off. The others share the height they want and the height they were last drawn at.
 
 - **Telling a drag from our own resize.** Herdr reports no drags. For each section, the Inbox keeps the size it last
-  asked for, the one asked for just before it, if that hadn't landed (asking for the same size again replaces it), and the size it asked from (`sent`, `dragsOf`). Its first
-  look accepts the sizes it finds. After that, a size more than a pixel from those two counts as a drag, and is saved
-  in shared `sidebar.sized`. `sent` is kept while the sidebar is hidden, so a resize that lands then isn't taken for a
-  drag.
+  asked for, the one asked for just before it, if that hadn't landed (asking for the same size again replaces it), and
+  the size it asked from (`sent`, `dragsOf`). Its first look accepts the sizes it finds. After that, a size more than a
+  pixel from those two counts as a drag, and is saved in shared `sidebar.sized`. `sent` is kept while the sidebar is
+  hidden, so a resize that lands then isn't taken for a drag.
 - **The turn.** That isn't enough when a section folds. One click resizes several sections, some in steps, because a
   section shares its new height a draw after the click. More resizes can be on their way than `sent` remembers, and
   nothing tells a late one from a drag. So when the folds change, a turn starts, and no section's size is saved until
