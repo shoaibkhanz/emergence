@@ -190,11 +190,11 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     the worktree (`space.new {folder, machine}`). Inbox: ↑/↓, ↵ focuses the agent.
   - On a worktree (greyed, or an open space in a linked worktree; not a main checkout: lib.js `actionTarget`), ←
     deletes and → archives, each after `confirm-safe` (Herdr's confirm with Cancel selected: Enter alone cancels;
-    a short title, one sentence, the branch and its path (shortened in the middle) in a box, an amber line when a space closes, and a
+    a short title, one sentence, the branch (none or unknown: the folder's name) and its path (shortened in the middle) in a box, an amber line when a space closes, and a
     button named for the action, red for Delete). Every close gives the keyboard back to Spaces if it was there (the
     Focus rule below; asked by a click from the terminal, it stays in the terminal), and after a `space.close`
     Spaces takes it again 300 ms later (the next space's terminal grabs it).
-    Delete: `git status --porcelain` first (dirty: a warning toast pointing at →, no dialog), then `space.close` if
+    Delete: `git symbolic-ref -q HEAD` (its branch), then `git status --porcelain` (dirty: a warning toast pointing at →, no dialog), then `space.close` if
     open and `git worktree remove` (the branch stays). Archive: shared `spaces.archived` (JSON [machine, path] → the
     space it closed), skipped by `addWorktrees`; reopening it in another space drops it from the archive (`reopened`).
     The archive confirm also offers Delete permanently (red, at its left: ← from Cancel, then ↵), dirty or not:

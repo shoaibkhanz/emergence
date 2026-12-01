@@ -30,6 +30,11 @@ export async function programsRun(use, unprotected = false, ssh = false) {
       if (cmd !== "git") return { code: 127, stdout: "", stderr: `${cmd}: not found` };
       const at = args.includes("-C") ? args[args.indexOf("-C") + 1] : cwd;
       if (!realpathSync(at).startsWith(root + sep)) throw new Error(`outside the test folder: ${at}`);
+      if (args.includes("remove")) {
+        const gone = realpathSync(args.at(-1));
+        console.log(`removes the test's own worktree ${gone}`);
+        if (!gone.startsWith(root + sep)) throw new Error(`outside the test folder: ${gone}`);
+      }
       const before = ran(), r = run(["git", ...(unprotected ? args.filter((a) => !OPTION.includes(a)) : args)], at, env);
       if (ran() > before) hits.push(subcommand(args));
       return r;

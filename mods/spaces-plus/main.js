@@ -9,7 +9,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
-import { parseWorktrees, parseTrack, mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, onlyHereCount, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD, hintOf } from "./lib.js";
+import { parseWorktrees, parseTrack, mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, headOf, removes, onlyHereArgs, onlyHereCount, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD, hintOf } from "./lib.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -86,6 +86,7 @@ export default class Spaces extends View {
     // worktree appears under its repo instead of jumping there.
     this.seen = new Set(spaces().map((s) => s.id));
     this.born = {};
+    this.asks = this.opened = 0; // asks so far, and the last of them whose dialog opened (see ask)
     this.pressed = null;
     this.over = null;
     this.machines = [];
@@ -312,22 +313,28 @@ export default class Spaces extends View {
   // sidebar (shared "spaces.archived"), on disk still; ⌘E Jump opens it, and that brings it back. The archive confirm
   // also offers Delete permanently (red, at its left, never selected first): `git worktree remove --force`, which
   // loses the folder's uncommitted changes and untracked files, still never the branch.
+  // The branch is read first, from the folder it acts on: the row's can be old, or another folder's (a committed Git
+  // folder names its own). An open space goes by that name, else its folder's, here and in what follows (act).
   async ask(kind, target, cx) {
-    const { on, path, label, space, branch } = target;
+    const { on, path, space } = target, turn = ++this.asks;
+    const head = headOf(await exec("git", [...SAFE, "-C", path, "symbolic-ref", "-q", "HEAD"], { on }).catch(() => ({ code: null })));
+    const label = space ? head.branch ?? base(path) : target.label;
     const [st, only] = await Promise.all([
       exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
-      exec("git", [...SAFE, "-C", path, ...onlyHereArgs(branch)], { on }).catch(() => ({ code: 1 }))]);
-    const note = keptNote(onlyHereCount(only), branch); // where unshared commits stay, or that it couldn't check
+      head.known ? exec("git", [...SAFE, "-C", path, ...onlyHereArgs(head.branch)], { on }).catch(() => ({ code: 1 })) : { code: null }]);
+    const note = keptNote(onlyHereCount(only), head.branch); // where unshared commits stay, or that it couldn't check
     if (kind === "delete") {
       if (st.code !== 0) return notify({ title: `Couldn't check ${label}`, body: st.stderr.trim(), level: "error" });
       if (st.stdout.trim()) return notify({ title: `${label} has uncommitted changes`, body: "Not deleted. → archives it, or deletes it permanently.", level: "warning" });
     }
-    this.asked = { kind, target, keys: this.kb.resume || this.ringed }; // asked from the keyboard (or its menu), not a click from the terminal
+    if (turn < this.opened) return; // slow: a newer ask's dialog has opened, and this one mustn't replace it
+    this.opened = turn;
+    this.asked = { kind, target: { ...target, label }, keys: this.kb.resume || this.ringed }; // asked from the keyboard (or its menu), not a click from the terminal
     const del = kind === "delete";
     // Every close (Confirm, Cancel, Esc) gives the keyboard back to Spaces if it was here (shared/keyboard.js).
     openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (del ? 0 : 50) + (note ? 40 : 0), props: {
       title: `${del ? "Delete" : "Archive"} worktree?`, name: label,
-      detail: del ? "Removes this folder from disk. Its branch stays." : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
+      detail: del ? removes(head) : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
       path, warn: space ? "Its open space and terminals close." : null, note, action: del ? "Delete" : "Archive", danger: del,
       command: { name: `spaces-plus.${kind}` },
       extra: del ? null : { action: "Delete permanently", warn: forceWarn(changeCount(st)), command: { name: "spaces-plus.force-delete" } } } });
