@@ -145,13 +145,13 @@ function counted(object, name, f) {
   try { return [f(), on]; } finally { object[name] = real; }
 }
 
-test("tooMany: over 50,000 NULs. Each row has one, the header's too, and a rename has two. It stops counting there", () => {
+test("tooMany: over 10,000 NULs. Each row has one, the header's too, and a rename has two. It stops counting there", () => {
   const head = ["# branch.oid abc", "# branch.head main"], rename = "2 R. N... 100644 100644 100644 a a R100 new\0old";
-  for (const [row, most] of [["? f", 49998], [one(".M", "f"), 49998], [uu("f"), 49998], [rename, 24999]])
+  for (const [row, most] of [["? f", 9998], [one(".M", "f"), 9998], [uu("f"), 9998], [rename, 4999]])
     expect([row, tooMany(Z(...head, ...Array(most).fill(row))), tooMany(Z(...head, ...Array(most + 1).fill(row)))]).toEqual([row, false, true]);
-  expect([tooMany(""), tooMany("x".repeat(2796202)), tooMany("\0".repeat(50000)), tooMany("\0".repeat(50001))]).toEqual([false, false, false, true]);
+  expect([tooMany(""), tooMany("x".repeat(2796202)), tooMany("\0".repeat(10000)), tooMany("\0".repeat(10001))]).toEqual([false, false, false, true]);
   const [many, searches] = counted(String.prototype, "indexOf", () => tooMany("\0".repeat(2796202)));
-  expect([many, searches.length <= 50002]).toEqual([true, true]);
+  expect([many, searches.length <= 10002]).toEqual([true, true]);
 });
 
 test("firstLine: the first that says something, however many don't, without reading the rest", () => {
