@@ -7,24 +7,33 @@ import { parseChanges, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
 const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
 const WORKTREES = ["worktree", "list", "--porcelain"];
-const LIMIT_MS = 10000, EVERY_MS = 10000, SOON_MS = 150;
+const LIMIT_MS = 10000, LOST_MS = LIMIT_MS + 5000, EVERY_MS = 10000, SOON_MS = 150;
+const FRAME_MS = 16; // host calls started before a copy's first frame never answer
+const LOST = "Git didn't answer. Try again.";
 
 // ---- reading ----
 
-const read = ({ repo, machine }, args) => exec("git", [...READ, ...args], { cwd: repo, on: machine, timeout: LIMIT_MS });
-const why = (e) => firstLine(e?.message ?? e, "Git couldn't be run");
+// Every command starts here, if its read is still wanted (inLane's current). If not, nobody sees what this throws: that
+// read's answer is dropped.
+async function run(current, { repo, machine }, args) {
+  if (!current()) throw new Error("This read isn't wanted any more");
+  return exec("git", [...READ, ...args], { cwd: repo, on: machine, timeout: LIMIT_MS });
+}
+
+// What was thrown, in words, or else `other`. It can be anything: running out of memory can throw null.
+const why = (e, other = "Git couldn't be run") => firstLine([e, e?.message].find((x) => typeof x === "string"), other);
 
 // What Git answers, with `error` (its own first line, or Herdr's when it can't be run) if it failed.
-async function ask(id, args) {
+async function ask(current, id, args) {
   try {
-    const r = await read(id, args);
+    const r = await run(current, id, args);
     return r.code === 0 ? r : { ...r, error: firstLine(r.stderr, `Git stopped with code ${r.code}`) };
   } catch (e) { return { error: why(e) }; }
 }
 
 // The worktree a folder is in: { root, machine }, { none } outside any repo, or { error }.
-async function topOf({ dir, machine }) {
-  const r = await ask({ repo: dir, machine }, ["rev-parse", "--show-toplevel"]);
+async function topOf(current, { dir, machine }) {
+  const r = await ask(current, { repo: dir, machine }, ["rev-parse", "--show-toplevel"]);
   if (!r.error) return { root: r.stdout.replace(/\n$/, ""), machine };
   return /not a git repository/i.test(r.stderr ?? "") ? { none: "This folder isn't a git repository." } : { error: r.error };
 }
@@ -39,14 +48,18 @@ const blank = (letter) => ({ status: { A: "added", D: "deleted" }[letter] ?? "mo
 // A listed file: `file` is its path exactly, `path` is that as it's shown.
 const listedFile = ({ path, letter, untracked }) => ({ file: path, path: oneLine(path), letter, untracked, ...blank(letter) });
 
+// One kind of read, one at a time (inLane). again: another waits. token: the one that's running, since `since`.
+export const newLane = () => ({ busy: false, again: false, token: null, since: 0 });
+
 // The fields diff-view.js reads, and Changes' own. info: jump() needs it set. sel: lines can't be selected here.
+// Hiding Changes keeps its lanes: a read that's stuck still holds its own.
 const worktreeState = ({ root, machine }) => ({
   id: { repo: root, machine }, name: baseName(root), info: {}, entry: ENTRY, level: "list", scroll: {},
   get sel() { return null; }, set sel(_lines) {},
   diffs: new Map([[ENTRY, { files: [], order: [], fi: -1 }]]),
   read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], mainTree: null, treesError: null,
   showing: null, // { file }: the pick whose diff is kept; each pick is its own
-  lanes: { list: { busy: false, again: false }, file: { busy: false, again: false } },
+  lanes: { list: newLane(), file: newLane() },
 });
 
 // The picked file, if it's drawn: in a narrow view, the list hides it.
@@ -74,10 +87,9 @@ function putDiff(d, file, got) {
 }
 
 export const changesReads = {
-  // Reads it again, for Refresh and Try again.
+  // Reads it again, for Refresh and Try again: the pane's folder too.
   refreshChanges(cx) {
-    const c = this.changesPane;
-    if (c.home?.error) c.folder = null; // asks about the pane's folder again
+    this.changesPane.folder = null;
     this.syncChanges(cx);
     this.readChanges("list", cx);
   },
@@ -93,25 +105,39 @@ export const changesReads = {
   // Drawn: its tab is chosen, the panel shows it, with no window over it (yields), in a Herdr window that's in sight.
   changesLive() { return Boolean(this.changesOn) && this.shown() && !this.yields() && herdrWindow()?.visible !== false; },
 
+  // Whether it's drawn. If it isn't, its visit ends, and the pane's folder is asked about again once it's shown.
+  changesMayRun() {
+    if (this.changesLive()) return true;
+    this.changesPane.folder = null;
+    this.endVisit();
+    return false;
+  },
+
   // Called by each draw, every second, and when the worktree changes: while Changes isn't drawn, nothing runs. A visit
-  // is one stay on one worktree: an answer asked for in another is dropped.
+  // is one stay on one worktree: an answer asked for in another is dropped. One that still isn't ready when its next
+  // read is due has lost its wait, so it's started again.
   syncChanges(cx) {
     const c = this.changesPane;
-    if (!this.changesLive()) return this.endVisit();
+    if (!this.changesMayRun()) return;
     this.followFocus(cx);
-    if ((c.visit?.s ?? null) !== c.cur) {
+    const due = Date.now() >= c.visit?.due;
+    if ((c.visit?.s ?? null) !== c.cur || (due && !c.visit.ready)) {
       this.endVisit();
       if (c.cur) this.startVisit(cx);
-    } else if (!c.visit) return;
-    else if (Date.now() >= c.visit.due) this.readChanges("list", cx);
+    } else if (due) this.readChanges("list", cx);
   },
 
   startVisit(cx) {
-    const c = this.changesPane;
-    if (c.asking && !c.pin) return; // the pane moved while it was hidden: this may not be its worktree
-    c.visit = { s: c.cur, due: 0, soon: false, watch: null };
-    if (c.cur.id.machine == null) this.watchVisit(c.visit, cx); // before the read, so no change falls between them
-    this.readChanges("list", cx);
+    const c = this.changesPane, newFolder = c.folder !== null && c.folder !== c.homeOf;
+    if (newFolder && c.lanes.folder.busy && !c.pin) return; // the pane moved while it was hidden: this may not be its worktree
+    const visit = (c.visit = { s: c.cur, due: Date.now() + EVERY_MS, ready: false, soon: false, watch: null });
+    cx.spawn(async (cx) => {
+      await cx.sleep(FRAME_MS);
+      if (!this.changesMayRun() || c.visit !== visit) return;
+      visit.ready = true;
+      if (visit.s.id.machine == null) this.watchVisit(visit, cx); // before the read, so no change falls between them
+      this.readChanges("list", cx);
+    });
   },
 
   endVisit() {
@@ -146,20 +172,36 @@ export const changesReads = {
     });
   },
 
-  // Asks which worktree the focused pane is in, once each time its folder changes. A pin ends when that's another one
-  // than when it was set.
+  // Asks which worktree the focused pane is in: when its folder changes, and again (folder is null) on Refresh, on Try
+  // again and each time Changes is shown.
   followFocus(cx) {
     const c = this.changesPane, f = this.focusInfo(), folder = f && keyOf(f.machine, f.dir);
     if (!f || folder === c.folder) return;
-    Object.assign(c, { folder, asking: true });
-    cx.spawn(async (cx) => {
-      await cx.sleep(16); // host calls started before a copy's first frame never resolve
-      const pin = c.pin, [home, was] = await Promise.all([topOf(f), pin?.from ? topOf(pin.from) : {}]);
-      if (c.folder !== folder) return;
-      const moved = home.root && keyOf(home.machine, home.root) !== keyOf(was.machine, was.root);
-      Object.assign(c, { home, asking: false, pin: pin && c.pin === pin && moved ? null : c.pin });
-      this.setWorktree(cx);
-    });
+    c.folder = folder;
+    this.checkFolder(cx);
+  },
+
+  // While another check waits, this one's answer is old, even for the same folder.
+  checkFolder(cx) {
+    const c = this.changesPane, { folder } = c, lane = c.lanes.folder;
+    if (folder !== null) this.inLane(c, "folder", () => !lane.again, (current, cx) => this.readFolder(folder, current, cx), cx);
+  },
+
+  // A pin ends when that's another worktree than when it was set, but only if the folder, or the repo found there, isn't
+  // the same as at the last check.
+  async readFolder(folder, current, cx) {
+    const c = this.changesPane, [machine, dir] = JSON.parse(folder);
+    c.asked = folder;
+    await cx.sleep(FRAME_MS);
+    const { pin } = c, from = pin?.from, here = topOf(current, { dir, machine });
+    const there = !from ? {} : keyOf(from.machine, from.dir) === folder ? here : topOf(current, from);
+    const [home, was] = await Promise.all([here, there]);
+    if (!current()) return;
+    if (home.error) return this.showError(c, "folder", home.error, cx);
+    const same = c.homeOf === folder && c.home.root === home.root;
+    const moved = !same && home.root && keyOf(home.machine, home.root) !== keyOf(was.machine, was.root);
+    Object.assign(c, { home, homeOf: folder, pin: pin && c.pin === pin && moved ? null : c.pin });
+    this.setWorktree(cx);
   },
 
   // Shows the chosen worktree, or else the focused pane's.
@@ -183,24 +225,63 @@ export const changesReads = {
     Object.assign(c, { finding: false, findHit: null, inFind: false, typing: false });
   },
 
-  // Reads the "list" or the picked "file". In a worktree, each has at most one read running and one waiting.
-  readChanges(kind, cx) {
-    const c = this.changesPane, { visit } = c, lane = visit?.s.lanes[kind];
-    if (!visit) return;
-    if (kind === "list") visit.due = Date.now() + EVERY_MS;
+  // ---- one read at a time ----
+
+  // Starts a read in its owner's lane (a worktree's "list" or "file", or changesPane's "folder"), or has it wait for the
+  // one that's running. Only the lane's current token may change what's shown, end busy or start the one that waits.
+  // wanted: what else must be true for a command to start, and for its answer to count.
+  inLane(owner, kind, wanted, read, cx) {
+    const lane = owner.lanes[kind], token = {}, current = () => lane.token === token && wanted();
     if (lane.busy) return void (lane.again = true);
-    Object.assign(lane, { busy: true, again: false });
+    Object.assign(lane, { busy: true, again: false, token, since: Date.now() });
     cx.spawn(async (cx) => {
-      try { await (kind === "list" ? this.readList(visit, cx) : this.readPicked(visit)); } finally { lane.busy = false; }
-      if (lane.again && c.visit?.s === visit.s) this.readChanges(kind, cx);
-      if (c.visit === visit) cx.notify();
+      try { await read(current, cx); }
+      catch (e) { if (current()) this.showError(owner, kind, why(e, "Git's answer couldn't be read"), cx); }
+      finally { if (lane.token === token) this.freeLane(owner, kind, cx); }
     });
   },
 
-  async readList(visit, cx) {
-    const c = this.changesPane, { s } = visit;
-    const [status, trees] = await Promise.all([ask(s.id, STATUS), ask(s.id, WORKTREES)]);
-    if (c.visit !== visit) return;
+  freeLane(owner, kind, cx) {
+    const c = this.changesPane, lane = owner.lanes[kind];
+    Object.assign(lane, { busy: false, token: null });
+    if (lane.again && owner === c) this.checkFolder(cx);
+    else if (lane.again && owner === c.visit?.s) this.readChanges(kind, cx);
+    if (this.changesLive()) cx.notify();
+  },
+
+  // Every second, drawn or not. Herdr ends a command after LIMIT_MS, so a lane that's still busy 5 s later has lost its
+  // read: it never answers, or its turn was cut short, which skips `finally` too. (abs: the clock can be set back.)
+  endLostReads(cx) {
+    const c = this.changesPane;
+    for (const owner of [c, ...c.states.values()]) for (const [kind, lane] of Object.entries(owner.lanes)) {
+      if (!lane.busy || Math.abs(Date.now() - lane.since) <= LOST_MS) continue;
+      this.showError(owner, kind, LOST, cx);
+      this.freeLane(owner, kind, cx);
+    }
+  },
+
+  // Says why a read failed, and keeps what was there. The folder's worktree is only kept if it was found in that folder.
+  showError(owner, kind, error, cx) {
+    const c = this.changesPane;
+    if (kind === "list") owner.error = error;
+    else if (kind === "folder") {
+      Object.assign(c, { home: { ...(c.homeOf === c.asked ? c.home : null), error }, homeOf: c.asked });
+      this.setWorktree(cx);
+    } else if (owner.showing) putDiff(owner.diffs.get(ENTRY), owner.showing.file, { error });
+  },
+
+  // Reads the "list" or the picked "file". Before the visit is ready, nothing: it reads them once it is.
+  readChanges(kind, cx) {
+    const c = this.changesPane, { visit } = c;
+    if (!visit?.ready) return;
+    if (kind === "list") visit.due = Date.now() + EVERY_MS;
+    const read = (current, cx) => (kind === "list" ? this.readList(visit.s, current, cx) : this.readPicked(visit.s, current));
+    this.inLane(visit.s, kind, () => c.visit === visit, read, cx);
+  },
+
+  async readList(s, current, cx) {
+    const [status, trees] = await Promise.all([ask(current, s.id, STATUS), ask(current, s.id, WORKTREES)]);
+    if (!current()) return;
     Object.assign(s, { error: status.error ?? null, treesError: trees.error ?? null });
     if (!trees.error) {
       const found = parseWorktrees(trees.stdout);
@@ -208,7 +289,7 @@ export const changesReads = {
     }
     if (status.error) return;
     relist(s, parseChanges(status.stdout));
-    if (!picked(c, s)) this.dropFind();
+    if (!picked(this.changesPane, s)) this.dropFind();
     if (!this.showPicked(cx) && s.showing) this.readChanges("file", cx);
   },
 
@@ -223,17 +304,17 @@ export const changesReads = {
     return file != null;
   },
 
-  async readPicked(visit) {
-    const c = this.changesPane, { s } = visit, f = picked(c, s), { showing } = s;
+  async readPicked(s, current) {
+    const f = picked(this.changesPane, s), { showing } = s;
     if (!f) return;
     const of = { ...f, path: f.file }, plan = diffOf(of, s.oid);
     let got = plan;
     try {
       if (!plan.say) {
-        const answer = await read(s.id, plan.args), drawn = drawnDiff(of, plan, answer);
+        const answer = await run(current, s.id, plan.args), drawn = drawnDiff(of, plan, answer);
         got = drawn.say ? drawn : { ...drawn, text: answer.stdout };
       }
     } catch (e) { got = { error: why(e) }; }
-    if (c.visit === visit && s.showing === showing) putDiff(s.diffs.get(ENTRY), f.file, got);
+    if (current() && s.showing === showing) putDiff(s.diffs.get(ENTRY), f.file, got);
   },
 };

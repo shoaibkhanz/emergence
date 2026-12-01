@@ -57,7 +57,7 @@ describe("what's read, and when", () => {
     cx.every(1000);
     draw();
     await settle();
-    expect(w.runs.slice(n).map((r) => kindOf(r.args)).sort()).toEqual(["diff", "status", "worktree"]);
+    expect(w.runs.slice(n).map((r) => kindOf(r.args)).sort()).toEqual(["diff", "rev-parse", "status", "worktree"]);
     expect([w.watches.filter((x) => x.live).length, picked().rows.at(-1).text]).toEqual([1, "fresh"]);
   });
 

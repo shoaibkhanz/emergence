@@ -8,7 +8,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, ScrollHandle, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { agents, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
-import { ENTRY, baseName, oneLine, picked, changesReads } from "./changes-read.js";
+import { ENTRY, baseName, oneLine, picked, newLane, changesReads } from "./changes-read.js";
 import { icon, NARROW } from "./ui.js";
 
 const CHECK_MS = 1000;
@@ -47,9 +47,11 @@ export const changesView = {
       cur: null, finding: false, findQ, findHit: null, findMemo: null, findEvery: false, inFind: false, typing: false,
       marks: null, hx: 0, codeW: undefined, diffW: undefined, diffH: undefined, bar: null, reveal: false, dragging: false,
       narrow: false, railOpen: false, treeScroll: VirtualListScrollHandle.new(),
-      // Changes' own. home: the focused pane's worktree (topOf), from its folder; asking: not known yet. pin: a chosen
-      // worktree. visit: the shown worktree while it's kept up to date. picking: the worktree picker is open.
-      states: new Map(), folder: null, asking: false, home: null, pin: null, visit: null, picking: false, pickAt: 0, pickScroll: ScrollHandle.new(),
+      // Changes' own. folder: the focused pane's, once it's asked about (null: ask again). asked: the last one checked, in
+      // lanes.folder. home: what was found (topOf) in the folder homeOf, with any error since. pin: a chosen worktree.
+      // visit: the shown worktree while it's kept up to date. picking: the worktree picker is open.
+      states: new Map(), lanes: { folder: newLane() }, folder: null, asked: null, home: null, homeOf: null, pin: null, visit: null,
+      picking: false, pickAt: 0, pickScroll: ScrollHandle.new(),
       // expand() would ask the forge for an uncommitted file's lines, or the branch being compared: no hidden lines here.
       canExpand: () => false,
       // Only the picked file is read, so there's no "All files" (the conversation's find has none either).
@@ -68,7 +70,7 @@ export const changesView = {
     findQ.on("blur", () => { c.typing = c.inFind = false; });
     findQ.on("change", (_e, cx) => { c.jump(0); cx.notify(); });
     findQ.on("submit", (e, cx) => { c.jump(e?.shift ? -1 : 1); cx.notify(); });
-    cx.timer.every(CHECK_MS, (cx) => this.syncChanges(cx));
+    cx.timer.every(CHECK_MS, (cx) => { this.endLostReads(cx); this.syncChanges(cx); });
   },
 
   // Its tab is chosen, or another is.
@@ -137,8 +139,9 @@ export const changesView = {
     this.syncChanges(cx);
     const s = c.cur;
     if (!s) return this.noWorktree(t);
-    if (c.visit) this.showPicked(cx);
-    const f = picked(c, s), error = s.read && (s.error ?? (f && (f.say ?? f.text) != null ? f.error : null));
+    if (c.visit?.ready) this.showPicked(cx);
+    const f = picked(c, s), fileError = f && (f.say ?? f.text) != null ? f.error : null;
+    const error = (s.read ? s.error ?? fileError : null) ?? c.home?.error; // the pane's folder's: what shows may not be its worktree
     return v_flex().id("changes").flex_1().min_w(0).h_full()
       .on_window_mouse_move((e, cx) => {
         if (c.bar && e.pressed_button === "left") c.barMove(e, cx);
@@ -155,9 +158,9 @@ export const changesView = {
   tryAgain(t) { return this.button(t, "changes-retry", "Try again", (cx) => this.refreshChanges(cx)); },
 
   noWorktree(t) {
-    const { home, asking } = this.changesPane;
+    const { home, lanes } = this.changesPane;
     if (home?.error) return this.quiet(t, home.error, this.tryAgain(t));
-    return this.quiet(t, home?.none ?? (asking ? "Loading changes…" : "Focus a terminal in a git repository to see its changes."));
+    return this.quiet(t, home?.none ?? (lanes.folder.busy ? "Loading changes…" : "Focus a terminal in a git repository to see its changes."));
   },
 
   // The worktree (its name opens the picker) and its branch; then how many files, and who's still working here.

@@ -19,22 +19,26 @@ export const FILES = [[".M", "a.js"], [".M", "lib/b.js"], ["?", "new.js"]];
 export const TREES = [["/r/shop", "main"], ["/r/shop/.claude/worktrees/tax", "feat/tax"], ["/r/shop-2", null], ["/r/gone", "old", "prunable gone"], ["/r/bare.git", null, "bare"]]
   .map(([path, branch, more]) => [`worktree ${path}`, branch ? `branch refs/heads/${branch}` : "detached", more].filter(Boolean).join("\n")).join("\n\n");
 
-// What Herdr answers, and what it's asked. git: what each kind of command answers.
+// What Herdr answers, and what it's asked. git: what each kind of command answers. As in Herdr, a command or a watch
+// started before the copy's first frame (framed) never answers. That frame comes once the code that made the copy is done.
+// holds: how long the sleeps are that wait for wake(), besides 150 ms.
 export let w, view, cx, real;
 export const ran = (kind) => w.runs.filter((r) => kindOf(r.args) === kind);
 export async function start({ width = 1200, ...more } = {}) {
-  w = { cwd: "/r/shop", space: "s1", saved: {}, body: "prs", hidden: false, visible: true, agents: [], panes: [], runs: [], watches: [], sleeps: [], exec: null, ...more };
+  w = { cwd: "/r/shop", space: "s1", saved: {}, body: "prs", hidden: false, visible: true, agents: [], panes: [], runs: [], watches: [], sleeps: [], holds: [], framed: false, exec: null, ...more };
+  const world = w;
+  setTimeout(() => { world.framed = true; }, 0);
   w.git = { "rev-parse": ({ cwd }) => ok(`${/^\/r\/[^/]+(\/\.claude\/worktrees\/[^/]+)?/.exec(cwd)[0]}\n`), status: () => ok(listed(...FILES)),
     worktree: () => ok(TREES), diff: ({ args }) => ok(patch(args.at(-1), "x")), ...more.git };
-  cx = Object.assign(initCx(), { stop_propagation() {}, sleep: (ms) => (ms === 16 ? Promise.resolve() : new Promise((wake) => w.sleeps.push({ ms, wake }))) });
+  cx = Object.assign(initCx(), { stop_propagation() {}, sleep: (ms) => new Promise((wake) => (ms === 16 && !w.holds.includes(16) ? setTimeout(wake, 0) : w.sleeps.push({ ms, wake }))) });
   stand.herdr = {
     props: () => (w.window ? { placed: true, overlay: "o1" } : { panel: true }), shared: (k) => w.saved[k], setShared: (k, v) => { w.saved[k] = v; },
     layout: () => ({ id: "root", children: [{ id: "panel", ...(w.hidden && { hidden: true }), children: [{ id: "panel-body", active: w.body }] }] }),
     focused: () => w.cwd && { cwd: w.cwd, space: w.space }, spaces: () => [{ id: "s1", machine: null }, { id: "far", machine: "box" }],
     panes: () => w.panes, agents: () => w.agents, theme: () => colors, settings: () => ({ zoom: 1 }), window: () => ({ visible: w.visible }),
     nextCommand: () => new Promise(() => {}), run() {}, openOverlay: () => "o2", closeOverlay() {},
-    watchFolder: (path) => { let done; const watch = new Promise((r) => { done = r; }); w.watches.push(Object.assign(watch, { path, live: true, end: (v) => { watch.live = false; done(v); }, cancel: () => watch.end([]) })); return watch; },
-    exec: async (_program, args, options) => { w.runs.push({ args, ...options }); return w.exec ? w.exec(args, options) : w.git[kindOf(args)]({ args, ...options }); },
+    watchFolder: (path) => { let done; const { framed } = w, watch = new Promise((r) => { done = framed ? r : () => {}; }); w.watches.push(Object.assign(watch, { path, live: true, end: (v) => { watch.live = false; done(v); }, cancel: () => watch.end([]) })); return watch; },
+    exec: async (_program, args, options) => { w.runs.push({ args, ...options }); if (!w.framed) await new Promise(() => {}); return w.exec ? w.exec(args, options) : w.git[kindOf(args)]({ args, ...options }); },
   };
   view = Object.create(PrReview.prototype);
   view.init({}, cx);
