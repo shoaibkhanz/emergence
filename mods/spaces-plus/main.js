@@ -402,7 +402,7 @@ export default class Spaces extends View {
     }
     const gone = new Set(removed.map((it) => it.key)), archived = shared("spaces.archived") ?? {};
     if (Object.keys(archived).some((k) => gone.has(k))) setShared("spaces.archived", Object.fromEntries(Object.entries(archived).filter(([k]) => !gone.has(k))));
-    notify(sweepReport(removed, s.skip, failed));
+    notify(sweepReport(removed.map((it) => it.label), s.skip, failed));
     this.refreshGit(Object.keys(this.git), cx);
   }
 

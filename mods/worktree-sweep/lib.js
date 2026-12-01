@@ -55,17 +55,16 @@ export function commitsMark(n, branch) {
   return [`${n} on no branch`, `${n} commit${s(n)} here ${n === 1 ? "is" : "are"} on no branch or remote: deleting leaves ${n === 1 ? "it" : "them"} behind.`];
 }
 
-// Whether a ticked worktree isn't on a branch that was just read: then nothing says that the branches stay.
-export const loose = (items, ticked, branches) => items.some((it) => ticked.has(it.key) && !branches[it.key]);
-
-// How many are ticked (n); have changes or couldn't be checked for them (d; `failed` of them couldn't); couldn't be
-// checked for commits (u); have commits that only their branch has (kept), or no branch, and Delete removes them (now)
-// or only Delete permanently does (later). `only`: key -> commits (onlyHereCount); missing: not known yet. `branches`:
-// key -> the branch just read, never the item's saved one; null: detached; missing: unknown, or not read yet.
+// How many are ticked (n); are on a branch that was just read (on); have changes or couldn't be checked for them (d;
+// `failed` of them couldn't); couldn't be checked for commits (u); have commits that only their branch has (kept), or
+// no branch, and Delete removes them (now) or only Delete permanently does (later).
+// `only`: key -> commits (onlyHereCount); missing: not known yet. `branches`: key -> the branch just read, never the
+// item's saved one; null: detached; missing: unknown, or not read yet.
 function facts(items, ticked, counts, only, branches) {
   const picked = items.filter((it) => ticked.has(it.key)), of = (test) => picked.filter(test).length;
   const lost = (it) => branches[it.key] === null && only[it.key] > 0;
-  return { n: picked.length, d: of((it) => changed(counts, it.key)), failed: of((it) => counts[it.key] === null), u: of((it) => only[it.key] === null),
+  return { n: picked.length, on: of((it) => branches[it.key]),
+    d: of((it) => changed(counts, it.key)), failed: of((it) => counts[it.key] === null), u: of((it) => only[it.key] === null),
     now: of((it) => lost(it) && !changed(counts, it.key)), later: of((it) => lost(it) && changed(counts, it.key)), kept: of((it) => branches[it.key] && only[it.key] > 0) };
 }
 
@@ -88,13 +87,13 @@ function changes({ n, d, failed }, short) {
 // The confirm's question. With commits on no branch or a failed check, shorter words: up to the failed checks, it has
 // to fit in a window 800 px wide at zoom 1.2 (lib.test.js).
 export function question(items, ticked, counts, only, branches) {
-  const f = facts(items, ticked, counts, only, branches), { n, d, u, now, later, kept } = f, short = now + later + u > 0;
+  const f = facts(items, ticked, counts, only, branches), { n, on, d, u, now, later, kept } = f, short = now + later + u > 0;
   const leave = (k) => `${k} ${k === 1 ? "leaves" : "leave"} commits on no branch`;
   return [`Delete ${n}${short ? "" : ` worktree${s(n)}`}?`,
     now ? `${leave(now)}${later ? ` (${now + later} if permanent)` : ""}.` : later && `If permanent, ${leave(later)}.`,
     d && changes(f, short), u && `${u} not checked for commits.`,
     kept && (kept === 1 ? "1 has commits only on its branch, which keeps them." : `${kept} have commits only on their branches, which keep them.`),
-    !d && (loose(items, ticked, branches) ? "Their folders go." : "Their folders go; their branches stay.")].filter(Boolean).join(" ");
+    !d && (on === n ? "Their folders go; their branches stay." : "Their folders go.")].filter(Boolean).join(" ");
 }
 
 // The confirm's buttons, [label, what], left to right, and the selected one: Back, never the red one.

@@ -160,14 +160,15 @@ test("two asked at once: each opens when its checks finish, but an older one nev
   }
 });
 
-test("the bulk delete's notice says branches stay only when each worktree removed had one", async () => {
-  const bodies = [], { view } = spacesIn(async () => ({ code: 0, stdout: "", stderr: "" }));
-  for (const branch of ["w", null]) {
-    const plan = { at: Date.now(), remove: [{ key: "k", on: null, path: "/nowhere/w", label: "w", branch, space: null, force: false }], skip: [] };
-    Object.assign(stand.herdr, { notify: (n) => bodies.push(n.body), shared: (key) => (key === "spaces.sweep" ? plan : undefined) });
+test("the bulk delete's notice never says that branches stay, and still says what was skipped or refused", async () => {
+  const notices = [], locked = { code: 128, stdout: "", stderr: "fatal: locked.\n" }, { view } = spacesIn(async (_cmd, args) => (args.includes("/nowhere/locked") ? locked : { code: 0, stdout: "", stderr: "" }));
+  const item = (label, branch) => ({ key: label, on: null, path: `/nowhere/${label}`, label, branch, space: null, force: false });
+  for (const [remove, skip] of [[[item("w", "w")], []], [[item("w", null)], []], [[item("w", "w"), item("locked", "x")], ["c"]]]) {
+    Object.assign(stand.herdr, { notify: (n) => notices.push(n), shared: (key) => (key === "spaces.sweep" ? { at: Date.now(), remove, skip } : undefined) });
     await view.sweep({});
   }
-  expect(bodies).toEqual(["Branches stay.", ""]);
+  const gone = { title: "Deleted 1 worktree", body: "", level: "success" };
+  expect(notices).toEqual([gone, gone, { ...gone, body: "Skipped 1 with uncommitted changes: c. Couldn't delete locked: fatal: locked.", level: "error" }]);
 });
 
 // ---- Which branch delete and archive say, with real Git in ordinary worktrees of the test's own clone ----

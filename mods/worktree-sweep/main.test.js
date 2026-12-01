@@ -231,7 +231,7 @@ async function shown(checks) {
 
 test("the rows, the line under them and the question: known counts, commits on no branch, and how many checks failed", async () => {
   const known = await shown([[CLEAN, count(0)], [CLEAN, count(1)], [CLEAN, count(3)]]), HINT = "Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked.";
-  for (const text of ["clean", "1 not merged", "3 not merged", "3 ticked · 2 with commits only on their branches", `${HINT} Branches stay.`]) expect(known.list).toContain(text);
+  for (const text of ["clean", "1 not merged", "3 not merged", "3 ticked · 2 with commits only on their branches", HINT]) expect(known.list).toContain(text);
   expect(known.list).not.toContain("commits not checked");
   expect(known.asking).toContain("Delete 3 worktrees? 2 have commits only on their branches, which keep them. Their folders go; their branches stay.");
   const loose = await shown([[CLEAN, count(1), DETACHED], [CHANGED, count(2), DETACHED], [CLEAN, count(1)]]);
@@ -241,7 +241,8 @@ test("the rows, the line under them and the question: known counts, commits on n
   const unknown = await shown([[CLEAN, count(1), NO_HEAD[0]], [CLEAN, count(1)]]);
   for (const text of ["commits not checked", "1 not merged", HINT, "2 ticked · 1 not checked for commits · 1 with commits only on its branch"]) expect(unknown.list).toContain(text);
   expect(unknown.asking).toContain("Delete 2? 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go.");
-  expect([loose, unknown].flatMap(({ list, asking }) => [...list, ...asking]).filter((text) => /branch(es)? stay/i.test(text))).toEqual([]);
+  expect([...known.list, ...known.asking.filter((text) => !text.startsWith("Delete 3 worktrees?")), // only the question may say it, and only when each was read
+    ...[loose, unknown].flatMap(({ list, asking }) => [...list, ...asking])].filter((text) => /branch(es)? stay/i.test(text))).toEqual([]);
   for (const r of FAILED) {
     const one = await shown([[CLEAN, r]]);
     for (const text of ["commits not checked", "1 ticked · 1 not checked for commits"]) expect(one.list).toContain(text);

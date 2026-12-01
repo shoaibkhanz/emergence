@@ -11,7 +11,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
-import { step, tick, plan, tally, question, choices, headOf, onlyHereArgs, onlyHereCount, commitsMark, loose } from "./lib.js";
+import { step, tick, plan, tally, question, choices, headOf, onlyHereArgs, onlyHereCount, commitsMark } from "./lib.js";
 
 // Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
 // folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
@@ -124,7 +124,7 @@ export default class WorktreeSweep extends View {
         .child(this.dialog.escChip(t)))
       .child(v_flex().flex_1().min_h(0).gap(8)
         .child(div().h(18).flex_none().text_size(12).text_color(t.muted)
-          .child(`Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked.${loose(items, this.ticked, this.branches) ? "" : " Branches stay."}`))
+          .child("Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked."))
         .child(v_flex().id("ws-list").flex_1().min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)
           .overflow_y_scrollbar().track_scroll(this.list)
           .when(!items.length, (el) => el.child(div().p(8).text_color(t.dim).child("No worktrees to delete.")))
