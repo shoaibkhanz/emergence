@@ -190,7 +190,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
 - **Tooltips:** if a read fails before the card opens, there's no card. Only worktrees' rows, open or greyed, can have a
   tooltip (their name, and how to archive or delete them). They have one only if their kept answer is a failed read, and
   never with their card open. So in a window with too little room, they have none unless their read failed.
-- **Its facts** (`shared/git-read.js`, `shared/git-hover.js`): its Git commands take no optional locks and don't refresh
+- **Its facts** (`shared/git-read.js`, Spaces' `git-hover.js`): its Git commands take no optional locks and don't refresh
   the index, because Spaces watches `.git`. A status check or conflict check that isn't done 400 ms after reading starts
   is left out. It's never guessed or shown as loading. If the branch can't be read, there's no card. If the default
   branch can't be read, nothing is compared with it.

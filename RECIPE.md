@@ -40,7 +40,7 @@ sets no theme. In the sidebar:
       with no space: its label) has the text, any case, under their repo, or "No spaces match."; it looks past repo and
       machine folds and changes none. Show the current space unfolds only what hides it. Expand all and Collapse all
       change only repos' folds. All but Collapse all open a folded Spaces; Show and Collapse all close the box.
-    - **The Git card** (`hover.js`, `card.js`; its words and reads: `shared/git-hover.js`, `git-read.js`): 400ms after
+    - **The Git card** (`hover.js`, `card.js`; its words and reads: `git-hover.js`, `shared/git-read.js`): 400ms after
       the pointer reaches a space or worktree in a repo, and once its facts are in, a 300px card opens 24px to its right,
       past the sidebar's edge, if that leaves 8px of the window. At most four lines, in order: the branch, with "1 to
       push" or else, on the default branch, "2 to pull"; "2 conflicts to fix", "Not committed: 2 changed, 1 new" or

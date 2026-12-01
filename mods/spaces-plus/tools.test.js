@@ -1,6 +1,7 @@
 // Spaces' tools, with stand-ins for Herdr's modules (mods/stand-ins.js): the real init(), render(), rows, clicks and keys.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
 import { stand, initCx, textBox, pressInBox, booking, noKeyAsks } from "../stand-ins.js";
+import { calls, val, inside, all, byId } from "../sidebar-setup.js";
 const { default: Spaces } = await import("./main.js");
 
 // The same spaces as main.test.js. shop is a repo with a worktree in a space (checkout) and one in none (feat/tax);
@@ -44,11 +45,6 @@ beforeEach(() => {
   });
 });
 
-const calls = (el, name) => (el?.calls ?? []).filter(([k]) => k === name); // none for words, or a part that isn't drawn
-const val = (el, name) => calls(el, name).at(-1)?.[1];
-const inside = (el) => (el?.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : []));
-const all = (el) => [el, ...inside(el).flatMap(all)];
-const byId = (el, id) => all(el).find((e) => val(e, "id") === id);
 const icon = (el) => (el?.calls?.[0][0] === "svg" ? el.calls[0][1] : null);
 const row = (id) => byId(view.render(cx), id.includes(":") ? id : `space-${id}`);
 const WT = `wt-p:${TAX}`, OTHERS = "others-o:shop", CLEAN = "clean-c:shop";

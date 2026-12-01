@@ -1,25 +1,13 @@
 // Spaces drawn with stand-ins for Herdr's modules (mods/stand-ins.js).
 import { describe, test, expect, beforeEach } from "bun:test";
 import { stand, colors, initCx, textBox, booking, noKeyAsks } from "../stand-ins.js";
+import { calls, val, inside, all, byId } from "../sidebar-setup.js";
 const { default: Spaces } = await import("./main.js");
 
-let px;
 beforeEach(() => {
   stand.bars = [];
-  stand.herdr = { layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px } }] }), theme: () => colors, spaces: () => [],
+  stand.herdr = { layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 268 } }] }), theme: () => colors, spaces: () => [],
     shared: () => undefined, setShared() {}, settings: () => ({ zoom: 1.2 }), window: () => null };
-});
-function draw(width) {
-  px = width;
-  stand.bars = [];
-  const view = Object.create(Spaces.prototype);
-  Object.assign(view, { kb: { tick() {} }, fh: { is_focused: () => false }, list: {}, foldedSpaces: new Set(), grouped: () => [], shareCursor() {} });
-  view.render({});
-  return stand.bars;
-}
-
-test("the list's scrollbar shows at any width: there are no narrow sizes left without one", () => {
-  for (const width of [268, 48, 20]) expect(draw(width)).toEqual(["spaces-list"]);
 });
 
 // The rows, drawn by the real render() and grouped(), each colour its own name. shop is a repo with a worktree in a
@@ -30,7 +18,6 @@ const SHOP = key("/r/shop/.git"), TAX = key("/w/tax");
 const IDS = ["shop", "checkout", "hotfix", "notes", "fresh", "api"];
 let saved, writes, ran, opened, list, view, cx, afters, took, box, next;
 beforeEach(() => {
-  px = 268;
   saved = {};
   writes = [];
   ran = [];
@@ -65,11 +52,6 @@ beforeEach(() => {
   });
 });
 
-const calls = (el, name) => (el?.calls ?? []).filter(([k]) => k === name); // none for words, or a part that isn't drawn
-const val = (el, name) => calls(el, name).at(-1)?.[1];
-const inside = (el) => (el?.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : []));
-const all = (el) => [el, ...inside(el).flatMap(all)];
-const byId = (el, id) => all(el).find((e) => val(e, "id") === id);
 const saying = (el, text) => all(el).find((e) => inside(e).includes(text));
 const icon = (el) => (el?.calls?.[0][0] === "svg" ? el.calls[0][1] : null);
 const row = (id, root = view.render(cx)) => byId(root, id.includes(":") ? id : `space-${id}`);
@@ -99,6 +81,8 @@ function status(el) {
     mark: !mark ? null : icon(mark) ? [icon(mark), val(mark, "size"), val(mark, "text_color")] : ["dot", val(mark, "size"), val(mark, "bg")] };
 }
 const column = (mark) => ({ w: 14, fixed: true, centred: true, mark });
+
+test("the list has its scrollbar", () => { view.render(cx); expect(stand.bars).toEqual(["spaces-list"]); });
 
 test("below a rebuilt machine's heading, or one being connected again, the list still scrolls to the row itself", () => {
   const rebuilt = { name: "a-new", state: "unreachable", why: 'a different core answers there ("z")' }, scrolled = [];

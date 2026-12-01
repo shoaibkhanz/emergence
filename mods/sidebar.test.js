@@ -14,7 +14,7 @@ test("the sidebar's sections share a header, a row, an empty line, a foot and th
     expect(m.EMPTY_H).toBe(32);
   }
   for (const m of [inbox, side, ports]) expect(m.ROW_H).toBe(30);
-  expect([spaces.ROW_H, spaces.SUB_ROW_H]).toEqual([28, 28]); // Spaces' own: quieter rows, all one height
+  expect(spaces.ROW_H).toBe(28); // Spaces' own: quieter rows, all one height
   expect(ports.FOOT_H).toBe(inbox.FOOT_H);
   expect(spaces.LIST_PAD).toBe(inbox.LIST_PAD);
   expect(inbox.SPACES_FOLDED).toBe(spaces.HEADER_H); // what the inbox gives a folded Spaces is what it draws

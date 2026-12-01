@@ -1,5 +1,5 @@
 // What a space's Git card says (cardParts: branch, files, main, latest), and the reads behind it.
-// No Herdr import. Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI.
+// No Herdr import.
 import { parseStatus, defaultBase, conflictsWith } from "./git-read.js";
 
 const MAX_TEXT = 72;
@@ -65,7 +65,7 @@ async function branchOf(git) {
   return r.stdout.trim();
 }
 
-const safely = async (read, fallback = null) => { try { return await read(); } catch { return fallback; } };
+const safely = async (read) => { try { return await read(); } catch { return null; } }; // only its own fact is left out
 const count = async (git, args) => safely(async () => {
   const r = await git(args);
   return r.code === 0 ? Number.parseInt(r.stdout, 10) : null;
@@ -99,5 +99,5 @@ export async function readHover(git, { cache, timeout = 400, sleep }) {
   const behind = base && head && !isBase ? await count(git, ["rev-list", "--count", `${head}..${base.oid}`]) ?? 0 : 0;
   const check = base && head && !isBase && behind > 0 ? Promise.race([conflictsWith(git, base.oid, head, cache), late]) : null;
   const [parsed, conflict] = await Promise.all([status, check]);
-  return { branch, base: base?.name ?? null, isBase, ...upstream, behind, status: parsed && parseStatus(parsed.stdout), conflict, agent: null, last };
+  return { branch, base: base?.name ?? null, isBase, ...upstream, behind, status: parsed && parseStatus(parsed.stdout), conflict, last };
 }

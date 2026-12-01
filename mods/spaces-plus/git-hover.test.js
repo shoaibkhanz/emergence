@@ -166,13 +166,13 @@ const fake = (over = []) => {
   };
   return { git, calls };
 };
-const opts = (extra = {}) => ({ now: 5000, cache: new Map(), timeout: 200, sleep: wait, ...extra });
+const opts = (extra = {}) => ({ cache: new Map(), timeout: 200, sleep: wait, ...extra });
 const run = (cmd) => (calls) => calls.filter((a) => a[0] === cmd);
 
 test("readHover: reads everything, and nothing else", async () => {
   const { git, calls } = fake();
   expect(await readHover(git, opts())).toEqual({
-    branch: "feat/x", base: "main", isBase: false, push: 1, pull: 0, behind: 4, agent: null,
+    branch: "feat/x", base: "main", isBase: false, push: 1, pull: 0, behind: 4,
     status: { oid: "hhh", branch: "feat/x", ahead: 0, behind: 0, changed: 1, fresh: 1, conflicts: 0 },
     conflict: { files: 1 }, last: { at: 1000000, subject: "Fix the thing" },
   });

@@ -227,7 +227,7 @@ export function agentTask(a, tab, auto) {
 // Spaces' sizes (px): its header (shorter than the other sections': it tops the sidebar), a row (all alike, a
 // worktree's too), and the room under the list, which the inbox leaves under its cards too
 // (mods/sidebar.test.js holds the sections' copies together).
-export const HEADER_H = 31, ROW_H = 28, SUB_ROW_H = ROW_H, LIST_PAD = 14;
+export const HEADER_H = 31, ROW_H = 28, LIST_PAD = 14;
 // The room at each side of the list's rows, and the widest the sidebar can be (layouts/emergence.json's max).
 export const LIST_SIDE = 8, SIDEBAR_MAX = 480;
 // The card beside a row: from the row to the card, its width (card.js draws it with this, and hover.test.js checks it's drawn so),
