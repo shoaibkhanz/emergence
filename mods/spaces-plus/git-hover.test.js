@@ -149,7 +149,7 @@ test("cardParts: works where Intl does not exist (QuickJS), and puts it back", (
 const fake = (over = []) => {
   const calls = [];
   const rows = [...over,
-    [/^symbolic-ref --short -q HEAD$/, { code: 0, stdout: "feat/x\n" }],
+    [/^symbolic-ref -q HEAD$/, { code: 0, stdout: "refs/heads/feat/x\n" }],
     [/^symbolic-ref -q refs\/remotes\/origin\/HEAD$/, { code: 0, stdout: "refs/remotes/origin/main\n" }],
     [/^rev-parse --verify --quiet HEAD\^\{commit\}$/, { code: 0, stdout: "hhh\n" }],
     [/^rev-parse --verify --quiet --end-of-options refs\/remotes\/origin\/main\^\{commit\}$/, { code: 0, stdout: "bbb\n" }],
@@ -185,13 +185,13 @@ test("readHover: reads everything, and nothing else", async () => {
     "rev-parse --verify --quiet --end-of-options refs/remotes/origin/main^{commit}",
     "rev-parse --verify --quiet HEAD^{commit}",
     "status --porcelain=v2 --branch -z --untracked-files=all",
-    "symbolic-ref --short -q HEAD",
+    "symbolic-ref -q HEAD",
     "symbolic-ref -q refs/remotes/origin/HEAD",
   ]);
 });
 
 test("readHover: on the default branch, with no upstream, there is no push, pull, behind or conflict check", async () => {
-  const { git, calls } = fake([[/^symbolic-ref --short -q HEAD$/, { code: 0, stdout: "main\n" }], [/^rev-list --left-right/, { code: 128, stdout: "" }]]);
+  const { git, calls } = fake([[/^symbolic-ref -q HEAD$/, { code: 0, stdout: "refs/heads/main\n" }], [/^rev-list --left-right/, { code: 128, stdout: "" }]]);
   const facts = await readHover(git, opts());
   expect(facts).toMatchObject({ branch: "main", isBase: true, push: null, pull: null, behind: 0, conflict: null });
   expect(run("merge-tree")(calls)).toEqual([]);
@@ -199,16 +199,16 @@ test("readHover: on the default branch, with no upstream, there is no push, pull
 });
 
 test("readHover: detached has no branch, and still counts behind and checks for conflicts", async () => {
-  const { git } = fake([[/^symbolic-ref --short -q HEAD$/, { code: 1, stdout: "" }]]);
+  const { git } = fake([[/^symbolic-ref -q HEAD$/, { code: 1, stdout: "" }]]);
   const facts = await readHover(git, opts());
   expect(facts).toMatchObject({ branch: null, isBase: false, behind: 4, conflict: { files: 1 } });
   expect(cardParts(facts, 5000)).toMatchObject({ branch: "detached", push: 1, main: { text: "Would conflict with main: 1 file" } });
 });
 
 test("readHover: a branch read that rejects, or exits with anything but 0 or 1, rejects (and leaves nothing unhandled)", async () => {
-  const lost = fake([[/^symbolic-ref --short -q HEAD$/, () => { throw new Error("lost"); }], [/^status /, () => { throw new Error("also lost"); }]]);
+  const lost = fake([[/^symbolic-ref -q HEAD$/, () => { throw new Error("lost"); }], [/^status /, () => { throw new Error("also lost"); }]]);
   await expect(readHover(lost.git, opts())).rejects.toThrow("lost");
-  const bad = fake([[/^symbolic-ref --short -q HEAD$/, { code: 128, stdout: "" }]]);
+  const bad = fake([[/^symbolic-ref -q HEAD$/, { code: 128, stdout: "" }]]);
   await expect(readHover(bad.git, opts())).rejects.toThrow();
   await wait(5);
 });
@@ -279,7 +279,7 @@ test("readHover: a check against a branch that is level with the default branch 
 
 test("readHover: a branch or default branch called -x never becomes an option", async () => {
   const { git, calls } = fake([
-    [/^symbolic-ref --short -q HEAD$/, { code: 0, stdout: "-x\n" }],
+    [/^symbolic-ref -q HEAD$/, { code: 0, stdout: "refs/heads/-x\n" }],
     [/^symbolic-ref -q refs\/remotes\/origin\/HEAD$/, { code: 0, stdout: "refs/remotes/origin/-y\n" }],
     [/^rev-parse --verify --quiet --end-of-options refs\/remotes\/origin\/-y\^\{commit\}$/, { code: 0, stdout: "bbb\n" }]]);
   const facts = await readHover(git, opts());

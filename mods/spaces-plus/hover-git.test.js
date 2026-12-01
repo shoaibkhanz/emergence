@@ -8,7 +8,7 @@ import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readd
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { stand } from "../stand-ins.js";
-import { readHover, readArgs } from "./git-hover.js";
+import { cardParts, readHover, readArgs } from "./git-hover.js";
 import { defaultBase } from "./git-read.js";
 import { arrive, card as shown, cx, draw, key, pass, rowOf, start, stop, val, view, world } from "./hover-setup.js";
 
@@ -363,6 +363,25 @@ test("the default branch: if any read rejects, there's no base, though a later n
     expect([lost, await compared(repo, lost)]).toEqual([lost, NOTHING]);
   }
 }, 60000);
+
+const OWN = [ // the branch checked out, the refs, and what the card says: its name, how many to pull and the line about main
+  ["main", {}, ["main", 2, null]],
+  ["main", { "refs/tags/main": 3 }, ["main", 2, null]],
+  ["main", { "refs/tags/main": 3, "refs/tags/heads/main": 1 }, ["main", 2, null]],
+  ["feat/x", { "refs/heads/feat/x": 1, "refs/tags/feat/x": 3 }, ["feat/x", 0, "3 behind main"]],
+  ["origin/main", { "refs/heads/origin/main": 3 }, ["origin/main", 0, "1 behind main"]], // a local branch, so not the base
+];
+for (const [name, refs, expected] of OWN) for (const target of [null, O_MAIN]) {
+  test(`the card's own branch (${[name, ...Object.keys(refs)].join(", ")}, ${target ? "with" : "without"} origin/HEAD): its name, and whether it's the default branch`, async () => {
+    const { top } = withRefs({ ...TWO, ...refs }, target);
+    git(top, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+    git(top, "config", `branch.${name}.remote`, "origin");
+    git(top, "config", `branch.${name}.merge`, "refs/heads/main");
+    git(top, "symbolic-ref", "HEAD", `refs/heads/${name}`);
+    const { branch, pull, main } = cardParts(await card(top), 0);
+    expect([branch, pull, main?.text ?? null]).toEqual(expected);
+  }, 60000);
+}
 
 // A repo and a bare clone of it.
 function withBare(name) {

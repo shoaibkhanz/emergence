@@ -55,7 +55,7 @@ export function reply(args, cwd, on) {
   const f = { branch: `on-${cwd}`, subject: `last in ${cwd}`, head: `head${cwd}`, behind: 0, merge: 0, status: "", ...facts[cwd], ...facts[`${on}:${cwd}`] };
   const said = args.slice(READ.length), what = said.join(" "), ok = (stdout, code = 0) => ({ code, stdout, stderr: "" });
   expect(args.slice(0, READ.length)).toEqual(READ);
-  if (what === "symbolic-ref --short -q HEAD") { if (f.fail) throw new Error("the machine is away"); return ok(`${f.branch}\n`); }
+  if (what === "symbolic-ref -q HEAD") { if (f.fail) throw new Error("the machine is away"); return ok(`refs/heads/${f.branch}\n`); }
   if (what === "symbolic-ref -q refs/remotes/origin/HEAD") return ok("refs/remotes/origin/main\n");
   if (what === "rev-parse --verify --quiet --end-of-options refs/remotes/origin/main^{commit}") return ok("base\n");
   if (what.endsWith("HEAD^{commit}")) return ok(`${f.head}\n`);
@@ -131,7 +131,7 @@ export const pressARow = () => having("on_mouse_down_out").forEach((e) => val(e,
 export const popup = () => all(root).find((e) => e.calls?.[0][0] === "Popup");
 export const card = () => (val(popup(), "content") ? all(val(popup(), "content")).filter((e) => typeof e === "string") : null);
 export const cardRow = () => having("on_hover").find((e) => card() && all(e).includes(popup())) && val(having("on_hover").find((e) => all(e).includes(popup())), "id");
-export const reads = (cwd) => world.execs.filter((e) => e.args.join(" ") === "symbolic-ref --short -q HEAD" && (!cwd || e.cwd === cwd)).map((e) => e.cwd);
+export const reads = (cwd) => world.execs.filter((e) => e.args.join(" ") === "symbolic-ref -q HEAD" && (!cwd || e.cwd === cwd)).map((e) => e.cwd);
 export const arrive = (id) => { point(id); draw(); };
 export const open = async (id = "shop") => { arrive(id); await pass(400); draw(); expect([id, cardRow()]).toEqual([id, id.includes(":") ? id : `space-${id}`]); };
 export const gone = async () => { // the card and all that came with it, and it doesn't come back by itself

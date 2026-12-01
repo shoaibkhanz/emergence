@@ -64,11 +64,12 @@ export function cardParts(facts, now) {
 // Answers in time, or null: a lost race, a failed read and a rejected one all leave only this fact out.
 const orNull = (p, late) => Promise.race([p.then((r) => (r.code === 0 ? r : null), () => null), late]);
 
+// Not --short: Git says heads/main if there's also a tag called main, and that isn't the default branch's name.
 async function branchOf(git) {
-  const r = await git(["symbolic-ref", "--short", "-q", "HEAD"]);
+  const r = await git(["symbolic-ref", "-q", "HEAD"]);
   if (r.code === 1) return null; // detached
   if (r.code !== 0) throw new Error(`git symbolic-ref exited ${r.code}`);
-  return r.stdout.trim();
+  return r.stdout.trim().replace(/^refs\/heads\//, "");
 }
 
 const safely = async (read) => { try { return await read(); } catch { return null; } }; // only its own fact is left out
