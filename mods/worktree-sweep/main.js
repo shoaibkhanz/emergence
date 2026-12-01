@@ -11,7 +11,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
-import { step, tick, plan, tally, question, choices, onlyHereArgs, onlyHereCount, commitsMark, loose } from "./lib.js";
+import { step, tick, plan, tally, question, choices, headOf, onlyHereArgs, onlyHereCount, commitsMark, loose } from "./lib.js";
 
 // Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
 // folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
@@ -28,11 +28,16 @@ export default class WorktreeSweep extends View {
     this.only = {}; // key -> commits only there (its branch keeps them; detached, nothing does); null: couldn't check; missing: not yet
     this.cur = Math.max(0, (props()?.items ?? []).findIndex((it) => this.ticked.has(it.key))); // on the row it was opened from
     this.asking = null; // the confirm's { list, sel } while it asks
+    // key -> its branch, read here first; null: detached; missing: unknown, or not read yet. Never the item's own
+    // branch: Spaces' list can be old (the row's name, its label, still comes from there).
+    this.branches = {};
     for (const it of props()?.items ?? []) cx.spawn(async (cx) => {
+      const head = headOf(await exec("git", [...SAFE, "-C", it.path, "symbolic-ref", "-q", "HEAD"], { on: it.on }).catch(() => ({ code: null })));
+      if (head.known) this.branches = { ...this.branches, [it.key]: head.branch };
       const st = await exec("git", [...SAFE, "-C", it.path, "status", "--porcelain"], { on: it.on }).catch(() => ({ code: 1 }));
       this.counts = { ...this.counts, [it.key]: st.code === 0 ? st.stdout.split("\n").filter(Boolean).length : null };
       cx.notify();
-      const only = await exec("git", [...SAFE, "-C", it.path, ...onlyHereArgs(it.branch)], { on: it.on }).catch(() => ({ code: 1 }));
+      const only = head.known ? await exec("git", [...SAFE, "-C", it.path, ...onlyHereArgs(head.branch)], { on: it.on }).catch(() => ({ code: 1 })) : { code: null };
       this.only = { ...this.only, [it.key]: onlyHereCount(only) };
       cx.notify();
     });
@@ -82,7 +87,7 @@ export default class WorktreeSweep extends View {
   }
 
   row(it, i, t) {
-    const on = this.ticked.has(it.key), n = this.counts[it.key], mark = commitsMark(this.only[it.key], it.branch), cur = i === this.cur && !this.asking;
+    const on = this.ticked.has(it.key), n = this.counts[it.key], mark = commitsMark(this.only[it.key], this.branches[it.key]), cur = i === this.cur && !this.asking;
     const tag = [it.repo, it.space ? "open" : "", it.archived ? "archived" : ""].filter(Boolean).join(" · ");
     const changes = n === undefined ? div().text_color(t.dim).child("…")
       : n === 0 && mark ? h_flex().id(`wo-${i}`).gap(6).items_center().text_color(t.muted).tooltip(mark[1])
@@ -119,7 +124,7 @@ export default class WorktreeSweep extends View {
         .child(this.dialog.escChip(t)))
       .child(v_flex().flex_1().min_h(0).gap(8)
         .child(div().h(18).flex_none().text_size(12).text_color(t.muted)
-          .child(`Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked.${loose(items, this.ticked) ? "" : " Branches stay."}`))
+          .child(`Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked.${loose(items, this.ticked, this.branches) ? "" : " Branches stay."}`))
         .child(v_flex().id("ws-list").flex_1().min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)
           .overflow_y_scrollbar().track_scroll(this.list)
           .when(!items.length, (el) => el.child(div().p(8).text_color(t.dim).child("No worktrees to delete.")))
@@ -127,7 +132,7 @@ export default class WorktreeSweep extends View {
       .child(v_flex().flex_none().gap(10)
         // two lines tall whatever it says, so nothing moves when it needs the second
         .child(div().h(32).flex_none().overflow_hidden().text_size(12).line_height("16px").text_color(a && d ? t.blocked : t.muted)
-          .child((a ? question : tally)(items, this.ticked, this.counts, this.only)))
+          .child((a ? question : tally)(items, this.ticked, this.counts, this.only, this.branches)))
         .child(h_flex().gap(8).children(row)));
   }
 }

@@ -2,13 +2,19 @@
 // whose committed files also make it a Git folder (shared/hostile_repo.py; Spaces doesn't list one, but an old list
 // could), and in ordinary worktrees; and what it shows and sends for each answer (no Git, and nothing is deleted: exec
 // and shared are stand-ins).
-import { test, expect } from "bun:test";
+import { test, expect, mock, afterAll } from "bun:test";
 import { dirname, join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { stand, colors, count, NO_COUNT } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
 import { plan } from "./lib.js";
 const { default: WorktreeSweep } = await import("./main.js");
+
+// The stand-ins keep only text: in this file, h_flex (a row's) keeps its tooltips too.
+const tips = [], flat = { ...await import("gpui-base") };
+const tipped = new Proxy(flat.h_flex(), { get: (el, k) => (...a) => { if (k === "tooltip") tips.push(a[0]); el[k](...a); return tipped; } });
+mock.module("gpui-base", () => ({ ...flat, h_flex: () => tipped }));
+afterAll(() => mock.module("gpui-base", () => flat));
 
 let sent;
 // The dialog with `items` all ticked; `done` once its checks are.
@@ -20,51 +26,200 @@ function opened(items, exec) {
   view.init({}, cx);
   return { view, done: Promise.all(tasks) };
 }
+const drawn = (view) => { stand.said.length = 0; view.render(); return [...stand.said]; };
+// What each delete button sends: [key, --force] for each removed, and the labels skipped.
+function sends(view) {
+  return Object.fromEntries(view.asking.list.filter(([, what]) => what !== "back").map(([, what]) => {
+    view.press(what);
+    return [what, { remove: sent.remove.map((it) => [it.key, it.force]), skip: sent.skip }];
+  }));
+}
+
+const ON = { code: 0, stdout: "refs/heads/main\n", stderr: "" }, DETACHED = { code: 1, stdout: "", stderr: "" };
 
 test("the folder's programs never run, and a failed check is skipped or said, never clean", async () => {
   let view, items;
-  const check = async (kit, exec) => {
+  // Git refuses to read the branch there; `head` answers it, to see the commits check too.
+  const check = (head) => async (kit, exec) => {
     items = [{ key: "k", on: null, path: `${kit}/refs`, label: "kit", branch: "main" }]; // not kit itself: Spaces' test says why
-    const dialog = opened(items, exec);
+    const dialog = opened(items, async (cmd, args, o) => (head && args.includes("symbolic-ref") ? head : exec(cmd, args, o)));
     view = dialog.view;
     await dialog.done;
   };
   for (const ssh of [false, true]) {
-    expect(await programsRun(check, true, ssh)).toEqual({ ran: ["status", "rev-list"], refused: [] }); // they would, without the option
-    expect(await programsRun(check, false, ssh)).toEqual({ ran: [], refused: ["status", "rev-list"] });
-    expect([view.counts, view.only]).toEqual([{ k: null }, { k: null }]);
-    expect(plan(items, view.ticked, view.counts, false)).toEqual({ remove: [], skip: items });
+    expect(await programsRun(check(), true, ssh)).toEqual({ ran: ["status", "rev-list"], refused: [] }); // they would, without the option
+    for (const [head, refused] of [[null, ["symbolic-ref", "status"]], [ON, ["status", "rev-list"]]]) {
+      expect(await programsRun(check(head), false, ssh)).toEqual({ ran: [], refused });
+      expect([view.counts, view.only]).toEqual([{ k: null }, { k: null }]);
+      expect(plan(items, view.ticked, view.counts, false)).toEqual({ remove: [], skip: items });
+    }
   }
 }, 30000);
 
-test("in ordinary worktrees, on a branch and detached, both checks give their real answers", async () => {
-  let view;
+// ---- Real Git, in ordinary worktrees of the test's own clone ----
+
+// Runs use(exec, git, add) there, and none of kit's programs may run. add(name, …) makes a worktree on no commit of its own.
+async function inClone(use) {
   expect(await programsRun(async (kit, exec) => {
-    const clone = dirname(kit), at = (name) => join(dirname(clone), "home", name), git = (cwd, ...args) => exec("git", args, { cwd });
-    for (const [name, ...how] of [["feat", "-b", "feat"], ["loose", "--detach"]]) {
-      await git(clone, "worktree", "add", "-q", ...how, at(name));
-      await git(at(name), "commit", "-q", "--allow-empty", "-m", `work in ${name}`);
-    }
-    writeFileSync(join(at("loose"), "new.txt"), "new\n");
-    const dialog = opened([["feat", "feat"], ["loose", null]].map(([key, branch]) => ({ key, on: null, path: at(key), label: key, branch })), exec);
-    view = dialog.view;
-    await dialog.done;
+    const clone = dirname(kit);
+    const git = async (cwd, ...args) => {
+      const r = await exec("git", args, { cwd });
+      if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    const add = async (name, ...how) => {
+      const path = join(dirname(clone), "home", name);
+      await git(clone, "worktree", "add", "-q", ...how, path);
+      return path;
+    };
+    await use(exec, git, add);
   })).toEqual({ ran: [], refused: [] });
-  expect([view.counts, view.only]).toEqual([{ feat: 0, loose: 1 }, { feat: 1, loose: 1 }]);
-}, 30000);
+}
+const commit = (git, path) => git(path, "commit", "-q", "--allow-empty", "-m", `work in ${path}`); // its own: two alike in one second are the same commit
+const listed = (path, branch) => ({ key: path.split("/").pop(), on: null, path, label: branch ?? "its folder", branch });
+
+// All a dialog says and does with these ticked: its rows, [words, name, tooltip], the line, the question and the buttons.
+function all(view, items) {
+  const rows = items.map((it, i) => {
+    stand.said.length = tips.length = 0;
+    view.row(it, i, colors);
+    return [stand.said[0], stand.said[1], tips[0] ?? null];
+  });
+  const line = drawn(view).find((text) => /^\d+ ticked/.test(text));
+  view.ask();
+  const says = drawn(view);
+  return { rows, line, question: says.find((text) => /^Delete \d+( worktrees?)?\?/.test(text)), asking: view.asking, sends: sends(view) };
+}
+async function settled(items, exec) {
+  const { view, done } = opened(items, exec);
+  await done;
+  return all(view, items);
+}
+const CLEAN_BUTTONS = { list: [["Back", "back"], ["Delete 1", "delete"]], sel: 0 };
+const plainly = (key) => ({ asking: CLEAN_BUTTONS, sends: { delete: { remove: [[key, false]], skip: [] } } });
+const forced = (key, label) => ({ asking: { list: [["Delete permanently, including 1 with changes", "force"], ["Back", "back"]], sel: 1 },
+  sends: { force: { remove: [[key, true]], skip: [] } } });
+const KEPT = { line: "1 ticked · 1 with commits only on its branch", question: "Delete 1 worktree? 1 has commits only on its branch, which keeps them. Their folders go; their branches stay." };
+const NOT_CHECKED = ["commits not checked", "Couldn't check for commits that are only here."];
+const LOST_ONE = "1 commit here is on no branch or remote: deleting leaves it behind.";
+
+test("real Git: a saved branch that's now detached, with a commit of its own: it's on no branch, and nothing says one keeps it", async () => {
+  await inClone(async (exec, git, add) => {
+    const left = await add("left", "-b", "feat"), items = [listed(left, "feat")];
+    await git(left, "switch", "-q", "--detach");
+    await commit(git, left);
+    expect(await git(left, "for-each-ref", "--contains", "HEAD")).toBe("");
+    const shown = await settled(items, exec);
+    expect(shown).toEqual({ rows: [["1 on no branch", "feat", LOST_ONE]], line: "1 ticked · 1 with commits on no branch",
+      question: "Delete 1? 1 leaves commits on no branch. Their folders go.", ...plainly("left") });
+    writeFileSync(join(left, "new.txt"), "new\n");
+    expect(await settled(items, exec)).toEqual({ rows: [["1 change", "feat", null]], line: "1 ticked · 1 with commits on no branch · 1 with uncommitted changes",
+      question: "Delete 1? If permanent, 1 leaves commits on no branch. It has uncommitted changes.", ...forced("left", "feat") });
+  });
+}, 60000);
+
+test("real Git: the branch just read is the one that counts, whatever was saved; no commits, or a HEAD outside refs/heads/", async () => {
+  await inClone(async (exec, git, add) => {
+    const joined = await add("joined", "--detach"), moved = await add("moved", "-b", "feat"), empty = await add("empty", "--detach"), odd = await add("odd", "-b", "was");
+    await git(joined, "switch", "-q", "-c", "now");
+    await git(moved, "switch", "-q", "-c", "other");
+    for (const path of [joined, moved, odd]) await commit(git, path);
+    await git(empty, "switch", "-q", "--orphan", "new");
+    await git(odd, "update-ref", "refs/odd/one", "HEAD");
+    await git(odd, "symbolic-ref", "HEAD", "refs/odd/one");
+    for (const [path, saved, name, tip] of [[joined, null, "its folder", "now"], [moved, "feat", "feat", "other"]]) {
+      expect(await settled([listed(path, saved)], exec)).toEqual({ rows: [["1 not merged", name, `1 commit only on ${tip}: not pushed or merged.`]],
+        ...KEPT, ...plainly(listed(path).key) });
+    }
+    expect(await settled([listed(empty, null)], exec)).toEqual({ rows: [[NOT_CHECKED[0], "its folder", NOT_CHECKED[1]]], line: "1 ticked · 1 not checked for commits",
+      question: "Delete 1? 1 not checked for commits. Their folders go; their branches stay.", ...plainly("empty") });
+    expect(await settled([listed(odd, "was")], exec)).toEqual({ rows: [[NOT_CHECKED[0], "was", NOT_CHECKED[1]]], line: "1 ticked · 1 not checked for commits",
+      question: "Delete 1? 1 not checked for commits. Their folders go.", ...plainly("odd") });
+  });
+}, 60000);
+
+// Not an answer to "which branch": rejected, failed, odd or not a branch.
+const NO_HEAD = [new Error("a machine away"), { code: 1 }, { code: null, stdout: "", stderr: "" }, { code: 128, stdout: "", stderr: "fatal" },
+  { code: 1, stdout: "refs/heads/feat\n", stderr: "" }, { code: 1, stdout: "", stderr: "odd" }, { code: 0, stdout: "", stderr: "" },
+  { code: 0, stdout: "refs/heads/a\nrefs/heads/b\n", stderr: "" }, { code: 0, stdout: "refs/remotes/origin/feat\n", stderr: "" }];
+// exec, with `answer` (an Error: rejected) for the commands that have `word`.
+const answering = (exec, word, answer) => async (cmd, args, o) => {
+  if (!args.includes(word)) return exec(cmd, args, o);
+  if (answer instanceof Error) throw answer;
+  return answer;
+};
+
+test("real Git: an unknown branch: no commits check, neither kept nor lost, and nothing says branches stay", async () => {
+  await inClone(async (exec, git, add) => {
+    const feat = await add("feat", "-b", "feat"), loose = await add("loose", "--detach"), away = new Error("away");
+    for (const path of [feat, loose]) await commit(git, path);
+    for (const [path, saved] of [[feat, "feat"], [loose, null]]) {
+      const items = [listed(path, saved)], { key, label } = items[0];
+      for (const head of NO_HEAD) {
+        const ran = [];
+        const unknown = answering((cmd, args, o) => { ran.push(args.find((a) => ["status", "rev-list"].includes(a))); return exec(cmd, args, o); }, "symbolic-ref", head);
+        expect([head, await settled(items, unknown)]).toEqual([head, { rows: [[NOT_CHECKED[0], label, NOT_CHECKED[1]]], line: "1 ticked · 1 not checked for commits",
+          question: "Delete 1? 1 not checked for commits. Their folders go.", ...plainly(key) }]);
+        expect(ran).toEqual(["status"]);
+      }
+      expect(await settled(items, answering(exec, "-C", away))).toEqual({ rows: [["couldn't check", label, null]], line: "1 ticked · 1 changed or unchecked · 1 not checked for commits",
+        question: "Delete 1? 1 changed or unchecked. 1 not checked for commits.", ...forced(key, label) });
+    }
+  });
+}, 60000);
+
+test("real Git: two worktrees' reads can finish in either order: neither waits for the other, each one's are in order, and the end is the same", async () => {
+  await inClone(async (exec, git, add) => {
+    const left = await add("left", "-b", "feat"), joined = await add("joined", "--detach"), items = [listed(left, "feat"), listed(joined, null)];
+    await git(left, "switch", "-q", "--detach");
+    await git(joined, "switch", "-q", "-c", "now");
+    for (const path of [left, joined]) await commit(git, path);
+    const order = ["symbolic-ref", "status", "rev-list"];
+    for (const slow of items) for (const command of order) {
+      let answer;
+      const last = new Promise((go) => { answer = go; }), ran = { left: [], joined: [] }, fast = items.find((it) => it !== slow);
+      const { view, done } = opened(items, async (cmd, args, o) => {
+        ran[args[args.indexOf("-C") + 1].split("/").pop()].push(order.find((c) => args.includes(c)));
+        if (args.includes(slow.path) && args.includes(command)) await last;
+        return exec(cmd, args, o);
+      });
+      await Bun.sleep(1);
+      expect(ran).toEqual({ [fast.key]: order, [slow.key]: order.slice(0, order.indexOf(command) + 1) });
+      expect([view.only[fast.key], view.only[slow.key]]).toEqual([1, undefined]);
+      view.ask();
+      expect([command, view.asking !== null]).toEqual([command, command === "rev-list"]); // ↵ waits for every ticked `status`, so for the branches too
+      expect(drawn(view).filter((text) => command !== "rev-list" && /branch(es)? stay/i.test(text))).toEqual([]);
+      view.asking = null;
+      view.ticked = new Set([slow.key]);
+      const line = { "symbolic-ref": "1 ticked · 1 with uncommitted changes", status: "1 ticked · 1 with uncommitted changes", "rev-list": "1 ticked" }[command];
+      expect(drawn(view)).toContain(line); // not finished: as before
+      expect(drawn(view)).toContain(command === "rev-list" ? "clean" : "…");
+      view.ticked = new Set(items.map((it) => it.key));
+      answer();
+      await done;
+      expect(all(view, items)).toEqual({ rows: [["1 on no branch", "feat", LOST_ONE], ["1 not merged", "its folder", "1 commit only on now: not pushed or merged."]],
+        line: "2 ticked · 1 with commits on no branch · 1 with commits only on its branch",
+        question: "Delete 2? 1 leaves commits on no branch. 1 has commits only on its branch, which keeps them. Their folders go.",
+        asking: { list: [["Back", "back"], ["Delete 2", "delete"]], sel: 0 }, sends: { delete: { remove: [["left", false], ["joined", false]], skip: [] } } });
+    }
+  });
+}, 60000);
+
+// ---- With stand-ins for Git's answers ----
 
 const FAILED = [new Error("a machine away"), ...NO_COUNT];
 const CLEAN = { code: 0, stdout: "" }, CHANGED = { code: 0, stdout: " M f\n" }, BROKEN = { code: 128, stdout: "" };
-// The dialog for `checks`, one item each: [status's answer, the commits check's (an Error: rejected), detached].
+// The dialog for `checks`, one item each: [status's answer, the commits check's, the branch read's] (an Error: rejected).
+// The saved branch is never right.
 function checked(checks) {
-  const items = checks.map(([, , detached], i) => ({ key: `k${i}`, on: null, path: `/nowhere/${i}`, label: `w${i}`, branch: detached ? null : `w${i}` }));
+  const items = checks.map(([, , head = ON], i) => ({ key: `k${i}`, on: null, path: `/nowhere/${i}`, label: `w${i}`, branch: head === ON ? null : "saved" }));
   return opened(items, async (_cmd, args) => {
-    const r = checks[Number(args[args.indexOf("-C") + 1].split("/").pop())][args.includes("status") ? 0 : 1];
+    const [status, only, head = ON] = checks[Number(args[args.indexOf("-C") + 1].split("/").pop())];
+    const r = args.includes("symbolic-ref") ? head : args.includes("status") ? status : only;
     if (r instanceof Error) throw r;
     return r;
   });
 }
-const drawn = (view) => { stand.said.length = 0; view.render(); return [...stand.said]; };
 // What it draws before and after ↵ asks.
 async function shown(checks) {
   const { view, done } = checked(checks);
@@ -79,11 +234,14 @@ test("the rows, the line under them and the question: known counts, commits on n
   for (const text of ["clean", "1 not merged", "3 not merged", "3 ticked · 2 with commits only on their branches", `${HINT} Branches stay.`]) expect(known.list).toContain(text);
   expect(known.list).not.toContain("commits not checked");
   expect(known.asking).toContain("Delete 3 worktrees? 2 have commits only on their branches, which keep them. Their folders go; their branches stay.");
-  const loose = await shown([[CLEAN, count(1), true], [CHANGED, count(2), true], [CLEAN, count(1)]]);
+  const loose = await shown([[CLEAN, count(1), DETACHED], [CHANGED, count(2), DETACHED], [CLEAN, count(1)]]);
   for (const text of ["1 on no branch", "1 change", "1 not merged", HINT,
     "3 ticked · 2 with commits on no branch · 1 with uncommitted changes · 1 with commits only on its branch"]) expect(loose.list).toContain(text);
   expect(loose.asking).toContain("Delete 3? 1 leaves commits on no branch (2 if permanent). Delete skips 1 with changes. 1 has commits only on its branch, which keeps them.");
-  expect([...loose.list, ...loose.asking].filter((text) => /branch(es)? stay/i.test(text))).toEqual([]);
+  const unknown = await shown([[CLEAN, count(1), NO_HEAD[0]], [CLEAN, count(1)]]);
+  for (const text of ["commits not checked", "1 not merged", HINT, "2 ticked · 1 not checked for commits · 1 with commits only on its branch"]) expect(unknown.list).toContain(text);
+  expect(unknown.asking).toContain("Delete 2? 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go.");
+  expect([loose, unknown].flatMap(({ list, asking }) => [...list, ...asking]).filter((text) => /branch(es)? stay/i.test(text))).toEqual([]);
   for (const r of FAILED) {
     const one = await shown([[CLEAN, r]]);
     for (const text of ["commits not checked", "1 ticked · 1 not checked for commits"]) expect(one.list).toContain(text);
@@ -98,33 +256,35 @@ test("the rows, the line under them and the question: known counts, commits on n
   }
 });
 
-test("until a check finishes, it shows what it did before", async () => {
-  const { view } = checked([[CLEAN, new Promise(() => {})]]);
+test("until a check finishes, it shows what it did before, and until the branch is read, nothing says branches stay", async () => {
+  const never = new Promise(() => {}), { view } = checked([[CLEAN, never]]);
   await Bun.sleep(1);
   expect(view.counts).toEqual({ k0: 0 });
   for (const text of ["clean", "1 ticked"]) expect(drawn(view)).toContain(text);
   view.ask();
   expect(drawn(view)).toContain("Delete 1 worktree? Their folders go; their branches stay.");
+  const unread = checked([[CLEAN, count(1), never]]).view;
+  await Bun.sleep(1);
+  for (const text of ["…", "1 ticked · 1 with uncommitted changes"]) expect(drawn(unread)).toContain(text);
+  unread.ask();
+  expect([unread.asking, drawn(unread).filter((text) => /branch(es)? stay/i.test(text))]).toEqual([null, []]);
 });
 
-test("neither the commits check, whatever it says, nor a detached worktree changes a button, selection, skip or --force", async () => {
-  // The buttons and the selected one, then what each delete button sends: [key, --force] for each removed, and the skipped.
-  const outcome = async (status, only, ...detached) => {
-    const { view } = checked([[CLEAN, only, detached[0]], [status, only, detached[1]]]);
+test("neither the branch nor the commits check, whatever they say, changes a button, selection, skip or --force", async () => {
+  // The buttons and the selected one, then what each delete button sends.
+  const outcome = async (status, only, ...heads) => {
+    const { view } = checked([[CLEAN, only, heads[0]], [status, only, heads[1]]]);
     await Bun.sleep(1); // not `done`: one check never finishes
     view.ask();
-    const asking = view.asking, sends = {};
-    for (const [, what] of asking.list.filter(([, w]) => w !== "back")) {
-      view.press(what);
-      sends[what] = { remove: sent.remove.map((it) => [it.key, it.force]), skip: sent.skip };
-    }
-    return { asking, sends };
+    return { asking: view.asking, sends: sends(view) };
   };
   const clean = { asking: { list: [["Back", "back"], ["Delete 2", "delete"]], sel: 0 }, sends: { delete: { remove: [["k0", false], ["k1", false]], skip: [] } } };
   const changed = { asking: { list: [["Delete permanently, including 1 with changes", "force"], ["Back", "back"], ["Delete 1 clean", "delete"]], sel: 1 },
     sends: { force: { remove: [["k0", false], ["k1", true]], skip: [] }, delete: { remove: [["k0", false]], skip: ["w1"] } } };
-  for (const only of [count(0), count(1), count(3), new Promise(() => {}), ...FAILED]) for (const one of [false, true]) for (const two of [false, true]) {
+  const heads = [ON, DETACHED, NO_HEAD[0], NO_HEAD[3]];
+  for (const only of [count(0), count(1), count(3), new Promise(() => {}), FAILED[0], FAILED[1]]) for (const one of heads) for (const two of heads) {
     expect(await outcome(CLEAN, only, one, two)).toEqual(clean);
     for (const status of [CHANGED, BROKEN]) expect(await outcome(status, only, one, two)).toEqual(changed);
   }
+  for (const only of FAILED) expect([await outcome(CLEAN, only), await outcome(CHANGED, only), await outcome(BROKEN, only)]).toEqual([clean, changed, changed]);
 });

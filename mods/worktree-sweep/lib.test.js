@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { step, tick, plan, tally, question, choices, onlyHereArgs, commitsMark, loose } from "./lib.js";
+import { step, tick, plan, tally, question, choices, onlyHereArgs, commitsMark } from "./lib.js";
 import * as sweep from "./lib.js";
 import * as spaces from "../spaces-plus/lib.js";
 import { count, NO_COUNT } from "../stand-ins.js";
@@ -48,6 +48,17 @@ test("onlyHereCount: a whole number, else null, never 0; the same as Spaces'", (
   }
 });
 
+test("headOf: git symbolic-ref's answer is a branch, detached or unknown; the same as Spaces'", () => {
+  const is = (code, stdout = "", stderr = "") => ({ code, stdout, stderr }), unknown = { known: false, branch: null };
+  const answers = [...["main", "feat/x/y", "(detached)", "refs/heads/x", "café x"].map((b) => [is(0, `refs/heads/${b}\n`), { known: true, branch: b }]),
+    [is(0, "refs/heads/a"), { known: true, branch: "a" }], [is(1), { known: true, branch: null }],
+    ...["", "\n", "main\n", "refs/heads/\n", "refs/heads/a\nb\n", "refs/heads/a\n\n", " refs/heads/a\n", "refs/heads/a b\n", "refs/heads/a\r\n", "refs/heads/a\0\n",
+      "refs/remotes/origin/a\n", "refs/foo/a\n"].map((out) => [is(0, out), unknown]),
+    ...[is(1, "x"), is(1, "\n"), is(1, "refs/heads/a\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(129, "refs/heads/a\n"), is(null, "refs/heads/a\n"),
+      { code: 0 }, { code: 1 }, { code: null }].map((r) => [r, unknown])];
+  for (const { headOf } of [sweep, spaces]) for (const [r, head] of answers) expect([r, headOf(r)]).toEqual([r, head]);
+});
+
 test("commitsMark: a clean row's words and tooltip, with Spaces' words for a failed check and for commits on no branch", () => {
   for (const branch of ["w", null]) {
     for (const n of [0, undefined]) expect(commitsMark(n, branch)).toBe(null); // none, or not finished: "clean", as before
@@ -63,10 +74,11 @@ test("commitsMark: a clean row's words and tooltip, with Spaces' words for a fai
 
 // ---- What the line under the list and the question say ----
 
-// Worktrees, one per [branch, files changed, commits only there]: null changes or commits, its check failed; undefined, not finished.
+// Worktrees, one per [the branch just read, files changed, commits only there]. Branch: null, detached; undefined, unknown
+// or not read yet. The others: null, its check failed; undefined, not finished. The saved branch always says otherwise.
 function ticked(...kinds) {
   const by = (at) => Object.fromEntries(kinds.map((kind, i) => [i, kind[at]]).filter(([, v]) => v !== undefined));
-  return [kinds.map(([branch], i) => ({ key: String(i), branch })), new Set(kinds.map((_k, i) => String(i))), by(1), by(2)];
+  return [kinds.map(([branch], i) => ({ key: String(i), branch: branch ? null : "saved" })), new Set(kinds.map((_k, i) => String(i))), by(1), by(2), by(0)];
 }
 const times = (n, kind) => Array.from({ length: n }, () => kind);
 
@@ -106,12 +118,20 @@ test("the line and the question, word for word", () => {
     [[["w", 0, undefined]], "1 ticked", "Delete 1 worktree? Their folders go; their branches stay."],
     [[["w", 0, undefined], ["w", 1, undefined]], "2 ticked · 1 with uncommitted changes", "Delete 2 worktrees? 1 has uncommitted changes: Delete skips it."],
     [[[null, 0, undefined]], "1 ticked", "Delete 1 worktree? Their folders go."],
+    // the branch unknown: neither kept nor lost, its commits not checked, and nothing is said about branches staying
+    [[[undefined, 0, null]], "1 ticked · 1 not checked for commits", "Delete 1? 1 not checked for commits. Their folders go."],
+    [[[undefined, 0, null], KEPT, LOST], "3 ticked · 1 with commits on no branch · 1 not checked for commits · 1 with commits only on its branch",
+      "Delete 3? 1 leaves commits on no branch. 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go."],
+    [[OK, [undefined, 4, null]], "2 ticked · 1 with uncommitted changes · 1 not checked for commits", "Delete 2? Delete skips 1 with changes. 1 not checked for commits."],
+    [[[undefined, null, null]], "1 ticked · 1 changed or unchecked · 1 not checked for commits", "Delete 1? 1 changed or unchecked. 1 not checked for commits."],
+    // not read yet: the same
+    [[[undefined, 0, undefined], OK], "2 ticked", "Delete 2 worktrees? Their folders go."],
+    [[[undefined, undefined, undefined]], "1 ticked · 1 with uncommitted changes", "Delete 1 worktree? It has uncommitted changes."],
   ];
   for (const [kinds, line, ask] of said) expect([kinds, tally(...ticked(...kinds)), question(...ticked(...kinds))]).toEqual([kinds, line, ask]);
-  expect(tally(items, new Set(), {}, {})).toBe("Nothing ticked");
-  const [two, , c, o] = ticked(LOST_TOO, OK);
-  expect([tally(two, new Set(["1"]), c, o), question(two, new Set(["1"]), c, o)]).toEqual(["1 ticked", "Delete 1 worktree? Their folders go; their branches stay."]); // the unticked aren't counted
-  expect([loose(two, new Set(["1"])), loose(two, new Set(["0", "1"]))]).toEqual([false, true]);
+  expect(tally(items, new Set(), {}, {}, {})).toBe("Nothing ticked");
+  const [two, , ...answers] = ticked(LOST_TOO, OK);
+  expect([tally, question].map((says) => says(two, new Set(["1"]), ...answers))).toEqual(["1 ticked", "Delete 1 worktree? Their folders go; their branches stay."]); // the unticked aren't counted
 });
 
 // Every sentence they can say (# for a number): its part, most important first, and the numbers that make it true.
@@ -137,16 +157,17 @@ function read(sentence) {
   if (varies && nums.length && (nums[0] === 1) !== (plural !== sentence)) throw new Error(`singular or plural: ${sentence}`);
   return [plural.replace(/\d+/g, "#"), nums];
 }
-// Every worktree there can be, and every mix of one, two or three of them.
-const KINDS = ["w", null].flatMap((branch) => [0, 2, null].flatMap((changes) => [0, 1, 3, null, undefined].map((only) => [branch, changes, only])));
-const MIXES = KINDS.flatMap((a, i) => [[a], ...KINDS.slice(i).flatMap((b, j) => [[a, b], ...KINDS.slice(i + j).map((c) => [a, b, c])])]);
+// Every worktree there can be (and, with no branch known, some there can't), and every mix of one, two or three of them.
+const KINDS = [["w", undefined, undefined], [null, undefined, undefined], [undefined, undefined, undefined], // `status` not finished
+  ...["w", null, undefined].flatMap((branch) => [0, 2, null].flatMap((changes) => [0, 1, 3, null, undefined].map((only) => [branch, changes, only])))];
+const MIXES =KINDS.flatMap((a, i) => [[a], ...KINDS.slice(i).flatMap((b, j) => [[a, b], ...KINDS.slice(i + j).map((c) => [a, b, c])])]);
 
 test("every mix of one to three worktrees: each sentence is true, none is missing, and they're in order; buttons and plan as before", () => {
-  expect([KINDS.length, MIXES.length]).toEqual([30, 30 + 465 + 4960]);
+  expect([KINDS.length, MIXES.length]).toEqual([48, 48 + 1176 + 19600]);
   for (const mix of MIXES) {
-    const of = (test) => mix.filter(([branch, changes, only]) => test(branch === null, changes !== 0, only, changes)).length;
-    const f = { n: mix.length, d: of((_l, changed) => changed), failed: of((_l, _c, _o, changes) => changes === null), u: of((_l, _c, only) => only === null), loose: of((l) => l),
-      now: of((l, changed, only) => l && !changed && only > 0), later: of((l, changed, only) => l && changed && only > 0), c: of((l, _c, only) => !l && only > 0) };
+    const of = (test) => mix.filter(([branch, changes, only]) => test(branch, changes !== 0, only, changes)).length;
+    const f = { n: mix.length, d: of((_b, changed) => changed), failed: of((_b, _c, _o, changes) => changes === null), u: of((_b, _c, only) => only === null), loose: of((b) => b !== "w"),
+      now: of((b, changed, only) => b === null && !changed && only > 0), later: of((b, changed, only) => b === null && changed && only > 0), c: of((b, _c, only) => b === "w" && only > 0) };
     const args = ticked(...mix), [head, rest] = question(...args).replace(/\.$/, "").split("? "), [total, ...line] = tally(...args).split(" · ");
     expect([mix, total, [`Delete ${f.n}`, `Delete ${f.n} worktree${f.n === 1 ? "" : "s"}`].includes(head)]).toEqual([mix, `${f.n} ticked`, true]);
     const due = [f.now + f.later && 1, f.d && 2, f.u && 3, f.c && 4].filter(Boolean);
@@ -161,7 +182,7 @@ test("every mix of one to three worktrees: each sentence is true, none is missin
     expect(plan(list, keys, counts, false)).toEqual({ remove: clean.map((it) => ({ ...it, force: false })), skip: changed });
     expect(plan(list, keys, counts, true)).toEqual({ remove: list.map((it) => ({ ...it, force: changed.includes(it) })), skip: [] });
   }
-});
+}, 60000);
 
 // At zoom 1.2 in a window 800 px wide, a line has 418 px (0.7 × 800 ÷ 1.2 − 48). In macOS's own font at 12 px, the
 // longest start below takes two (389 and 350 px). It's measured by hand, so this holds the words to that length.
