@@ -98,8 +98,14 @@ export const changesReads = {
     this.readChanges("list", cx);
   },
 
-  // Shows that worktree until the focused pane moves to another repo or worktree. It only sets which one shows.
-  openChanges(_s, { root, machine }, cx) {
+  // Shows that worktree, on Changes' tab. It's set before the tab is picked, so the one before it isn't read.
+  openChanges(_s, to, cx) {
+    this.pinWorktree(to, cx);
+    this.pickTab("changes", cx);
+  },
+
+  // Sets which worktree Changes shows, until the focused pane moves to another repo or worktree. It picks no tab.
+  pinWorktree({ root, machine }, cx) {
     this.changesPane.pin = { root, machine: machine ?? null, from: this.focusInfo() };
     this.setWorktree(cx);
   },

@@ -301,18 +301,18 @@ describe("the worktree picker", () => {
     expect(await move("/r/shop/.claude/worktrees/tax")).toBe("tax");
   });
 
-  test("openChanges before it's ever shown, or while it's hidden, isn't undone by the pane it was opened from", async () => {
+  test("pinWorktree before it's ever shown, or while it's hidden, isn't undone by the pane it was opened from", async () => {
     await start();
-    view.openChanges(null, { root: "/r/shop-2", machine: "box" }, cx);
+    view.pinWorktree({ root: "/r/shop-2", machine: "box" }, cx);
     await settle();
-    expect(w.runs).toEqual([]); // it only sets which worktree Changes shows
+    expect([w.runs, view.tab, w.saved["git.last"]]).toEqual([[], "prs", undefined]); // it only sets which worktree Changes shows
     view.showChanges(true, cx);
     draw();
     await settle();
     expect([c().cur.id, ran("status")[0].on]).toEqual([{ repo: "/r/shop-2", machine: "box" }, "box"]);
     view.showChanges(false, cx);
     w.cwd = "/r/other";
-    view.openChanges(null, { root: "/r/shop", machine: null }, cx);
+    view.pinWorktree({ root: "/r/shop", machine: null }, cx);
     view.showChanges(true, cx);
     draw();
     await settle();

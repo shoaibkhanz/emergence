@@ -178,6 +178,53 @@ describe("several copies", () => {
   });
 });
 
+describe("openChanges shows a worktree on Changes, in one call", () => {
+  const TWO = { root: "/r/shop-2", machine: null };
+  const now = (v = view) => [v.tab, v.changesPane.cur.id.repo, w.saved["git.last"]];
+
+  test.each([["panel", false], ["window", true]])("in a %s, from either tab: the old worktree isn't visited, and only a panel's tab is kept", async (_what, window) => {
+    for (const from of ["prs", "changes"]) {
+      await go({ window });
+      for (const tab of ["changes", from]) await pick(tab);
+      const n = w.runs.length, visited = [], { startVisit } = view;
+      view.startVisit = (cx) => { visited.push(view.changesPane.cur.id.repo); startVisit.call(view, cx); };
+      view.openChanges(null, TWO, cx);
+      expect([from, ...now()]).toEqual([from, "changes", "/r/shop-2", window ? undefined : "changes"]);
+      await show();
+      expect([from, visited, ours(n).filter((r) => kindOf(r.args) === "status").map((r) => r.cwd), says().includes("3 files")]).toEqual([from, ["/r/shop-2"], ["/r/shop-2"], true]);
+    }
+  });
+
+  test("what's half-written stays, and a tab picked right after is the one that shows", async () => {
+    await go();
+    await press("rail-1");
+    view.composer.set_value("half a comment");
+    view.cur.sel = { fi: 0, anchor: 1, focus: 2 };
+    const s = view.cur, kept = () => [view.cur === s, s.entry, s.sel, s.parked, view.composer.value()], was = structuredClone(kept());
+    view.openChanges(null, TWO, cx);
+    await show();
+    expect([kept(), view.tab]).toEqual([was, "changes"]);
+    await pick("prs");
+    view.openChanges(null, { root: "/r/shop", machine: null }, cx);
+    view.pickTab("prs", cx);
+    await show();
+    expect([kept(), now()]).toEqual([was, ["prs", "/r/shop", "prs"]]);
+  });
+
+  test.each(["git.tab", "a window's first tab"])("a worktree that comes with %s is set 16 ms later, and doesn't undo a tab picked by then", async (how) => {
+    await go();
+    w.holds.push(16);
+    if (how === "git.tab") { ask("changes", TWO); draw(); }
+    const v = how === "git.tab" ? view : await copy({ placed: true, overlay: "o1", tab: "changes", ...TWO }, { drawn: false });
+    expect(v.tab).toBe("changes");
+    v.pickTab("prs", cx);
+    const last = w.saved["git.last"];
+    await wake(16);
+    await show(v);
+    expect(now(v)).toEqual(["prs", "/r/shop-2", last]);
+  });
+});
+
 describe("each tab needs only its own", () => {
   test("with no forge, Changes shows its files, and only Pull requests says why it can't", async () => {
     const gone = new Error("none of the git remotes are known");

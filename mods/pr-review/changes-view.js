@@ -127,7 +127,7 @@ export const changesView = {
   pickWorktree({ path }, cx) {
     const c = this.changesPane;
     c.picking = false;
-    this.openChanges(c.cur, { root: path, machine: c.cur.id.machine }, cx);
+    this.pinWorktree({ root: path, machine: c.cur.id.machine }, cx);
   },
 
   // ---- drawing ----

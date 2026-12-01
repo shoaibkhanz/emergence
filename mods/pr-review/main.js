@@ -217,9 +217,10 @@ export default class PrReview extends View {
     this.showChanges(tab === "changes", cx);
   }
 
-  // Changes' worktree, if `to` names one. It's read at once, so not before the copy's first frame (as in syncTarget).
+  // Changes' worktree, if `to` names one. It's read at once, so not before the copy's first frame (as in syncTarget). By
+  // then, another tab may have been picked: it picks none.
   showWorktree(to, cx) {
-    if (to.tab === "changes" && to.root) cx.spawn(async (cx) => { await cx.sleep(16); this.openChanges(null, to, cx); });
+    if (to.tab === "changes" && to.root) cx.spawn(async (cx) => { await cx.sleep(16); this.pinWorktree(to, cx); });
   }
 
   // Another mod's request, unless this copy has had it (seen: that one's `at`) or it's too old.
