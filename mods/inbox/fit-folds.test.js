@@ -199,7 +199,7 @@ describe("a slow drag with another section folded is never pulled back 2 px, and
       s.wait(1100);
       drag(s, id, way);
     });
-    for (const off of [1, -1]) test(`${name}, from ${off > 0 ? "a pixel over" : "a pixel under"}`, () => {
+    for (const off of [1, -1]) test(`${name}, from ${off > 0 ? "a pixel over" : "a pixel under"} (from where it first came to rest, or a pixel moved after that)`, () => {
       const s = sidebar({ zoom, folded: [folded] });
       s.rests();
       const rest = s.sizes[id];

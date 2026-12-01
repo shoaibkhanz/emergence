@@ -63,7 +63,7 @@ The Inbox sizes all four sections (`fitSpaces`, with the sums in `lib.js` `split
 switched off. The others share the height they want and the height they were last drawn at.
 
 - **Telling a drag from our own resize.** Herdr reports no drags. For each section, the Inbox keeps the size it last
-  asked for, the one before (which may still be on its way), and the size it asked from (`sent`, `dragsOf`). Its first
+  asked for, the one asked for just before it, if that hadn't landed (asking for the same size again replaces it), and the size it asked from (`sent`, `dragsOf`). Its first
   look accepts the sizes it finds. After that, a size more than a pixel from those two counts as a drag, and is saved
   in shared `sidebar.sized`. `sent` is kept while the sidebar is hidden, so a resize that lands then isn't taken for a
   drag.
@@ -91,11 +91,14 @@ switched off. The others share the height they want and the height they were las
   sizes either side, which made the sidebar flicker. An open section, or a folded Ports that's filling spare room, isn't
   sent a size one pixel from the one it has (`resizeTo`), unless that size is 0, so it can stay a pixel off. Other
   folded sections are exact, except a folded Inbox. It takes what's left over, so it can be a pixel off its heading's
-  height. In a column too short for a folded Side chats, it gets a measured size, so it can still flicker by a pixel.
-- **A known limit.** If a section starts a pixel off (after a restart, for example), dragging it slowly further off can
-  make it jump back 2 px. In a straight drag, that happens at most once. An open Ports filling spare room can jump more
-  than once if it's dragged back and forth. Nothing wrong is saved, unless the resize that moves it back lands after
-  the pointer has moved on: a size up to 3 px from where it's let go can be saved then. (Tested in a model of Herdr.)
+  height. When the column is too short for a folded Side chats (how short depends on the other sections, such as a Ports
+  that's been dragged taller), Side chats gets a measured size, so it can still flicker by a pixel.
+- **A known limit.** If an open section starts a pixel off (after a restart, for example), dragging it slowly further
+  off can make it jump back 2 px. Ports filling spare room can also jump from rest, and more than once if it's dragged
+  back and forth. If the resize that moves it back lands after the pointer has moved on, the wrong size can be saved.
+  How far off it is depends on how far the pointer moved, so there's no fixed limit. A late resize can also save a
+  wrong size after a drag past a section's limit and back, or one that continues as a turn ends. With no drag, it can
+  happen if wants change twice before the first resize lands. (All seen in a model of Herdr, not the real app.)
 - **A folded section is only asked once.** A resize might still be refused, say by a `min` that `layout()` doesn't show
   (it isn't known whether Herdr does that). Asking on every draw could then redraw forever. So the same ask isn't repeated while the size asked for, the size now, the `min`
   and the column's height all stay the same. The exception is a resize that has landed: if the section has moved since,

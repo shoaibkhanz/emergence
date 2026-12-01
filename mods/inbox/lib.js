@@ -93,8 +93,8 @@ export function askedIn(turn, id, px, now) {
 export const endTurn = (turn, now) => (turn.at !== null && Math.abs(now - turn.at) > LANDS_MS ? { ...turn, at: null } : turn); // abs: the clock can be set back
 
 // The size fitSpaces sends a section (layout.resize), or null to leave it as the layout has it (current). At a zoom
-// like 0.9 a section's edge can fall between two pixels: the inbox and Ports then measure themselves a pixel apart from
-// one pass to the next, and sending each new size back made Ports flick between two heights many times a second. A
+// like 0.9 a section's edge can fall between two pixels: no whole size for Ports then gives the inbox exactly what it
+// needs. Each of the two nearest sizes asked for the other, so Ports flicked between them many times a second. A
 // pixel either way is zoom's rounding (as columnHeight and dragsOf read it), never worth a resize, so a one-pixel loop
 // can't start. A size of 0 always goes. A folded section goes to its exact size instead (main.js): it comes from a
 // heading or a min, not a measurement (while the column holds it), so it can't loop. A folded Ports asked for more

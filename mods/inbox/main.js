@@ -106,7 +106,8 @@ export default class Inbox extends View {
   // The column is shared by Spaces, this inbox, Side chats and Ports (lib.js splitColumn): Side chats exactly what its
   // rows need (side-chats.want); Spaces the height its rows ask for (spaces.want) while the inbox's content still fits;
   // Ports what its rows need (ports.want) plus the slack under the inbox's cards, so Working stays last.
-  // A folded section is its heading's height, which its want (the inbox's need) already is, or its layout node's min.
+  // A folded section is asked for its want (the inbox's need) or its layout node's min, if that's more. A folded Ports
+  // also fills spare room, and a folded inbox gets what's left.
   fitSpaces(cx, need) {
     const ms = machines().length, sp = find(layout(), "spaces"), po = find(layout(), "ports"), sc = find(layout(), "side-chats");
     if (!sp || sp.hidden) return;

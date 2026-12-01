@@ -159,14 +159,14 @@ test("dragsOf: the earlier of two resizes in flight landing is the inbox's own, 
 
 import { resizeTo } from "./lib.js";
 
-test("resizeTo: a size goes only when it is more than a pixel off what the layout has; folding always goes", () => {
+test("resizeTo: a size goes only when it is more than a pixel off what the layout has; a size of 0 always goes", () => {
   expect(resizeTo(414, 415)).toBe(null);
   expect(resizeTo(415, 414)).toBe(null);
   expect(resizeTo(414, 414)).toBe(null);
   expect(resizeTo(412, 414)).toBe(412);
   expect(resizeTo(466, 414)).toBe(466); // a card came or went
   expect(resizeTo(40, undefined)).toBe(40); // not laid out yet
-  expect(resizeTo(0, 1)).toBe(0); // folded
+  expect(resizeTo(0, 1)).toBe(0); // a size of 0
   // At 0.9 the inbox and Ports measured a pixel apart turn by turn, asking 415, 414, 415…: nothing is sent, Ports stays.
   let ports = 414, sends = 0;
   for (const ask of [415, 414, 415, 414, 415]) { const to = resizeTo(ask, ports); if (to !== null) { ports = to; sends++; } }
