@@ -84,12 +84,18 @@ switched off. The others share the height they want and the height they were las
   also waits while the Inbox is folded: with Ports dragged, a folded Inbox used to keep more than its heading. Now its
   space goes to Ports. A switched-off Inbox's fold doesn't count.
 - **`min`.** Herdr may refuse to make a section smaller than its block's `min`, and someone's own layout can have a
-  higher one than ours. For a folded section, the Inbox asks for its heading's height or that `min`, whichever is
-  more. It counts only if it's a number. Our layout's `min` for Spaces is 31, its heading's height.
+  higher one than ours. For a folded section, the Inbox asks for its heading's height (Ports': and Working's) or that
+  `min`, whichever is more. Ports also fills any spare room above that. `min` counts only if it's a number. Our
+  layout's `min` for Spaces is 31, its heading's height.
 - **A pixel off.** At some zooms, no whole size gives the Inbox exactly what it needs. Ports kept moving between the two
-  sizes either side, which made the sidebar flicker. An open section isn't sent a size one pixel from the one it has
-  (`resizeTo`), unless that size is 0, so it can stay a pixel off what it should be. A folded one is always sent its
-  exact size. Folded Ports still gets the slack, which is measured, so it can still flicker by a pixel.
+  sizes either side, which made the sidebar flicker. An open section, or a folded Ports that's filling spare room, isn't
+  sent a size one pixel from the one it has (`resizeTo`), unless that size is 0, so it can stay a pixel off. Other
+  folded sections are exact, except a folded Inbox. It takes what's left over, so it can be a pixel off its heading's
+  height. In a column too short for a folded Side chats, it gets a measured size, so it can still flicker by a pixel.
+- **A known limit.** If a section starts a pixel off (after a restart, for example), dragging it slowly further off can
+  make it jump back 2 px. In a straight drag, that happens at most once. An open Ports filling spare room can jump more
+  than once if it's dragged back and forth. Nothing wrong is saved, unless the resize that moves it back lands after
+  the pointer has moved on: a size up to 3 px from where it's let go can be saved then. (Tested in a model of Herdr.)
 - **A folded section is only asked once.** A resize might still be refused, say by a `min` that `layout()` doesn't show
   (it isn't known whether Herdr does that). Asking on every draw could then redraw forever. So the same ask isn't repeated while the size asked for, the size now, the `min`
   and the column's height all stay the same. The exception is a resize that has landed: if the section has moved since,
