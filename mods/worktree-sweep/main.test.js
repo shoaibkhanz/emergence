@@ -134,6 +134,7 @@ const forced = (key) => ({ asking: { list: [["Delete permanently, including 1 wi
   sends: { force: { remove: [[key, true]], skip: [] } } });
 const KEPT = { line: "1 ticked · 1 with commits only on its branch", question: "Delete 1 worktree? 1 has commits only on its branch, which keeps them. Its folder goes; its branch stays." };
 const NOT_CHECKED = ["commits not checked", "Couldn't check for commits that are only here."];
+const NEITHER = "Couldn't check for changes, or for commits that are only here.";
 const LOST_ONE = "1 commit here is on no branch or remote: deleting leaves it behind.";
 
 test("real Git: a saved branch that's now detached, with a commit of its own: it's on no branch, and nothing says one keeps it", async () => {
@@ -200,7 +201,7 @@ test("real Git: an unknown branch: no commits check, neither kept nor lost, and 
           question: "Delete 1? 1 not checked for commits. Its folder goes.", ...plainly(key) }]);
         expect(ran).toEqual(["status"]);
       }
-      expect(await settled(items, answering(exec, "-C", away))).toEqual({ rows: [[`couldn't check · ${NOT_CHECKED[0]}`, label, NOT_CHECKED[1]]], line: "1 ticked · 1 changed or unchecked · 1 not checked for commits",
+      expect(await settled(items, answering(exec, "-C", away))).toEqual({ rows: [["couldn't check", label, NEITHER]], line: "1 ticked · 1 changed or unchecked · 1 not checked for commits",
         question: "Delete 1? 1 changed or unchecked. 1 not checked for commits.", ...forced(key) });
     }
   });
@@ -306,12 +307,13 @@ test("a row says its changes and its commits mark together, \"…\" for a check 
     await Bun.sleep(1);
     // With changes, "clean" goes, but an unfinished commits check's "…" stays beside them: the row never looks finished
     // before it is. An unfinished branch read or status is always "…" alone.
-    const waits = was === NEVER || rest[1] === NEVER, all = changes && !waits ? [changes, ...(words === "clean" ? [] : [words])].join(" · ") : words;
-    expect([checks, changes, rowOf(view, item, 0)]).toEqual([checks, changes, [all, "w0", tip ?? null]]);
+    const waits = was === NEVER || rest[1] === NEVER, neither = changes === "couldn't check" && words === NOT_CHECKED[0]; // neither check worked: one short state, in red
+    const all = neither ? changes : changes && !waits ? [changes, ...(words === "clean" ? [] : [words])].join(" · ") : words;
+    expect([checks, changes, rowOf(view, item, 0)]).toEqual([checks, changes, [all, "w0", neither ? NEITHER : tip ?? null]]);
     if (all.includes("…")) expect([checks, changes, given(around("…"), "text_color")]).toEqual([checks, changes, "dim"]);
     const dots = made.filter((el) => given(el, "rounded") === 3 && given(el, "size") === 6).map((el) => [given(el, "bg"), given(around(el), "text_color")]);
-    expect(dots).toEqual([...(changes && !waits ? [["blocked", "blocked"]] : []), ...(tip ? [["working", "muted"]] : [])]);
-    expect(made.filter((el) => given(el, "tooltip")).map(textOf)).toEqual([...(tip !== undefined ? [words] : []), "w0"]); // only the mark and the name have a tooltip
+    expect(dots).toEqual([...(changes && !waits ? [["blocked", "blocked"]] : []), ...(tip && !neither ? [["working", "muted"]] : [])]);
+    expect(made.filter((el) => given(el, "tooltip")).map(textOf)).toEqual([...(tip !== undefined ? [all.split(" · ").at(-1)] : []), "w0"]); // only the mark, or "couldn't check" alone, and the name have a tooltip
   }
 });
 

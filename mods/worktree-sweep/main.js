@@ -19,6 +19,7 @@ import { step, tick, plan, tally, question, risky, choices, headOf, onlyHereArgs
 // Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
 // folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
 const SAFE = ["-c", "safe.bareRepository=explicit"];
+const NEITHER = "Couldn't check for changes, or for commits that are only here."; // a row's tooltip when both checks failed
 
 export default class WorktreeSweep extends View {
   init(_props, cx) {
@@ -101,6 +102,8 @@ export default class WorktreeSweep extends View {
     const n = this.counts[it.key], only = this.only[it.key], mark = commitsMark(only, this.branches[it.key]);
     if (n === undefined) return div().text_color(t.dim).child("…");
     const part = (el, dot, words) => el.gap(6).items_center().child(div().size(6).rounded(3).bg(dot)).child(words);
+    // Neither check worked: one short state, so that the name and Open keep their room in a small window.
+    if (n === null && only === null) return part(h_flex().id(`wo-${i}`).text_color(t.blocked).tooltip(NEITHER), t.blocked, "couldn't check");
     const changes = n !== 0 && part(h_flex().text_color(t.blocked), t.blocked, n === null ? "couldn't check" : `${n} change${n === 1 ? "" : "s"}`);
     const commits = !mark && only === undefined ? div().text_color(t.dim).child("…")
       : mark && part(h_flex().id(`wo-${i}`).text_color(t.muted).tooltip(mark[1]), t.working, mark[0]);

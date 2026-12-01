@@ -103,7 +103,9 @@ safe.**
   branch in its tooltip, which is the one just read. When the branch is unknown, the commits check doesn't run, its
   commits count as not checked, and nothing says that branches stay.
 - **A row in the bulk delete** shows its changes, its commits, or both, such as "1 change · 1 on no branch". Its
-  commits are "1 not merged" when its branch has them, "1 on no branch" when none has, or "commits not checked". With
+  commits are "1 not merged" when its branch has them, "1 on no branch" when none has, or "commits not checked". When
+  neither check worked, it says only "couldn't check", in red, and its tooltip says "Couldn't check for changes, or
+  for commits that are only here." With
   no changes, it says "…" until its commits check ends, and "clean" only if that finds none. With changes (or
   "couldn't check"), it shows them, then "·" and "…" until then, as in "1 change · …": the commits take the place of
   the "…", or the "·" and the "…" both go if there are none. So no row looks finished before both its checks have
@@ -189,8 +191,6 @@ What the delete dialogs can't promise (the first four are also on `main`):
 - **A row still takes every click,** so the second click of a double-click that opens the bulk delete (Clean up…, or
   the menu's Delete worktrees…) could tick or untick a row under the pointer. That wasn't seen; the line under the
   list counts what's ticked.
-- **A row where neither check worked** says "couldn't check · commits not checked". In a window about 750 px wide at
-  zoom 1.3, that leaves no room for the name (its tooltip has it), and Open starts to go off the right.
 
 ## GitLab in the PRs panel
 
