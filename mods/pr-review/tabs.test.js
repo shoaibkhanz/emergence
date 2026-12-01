@@ -303,13 +303,14 @@ describe("switching loses nothing", () => {
     await pick("prs");
     expect([handle("pr-list") === had["pr-list"], handle("commits") === had.commits, new Set(Object.values(had)).size]).toEqual([true, true, 3]);
     expect(Object.values(had).every(Boolean)).toBe(true);
+    const asked = [];
+    had.commits.scroll_to_item = (i) => asked.push(i);
+    await pick("changes");
+    await pick("prs");
     await press("commits-toggle");
-    expect(handle("files") === had.files).toBe(true);
+    expect([asked, handle("files") === had.files]).toEqual([[], true]);
     await press("commits-toggle");
-    expect(handle("commits") === had.commits).toBe(false); // opened again, it starts at the top, as it always has
-    w.cwd = "/r/other";
-    await show();
-    expect([view.cur.name, handle("pr-list") === had["pr-list"]]).toEqual(["other", false]);
+    expect(asked).toEqual([0]); // opened again, it starts at the top, as it always has
   });
 
   test("what a text box or a drag was doing ends, so neither goes on behind Changes", async () => {

@@ -80,6 +80,8 @@ export default class PrReview extends View {
     this.composer = this.textarea("Leave a comment", (cx) => this.post(cx));
     this.talkBox = this.textarea("Comment on the pull request", (cx) => this.postTalk(cx));
     this.talkScroll = ScrollHandle.new();
+    this.listScroll = ScrollHandle.new(); // these two lists keep their scroll while Changes shows
+    this.commitScroll = ScrollHandle.new();
     this.initChanges(cx); // Changes' own state and timer (changes-view.js)
     this.startTab(props(), cx);
     // A hidden panel skips polling and catches up when shown again.

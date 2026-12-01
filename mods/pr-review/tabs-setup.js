@@ -5,6 +5,7 @@ import { stand } from "../stand-ins.js";
 import { READ } from "./git-read.js";
 import { w, view, cx, ok, failed, kindOf, start, settle } from "./changes-setup.js";
 import { byId, calls, inside, val, words } from "../sidebar-setup.js";
+const { InputState, TextareaState, ScrollHandle, VirtualListScrollHandle } = await import("gpui-base");
 const { default: PrReview } = await import("./main.js");
 
 export const pr = (number, title) => ({ number, title, state: "OPEN", isDraft: false, author: { login: "ann" }, additions: 1, deletions: 0,
@@ -43,7 +44,12 @@ export async function go({ saved = {}, gh = {}, behind = false, ...more } = {}) 
   await show();
 }
 
-export const draw = (v = view) => v.render(cx);
+// As in Herdr, drawing can't make a text box or a scroll handle.
+export function draw(v = view) {
+  const kinds = [InputState, TextareaState, ScrollHandle, VirtualListScrollHandle], makes = kinds.map((kind) => kind.new);
+  kinds.forEach((kind) => { kind.new = () => { throw new Error("made while drawing: make it in init()"); }; });
+  try { return v.render(cx); } finally { kinds.forEach((kind, i) => { kind.new = makes[i]; }); }
+}
 export const show = async (v = view) => { for (let i = 0; i < 2; i++) { draw(v); await settle(); } };
 
 // Another copy: a panel's, or a window's with the props it was opened with.
