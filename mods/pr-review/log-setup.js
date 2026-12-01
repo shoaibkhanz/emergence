@@ -89,7 +89,7 @@ const ALLOWED = {
   "merge-tree": { options: ["--write-tree", "--quiet", "--name-only", "--no-messages", "-z"] },
   remote: { options: [], names: 0 }, // a name could be `remote add`
   "rev-list": { options: ["--branches", "--not", "--remotes", "--max-count=", "--left-right", "--count"] },
-  "rev-parse": { options: ["--verify", "--quiet"] },
+  "rev-parse": { options: ["--verify", "--quiet", "--is-shallow-repository"] },
   status: { before: ["-C"], options: ["--porcelain=v2", "--branch", "-z", "--untracked-files=all"] },
   "symbolic-ref": { options: ["--short", "-q"], names: 1 }, // a second name would be written
 };

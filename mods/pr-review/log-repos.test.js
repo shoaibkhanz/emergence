@@ -2,12 +2,12 @@ import { setDefaultTimeout, test, expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findCommit, fingerprint, readBranches, readLog } from "./log-read.js";
-import { allowed, gitFolder } from "./log-setup.js";
+import { allowed, asks, gitFolder } from "./log-setup.js";
 
 // What a repo, or its settings, could make the Git log get wrong.
 
 setDefaultTimeout(30000); // real Git is slow on a busy machine
-const { calls, gitIn, newRepo } = gitFolder("log-repos-");
+const { ROOT, calls, gitIn, make, newRepo } = gitFolder("log-repos-");
 
 const none = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
 const still = async () => {}; // a pause that doesn't wait
@@ -33,6 +33,34 @@ test("git replace changes nothing: the commits, labels, numbers and files are th
   expect(calls.slice(start).filter(([first]) => first !== "--no-replace-objects")).toEqual([]);
   g("replace", "-d", three); g("replace", three, g("commit-tree", empty, "-m", "replaced"));
   expect(g("log", "--format=%s", "main")).toBe("replaced"); // so it would have changed the log
+});
+
+test("unpushed: says nothing in a shallow clone, or if it can't tell whether it's one, before or after rev-list", async () => {
+  const origin = newRepo("shallow-origin");
+  for (const name of ["o1", "o2", "o3"]) origin.commit(name);
+  const dir = join(ROOT, "shallow");
+  origin.g("clone", "-q", "--depth=1", `file://${origin.dir}`, dir);
+  for (const name of ["o4", "o5", "o6"]) origin.commit(name);
+  make(dir, ["fetch", "-q", "--depth=1", "origin"]); // now o3 is on the remote, but nothing here links it to o6
+  const shallow = await read(dir);
+  expect([shallow.rows.map(({ subject }) => subject).sort(), shallow.unpushed]).toEqual([["o3", "o6"], new Set()]);
+
+  make(dir, ["fetch", "-q", "--unshallow", "origin"]);
+  make(dir, ["commit", "-q", "--allow-empty", "-m", "mine"]);
+  const mine = new Set([make(dir, ["rev-parse", "HEAD"])]);
+  expect((await read(dir)).unpushed).toEqual(mine);
+  const answers = [
+    (r) => ({ ...r, stdout: "true\n" }), (r) => ({ ...r, stdout: "--is-shallow-repository\n" }), (r) => ({ ...r, stdout: "" }), (r) => ({ ...r, stdout: "false" }),
+    (r) => ({ ...r, stdout: "false\nfalse\n" }), (r) => ({ ...r, code: 128 }), () => { throw null; },
+  ];
+  for (const change of answers) {
+    for (const time of [1, 2]) {
+      let asked = 0;
+      const git = gitIn(dir, (args, answer) => (asks(args, "--is-shallow-repository") && ++asked === time ? change(answer()) : answer()));
+      const { rows, unpushed } = await readLog(git, none, 10, still);
+      expect([rows.length, unpushed]).toEqual([7, new Set()]);
+    }
+  }
 });
 
 test("read-only: every Git command these tests ran only reads", () => {

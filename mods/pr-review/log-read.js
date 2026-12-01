@@ -115,17 +115,21 @@ async function currentIds(git, refs) {
   return refs.map((ref) => ids.get(ref) ?? ref);
 }
 
-// Where this repo's remote branches are, as text, or null if it has no remote, no remote branches, or that's unknown.
+// Where this repo's remote branches are, as text. It's null if it has no remote, no remote branches or only part of its
+// history (in a shallow clone, a commit can be on the remote with nothing here to show it), or if any of that's unknown.
 async function remoteState(git) {
   try {
+    if (await ask(git, ["rev-parse", "--is-shallow-repository"]) !== "false\n") return null; // older Git repeats the option
     const remotes = await askLines(git, ["remote"]);
     const refs = await askLines(git, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes"]);
     return remotes.length && refs.length ? refs.join("\n") : null;
   } catch { return null; } // unknown
 }
 
-// The newest commits on no remote. `before` is remoteState from before the log was read. If it's null, has changed
-// since, or any read isn't whole, we can't tell, so it's empty. (With its remote gone, every commit would be listed.)
+// The newest commits that no remote branch known here has ("Not pushed"). The remote can still have one, if pushing it
+// didn't update a remote branch here: in a --single-branch clone, or after a push to a URL. `before` is remoteState from
+// before the log was read. If it's null, has changed since, or any read isn't whole, we can't tell, so it's empty. (With
+// its remote gone, every commit would be listed.)
 async function readUnpushed(git, head, before) {
   if (before === null) return new Set();
   try {
