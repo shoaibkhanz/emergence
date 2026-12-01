@@ -91,10 +91,11 @@ export const complete = (stdout, { nul = false } = {}) => stdout.length * 3 < EX
 // options, and a list of its commits (log) can't be drawn; this shows its two commits' IDs. These don't turn off filters.
 export const SAFE_DIFF = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short"];
 
-// How a listed file's diff is read ({ args, noIndex }), or what to say when there's nothing to read ({ say }). oid is
-// null in a repo with no commits. Paths are literal, after --; --no-index gets ./ first, so "-" isn't standard input.
 // The names in each patch's header start a/ and b/, as patchPath needs, whatever the person's diff.*Prefix settings say.
 const PREFIXES = ["--src-prefix=a/", "--dst-prefix=b/"];
+
+// How a listed file's diff is read ({ args, noIndex }), or what to say when there's nothing to read ({ say }). oid is
+// null in a repo with no commits. Paths are literal, after --; --no-index gets ./ first, so "-" isn't standard input.
 export function diffOf({ path, letter, untracked }, oid) {
   if (path.endsWith("/")) return { say: "A separate Git repo" };
   if (!oid && letter === "D") return { say: "Deleted before its first commit" };

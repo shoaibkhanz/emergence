@@ -277,6 +277,18 @@ describe("hidden, nothing starts", () => {
     expect([counts(), live(), rowsOf().length]).toEqual([{ "rev-parse": 2, status: 1, worktree: 1, diff: 0 }, 1, 3]);
   });
 
+  test("in the visit's 16 ms on another machine, where nothing's watched: not even a read's task", async () => {
+    await start({ space: "far", holds: [16] });
+    view.showChanges(true, cx);
+    draw();
+    await settle(); // its first frame
+    await wake(16); // the folder check's
+    expect([counts()["rev-parse"], w.sleeps.length]).toEqual([1, 1]);
+    Object.assign(w, { hidden: true, late: [] });
+    await wake(16);
+    expect([w.late, w.runs.length, c().visit]).toEqual([[], 1, null]);
+  });
+
   test("while its folder is checked: the answer is dropped, and it's asked again once it's shown", async () => {
     const slow = hold();
     await open({ git: { "rev-parse": () => slow } });

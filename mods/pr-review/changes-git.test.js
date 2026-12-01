@@ -14,7 +14,7 @@ const option = READ.indexOf("safe.bareRepository=explicit"), READ_BEFORE = READ.
 const RAN = join(home, "ran"), program = (name) => `echo ${name} >> '${RAN}'; cat`;
 const ran = () => (existsSync(RAN) ? [...new Set(readFileSync(RAN, "utf8").trim().split("\n"))].sort() : []);
 beforeEach(begin);
-afterEach(() => { end(); rmSync(RAN, { force: true }); });
+afterEach(() => { end(); config(); rmSync(RAN, { force: true }); });
 afterAll(real.remove);
 
 async function openReal(dir) {
@@ -153,7 +153,6 @@ describe("a changed submodule", () => {
     config(cases[name].person);
     await openReal(dir);
     expect([await reads(dir, "sub"), ran()]).toEqual([`-Subproject commit ${from}|+Subproject commit ${id()}`, []]);
-    config();
   }, 20000);
 });
 
@@ -382,7 +381,6 @@ describe("a file's whole change, and only its own, whatever the person's prefix 
     expect([picked().status, picked().additions, picked().deletions, picked().rows.map((r) => r.hunk)]).toEqual(["modified", 1, 1, [0, 0, 1, 1]]);
     await pick("mode");
     expect(says()).toContain("No text changes.");
-    config();
   }, 20000);
 
   test.each([["true"], ["false"]])("with core.quotePath %s, each name Git quotes: tracked and not", async (quote) => {
