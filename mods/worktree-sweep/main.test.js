@@ -58,7 +58,7 @@ test("the folder's programs never run, and a failed check is skipped or said, ne
 
 // ---- Real Git, in ordinary worktrees of the test's own clone ----
 
-// Runs use(exec, git, add) there, and none of kit's programs may run. add(name, …) makes a worktree on no commit of its own.
+// Runs use(exec, git, add) there, and none of kit's programs may run. add(name, …) makes a worktree (commit() gives it a commit of its own).
 async function inClone(use) {
   expect(await programsRun(async (kit, exec) => {
     const clone = dirname(kit);
