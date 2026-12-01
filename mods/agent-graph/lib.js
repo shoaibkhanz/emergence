@@ -383,7 +383,8 @@ export const subState = (s, now) => (s.running ? (s.action ? `Working · ${s.act
 export const OVERLAP = 15 * 60000;
 
 // Files two live writers (an agent, or a running sub-agent) both edited within OVERLAP and that are still uncommitted:
-// path -> { rel, who: [ids] }. Same path, same worktree. Finished sub-agents are history, not writers.
+// path -> { rel, who: [ids] }. Same path, same worktree. Finished sub-agents are history, not writers; so is an agent that
+// has ended ("ended:" address): its own edits are not counted, but its running sub-agents still are.
 export function overlaps(scan, now, window = OVERLAP) {
   const by = new Map();
   const add = (id, edited) => { for (const e of edited ?? []) if (e.dirty && now - e.at <= window) {
@@ -391,7 +392,7 @@ export function overlaps(scan, now, window = OVERLAP) {
     if (!o.who.includes(id)) o.who.push(id);
   } };
   for (const [address, a] of Object.entries(scan ?? {})) {
-    add(address, a.edited);
+    if (!address.startsWith("ended:")) add(address, a.edited);
     for (const s of a.subagents ?? []) if (s.running) add(`${address}#${s.id}`, s.edited);
   }
   return new Map([...by].filter(([, o]) => o.who.length > 1));

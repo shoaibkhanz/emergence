@@ -242,6 +242,16 @@ test("overlaps: two live agents or running sub-agents with the same uncommitted 
   expect(conflictsOf(ov, (id) => id.startsWith("t1"))).toEqual(["a.js"]);
 });
 
+test("overlaps: an ended agent is not a live writer, but its running sub-agents are", () => {
+  const who = (scan) => [...overlaps(scan, NOW).values()].map((o) => o.who);
+  const live = { edited: [ed("a.js", 1)] };
+  expect(who({ t1: live, "ended:s1": { edited: [ed("a.js", 2)] } })).toEqual([]);
+  expect(who({ t1: live, t2: { edited: [ed("a.js", 2)] } })).toEqual([["t1", "t2"]]);
+  expect(who({ t1: live, "ended:s1": { edited: [], subagents: [SUB("y", true, [ed("a.js", 2)])] } })).toEqual([["t1", "ended:s1#y"]]);
+  expect(who({ t1: live, "ended:s1": { edited: [], subagents: [SUB("y", false, [ed("a.js", 2)])] } })).toEqual([]);
+  expect(who({ "ended:s1": { edited: [ed("a.js", 1)] }, "ended:s2": { edited: [ed("a.js", 2)] } })).toEqual([]);
+});
+
 // Tool calls and cost: formatting, sums up the tree, history, folding.
 test("money and tokens: short, and never more precise than they need to be", () => {
   expect([0.42, 3.4, 9.1, 12.4, 999.4, 1234, 15400].map(money)).toEqual(["$0.42", "$3.40", "$9.10", "$12", "$999", "$1.2k", "$15k"]);
