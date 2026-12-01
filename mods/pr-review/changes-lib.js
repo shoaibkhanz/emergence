@@ -6,7 +6,7 @@ const MAX_FILES = 1000;
 // In what `git status -z` prints: more take too long to parse. Each row has one, up to four header rows too, but a rename
 // has two: so about 50,000 files, or 25,000 renames.
 const MAX_NULS = 50000;
-const MAX_NAMES = 200000; // in the listed names together, in characters: control characters in them are slow to rewrite (oneLine)
+const MAX_NAMES = 250000; // in the listed names together, in characters: control characters in them are slow to rewrite (oneLine)
 const MAX_DIFF = 400000, MAX_ROWS = 20000; // in a file: its characters, and its rows (hunk headers too)
 // In a diff: the first lines of all its patches together, in characters. Undoing the quoting of their names is slow, and
 // a file that replaced a folder has a patch for everything that was in it. It's at most 9,090 patches too, as each first
