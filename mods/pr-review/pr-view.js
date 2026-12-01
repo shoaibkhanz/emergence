@@ -1,7 +1,7 @@
 // An open PR or compare: its header, its commits, and which of its parts shows. They're methods of PrReview, which
 // main.js adds.
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { parseDiff, ago, fileTree } from "./lib.js";
 import { icon, field, git } from "./ui.js";
 
@@ -130,7 +130,12 @@ export const prView = {
       .hover((x) => x.bg(t.hover).text_color(t.foreground))
       .tooltip(on ? "Back to the changes" : talk ? "The conversation: the description, comments on the PR and reviews" : "Commit history: review one commit at a time")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { d.pane = on ? null : pane; if (talk && !on) this.talkScroll.scroll_to_item(d.talk.length - 1); cx.notify(); })
+      .on_click((_e, cx) => {
+        d.pane = on ? null : pane;
+        if (!talk) d.commitScroll = null; // opened, it starts at the top
+        else if (!on) this.talkScroll.scroll_to_item(d.talk.length - 1);
+        cx.notify();
+      })
       .child(icon(talk ? "message" : "git-commit").size(14)).child(`${n} ${talk ? "comment" : "commit"}${n === 1 ? "" : "s"}`);
   },
 
@@ -146,7 +151,7 @@ export const prView = {
       .child(div().w(64).flex_none().text_size(11).text_color(on ? t.accent : t.dim).child(sha))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).when(on, (x) => x.font_medium()).child(title))
       .child(div().flex_none().text_size(12).text_color(t.muted).child(meta));
-    return v_flex().id("commits").flex_1().min_h(0).overflow_y_scrollbar()
+    return v_flex().id("commits").flex_1().min_h(0).overflow_y_scrollbar().track_scroll((d.commitScroll ??= ScrollHandle.new())) // kept while Changes shows
       .child(row("commit-all", !d.commit, "", "", "All changes", `${cs.length} commit${cs.length === 1 ? "" : "s"}, with comments`, null))
       .children(cs.map((c, i) => row(`commit-${c.oid}`, d.commit === c.oid, String(i + 1), c.oid.slice(0, 7), c.headline, `${c.author} · ${ago(c.at)}`, c.oid)));
   },

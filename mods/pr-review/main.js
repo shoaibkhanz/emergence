@@ -1,5 +1,6 @@
-// PR review: a floating window (openWindow: centred, screen-sized, resizable), or a side-panel
-// block (props { panel: true }), that follows the focused pane's repo. Left rail: this branch vs the default branch, then the
+// The Git panel: a floating window (openWindow: centred, screen-sized, resizable), or a side-panel
+// block (props { panel: true }), that follows the focused pane's repo. Its tabs are Changes (changes-view.js), and Pull
+// requests, which is PR review: everything else here. Left rail: this branch vs the default branch, then the
 // repo's PRs (search, Open · Closed · All). Main: the changed files as a folder tree and one file's
 // unified diff at a time, drawn only where it is on screen, with GitHub review threads inline under
 // their lines. Click / shift-click / drag selects lines on one side; ⌘Enter posts a review comment on
@@ -11,7 +12,7 @@ import { holder } from "./keyboard.js";
 import * as github from "./github.js";
 import * as gitlab from "./gitlab.js";
 import { forgeOrder } from "./gitlab-map.js";
-import { parseDiff, fileTree, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
+import { parseDiff, fileTree, TABS, isTab, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
 import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK } from "./ui.js";
 import { diffView } from "./diff-view.js";
 import { commentsView } from "./comments-view.js";
@@ -20,19 +21,21 @@ import { prView } from "./pr-view.js";
 import { changesView } from "./changes-view.js";
 
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
+const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
 
 // The floating window: 94% × 90% of the screen until resized by hand (⤢ from the panel always opens it that big),
 // never bigger than the screen; opened unkeyed at the centre (a keyed window reopens wherever it was last dropped).
 // One that `mod.open` put up (mod.json, Herdr-centred, so it would jump while resized) hands over to this at once.
+// start: the tab it starts on, with Changes' worktree, from the panel (a shared value could still be an earlier one).
 function winSize() {
   const v = window.viewport_size(), z = settings().zoom ?? 1, [w, h] = shared("pr-review.wsize") ?? [Infinity, Infinity];
   return [Math.max(640, Math.min(w, Math.round((v.width * 0.94) / z))), Math.max(420, Math.min(h, Math.round((v.height * 0.9) / z)))];
 }
-function openWindow() {
+function openWindow(start) {
   const v = window.viewport_size(), z = settings().zoom ?? 1, [w, h] = winSize();
   const prev = shared("pr-review.window");
   if (prev) closeOverlay(prev);
-  setShared("pr-review.window", openOverlay({ kind: "window", mod: "pr-review", frame: "none", props: { placed: true }, at: { x: Math.round((v.width - w * z) / 2), y: Math.round((v.height - h * z) / 2) } }));
+  setShared("pr-review.window", openOverlay({ kind: "window", mod: "pr-review", frame: "none", props: { placed: true, ...start }, at: { x: Math.round((v.width - w * z) / 2), y: Math.round((v.height - h * z) / 2) } }));
 }
 
 export default class PrReview extends View {
@@ -78,11 +81,12 @@ export default class PrReview extends View {
     this.talkBox = this.textarea("Comment on the pull request", (cx) => this.postTalk(cx));
     this.talkScroll = ScrollHandle.new();
     this.initChanges(cx); // Changes' own state and timer (changes-view.js)
+    this.startTab(props(), cx);
     // A hidden panel skips polling and catches up when shown again.
     this.ticks = 0;
     if (this.panel) setShared("pr-review.wide", false); // full size doesn't outlive the copy (widen's wideFrom)
     // The panel leaves polling to the window while one is open on top (one set of GitHub calls, not two).
-    cx.timer.every(5000, (cx) => (this.shown() && !this.yields() ? this.poll(this.cur, cx) : (this.stale = true)));
+    cx.timer.every(5000, (cx) => (!this.shown() || this.yields() ? (this.stale = true) : this.tab === "prs" && this.poll(this.cur, cx)));
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
       this.kb = holder({ id: BLOCK, panel: true, focus: () => this.handle.focus(), held: () => this.handle.is_focused(), shown: () => this.shown() });
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
@@ -150,14 +154,15 @@ export default class PrReview extends View {
 
   dismiss() { closeOverlay(props().overlay); }
 
-  // Panel → the window, carrying the open PR over. (Not `expand`: that's the hidden lines' below.)
+  // Panel → the window, carrying over the tab (with Changes' worktree) and the open PR, which may be behind Changes
+  // (stay: it picks no tab, as a link would). (Not `expand`: that's the hidden lines' below.)
   popOut() {
-    const s = this.cur;
+    const s = this.cur, shows = this.tab === "changes" ? this.changesPane.cur?.id : null;
     this.handledAt = Date.now();
     // "This branch" too: a stale request (another PR, within 30 s) would reopen that PR instead.
-    setShared("pr-review.open", typeof s?.entry === "number" ? { repo: s.id.repo, machine: s.id.machine, number: s.entry, at: this.handledAt } : null);
+    setShared("pr-review.open", typeof s?.entry === "number" ? { repo: s.id.repo, machine: s.id.machine, number: s.entry, at: this.handledAt, stay: true } : null);
     setShared("pr-review.wsize", null); // a hand-made size stays with the window it was made in: ⤢ opens big
-    openWindow();
+    openWindow({ tab: this.tab, ...(shows && { root: shows.repo, machine: shows.machine }) });
   }
 
   // Panel: full size for reviewing beside an agent. An open sidebar is hidden (tabs-plus.hide and show: the keyboard
@@ -188,6 +193,72 @@ export default class PrReview extends View {
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.
   back(s) { if (s.level === "diff") s.level = "pr"; else { s.level = "list"; s.entry = null; } if (this.finding) this.closeFind(); }
 
+  // ---- tabs ----
+
+  // The tab a copy starts on: the one its window was given (popOut), else the panel's last, else Pull requests.
+  startTab(given, cx) {
+    this.tab = [given.tab, shared("git.last"), "prs"].find(isTab);
+    this.showWorktree(given, cx);
+  }
+
+  // Shows that tab in this copy. A panel's is kept in git.last, only as it's picked: tabs-plus goes by it, and the next
+  // copy starts on it. The tab left keeps all it has, so there's no leave() or enter(): they're for another repo, drop
+  // some of it (errors, the branch picker), and a repo left twice would park empty boxes over what's half-written.
+  // Only what the pointer or keyboard was doing there ends.
+  pickTab(tab, cx) {
+    if (this.panel) setShared("git.last", tab);
+    if (tab === this.tab) return;
+    Object.assign(this, { tab, typing: false, inFind: false, inSearch: false, dragging: false, bar: null });
+    if (tab === "prs") Object.assign(this, { returned: true, ticks: 0 }); // render reads it once, its list too
+    this.showChanges(tab === "changes", cx);
+  }
+
+  // Changes' worktree, if `to` names one. It's read at once, so not before the copy's first frame (as in syncTarget).
+  showWorktree(to, cx) {
+    if (to.tab === "changes" && to.root) cx.spawn(async (cx) => { await cx.sleep(16); this.openChanges(null, to, cx); });
+  }
+
+  // Another mod's request, unless this copy has had it (seen: that one's `at`) or it's too old.
+  request(key, seen, cx) {
+    const req = shared(key);
+    if (!(req?.at && req.at !== seen && Date.now() - req.at < REQUEST_MS)) return null;
+    if (this.panel) cx.spawn(async () => setShared(key, null)); // a window opening right after still gets it (30 s)
+    return req;
+  }
+
+  // A link to a PR (pr-review.open), and a tab that a key or a link asks for (git.tab). The later one picks the tab.
+  takeRequests(cx) {
+    const link = this.request("pr-review.open", this.handledAt, cx), asked = this.request("git.tab", this.tabAt, cx);
+    if (asked) this.tabAt = asked.at;
+    if (link) {
+      const f = this.focusInfo();
+      this.handledAt = link.at;
+      this.pin = { dir: link.repo, machine: link.machine ?? null, number: link.number, at: link.at, focus: f && `${f.machine}|${f.dir}` };
+    }
+    const [to] = [link && !link.stay && { tab: "prs", at: link.at }, asked].filter((r) => isTab(r?.tab)).sort((a, b) => b.at - a.at);
+    if (!to) return;
+    this.pickTab(to.tab, cx);
+    this.showWorktree(to, cx);
+  }
+
+  // Each draw while it's showing. Pull requests' repo is followed, and read, only while that tab shows.
+  follow(cx) {
+    this.takeRequests(cx);
+    if (this.tab === "changes" && !this.changesOn) this.showChanges(true, cx); // it started on Changes, and nothing has asked for another
+    if (this.tab === "prs") {
+      const was = this.wantKey;
+      // Shown again after a while: re-resolve the target and poll it once.
+      if (this.stale && !this.yields()) { this.stale = false; this.wantKey = null; this.repoll = true; }
+      this.syncTarget(cx);
+      if (this.returned && !this.yields()) { // back from Changes: once too, and if the repo has changed, that one
+        this.returned = false;
+        if (this.wantKey === was && !this.repoll) this.poll(this.cur, cx);
+        else this.repoll = true;
+      }
+    }
+    if (this.panel) { this.kb.tick(cx); this.held = this.handle.is_focused(); } // the keyboard (shared/keyboard.js)
+  }
+
   // ---- target: the focused pane's repo, or a deep link ----
 
   focusInfo() {
@@ -199,12 +270,6 @@ export default class PrReview extends View {
   syncTarget(cx) {
     const f = this.focusInfo();
     const fk = f && `${f.machine}|${f.dir}`;
-    const req = shared("pr-review.open");
-    if (req?.at && req.at !== this.handledAt && Date.now() - req.at < 30000) {
-      this.handledAt = req.at;
-      this.pin = { dir: req.repo, machine: req.machine ?? null, number: req.number, at: req.at, focus: fk };
-      if (this.panel) cx.spawn(async () => setShared("pr-review.open", null)); // a window opening right after still gets it (30 s)
-    }
     if (this.pin && f && fk !== this.pin.focus) this.pin = null;
     const want = this.pin ?? f;
     if (!want) return;
@@ -221,9 +286,11 @@ export default class PrReview extends View {
       if (fresh) this.repos.set(rk, (s = { id: { repo: top, machine: want.machine }, name: top.split("/").pop(), state: "open", search: "", diffs: new Map(), scroll: {}, entry: null, cursor: 0 }));
       // Before anything loads: a half-written comment stays with its repo's PR.
       if (this.cur !== s) { this.leave(); this.enter(s); this.cur = s; }
-      if (fresh) this.loadRepo(s, cx, want.number);
-      else if (want.number) this.open(s, want.number, cx);
-      if (want.number) s.level = "pr";
+      const { number } = want;
+      want.number = null; // a link opens its PR once: shown again, it would drop what's half-written on another since
+      if (fresh) this.loadRepo(s, cx, number);
+      else if (number) this.open(s, number, cx);
+      if (number) s.level = "pr";
       if (this.repoll) { this.repoll = false; this.poll(s, cx); }
       this.search.set_value(s.search);
       cx.notify();
@@ -369,23 +436,37 @@ export default class PrReview extends View {
 
   // ---- input ----
 
+  // Esc, with nothing left to step out of: the window closes, the panel gives the keyboard back to the terminal.
+  stepOut() { return this.panel ? run("tabs-plus.back") : this.dismiss(); }
+
+  // On Changes, every key is its own. Of those it doesn't use, only Esc does anything: none reaches PR review.
   key(e, cx) {
+    if (this.tab !== "changes") return this.prKey(e, cx);
+    if (!this.changesKey(e, cx) && e.key === "escape") this.stepOut();
+  }
+
+  // Pull requests' Esc: steps out of one thing. Returns whether there was one.
+  prEscape(s) {
+    if (this.basePick) this.closeBase();
+    else if (this.finding && (this.inFind || !this.typing)) this.closeFind();
+    else if (this.draft) this.dropDraft();
+    else if (this.confirm) this.confirm = null;
+    else if (s?.sel) { s.sel = null; this.tag = null; this.unfocus(); }
+    else if (s?.diffs.get(s.entry)?.pane) { s.diffs.get(s.entry).pane = null; this.unfocus(); }
+    else if (this.narrow && s?.entry != null && (s.level ?? "list") !== "list") this.back(s);
+    // Wide: back from a stacked diff to its tree, then out of the entry (the arrows walk the PR list again).
+    else if (!this.narrow && s?.entry != null) { const d = s.diffs.get(s.entry); if (!this.side() && d?.view === "diff") d.view = "files"; else s.entry = null; }
+    else return false;
+    return true;
+  }
+
+  prKey(e, cx) {
     const s = this.cur?.info ? this.cur : null;
     const k = e.key;
     if (k === "f" && e.modifiers.platform && s && this.findable(s)) this.openFind(s);
     else if (k === "\\" && e.modifiers.platform && s) this.railOpen = !this.railOpen; // ⌘\: the PR list beside the diff
     else if (k === "escape") {
-      if (this.basePick) this.closeBase();
-      else if (this.finding && (this.inFind || !this.typing)) this.closeFind();
-      else if (this.draft) this.dropDraft();
-      else if (this.confirm) this.confirm = null;
-      else if (s?.sel) { s.sel = null; this.tag = null; this.unfocus(); }
-      else if (s?.diffs.get(s.entry)?.pane) { s.diffs.get(s.entry).pane = null; this.unfocus(); }
-      else if (this.narrow && s?.entry != null && (s.level ?? "list") !== "list") this.back(s);
-      // Wide: back from a stacked diff to its tree, then out of the entry (the arrows walk the PR list again).
-      else if (!this.narrow && s?.entry != null) { const d = s.diffs.get(s.entry); if (!this.side() && d?.view === "diff") d.view = "files"; else s.entry = null; }
-      else if (!this.panel) return this.dismiss();
-      else return run("tabs-plus.back"); // nothing left to step out of: back to the terminal
+      if (!this.prEscape(s)) return this.stepOut();
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret
       const n = this.bases(this.cur).length;
       if (n) { this.baseCursor = (this.baseCursor + (k === "down" ? 1 : n - 1)) % n; this.baseList.scroll_to_item(this.baseCursor); }
@@ -465,25 +546,16 @@ export default class PrReview extends View {
 
   render(cx) {
     if (this.handoff) return div();
-    if (this.shown()) {
-      // Shown again after a while: re-resolve the target and poll it once.
-      if (this.stale && !this.yields()) { this.stale = false; this.wantKey = null; this.repoll = true; }
-      this.syncTarget(cx);
-      if (this.panel) { this.kb.tick(cx); this.held = this.handle.is_focused(); } // the keyboard (shared/keyboard.js)
-    } else this.stale = true;
+    if (this.shown()) this.follow(cx);
+    else this.stale = true;
     const t = theme();
-    const s = this.cur;
-    const ready = Boolean(s?.info);
+    const s = this.cur, changes = this.tab === "changes";
     this.zoom = settings().zoom ?? 1;
     if (!this.panel) this.width = this.W;
     this.narrow = this.panel && (this.width ?? NARROW) < NARROW;
-    const view = this.narrow && ready ? (s.entry == null ? "list" : s.level ?? "list") : null;
-    // The body first: it reads the scroll the diff clamps.
-    const body = !ready ? this.empty(t, s)
-      : view === "list" ? this.rail(t, s, true)
-      : view === "pr" ? this.detail(t, s)
-      : view === "diff" ? this.main(t, s, true)
-      : [this.railOpen || s.entry == null ? this.rail(t, s) : null, this.main(t, s)].filter(Boolean);
+    const view = !changes && this.narrow && s?.info ? (s.entry == null ? "list" : s.level ?? "list") : null;
+    // The body first: it reads the scroll the diff clamps. Changes never waits for the forge (empty).
+    const body = changes ? this.drawChanges(t, cx) : this.prBody(t, s, view);
     const ui = v_flex().id("pr-review").track_focus(this.handle).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .rounded(10).overflow_hidden().border_1().border_color(t.border)
       .when(this.panel, (el) => el.size_full()
@@ -512,6 +584,14 @@ export default class PrReview extends View {
       .child(ui);
   }
 
+  prBody(t, s, view) {
+    return !s?.info ? this.empty(t, s)
+      : view === "list" ? this.rail(t, s, true)
+      : view === "pr" ? this.detail(t, s)
+      : view === "diff" ? this.main(t, s, true)
+      : [this.railOpen || s.entry == null ? this.rail(t, s) : null, this.main(t, s)].filter(Boolean);
+  }
+
   iconBtn(id, name, tip, onClick, spin) {
     const t = theme();
     return h_flex().id(id).size(28).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
@@ -520,30 +600,53 @@ export default class PrReview extends View {
       .child(spin ? icon("spinner").size(14).spin(900) : icon(name).size(15));
   }
 
+  // The showing tab's repo and the tabs, or Back from a narrow PR or diff.
   header(t, s, view) {
     const btn = (...a) => this.iconBtn(...a);
-    const busy = Boolean(s?.loading || s?.prsLoading || s?.diffs?.get(s.entry)?.loading);
-    const where = (el) => el
-      .when(Boolean(s?.branch), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(s.branch)))
-      .when(Boolean(s?.id?.machine), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`on ${s.id.machine}`)));
-    const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => this.refresh(cx), busy);
+    const changes = this.tab === "changes", c = changes ? this.changesPane.cur : null;
+    const busy = Boolean(changes ? c?.lanes.list.busy : s?.loading || s?.prsLoading || s?.diffs?.get(s.entry)?.loading);
+    const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => (changes ? this.refreshChanges(cx) : this.refresh(cx)), busy);
+    const name = changes ? c?.name ?? "Changes" : s?.id ? s.name : "Pull requests"; // Changes says its branch itself
+    const start = (el, size) => el.child(this.repoLine(t, size, name, changes ? null : s?.branch, (changes ? c : s)?.id?.machine))
+      // A narrow file in Changes has its own Back, so it has no tabs either.
+      .when(!(c?.level === "diff" && (this.width ?? NARROW) < NARROW), (el) => el.child(this.tabBar(t)));
     if (this.panel) {
       const back = view === "pr" || view === "diff", wide = this.isWide();
       return h_flex().h(42).flex_none().pl(back ? 8 : 14).pr(8).gap(8).items_center().border_b(1).border_color(t.border)
         .when(back, (el) => el.child(btn("pr-back", "chevron-left", "Back", () => this.back(s)))
-          .child(div().min_w(0).truncate().font_semibold().child(view === "diff" ? s.diffs.get(s.entry)?.files?.[s.diffs.get(s.entry).fi]?.path.split("/").pop() ?? "Changes" : this.entryInfo(s).title)))
-        .when(!back, (el) => where(el.child(div().flex_none().font_semibold().child(s?.id ? s.name : "Pull requests"))))
-        .child(div().flex_1())
+          .child(div().min_w(0).truncate().font_semibold().child(view === "diff" ? s.diffs.get(s.entry)?.files?.[s.diffs.get(s.entry).fi]?.path.split("/").pop() ?? "Changes" : this.entryInfo(s).title))
+          .child(div().flex_1()))
+        .when(!back, (el) => start(el, 13))
         .child(refresh)
         .child(btn("pr-widen", wide ? "chevrons-right" : "chevrons-left", wide ? "Back to the panel" : "Full size, beside the agent", () => this.widen()))
         .child(btn("pr-expand", "maximize-2", "Open in window", () => this.popOut()));
     }
-    return where(h_flex().h(40).flex_none().pl(16).pr(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border)
-      .child(icon("git-compare").size(15).flex_none().text_color(t.dim))
-      .child(div().flex_none().text_size(15).font_semibold().child(s?.id ? s.name : "Pull requests")))
-      .child(div().flex_1())
+    return start(h_flex().h(40).flex_none().pl(16).pr(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border)
+      .child(icon("git-compare").size(15).flex_none().text_color(t.dim)), 15)
       .child(refresh)
       .child(btn("pr-close", "x", "Close · Esc", () => this.dismiss()));
+  }
+
+  // The header's names take the room the tabs and buttons leave. The branch shortens first, then the machine, then the
+  // repo (by how much each shrinks), and the tabs only once there's no room for any.
+  repoLine(t, size, name, branch, machine) {
+    const part = (text, shrink) => div().min_w(0).truncate().flex_shrink(shrink).child(text);
+    return h_flex().flex_1().min_w(0).gap(8).items_center()
+      .child(part(name, 1).text_size(size).font_semibold())
+      .when(Boolean(branch), (el) => el.child(part(branch, 10000).text_size(12).text_color(t.muted)))
+      .when(Boolean(machine), (el) => el.child(part(`on ${machine}`, 100).text_size(11).text_color(t.dim)));
+  }
+
+  // Drawn as the PR list's Open · Closed · All. A press gives the view the keyboard, as in the body, and doesn't drag the window.
+  tabBar(t) {
+    return h_flex().id("git-tabs").role("tab_list").min_w(0).h(28).p(2).gap(2).rounded(8).bg(t.raised)
+      .children(TABS.map(([tab, label]) => h_flex().id(`git-tab-${tab}`).role("tab").aria_selected(this.tab === tab)
+        .min_w(0).h_full().px(8).items_center().justify_center().rounded(6).text_size(12).cursor_pointer()
+        .when(this.tab === tab, (el) => el.bg(t.background).text_color(t.foreground).font_medium())
+        .when(this.tab !== tab, (el) => el.text_color(t.muted).hover((x) => x.text_color(t.foreground)))
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.handle.focus(); })
+        .on_click((_e, cx) => { this.pickTab(tab, cx); cx.notify(); })
+        .child(div().min_w(0).truncate().child(label))));
   }
 
   quiet(t, text, action) {

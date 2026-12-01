@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { parseDiff, selectRange, commentPayload, anchorThreads, ago, firstVisible, fileTree, tagBody, splitTag, findAll, mentions, gapBefore, hiddenRows, pairRows, tabArrows, carryLine, carryThreads, toCarry, settle, threadLines, hunkTail, fullSize, sidebarOf } from "./lib.js";
+import { parseDiff, selectRange, commentPayload, anchorThreads, ago, firstVisible, fileTree, tagBody, splitTag, findAll, mentions, gapBefore, hiddenRows, pairRows, tabArrows, carryLine, carryThreads, toCarry, settle, threadLines, hunkTail, fullSize, sidebarOf, TABS, isTab } from "./lib.js";
 import { sidebarState, openWidth } from "../tabs-plus/lib.js";
 
 test("findAll: smart case, every match per line, tabs as shown, hunks skipped, given file order", () => {
@@ -245,6 +245,11 @@ test("commentPayload: each end's place on both sides, as GitLab names a line (th
   expect(pos(f, 6, 8)).toEqual([[10, 9], [10, 11]]); // +NINE … " ten" (old 10, new 11)
   expect(pos(f, 11, 9)).toEqual([[11, 12], [13, 14]]); // " eleven" … -thirteen
   expect(pos(added, 1, 2)).toEqual([[0, 1], [0, 2]]);
+});
+
+test("the Git panel's tabs, and what isn't one", () => {
+  expect(TABS).toEqual([["changes", "Changes"], ["prs", "Pull requests"]]);
+  expect(["changes", "prs", "log", "toString", null, undefined, {}].map(isTab)).toEqual([true, true, false, false, false, false, false]);
 });
 
 test("tabArrows: ← / → walk Open · Closed · All only while ↑ / ↓ walk the PR list, never while they walk a PR's files", () => {

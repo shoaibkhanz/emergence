@@ -1,0 +1,344 @@
+// The Git panel's tabs, Changes and Pull requests: which one shows in each copy, what each reads, and that switching
+// loses nothing. Through the real init() and render() (tabs-setup.js says how). Their keys, the header and the window
+// are in tabs-header.test.js.
+import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
+import { w, view, cx, NOW, kindOf, begin, end } from "./changes-setup.js";
+import { byId, calls, val } from "../sidebar-setup.js";
+import { ONE_COMMIT, pr, go, frame, draw, show, copy, press, pick, pickFile, ask, link, later, key, says, forge, ours } from "./tabs-setup.js";
+
+const NO_REMOTE = "No GitHub or GitLab remote for this repository.", PICK = "Pick a pull request, or Compare branches, to see its changes.";
+const never = new Promise(() => {});
+
+beforeEach(begin);
+afterEach(end);
+
+describe("which tab shows", () => {
+  test("Pull requests the first time; the one picked is kept, and a new copy starts on it", async () => {
+    await go();
+    expect([view.tab, says().includes(PICK), w.saved["git.last"]]).toEqual(["prs", true, undefined]);
+    await pick("changes");
+    expect([view.tab, w.saved["git.last"], says().includes("Pick a file to see its changes."), says().includes(PICK)]).toEqual(["changes", "changes", true, false]);
+    const reloaded = await copy({ panel: true });
+    expect([reloaded.tab, says(reloaded).includes("3 files")]).toEqual(["changes", true]);
+    await pick("prs", reloaded);
+    expect([reloaded.tab, w.saved["git.last"], (await copy({ panel: true })).tab]).toEqual(["prs", "prs", "prs"]);
+  });
+
+  test.each(["log", 5, null, {}, "toString"])("a saved tab that isn't one (%p) is Pull requests, and picking it puts that right", async (last) => {
+    await go({ saved: { "git.last": last } });
+    expect([view.tab, w.saved["git.last"]]).toEqual(["prs", last]);
+    ask("prs");
+    await show();
+    expect([view.tab, w.saved["git.last"]]).toEqual(["prs", "prs"]);
+  });
+
+  test("a link to a PR picks Pull requests, once, and opens it", async () => {
+    await go({ saved: { "git.last": "changes" } });
+    link(7);
+    await show();
+    expect([view.tab, view.cur.entry, w.saved["git.last"], w.saved["pr-review.open"]]).toEqual(["prs", 7, "prs", null]);
+    await pick("changes");
+    link(7, { at: view.handledAt }); // still there: cleared, but shared() is behind
+    await show();
+    expect(view.tab).toBe("changes");
+  });
+
+  test.each([[29999, "changes"], [30000, "prs"], [31000, "prs"]])("a new copy with a git.tab %i ms old shows %s", async (ms, tab) => {
+    await go({ saved: { "git.tab": { tab: "changes", at: NOW - ms } } });
+    expect([view.tab, ours().length > 0]).toEqual([tab, tab === "changes"]);
+  });
+
+  test("each git.tab is used once, one for a tab there isn't is ignored, and a panel clears what it uses", async () => {
+    await go();
+    ask("changes");
+    const at = Date.now();
+    await show();
+    expect([view.tab, w.saved["git.tab"], w.saved["git.last"]]).toEqual(["changes", null, "changes"]);
+    await pick("prs");
+    ask("changes", { at });
+    await show();
+    expect(view.tab).toBe("prs");
+    for (const tab of ["log", undefined, "toString"]) { setSystemTime(Date.now() + 1); ask(tab); await show(); expect([view.tab, w.saved["git.last"]]).toEqual(["prs", "prs"]); }
+  });
+
+  test.each([["the link", 1, 2, "prs"], ["the tab", 2, 1, "changes"], ["neither: the link wins", 1, 1, "prs"]])("a link and a tab, both waiting, %s later", async (_which, tabAt, linkAt, tab) => {
+    await go({ saved: { "git.tab": { tab: "changes", at: NOW - 1000 + tabAt }, "pr-review.open": { repo: "/r/shop", machine: null, number: 8, at: NOW - 1000 + linkAt } } });
+    expect(view.tab).toBe(tab);
+    if (tab === "changes") await pick("prs");
+    expect(view.cur.entry).toBe(8);
+  });
+
+  test("git.tab can name Changes' worktree, for a copy that's new or already showing it", async () => {
+    const at = { root: "/r/shop-2", machine: "box" };
+    await go({ saved: { "git.tab": { tab: "changes", at: NOW, ...at } } });
+    expect(view.changesPane.cur.id).toEqual({ repo: "/r/shop-2", machine: "box" });
+    setSystemTime(NOW + 1);
+    ask("changes", { root: "/r/shop", machine: null });
+    await show();
+    expect(view.changesPane.cur.id).toEqual({ repo: "/r/shop", machine: null });
+  });
+});
+
+describe("several copies", () => {
+  test("a request is used once by each, with shared() behind, and no copy undoes another's choice", async () => {
+    await go({ behind: true });
+    const left = await copy({ panel: true }), win = await copy({ placed: true, overlay: "o1" }), copies = [view, left, win];
+    const tabs = () => { for (const v of copies) draw(v); return copies.map((v) => v.tab); };
+    ask("changes");
+    expect(tabs()).toEqual(["prs", "prs", "prs"]);
+    frame();
+    expect([tabs(), w.saved["git.tab"]]).toEqual([["changes", "changes", "changes"], null]);
+    await pick("prs");
+    await pick("changes", left);
+    await pick("prs");
+    for (let i = 0; i < 3; i++) expect(tabs()).toEqual(["prs", "changes", "changes"]); // git.tab still says Changes there
+    frame();
+    for (let i = 0; i < 3; i++) expect([tabs(), w.saved["git.last"]]).toEqual([["prs", "changes", "changes"], "prs"]);
+    for (const v of copies) await later(60000, v);
+    expect([tabs(), w.saved["git.last"]]).toEqual([["prs", "changes", "changes"], "prs"]);
+  });
+
+  test("a window's choice is its own: the panel's, which tabs-plus goes by, isn't changed, and it clears no request", async () => {
+    await go({ saved: { "git.last": "changes" } });
+    const win = await copy({ placed: true, overlay: "o1", tab: "changes" });
+    await pick("prs", win);
+    expect([view.tab, win.tab, w.saved["git.last"]]).toEqual(["changes", "prs", "changes"]);
+    ask("changes");
+    const request = w.saved["git.tab"];
+    await show(win);
+    expect([win.tab, w.saved["git.tab"]]).toEqual(["changes", request]);
+  });
+
+  test("a hidden panel takes a request once it shows", async () => {
+    await go({ hidden: true });
+    ask("changes");
+    draw();
+    expect([view.tab, w.saved["git.tab"].tab]).toEqual(["prs", "changes"]);
+    w.hidden = false;
+    await show();
+    expect([view.tab, w.saved["git.tab"]]).toEqual(["changes", null]);
+  });
+});
+
+describe("each tab needs only its own", () => {
+  test("with no forge, Changes shows its files, and only Pull requests says why it can't", async () => {
+    const gone = new Error("none of the git remotes are known");
+    await go({ saved: { "git.last": "changes" }, gh: { "repo view": gone } });
+    expect([says().includes("3 files"), says().includes(NO_REMOTE)]).toEqual([true, false]);
+    await pick("prs");
+    expect(says()).toEqual(expect.arrayContaining([NO_REMOTE, "Try again"]));
+    await pick("changes");
+    expect([says().includes("3 files"), says().includes(NO_REMOTE), byId(draw(), "pr-retry")]).toEqual([true, false, undefined]);
+  });
+
+  test("while the forge takes its time, only Pull requests waits", async () => {
+    await go({ gh: { "repo view": never } });
+    expect(says()).toContain("Loading repository…");
+    await pick("changes");
+    expect([says().includes("3 files"), says().includes("Loading repository…")]).toEqual([true, false]);
+    await pick("prs");
+    expect(says()).toContain("Loading repository…");
+  });
+
+  test("on Changes the forge isn't asked anything; back on Pull requests, the list and comments are read once", async () => {
+    await go();
+    await press("rail-1");
+    await later(5000); // the list isn't due again for 25 s
+    await pick("changes");
+    const n = w.runs.length;
+    await later(60000);
+    expect([forge(n), ours(n).length > 0]).toEqual([[], true]);
+    const back = w.runs.length;
+    await pick("prs");
+    for (let i = 0; i < 3; i++) await show();
+    expect(forge(back).map((line) => line.split(" ").slice(0, 2).join(" ")).sort()).toEqual(["api graphql", "pr list"]);
+    const then = w.runs.length;
+    await later(10000);
+    expect([forge(then).filter((l) => l.startsWith("api graphql")).length, forge(then).filter((l) => l.startsWith("pr list")).length]).toEqual([2, 0]);
+  });
+
+  test("a copy that starts on Changes asks the forge nothing until Pull requests shows", async () => {
+    await go({ saved: { "git.last": "changes" } });
+    await later(60000);
+    expect(forge()).toEqual([]);
+    await pick("prs");
+    expect([forge().filter((l) => l.startsWith("pr list")).length, says().includes("Fix the tax")]).toEqual([1, true]);
+  });
+
+  test("on Pull requests, Changes runs nothing", async () => {
+    await go();
+    await press("rail-1");
+    await later(30000);
+    expect([ours(), w.watches]).toEqual([[], []]);
+    await pick("changes");
+    expect(w.watches.filter((x) => x.live).length).toBe(1);
+    await pick("prs");
+    const n = w.runs.length;
+    await later(30000);
+    expect([ours(n), w.watches.filter((x) => x.live)]).toEqual([[], []]);
+  });
+
+  test("with the window over the panel, going back to Pull requests reads nothing until it closes", async () => {
+    await go();
+    await press("rail-1");
+    await pick("changes");
+    w.saved["pr-review.window"] = "o9";
+    const n = w.runs.length;
+    await pick("prs");
+    await later(10000);
+    expect(forge(n)).toEqual([]);
+    w.saved["pr-review.window"] = null;
+    await show();
+    expect(forge(n).map((line) => line.split(" ")[1]).sort()).toEqual(["graphql", "list"]);
+  });
+
+  test("Refresh, and whether it turns, are the showing tab's", async () => {
+    await go();
+    await pick("changes");
+    let n = w.runs.length;
+    await press("pr-refresh");
+    expect([forge(n), ours(n).filter((r) => kindOf(r.args) === "status").length]).toEqual([[], 1]);
+    const turns = () => calls(byId(draw(), "pr-refresh"), "child").some(([, icon]) => calls(icon, "spin").length);
+    view.cur.prsLoading = true;
+    expect(turns()).toBe(false);
+    view.changesPane.cur.lanes.list.busy = true;
+    expect(turns()).toBe(true);
+    await pick("prs");
+    view.cur.prsLoading = false;
+    expect(turns()).toBe(false);
+    n = w.runs.length;
+    await press("pr-refresh");
+    expect([forge(n).filter((l) => l.startsWith("pr list")).length, ours(n)]).toEqual([1, []]);
+  });
+});
+
+describe("switching loses nothing", () => {
+  const switchTo = async (tab) => { setSystemTime(Date.now() + 1); ask(tab); await show(); }; // asked for: a narrow PR has no tabs
+  // PR 8, after a link to 7, with something of everything.
+  async function busy(more) {
+    await go(more);
+    link(7);
+    await show();
+    expect(view.cur.entry).toBe(7);
+    Object.assign(view.cur, { level: "list", entry: null });
+    await press("rail-2");
+    const s = view.cur, d = s.diffs.get(8);
+    Object.assign(d, { fi: 1, view: "diff" });
+    Object.assign(s, { level: "diff", sel: { fi: 1, anchor: 1, focus: 2 }, scroll: { 8: 44 }, cursor: 2 });
+    d.files[1].hx = 12;
+    Object.assign(view, { tag: "nit", talkTag: "major", composeError: "refused", talkError: "no", actError: { thread: "t", msg: "x" }, confirm: 3, finding: true,
+      findEvery: false, railOpen: false, filesOpen: false, basePick: "head", draft: { kind: "reply", thread: "t", state: { value: () => "half a reply", release() { throw new Error("dropped"); } } } });
+    view.composer.set_value("half a comment");
+    view.talkBox.set_value("half a note");
+    view.findQ.set_value("long");
+    view.diffH = 300;
+    draw();
+    expect([s.scroll[8], d.files[1].hx, s.sel]).toEqual([44, 12, { fi: 1, anchor: 1, focus: 2 }]); // the drawing limits them, so they're real ones
+  }
+  const state = () => { const s = view.cur, d = s.diffs.get(8); return structuredClone([s.entry, s.level, s.sel, s.scroll, s.cursor, s.search, d.fi, d.view, d.files[1].hx, view.tag, view.talkTag, view.composeError,
+    view.talkError, view.actError, view.confirm, view.finding, view.findEvery, view.railOpen, view.filesOpen, view.basePick, view.draft?.state.value(),
+    view.composer.value(), view.talkBox.value(), view.findQ.value()]); };
+
+  test.each([["wide", 1200], ["narrow", 500]])("%s: a half-written comment, reply and note, the selection, the PR, its file, find, errors and scrolls", async (_how, width) => {
+    await busy({ width });
+    const was = state(), s = view.cur;
+    await switchTo("changes");
+    await later(30000);
+    expect(state()).toEqual(was);
+    await switchTo("prs");
+    await later(10000);
+    expect([view.cur === s, state()]).toEqual([true, was]);
+  });
+
+  test("nor does hiding the panel in between, after a link to another PR", async () => {
+    await busy();
+    const was = state();
+    await switchTo("changes");
+    w.hidden = true;
+    await later(30000);
+    w.hidden = false;
+    await show();
+    await switchTo("prs");
+    await later(10000);
+    expect(state()).toEqual(was);
+  });
+
+  test("the focused pane's repo changes while Changes shows: the comment waits with its own repo", async () => {
+    await busy();
+    const s = view.cur;
+    await switchTo("changes");
+    w.cwd = "/r/other";
+    await later(10000);
+    expect([view.cur === s, view.composer.value(), s.parked, says().slice(0, 1)]).toEqual([true, "half a comment", undefined, ["other"]]);
+    await switchTo("prs");
+    expect([view.cur.name, view.composer.value(), s.parked.composer]).toEqual(["other", "", "half a comment"]);
+    await switchTo("changes");
+    w.cwd = "/r/shop";
+    await switchTo("prs");
+    expect([view.cur === s, view.composer.value(), view.draft.state.value()]).toEqual([true, "half a comment", "half a reply"]);
+  });
+
+  test("Changes' own file and find come back too", async () => {
+    await go({ saved: { "git.last": "changes" } });
+    await pickFile("lib/b.js");
+    await press("find-open");
+    view.changesPane.findQ.type("x");
+    const was = says();
+    expect(was).toContain("1 of 1");
+    await pick("prs");
+    await later(30000);
+    expect(says()).not.toContain("1 of 1");
+    await pick("changes");
+    expect(says()).toEqual(was);
+  });
+
+  test("a list that's drawn again keeps its scroll: each has a handle of its own, the same one each time", async () => {
+    await go({ gh: ONE_COMMIT });
+    await press("rail-1");
+    const handle = (id) => val(byId(draw(), id), "track_scroll");
+    const had = { "pr-list": handle("pr-list"), files: handle("files") };
+    await press("commits-toggle");
+    had.commits = handle("commits");
+    await pick("changes");
+    await pick("prs");
+    expect([handle("pr-list") === had["pr-list"], handle("commits") === had.commits, new Set(Object.values(had)).size]).toEqual([true, true, 3]);
+    expect(Object.values(had).every(Boolean)).toBe(true);
+    await press("commits-toggle");
+    expect(handle("files") === had.files).toBe(true);
+    await press("commits-toggle");
+    expect(handle("commits") === had.commits).toBe(false); // opened again, it starts at the top, as it always has
+    w.cwd = "/r/other";
+    await show();
+    expect([view.cur.name, handle("pr-list") === had["pr-list"]]).toEqual(["other", false]);
+  });
+
+  test("what a text box or a drag was doing ends, so neither goes on behind Changes", async () => {
+    await go();
+    await press("rail-1");
+    Object.assign(view, { typing: true, inFind: true, inSearch: true, dragging: true, bar: { entry: 7, y: 0, scroll: 0, k: 9 } });
+    view.diffH = 300;
+    view.cur.scroll[7] = 5;
+    view.cur.sel = { fi: 0, anchor: 1, focus: 1 };
+    let took = 0;
+    view.composer.focus = () => { took++; };
+    await pick("changes");
+    const root = byId(draw(), "pr-review");
+    calls(root, "on_mouse_move").at(-1)[1]({ position: { x: 0, y: 90 } }, cx);
+    calls(root, "on_mouse_up").at(-1).at(-1)({}, cx);
+    expect([view.cur.scroll[7], took]).toEqual([5, 0]);
+    await pick("prs");
+    expect([view.typing, view.inFind, view.inSearch, key("down"), view.cur.diffs.get(7).fi]).toEqual([false, false, false, true, 1]);
+  });
+});
+
+test("Compare branches and each PR open on Pull requests, which is where they're picked", async () => {
+  await go();
+  for (const id of ["rail-0", "rail-1"]) { await press(id); expect([view.tab, view.cur.entry]).toEqual(["prs", id === "rail-0" ? "local" : 7]); }
+  await press("pr-compare");
+  expect([view.tab, view.cur.entry]).toEqual(["prs", "local"]);
+  await pick("changes");
+  view.comparePR(view.cur, pr(7), cx);
+  expect(view.tab).toBe("prs");
+  await pick("changes"); // before Git answers
+  expect([view.tab, view.cur.entry]).toEqual(["changes", "local"]);
+});

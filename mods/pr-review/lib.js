@@ -269,6 +269,10 @@ export function pairRows(rows) {
   return out;
 }
 
+// The Git panel's tabs, in order: [key, label].
+export const TABS = [["changes", "Changes"], ["prs", "Pull requests"]];
+export const isTab = (tab) => TABS.some(([key]) => key === tab);
+
 // ← / → walk the PR list's Open · Closed · All only while ↑ / ↓ walk that list: once a PR's files are open (the rail
 // may still show beside them) the arrows are the files', and the search box keeps ← / → for its caret.
 export const tabArrows = ({ listShows, filesOpen, inSearch }) => listShows && !filesOpen && !inSearch;

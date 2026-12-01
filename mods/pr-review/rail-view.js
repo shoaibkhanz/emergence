@@ -1,6 +1,6 @@
 // The PR list and Compare branches: its two sides, and the picker for each. They're methods of PrReview, which main.js adds.
 import { div } from "gpui-kit";
-import { v_flex, h_flex, Input, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, Input, Scrollbar, ScrollHandle } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { ago, parseBranches, pickerRows } from "./lib.js";
 import { icon, tint, field, STATES, git } from "./ui.js";
@@ -96,6 +96,7 @@ export const railView = {
   // A PR's two branches into Compare branches, opened there: to swap them or try another base. A PR is what's on the
   // remote, so each side is origin's copy when there is one.
   comparePR(s, pr, cx) {
+    this.pickTab("prs", cx); // now, not once Git answers: you may have left for Changes by then
     cx.spawn(async (cx) => {
       const ref = async (b) => (await git(s.id, ["rev-parse", "--verify", "--quiet", `origin/${b}`]).then(() => true, () => false)) ? `origin/${b}` : b;
       const [h, b] = await Promise.all([ref(pr.headRefName), ref(pr.baseRefName)]);
@@ -155,7 +156,8 @@ export const railView = {
             .when(s.state !== k, (el) => el.text_color(t.muted).hover((x) => x.text_color(t.foreground)))
             .on_click((_e, cx) => { if (s.state !== k) { s.state = k; this.loadPRs(s, cx); } cx.notify(); })
             .child(label)))))
-      .child(v_flex().id("pr-list").flex_1().min_h(0).overflow_y_scrollbar().pb(8)
+      // Its scroll is in a handle, as without one it's forgotten while Changes shows.
+      .child(v_flex().id("pr-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll((s.listScroll ??= ScrollHandle.new())).pb(8)
         // Each PR says what it compares: its branch → the one it merges into (set by the PR, not by the picks above).
         // Line 2 keeps "→ base" whole: the PR's own branch shortens first. Counts are in the PR's header once open.
         .children(prs.map((p, i) => row(i + 1, s.entry === p.number, p.number, v_flex().flex_1().min_w(0).gap(4)
