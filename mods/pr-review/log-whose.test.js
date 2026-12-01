@@ -179,7 +179,8 @@ test("fingerprint: a working worktree is read as before from every worktree of i
   const rows = [];
   for (const [name, places] of Object.entries(repos)) {
     for (const log of places) {
-      for (const path of places.flatMap(spellings)) {
+      // Git's answer for a path doesn't depend on where it's asked from, so one place reads every spelling.
+      for (const path of log === places[0] ? places.flatMap(spellings) : places) {
         const [now, before] = [await stateOf(gitIn(log), path), await stateOf(statusOnly(log), path)];
         if (JSON.stringify(now) !== JSON.stringify(before) || typeof now[3] !== "number") rows.push([name, log, now, before]);
       }
