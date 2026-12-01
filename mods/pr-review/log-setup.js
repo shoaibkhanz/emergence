@@ -2,7 +2,7 @@
 // Not a test, nor part of the mod.
 import { afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { READ } from "./git-read.js";
@@ -15,9 +15,17 @@ const gitEnv = (ROOT, author = "Test") => ({
   GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "t@example.com", GIT_COMMITTER_DATE: "2026-01-02T00:00:00Z",
 });
 
+// The file GIT_CONFIG_GLOBAL names in ROOT. It turns off the background maintenance and gc that Git can start after a
+// commit: that process can outlive its test, and once crashed (in a folder the test had already removed). Every Git the
+// tests start reads it, including the ones Git starts itself.
+export function quietGit(ROOT) {
+  writeFileSync(join(ROOT, "gitconfig"), "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n");
+}
+
 // Git that only ever runs inside a temporary folder of its own, removed after the file's tests.
 export function gitFolder(prefix) {
   const ROOT = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  quietGit(ROOT);
   afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
   function run(dir, args, { input, author } = {}) {

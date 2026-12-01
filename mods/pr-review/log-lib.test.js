@@ -4,11 +4,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { LOG_FORMAT, parseLog, withUncommitted, lanes } from "./log-lib.js";
+import { quietGit } from "./log-setup.js";
 
 // ---- Git, only ever inside this file's own temporary folder ----
 
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "log-lib-")));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
+quietGit(ROOT); // no background maintenance or gc
 
 // Nothing is passed on from outside but PATH, to find Git. The ceiling stops Git from looking for a repo above ROOT.
 const gitEnv = (author) => ({
@@ -46,6 +48,11 @@ test("git helper: refuses this worktree and every folder outside its own, withou
   expect(env).toEqual(gitEnv("Test"));
   expect([env.HOME, env.GIT_CONFIG_GLOBAL].every((path) => path.startsWith(ROOT + sep))).toBe(true);
   expect(env.GIT_CONFIG_NOSYSTEM).toBe("1");
+});
+
+test("git helper: its own settings turn off background maintenance and gc", () => {
+  mkdirSync(join(ROOT, "quiet"));
+  expect(["maintenance.auto", "gc.auto"].map((key) => git(join(ROOT, "quiet"), ["config", "--get", key]).trim())).toEqual(["false", "0"]);
 });
 
 // ---- parseLog ----

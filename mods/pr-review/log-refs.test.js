@@ -15,6 +15,15 @@ const TOP = "true\n.git\n\n"; // what Git says at the top of an ordinary repo
 const REPO = "/r/.git\n"; // a stand-in's common Git folder, for the log and for each worktree
 const checks = (args) => (asks(args, "--show-prefix") ? TOP : asks(args, "--git-common-dir") ? REPO : null); // a stand-in's answers to the two checks
 
+// The environment of the one test that runs Git without gitFolder's `run`.
+const ownEnv = { PATH: process.env.PATH, HOME: join(ROOT, "home"), GIT_CONFIG_GLOBAL: join(ROOT, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: ROOT };
+
+test("git helpers: their settings turn off background maintenance and gc", () => {
+  const { dir } = newRepo("quiet");
+  const own = (key) => spawnSync("git", ["-C", dir, "config", "--get", key], { env: ownEnv, encoding: "utf8", timeout: 30000 }).stdout.trim();
+  for (const [key, value] of [["maintenance.auto", "false"], ["gc.auto", "0"]]) expect([make(dir, ["config", "--get", key]), own(key)]).toEqual([value, value]);
+});
+
 test("findCommit: a commit by its ID, short or whole, and null for a word, a name, an option or two matches", async () => {
   const { dir, g, commit } = newRepo("find");
   const one = commit("one");
@@ -274,10 +283,9 @@ test("fingerprint: someone else's repo is unknown and runs nothing", async () =>
   const marker = join(ROOT, "other-ran");
   g("config", "filter.x.clean", `touch ${marker}; cat`);
   writeFileSync(join(dir, "f.t"), "b\n");
-  const env = { PATH: process.env.PATH, HOME: join(ROOT, "home"), GIT_CONFIG_GLOBAL: join(ROOT, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: ROOT };
   // The refs read is the owner's (someone else's repo makes it an error); only the worktree's own reads are someone else's.
   const as = (extra) => async (args) => {
-    const r = spawnSync("git", [...READ, ...args], { env: { ...env, ...(args.includes("-C") ? extra : {}) }, encoding: "utf8", timeout: 30000, cwd: dir });
+    const r = spawnSync("git", [...READ, ...args], { env: { ...ownEnv, ...(args.includes("-C") ? extra : {}) }, encoding: "utf8", timeout: 30000, cwd: dir });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   };
   expect((await stateOf(as({}), dir)).slice(1)).toEqual([g("rev-parse", "HEAD"), "main", 1]); // for its owner the filter does run
