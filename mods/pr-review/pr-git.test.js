@@ -1,0 +1,237 @@
+// Pull requests' own Git commands (ui.js git), each as PR review really runs it, with real Git in throwaway repos
+// (changes-setup.js). They answer as they would without their options, and run nothing that came with a clone.
+import { describe, test, expect, beforeEach, afterEach, afterAll } from "bun:test";
+import { chmodSync, readFileSync, rmSync, utimesSync } from "node:fs";
+import { join } from "node:path";
+import { view, cx, w, settle, realGit, everything, begin, end } from "./changes-setup.js";
+import { hostile } from "./hostile-setup.js";
+import { pr, go, show, says, answer } from "./tabs-setup.js";
+
+const real = realGit(), { home, run, git, put, config, repo, commit, program, ran, forget } = real;
+const { person, asPerson, clone } = hostile(real);
+beforeEach(begin);
+afterEach(() => { config(); forget(); end(); });
+afterAll(real.remove);
+
+const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"], NO_GPG = "--no-show-signature";
+// The same command as it was before its options.
+const plain = (args) => (SAFE.every((a, i) => args[i] === a) ? args.slice(SAFE.length) : args).filter((a) => a !== NO_GPG);
+const NONE = "This folder isn't a git repository.";
+
+// What Herdr's exec does here: real Git as `who`, with each command changed by `as`; cat; and the forge's stand-in, which
+// doesn't know the default branch. Each Git command is kept in `used`, as PR review runs it.
+let used = [];
+const exec = (who, as = (args) => args) => async (args, options, name) => {
+  if (name === "cat") return { code: 0, stdout: readFileSync(join(options.cwd, ...args), "utf8"), stderr: "" };
+  if (name !== "git") return answer(args, options);
+  used = [...used, { cwd: options.cwd, args }];
+  return run(options.cwd, as(args), who);
+};
+
+// Opens PR review in a folder, and does everything that runs Git: the repo's lookups, this branch's compare, hidden
+// lines in it, each of its commits with hidden lines, the branch picker, and a compare of two branches, with hidden
+// lines. → what each shows.
+async function useAll(dir, { who = home, as } = {}) {
+  used = [];
+  await go({ cwd: dir, gh: { "repo view": { nameWithOwner: "a/b" } }, exec: exec(who, as) });
+  const s = view.cur;
+  if (!s.info) return { none: s.none };
+  const d = () => s.diffs.get("local"), files = () => d().files?.map((f) => f.path) ?? d().error;
+  const lines = async () => {
+    const f = d().files?.find((x) => x.path === "long");
+    if (!f) return null;
+    view.expand(s, d(), f, [f.rows.length], cx);
+    await settle();
+    return [f.lines?.length, f.expandError];
+  };
+  view.open(s, "local", cx);
+  await settle();
+  const got = { name: s.name, branch: s.branch, base: s.info.defaultBranch, files: files(), commits: d().commits?.map((c) => c.headline), hidden: await lines(), each: [] };
+  for (const { oid } of d().commits ?? []) {
+    view.pickCommit(s, d(), oid, cx);
+    await settle();
+    got.each.push([files(), await lines()]);
+  }
+  view.openBase(s, cx, "base");
+  await settle();
+  const branches = s.branches.map((b) => b.ref);
+  view.comparePR(s, { ...pr(7, "Two"), headRefName: s.branch }, cx);
+  await show();
+  return { ...got, branches, two: [view.compareTitle(s), files(), d().commits?.map((c) => c.headline), await lines()] };
+}
+
+const LINES = (n, changed) => Array.from({ length: n }, (_, i) => `${i === 4 ? changed : i}\n`).join("");
+const origin = join(home, "origin"), top = join(home, "ordinary"), bare = join(home, "bare.git"), unborn = join(home, "no commits");
+const PLACES = { "an ordinary repo": top, "a linked worktree": join(home, "linked"), "a submodule": join(top, "sub"), "a linked worktree of a bare repo": join(home, "from bare") };
+let time = 1e12; // each touch's own: a diff that updates the index would hide the next one at the same time
+const touch = (dir) => { time += 1000; utimesSync(join(dir, "newer"), new Date(time), new Date(time)); };
+const sides = Object.fromEntries(Object.values(PLACES).map((dir, i) => [dir, [`work-${i}`, `side-${i}`]]));
+
+// Two commits, the second in a conflict, with files changed, staged, deleted, only newer, and untracked.
+function fill(dir) {
+  const [work, side] = sides[dir];
+  put(dir, { long: LINES(40, "work"), changed: "1\n" });
+  git(dir, "commit", "-qam", `${work} one`);
+  git(dir, "branch", "-q", side);
+  put(dir, { clash: "work\n" });
+  git(dir, "commit", "-qam", `${work} two`);
+  git(dir, "switch", "-q", side);
+  put(dir, { clash: "side\n" });
+  git(dir, "commit", "-qam", "side");
+  git(dir, "switch", "-q", work);
+  expect(run(dir, ["merge", "-q", side]).code).toBe(1);
+  put(dir, { changed: "2\n", staged: "new\n", untracked: "new\n" });
+  git(dir, "add", "staged");
+  rmSync(join(dir, "gone"));
+  touch(dir);
+}
+let made = false;
+function makePlaces() {
+  if (made) return;
+  made = true;
+  repo("origin");
+  put(origin, { long: LINES(40, "base"), changed: "0\n", clash: "base\n", gone: "1\n", newer: "1\n" });
+  commit(origin);
+  git(home, "clone", "-q", `file://${origin}`, top);
+  git(top, "switch", "-qc", sides[top][0]);
+  git(top, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", `file://${origin}`, "sub");
+  git(top, "commit", "-qm", "a submodule");
+  git(join(top, "sub"), "switch", "-qc", sides[join(top, "sub")][0]);
+  git(home, "clone", "-q", "--bare", `file://${origin}`, bare);
+  for (const [from, name] of [[top, "a linked worktree"], [bare, "a linked worktree of a bare repo"]]) git(from, "worktree", "add", "-q", "-b", sides[PLACES[name]][0], PLACES[name], "main");
+  Object.values(PLACES).forEach(fill);
+  repo("no commits");
+  put(unborn, { newer: "1\n" });
+}
+
+const ID = /[0-9a-f]{40}/g, LOG = "--format=%H%x09%an%x09%cI%x09%s";
+// Every command, in an ordinary repo on work-0, with each commit's ID as ID.
+const COMMANDS = [["rev-parse", "--show-toplevel"], ["branch", "--show-current"], ["remote", "get-url", "origin"], ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+  ["merge-base", "origin/main", "HEAD"], ["log", NO_GPG, "--reverse", LOG, "ID..HEAD"], ["diff", "--no-color", "--no-ext-diff", "ID"],
+  ["show", NO_GPG, "--format=", "--no-color", "--no-ext-diff", "--diff-merges=first-parent", "ID"], ["show", "ID:long"],
+  ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:iso-strict)", "refs/heads", "refs/remotes"],
+  ["rev-parse", "--verify", "--quiet", "origin/work-0"], ["rev-parse", "--verify", "--quiet", "origin/main"],
+  ["merge-base", "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, "ID..work-0"], ["diff", "--no-color", "--no-ext-diff", "ID", "work-0"], ["show", "work-0:long"]];
+async function allCommands() {
+  makePlaces();
+  touch(top);
+  const shows = await useAll(top);
+  return { shows, commands: used };
+}
+
+test("each command has the safe options, and the log and a commit's diff never check signatures", async () => {
+  const { commands } = await allCommands(), seen = new Set(commands.map(({ args }) => JSON.stringify(args.map((a) => a.replace(ID, "ID")))));
+  expect([...seen].sort()).toEqual(COMMANDS.map((args) => JSON.stringify([...SAFE, ...args])).sort());
+});
+
+describe("each command gives the same output and code as it did without its options", () => {
+  test.each([...Object.entries(PLACES), ["a repo with no commits", unborn]])("in %s", async (_place, dir) => {
+    const { commands } = await allCommands();
+    touch(dir);
+    const shown = await useAll(dir);
+    if (dir !== unborn) {
+      const [work] = sides[dir], own = dir === top ? ["a submodule"] : [];
+      expect(shown).toMatchObject({ branch: work, base: "main", commits: [...own, `${work} one`, `${work} two`], hidden: [40, null] });
+      expect(shown.files).toEqual(expect.arrayContaining(["changed", "gone", "long", "staged"]));
+      for (const name of ["newer", "untracked"]) expect(shown.files).not.toContain(name); // only its time changed; not tracked
+      expect(shown.each.slice(-2)).toEqual([[["changed", "long"], [40, null]], [["clash"], null]]);
+      expect([shown.branches.includes(work), shown.two[0].startsWith(work), shown.two[2], shown.two[3]]).toEqual([true, true, shown.commits, [40, null]]);
+    }
+    // What PR review ran here, and what it ran in an ordinary repo.
+    for (const { args } of [...used, ...commands]) {
+      touch(dir);
+      const now = run(dir, args);
+      touch(dir);
+      expect([args, now]).toEqual([args, run(dir, plain(args))]);
+    }
+    touch(dir);
+    const before = await useAll(dir, { as: plain });
+    expect(shown).toEqual(before);
+  }, 30000);
+});
+
+test("a signed commit: the same log and diff, without gpg's text, and gpg isn't run", async () => {
+  const gpg = join(home, "gpg"), dir = repo("signed");
+  put(home, { gpg: `#!/bin/sh\necho gpg >> '${join(home, "ran")}'\ncase "$*" in\n*--verify*) echo 'gpg: Good signature' >&2; echo '[GNUPG:] GOODSIG A someone' ;;
+*) cat > /dev/null; echo '[GNUPG:] SIG_CREATED ' >&2; printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n' ;;\nesac\n` });
+  chmodSync(gpg, 0o755);
+  for (const [key, value] of [["gpg.program", gpg], ["log.showSignature", "true"]]) git(dir, "config", key, value);
+  put(dir, { f: "1\n" });
+  commit(dir);
+  git(dir, "switch", "-qc", "work");
+  put(dir, { f: "2\n" });
+  git(dir, "commit", "-qam", "signed", "-S");
+  expect(git(dir, "cat-file", "commit", "HEAD")).toContain("gpgsig");
+  forget();
+  const shown = await useAll(dir);
+  expect([shown.commits, shown.each, ran()]).toEqual([["signed"], [[["f"], null]], []]);
+  for (const { cwd, args } of used.filter(({ args }) => args.includes(NO_GPG))) {
+    const now = run(cwd, args), as = (value) => run(cwd, ["-c", `log.showSignature=${value}`, ...plain(args)]);
+    expect([args, now]).toEqual([args, as("false")]);
+    expect([args, as("true").stdout]).toEqual([args, `gpg: Good signature\n${now.stdout}`]);
+  }
+  expect([used.filter(({ args }) => args.includes(NO_GPG)).length > 1, ran()]).toEqual([true, ["gpg"]]); // without the option, it runs
+});
+
+test("an fsmonitor program never runs, and reading a submodule doesn't write its index", async () => {
+  makePlaces();
+  const dir = join(home, "quiet"), sub = join(dir, "sub");
+  git(home, "-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", `file://${top}`, dir);
+  git(dir, "config", "core.fsmonitor", program("fsmonitor"));
+  const inside = () => everything(join(dir, ".git", "modules", "sub"));
+  touch(sub);
+  const before = inside();
+  await useAll(dir);
+  expect([used.some(({ args }) => args.includes("diff")), ran(), inside()]).toEqual([true, [], before]);
+  touch(sub);
+  const again = inside();
+  await useAll(dir, { as: plain });
+  expect([ran(), JSON.stringify(inside()) === JSON.stringify(again)]).toEqual([["fsmonitor"], false]); // without the options, both happen
+}, 20000);
+
+describe("a new clone of a repo someone else made", () => {
+  // Every command, about the commit and a file that are in each committed Git folder.
+  const there = (commands) => commands.map(({ args }) => args.map((a) => a.replace(ID, "HEAD").replace("work-0", "main").replace("origin/main", "main").replace(":long", ":f.t")));
+
+  test("PR review runs nothing and writes nothing in any committed Git folder, or inside one: it says it isn't a repository", async () => {
+    const commands = there((await allCommands()).commands), { dir, inTraps } = clone("clone"), snapshot = () => [...everything(dir), ...everything(person)], before = snapshot();
+    for (const folder of inTraps) {
+      const shown = await useAll(folder, { who: person });
+      const answers = commands.map((args) => { const { code, stdout } = run(folder, args, person); return [args, code, stdout]; });
+      expect([folder, ran(), snapshot()]).toEqual([folder, [], before]);
+      // Once Git refuses, a diff is as it is outside any repo: it can't use one ref, and takes two for files, which aren't both there.
+      const refused = commands.map((args) => [args, !args.includes("diff") ? 128 : args.at(-2) === "HEAD" ? 1 : 129, ""]);
+      expect([folder, shown, answers]).toEqual([folder, { none: NONE }, refused]);
+    }
+  }, 60000);
+
+  test("that test can fail: without the options, opening PR review in one runs its programs", async () => {
+    const { commands } = await allCommands(), { dir } = clone("clone without the options"), trap = join(dir, "trap");
+    expect(await useAll(trap, { who: person, as: plain })).not.toEqual({ none: NONE });
+    expect(ran()).toEqual(expect.arrayContaining(["clean", "fsmonitor"]));
+    forget();
+    for (const args of there(commands)) run(trap, plain(args), person);
+    expect(ran()).toEqual(expect.arrayContaining(["clean", "fsmonitor"]));
+  }, 60000);
+
+  test("in its top folder and its submodules, which are repos, PR review works and runs nothing", async () => {
+    const { tops } = clone("clone's tops");
+    for (const folder of tops) {
+      asPerson(folder, "config", "core.fsmonitor", program("fsmonitor"));
+      const shown = await useAll(folder, { who: person });
+      expect([folder, shown.base, Array.isArray(shown.files), ran()]).toEqual([folder, "main", true, []]);
+    }
+  }, 60000);
+});
+
+test("in a real bare repo, inside it, and inside .git, people see the same as before", async () => {
+  makePlaces();
+  for (const dir of [bare, join(bare, "refs"), join(top, ".git"), join(top, ".git", "refs")]) {
+    const seen = [];
+    for (const as of [(args) => args, plain]) {
+      const shown = await useAll(dir, { as });
+      seen.push([shown, used.length, says().includes(NONE), w.runs.filter((r) => r.args[0] === "repo")]);
+    }
+    expect([dir, seen]).toEqual([dir, Array(2).fill([{ none: NONE }, 1, true, []])]);
+  }
+});

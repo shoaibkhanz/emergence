@@ -7,6 +7,7 @@ import { stand, colors, initCx, textBox, booking } from "../stand-ins.js";
 import { all, byId, calls, inside, tick } from "../sidebar-setup.js";
 const { InputState, TextareaState, TextView } = await import("gpui-base");
 const { default: PrReview } = await import("./main.js");
+const { SAFE } = await import("./ui.js");
 
 const METHODS = ["init", "close", "yields", "shown", "poll", "sync", "textarea", "dismiss", "popOut", "widen", "isWide", "back", "focusInfo", "syncTarget", "loadRepo", "loadPRs",
   "open", "baseOf", "headOf", "compareTitle", "diffText", "openBase", "pickBase", "closeBase", "bases", "baseRow", "basePicker", "sideChip", "comparePR",
@@ -115,7 +116,9 @@ async function start({ panel = true, width = 1400, shares = {}, answers = {}, ov
     layout: () => ({ id: "root", children: [{ id: "panel", size: { px: 860 }, children: [{ id: "panel-body", active: "prs" }] }] }),
     focused: () => ({ cwd: "/r/shop", space: "s1" }), panes: () => [], spaces: () => [{ id: "s1" }], theme: () => colors, settings: () => ({ zoom: 1 }),
     nextCommand: () => never, run() {}, openOverlay: () => "o2", closeOverlay() {},
-    exec: async (program, args) => {
+    exec: async (program, all) => {
+      if (program === "git") expect(all.slice(0, SAFE.length)).toEqual(SAFE);
+      const args = program === "git" ? all.slice(SAFE.length) : all;
       const line = [program, ...args].join(" "), key = Object.keys(says).filter((k) => line.startsWith(k)).sort((a, b) => b.length - a.length)[0];
       const answer = await says[key];
       if (answer === undefined || answer instanceof Error) return { code: 1, stdout: "", stderr: answer?.message ?? `no answer for ${line}` };

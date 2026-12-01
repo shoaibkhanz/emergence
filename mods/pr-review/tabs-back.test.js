@@ -2,7 +2,7 @@
 // half-written. Through the real init() and render() (tabs-setup.js says how).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, failed, hold, settle, wake, begin, end } from "./changes-setup.js";
-import { go, draw, show, press, pick, later, key, forge } from "./tabs-setup.js";
+import { go, draw, show, press, pick, later, key, forge, isPr } from "./tabs-setup.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -94,8 +94,7 @@ test.each(OPEN)("back from %s to another repo, new or known: only that one is re
 });
 
 describe("what's half-written stays where it is", () => {
-  // Pull requests' own lookups: Changes' have options first.
-  const lookups = (n) => w.runs.slice(n).filter((r) => r.args[0] === "rev-parse");
+  const lookups = (n) => w.runs.slice(n).filter((r) => isPr(r.args) && r.args.includes("rev-parse"));
   const written = () => [held(), view.composer.value(), view.confirm, view.cur.parked];
   async function writing() {
     await opened("rail-1", () => { view.cur.sel = { fi: 0, anchor: 1, focus: 2 }; });

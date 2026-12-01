@@ -7,6 +7,7 @@ import { w, view, cx, ok, failed, kindOf, start, settle, drawingCx } from "./cha
 import { byId, calls, inside, val, words } from "../sidebar-setup.js";
 const { InputState, TextareaState, ScrollHandle, VirtualListScrollHandle } = await import("gpui-base");
 const { default: PrReview } = await import("./main.js");
+const { SAFE } = await import("./ui.js");
 
 export const pr = (number, title) => ({ number, title, state: "OPEN", isDraft: false, author: { login: "ann" }, additions: 1, deletions: 0,
   updatedAt: "2026-12-01T11:00:00Z", headRefName: `feat/${number}`, baseRefName: "main", headRefOid: "head" });
@@ -21,8 +22,14 @@ const GH = {
 };
 export const ONE_COMMIT = { "pr view 7 --json commits": { commits: [{ oid: "1234567", messageHeadline: "One", authors: [], committedDate: "2026-12-01T10:00:00Z" }] } };
 
-// What each forge command answers (the longest start counts), then Git. An Error fails it.
-async function answer(args, options) {
+// Whose Git command it is: Pull requests' (their options start the same way), or Changes'.
+const has = (args, options) => options.every((a, i) => args[i] === a);
+export const isOurs = (args) => has(args, READ), isPr = (args) => has(args, SAFE);
+
+// What each forge command answers (the longest start counts), then Git, with Pull requests' options left out. An Error fails it.
+export async function answer(all, options, program) {
+  if (program === "git" && !isOurs(all) && !isPr(all)) throw new Error(`no options: git ${all.join(" ")}`);
+  const args = isPr(all) ? all.slice(SAFE.length) : all;
   const line = args.join(" "), key = Object.keys(w.gh).filter((k) => line.startsWith(k)).sort((a, b) => b.length - a.length)[0];
   if (key) { const a = await w.gh[key]; return a instanceof Error ? failed(a.message, 1) : ok(typeof a === "string" ? a : JSON.stringify(a)); }
   if (line.startsWith("branch ")) return ok("main\n");
@@ -89,4 +96,4 @@ export const says = (v = view) => words(draw(v));
 export const header = (v = view) => inside(byId(draw(v), "pr-review"))[0];
 // What's been asked since the nth command: of the forge, and by Changes.
 export const forge = (n = 0) => w.runs.slice(n).map((r) => r.args.join(" ")).filter((line) => Object.keys(GH).some((k) => line.startsWith(k)));
-export const ours = (n = 0) => w.runs.slice(n).filter((r) => r.args[0] === READ[0]);
+export const ours = (n = 0) => w.runs.slice(n).filter((r) => isOurs(r.args));

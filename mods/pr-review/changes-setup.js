@@ -2,7 +2,7 @@
 // init(), with stand-ins for Herdr's modules (mods/stand-ins.js), what Herdr and Git answer (or real Git, realGit), and
 // how to use what's drawn. Not a test.
 import { setSystemTime } from "bun:test";
-import { mkdtempSync, mkdirSync, realpathSync, readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stand, colors, initCx, textBox } from "../stand-ins.js";
@@ -42,7 +42,7 @@ export async function start({ width = 1200, ...more } = {}) {
     panes: () => w.panes, agents: () => w.agents, theme: () => colors, settings: () => ({ zoom: 1 }), window: () => ({ visible: w.visible }),
     nextCommand: () => new Promise(() => {}), run() {}, openOverlay: () => "o2", closeOverlay() {},
     watchFolder: (path) => { let done; const { framed } = w, watch = new Promise((r) => { done = framed ? r : () => {}; }); w.watches.push(Object.assign(watch, { path, live: true, end: (v) => { watch.live = false; done(v); }, cancel: () => watch.end([]) })); return watch; },
-    exec: async (_program, args, options) => { w.runs.push({ args, ...options }); if (!w.framed) await new Promise(() => {}); try { return await (w.exec ? w.exec(args, options) : w.git[kindOf(args)]({ args, ...options })); } finally { await tick(); } },
+    exec: async (program, args, options) => { w.runs.push({ args, ...options }); if (!w.framed) await new Promise(() => {}); try { return await (w.exec ? w.exec(args, options, program) : w.git[kindOf(args)]({ args, ...options })); } finally { await tick(); } },
   };
   view = Object.create(PrReview.prototype);
   view.init({}, cx);
@@ -93,7 +93,10 @@ export function realGit() {
   const put = (dir, files) => { for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), text); } };
   const config = (more = "") => put(home, { ".gitconfig": `[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n[maintenance]\n\tauto = false\n${more}` });
   config();
-  return { home, run, git, put, config, remove: () => rmSync(home, { recursive: true, force: true }),
+  // Each program a test's config names only adds its own name to this file. Git runs it in a shell.
+  const log = join(home, "ran"), program = (name) => `echo ${name} >> '${log}'; cat`;
+  const ran = () => (existsSync(log) ? [...new Set(readFileSync(log, "utf8").trim().split("\n"))].sort() : []);
+  return { home, run, git, put, config, program, ran, forget: () => rmSync(log, { force: true }), remove: () => rmSync(home, { recursive: true, force: true }),
     repo: (name) => { const dir = join(home, name); mkdirSync(dir, { recursive: true }); git(dir, "init", "-q"); return dir; },
     commit: (dir, message = "1") => { git(dir, "add", "-A"); git(dir, "commit", "-qm", message); } };
 }

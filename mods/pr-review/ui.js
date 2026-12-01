@@ -24,8 +24,15 @@ export function find(node, id) {
   return null;
 }
 
+// Options for every command here. Not READ (git-read.js): its diff.autoRefreshIndex=false can list a file whose time
+// changed but not its contents. So a diff can still update the index, but nothing here may change what a diff shows.
+// - --no-optional-locks: a diff doesn't update the indexes of submodules. core.fsmonitor=false: no fsmonitor program.
+// - safe.bareRepository=explicit: a repo can commit a folder that is itself a Git folder, whose config came with the
+//   clone. Git 2.38 and later won't use it. Nothing here checks the version.
+export const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
+
 export async function git(id, args) {
-  const r = await exec("git", args, { cwd: id.repo, on: id.machine });
+  const r = await exec("git", [...SAFE, ...args], { cwd: id.repo, on: id.machine });
   if (r.code !== 0) throw new Error(r.stderr.trim() || `git ${args[0]} failed`);
   return r.stdout;
 }
