@@ -14,12 +14,18 @@ export const CO_AUTHORS = 20000; // co-author values read from one log: Herdr st
 const AGENTS = new Map(["Claude", "Codex", "Copilot", "Cursor", "Gemini", "OpenCode", "Amp", "Devin", "pi", "omp"]
   .map((name) => [name.toLowerCase(), name]));
 
+// The start of a word, with room for one character more than the longest agent's name (9 for now, after OpenCode). A
+// longer word fills that room, so it can't match. A name can be millions of characters long, so only this much is put
+// into lower case. The answer is the same as for the whole name: lower case can make it longer (U+0130 becomes "i" and
+// a mark), but never shorter, and it never changes where a word ends. Only P, p, I and i can make "pi".
+const WORD_START = new RegExp(`^[\\p{L}\\p{M}\\p{N}_]{0,${Math.max(...[...AGENTS.keys()].map((name) => name.length)) + 1}}`, "u");
+
 // "Name <email>" -> the agent's name, or undefined. Only the name counts: a first word with "@" is an email on its own.
 function agentOf(coAuthor) {
-  const name = coAuthor.split("<", 1)[0].trim().toLowerCase(); // the 1 stops it making millions of pieces
-  const first = name.split(/\s/, 1)[0];
-  const word = /^[\p{L}\p{M}\p{N}_]*/u.exec(first)[0];
-  if (first.includes("@") || (word === "pi" && name !== "pi")) return undefined; // "Pi" can be a person's first name
+  const name = coAuthor.split("<", 1)[0].trim(); // the 1 stops it making millions of pieces
+  const first = /^\S*/.exec(name)[0]; // not split(/\s/, 1), which can try every position
+  const word = WORD_START.exec(first)[0].toLowerCase();
+  if (first.includes("@") || (word === "pi" && name.length !== 2)) return undefined; // "Pi" can be a person's first name
   return AGENTS.get(word);
 }
 

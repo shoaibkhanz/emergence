@@ -254,7 +254,7 @@ test("parseLog: past CO_AUTHORS co-author values in the whole log, it stops at o
   for (const out of [commitWith(repeat("<", 2700000)), commitWith(repeat("a ", 2700000)), commitWith(`Claude ${repeat("a ", 2700000)}`)]) {
     const made = [];
     await watchText((name, text, arg, result) => { if (name === "split" && (arg === "<" || arg instanceof RegExp)) made.push(result.length); }, () => parseLog(out));
-    expect(made).toEqual([1, 1]);
+    expect(made).toEqual([1]); // at "<", and never at each space
   }
 });
 
