@@ -1243,6 +1243,15 @@ test("a lookup refused with nothing, text, or an error with no message: its reas
   expect(got).toEqual(want);
 });
 
+test("link: in a narrow panel that shows the list, a link to a PR in a repo that's loaded shows that PR", async () => {
+  useGh();
+  view.width = 500;
+  await tap("pr-back");
+  const was = [at(), view.cur.level];
+  await link("a", 8);
+  expect([was, went, at(), view.cur.level]).toEqual([["a", "list"], ["a8"], "a8", "pr"]);
+});
+
 for (const [where, to] of [["its repo shows", []], ["another repo shows", ["/r/b", "/r/c"]]]) {
   test(`link: in a narrow panel, Compare branches opened and left before the default branch is known, and it is while ${where}: the waiting link's PR shows`, async () => {
     useGh();
