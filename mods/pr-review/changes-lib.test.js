@@ -202,10 +202,10 @@ describe("a file's diff", () => {
   const file = (path, letter = "M", untracked = false) => ({ path, letter, untracked });
   const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/"];
   test("what's read, or what's said with nothing read", () => {
-    expect(diffOf(file("-n"), "abc")).toEqual({ noIndex: false, args: ["--literal-pathspecs", "diff", ...PLAIN, "--no-renames", "HEAD", "--", "-n"] });
+    expect(diffOf(file("-n"), "abc")).toEqual({ noIndex: false, args: ["-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff", ...PLAIN, "--no-renames", "HEAD", "--", "-n"] });
     expect(diffOf(file("gone", "D"), "abc").args.slice(-3)).toEqual(["HEAD", "--", "gone"]);
     expect(diffOf(file("clash", "U"), "abc").args.slice(-3)).toEqual(["HEAD", "--", "clash"]);
-    const fresh = { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", ...PLAIN, "--", "/dev/null", "./-"] };
+    const fresh = { noIndex: true, args: ["-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff", "--no-index", ...PLAIN, "--", "/dev/null", "./-"] };
     expect(diffOf(file("-", "A", true), "abc")).toEqual(fresh);
     expect(diffOf(file("-", "M"), null)).toEqual(fresh); // no commits
     expect(diffOf(file("gone", "D"), null)).toEqual({ say: "Deleted before its first commit" });

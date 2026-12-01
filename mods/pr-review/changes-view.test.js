@@ -20,9 +20,9 @@ describe("what's read, and when", () => {
     expect(says()).toContain("Pick a file to see its changes.");
     await pick("lib/b.js");
     const plain = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/"];
-    expect(ran("diff")).toEqual([{ args: [...READ, "--literal-pathspecs", "diff", ...plain, "--no-renames", "HEAD", "--", "lib/b.js"], ...at("/r/shop") }]);
+    expect(ran("diff")).toEqual([{ args: [...READ, "-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff", ...plain, "--no-renames", "HEAD", "--", "lib/b.js"], ...at("/r/shop") }]);
     await pick("new.js");
-    expect(ran("diff").at(-1).args).toEqual([...READ, "--literal-pathspecs", "diff", "--no-index", ...plain, "--", "/dev/null", "./new.js"]);
+    expect(ran("diff").at(-1).args).toEqual([...READ, "-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff", "--no-index", ...plain, "--", "/dev/null", "./new.js"]);
     for (const { args } of w.runs) expect(args.slice(0, READ.length)).toEqual(READ);
   });
 

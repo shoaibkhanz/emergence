@@ -109,6 +109,10 @@ export const longNames = (files) => files.reduce((n, f) => n + f.path.length, 0)
 // options, and a list of its commits (log) can't be drawn; this shows its two commits' IDs. These don't turn off filters.
 export const SAFE_DIFF = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short"];
 
+// For every diff too, but before the word diff, as Git's own option: whatever the settings, a blank unchanged line still
+// starts with its space. Without it, parseDiff would leave the line out, and number the ones after it too low.
+export const SAFE_LINES = ["-c", "diff.suppressBlankEmpty=false"];
+
 // The names in each patch's header start a/ and b/, as patchPath needs, whatever the person's diff.*Prefix settings say.
 const PREFIXES = ["--src-prefix=a/", "--dst-prefix=b/"];
 
@@ -121,8 +125,8 @@ export function diffOf({ path, letter, untracked }, oid) {
   if (path.endsWith("/")) return { say: "A separate Git repo" };
   if (path.includes("\ufffd")) return { say: "No preview" };
   if (!oid && letter === "D") return { say: "Deleted before its first commit" };
-  if (untracked || !oid) return { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", ...SAFE_DIFF, ...PREFIXES, "--", "/dev/null", `./${path}`] };
-  return { noIndex: false, args: ["--literal-pathspecs", "diff", ...SAFE_DIFF, ...PREFIXES, "--no-renames", "HEAD", "--", path] };
+  if (untracked || !oid) return { noIndex: true, args: [...SAFE_LINES, "--literal-pathspecs", "diff", "--no-index", ...SAFE_DIFF, ...PREFIXES, "--", "/dev/null", `./${path}`] };
+  return { noIndex: false, args: [...SAFE_LINES, "--literal-pathspecs", "diff", ...SAFE_DIFF, ...PREFIXES, "--no-renames", "HEAD", "--", path] };
 }
 
 // A diff's patches, each from its header. Only a line feed ends a line, so nothing in a file's lines can look like one.

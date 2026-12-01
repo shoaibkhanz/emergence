@@ -325,6 +325,35 @@ describe("READ's safe.bareRepository=explicit, on every read that Changes and th
   }, 20000);
 });
 
+describe("with diff.suppressBlankEmpty, every row and line number is the same as without it", () => {
+  const WHERE = { "the person's config": () => config("[diff]\n\tsuppressBlankEmpty = true\n"), "the repo's config": (dir) => git(dir, "config", "diff.suppressBlankEmpty", "true") };
+  // Three hunks, each with a blank line at its start and end. The first has one in its middle, and a CRLF one, too.
+  const line = (n) => ([7, 9, 13, 27, 33, 47, 53].includes(n) ? "" : n === 8 ? "\r" : `line ${n}`);
+  const lines = (at) => Array.from({ length: 60 }, (_, i) => at(i + 1)).flat();
+  const was = { f: lines(line), fresh: [] }, now = { f: lines((n) => ([10, 30, 50].includes(n) ? [`new ${n}`, ""] : line(n))), fresh: ["", "one", "\r", "", "two", ""] };
+  test.each(Object.keys(WHERE))("in %s", async (where) => {
+    const dir = repo(`blank lines, ${where}`), texts = (files) => Object.fromEntries(Object.entries(files).map(([name, all]) => [name, all.map((l) => `${l}\n`).join("")]));
+    put(dir, { f: texts(was).f });
+    commit(dir);
+    put(dir, texts(now));
+    const rows = async () => {
+      const got = {};
+      await openReal(dir);
+      for (const name of Object.keys(now)) { await reads(dir, name); got[name] = picked().rows; }
+      return got;
+    };
+    const without = await rows(), { stdout } = run(dir, ["diff"]);
+    WHERE[where](dir);
+    expect(run(dir, ["diff"]).stdout).toBe(stdout.replaceAll("\n \n", "\n\n")); // it does leave the space out, but not before a CR
+    expect(await rows()).toEqual(without);
+    const kinds = (name, kind) => without[name].filter((r) => r.kind === kind), texted = (all, kind) => all.filter((r) => r.kind === kind && r.text === "").length;
+    expect([kinds("f", "hunk").length, texted(without.f, "context"), kinds("f", "context").filter((r) => r.text === "\r").length, texted(without.f, "add")]).toEqual([3, 7, 1, 3]);
+    expect([kinds("fresh", "context"), kinds("fresh", "add").map((r) => r.text)]).toEqual([[], now.fresh]); // an untracked file's lines are all added
+    for (const [name, all] of Object.entries(without)) for (const r of all.filter((x) => x.kind !== "hunk"))
+      expect([r, r.old && was[name][r.old - 1], r.new && now[name][r.new - 1]]).toEqual([r, r.old && r.text, r.new && r.text]);
+  }, 20000);
+});
+
 describe("a file's whole change, and only its own, whatever the person's prefix settings", () => {
   const PREFIXES = [["diff.mnemonicPrefix", "true"], ["diff.noprefix", "true"], ["diff.srcPrefix", "zz/"], ["diff.dstPrefix", "yy/"]];
   const cases = [false, true].flatMap((staged) => [["no setting"], ...PREFIXES].map(([key, value]) => [key, staged ? "staged" : "not staged", value]));
