@@ -2,7 +2,7 @@
 
 Herdr's manual is `~/.config/herdr-app/AGENTS.md`; types are `herdr.d.ts` and `gpui-kit.d.ts` (800 KB: grep it).
 These are Herdr behaviours we hit that the manual gets wrong or leaves out. They're from 0.1.15, except for the list below. Each was seen live, unless it says otherwise.
-These notes are from Herdr 0.1.18: that a hidden column counts as not shown; what `layout.hide` does; commands after `layout.show`; `min` in `layout()`; hiding the section that has the keyboard; an `Input`'s `focus` event in the sidebar; whether a tooltip that's showing takes new text; missed `on_hover` departures and `HoverCard`; `Popup` and `openOverlay` cards; and covered windows.
+These notes are from Herdr 0.1.18: that a hidden column counts as not shown; what `layout.hide` does; commands after `layout.show`; `min` in `layout()`; hiding the section that has the keyboard; an `Input`'s `focus` event in the sidebar; whether a tooltip that's showing takes new text; missed `on_hover` departures and `HoverCard`; `Popup` and `openOverlay` cards; covered windows; `viewport_size()` outside a draw; `overlay.close` on a mod's own window; toasts in `herdr-app status`; `exec`'s `timeout`; and an error in a repeating timer.
 
 ## Sizes and zoom
 
@@ -12,6 +12,8 @@ These notes are from Herdr 0.1.18: that a hidden column counts as not shown; wha
   agent-graph's edges meet its cards at zoom 1.1 with no extra factor (blueprint's comment says otherwise).
 - A popup is as tall as its content (mod.json `height` is a cap): give the root `viewport_size().height * share / zoom`.
 - `line_height` takes a string (`"17px"`), not a number.
+- `window.viewport_size()` (GPUI's global `window`) works in a command, a timer and a spawned task, and after `cx.sleep`
+  and `exec`. The types only promise it in a draw. Seen on one Mac, by command in a demo Herdr.
 
 ## Layout state
 
@@ -37,6 +39,9 @@ These notes are from Herdr 0.1.18: that a hidden column counts as not shown; wha
 - `herdr-app do overlay.close --id <key>` doesn't close a window, nor the worktree dialog; `overlay.close`
   with no id closes the top dialog. The mod's own `closeOverlay(props().overlay)` closes a window and
   un-keeps it for that layout.
+- In 0.1.18, `overlay.close` (with or without an ID) said "ok", but a mod's own window stayed open. The mod has to close
+  it, with `closeOverlay(id)` and the ID that `openOverlay` returned. Tried on one window (`confirm-safe`), on one Mac,
+  by command in a demo Herdr.
 - `openOverlay` with an open window's `key` replaces it in place, with the new spec's size, and the mod starts over
   (`init` again, state lost), so it can't resize a window.
 - Herdr never resizes a window. One without `width`/`height` is as big as its root, re-measured every frame: a never
@@ -63,6 +68,7 @@ These notes are from Herdr 0.1.18: that a hidden column counts as not shown; wha
 - When a dialog or popup closes, Herdr gives the keyboard back to a mod only if `pane.go` gave it; after the mod's own
   `handle.focus()` it goes to the terminal. A mod can't see overlays (`window.has_active_dialog()` throws: no
   ShellRoot); `herdr-app status` lists them by mod name, windows included. Hence `emergence.over` (RECIPE, Focus rule).
+  `status` lists open toasts under `overlays` too (seen in 0.1.18, on one Mac, by command in a demo Herdr).
 - A handle doesn't report a focused child: with the keyboard in an `Input` inside the tracked element, `is_focused()`
   is false, and that `InputState`'s `focus` / `blur` events didn't fire in a layout panel (the Library). Its `focus`
   event wasn't seen in the sidebar either.
@@ -76,16 +82,20 @@ These notes are from Herdr 0.1.18: that a hidden column counts as not shown; wha
 - `props()` is `null` under `herdr-app check`. A View method named `close` collides with the lifecycle
   `async close(cx)`: use another name (`dismiss`).
 - `InputState.set_value` doesn't fire `change`.
+- `exec`'s `timeout` stops the program: one due to run for 12 s had gone after its 5 s limit. The manual only says that
+  `exec` rejects. Seen on one Mac, by command in a demo Herdr. It hasn't been tried on another machine.
+- A repeating timer (`cx.timer.every`) keeps going after one of its calls throws. Herdr logged the error with its file
+  and line, but `herdr-app status` didn't list it. Seen with one error, on one Mac, by command in a demo Herdr.
 - `.tooltip()` on tiny cells (an 11 px heatmap square) never showed for the person; an `on_hover` that sets state
   and a readout line under the chart works every time (the Usage panel does this throughout). It isn't known whether
   a tooltip that's already showing takes new text.
 - Don't rely on `on_hover` reporting every departure: on two occasions in real Herdr, it reported one fewer than arrivals. The cause isn't known. Pointing did open an early version of the Git card. It isn't known
   whether `HoverCard` works.
 - A `Popup` in a scrolling list can open beside its row, over the terminal, and isn't cut off. With a 1 px trigger at the
-  row's top, it's level with the row; a full-height trigger worked too. It starts at the row's edge, so add 16 px to
-  clear the sidebar. Near the bottom of the window, it moves up to stay inside, and it updates while it's open. Seen
-  with a card opened by a command. A card made with `openOverlay` also worked and left the keyboard in its section,
-  but it needs the row's place on screen.
+  row's top, it's level with the row; a full-height trigger worked too. It starts at the row's edge, so the Git card
+  leaves 24 px to clear the sidebar ([why not 16](implementation-notes.md#the-git-card)). Near the bottom of the window,
+  it moves up to stay inside, and it updates while it's open. Seen with a card opened by a command. A card made with
+  `openOverlay` also worked and left the keyboard in its section, but it needs the row's place on screen.
 - `run("<mod>.<command>")` reaches another mod's `nextCommand()` (ports → `tabs-plus.graph`, agent-graph → `tabs-plus.prs`),
   focusable or not.
 - `render()` is interrupted after about 100 ms ("This view could not be re-rendered; interrupted"); work inside

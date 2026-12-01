@@ -205,11 +205,12 @@ While a section has the keyboard, its heading says what the keys do on the selec
   the box, Esc closes it, and ↵ or ↓ goes to the first match. (If you press ← or → just before you click Filter, its dialog
   can still open.)
 - **See a branch's Git state**: point at a space or worktree in a repo, and a small card opens beside it, so you can
-  check its work without opening it. It shows the branch and "1 to push", or "2 to pull" on the default branch;
+  check its work without opening it. (It isn't shown if there's no room for it beside the sidebar.)
+  It shows the branch and "1 to push", or "2 to pull" on the default branch;
   "Not committed: 2 changed, 1 new" or "2 conflicts to fix"; "3 behind main", or "Would conflict with main: 2 files"
   before you try to merge; and what its working agent is on, or the last commit. Red only means a conflict or a possible one. Only
   committed work is checked for possible conflicts. If that check, or the one for uncommitted changes, takes too long, its result is left out. There's
-  nothing to click: it closes when you move off the row, or after 12 seconds.
+  nothing to click: it closes when you move off the row or scroll the list, or after 12 seconds.
 - **Inbox**: every agent waiting on you (and how many need an answer, the same number the tab bar shows), newest first, including a blocked sub-agent another agent started (click to
   peek at it); Settle puts one away. ⌘⇧I opens it, even when it's folded or the sidebar is hidden.
 - **Ports**: every server listening on this Mac and the agent that started it. One started outside Herdr says by
@@ -225,7 +226,7 @@ While a section has the keyboard, its heading says what the keys do on the selec
 - **Working N**, under Ports: opens the graph on what's working (everything at 0).
 - **Sizes**: open, at the width you drag it to (200 to 480 px), or completely hidden (⌘B).
 - **Drag the lines** between Spaces, Inbox, Ports and Side chats: a section keeps the size you give it (it scrolls
-  past that, with a scrollbar only when there's more to see); the rest fit their content. Folding a section doesn't
+  past that, and the theme decides when its scrollbar shows); the rest fit their content. Folding a section doesn't
   lose its size. Settings (⌘⌥,) → Dragged sizes off fits them all again.
 
 ### Settings (⌘⌥,)
@@ -306,7 +307,7 @@ model provider, and agents use the network as they normally do.
   ran; never prompts), cached in Herdr's `data/usage/`; `output.py` runs `git log` (diffing each commit once), `gh`/`glab` and `git worktree list`.
 - **Spaces**: `git rev-parse`, `symbolic-ref`, `rev-list`, `worktree list`, `for-each-ref`; delete and archive run
   `git status` and `rev-list` before they ask, and delete runs `git worktree remove`. The Git card also runs
-  `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so a finished check isn't repeated for the same pair of commits while the sidebar's loaded (it remembers the last 200 pairs). A conflict takes two runs.
+  `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so a finished check isn't repeated for the same pair of commits while the sidebar's loaded (it remembers the last 200 pairs for each repo on each machine, and at most 50 of these). A conflict takes two runs.
 - **Tab bar**: an hourly `git fetch` of `main` into your clone, for the [Update](#update-or-remove) chip.
 - **Excalidraw**: reads and writes drawings in `~/.config/herdr-app/data/excalidraw`; the agent skill runs `dot`.
 - **Inbox**: nothing outside Herdr.
@@ -378,8 +379,8 @@ To try a branch or pull request in your own Herdr, make a worktree of it in your
 `scripts/preview.test.sh`, its `preview.sh` is an older one: don't run it.** Update that branch from one that has the
 file first. A preview runs the branch's code, so only use code you trust. Then run `scripts/preview.sh on` there. It
 changes links in Herdr's home, and keeps backups (and a layout copy, if it changes the layout link), but never switches
-a checkout. When you've finished, run `scripts/preview.sh off` there, **before you delete that worktree or the clone, or
-switch its branch**, and before you merge, update or run `install.sh`.
+a checkout. When you've finished, run `scripts/preview.sh off` there, **before you switch that worktree's branch, or
+delete it or the clone**, and before you merge, update or run `install.sh`.
 
 - If the worktree is gone or on another branch, run `off` from another checkout of the same clone that has
   `scripts/preview.test.sh`. If there isn't one, make a worktree of the previewed branch again (`git worktree add`).

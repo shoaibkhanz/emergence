@@ -41,15 +41,17 @@ sets no theme. In the sidebar:
       machine folds and changes none. Show the current space unfolds only what hides it. Expand all and Collapse all
       change only repos' folds. All but Collapse all open a folded Spaces; Show and Collapse all close the box.
     - **The Git card** (`hover.js`, `card.js`; its words and reads: `shared/git-hover.js`, `git-read.js`): 400ms after
-      the pointer reaches a space or worktree in a repo, and once its facts are in, a 300px card opens beside it, past
-      the sidebar's edge. At most four lines, in order: the branch, with "1 to push" or else, on the default branch, "2
-      to pull"; "2 conflicts to fix", "Not committed: 2 changed, 1 new" or "Nothing to commit or push" ("Nothing to
-      commit" with commits to push, or if that isn't known); "Would conflict with main: 2 files" (not with conflicts to
-      fix), else "3 behind main"; a working agent's task, else the last commit and its age. Unknown facts are left out,
-      never "Loading". `blocked` only for a conflict or a possible one. No buttons, shortcuts or keyboard. It closes when
-      the pointer moves off the row, or after 12s, but never relies on a departure being reported. Conflicts are checked
-      once per pair of commits, as that can add objects to `.git`: [rules](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-card).
-  - **Shared by the sections.** Each list scrolls behind a thin bar, shown only when there's something to scroll: Herdr's
+      the pointer reaches a space or worktree in a repo, and once its facts are in, a 300px card opens 24px to its right,
+      past the sidebar's edge, if that leaves 8px of the window. At most four lines, in order: the branch, with "1 to
+      push" or else, on the default branch, "2 to pull"; "2 conflicts to fix", "Not committed: 2 changed, 1 new" or
+      "Nothing to commit or push" ("Nothing to commit" with commits to push, or if that isn't known); "Would conflict
+      with main: 2 files" (not with conflicts to fix), else "3 behind main"; a working agent's task, else the last
+      commit and its age. Unknown facts are left out, never "Loading". `blocked` only for a conflict or a possible one.
+      No buttons, shortcuts or keyboard. It closes when the pointer moves off the row, or after 12s, but never relies on
+      a departure being reported. An error in a check ends the hover (in a draw, it leaves out the card). At most one
+      read runs here, and one elsewhere. A command gets 5s, except `merge-tree`. Conflicts are checked once per pair of
+      commits, as that can add objects to `.git`, with one cache for each repo on each machine: [rules](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-card).
+  - **Shared by the sections.** Each list scrolls behind a thin bar, shown when the theme says (no `mode`): Herdr's
     `Scrollbar` (no width to set) in a 5px strip that shows about 2px of it and still drags. While a list has the
     keyboard, its header says what the keys do on its row (Spaces `lib.js` `hintOf`, in `key()`'s order). Emergence
     settings hide Inbox, Ports and Side chats (shared `sidebar.off`): Ports then stops polling, and the Inbox draws nothing but still sizes the column
@@ -607,4 +609,4 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 - With a repo open as a space and another worktree of it (`git worktree add`), that worktree shows greyed under it;
   opening it as a space turns it into a nested space row, never a second row.
 - `python3 mods/usage/scan.py | head -c 50` starts with `{"scanned_at":`.
-- Clicking Spaces' name folds it to its header. Pointing at a row in a repo opens its Git card.
+- Clicking Spaces' name folds it to its header. Pointing at a space in a repo opens its Git card, if there's room.

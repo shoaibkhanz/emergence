@@ -116,38 +116,85 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
 
 ## The Git card
 
-- **A departure may never be reported.** In real Herdr, pointing opened an early version of the card. On two occasions, `on_hover` reported one fewer departure than arrivals. The cause isn't known. A card that waits for a departure could stay open for good. So each of these
-  closes it on its own, even if none of the others happens:
-  - the row's departure, another row's arrival, or a press on any row
-  - the pointer moving off the row. Only while a card is open or waiting, a plain element covers the row and follows the
-    pointer across the window. It has no click or hover handling of its own, stops no events, and goes when the card closes
-  - the row going (folded, filtered out, removed, or its space closed), or the list scrolling
-  - the filter box, a drag, a row menu or one of our dialogs opening, Spaces folding, or the sidebar hiding
-  - 12 s after it opened, as Herdr may report nothing once the pointer leaves the window. It opens again only after a
-    new arrival
-- **When it opens:** at least 400 ms after the pointer arrives, once its facts are in. Reading starts after 150 ms, so
-  a row the pointer leaves sooner isn't read. It never opens with the filter box, a drag, a row menu or one of our dialogs open, or
-  with the sidebar hidden. With nothing pointed at, it has no timers, reads or redraws, and at most one card has a timer.
-- **What it reads:** only the row the pointer is on, on that row's machine. One read runs at a time for each folder on each machine,
-  and its answer is kept for 10 s. An old answer never opens or changes another row's card. While a card is open, it changes if its facts do. If the read fails, there's
-  no card, and the row keeps its tooltip. Otherwise, a row that can have a card has no tooltip. Other rows keep theirs.
+- **A departure may never be reported.** In real Herdr, pointing opened an early version of the card. On two occasions,
+  `on_hover` reported one fewer departure than arrivals. The cause isn't known. A card that waits for a departure could
+  stay open for good. So each of these ends a hover (the wait for a card, then the card) on its own, even if none of the
+  others happens:
+  - the row's departure, or another row's arrival
+  - the pointer moving off the row. A plain element covers the row and follows the pointer across the window
+  - a press anywhere outside a 1 px element beside the row: on any row, a fold arrow or the terminal. Herdr's types say
+    it's reported before anything can stop the press (in the capture phase). Whether real Herdr sends it hasn't been
+    tried with a real mouse
+  - the row going (folded, its worktree archived or its space closed), or its space moving to another worktree or out of
+    the repo. A draw finds these
+  - the filter box opening (at once)
+  - a drag, our row menu or one of our dialogs opening, Spaces folding, or too little room (below). A draw or Spaces'
+    250 ms check notices these
+  - the list scrolling, or the sidebar hiding. The 250 ms check notices both, and a draw also notices the sidebar, if
+    there is one
+  - 12 s without opening after the pointer arrived, or 12 s after the card opened, as Herdr may report nothing once the
+    pointer leaves the window. Only a new arrival opens it again
+- **What a hover adds:** the cover, the 1 px element and the card's place are only drawn during a hover. The first two
+  have no click or hover handling, and stop no events. A hover has one timer. That timer, its answers and a repeated
+  arrival check the same things as the 250 ms check. A draw that has to leave the card out can book one more, at 0 ms,
+  to end that hover. With no hover, the card has no timers, reads or redraws of its own, except that a read already
+  running finishes and its answer is kept. Ending a hover asks for one redraw, even with the sidebar hidden, as
+  `layout()` can be behind.
+- **What isn't noticed:** Herdr's own menu (a right-click on a main checkout) doesn't say when it's open. The press that
+  opens it closes a card, if Herdr sends it, but pointing at another row while it's up can open one. Dragging a row out
+  of the list and letting go there leaves Spaces thinking a row is still pressed, so no card opens until the next left
+  mouse release in the list. Spaces already kept that press before it had the card.
+- **When it opens:** at least 400 ms after the pointer arrives, once its facts are in. If there's no answer to use yet,
+  reading starts after 150 ms, or once a read in its way ends. So a hover that ends sooner reads nothing. It never opens
+  with the filter box, a drag, our row menu or one of our dialogs open, with Spaces folded or the sidebar hidden, or
+  with too little room. A dialog's signal from before Spaces loaded doesn't count.
+- **Room:** from the row's right edge (8 px inside the sidebar's), it needs the 24 px gap, the 300 px card and 8 px at
+  the window's edge. That's a 592 px window with a 268 px sidebar, in px divided by the zoom. Otherwise, Herdr would
+  move the card over its row, and it could keep opening and closing. If Herdr can't give the window's size, that counts
+  as enough room. An unknown sidebar width counts as 480 px, the widest it can be.
+- **Errors:** if a check fails with an error, in any timer, arrival, answer or the 250 ms check, that hover ends (or
+  never starts), and the error is still reported. A step books its next timer before any work that could fail. In the
+  first version, one error in a timer's check left the card open with no timer. A review showed that with the real code.
+  If a check fails in a draw, only the card is left out, and the list is still drawn. A draw doesn't report that error,
+  but the other checks report theirs. An error in drawing the card itself isn't caught.
+- **What it reads:** only the hovered row's folder, on that row's machine. There's one read at a time on this computer,
+  and one at a time for all the other machines together. A slow machine never holds up this computer, but can hold up
+  the others. Nothing is queued: when a read ends, only the row hovered then can be read. A read keeps its place until
+  all its commands end. A failed read starts no more, except the second part of a conflict check already running.
+- **Time limits:** each command gets 5 s, except `merge-tree`, which keeps Herdr's 30 s. Its answer is kept, so cutting
+  it short would only repeat it. Two slow ones can hold one side for about 60 s.
+- **Answers** are used for 10 s (failed ones too), and the newest 50 are kept. One only opens or changes a card for its
+  own folder and machine, so two rows in one worktree share it. When an open card's facts are 10 s old, or once a read
+  in its way ends, they're read once more. If that fails, they stay. The agent and its task are looked up at each draw,
+  with no read.
+- **Tooltips:** if a read fails before the card opens, there's no card. Only worktrees' rows, open or greyed, can have a
+  tooltip (their name, and how to archive or delete them). They have one only if their kept answer is a failed read, and
+  never with their card open. So in a window with too little room, they have none unless their read failed.
 - **Its facts** (`shared/git-read.js`, `shared/git-hover.js`): its Git commands take no optional locks and don't refresh
-  the index, because Spaces watches `.git`. A status check or conflict check that isn't done 400 ms after reading starts is left out. It's
-  never guessed or shown as loading. If the branch can't be read, there's no card. If the default branch
-  can't be read, nothing is compared with it.
+  the index, because Spaces watches `.git`. A status check or conflict check that isn't done 400 ms after reading starts
+  is left out. It's never guessed or shown as loading. If the branch can't be read, there's no card. If the default
+  branch can't be read, nothing is compared with it.
 - **Conflicts:** it runs `git merge-tree --write-tree`, on committed work only, and only when the branch is behind the
-  default branch. That can add loose objects to `.git`, so each pair of commits is checked once, with the last 200 pairs
-  kept in memory. A slow check carries on for next time, and one that couldn't run is tried again. A result that's
-  neither clean nor a conflict shows nothing. Conflicts that need fixing hide the possible ones.
+  default branch. That can add loose objects to `.git`, so each pair of commits is checked once while its result is
+  kept. They're kept in memory, in a set for each repo on each machine: 50 sets at most, with the last 200 pairs in
+  each. One set for everything would be wrong. A Git that's too old to check would count as "no conflict" for the same
+  commits on every other machine, and a slow machine's unfinished check would make the others wait. A slow check carries
+  on for next time. If Git can't be run or takes over 30 s for the first part, it's tried again. If only the second part
+  fails, the conflict shows with no number of files. Any other result is kept, and counts as no conflict. With no
+  conflict to show, the line can still say how far behind the branch is. Conflicts that need fixing hide the possible
+  ones.
 - **Whose task:** the first working agent in the agents' order whose folder is in that worktree, on that machine, and
-  not in another worktree inside it. The task is worded as in the Inbox, with the agent's own logo. Otherwise, it's the
-  last commit and its age.
-- **Colour:** red is only for a conflict or a possible one. The branch, changes and commits to push use the main text
-  colour, and the rest is quieter. Every line has an icon and words. "1 to push" is never cut short, but the branch's
-  name can be. It doesn't use the colours for an agent working or done, and only the small ↑ is green (`ansi2`).
-- **Place:** it's a `Popup` on a 1 px trigger at the row's top right, with 16 px before the card, so it starts past the
-  sidebar's edge. Herdr keeps it inside the window. `card.js` draws it 300 px wide on `raised`, with a 1 px `border`,
-  radius 10, 12 px text, 22 px lines and 14 px icons (the ↑ is 12 px).
+  not in another worktree that Spaces knows of inside it. The task is worded as in the Inbox, with the agent's own logo
+  (a plain robot if it has none). Otherwise, it's the last commit and its age.
+- **Colour:** red is only for a conflict or a possible one, and only the small ↑ is green (`ansi2`). An agent's logo can
+  have its own colours. The branch, changes and commits to push use the main text colour, and the rest is quieter. Every
+  line has an icon and words. "1 to push" is never cut short, but the branch's name can be. The card doesn't use the
+  colours for an agent working or done.
+- **Place:** it's a `Popup` on a 1 px trigger at the row's top right, with 24 px before the card, so it starts past the
+  sidebar's edge. At 16 px, the card's edge was just outside the terminal's border (3 px out at zoom 1.0, 1.7 px at
+  1.2), and looked like a mistake. The distance changes with the zoom, so it can't line up at both. At 24 px, it's about
+  5.5 to 6 px inside. Near the bottom of the window, Herdr moves it up to stay inside. `card.js` draws it 300 px wide on
+  `raised`, with a 1 px `border`, radius 10, a shadow, 12 px text, 22 px lines and 14 px icons (the ↑ is 12 px).
 
 ## Previewing a worktree
 
