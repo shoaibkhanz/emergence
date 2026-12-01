@@ -1,5 +1,5 @@
 import { setDefaultTimeout, test, expect } from "bun:test";
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { READ } from "./git-read.js";
 import { fingerprint } from "./log-read.js";
@@ -102,8 +102,18 @@ test("fingerprint: a worktree that leads to another repo is unknown, however it 
       return [own.dir, mine.dir, o.head];
     };
   }
-  for (const [name, make1] of Object.entries(rows)) {
-    const [log, path, theirs] = make1();
+  rows["a submodule called \"sub\\r\", whose .git Git reads as the one called \"sub\""] = () => {
+    const o = other(), holds = newRepo(`led${n}`), clone = join(ROOT, `led${n}-clone`);
+    writeFileSync(join(holds.dir, ".gitmodules"), ["sub", "sub\r"].map((name, i) => `[submodule "${name}"]\n\tpath = ${"ab"[i]}\n\turl = file://${o.dir}\n`).join(""));
+    holds.g("add", ".gitmodules");
+    for (const path of ["a", "b"]) holds.g("update-index", "--add", "--cacheinfo", `160000,${o.head},${path}`);
+    holds.commit("holds both");
+    holds.g("-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", `file://${holds.dir}`, clone);
+    expect(readFileSync(join(clone, "b/.git"), "utf8")).toBe("gitdir: ../.git/modules/sub\r\n");
+    return [clone, join(clone, "b"), o.head];
+  };
+  for (const [name, lead] of Object.entries(rows)) {
+    const [log, path, theirs] = lead();
     const since = calls.length;
     expect([name, await stateOf(gitIn(log), path), ranStatus(since)]).toEqual([name, unknown(path), false]);
     expect([name, (await stateOf(statusOnly(log), path))[1]]).toEqual([name, theirs]); // without the check, it's taken for the other repo

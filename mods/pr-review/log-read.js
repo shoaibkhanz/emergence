@@ -294,7 +294,7 @@ const commonFolder = ({ code, stdout, stderr }) => (code === 0 && stderr === "" 
 // broken worktree if the repo's core.worktree is this very folder. Only the repo's own config is used then, UNLESS it
 // has extensions.worktreeConfig: `status` then also runs programs from that Git folder's config.worktree. The worktree's
 // own files can be such a folder (HEAD, commondir, config.worktree and index, with .git gone); PR 2's
-// safe.bareRepository stops that one, except under .git/modules or .git/worktrees.
+// safe.bareRepository stops that one, but not in a folder called .git, or under .git/modules or .git/worktrees.
 // The commands aren't one, so a swap after the checks isn't caught. And if the log itself is opened where Git already
 // reads another repo (inside a committed Git folder, or in a work tree whose Git folder's path ends in newlines or
 // carriage returns, which Git drops from a .git file), both answers are that repo's.
