@@ -128,8 +128,11 @@ export default class WorktreeSweep extends View {
   render() {
     const t = theme(), items = props()?.items ?? [], a = this.asking, { n } = this.picked(), ready = this.ready();
     const said = [items, this.ticked, this.counts, this.only, this.branches];
+    // The question's buttons appear where Delete… was clicked, so each ignores the rest of a double-click (a click
+    // counted above 1). A click with no count, or 0, isn't the mouse's: it works.
+    const choose = (what) => (e, cx) => { if (e?.click_count > 1) return; this.press(what); cx.notify(); };
     const buttons = a
-      ? a.list.map(([label, what], i) => dialogButton(t, `wb${i}`, label, a.sel === i, what === "force", (_e, cx) => { this.press(what); cx.notify(); }))
+      ? a.list.map(([label, what], i) => dialogButton(t, `wb${i}`, label, a.sel === i, what === "force", choose(what)))
       : [dialogButton(t, "wb-cancel", "Cancel", false, false, () => this.dialog.dismiss()),
         dialogButton(t, "wb-ask", n ? `Delete ${n}…` : "Delete…", ready, false, (_e, cx) => { this.ask(); cx.notify(); }).when(!ready, (el) => el.opacity(0.5))];
     // The red one is at the left, and the others are one group at the right: on the next line when they don't fit.

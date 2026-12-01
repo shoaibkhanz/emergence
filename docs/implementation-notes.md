@@ -131,6 +131,12 @@ safe.**
 - **The buttons wrap when they don't fit in one row:** Delete permanently stays at the left of the first line, and
   Back and Delete go together at the right of the next. The list gives up that room (40 px) too, so then it moves.
   Below about 575 px at zoom 1.2, the window is too narrow even for Delete permanently by itself.
+- **A double-click never confirms the bulk delete.** A click on Delete… turns the buttons into the question's, and
+  Delete N appears where Delete… was. So each of the question's buttons, Back too, ignores a click that Herdr counts
+  as the second or later of a double-click (`click_count` above 1). A first click works, and so does one with no
+  count or 0 (a key's or a screen reader's): two slow clicks are two choices. Cancel, Delete…, the rows and Open still
+  take every click, and the keys haven't changed (a second ↵ presses Back). Only stand-ins have tested this, not a
+  real mouse.
 - The buttons, the first selection, the skipped worktrees and `--force` still go by `status` alone.
 - **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them
   until Git cleans them up (by default, that can be any written over two weeks ago, even right after the delete),

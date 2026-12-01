@@ -397,6 +397,46 @@ test("the buttons wrap when they don't fit: the red one first, and the other two
   }
 });
 
+test("a double-click never confirms a delete: each of the question's buttons ignores a click counted above 1; a first, late or uncounted click works", async () => {
+  const changed = [CHANGED, count(0)], clean = [CLEAN, count(0)], cx = { stop_propagation() {}, notify() {} };
+  for (const checks of [[changed, clean], [changed], [clean]]) { // three buttons; the red one and Back; Back and Delete
+    const { view, done } = checked(checks), { items } = stand.herdr.props();
+    let closed = 0;
+    stand.herdr.closeOverlay = () => { closed += 1; };
+    await done;
+    // A click on the button with `id` -> whether a question is open, what was sent to delete, and how often the dialog closed.
+    const click = (id, event) => {
+      drawn(view);
+      sent = undefined;
+      closed = 0;
+      given(withId(id), "on_click")(event, cx);
+      return { asking: view.asking !== null, sent: sent?.remove.map((it) => [it.key, it.force]) ?? null, closed };
+    };
+    const ASKS = { asking: true, sent: null, closed: 0 }, ONCE = { click_count: 1 };
+    expect(click("wb-ask", ONCE)).toEqual(ASKS);
+    for (const [i, [, what]] of view.asking.list.entries()) {
+      const does = what === "back" ? { asking: false, sent: null, closed: 0 }
+        : { asking: true, sent: plan(items, view.ticked, view.counts, what === "force").remove.map((it) => [it.key, it.force]), closed: 1 };
+      // No count, or 0: a click that isn't the mouse's, such as a key's or a screen reader's.
+      for (const late of [ONCE, { click_count: 0 }, {}, null]) {
+        view.asking = null;
+        expect(click("wb-ask", ONCE)).toEqual(ASKS); // Delete… turns into the question's buttons, under the pointer
+        for (const n of [2, 3, 9]) expect([what, n, click(`wb${i}`, { click_count: n })]).toEqual([what, n, ASKS]); // the rest of a double-click: nothing
+        expect([what, late, click(`wb${i}`, late)]).toEqual([what, late, does]); // a new click is a choice
+      }
+    }
+    // Only the question's buttons: the list's still take every click, and the keys are as they were (a second ↵ is Back).
+    view.asking = null;
+    expect(click("wb-ask", { click_count: 2 })).toEqual(ASKS);
+    view.asking = null;
+    expect(click("wb-cancel", { click_count: 2 })).toEqual({ asking: false, sent: null, closed: 1 });
+    for (const asking of [true, false]) {
+      view.key({ key: "enter" }, cx);
+      expect([view.asking !== null, sent]).toEqual([asking, undefined]);
+    }
+  }
+});
+
 test("the question is red for each kind of risk, and muted for none; the line under the list never changes", async () => {
   const OK = [CLEAN, count(0)], safe = [[OK], [[CLEAN, count(3)]], [[CLEAN, count(0), DETACHED]], [OK, [CLEAN, count(3)]]];
   const risks = [[CHANGED, count(0)], [BROKEN, count(0)], [FAILED[0], count(0)], [CLEAN, NO_COUNT[0]], [CLEAN, FAILED[0]], [CLEAN, count(0), NO_HEAD[0]], [CLEAN, count(1), DETACHED], [CHANGED, count(1), DETACHED]];
