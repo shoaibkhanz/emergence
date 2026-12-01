@@ -92,19 +92,22 @@ safe.**
   finishes later doesn't replace a newer one's dialog.
 - **A "commits only here" check that fails never counts as 0.** Git must exit with 0 and print only digits, then at
   most one newline (`onlyHereCount` in each mod's lib.js). Anything else, such as a `\r\n` ending, is "Couldn't check
-  for commits that are only here.". A worktree with no commits can't be checked either, so it says so too.
+  for commits that are only here.".
+- **A branch "stays" only if it was just read and its commits check gave a number.** HEAD can name a branch that
+  doesn't exist: after `git switch --orphan`, or when the branch was deleted. Its commits can then be on no branch,
+  even if it looks like a worktree with no commits. The check fails there, so the dialog says that it couldn't check,
+  and nothing about the branch. Before a check finishes, or if it fails, neither dialog says that a branch stays.
 - **The bulk delete** also reads each worktree's branch first, with the same rule (its own `headOf`; a test keeps the
   two the same). The branch in Spaces' list can be old, so only the row's name uses it, and that can differ from the
   branch in its tooltip, which is the one just read. When the branch is unknown, the commits check doesn't run, its
-  commits count as not checked, and nothing says that branches stay. Until it's read, nothing says that either. With
-  no changes, a row says "1 not merged" when its branch has the commits, "1 on no branch" when none has, or "commits
-  not checked".
+  commits count as not checked, and nothing says that branches stay. With no changes, a row says "1 not merged" when
+  its branch has the commits, "1 on no branch" when none has, or "commits not checked".
 - **The branch can still change before the delete,** or before the commits check: Spaces reads it just before its
   dialog opens, and the bulk delete as its dialog opens. If a worktree is detached and gets a commit after that, either
   dialog can still say that its branch keeps that commit, or that its branch stays.
 - **The line under the list and the question** start with what matters most: (1) commits on no branch, (2) changes,
-  which Delete skips, (3) failed checks, (4) commits that a branch keeps, (5) that the branches stay, only when every
-  ticked worktree is on a branch that was just read. Only the question says (5): the line of instructions at the top
+  which Delete skips, (3) failed checks, (4) commits that a branch keeps, (5) that the branches stay, only when that's
+  known for every ticked worktree (above). Only the question says (5): the line of instructions at the top
   and the notice afterwards never do (with nothing skipped or refused, the notice is only its title). Changed
   worktrees' commits go only with Delete permanently, so the question counts them apart: "1 leaves commits on no
   branch (3 if permanent)". If any `status` failed, part 2 says "changed or unchecked".

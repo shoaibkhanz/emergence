@@ -226,8 +226,10 @@ test("headOf: git symbolic-ref's answer is a branch, detached or unknown; remove
     "refs/remotes/origin/a\n", "refs/foo/a\n"]) expect([out, is(0, out)]).toEqual([out, unknown]);
   for (const r of [is(1, "x"), is(1, "\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(129, "refs/heads/a\n"),
     headOf({ code: 0 }), headOf({ code: 1 }), headOf({ code: null })]) expect(r).toEqual(unknown); // a result with no output at all isn't "nothing printed"
-  expect([is(0, "refs/heads/a\n"), is(1), unknown].map(removes)).toEqual(["Removes this folder from disk. Its branch stays.",
-    "Removes this folder from disk. It isn't on a branch.", "Removes this folder from disk."]);
+  const on = is(0, "refs/heads/a\n"), only = "Removes this folder from disk.";
+  for (const n of [0, 1, 12]) expect(removes(on, n)).toBe(`${only} Its branch stays.`);
+  for (const n of [null, undefined]) expect(removes(on, n)).toBe(only); // its commits weren't checked: the branch may not exist
+  for (const n of [0, 1, null]) expect([removes(is(1), n), removes(unknown, n)]).toEqual([`${only} It isn't on a branch.`, only]);
 });
 
 import { hintOf } from "./lib.js";

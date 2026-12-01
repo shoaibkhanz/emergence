@@ -118,23 +118,28 @@ test("real Git: a saved branch that's now detached, with a commit of its own: it
   });
 }, 60000);
 
-test("real Git: the branch just read is the one that counts, whatever was saved; no commits, or a HEAD outside refs/heads/", async () => {
+test("real Git: the branch just read is the one that counts, whatever was saved; no such branch, or a HEAD outside refs/heads/", async () => {
   await inClone(async (exec, git, add) => {
-    const joined = await add("joined", "--detach"), moved = await add("moved", "-b", "feat"), empty = await add("empty", "--detach"), odd = await add("odd", "-b", "was");
+    const joined = await add("joined", "--detach"), moved = await add("moved", "-b", "feat"), odd = await add("odd", "-b", "was");
+    const orphan = await add("orphan", "--detach"), gone = await add("gone", "-b", "gone");
     await git(joined, "switch", "-q", "-c", "now");
     await git(moved, "switch", "-q", "-c", "other");
-    for (const path of [joined, moved, odd]) await commit(git, path);
-    await git(empty, "switch", "-q", "--orphan", "new");
+    await git(gone, "rm", "-rq", "."); // with files left, they'd be changes without the branch
+    for (const path of [joined, moved, odd, orphan, gone]) await commit(git, path);
+    const commits = [await git(orphan, "rev-parse", "HEAD"), await git(gone, "rev-parse", "HEAD")];
+    await git(orphan, "switch", "-q", "--orphan", "new");
+    await git(odd, "update-ref", "-d", "refs/heads/gone");
+    for (const id of commits) expect(await git(odd, "for-each-ref", "--contains", id)).toBe("");
     await git(odd, "update-ref", "refs/odd/one", "HEAD");
     await git(odd, "symbolic-ref", "HEAD", "refs/odd/one");
     for (const [path, saved, name, tip] of [[joined, null, "its folder", "now"], [moved, "feat", "feat", "other"]]) {
       expect(await settled([listed(path, saved)], exec)).toEqual({ rows: [["1 not merged", name, `1 commit only on ${tip}: not pushed or merged.`]],
         ...KEPT, ...plainly(listed(path).key) });
     }
-    expect(await settled([listed(empty, null)], exec)).toEqual({ rows: [[NOT_CHECKED[0], "its folder", NOT_CHECKED[1]]], line: "1 ticked · 1 not checked for commits",
-      question: "Delete 1? 1 not checked for commits. Their folders go; their branches stay.", ...plainly("empty") });
-    expect(await settled([listed(odd, "was")], exec)).toEqual({ rows: [[NOT_CHECKED[0], "was", NOT_CHECKED[1]]], line: "1 ticked · 1 not checked for commits",
-      question: "Delete 1? 1 not checked for commits. Their folders go.", ...plainly("odd") });
+    for (const [path, saved] of [[orphan, "new"], [gone, "gone"], [odd, "was"]]) { // HEAD names a branch that doesn't exist, or isn't one
+      expect(await settled([listed(path, saved)], exec)).toEqual({ rows: [[NOT_CHECKED[0], saved, NOT_CHECKED[1]]], line: "1 ticked · 1 not checked for commits",
+        question: "Delete 1? 1 not checked for commits. Their folders go.", ...plainly(listed(path).key) });
+    }
   });
 }, 60000);
 
@@ -247,23 +252,23 @@ test("the rows, the line under them and the question: known counts, commits on n
     const one = await shown([[CLEAN, r]]);
     for (const text of ["commits not checked", "1 ticked · 1 not checked for commits"]) expect(one.list).toContain(text);
     expect(one.list).not.toContain("clean");
-    expect(one.asking).toContain("Delete 1? 1 not checked for commits. Their folders go; their branches stay.");
+    expect(one.asking).toContain("Delete 1? 1 not checked for commits. Their folders go.");
     const mixed = await shown([[CLEAN, r], [CLEAN, count(2)], [CLEAN, count(0)]]);
     for (const text of ["commits not checked", "2 not merged", "clean", "3 ticked · 1 not checked for commits · 1 with commits only on its branch"]) expect(mixed.list).toContain(text);
-    expect(mixed.asking).toContain("Delete 3? 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go; their branches stay.");
+    expect(mixed.asking).toContain("Delete 3? 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go.");
     const both = await shown([[BROKEN, r], [CHANGED, r], [CLEAN, count(1)]]); // status failed too: its own words in the row, as before
     for (const text of ["couldn't check", "1 change", "1 not merged", "3 ticked · 2 changed or unchecked · 2 not checked for commits · 1 with commits only on its branch"]) expect(both.list).toContain(text);
     expect(both.asking).toContain("Delete 3? Delete skips 2 changed or unchecked. 2 not checked for commits. 1 has commits only on its branch, which keeps them.");
   }
 });
 
-test("until a check finishes, it shows what it did before, and until the branch is read, nothing says branches stay", async () => {
+test("until a check finishes, it shows what it did before, and nothing says branches stay", async () => {
   const never = new Promise(() => {}), { view } = checked([[CLEAN, never]]);
   await Bun.sleep(1);
   expect(view.counts).toEqual({ k0: 0 });
   for (const text of ["clean", "1 ticked"]) expect(drawn(view)).toContain(text);
   view.ask();
-  expect(drawn(view)).toContain("Delete 1 worktree? Their folders go; their branches stay.");
+  expect(drawn(view)).toContain("Delete 1 worktree? Their folders go.");
   const unread = checked([[CLEAN, count(1), never]]).view;
   await Bun.sleep(1);
   for (const text of ["…", "1 ticked · 1 with uncommitted changes"]) expect(drawn(unread)).toContain(text);

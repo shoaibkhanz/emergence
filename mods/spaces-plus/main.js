@@ -322,7 +322,7 @@ export default class Spaces extends View {
     const [st, only] = await Promise.all([
       exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
       head.known ? exec("git", [...SAFE, "-C", path, ...onlyHereArgs(head.branch)], { on }).catch(() => ({ code: 1 })) : { code: null }]);
-    const note = keptNote(onlyHereCount(only), head.branch); // where unshared commits stay, or that it couldn't check
+    const n = onlyHereCount(only), note = keptNote(n, head.branch); // where unshared commits stay, or that it couldn't check
     if (kind === "delete") {
       if (st.code !== 0) return notify({ title: `Couldn't check ${label}`, body: st.stderr.trim(), level: "error" });
       if (st.stdout.trim()) return notify({ title: `${label} has uncommitted changes`, body: "Not deleted. → archives it, or deletes it permanently.", level: "warning" });
@@ -334,7 +334,7 @@ export default class Spaces extends View {
     // Every close (Confirm, Cancel, Esc) gives the keyboard back to Spaces if it was here (shared/keyboard.js).
     openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (del ? 0 : 50) + (note ? 40 : 0), props: {
       title: `${del ? "Delete" : "Archive"} worktree?`, name: label,
-      detail: del ? removes(head) : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
+      detail: del ? removes(head, n) : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
       path, warn: space ? "Its open space and terminals close." : null, note, action: del ? "Delete" : "Archive", danger: del,
       command: { name: `spaces-plus.${kind}` },
       extra: del ? null : { action: "Delete permanently", warn: forceWarn(changeCount(st)), command: { name: "spaces-plus.force-delete" } } } });

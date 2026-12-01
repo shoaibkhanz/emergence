@@ -129,8 +129,12 @@ export function headOf(r) {
   return { known: branch !== null || (r.code === 1 && r.stdout === "" && r.stderr === ""), branch };
 }
 
-// The delete confirm's sentence, for headOf's answer.
-export const removes = ({ known, branch }) => `Removes this folder from disk.${branch ? " Its branch stays." : known ? " It isn't on a branch." : ""}`;
+// The delete confirm's sentence, for headOf's answer and onlyHereCount's. HEAD can name a branch that doesn't exist, so
+// its branch stays only if its commits check gave a number (that check fails without one).
+export function removes({ known, branch }, n) {
+  if (known && !branch) return "Removes this folder from disk. It isn't on a branch.";
+  return `Removes this folder from disk.${branch && typeof n === "number" ? " Its branch stays." : ""}`;
+}
 
 // git's args for commits on a worktree's HEAD that no remote and no other local branch has: what lives only there.
 // --exclude takes the bare branch name under --branches. (A worktree's own branch is kept on delete; detached, they'd

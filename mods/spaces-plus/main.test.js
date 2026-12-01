@@ -80,7 +80,7 @@ async function askWith(kind, only, { space = null, status = { code: 0, stdout: "
 const THREE = "3 commits are only on feat/x: not pushed or merged. The branch keeps them.";
 const UNKNOWN = [new Error("a machine away"), ...NO_COUNT].map((r) => [r, UNCHECKED]);
 
-test("delete and archive: a count shows as before, a failed check says so, and nothing else in the dialog changes", async () => {
+test("delete and archive: a count shows as before; a failed check says so, never that its branch stays; nothing else changes", async () => {
   const none = {
     delete: { height: 242, action: "Delete", danger: true, command: { name: "spaces-plus.delete" }, extra: null },
     archive: { height: 292, action: "Archive", danger: false, command: { name: "spaces-plus.archive" }, extra: { action: "Delete permanently",
@@ -90,7 +90,11 @@ test("delete and archive: a count shows as before, a failed check says so, and n
   for (const kind of ["delete", "archive"]) for (const space of [null, "s1"]) {
     const [zero] = (await askWith(kind, count(0), { space })).asked;
     expect(zero).toMatchObject({ ...none[kind], note: null, height: none[kind].height + (space ? 28 : 0) });
-    for (const [only, note] of notes) expect((await askWith(kind, only, { space })).asked).toEqual([{ ...zero, note, height: zero.height + 40 }]);
+    expect(zero.detail).toBe(kind === "delete" ? STAYS : HIDES);
+    for (const [only, note] of notes) {
+      const detail = kind === "delete" && note === UNCHECKED ? REMOVES : zero.detail;
+      expect((await askWith(kind, only, { space })).asked).toEqual([{ ...zero, detail, note, height: zero.height + 40 }]);
+    }
   }
 });
 
@@ -114,14 +118,14 @@ const HIDES = "Hides it from the sidebar; the folder stays. Reopen it from ⌘E 
 const lost = (n) => (n === 1 ? "1 commit here is on no branch or remote: deleting leaves it behind." : `${n} commits here are on no branch or remote: deleting leaves them behind.`);
 
 test("delete and archive go by the branch just read, never the row's: detached has none, and unknown says nothing about one", async () => {
-  const cases = [[ON, "feat/x", STAYS, count(3), THREE], [DETACHED, "x", LOOSE, count(1), lost(1)], [DETACHED, "x", LOOSE, count(3), lost(3)],
+  const cases = [[ON, "feat/x", STAYS, count(3), THREE], [ON, "feat/x", REMOVES, { code: 1 }, UNCHECKED], [DETACHED, "x", LOOSE, count(1), lost(1)], [DETACHED, "x", LOOSE, count(3), lost(3)],
     [DETACHED, "x", LOOSE, count(0), null], [DETACHED, "x", LOOSE, { code: 1 }, UNCHECKED], ...NO_HEAD.map((head) => [head, "x", REMOVES, count(0), UNCHECKED])];
   for (const [head, name, detail, only, note] of cases) for (const was of ["old", "(detached)"]) for (const kind of ["delete", "archive"]) {
     const open = { head, space: "s1", label: was, branch: was };
     const { asked: [shown], ran, waits } = await askWith(kind, only, open);
     expect([head, shown.name, shown.detail, shown.note]).toEqual([head, name, kind === "delete" ? detail : HIDES, note]);
     if (kind === "archive") expect(shown.extra.warn).toBe(FORCE); // beside the note, never instead of it
-    expect(ran).toEqual(["symbolic-ref", "status", ...(detail === REMOVES ? [] : ["rev-list"])]);
+    expect(ran).toEqual(["symbolic-ref", "status", ...([ON, DETACHED].includes(head) ? ["rev-list"] : [])]);
     expect(waits).toEqual({ kind, target: { on: null, path: "/nowhere/x", label: name, space: "s1", branch: was }, keys: undefined });
     const [grey] = (await askWith(kind, only, { head, label: "its label", branch: was })).asked; // a greyed row keeps its label
     expect([grey.name, grey.detail, grey.note]).toEqual(["its label", shown.detail, note]);
@@ -231,16 +235,30 @@ test("real Git: on a branch, whatever its name, the dialogs are as before; detac
   await inClone(async (clone, exec, git, add) => {
     const on = [];
     for (const branch of ["feat/x", "(detached)", "x-(detached)"]) on.push([branch, await add(`on${on.length}`, "-b", branch)]);
-    const loose = await add("loose", "--detach"), empty = await add("empty", "--detach");
-    await git(empty, "switch", "-q", "--orphan", "new");
-    const s = await looked(exec, clone, loose, empty, ...on.map(([, path]) => path));
+    const loose = await add("loose", "--detach"), s = await looked(exec, clone, loose, ...on.map(([, path]) => path));
     for (const [branch, path] of on) expect(await bothDialogs(s, s.open(path))).toEqual(dialogs(path, branch, STAYS, keeps(branch), true));
     expect(s.open(loose).label).toBe("(detached)"); // what its row says
     expect(await bothDialogs(s, s.open(loose))).toEqual(dialogs(loose, "loose", LOOSE, lost(1), true));
-    expect(await bothDialogs(s, s.open(empty))).toEqual(dialogs(empty, "new", STAYS, UNCHECKED, true));
     const listed = await looked(exec, clone); // with no space open in them: greyed rows
     for (const [branch, path] of on) expect(await bothDialogs(listed, listed.grey(path))).toEqual(dialogs(path, branch, STAYS, keeps(branch), false));
     expect(await bothDialogs(listed, listed.grey(loose))).toEqual(dialogs(loose, "loose", LOOSE, lost(1), false));
+  });
+}, 60000);
+
+test("real Git: a worktree whose branch doesn't exist never says that its branch stays, as its commits are on no ref", async () => {
+  await inClone(async (clone, exec, git, add) => {
+    const orphan = await add("orphan", "--detach"), gone = await add("gone", "-b", "gone");
+    await git(gone, "rm", "-rq", "."); // with files left, they'd be changes without the branch, and delete would stop there
+    await git(gone, "commit", "-qm", "no files");
+    const commits = [await git(orphan, "rev-parse", "HEAD"), await git(gone, "rev-parse", "HEAD")];
+    await git(orphan, "switch", "-q", "--orphan", "new");
+    await git(clone, "update-ref", "-d", "refs/heads/gone");
+    for (const commit of commits) expect(await git(clone, "for-each-ref", "--contains", commit)).toBe("");
+    const s = await looked(exec, clone, orphan, gone);
+    for (const [path, name] of [[orphan, "new"], [gone, "gone"]]) {
+      expect(await bothDialogs(s, s.open(path))).toEqual(dialogs(path, name, REMOVES, UNCHECKED, true));
+      expect(await bothDialogs(s, s.grey(path))).toEqual(dialogs(path, name, REMOVES, UNCHECKED, false));
+    }
   });
 }, 60000);
 

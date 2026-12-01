@@ -106,16 +106,18 @@ test("the line and the question, word for word", () => {
     [[LOST, LOST_TOO, LOST_TOO], "3 ticked · 3 with commits on no branch · 2 with uncommitted changes", "Delete 3? 1 leaves commits on no branch (3 if permanent). Delete skips 2 with changes."],
     [[LOST_TOO], "1 ticked · 1 with commits on no branch · 1 with uncommitted changes", "Delete 1? If permanent, 1 leaves commits on no branch. It has uncommitted changes."],
     // failed checks, and what is known beside them (the clean one's 7 were hidden before)
-    [[UNSURE], "1 ticked · 1 not checked for commits", "Delete 1? 1 not checked for commits. Their folders go; their branches stay."],
+    // (the branch may not exist then, so nothing says it stays)
+    [[UNSURE], "1 ticked · 1 not checked for commits", "Delete 1? 1 not checked for commits. Their folders go."],
+    [[OK, UNSURE], "2 ticked · 1 not checked for commits", "Delete 2? 1 not checked for commits. Their folders go."],
     [[[null, 0, null]], "1 ticked · 1 not checked for commits", "Delete 1? 1 not checked for commits. Their folders go."],
     [[["w", 0, 7], ["w", 1, null]], "2 ticked · 1 with uncommitted changes · 1 not checked for commits · 1 with commits only on its branch",
       "Delete 2? Delete skips 1 with changes. 1 not checked for commits. 1 has commits only on its branch, which keeps them."],
     [[OK, ["w", null, 0]], "2 ticked · 1 changed or unchecked", "Delete 2 worktrees? Delete skips 1 changed or unchecked."],
     [[OK, CHANGED, ["w", null, null]], "3 ticked · 2 changed or unchecked · 1 not checked for commits", "Delete 3? Delete skips 2 changed or unchecked. 1 not checked for commits."],
     [[["w", null, null]], "1 ticked · 1 changed or unchecked · 1 not checked for commits", "Delete 1? 1 changed or unchecked. 1 not checked for commits."],
-    // not finished: as before, but a detached one's branch never "stays"
+    // not finished: as before, but no branch "stays"
     [[["w", undefined, undefined]], "1 ticked · 1 with uncommitted changes", "Delete 1 worktree? It has uncommitted changes."],
-    [[["w", 0, undefined]], "1 ticked", "Delete 1 worktree? Their folders go; their branches stay."],
+    [[["w", 0, undefined]], "1 ticked", "Delete 1 worktree? Their folders go."],
     [[["w", 0, undefined], ["w", 1, undefined]], "2 ticked · 1 with uncommitted changes", "Delete 2 worktrees? 1 has uncommitted changes: Delete skips it."],
     [[[null, 0, undefined]], "1 ticked", "Delete 1 worktree? Their folders go."],
     // the branch unknown: neither kept nor lost, its commits not checked, and nothing is said about branches staying
@@ -142,7 +144,7 @@ const QUESTION = {
   "# have uncommitted changes: Delete skips them": [2, (f) => f.d < f.n && !f.failed && [f.d]], "Delete skips # with changes": [2, (f) => f.d < f.n && !f.failed && [f.d]],
   "Delete skips # changed or unchecked": [2, (f) => f.d < f.n && f.failed && [f.d]], "# changed or unchecked": [2, (f) => f.d === f.n && f.failed && [f.d]],
   "# not checked for commits": [3, (f) => [f.u]], "# have commits only on their branches, which keep them": [4, (f) => [f.c]],
-  "Their folders go; their branches stay": [5, (f) => !f.loose && []], "Their folders go": [5, (f) => f.loose && []],
+  "Their folders go; their branches stay": [5, (f) => f.stay === f.n && []], "Their folders go": [5, (f) => f.stay < f.n && []],
 };
 const LINE = {
   "# with commits on no branch": [1, (f) => [f.now + f.later]], "# with uncommitted changes": [2, (f) => !f.failed && [f.d]], "# changed or unchecked": [2, (f) => f.failed && [f.d]],
@@ -166,7 +168,8 @@ test("every mix of one to three worktrees: each sentence is true, none is missin
   expect([KINDS.length, MIXES.length]).toEqual([48, 48 + 1176 + 19600]);
   for (const mix of MIXES) {
     const of = (test) => mix.filter(([branch, changes, only]) => test(branch, changes !== 0, only, changes)).length;
-    const f = { n: mix.length, d: of((_b, changed) => changed), failed: of((_b, _c, _o, changes) => changes === null), u: of((_b, _c, only) => only === null), loose: of((b) => b !== "w"),
+    const f = { n: mix.length, d: of((_b, changed) => changed), failed: of((_b, _c, _o, changes) => changes === null), u: of((_b, _c, only) => only === null),
+      stay: of((b, _c, only) => b === "w" && [0, 1, 3].includes(only)), // a branch, and a number from its commits check
       now: of((b, changed, only) => b === null && !changed && only > 0), later: of((b, changed, only) => b === null && changed && only > 0), c: of((b, _c, only) => b === "w" && only > 0) };
     const args = ticked(...mix), [head, rest] = question(...args).replace(/\.$/, "").split("? "), [total, ...line] = tally(...args).split(" · ");
     expect([mix, total, [`Delete ${f.n}`, `Delete ${f.n} worktree${f.n === 1 ? "" : "s"}`].includes(head)]).toEqual([mix, `${f.n} ticked`, true]);
