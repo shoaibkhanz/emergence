@@ -489,6 +489,18 @@ describe("opening the box gives it the keyboard", () => {
     draw(s); s.fire();
     expect(given(s)).toEqual(["box", 1]);
   });
+  test("an old timer that comes after the reopened box was drawn does nothing, and the new one's gives the box the keyboard once", async () => {
+    setSystemTime(START);
+    const s = await clicked();
+    draw(s); // the first box's timer
+    press(s, "spaces-filter"); press(s, "spaces-filter");
+    draw(s); // the second box's timer
+    expect(s.afters.map((t) => t.ms)).toEqual([0, 0]);
+    s.afters.shift().fn(s.cx);
+    expect([given(s), s.view.filtering]).toEqual([["list", 0], true]);
+    s.afters.shift().fn(s.cx);
+    expect(given(s)).toEqual(["box", 1]);
+  });
   test("with the sidebar hidden or Spaces folded when its timer comes, it isn't given it, then or later", async () => {
     for (const [what, stop] of [["hidden", () => { stand.herdr.layout = () => ({ id: "root", children: [{ id: "sidebar", hidden: true, children: [] }] }); }],
       ["folded", (s) => { s.state["sidebar.folds"] = FOLDED; }]]) {

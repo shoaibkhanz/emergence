@@ -204,8 +204,10 @@ describe("Spaces' tools", () => {
       expect([val(outer, "h"), calls(outer, "flex_none").length, val(el, "id"), val(el, "h")]).toEqual([36, 1, "spaces-box", 30]);
       expect([byId(body, "spaces-list") !== undefined, more]).toEqual([true, []]);
       expect([stand.inputOptions.placeholder, inside(el).filter((e) => e.calls[0][0] === "Input").map((e) => val(e, "accessibility_label"))]).toEqual(["Filter spaces", ["Filter spaces"]]);
-      press(el, "on_mouse_down", "left", {}, cx);
-      expect(cx.stopped).toBe(1); // or the section would take the keyboard
+      for (const [n, button] of ["left", "right", "middle"].entries()) {
+        press(el, "on_mouse_down", button, {}, cx);
+        expect([button, cx.stopped]).toEqual([button, n + 1]); // or the section would take the keyboard
+      }
     });
     test("typing filters and asks for a redraw; blanks are no text, and the box stays", () => {
       open();
