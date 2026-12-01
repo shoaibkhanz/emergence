@@ -2,8 +2,9 @@
 // no id, tooltip, key handling or shortcut. Text that doesn't fit is cut with an ellipsis, but "1 to push" never is.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { CARD_W } from "./lib.js";
 
-const WIDTH = 300, LINE = 22, ICON = 14, GAP = 8, PUSH_ICON = 12;
+const LINE = 22, ICON = 14, GAP = 8, PUSH_ICON = 12;
 
 const icon = (name, color, size = ICON) => svg(`mods/spaces-plus/${name}.svg`).size(size).flex_none().text_color(color);
 const text = (s, color) => div().flex_1().min_w(0).truncate().line_height(`${LINE}px`).text_color(color).child(String(s));
@@ -38,5 +39,5 @@ export function card(parts, t, logo = null) {
     parts.main && status(parts.main, "git-merge", t),
     parts.latest && latest(parts.latest, t, logo),
   ].filter(Boolean);
-  return v_flex().w(WIDTH).flex_none().px(12).py(8).bg(t.raised).border_1().border_color(t.border).rounded(10).shadow_lg().text_size(12).children(lines);
+  return v_flex().w(CARD_W).flex_none().px(12).py(8).bg(t.raised).border_1().border_color(t.border).rounded(10).shadow_lg().text_size(12).children(lines);
 }

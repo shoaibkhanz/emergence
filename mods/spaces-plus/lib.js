@@ -230,7 +230,7 @@ export function agentTask(a, tab, auto) {
 export const HEADER_H = 31, ROW_H = 28, SUB_ROW_H = ROW_H, LIST_PAD = 14;
 // The room at each side of the list's rows, and the widest the sidebar can be (layouts/emergence.json's max).
 export const LIST_SIDE = 8, SIDEBAR_MAX = 480;
-// The card beside a row: from the row to the card, its width (card.js draws it; hover.test.js holds the two together),
+// The card beside a row: from the row to the card, its width (card.js draws it with this, and hover.test.js checks it's drawn so),
 // and the least room from there to the window's edge.
 export const CARD_GAP = 24, CARD_W = 300, CARD_EDGE = 8;
 // The filter box, while it's open, and the room under it.

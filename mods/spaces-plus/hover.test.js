@@ -582,7 +582,7 @@ describe("what's drawn", () => {
   test("the card is 24 px past a 1 px trigger at the row's top right, and can't be clicked", async () => {
     await open();
     const holder = val(popup(), "content");
-    expect([holder.calls.slice(0, 2), val(inside(holder)[0], "w"), lib.CARD_W]).toEqual([[["div"], ["pl", 24]], 300, 300]); // CARD_W: what the room is worked out with
+    expect([holder.calls.slice(0, 2), val(inside(holder)[0], "w"), lib.CARD_W]).toEqual([[["div"], ["pl", 24]], 300, 300]); // the card is drawn 300 px wide, which is CARD_W, what the room is worked out with
     expect(all(popup()).flatMap((e) => (e.calls ?? []).map(([k]) => k)).filter((k) => /^(on_|tooltip|hover|occlude|track_focus)/.test(k))).toEqual([]);
   });
   test("a working agent's task and icon replace the last commit, as they are at each draw, with no new read", async () => {

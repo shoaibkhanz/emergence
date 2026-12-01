@@ -4,7 +4,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { stand } from "../stand-ins.js";
 import { arrive, at, booked, card, cardRow, cx, draw, facts, gone, now, open, pass, point, popup, quiet, reads, rowOf,
-  shut, tick, view, zero, start, stop } from "./hover-setup.js";
+  shut, tick, view, wait, world, zero, start, stop } from "./hover-setup.js";
 
 let errors, release;
 beforeEach(async () => {
@@ -84,6 +84,43 @@ for (const [what, nth, step, left] of WORK) test(`${what}() fails at ${step} (it
 });
 
 describe("and", () => {
+  test("a read fails while its conflict check's first command runs: the check finishes, its place is kept, and no other command starts", async () => {
+    const { exec } = stand.herdr;
+    facts["/r/checkout"] = { behind: 2, merge: 1, head: "h1" };
+    let bad = true;
+    stand.herdr.exec = async (c, args, o) => {
+      if (bad && args.includes("status")) return { code: 0, stdout: "# branch.ab nonsense\0", stderr: "" }; // can't be parsed
+      if (bad && args.includes("--quiet") && args.includes("merge-tree")) await new Promise((r) => wait(1000, r, true));
+      return exec(c, args, o);
+    };
+    const merges = () => world.execs.filter((e) => e.args[0] === "merge-tree").length;
+    arrive("checkout");
+    await pass(1000);
+    expect([view.hovered, [...view.answers.values()].map((a) => Boolean(a.failed)), view.reading.size, merges()]).toEqual([null, [true], 1, 0]); // the first merge-tree is held in the stand-in, not yet recorded
+    const { length } = world.execs;
+    await pass(1000);
+    expect([view.reading.size, merges(), world.execs.slice(length).map((e) => e.args[0])]).toEqual([0, 2, ["merge-tree", "merge-tree"]]);
+    bad = false;
+    await pass(11000); // the failed answer has got too old
+    await open("checkout");
+    expect([card().join(" ").includes("Would conflict with main: 2 files"), merges()]).toEqual([true, 2]);
+  });
+  test("two reads started on one side before either task's body runs: only one reads, and the hover waiting gets its answer", async () => {
+    const later = [], status = shut("/r/shop status");
+    arrive("shop");
+    await pass(1000);
+    arrive("checkout");
+    await pass(399); // waiting for the place
+    cx.spawn = (f) => { later.push(f); }; // Herdr runs the body some time after spawn
+    await status();
+    await pass(1);
+    expect(later.length).toBe(2); // the read's end, and the 400 ms step
+    later.forEach((f) => f(cx).catch((e) => errors.push(e.message)));
+    await quiet();
+    expect([errors, reads("/r/checkout").length]).toEqual([[], 1]);
+    draw();
+    expect(cardRow()).toBe("space-checkout");
+  });
   test("cancelling its timer fails: the closing redraw is still asked for, and the old timer does nothing", async () => {
     await open();
     cx.notified = 0;

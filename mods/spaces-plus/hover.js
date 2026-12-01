@@ -41,8 +41,9 @@ function logo(p, t) {
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 
-// Whether the card fits beside the sidebar (hasRoom). `window` is GPUI's global, not herdr's window(). Its size may be
-// asked for in a draw, a handler, a timer or a task, but it throws when Herdr isn't running one of those.
+// Whether the card fits beside the sidebar (hasRoom). `window` is GPUI's global, not herdr's window(). Herdr 0.1.18 gave
+// the size in a command, timer, task, after cx.sleep and after exec; the types only promise a draw. It throws when Herdr
+// isn't running one of these.
 function roomBeside() {
   try {
     return hasRoom(globalThis.window.viewport_size().width / (settings().zoom ?? 1), find(layout(), "sidebar")?.size?.px);
@@ -157,8 +158,9 @@ export const hover = {
     old?.cancel();
   },
 
-  // The only end of a hover. With no cx (openBox), the caller asks for the redraw. It's asked for once, even if the
-  // sidebar seems to be hidden (layout() can be behind) or cancelling throws: the old card can't close itself.
+  // The only end of a hover. With no cx (openBox), the caller asks for the redraw. With a cx it's asked for once, even if
+  // the sidebar seems to be hidden (layout() can be behind) or cancelling throws: the old card can't close itself. With no
+  // cx and a throwing cancel, the error reaches the caller first, which then doesn't get to ask.
   endHover(cx) {
     if (!this.hovered) return;
     const timer = this.hoverTimer;
@@ -208,8 +210,9 @@ export const hover = {
   // Reads the hovered place, if it needs it. This computer reads one place at a time, and so do the other machines
   // between them, so a slow one never holds this one up and no place is read twice at once. If that's busy, the hover
   // there is when it's free reads then: there's only ever one, so nothing is queued. A read isn't over until all its
-  // commands are, whatever fails: status and the conflict check can outlast its answer. readHover can still be working
-  // out the base when it fails, so a failed read starts no more.
+  // commands are, whatever fails: status and the conflict check can outlast its answer. A failed read starts no new
+  // commands, except the second part of a conflict check already running (merge-tree: only a check that began before the
+  // failure can ask for one), so the cache gets its number of files.
   // Conflict checks are kept for each repo on each machine. One set isn't safe for them all: a Git too old to check
   // counts as no conflict, and a slow machine's check would keep the others waiting.
   startRead(cx) {
@@ -219,12 +222,13 @@ export const hover = {
     const cache = keep(this.conflicts, repo, this.conflicts.get(repo) ?? new Map()), commands = [];
     let failed = false;
     const git = (args) => {
-      if (failed) throw new Error("this read has failed");
+      if (failed && args[0] !== "merge-tree") throw new Error("this read has failed");
       const command = exec("git", [...READ, ...args], { cwd, on, ...(args[0] !== "merge-tree" && { timeout: COMMAND_LIMIT }) });
       commands.push(command.catch(() => {})); // only to know it's over: readHover deals with its failure
       return command;
     };
     cx.spawn(async (cx) => {
+      if (this.reading.has(here)) return; // Herdr may start this body late: another task has taken the place meanwhile
       this.reading.add(here); // in the task, so that it's only taken if the task starts
       try {
         // It rejects only if the branch can't be read (the machine is away, the folder has gone): then there's no card,
