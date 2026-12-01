@@ -4,11 +4,12 @@
 // and shared are stand-ins).
 import { test, expect, mock, afterAll } from "bun:test";
 import { dirname, join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { stand, count, NO_COUNT } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
 import { plan } from "./lib.js";
 const { default: WorktreeSweep } = await import("./main.js");
+const { default: Spaces } = await import("../spaces-plus/main.js"); // it does what the dialog sends: a test may import both, a mod can't
 
 // The stand-ins keep only text, and are one element. In this file, each element is its own: it keeps its calls, as
 // [name, ...arguments], and does what when() and map() are given. A colour is its name.
@@ -88,7 +89,7 @@ test("the folder's programs never run, and a failed check is skipped or said, ne
     for (const [head, refused] of [[null, ["symbolic-ref", "status"]], [ON, ["status", "rev-list"]]]) {
       expect(await programsRun(check(head), false, ssh)).toEqual({ ran: [], refused });
       expect([view.branches, view.counts, view.only]).toEqual([head ? { k: "main" } : {}, { k: null }, { k: null }]); // unknown is missing, never null (detached)
-      expect(plan(items, view.ticked, view.counts, false)).toEqual({ remove: [], skip: items });
+      expect(plan(items, view.ticked, view.counts, view.only, view.branches, false)).toEqual({ remove: [], skip: items });
     }
   }
 }, 30000);
@@ -130,8 +131,8 @@ async function settled(items, exec) {
 }
 const CLEAN_BUTTONS = { list: [["Back", "back"], ["Delete 1", "delete"]], sel: 0 };
 const plainly = (key) => ({ asking: CLEAN_BUTTONS, sends: { delete: { remove: [[key, false]], skip: [] } } });
-const forced = (key) => ({ asking: { list: [["Delete permanently, including 1 with changes", "force"], ["Back", "back"]], sel: 1 },
-  sends: { force: { remove: [[key, true]], skip: [] } } });
+// One that could lose work: only the red button and Back. `force`: it has changes, or couldn't be checked for them.
+const permanently = (key, force) => ({ asking: { list: [["Delete permanently", "force"], ["Back", "back"]], sel: 1 }, sends: { force: { remove: [[key, force]], skip: [] } } });
 const KEPT = { line: "1 ticked · 1 with commits only on its branch", question: "Delete 1 worktree? 1 has commits only on its branch, which keeps them. Its folder goes; its branch stays." };
 const NOT_CHECKED = ["commits not checked", "Couldn't check for commits that are only here."];
 const NEITHER = "Couldn't check for changes, or for commits that are only here.";
@@ -145,10 +146,10 @@ test("real Git: a saved branch that's now detached, with a commit of its own: it
     expect(await git(left, "for-each-ref", "--contains", "HEAD")).toBe("");
     const shown = await settled(items, exec);
     expect(shown).toEqual({ rows: [["1 on no branch", "feat", LOST_ONE]], line: "1 ticked · 1 with commits on no branch",
-      question: "Delete 1? 1 leaves commits on no branch. Its folder goes.", ...plainly("left") });
+      question: "Delete 1? It has commits on no branch.", ...permanently("left", false) });
     writeFileSync(join(left, "new.txt"), "new\n");
     expect(await settled(items, exec)).toEqual({ rows: [["1 change · 1 on no branch", "feat", LOST_ONE]], line: "1 ticked · 1 with commits on no branch · 1 with uncommitted changes",
-      question: "Delete 1? If permanent, 1 leaves commits on no branch. It has uncommitted changes.", ...forced("left") });
+      question: "Delete 1? It has commits on no branch. It has uncommitted changes.", ...permanently("left", true) });
   });
 }, 60000);
 
@@ -172,7 +173,7 @@ test("real Git: the branch just read is the one that counts, whatever was saved;
     }
     for (const [path, saved] of [[orphan, "new"], [gone, "gone"], [odd, "was"]]) { // HEAD names a branch that doesn't exist, or isn't one
       expect(await settled([listed(path, saved)], exec)).toEqual({ rows: [[NOT_CHECKED[0], saved, NOT_CHECKED[1]]], line: "1 ticked · 1 not checked for commits",
-        question: "Delete 1? 1 not checked for commits. Its folder goes.", ...plainly(listed(path).key) });
+        question: "Delete 1? It couldn't be checked for commits.", ...permanently(listed(path).key, false) });
     }
   });
 }, 60000);
@@ -198,11 +199,11 @@ test("real Git: an unknown branch: no commits check, neither kept nor lost, and 
         const ran = [];
         const unknown = answering((cmd, args, o) => { ran.push(args.find((a) => ["status", "rev-list"].includes(a))); return exec(cmd, args, o); }, "symbolic-ref", head);
         expect([head, await settled(items, unknown)]).toEqual([head, { rows: [[NOT_CHECKED[0], label, NOT_CHECKED[1]]], line: "1 ticked · 1 not checked for commits",
-          question: "Delete 1? 1 not checked for commits. Its folder goes.", ...plainly(key) }]);
+          question: "Delete 1? It couldn't be checked for commits.", ...permanently(key, false) }]);
         expect(ran).toEqual(["status"]);
       }
       expect(await settled(items, answering(exec, "-C", away))).toEqual({ rows: [["couldn't check", label, NEITHER]], line: "1 ticked · 1 changed or unchecked · 1 not checked for commits",
-        question: "Delete 1? 1 changed or unchecked. 1 not checked for commits.", ...forced(key) });
+        question: "Delete 1? It couldn't be checked for changes. It couldn't be checked for commits.", ...permanently(key, true) });
     }
   });
 }, 60000);
@@ -237,8 +238,9 @@ test("real Git: two worktrees' reads can finish in either order: neither waits f
       await done;
       expect(all(view, items)).toEqual({ rows: [["1 on no branch", "feat", LOST_ONE], ["1 not merged", "its folder", "1 commit only on now: not pushed or merged."]],
         line: "2 ticked · 1 with commits on no branch · 1 with commits only on its branch",
-        question: "Delete 2? 1 leaves commits on no branch. 1 has commits only on its branch, which keeps them. Their folders go.",
-        asking: { list: [["Back", "back"], ["Delete 2", "delete"]], sel: 0 }, sends: { delete: { remove: [["left", false], ["joined", false]], skip: [] } } });
+        question: "Delete 2? Delete skips 1: 1 with commits on no branch. 1 has commits only on its branch, which keeps them.",
+        asking: { list: [["Delete all 2 permanently", "force"], ["Back", "back"], ["Delete the other 1", "delete"]], sel: 1 },
+        sends: { force: { remove: [["left", false], ["joined", false]], skip: [] }, delete: { remove: [["joined", false]], skip: ["feat"] } } });
     }
   });
 }, 60000);
@@ -275,23 +277,23 @@ test("the rows, the line under them and the question: known counts, commits on n
   const loose = await shown([[CLEAN, count(1), DETACHED], [CHANGED, count(2), DETACHED], [CLEAN, count(1)]]);
   for (const text of ["1 on no branch", "1 change", "1 not merged", HINT,
     "3 ticked · 2 with commits on no branch · 1 with uncommitted changes · 1 with commits only on its branch"]) expect(loose.list).toContain(text);
-  expect(loose.asking).toContain("Delete 3? 1 leaves commits on no branch (2 if permanent). Delete skips 1 with changes. 1 has commits only on its branch, which keeps them.");
+  expect(loose.asking).toContain("Delete 3? Delete skips 2: 2 with commits on no branch, 1 with changes. 1 has commits only on its branch, which keeps them.");
   const unknown = await shown([[CLEAN, count(1), NO_HEAD[0]], [CLEAN, count(1)]]);
   for (const text of ["commits not checked", "1 not merged", HINT, "2 ticked · 1 not checked for commits · 1 with commits only on its branch"]) expect(unknown.list).toContain(text);
-  expect(unknown.asking).toContain("Delete 2? 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go.");
+  expect(unknown.asking).toContain("Delete 2? Delete skips 1: 1 not checked for commits. 1 has commits only on its branch, which keeps them.");
   expect([...known.list, ...known.asking.filter((text) => !text.startsWith("Delete 3 worktrees?")), // only the question may say it, and only when each was read
     ...[loose, unknown].flatMap(({ list, asking }) => [...list, ...asking])].filter((text) => /branch(es)? stay/i.test(text))).toEqual([]);
   for (const r of FAILED) {
     const one = await shown([[CLEAN, r]]);
     for (const text of ["commits not checked", "1 ticked · 1 not checked for commits"]) expect(one.list).toContain(text);
     expect(one.list).not.toContain("clean");
-    expect(one.asking).toContain("Delete 1? 1 not checked for commits. Its folder goes.");
+    expect(one.asking).toContain("Delete 1? It couldn't be checked for commits.");
     const mixed = await shown([[CLEAN, r], [CLEAN, count(2)], [CLEAN, count(0)]]);
     for (const text of ["commits not checked", "2 not merged", "clean", "3 ticked · 1 not checked for commits · 1 with commits only on its branch"]) expect(mixed.list).toContain(text);
-    expect(mixed.asking).toContain("Delete 3? 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go.");
+    expect(mixed.asking).toContain("Delete 3? Delete skips 1: 1 not checked for commits. 1 has commits only on its branch, which keeps them.");
     const both = await shown([[BROKEN, r], [CHANGED, r], [CLEAN, count(1)]]); // status failed too: its own words in the row
     for (const text of ["couldn't check", "1 change", "commits not checked", "1 not merged", "3 ticked · 2 changed or unchecked · 2 not checked for commits · 1 with commits only on its branch"]) expect(both.list).toContain(text);
-    expect(both.asking).toContain("Delete 3? Delete skips 2 changed or unchecked. 2 not checked for commits. 1 has commits only on its branch, which keeps them.");
+    expect(both.asking).toContain("Delete 3? Delete skips 2: 2 changed or unchecked, 2 not checked for commits. 1 has commits only on its branch, which keeps them.");
   }
 });
 
@@ -376,7 +378,7 @@ test("↵ and Delete… wait for each ticked worktree's `status` and commits che
 });
 
 test("every read runs on the worktree's own machine, and so will its delete", async () => {
-  const ran = [], answers = { "symbolic-ref": DETACHED, status: CLEAN, "rev-list": count(1) };
+  const ran = [], answers = { "symbolic-ref": DETACHED, status: CLEAN, "rev-list": count(0) }; // nothing to lose: both buttons remove it
   const { view, done } = opened([{ key: "k", on: "box", path: "/nowhere/w", label: "w", branch: null }], async (_cmd, args, options) => {
     const word = Object.keys(answers).find((w) => args.includes(w));
     ran.push([word, options.on]);
@@ -422,8 +424,8 @@ test("the line and the question are at least two lines tall and grow, so no word
 test("the buttons wrap when they don't fit: the red one first and always at the left, the others always together at the right", async () => {
   // The group's own left margin takes the spare room, so nothing else can push the red one to the right.
   const BESIDE = [["flex_none"], ["ml_auto"], ["gap", 8]], WRAPS = [["flex_wrap"], ["gap", 8]], changed = [CHANGED, count(0)], clean = [CLEAN, count(0)];
-  for (const [checks, red, together] of [[[changed, clean], "Delete permanently, including 1 with changes", ["Back ↵", "Delete 1 clean"]],
-    [[changed], "Delete permanently, including 1 with changes", ["Back ↵"]], [[clean], null, ["Back ↵", "Delete 1"]]]) {
+  for (const [checks, red, together] of [[[changed, clean], "Delete all 2 permanently", ["Back ↵", "Delete the other 1"]],
+    [[changed], "Delete permanently", ["Back ↵"]], [[clean], null, ["Back ↵", "Delete 1"]]]) {
     const { view, done } = checked(checks);
     await done;
     for (const [first, labels] of [[null, ["Cancel", `Delete ${checks.length}… ↵`]], [red, together]]) {
@@ -455,7 +457,7 @@ test("a double-click never confirms a delete: each of the question's buttons ign
     expect(click("wb-ask", ONCE)).toEqual(ASKS);
     for (const [i, [, what]] of view.asking.list.entries()) {
       const does = what === "back" ? { asking: false, sent: null, closed: 0 }
-        : { asking: true, sent: plan(items, view.ticked, view.counts, what === "force").remove.map((it) => [it.key, it.force]), closed: 1 };
+        : { asking: true, sent: plan(items, view.ticked, view.counts, view.only, view.branches, what === "force").remove.map((it) => [it.key, it.force]), closed: 1 };
       // No count, or 0: a click that isn't the mouse's, such as a key's or a screen reader's.
       for (const late of [ONCE, { click_count: 0 }, {}, null]) {
         view.asking = null;
@@ -489,21 +491,107 @@ test("the question is red for each kind of risk, and muted for none; the line un
   }
 });
 
-test("neither the branch nor the commits check, whatever they say, changes a button, selection, skip or --force", async () => {
-  // The buttons and the selected one, then what each delete button sends.
-  const outcome = async (status, only, ...heads) => {
-    const { view, done } = checked([[CLEAN, only, heads[0]], [status, only, heads[1]]]);
-    await done;
-    view.ask();
-    return { asking: view.asking, sends: sends(view) };
-  };
-  const clean = { asking: { list: [["Back", "back"], ["Delete 2", "delete"]], sel: 0 }, sends: { delete: { remove: [["k0", false], ["k1", false]], skip: [] } } };
-  const changed = { asking: { list: [["Delete permanently, including 1 with changes", "force"], ["Back", "back"], ["Delete 1 clean", "delete"]], sel: 1 },
-    sends: { force: { remove: [["k0", false], ["k1", true]], skip: [] }, delete: { remove: [["k0", false]], skip: ["w1"] } } };
-  const heads = [ON, DETACHED, NO_HEAD[0], NO_HEAD[3]];
-  for (const only of [count(0), count(1), count(3), FAILED[0], FAILED[1]]) for (const one of heads) for (const two of heads) {
-    expect(await outcome(CLEAN, only, one, two)).toEqual(clean);
-    for (const status of [CHANGED, BROKEN]) expect(await outcome(status, only, one, two)).toEqual(changed);
+// The buttons and the selected one, then what each delete button sends, once every check has ended.
+async function outcome(checks) {
+  const { view, done } = checked(checks);
+  await done;
+  view.ask();
+  return { asking: view.asking, sends: sends(view) };
+}
+
+test("beside one with nothing to lose, for every set of answers: Delete skips a worktree that could lose work, the red button removes both, and --force is only for changes", async () => {
+  const safe = { asking: { list: [["Back", "back"], ["Delete 2", "delete"]], sel: 0 }, sends: { delete: { remove: [["k0", false], ["k1", false]], skip: [] } } };
+  const skips = (force) => ({ asking: { list: [["Delete all 2 permanently", "force"], ["Back", "back"], ["Delete the other 1", "delete"]], sel: 1 },
+    sends: { force: { remove: [["k0", false], ["k1", force]], skip: [] }, delete: { remove: [["k0", false]], skip: ["w1"] } } });
+  const commits = [[count(0), 0], [count(1), 1], [count(3), 3], [FAILED[0], null], [FAILED[1], null]];
+  for (const status of [CLEAN, CHANGED, BROKEN]) for (const [only, n] of commits) for (const head of [ON, DETACHED, NO_HEAD[0], NO_HEAD[3]]) {
+    // Changes, or a failed `status`; a failed commits check; an unknown branch (its commits aren't checked); detached with commits.
+    const force = status !== CLEAN, risk = force || n === null || ![ON, DETACHED].includes(head) || (head === DETACHED && n > 0);
+    expect([status, only, head, await outcome([[CLEAN, count(0)], [status, only, head]])]).toEqual([status, only, head, risk ? skips(force) : safe]);
   }
-  for (const only of FAILED) expect([await outcome(CLEAN, only), await outcome(CHANGED, only), await outcome(BROKEN, only)]).toEqual([clean, changed, changed]);
 });
+
+test("when every ticked worktree could lose work, there's only the red button and Back, also when none has changes: a clean one goes without --force", async () => {
+  const red = (label, ...remove) => ({ asking: { list: [[label, "force"], ["Back", "back"]], sel: 1 }, sends: { force: { remove, skip: [] } } });
+  for (const lost of [[CLEAN, count(2), DETACHED], [CLEAN, FAILED[1]], [CLEAN, count(0), NO_HEAD[3]]]) {
+    expect([lost, await outcome([lost])]).toEqual([lost, red("Delete permanently", ["k0", false])]);
+    expect([lost, await outcome([lost, lost])]).toEqual([lost, red("Delete all 2 permanently", ["k0", false], ["k1", false])]);
+    expect([lost, await outcome([lost, [CHANGED, count(0)], [BROKEN, count(0)]])]).toEqual([lost, red("Delete all 3 permanently", ["k0", false], ["k1", true], ["k2", true])]);
+  }
+});
+
+test("a check that's somehow missing when a button is pressed counts as one that could lose work: Delete leaves that worktree", async () => {
+  const { view, done } = checked([[CLEAN, count(0)], [CLEAN, count(0)]]);
+  await done;
+  for (const one of ["counts", "only", "branches"]) {
+    const odd = Object.assign(Object.create(view), { [one]: { k0: view[one].k0 } }); // k1's is gone
+    odd.press("delete");
+    expect([one, sent.remove.map((it) => it.key), sent.skip]).toEqual([one, ["k0"], ["w1"]]);
+    odd.press("force");
+    expect([one, sent.remove.map((it) => [it.key, it.force]), sent.skip]).toEqual([one, [["k0", false], ["k1", one === "counts"]], []]);
+  }
+});
+
+// ---- What Spaces does with what a button sent ----
+
+// Spaces' own code, with `exec` for its Git -> the Git commands it ran, and its notices.
+async function swept(exec = async () => ({ code: 0, stdout: "", stderr: "" })) {
+  const ran = [], notices = [];
+  Object.assign(stand.herdr, { notify: (n) => notices.push(n), shared: (key) => (key === "spaces.sweep" ? sent : undefined),
+    exec: async (cmd, args, o) => { ran.push([cmd, ...args]); return exec(cmd, args, o); } });
+  await Object.assign(Object.create(Spaces.prototype), { git: {}, pending: new Set(), refreshing: true }).sweep({});
+  return { ran, notices };
+}
+const removal = (path, force) => ["git", "-C", path, "worktree", "remove", ...(force ? ["--force"] : []), path];
+
+test("Spaces does only what a button sent: it never removes a worktree that Delete skipped, forces only the changed ones, and says which it skipped", async () => {
+  // Nothing to lose: 0, 6 (detached, no commits) and 7 (its branch keeps its commits). Could lose work: changes, a failed
+  // `status`, a failed commits check, an unknown branch, and detached with commits.
+  const checks = [[CLEAN, count(0)], [CHANGED, count(0)], [BROKEN, count(0)], [CLEAN, FAILED[1]], [CLEAN, count(0), NO_HEAD[3]], [CLEAN, count(2), DETACHED], [CLEAN, count(0), DETACHED], [CLEAN, count(2)]];
+  const { view, done } = checked(checks), removes = (...which) => which.map(([i, force]) => removal(`/nowhere/${i}`, force));
+  await done;
+  view.ask();
+  expect(view.asking.list.map(([label]) => label)).toEqual(["Delete all 8 permanently", "Back", "Delete the other 3"]);
+  view.press("delete");
+  expect(await swept()).toEqual({ ran: removes([0], [6], [7]), notices: [{ title: "Deleted 3 worktrees", body: "Skipped 5 that could lose work: w1, w2, w3, w4, w5.", level: "warning" }] });
+  view.press("force");
+  expect(await swept()).toEqual({ ran: removes([0], [1, true], [2, true], [3], [4], [5], [6], [7]), notices: [{ title: "Deleted 8 worktrees", body: "", level: "success" }] });
+  expect(await swept()).toEqual({ ran: [], notices: [] }); // once: what was sent is gone
+});
+
+test("real Git: Delete removes only the worktrees with nothing to lose, and the others keep their commits and files; then the red button removes them, with --force only for the changed one", async () => {
+  await inClone(async (exec, git, add) => {
+    const paths = { kept: await add("kept", "-b", "kept"), loose: await add("loose", "--detach"), lost: await add("lost", "--detach"), changed: await add("changed", "-b", "changed"), orphan: await add("orphan", "--detach") };
+    const { kept, loose, lost, changed, orphan } = paths, clone = join(dirname(dirname(kept)), "clone"), at = {};
+    for (const name of ["kept", "lost", "changed", "orphan"]) {
+      await commit(git, paths[name]);
+      at[name] = await git(paths[name], "rev-parse", "HEAD");
+    }
+    await git(orphan, "switch", "-q", "--orphan", "new"); // HEAD names a branch that doesn't exist: its commit is on no branch
+    writeFileSync(join(changed, "new.txt"), "new\n");
+    const items = [listed(kept, "kept"), listed(loose, null), listed(lost, null), listed(changed, "changed"), listed(orphan, "new")];
+    const left = async () => (await git(clone, "worktree", "list", "--porcelain")).split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.split("/").pop()).sort();
+    const refs = (commit) => git(clone, "for-each-ref", "--contains", commit, "--format=%(refname)");
+    const asked = async (ticked) => {
+      const { view, done } = opened(ticked, exec);
+      await done;
+      view.ask();
+      return view;
+    };
+    const first = await asked(items);
+    expect(first.asking.list.map(([label]) => label)).toEqual(["Delete all 5 permanently", "Back", "Delete the other 2"]);
+    first.press("delete");
+    expect(await swept(exec)).toEqual({ ran: [removal(kept), removal(loose)],
+      notices: [{ title: "Deleted 2 worktrees", body: "Skipped 3 that could lose work: its folder, changed, new.", level: "warning" }] });
+    expect(await left()).toEqual(["changed", "clone", "lost", "orphan"]);
+    // A branch, its own worktree's HEAD, or (the orphan's) its worktree's log still has each commit.
+    expect([await refs(at.kept), await refs(at.changed), await git(lost, "rev-parse", "HEAD"), await git(changed, "status", "--porcelain")])
+      .toEqual(["refs/heads/kept", "refs/heads/changed", at.lost, "?? new.txt"]);
+    expect(readFileSync(join(clone, ".git", "worktrees", "orphan", "logs", "HEAD"), "utf8")).toContain(at.orphan);
+    const rest = await asked(items.slice(2));
+    expect(rest.asking.list.map(([label]) => label)).toEqual(["Delete all 3 permanently", "Back"]);
+    rest.press("force");
+    expect(await swept(exec)).toEqual({ ran: [removal(lost), removal(changed, true), removal(orphan)], notices: [{ title: "Deleted 3 worktrees", body: "", level: "success" }] });
+    expect([await left(), await refs(at.lost), await refs(at.orphan), await refs(at.changed)]).toEqual([["clone"], "", "", "refs/heads/changed"]); // as the question said
+  });
+}, 60000);

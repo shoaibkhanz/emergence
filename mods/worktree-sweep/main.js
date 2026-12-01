@@ -3,18 +3,18 @@
 // checkbox, the branch, its repo (and "open" / "archived"), its state and Open (O: go there, to look first). The
 // state: uncommitted changes, counted here with `git status --porcelain` (red dot and count), and the commits check's
 // mark (amber dot), or both; "…" for a check that hasn't ended; "clean" when neither. ↑/↓ move, Space or a click
-// ticks, ↵ asks once each ticked one's checks end: the line under the list turns into the question (red for a risk)
-// and the buttons into Back (selected), Delete N clean and, at the far left in red, Delete permanently, including N
-// with changes (←/→/Tab as confirm-safe; they wrap when they don't fit). The plan (lib.js) goes to Spaces in shared
-// "spaces.sweep", then spaces-plus.sweep removes them (it outlives this dialog): plain `git worktree remove`, --force
-// only for the changed ones and only on the red choice. Never a branch. Closing gives the keyboard back (shared
-// emergence.over).
+// ticks, ↵ asks once each ticked one's checks end: the line under the list turns into the question (red if any could
+// lose work: changes, commits on no branch, or a check that failed) and the buttons into Back (selected), Delete, which
+// skips those ("Delete the other N"), and, at the far left in red, Delete all N permanently (←/→/Tab as confirm-safe;
+// they wrap when they don't fit). The plan (lib.js) goes to Spaces in shared "spaces.sweep", then spaces-plus.sweep
+// removes them (it outlives this dialog): plain `git worktree remove`, --force only for the changed ones and only on
+// the red choice. Never a branch. Closing gives the keyboard back (shared emergence.over).
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
-import { step, tick, plan, tally, question, risky, choices, headOf, onlyHereArgs, onlyHereCount, commitsMark } from "./lib.js";
+import { step, tick, plan, tally, question, choices, headOf, onlyHereArgs, onlyHereCount, commitsMark } from "./lib.js";
 
 // Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
 // folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
@@ -49,9 +49,13 @@ export default class WorktreeSweep extends View {
 
   async close() { this.dialog.closed(); }
 
+  // What a button does with the ticked ones (lib.js plan).
+  plan(force) { return plan(props()?.items ?? [], this.ticked, this.counts, this.only, this.branches, force); }
+
+  // How many are ticked, and how many of them Delete skips: they could lose work.
   picked() {
-    const p = plan(props()?.items ?? [], this.ticked, this.counts, false);
-    return { n: p.remove.length + p.skip.length, d: p.skip.length };
+    const p = this.plan(false);
+    return { n: p.remove.length + p.skip.length, r: p.skip.length };
   }
 
   // Whether ↵ and Delete… can ask: something's ticked, and the `status` and commits check of each one ticked have
@@ -61,13 +65,13 @@ export default class WorktreeSweep extends View {
   }
 
   ask() {
-    const { n, d } = this.picked();
-    if (this.ready()) this.asking = choices(n, d);
+    const { n, r } = this.picked();
+    if (this.ready()) this.asking = choices(n, r);
   }
 
   press(what) {
     if (what === "back") { this.asking = null; return; }
-    const p = plan(props().items, this.ticked, this.counts, what === "force");
+    const p = this.plan(what === "force");
     setShared("spaces.sweep", { at: Date.now(), remove: p.remove, skip: p.skip.map((it) => it.label) });
     this.dialog.dismiss();
     run("spaces-plus.sweep");
@@ -95,7 +99,7 @@ export default class WorktreeSweep extends View {
     this.dialog.dismiss(true); // went: Open took you there
   }
 
-  // A row's state: its changes (the caution: Delete skips it unless forced), its commits mark, or both. It's "clean"
+  // A row's state: its changes (the caution: only the red button removes it), its commits mark, or both. It's "clean"
   // only once both checks say so. Until `status` ends it's "…", and until the commits check ends it has a "…": alone
   // with no changes, or after them ("1 change · …"), so a row never looks finished before it is.
   state(it, i, t) {
@@ -130,8 +134,7 @@ export default class WorktreeSweep extends View {
   }
 
   render() {
-    const t = theme(), items = props()?.items ?? [], a = this.asking, { n } = this.picked(), ready = this.ready();
-    const said = [items, this.ticked, this.counts, this.only, this.branches];
+    const t = theme(), items = props()?.items ?? [], a = this.asking, { n, r } = this.picked(), ready = this.ready();
     // The question's buttons appear where Delete… was clicked, so each ignores the rest of a double-click (a click
     // counted above 1). A click with no count, or 0, isn't the mouse's: it works.
     const choose = (what) => (e, cx) => { if (e?.click_count > 1) return; this.press(what); cx.notify(); };
@@ -157,8 +160,8 @@ export default class WorktreeSweep extends View {
           .children(items.map((it, i) => this.row(it, i, t)))))
       .child(v_flex().flex_none().gap(10)
         // at least two lines tall, so nothing moves when it needs the second; with more, it grows and the list shrinks
-        .child(div().min_h(32).flex_none().text_size(12).line_height("16px").text_color(a && risky(...said) ? t.blocked : t.muted)
-          .child((a ? question : tally)(...said)))
+        .child(div().min_h(32).flex_none().text_size(12).line_height("16px").text_color(a && r ? t.blocked : t.muted)
+          .child((a ? question : tally)(items, this.ticked, this.counts, this.only, this.branches)))
         .child(h_flex().flex_wrap().gap(8).children(row)));
   }
 }

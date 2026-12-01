@@ -174,11 +174,11 @@ export function sweepItems(trees, opens, archived = {}) {
   });
 }
 
-// The notice after a bulk delete: labels removed, labels skipped (uncommitted changes), [label, git's error] refused.
-// Never that branches stay: nothing has just read them.
+// The notice after a bulk delete: labels removed, labels skipped (they could lose work: changes, commits on no branch,
+// or a check that failed), [label, git's error] refused. Never that branches stay: nothing has just read them.
 export function sweepReport(removed, skipped, failed) {
   const n = removed.length;
-  const body = [skipped.length ? `Skipped ${skipped.length} with uncommitted changes: ${skipped.join(", ")}.` : "",
+  const body = [skipped.length ? `Skipped ${skipped.length} that could lose work: ${skipped.join(", ")}.` : "",
     ...failed.map(([label, err]) => `Couldn't delete ${label}: ${err.replace(/\.$/, "")}.`)].filter(Boolean).join(" ");
   return { title: n ? `Deleted ${n} worktree${n === 1 ? "" : "s"}` : "No worktrees deleted", body,
     level: failed.length ? "error" : skipped.length ? "warning" : "success" };

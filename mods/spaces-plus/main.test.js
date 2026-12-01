@@ -203,7 +203,7 @@ test("the bulk delete's notice never says that branches stay, and still says wha
     await view.sweep({});
   }
   const gone = { title: "Deleted 1 worktree", body: "", level: "success" };
-  expect(notices).toEqual([gone, gone, { ...gone, body: "Skipped 1 with uncommitted changes: c. Couldn't delete locked: fatal: locked.", level: "error" }]);
+  expect(notices).toEqual([gone, gone, { ...gone, body: "Skipped 1 that could lose work: c. Couldn't delete locked: fatal: locked.", level: "error" }]);
 });
 
 // ---- Which branch delete and archive say, with real Git in ordinary worktrees of the test's own clone ----
