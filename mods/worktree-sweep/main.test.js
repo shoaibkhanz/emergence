@@ -50,7 +50,7 @@ test("the folder's programs never run, and a failed check is skipped or said, ne
     expect(await programsRun(check(), true, ssh)).toEqual({ ran: ["status", "rev-list"], refused: [] }); // they would, without the option
     for (const [head, refused] of [[null, ["symbolic-ref", "status"]], [ON, ["status", "rev-list"]]]) {
       expect(await programsRun(check(head), false, ssh)).toEqual({ ran: [], refused });
-      expect([view.counts, view.only]).toEqual([{ k: null }, { k: null }]);
+      expect([view.branches, view.counts, view.only]).toEqual([head ? { k: "main" } : {}, { k: null }, { k: null }]); // unknown is missing, never null (detached)
       expect(plan(items, view.ticked, view.counts, false)).toEqual({ remove: [], skip: items });
     }
   }
