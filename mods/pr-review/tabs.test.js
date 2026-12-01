@@ -2,7 +2,7 @@
 // loses nothing. Through the real init() and render() (tabs-setup.js says how). Their keys, the header and the window
 // are in tabs-header.test.js.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
-import { w, view, cx, NOW, kindOf, begin, end } from "./changes-setup.js";
+import { w, view, cx, NOW, kindOf, hold, begin, end } from "./changes-setup.js";
 import { byId, calls, val } from "../sidebar-setup.js";
 import { ONE_COMMIT, pr, go, frame, draw, show, copy, press, pick, pickFile, ask, link, later, key, says, forge, ours } from "./tabs-setup.js";
 
@@ -188,6 +188,23 @@ describe("each tab needs only its own", () => {
     await later(10000);
     expect(forge(n)).toEqual([]);
     w.saved["pr-review.window"] = null;
+    await show();
+    expect(forge(n).map((line) => line.split(" ")[1]).sort()).toEqual(["graphql", "list"]);
+  });
+
+  test("hidden while on Changes, going back to Pull requests still reads once, after it has found its repo", async () => {
+    await go();
+    await press("rail-1");
+    await pick("changes");
+    w.hidden = true;
+    await later(10000);
+    w.hidden = false;
+    await show();
+    const slow = hold(), top = w.git["rev-parse"], n = w.runs.length;
+    w.git["rev-parse"] = () => slow;
+    await pick("prs");
+    expect(forge(n)).toEqual([]);
+    slow.answer(top({ cwd: w.cwd }));
     await show();
     expect(forge(n).map((line) => line.split(" ")[1]).sort()).toEqual(["graphql", "list"]);
   });
