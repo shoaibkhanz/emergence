@@ -1,8 +1,9 @@
 """For tests: an ordinary clone whose kit/ folder is, by its committed files, also a Git folder. Git run in kit/ uses
 kit/config, which the repo's author wrote. Its programs only add their name to <root>/ran: a clean filter (status),
-and the "download" Git starts for a commit that isn't there (anything that reads kit's other branches).
+and the "download" Git starts for a commit that isn't there (anything that reads kit's other branches): an uploadpack
+or, with ssh, an sshCommand.
 
-`python3 hostile_repo.py ROOT` makes one in ROOT (an empty temporary folder), for the JavaScript tests (hostile-repo.js).
+`python3 hostile_repo.py ROOT [ssh]` makes one in ROOT (an empty temporary folder), for the JavaScript tests (hostile-repo.js).
 Both are here, not in mods/: install.sh links every folder in mods/, so it would link this file's __pycache__ there.
 """
 from __future__ import annotations  # Python 3.9
@@ -36,13 +37,23 @@ CONFIG = """[core]
 [filter "x"]
  clean = "echo clean >> '{ran}'; cat"
 [remote "origin"]
- url = ./nowhere
  fetch = +refs/heads/*:refs/remotes/origin/*
  promisor = true
- uploadpack = "echo download >> '{ran}'; false"
 [branch "main"]
  remote = origin
  merge = refs/heads/main
+"""
+UPLOADPACK = """[remote "origin"]
+ url = ./nowhere
+ uploadpack = "echo download >> '{ran}'; false"
+"""
+# An ssh address only makes Git start sshCommand, from this same file: never the real ssh, and nothing connects.
+SSH = """[remote "origin"]
+ url = ssh://nowhere.invalid/repo
+[core]
+ sshCommand = "echo ssh >> '{ran}'; false"
+[protocol "ssh"]
+ allow = always
 """
 
 
@@ -57,7 +68,7 @@ def put(path: str, text: str) -> None:
         f.write(text)
 
 
-def build(root: str) -> str:
+def build(root: str, ssh: bool = False) -> str:
     """The clone's kit/ folder."""
     def git(cwd: str, *args: str) -> None:
         RUN(["git", *args], cwd=cwd, env=env(root), check=True, capture_output=True, timeout=20)
@@ -70,7 +81,7 @@ def build(root: str) -> str:
     git(kit, "--git-dir=.", "--work-tree=.", "add", "f.txt")
     git(kit, "--git-dir=.", "--work-tree=.", "commit", "-qm", "one")
     put(os.path.join(kit, ".gitattributes"), "*.txt filter=x\n")
-    put(os.path.join(kit, "config"), CONFIG.format(ran=os.path.join(root, "ran")))
+    put(os.path.join(kit, "config"), (CONFIG + (SSH if ssh else UPLOADPACK)).format(ran=os.path.join(root, "ran")))
     for ref in ("refs/heads/other", "refs/remotes/origin/main"):
         put(os.path.join(kit, ref), ABSENT + "\n")
     git(author, "init", "-q", "--template=")
@@ -121,4 +132,4 @@ def programs_run(use: Callable[[str], Any], unprotected: bool = False) -> list[s
 
 
 if __name__ == "__main__":
-    print(build(os.path.realpath(sys.argv[1])))
+    print(build(os.path.realpath(sys.argv[1]), ssh="ssh" in sys.argv[2:]))

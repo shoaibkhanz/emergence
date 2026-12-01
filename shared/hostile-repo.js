@@ -16,11 +16,11 @@ const subcommand = (args) => {
 };
 
 // Runs use(kit, exec), exec standing in for Herdr's, in a new clone -> the Git commands that ran one of kit's programs.
-// unprotected: with OPTION taken out, to see that they would. Any program but git (and test -d) isn't installed.
-export async function programsRun(use, unprotected = false) {
+// unprotected: with OPTION taken out, to see that they would. ssh: the download is an sshCommand. Any program but git (and test -d) isn't installed.
+export async function programsRun(use, unprotected = false, ssh = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "hostile-repo-")));
   try {
-    const made = run(["python3", "-B", join(import.meta.dir, "hostile_repo.py"), root], root, { PATH: process.env.PATH, HOME: root });
+    const made = run(["python3", "-B", join(import.meta.dir, "hostile_repo.py"), root, ...(ssh ? ["ssh"] : [])], root, { PATH: process.env.PATH, HOME: root });
     if (made.code !== 0) throw new Error(made.stderr);
     const kit = made.stdout.trim(), log = join(root, "ran"), hits = [];
     const env = { PATH: process.env.PATH, HOME: join(root, "home"), GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
