@@ -60,13 +60,32 @@ included); the rest is side requests Claude Code doesn't write to the transcript
 A repo can commit ordinary files (`HEAD`, `config`, `objects/`, `refs/`) that also make one of its folders a Git
 folder. Git run there uses the author's committed config, so some commands run the author's programs (filters, hooks,
 fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
-ahead/behind and branch reads and its delete and archive `status`, the bulk delete's `status`, the graph's
-ahead/behind and `subagents.py`'s `status`, and `output.py`'s `log` and `show`. It isn't on Jump's branch dates (Git
-would refuse a real bare repo too, and Jump would lose its order) or the two "commits only here" checks before a
-delete or archive (a failed one drops its warning), so those can still run a program. The other commands ran nothing
-in the tests. Git older than 2.38 isn't protected. Git can't tell this from a repo whose work folder you set yourself
-(`core.worktree`): opened from inside its Git folder, it loses its worktree list, ahead/behind, change counts and
-Usage commits. Tests: `shared/hostile_repo.py`. PR review isn't covered here.
+ahead/behind and branch reads, Jump's branch dates, `status` and the "commits only here" check before a delete or
+archive (Spaces and the bulk delete), the graph's ahead/behind and `subagents.py`'s `status`, and `output.py`'s `log`
+and `show`. The other commands ran nothing in the tests, so they don't have it. Tests: `shared/hostile_repo.py`.
+
+The sidebar's Git card (#46) and PR review (#48) are protected in their own pull requests: none of the three is
+enough by itself.
+
+A "commits only here" check that fails never counts as 0. Unless Git exits with 0 and prints only a whole number
+(`onlyHereCount` in each mod's lib.js), Spaces' dialogs say "Couldn't check for commits that are only here.". In the
+bulk delete, a worktree with no changes says "commits not checked" instead of "clean", and the line under the list
+and the question say how many ("2 not checked for commits only there"). With that, the question's other words get
+shorter to stay on one line at 680. The buttons, the skipped worktrees and `--force` still go by `status` alone. A
+worktree with no commits yet can't be checked either, so it says so too.
+
+Limits:
+- **Real bare repos:** Git refuses one when it's found from a folder inside it. With a pane there, Jump still lists
+  its branches, but without dates, so not newest first. Its worktrees, opened themselves, aren't affected.
+- **Your own `core.worktree` repo, opened from inside its Git folder:** Git can't tell it from this attack. It loses
+  Spaces' worktree list (the bulk delete's too), ahead/behind in Spaces and the graph, Jump's dates, the graph's
+  uncommitted marks and Usage's commits. Delete says "Couldn't check", and archive can't count its changes or the
+  commits that are only there, and says so.
+- **Git older than 2.38** doesn't have the option, so it isn't protected.
+- **A linked worktree made from such a folder** is found through its `.git` file, so the option probably doesn't help
+  there (not tested).
+- **Ordinary partial clones:** Git can still download what's missing from their remote.
+- **Programs you set up** yourself (filters, hooks, fsmonitor, in your own or the clone's own config) still run.
 
 ## GitLab in the PRs panel
 

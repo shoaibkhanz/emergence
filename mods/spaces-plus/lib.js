@@ -127,8 +127,16 @@ export function forceWarn(n) {
 // be left behind.)
 export const onlyHereArgs = (branch) => ["rev-list", "--count", "HEAD", "--not", "--remotes", ...(branch ? [`--exclude=${branch}`] : []), "--branches"];
 
-// The amber line on a delete or archive confirm for those commits (n from onlyHereArgs; null: none or unknown).
+// onlyHereArgs' exec result -> how many commits; null: couldn't check (it failed, or its output isn't a number to
+// trust), which is never 0. worktree-sweep lib has both, and null's words below (a test keeps them equal).
+export function onlyHereCount(r) {
+  const n = r.code === 0 && /^\d+\n?$/.test(r.stdout) ? Number(r.stdout) : null;
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+// The amber line on a delete or archive confirm for those commits (n from onlyHereCount), or null when there are none.
 export function keptNote(n, branch) {
+  if (n === null) return "Couldn't check for commits that are only here.";
   if (!n) return null;
   const c = `${n} commit${n === 1 ? "" : "s"}`;
   return branch ? `${c} ${n === 1 ? "is" : "are"} only on ${branch}: not pushed or merged. The branch keeps ${n === 1 ? "it" : "them"}.`

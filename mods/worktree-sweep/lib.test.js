@@ -1,6 +1,8 @@
 import { test, expect } from "bun:test";
 import { step, tick, plan, tally, question, choices, onlyHereArgs } from "./lib.js";
+import * as sweep from "./lib.js";
 import * as spaces from "../spaces-plus/lib.js";
+import { count, NO_COUNT } from "../stand-ins.js";
 
 const items = [{ key: "a", label: "a" }, { key: "b", label: "b" }, { key: "c", label: "c" }, { key: "d", label: "d" }];
 const counts = { a: 0, b: 3, c: null }; // c: git couldn't tell; d: not known yet
@@ -60,4 +62,45 @@ test("commits only on a branch: the tally and the question say the branches keep
 test("onlyHereArgs: the same git question as Spaces' (mods can't import each other)", () => {
   expect(onlyHereArgs("feat/x")).toEqual(spaces.onlyHereArgs("feat/x"));
   expect(onlyHereArgs(null)).toEqual(spaces.onlyHereArgs(null));
+});
+
+test("onlyHereCount: a whole number, else null, never 0; the same as Spaces', with the same words for null", () => {
+  for (const { onlyHereCount } of [sweep, spaces]) {
+    for (const n of [0, 1, 12]) expect(onlyHereCount(count(n))).toBe(n);
+    for (const r of NO_COUNT) expect([r, onlyHereCount(r)]).toEqual([r, null]);
+  }
+  expect(sweep.UNCHECKED).toBe(spaces.keptNote(null, "feat/x"));
+});
+
+test("failed checks for commits: the tally says how many, with the known counts", () => {
+  const items = ["a", "b", "c", "d"].map((key) => ({ key })), counts = { a: 0, b: 0, c: 2, d: 0 }, only = { a: null, b: 1, c: null, d: 0 };
+  expect(tally(items, new Set(["a"]), counts, only)).toBe("1 ticked · 1 not checked for commits only there");
+  expect(tally(items, new Set(["a", "b", "d"]), counts, only)).toBe("3 ticked · 1 not checked for commits only there; 1 has some");
+  expect(tally(items, new Set(["a", "b", "c"]), counts, only)).toBe("3 ticked · 1 with uncommitted changes · 2 not checked for commits only there; 1 has some");
+  expect(tally(items, new Set(["d"]), counts, only)).toBe("1 ticked"); // the unticked aren't counted
+});
+
+test("failed checks for commits: the question says how many, with the known counts or the changes", () => {
+  expect(question(1, 0, 0, 1)).toBe("Delete 1 worktree? Their folders go; their branches stay. 1 not checked for commits only there.");
+  expect(question(3, 0, 1, 2)).toBe("Delete 3 worktrees? Their branches stay. 2 not checked for commits only there; 1 has some.");
+  expect(question(5, 0, 2, 1)).toBe("Delete 5 worktrees? Their branches stay. 1 not checked for commits only there; 2 have some.");
+  expect(question(1, 1, 0, 1)).toBe("Delete 1 worktree? It has uncommitted changes. 1 not checked for commits only there.");
+  expect(question(2, 2, 1, 1)).toBe("Delete 2 worktrees? All have uncommitted changes. 1 not checked for commits only there.");
+  expect(question(3, 1, 1, 2)).toBe("Delete 3? 1 has uncommitted changes: Delete skips it. 2 not checked for commits only there.");
+});
+
+// A line has 632 px at 680 (24 px of padding a side). The longest here, at 12 px, took 600 in macOS's own font.
+test("failed checks for commits: the question and the tally stay on one line, with the changes and the failed checks", () => {
+  const some = [1, 2, 10, 98, 998, 999], upTo = (n) => [0, ...some.filter((x) => x <= n)];
+  for (const n of some) for (const d of upTo(n)) for (const u of upTo(n).slice(1)) for (const c of upTo(n - u)) {
+    const q = question(n, d, c, u), changes = !d ? "Delete" : d < n ? `${d} ha` : n === 1 ? "It has uncommitted" : "All have uncommitted";
+    const key = (i) => ({ key: i }), items = Array.from({ length: n }, (_x, i) => key(i)), ticked = new Set(items.map((it) => it.key));
+    const line = tally(items, ticked, items.map((_x, i) => (i < d ? 1 : 0)), items.map((_x, i) => (i < u ? null : i < u + c ? 1 : 0)));
+    for (const text of [q, line]) {
+      expect(text.length).toBeLessThanOrEqual(100);
+      expect(text).toContain(`${u} not checked for commits only there`);
+    }
+    expect(q).toContain(changes);
+    if (d) expect(line).toContain(`${d} with uncommitted changes`);
+  }
 });

@@ -211,7 +211,7 @@ test("onlyHereArgs: commits on HEAD that no remote and no other local branch has
 
 test("keptNote: the amber line saying where a clean worktree's unshared commits stay", () => {
   expect(keptNote(0, "feat/x")).toBeNull();
-  expect(keptNote(null, "feat/x")).toBeNull();
+  for (const branch of ["feat/x", null]) expect(keptNote(null, branch)).toBe("Couldn't check for commits that are only here."); // unknown isn't none
   expect(keptNote(1, "feat/x")).toBe("1 commit is only on feat/x: not pushed or merged. The branch keeps it.");
   expect(keptNote(3, "feat/x")).toBe("3 commits are only on feat/x: not pushed or merged. The branch keeps them.");
   expect(keptNote(2, null)).toBe("2 commits here are on no branch or remote: deleting leaves them behind.");

@@ -8,6 +8,11 @@ const el = new Proxy(() => el, { get: (_t, k) => (...a) => { if (k === "child" &
 export const colors = new Proxy({}, { get: () => "#808080" });
 export const stand = { herdr: {}, input: null, said: [], bars: [] };
 
+// exec's answers when asked for a count: count(n) is one; none of NO_COUNT is (git failed, odd output, too big).
+export const count = (n) => ({ code: 0, stdout: `${n}\n` });
+export const NO_COUNT = [{ code: 1 }, { code: 128, stdout: "0\n" }, { code: null, stdout: "0\n" }, { code: 0 },
+  ...["", "\n", " 3\n", "3 4", "3\n4\n", "-1\n", "+1\n", "1.5\n", "1e3\n", "0x10\n", "9007199254740992\n"].map((stdout) => ({ code: 0, stdout }))];
+
 const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "keys", "knownAgents", "layout", "machines",
   "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "settings", "shared", "spaces", "terminals", "theme",
   "watchFolder", "window"];

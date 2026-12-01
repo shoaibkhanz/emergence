@@ -9,7 +9,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
-import { parseWorktrees, parseTrack, mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD, hintOf } from "./lib.js";
+import { parseWorktrees, parseTrack, mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, onlyHereCount, keptNote, HEADER_H, ROW_H, SUB_ROW_H, LIST_PAD, hintOf } from "./lib.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -316,8 +316,8 @@ export default class Spaces extends View {
     const { on, path, label, space, branch } = target;
     const [st, only] = await Promise.all([
       exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
-      exec("git", ["-C", path, ...onlyHereArgs(branch)], { on }).catch(() => ({ code: 1 }))]);
-    const note = keptNote(only.code === 0 ? Number(only.stdout.trim()) : null, branch); // where unshared commits stay
+      exec("git", [...SAFE, "-C", path, ...onlyHereArgs(branch)], { on }).catch(() => ({ code: 1 }))]);
+    const note = keptNote(onlyHereCount(only), branch); // where unshared commits stay, or that it couldn't check
     if (kind === "delete") {
       if (st.code !== 0) return notify({ title: `Couldn't check ${label}`, body: st.stderr.trim(), level: "error" });
       if (st.stdout.trim()) return notify({ title: `${label} has uncommitted changes`, body: "Not deleted. → archives it, or deletes it permanently.", level: "warning" });

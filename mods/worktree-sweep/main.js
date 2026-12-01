@@ -11,7 +11,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
-import { step, tick, plan, tally, question, choices, onlyHereArgs } from "./lib.js";
+import { step, tick, plan, tally, question, choices, onlyHereArgs, onlyHereCount, UNCHECKED } from "./lib.js";
 
 // Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
 // folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
@@ -25,15 +25,16 @@ export default class WorktreeSweep extends View {
     const keys = new Set((props()?.items ?? []).map((it) => it.key));
     this.ticked = new Set((props()?.ticked ?? []).filter((k) => keys.has(k)));
     this.counts = {};
-    this.only = {}; // key -> commits only on its branch (the branch keeps them)
+    this.only = {}; // key -> commits only on its branch (the branch keeps them); null: couldn't check; missing: not yet
     this.cur = Math.max(0, (props()?.items ?? []).findIndex((it) => this.ticked.has(it.key))); // on the row it was opened from
     this.asking = null; // the confirm's { list, sel } while it asks
     for (const it of props()?.items ?? []) cx.spawn(async (cx) => {
       const st = await exec("git", [...SAFE, "-C", it.path, "status", "--porcelain"], { on: it.on }).catch(() => ({ code: 1 }));
       this.counts = { ...this.counts, [it.key]: st.code === 0 ? st.stdout.split("\n").filter(Boolean).length : null };
       cx.notify();
-      const only = await exec("git", ["-C", it.path, ...onlyHereArgs(it.branch)], { on: it.on }).catch(() => ({ code: 1 }));
-      if (only.code === 0) { this.only = { ...this.only, [it.key]: Number(only.stdout.trim()) }; cx.notify(); }
+      const only = await exec("git", [...SAFE, "-C", it.path, ...onlyHereArgs(it.branch)], { on: it.on }).catch(() => ({ code: 1 }));
+      this.only = { ...this.only, [it.key]: onlyHereCount(only) };
+      cx.notify();
     });
   }
 
@@ -41,8 +42,8 @@ export default class WorktreeSweep extends View {
 
   picked() {
     const items = props()?.items ?? [];
-    const p = plan(items, this.ticked, this.counts, false);
-    return { n: p.remove.length + p.skip.length, d: p.skip.length, c: items.filter((it) => this.ticked.has(it.key) && this.only[it.key] > 0).length };
+    const p = plan(items, this.ticked, this.counts, false), only = items.filter((it) => this.ticked.has(it.key)).map((it) => this.only[it.key]);
+    return { n: p.remove.length + p.skip.length, d: p.skip.length, c: only.filter((k) => k > 0).length, u: only.filter((k) => k === null).length };
   }
 
   // ↵ on the list: ask, once every ticked count is known.
@@ -82,12 +83,12 @@ export default class WorktreeSweep extends View {
   }
 
   row(it, i, t) {
-    const on = this.ticked.has(it.key), n = this.counts[it.key], cur = i === this.cur && !this.asking;
+    const on = this.ticked.has(it.key), n = this.counts[it.key], only = this.only[it.key], cur = i === this.cur && !this.asking;
     const tag = [it.repo, it.space ? "open" : "", it.archived ? "archived" : ""].filter(Boolean).join(" · ");
     const changes = n === undefined ? div().text_color(t.dim).child("…")
-      : n === 0 && this.only[it.key] > 0 ? h_flex().id(`wo-${i}`).gap(6).items_center().text_color(t.muted) // the branch keeps them
-        .tooltip(`${this.only[it.key]} commit${this.only[it.key] === 1 ? "" : "s"} only on ${it.branch ?? "no branch"}: not pushed or merged.`)
-        .child(div().size(6).rounded(3).bg(t.working)).child(`${this.only[it.key]} not merged`)
+      : n === 0 && (only > 0 || only === null) ? h_flex().id(`wo-${i}`).gap(6).items_center().text_color(t.muted) // the branch keeps them
+        .tooltip(only === null ? UNCHECKED : `${only} commit${only === 1 ? "" : "s"} only on ${it.branch ?? "no branch"}: not pushed or merged.`)
+        .child(div().size(6).rounded(3).bg(t.working)).child(only === null ? "commits not checked" : `${only} not merged`)
       : n === 0 ? div().text_color(t.dim).child("clean")
       : h_flex().gap(6).items_center().text_color(t.blocked) // the caution: Delete skips it unless forced
         .child(div().size(6).rounded(3).bg(t.blocked)).child(n === null ? "couldn't check" : `${n} change${n === 1 ? "" : "s"}`);
@@ -106,7 +107,7 @@ export default class WorktreeSweep extends View {
   }
 
   render() {
-    const t = theme(), items = props()?.items ?? [], a = this.asking, { n, d, c } = this.picked();
+    const t = theme(), items = props()?.items ?? [], a = this.asking, { n, d, c, u } = this.picked();
     const ready = n > 0 && [...this.ticked].every((k) => k in this.counts);
     const buttons = a
       ? a.list.map(([label, what], i) => dialogButton(t, `wb${i}`, label, a.sel === i, what === "force", (_e, cx) => { this.press(what); cx.notify(); }))
@@ -125,7 +126,7 @@ export default class WorktreeSweep extends View {
           .when(!items.length, (el) => el.child(div().p(8).text_color(t.dim).child("No worktrees to delete.")))
           .children(items.map((it, i) => this.row(it, i, t)))))
       .child(v_flex().flex_none().gap(10)
-        .child(div().h(18).truncate().text_size(12).text_color(a && d ? t.blocked : t.muted).child(a ? question(n, d, c) : tally(items, this.ticked, this.counts, this.only)))
+        .child(div().h(18).truncate().text_size(12).text_color(a && d ? t.blocked : t.muted).child(a ? question(n, d, c, u) : tally(items, this.ticked, this.counts, this.only)))
         .child(h_flex().gap(8).children(row)));
   }
 }
