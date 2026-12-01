@@ -210,14 +210,13 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     `git status --porcelain` (a 6px `blocked` dot and "3 changes" in `blocked`, else its commits ("1 on no branch") or
     "clean" `dim`; "couldn't check" counts as changed; changes and commits show together; "…" for a check that hasn't
     ended, as in "1 change · …", and never "clean" before both end). ↑/↓ move, Space or a click ticks, ↵ asks once
-    both checks of each ticked one end: the line under the list becomes the question
-    ("Delete 3? Delete skips 1: 1 with changes.") and the buttons Back (selected), Delete the other N, and at the far
-    left in red Delete all N permanently (←/→/Tab; as confirm-safe's, they ignore the rest of a double-click). Delete
-    skips any that could lose work (changes, commits on no branch, a failed check). Its `lib.js` decides
-    (`plan`, `choices`). The plan goes back in shared `spaces.sweep` and `spaces-plus.sweep` runs it (the
-    dialog is gone by then): `space.close` for open ones, then `git worktree remove` one at a time, `--force` only for
-    a changed one on the red choice, dropping removed ones from `spaces.archived`; a notice says what went, what was
-    skipped, what git refused (`sweepReport`). Never a branch.
+    both checks of each ticked one end: the line under the list becomes the question ("Delete 3? Delete skips 1: 1 with
+    changes.") and the buttons Back (selected), Delete the other N, and far left in red Delete all N permanently (one:
+    Delete permanently; ←/→/Tab; as confirm-safe's, ignore a double-click's rest). Delete skips any with changes, a
+    failed check or, detached, commits on no branch or remote (`lib.js` `plan`, `choices`). The plan goes back in
+    shared `spaces.sweep` and `spaces-plus.sweep` runs it (the dialog is gone by then): `space.close` for open ones,
+    then `git worktree remove` one at a time, `--force` only for a changed one on the red choice, dropping removed ones
+    from `spaces.archived`; a notice says what went, what was skipped, what git refused (`sweepReport`). Never a branch.
   - Right-click on a worktree opens `row-menu` (Herdr's `menu` has fixed items): Open (greyed) or Rename and Close
     space (open), then Archive worktree… (→), Delete worktree… (←) and Delete worktrees… (⇧←), which run
     `spaces-plus.ask-archive` / `ask-delete` / `ask-sweep`; the target waits in `menuFor`. Main checkouts keep Herdr's space menu.

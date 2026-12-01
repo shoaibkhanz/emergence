@@ -119,16 +119,19 @@ safe.**
   dialog opens, and the bulk delete as its dialog opens. If a worktree is detached and gets a commit after that, either
   dialog can still say that its branch keeps that commit, or that its branch stays.
   A commit made after the commits check isn't counted, so neither dialog warns about it.
-- **Delete skips every ticked worktree that could lose work.** That's one with uncommitted changes, or whose
-  `status` failed; one whose commits couldn't be checked (an unknown branch counts); or a detached one with commits
-  on no branch. Commits that its own branch keeps aren't a risk. One rule in the bulk delete's lib.js (`atRisk`)
-  decides this for the plan, the buttons, the question and its colour, so they can't disagree. A check that's somehow
-  missing or odd when a button is pressed counts as a risk too. Delete removes only the others, still with plain
-  `git worktree remove`, so Git checks for changes again.
-- **The red button removes every ticked worktree.** It uses `--force` only for those with changes or a failed
-  `status`, as before: a clean one whose commits could be lost goes with a plain remove. It's there whenever any
-  ticked one could lose work, also when none has changes, so there's always a way to delete them on purpose. If all
-  could, there's only the red button and Back. Back is always selected first.
+- **Delete skips every ticked worktree that its checks find at risk.** That's one with uncommitted changes that
+  `git status` shows, or whose `status` failed; one whose commits couldn't be checked (an unknown branch counts); or a
+  detached one whose current history has commits on no branch or remote. Commits that its own branch keeps don't
+  count. "Could lose work" in the dialog and its notice means only this: **Delete can also remove other work, such as
+  git-ignored files, from a worktree that isn't at risk** (Limits, below). One rule in the bulk delete's lib.js
+  (`atRisk`) decides this for the plan, the buttons, the question and its colour, so they can't disagree. A check
+  that's somehow missing or odd when a button is pressed counts as a risk too. Delete removes only the others, still
+  with plain `git worktree remove`, so Git checks for changes again, but not for ignored files.
+- **The red button asks Git to remove every ticked worktree.** It uses `--force` only for those with changes or a
+  failed `status`, as before: one that's at risk only for its commits goes with a plain remove. It's there whenever
+  any ticked one is at risk, also when none has changes. If all are, there's only the red button and Back. Back is
+  always selected first. **Git can still refuse:** neither button uses `--force` for a clean worktree, so Git refuses
+  one with a submodule. It also refuses a locked one, even from the red button, which never uses `--force` twice.
 - **The buttons say** "Delete all N permanently" in red ("Delete permanently" for one), then Back, then "Delete N", or
   "Delete the other N" when Delete skips some. None says "clean" or "safe".
 - **The question says how many Delete skips, and why,** starting with what matters most: "Delete 5? Delete skips 4:
@@ -136,14 +139,14 @@ safe.**
   "with changes" takes the place of "changed or unchecked" when no `status` failed. One worktree can be in more than
   one part, so they can add up to more than the number skipped. When all could lose work, it's "Delete 2? All could
   lose work: …", and for one worktree there's a sentence for each reason, such as "It has commits on no branch." Then,
-  in every case, it says which have commits that a branch keeps. With nothing to lose, it's as it was: that the
+  in every case, it says which have commits that a branch keeps. With none at risk, it's as it was: that the
   folders go, and that their branches stay only when that's known for every ticked worktree (above), in the singular
   for one.
 - **The line under the list hasn't changed.** It starts with what matters most too: commits on no branch, changes
   ("changed or unchecked" if any `status` failed), failed commits checks, then commits that a branch keeps. It and
   the line of instructions at the top never say that branches stay, and nor does the notice afterwards, which says
   "Skipped N that could lose work: a, b." (with nothing skipped or refused, it's only its title).
-- **The question is red** if any ticked worktree could lose work, by the same rule. Otherwise, it's muted, as the line
+- **The question is red** if any ticked worktree is at risk, by the same rule. Otherwise, it's muted, as the line
   always is.
 - **Both are at least two lines tall, and grow if they need to,** so no words are cut off: the list gives up the room.
   The dialog is 70% of the window, so a line is `0.7 × window ÷ zoom − 48` px wide. The question's words have changed
@@ -162,13 +165,13 @@ safe.**
 - **A row's name has a tooltip** with its whole name and its path, because names that differ only at the end are cut
   off alike in a small window. A click on the name still ticks its row.
 - **A double-click never confirms the bulk delete.** A click on Delete… turns the buttons into the question's, and
-  Delete N, Delete the other N or (when all could lose work) Back appears where Delete… was. So each of the question's buttons, Back too, ignores a click that Herdr counts
+  Delete N, Delete the other N or (when all are at risk) Back appears where Delete… was. So each of the question's buttons, Back too, ignores a click that Herdr counts
   as the second or later of a double-click (`click_count` above 1). A first click works, and so does one with no
   count or 0 (a key's or a screen reader's): two slow clicks are two choices. Cancel, Delete…, the rows and Open still
   take every click, and the keys haven't changed (a second ↵ presses Back). Spaces' confirm ignores the same clicks
   on its buttons: opened from the right-click menu, it could appear under the second click of a double-click on the
   menu's item. Only stand-ins have tested this, not a real mouse.
-- `--force` still goes by `status` alone. When no ticked worktree's commits could be lost, the buttons (but for their
+- `--force` still goes by `status` alone. When no ticked worktree is at risk for its commits, the buttons (but for their
   words), the first selection and the skipped worktrees are as they were, by `status` alone.
 - **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them
   until Git cleans them up (by default, that can be any written over two weeks ago, even right after the delete),
@@ -193,22 +196,38 @@ safe.**
 - **Programs you set up** yourself (filters, hooks, fsmonitor, and diff, merge and other drivers, in your own or the
   clone's own config) still run.
 
-What the delete dialogs can't promise (the first four are also on `main`):
+What the delete dialogs can't promise. There may be other limits. `main` also removes the kinds of work listed first,
+and has the limits about remotes, symbolic refs, submodules and inner worktrees:
+- **Delete also removes work that its checks, and Git's own check, don't look for,** even when the bulk delete's row
+  says "clean". The red buttons remove it too:
+  - **Git-ignored files, such as `.env` or private notes.**
+  - **Commits made while detached, before switching back to a branch, or kept only by `refs/worktree/…`.** If nothing
+    else keeps them, no ref or log has them afterwards.
+  - **Files that `git status` can't see:** new ones with `status.showUntrackedFiles=no`, or edits to one marked with
+    `git update-index --assume-unchanged`.
+- **When every ticked worktree is at risk, there's no plain Delete,** so Tab goes from Back to the red button: ↵, Tab,
+  ↵ then asks Git to delete them all, with `--force` for those with changes or a failed `status`. On `main`, that
+  happens only when every one has changes or a failed `status`. Otherwise, Tab goes to plain Delete there.
 - **"On a remote" means this computer's last copy of it.** If the server's branch is gone, a later `fetch --prune` can
   remove the last thing that kept those commits.
 - **A branch that's a symbolic ref** to `HEAD`, or to a ref that goes with the worktree, counts as keeping them.
-- **Submodules:** Delete permanently also removes a submodule's own commits, even if the main repo's branch names
-  them. The dialog says nothing about them.
+- **Submodules:** a red button that uses `--force` (the archive's Delete permanently always does, and the bulk
+  delete's does for those with changes or a failed `status`) also removes a submodule's own commits, even if the main
+  repo's branch names them. The dialog says nothing about them.
 - **A worktree inside another's ignored folder:** deleting the outer one also deletes the inner one, with its unsaved
   files.
 - **Recovering commits isn't guaranteed** (above).
-- **A commit made between the checks and the delete isn't counted.** A worktree with nothing to lose when it was
-  checked is still removed by Delete if it has since been detached and given a commit: Git's own check, on a plain
-  remove, only sees uncommitted changes.
+- **A commit made between the checks and the delete isn't counted.** A worktree that wasn't at risk when it was
+  checked is still removed by Delete if it's detached by then and has since been given a commit: Git's own check, on
+  a plain remove, doesn't look for commits.
 - **In a short window, Back and Delete can be off the bottom while the red button still shows:** when they wrap, they
-  go under it, and the dialog doesn't scroll. Estimates, not seen: at zoom 1.2, whole buttons need a window about
-  248 px tall in one row, 305 wrapped and 350 with a four-line question; at zoom 1.3, about 269, 330 and 379. The
-  instructions add about 18 px more when they wrap. On `main` the buttons are in one row.
+  go under it, and the dialog doesn't scroll. These heights are only estimates: at zoom 1.2, whole buttons need a
+  window about 248 px tall in one row, 305 wrapped and 350 with a four-line question; at zoom 1.3, about 269, 330 and
+  379. The instructions add about 18 px more when they wrap. On `main` the buttons are in one row. In the demo, in
+  windows 800 px wide and 480, 400, 350 and 320 px tall (Herdr's smallest height is 320), every button was whole
+  inside the dialog. That doesn't show every zoom or question. At 320, a three-line question covered the list, and
+  350 had room for only about one row. At both, Herdr's own "herdr-core 0.1.23 is ready" message covered the bottoms
+  of Back and Delete: close it, or use a taller window. Real clicks weren't tried.
 - **The bulk delete starts one task for each worktree as it opens, and Herdr allows 1,024 at once** (`main` starts one
   for each too). In the demo (Herdr 0.1.18), it didn't open with 707 worktrees, so nothing could be deleted there. It
   isn't known how many it takes.
