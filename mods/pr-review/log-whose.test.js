@@ -3,12 +3,12 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSy
 import { join } from "node:path";
 import { READ } from "./git-read.js";
 import { fingerprint } from "./log-read.js";
-import { allowed, asks, gitFolder, subcommand } from "./log-setup.js";
+import { OLD_READ, allowed, asks, gitFolder, subcommand } from "./log-setup.js";
 
 // Whose worktree it is: fingerprint reads one only if its common Git folder is the log's own, in the same text.
 
 setDefaultTimeout(60000); // real Git is slow on a busy machine
-const { ROOT, calls, gitIn, make, newRepo, run } = gitFolder("log-whose-");
+const { ROOT, calls, gitIn, oldGitIn, make, newRepo, run } = gitFolder("log-whose-");
 const still = async () => {}; // a pause that doesn't wait
 const TOP = "true\n.git\n\n", REPO = "/r/.git\n"; // a stand-in's answers at the top of an ordinary repo
 const NFD = `cafe${String.fromCharCode(0x301)}`, NFC = NFD.normalize("NFC"); // one name in two Unicode forms, which a Mac takes for one folder
@@ -16,11 +16,10 @@ const stateOf = async (git, path) => JSON.parse(await fingerprint(git, [{ path }
 const unknown = (path) => [path, null, null, null];
 const ranStatus = (since) => calls.slice(since).some((args) => subcommand(args)[0] === "status");
 // `status` alone, as fingerprint ran it before either check: what a worktree would be taken for without them.
-const statusOnly = (dir) => gitIn(dir, (args, answer) => {
+const statusOnly = (dir, reader = gitIn) => reader(dir, (args, answer) => {
   const stdout = asks(args, "--show-prefix") ? TOP : asks(args, "--git-common-dir") ? REPO : null;
   return stdout ? { code: 0, stdout, stderr: "" } : answer();
 });
-const withBareOption = (dir) => gitIn(dir, (args) => run(dir, [...READ, "-c", "safe.bareRepository=explicit", ...args])); // as PR 2's READ will be
 const add = (from, path, ...options) => { // a worktree with a commit and a new file of its own
   make(from, ["worktree", "add", "-q", ...(options.length ? options : ["--detach"]), path]);
   make(path, ["commit", "-q", "--allow-empty", "-m", "w"]);
@@ -43,9 +42,9 @@ function seedFiles(to, names) {
   for (const name of names) cpSync(join(seed.dir, [".gitattributes", "f.t"].includes(name) ? "" : ".git", name), join(to, name), { recursive: true });
   if (names.includes("f.t")) writeFileSync(join(to, "f.t"), "2\n"); // changed, so `status` needs the filter
 }
-// With READ and with PR 2's option: the worktree is unknown, `status` never runs, and nor does the program.
+// With safe.bareRepository and without it: the worktree is unknown, `status` never runs, and nor does the program.
 async function neverRead(log, path) {
-  for (const git of [gitIn(log), withBareOption(log)]) {
+  for (const git of [gitIn(log), oldGitIn(log)]) {
     const since = calls.length;
     expect([await stateOf(git, path), ranStatus(since), ran()]).toEqual([unknown(path), false, false]);
   }
@@ -57,7 +56,7 @@ test("fingerprint: a worktree whose .git is gone, and whose own files are a Git 
   commit("one");
   g("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", `file://${source.dir}`, "inside"); commit("two");
   const inside = join(dir, "inside");
-  const places = [[dir, (n) => join(ROOT, `lost-beside${n}`)], [inside, (n) => join(dir, ".git/modules/inside", `live${n}`)]]; // PR 2's option doesn't cover the second
+  const places = [[dir, (n) => join(ROOT, `lost-beside${n}`)], [inside, (n) => join(dir, ".git/modules/inside", `live${n}`)]]; // safe.bareRepository doesn't cover the second
   let n = 0;
   for (const [log, at] of places) {
     for (const gone of ["removed", "an empty folder"]) {
@@ -67,7 +66,7 @@ test("fingerprint: a worktree whose .git is gone, and whose own files are a Git 
       rmSync(join(path, ".git"));
       if (gone !== "removed") mkdirSync(join(path, ".git"));
       await neverRead(log, path);
-      expect([gone, (await stateOf(statusOnly(log), path))[1], ran()]).toEqual([gone, seed.g("rev-parse", "HEAD"), true]); // so this can fail
+      expect([gone, (await stateOf(statusOnly(log, oldGitIn), path))[1], ran()]).toEqual([gone, seed.g("rev-parse", "HEAD"), true]); // so this can fail
     }
   }
 });
@@ -115,8 +114,10 @@ test("fingerprint: a worktree that leads to another repo is unknown, however it 
   };
   for (const [name, lead] of Object.entries(rows)) {
     const [log, path, theirs] = lead();
-    const since = calls.length;
-    expect([name, await stateOf(gitIn(log), path), ranStatus(since)]).toEqual([name, unknown(path), false]);
+    for (const git of [gitIn(log), oldGitIn(log)]) {
+      const since = calls.length;
+      expect([name, await stateOf(git, path), ranStatus(since)]).toEqual([name, unknown(path), false]);
+    }
     expect([name, (await stateOf(statusOnly(log), path))[1]]).toEqual([name, theirs]); // without the check, it's taken for the other repo
   }
 });
@@ -137,15 +138,15 @@ test("fingerprint: a Git folder that only leads to the log's own is unknown, so 
     const path = led(y);
     await neverRead(own.dir, path);
     expect([y, run(y, [...READ, "rev-parse", "--path-format=absolute", "--git-common-dir"]).stdout]).toEqual([y, `${own.dir}/.git\n`]);
-    expect([y, (await stateOf(statusOnly(own.dir), path))[1], ran()]).toEqual([y, seed.g("rev-parse", "HEAD"), true]); // so this can fail
+    expect([y, (await stateOf(statusOnly(own.dir, oldGitIn), path))[1], ran()]).toEqual([y, seed.g("rev-parse", "HEAD"), true]); // so this can fail
   }
   // y is a Git folder whose own commondir names the log's .git: inside it, Git gives the log's answer, with "." for its Git folder.
-  for (const y of [join(ROOT, "chain-y"), join(ROOT, "chain-hold/.git/modules/y")]) { // PR 2's option doesn't cover the second
+  for (const y of [join(ROOT, "chain-y"), join(ROOT, "chain-hold/.git/modules/y")]) { // safe.bareRepository doesn't cover the second
     const path = led(y);
     seedFiles(y, ["HEAD"]); writeFileSync(join(y, "commondir"), `${own.dir}/.git\n`);
     await neverRead(own.dir, path);
-    expect([y, run(y, [...READ, "rev-parse", "--git-dir", "--path-format=absolute", "--git-common-dir"]).stdout]).toEqual([y, `.\n${own.dir}/.git\n`]);
-    expect([y, (await stateOf(statusOnly(own.dir), path))[1], ran()]).toEqual([y, seed.g("rev-parse", "HEAD"), true]); // so this can fail
+    expect([y, run(y, [...OLD_READ, "rev-parse", "--git-dir", "--path-format=absolute", "--git-common-dir"]).stdout]).toEqual([y, `.\n${own.dir}/.git\n`]);
+    expect([y, (await stateOf(statusOnly(own.dir, oldGitIn), path))[1], ran()]).toEqual([y, seed.g("rev-parse", "HEAD"), true]); // so this can fail
   }
 });
 

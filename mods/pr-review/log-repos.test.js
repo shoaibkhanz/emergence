@@ -2,14 +2,14 @@ import { setDefaultTimeout, test, expect } from "bun:test";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { READ, defaultBase } from "./git-read.js";
+import { defaultBase } from "./git-read.js";
 import { findCommit, fingerprint, readBranches, readLog } from "./log-read.js";
 import { allowed, asks, gitFolder } from "./log-setup.js";
 
 // What a repo, or its settings, could make the Git log get wrong.
 
 setDefaultTimeout(30000); // real Git is slow on a busy machine
-const { ROOT, calls, gitIn, make, newRepo, run } = gitFolder("log-repos-");
+const { ROOT, calls, gitIn, oldGitIn, make, newRepo, run } = gitFolder("log-repos-");
 
 const none = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
 const still = async () => {}; // a pause that doesn't wait
@@ -306,8 +306,9 @@ test("a hostile repo: in a new clone and a linked worktree, no read runs or writ
   const { top, linked, update } = hostileClone();
   const paths = [top, linked];
   const before = snapshot(top);
-  for (const [dir, list] of [[top, paths], [linked, paths], [update, [update]]]) {
-    const answers = await everyRead(gitIn(dir), list);
+  const places = [[top, paths], [linked, paths], [update, [update]]];
+  for (const [reader, dir, list] of [gitIn, oldGitIn].flatMap((each) => places.map((place) => [each, ...place]))) {
+    const answers = await everyRead(reader(dir), list);
     expect(answers.filter((answer) => answer instanceof Error)).toEqual([]);
     expect(answers[0].rows.length).toBe(4);
     // Git warns about a tag called HEAD and a submodule's odd name, so how many files have changed isn't known.
@@ -317,11 +318,9 @@ test("a hostile repo: in a new clone and a linked worktree, no read runs or writ
   expect(existsSync(ran())).toBe(false);
   expect(snapshot(top)).toEqual(before);
 
-  // From inside a committed Git folder, only safe.bareRepository stops its settings. READ gets that option in PR 2, and
-  // the Git log depends on it.
-  const guarded = (dir) => gitIn(dir, (args) => run(dir, [...READ, "-c", "safe.bareRepository=explicit", ...args]));
+  // From inside a committed Git folder, only READ's safe.bareRepository stops its settings.
   for (const dir of [...["with", "with/lib", "without", "without/lib", "missing"].map((name) => join(top, name)), join(linked, "with")]) {
-    const answers = await everyRead(guarded(dir), [dir]);
+    const answers = await everyRead(gitIn(dir), [dir]);
     expect(answers.filter((answer) => !(answer instanceof Error) && answer !== null)).toEqual([]);
     expect(answers.filter((answer) => answer instanceof Error).every(({ message }) => message.includes("safe.bareRepository"))).toBe(true);
   }
@@ -333,8 +332,8 @@ test("a hostile repo: in a new clone and a linked worktree, no read runs or writ
   const programs = () => { const names = readFileSync(ran(), "utf8"); rmSync(ran()); return [...new Set(names.trim().split("\n"))].sort(); };
   for (const [name, expected] of [["with", ["clean", "ext"]], ["missing", ["ext"]]]) {
     const dir = join(top, name);
-    await findCommit(gitIn(dir), "1".repeat(40));
-    await fingerprint(gitIn(dir), [{ path: dir }], still).catch(() => {});
+    await findCommit(oldGitIn(dir), "1".repeat(40));
+    await fingerprint(oldGitIn(dir), [{ path: dir }], still).catch(() => {});
     expect(snapshot(top)).not.toEqual(before);
     expect(programs()).toEqual(expected);
   }

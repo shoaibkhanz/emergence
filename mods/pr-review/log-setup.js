@@ -7,6 +7,9 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { READ } from "./git-read.js";
 
+// READ without its last option, safe.bareRepository.
+export const OLD_READ = READ.slice(0, -2);
+
 // Nothing is passed on from outside but PATH, to find Git. The ceiling stops Git from looking for a repo above ROOT.
 const gitEnv = (ROOT, author = "Test") => ({
   PATH: process.env.PATH, HOME: join(ROOT, "home"), GIT_CONFIG_GLOBAL: join(ROOT, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1",
@@ -59,14 +62,15 @@ export function gitFolder(prefix) {
     make(dir, ["fast-import", "--quiet"], { input: Array.from({ length: count }, (_, i) => each(i)).join("") });
   }
 
-  // `git(args)` as Herdr runs it, with READ in front. Every call is kept, for the read-only test at the end. `change`
-  // can change the answer to a call (cut it off, fail it), or do something to the repo while it runs.
+  // `git(args)` with `options` in front. Every call is kept, for the read-only test at the end. `change` can change the
+  // answer to a call (cut it off, fail it), or do something to the repo while it runs.
   const calls = [];
-  const gitIn = (dir, change = (args, answer) => answer()) => async (args) => {
+  const reader = (options) => (dir, change = (args, answer) => answer()) => async (args) => {
     calls.push(args);
-    return change(args, () => run(dir, [...READ, ...args]));
+    return change(args, () => run(dir, [...options, ...args]));
   };
-  return { ROOT, calls, gitIn, make, manyCommits, newRepo, run };
+  // gitIn is as Herdr runs it. oldGitIn is without safe.bareRepository, which Git before 2.38 doesn't know.
+  return { ROOT, calls, gitIn: reader(READ), oldGitIn: reader(OLD_READ), make, manyCommits, newRepo, run };
 }
 
 // Runs `work`, and calls `seen(name, text, arg, result)` for each text.split(arg) and text.indexOf(arg) in it. It

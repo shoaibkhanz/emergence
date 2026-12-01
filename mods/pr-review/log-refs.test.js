@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, st
 import { join } from "node:path";
 import { defaultBase, parseWorktrees, READ } from "./git-read.js";
 import { findCommit, fingerprint as fingerprintWith, logArgs, readBranches, readLog } from "./log-read.js";
-import { allowed, asks, gitFolder, subcommand, watchText } from "./log-setup.js";
+import { OLD_READ, allowed, asks, gitFolder, subcommand, watchText } from "./log-setup.js";
 
 setDefaultTimeout(30000); // real Git is slow on a busy machine
 const { ROOT, calls, gitIn, make, manyCommits, newRepo, run } = gitFolder("log-refs-");
@@ -22,6 +22,10 @@ test("git helpers: their settings turn off background maintenance and gc", () =>
   const { dir } = newRepo("quiet");
   const own = (key) => spawnSync("git", ["-C", dir, "config", "--get", key], { env: ownEnv, encoding: "utf8", timeout: 30000 }).stdout.trim();
   for (const [key, value] of [["maintenance.auto", "false"], ["gc.auto", "0"]]) expect([make(dir, ["config", "--get", key]), own(key)]).toEqual([value, value]);
+});
+
+test("git helpers: OLD_READ leaves out only safe.bareRepository", () => {
+  expect(READ).toEqual([...OLD_READ, "-c", "safe.bareRepository=explicit"]);
 });
 
 test("findCommit: a commit by its ID, short or whole, and null for a word, a name, an option or two matches", async () => {
