@@ -241,9 +241,14 @@ export default class PrReview extends View {
       if (fresh) this.repos.set(rk, (s = { id: { repo: top, machine: want.machine }, name: top.split("/").pop(), state: "open", search: "", diffs: new Map(), scroll: {}, entry: null, cursor: 0 }));
       // Before anything loads: a half-written comment stays with its repo's PR.
       if (this.cur !== s) { this.leave(); this.enter(s); this.cur = s; }
-      if (fresh) this.loadRepo(s, cx, want.number);
-      else if (want.number) this.open(s, want.number, cx);
-      if (want.number) s.level = "pr";
+      const { number } = want;
+      want.number = null; // a link opens its PR once: shown again, it would drop what's half-written on another since
+      if (number) {
+        s.link = s.info ? null : number; // until its repo loads, the latest link waits for loadRepo
+        if (s.info) this.open(s, number, cx);
+        s.level = "pr";
+      }
+      if (fresh) this.loadRepo(s, cx);
       if (this.repoll) { this.repoll = false; this.poll(s, cx); }
       this.search.set_value(s.search);
       cx.notify();
@@ -252,7 +257,7 @@ export default class PrReview extends View {
 
   // ---- reads ----
 
-  loadRepo(s, cx, number) {
+  loadRepo(s, cx) {
     s.loading = true;
     cx.spawn(async (cx) => {
       s.branch = (await git(s.id, ["branch", "--show-current"]).catch(() => "")).trim() || "detached HEAD";
@@ -270,7 +275,11 @@ export default class PrReview extends View {
         s.error = /remote|not a github|no known/i.test(e.message) ? "No GitHub or GitLab remote for this repository." : e.message;
       }
       s.loading = false;
-      if (s.info) { this.loadPRs(s, cx); if (number) this.open(s, number, cx); }
+      if (s.info) { // the first lookup that works uses up the link; a later one never changes the PR open
+        this.loadPRs(s, cx);
+        if (s.link && s.entry == null) this.open(s, s.link, cx);
+        s.link = null;
+      }
       cx.notify();
     });
   }
@@ -292,7 +301,7 @@ export default class PrReview extends View {
   }
 
   open(s, entry, cx, reload) {
-    if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); } // else the boxes are another repo's
+    if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); else this.dropParked(s); }
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
     if (s.diffs.has(entry) && !reload) return;
@@ -550,6 +559,15 @@ export default class PrReview extends View {
     this.composer.set_value("");
     this.talkBox.set_value("");
     if (this.actError?.thread === TALK.id) this.actError = null;
+  }
+
+  // The same for a repo that doesn't show (the boxes are another repo's): what's parked there. A review thread is on
+  // one PR, so its error stays.
+  dropParked(s) {
+    const { draft, actError } = s.parked;
+    s.parked = { composer: "", talk: "", tag: null, talkTag: null, draft: null, composeError: null, talkError: null,
+      actError: actError?.thread === TALK.id ? null : actError };
+    draft?.state.release();
   }
 
   // A focused text box that goes away takes the keyboard with it: hand it back to the view.

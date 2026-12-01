@@ -60,9 +60,10 @@ afterAll(() => {
 
 let calls, now;
 const ID = { a: { repo: "/r/a", machine: null }, b: { repo: "/r/b", machine: null } };
-const FIRST = { a7: 100, a8: 200, b7: 300 }; // its comments' ids come after this one
+const FIRST = { a7: 100, a8: 200, b7: 300, c5: 500, c6: 600, c7: 700, d6: 800 }; // its comments' ids come after this one
+const headOf = (pr) => now.head[pr] ?? `head-${pr}`;
 const diffOf = (extra = "") => `diff --git a/x.js b/x.js\n--- a/x.js\n+++ b/x.js\n@@ -1,2 +1,${extra ? 5 : 4} @@\n${extra} one\n+two\n+three\n four\n`;
-const pull = (repo, n) => ({ number: n, title: `${repo}${n}`, state: "OPEN", updatedAt: `2026-12-01T0${9 - n}:00:00Z`, headRefName: "h", baseRefName: "main", author: { login: "ann" }, headRefOid: now.head[`${repo}${n}`] });
+const pull = (repo, n) => ({ number: n, title: `${repo}${n}`, state: "OPEN", updatedAt: `2026-12-01T0${9 - n}:00:00Z`, headRefName: "h", baseRefName: "main", author: { login: "ann" }, headRefOid: headOf(`${repo}${n}`) });
 const comment = (databaseId) => ({ id: `c${databaseId}`, databaseId, body: `comment ${databaseId}`, author: { login: "ann" }, createdAt: "2026-12-01T09:00:00Z", viewerCanUpdate: true, viewerCanDelete: true });
 const thread = (pr, i) => ({ id: `${pr}-T${i}`, path: "x.js", line: i + 1, diffSide: "RIGHT", isResolved: i === 2, comments: [comment(FIRST[pr] + i)] });
 const READS = {
@@ -72,7 +73,7 @@ const READS = {
   prCommits: () => now.commits,
   commitDiff: () => now.commitDiff ?? diffOf(),
   fileAt: () => "one\ntwo\nthree\nfour\nfive\n",
-  threads: (repo, [, , n]) => ({ headOid: now.head[`${repo}${n}`], threads: [thread(`${repo}${n}`, 1), thread(`${repo}${n}`, 2)],
+  threads: (repo, [, , n]) => ({ headOid: headOf(`${repo}${n}`), threads: [thread(`${repo}${n}`, 1), thread(`${repo}${n}`, 2)],
     talk: now.noTalk ? undefined : [{ id: "body", kind: "body", body: "What it does", at: "2026-12-01T09:00:00Z" }, { ...comment(FIRST[`${repo}${n}`] + 5), kind: "comment", author: "ann", at: "2026-12-01T09:00:00Z" }] }),
 };
 const WRITES = ["createComment", "postComment", "reply", "editComment", "deleteComment", "resolveThread", "unresolveThread"];
@@ -131,7 +132,7 @@ async function fresh() {
   spies.forEach((spy) => spy.mockClear()); // else they keep every element ever drawn
   [queue, timers, calls, thrown, scrolls, released, hidden, keys, held] = [[], [], [], [], 0, 0, false, "terminal", null];
   [notes, frames] = [[], 0];
-  now = { head: { a7: "head-a7", a8: "head-a8", b7: "head-b7" }, diff: {}, commits: [] };
+  now = { head: {}, diff: {}, commits: [] };
   const saved = {};
   stand.herdr = { props: () => ({ panel: true }), theme: () => colors, settings: () => ({ zoom: 1 }), shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; },
     panes: () => [], spaces: () => [], run() {}, nextCommand: () => new Promise(() => {}), focused: () => ({ cwd: folder, space: "s" }),
@@ -157,14 +158,14 @@ beforeEach(fresh);
 const told = (dr) => dr && `${dr.kind} ${dr.thread}, ${dr.tag ?? "no tag"}: ${dr.state.value()}`;
 const why = (e) => e && `${e.thread}: ${e.msg}`;
 function snap() {
-  const own = (name) => {
-    const s = view.repos.get(`null|/r/${name}`), p = s.parked;
+  const own = (s) => {
+    const { name, parked: p } = s;
     const parked = p && { text: p.composer, tag: p.tag, composeError: p.composeError, talk: p.talk, talkTag: p.talkTag, talkError: p.talkError, draft: told(p.draft), actError: why(p.actError) };
     return { [`${name}.entry`]: s.entry, [`${name}.sel`]: s.sel && Object.values(s.sel).join(), ...Object.fromEntries(Object.entries(parked ?? {}).map(([k, v]) => [`${name} parked ${k}`, v])) };
   };
   const all = { shown: view.cur.name, text: view.composer.value(), tag: view.tag, composeError: view.composeError, talk: view.talkBox.value(), talkTag: view.talkTag,
     talkError: view.talkError, draft: told(view.draft), actError: why(view.actError), confirm: view.confirm, typing: view.typing, keys, released, scrolls,
-    running: [view.posting && "line", view.talkPosting && "talk", view.busy].filter(Boolean).join(), ...own("a"), ...own("b") };
+    running: [view.posting && "line", view.talkPosting && "talk", view.busy].filter(Boolean).join(), ...Object.assign({}, ...[...view.repos.values()].map(own)) };
   return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v ?? null]));
 }
 const changed = (was, is) => Object.fromEntries(Object.entries(is).filter(([k, v]) => v !== was[k]));
@@ -578,19 +579,20 @@ test("6: a link's PR, opened once its repo no longer shows: the repo that does k
   const was = snap();
   found();
   await settle();
-  expect([at, changed(was, snap()), view.repos.get("null|/r/c").entry, thrown]).toEqual(["c", {}, 5, []]);
+  expect([at, changed(was, snap()), thrown]).toEqual(["c", { "c.entry": 5 }, []]);
   await go("/r/c");
   expect([view.cur.name, view.cur.entry]).toEqual(["c", 5]);
 });
 
-test("6: something else opened in a repo that doesn't show: its own lines are let go, and nothing here is cleared", async () => {
+test("6: something else opened in a repo that doesn't show: what waits there goes with its PR, and nothing here is cleared", async () => {
   await away();
   await go("/r/a");
   busyWith("a7");
   const was = snap();
   view.open(view.repos.get("null|/r/b"), "local", cx);
   await settle();
-  expect(changed(was, snap())).toEqual({ "b.entry": "local", "b.sel": null });
+  expect(changed(was, snap())).toEqual({ "b.entry": "local", "b.sel": null, "b parked text": "", "b parked tag": null, "b parked talk": "", "b parked talkTag": null,
+    "b parked draft": null, released: was.released + 1 });
 });
 
 // ---- 7: the keyboard comes back when its box has gone ----
@@ -749,4 +751,269 @@ for (const name of ALL) test(`decision 1: ${name}, failed while Refresh loads, w
   await answer(true);
   expect({ loading, files: files.length, notes, running: snap().running, thrown }).toEqual({ loading: true, files: 1, notes: [note(name)], running: "", thrown: [] });
 });
+
+// ---- links: each opens its PR once, when its repo is ready ----
+// The real github.js, over a gh whose repo lookups and writes wait for the test. Repos c and d are new: each has PRs 5, 6 and 7.
+
+let lookups, posts, went, links; // went: every PR opened, in order
+const answered = (x) => ({ code: 0, stdout: typeof x === "string" ? x : JSON.stringify(x), stderr: "" });
+const refusal = (stderr) => ({ code: 1, stdout: "", stderr });
+const nodes = (list) => ({ nodes: list });
+const GH = [
+  [/^pr list/, (repo) => [5, 6, 7].map((n) => pull(repo, n))],
+  [/^pr view \d+ --json commits$/, () => ({ commits: [] })],
+  [/^pr view (\d+)/, pull],
+  [/^pr diff/, () => diffOf()],
+  [/^api graphql -f query=query.*number=(\d+)$/s, (repo, n) => ({ data: { repository: { pullRequest: { headRefOid: headOf(`${repo}${n}`), body: "What it does", createdAt: "2026-12-01T09:00:00Z",
+    comments: nodes([comment(FIRST[`${repo}${n}`] + 5)]), reviews: nodes([]),
+    reviewThreads: nodes([1, 2].map((i) => thread(`${repo}${n}`, i)).map((th) => ({ ...th, comments: nodes(th.comments) }))) } } } })],
+];
+function useGh() {
+  [lookups, posts, went, links] = [[], [], [], 0];
+  const { exec } = stand.herdr, { open } = view;
+  view.open = (s, entry, ...more) => { went.push(`${s.name}${entry}`); return open.call(view, s, entry, ...more); };
+  stand.herdr.exec = async (cmd, args, how) => {
+    const asks = args.join(" "), repo = how.cwd.split("/").pop();
+    if (asks === "remote get-url origin") return answered("https://github.com/own/it");
+    if (cmd === "git") return exec(cmd, args, how);
+    if (cmd === "glab") return refusal("not a GitLab repository");
+    if (asks.startsWith("repo view")) return new Promise((ok) => lookups.push({ "never ends": () => {}, "fails": () => ok(refusal("timed out")),
+      "works": () => ok(answered({ nameWithOwner: `own/${repo}`, defaultBranchRef: now.noDefault ? null : { name: "main" } })) }));
+    const read = GH.find(([is]) => is.test(asks));
+    if (read) return answered(read[1](repo, Number(asks.match(read[0])[1])));
+    return new Promise((ok) => posts.push({ to: args[1] === "graphql" ? args.at(-1) : `${args[2]} ${args[3]}`, posted: () => ok(answered({})), refused: () => ok(refusal("refused")) }));
+  };
+}
+const pressLink = (repo, number) => { stand.herdr.setShared("pr-review.open", { repo: `/r/${repo}`, number, at: Date.now() + ++links }); draw(); };
+const link = async (repo, number) => { pressLink(repo, number); await settle(); };
+const ends = async (how, i = lookups.length - 1) => { lookups[i][how](); await settle(); };
+const hideAndShow = async () => { hidden = true; draw(); hidden = false; draw(); await settle(); };
+const refresh = () => tap("pr-refresh");
+const again = () => tap("pr-retry");
+// Holds the first git call that starts with these words, until the function this gives is called.
+function holdGit(words) {
+  const { exec } = stand.herdr;
+  let release, found = false;
+  const wait = new Promise((ok) => { release = ok; });
+  stand.herdr.exec = async (...a) => {
+    if (!found && a[1].join(" ").startsWith(words)) { found = true; await wait; }
+    return exec(...a);
+  };
+  return async () => { release(); await settle(); };
+}
+
+// What's done, then every PR that opens, and what shows in the end (else the last one opened).
+const LINKS = {
+  "a new repo": [async () => { await link("c", 5); await ends("works"); }, ["c5"]],
+  "a repo that's loaded": [() => link("b", 7), ["b7"]],
+  "a slow lookup": [async () => { await link("c", 5); await poll(); await ends("works"); }, ["c5"]],
+  "a slow lookup, by way of another repo": [async () => { await link("c", 5); await go("/r/b"); await go("/r/c"); await ends("works"); }, ["c5"]],
+  "a slow lookup, which ends in another repo": [async () => { await link("c", 5); await go("/r/b"); await ends("works"); await go("/r/c"); }, ["c5"]],
+  "a second link, once its repo has loaded": [async () => { await link("c", 5); await ends("works"); await link("c", 6); }, ["c5", "c6"]],
+  "a second link, before its folder is read": [async () => { pressLink("c", 5); await link("c", 6); await ends("works"); }, ["c6"]],
+  "a failed lookup, then Try again": [async () => { await link("c", 5); await ends("fails"); await again(); await ends("works"); }, ["c5"]],
+  "a slow lookup, Refresh, then PR 7 opened before the slow one ends": [async () => { await link("c", 5); await refresh(); await ends("works"); await pick(3); await ends("works", 0); }, ["c5", "c7"]],
+  "a second link, before the lookup ends": [async () => { await link("c", 5); await link("c", 6); await ends("works"); }, ["c6"]],
+  "the same link twice": [async () => { await link("c", 5); await link("c", 5); await ends("works"); }, ["c5"]],
+  "one link, the panel hidden and shown before the lookup ends": [async () => { await link("c", 5); await hideAndShow(); await ends("works"); }, ["c5"]],
+  "a repo already loading without a link": [async () => { await go("/r/c"); await link("c", 5); await ends("works"); }, ["c5"]],
+  "a failed lookup, the same link again, then Try again": [async () => { await link("c", 5); await ends("fails"); await link("c", 5); await again(); await ends("works"); }, ["c5"]],
+  "a failed lookup, a second link, then Try again": [async () => { await link("c", 5); await ends("fails"); await link("c", 6); await again(); await ends("works"); }, ["c6"]],
+  "two failed lookups, with Try again after each": [async () => { await link("c", 5); for (const how of ["fails", "fails"]) { await ends(how); await again(); } await ends("works"); }, ["c5"]],
+  "a link while its failed repo shows, then Try again": [async () => { await go("/r/c"); await ends("fails"); await link("c", 5); await again(); await ends("works"); }, ["c5"]],
+  "a link to a loaded repo while a failed one shows": [async () => { await go("/r/c"); await ends("fails"); await link("b", 7); }, ["b7"]],
+  "the same link again, its PR closed since": [async () => { await link("c", 5); await ends("works"); esc(); await link("c", 5); }, ["c5", "c5"]],
+  "the same link again, another PR opened since": [async () => { await link("c", 5); await ends("works"); await pick(3); await link("c", 5); }, ["c5", "c7", "c5"]],
+  "two new repos, the first one's lookup ending first": [async () => { await link("c", 5); await link("d", 6); await ends("works", 0); await ends("works", 1); }, ["c5", "d6"]],
+  "two new repos, the second one's lookup ending first": [async () => { await link("c", 5); await link("d", 6); await ends("works", 1); await ends("works", 0); }, ["d6", "c5"], "d6"],
+  "Refresh during the first lookup, which works first": [async () => { await link("c", 5); await refresh(); await ends("works", 0); await ends("works", 1); }, ["c5"]],
+  "Refresh during the first lookup, which fails first": [async () => { await link("c", 5); await refresh(); await ends("fails", 0); await ends("works", 1); }, ["c5"]],
+  "Refresh during the first lookup, which fails last": [async () => { await link("c", 5); await refresh(); await ends("works", 1); await ends("fails", 0); }, ["c5"]],
+  "Refresh during the first lookup, and the PR closed before that works": [async () => { await link("c", 5); await refresh(); await ends("works", 1); esc(); await ends("works", 0); }, ["c5"], "c"],
+  "its folder's read dropped, then read again": [async () => { pressLink("c", 5); view.wantKey = "another"; await settle(); draw(); await settle(); await ends("works"); }, ["c5"]],
+  "its folder's first read never ending, the panel hidden and shown": [async () => { holdGit("rev-parse"); await link("c", 5); await hideAndShow(); await ends("works"); }, ["c5"]],
+};
+const at = () => `${view.cur.name}${view.cur.entry ?? ""}`;
+const troubles = () => [...view.repos.values()].flatMap((s) => [...s.diffs.values()]).flatMap((d) => [d.error, d.threadsError, d.loading && "loading"]).filter(Boolean);
+for (const [what, [steps, want, shown = want.at(-1)]] of Object.entries(LINKS)) test(`link: ${what}: the latest link's PR opens once, with no error, and not again when the panel's hidden and shown`, async () => {
+  useGh();
+  await steps();
+  const first = { went: [...went], at: at(), level: view.cur.level, troubles: troubles(), thrown };
+  await hideAndShow();
+  expect([first, { went, at: at() }]).toEqual([{ went: want, at: shown, level: "pr", troubles: [], thrown: [] }, { went: want, at: shown }]);
+});
+
+test("link: a second one once the forge is known, but not the default branch: its PR opens at once, and the first one's never does", async () => {
+  useGh();
+  now.noDefault = true;
+  const named = holdGit("symbolic-ref");
+  await link("c", 5);
+  await ends("works");
+  await link("c", 6);
+  esc();
+  await named();
+  expect([went, at(), troubles()]).toEqual([["c6"], "c", []]);
+});
+
+test("link: Compare branches opened before the lookup ends: it stays open, and the link's used up", async () => {
+  useGh();
+  now.noDefault = true;
+  const named = holdGit("symbolic-ref");
+  await link("c", 5);
+  await ends("works");
+  await pick(0); // the only one listed yet
+  await named();
+  esc();
+  await hideAndShow();
+  expect([went, at()]).toEqual([["clocal"], "c"]);
+});
+
+const NOTHING = { text: "", tag: null, talk: "", talkTag: null, reply: null };
+for (const [from, move] of [["its repo shows", () => {}], ["another repo shows", away]]) for (const n of [7, 8]) {
+  test(`link: PR 7 has half-written text, and ${from}: a link to PR ${n} ${n === 7 ? "keeps it" : "opens that, and clears it as before"}`, async () => {
+    busyWith("a7");
+    const was = mine(snap());
+    await move();
+    useGh();
+    await link("a", n);
+    expect([went, at(), mine(snap())]).toEqual([[`a${n}`], `a${n}`, n === 7 ? was : NOTHING]);
+  });
+}
+
+// ---- text stays on its PR ----
+
+const awayAndBack = async () => { await go("/r/b"); await go("/r/c"); };
+const STAYS = { "the panel's hidden and shown": [hideAndShow], "another repo shows, then this one": [awayAndBack], "Refresh": [refresh], "all three": [awayAndBack, refresh, hideAndShow] };
+for (const [what, changes] of Object.entries(STAYS)) test(`stays: a link opened PR 5, PR 7 was opened and written on, then ${what}: PR 7 stays open with its text`, async () => {
+  useGh();
+  await link("c", 5);
+  await ends("works");
+  await pick(3);
+  busyWith("c7");
+  const was = mine(snap());
+  for (const change of changes) await change();
+  expect([at(), mine(snap()), snap()["c.sel"]]).toEqual(["c7", was, "0,2,3"]);
+});
+
+// The review's steps: a link to PR 5 whose lookup hangs, Refresh, whose lookup works, then PR 7 opened.
+async function onSeven() {
+  useGh();
+  await link("c", 5);
+  await refresh();
+  await ends("works");
+  await pick(3);
+}
+// What opens each draft, what sends it, where that must go, and what its error is on.
+const DRAFT = {
+  reply: ["reply-c7-T1", "reply-send-c7-T1", "POST repos/own/c/pulls/7/comments/701/replies", "c7-T1"],
+  edit: ["edit-701", "edit-save-701", "PATCH repos/own/c/pulls/comments/701", "c7-T1"],
+  "talk edit": ["edit-705", "edit-save-705", "PATCH repos/own/c/issues/comments/705", "talk"],
+};
+function writeAll([open]) { half(); click(open); view.draft.state.type("my words"); click(`${open}-tag-nit`); }
+async function sendAll([, button]) { for (const id of ["compose-post", "talk-post", button]) click(id); await settle(); }
+const onPR7 = ([, , to]) => ["POST repos/own/c/pulls/7/comments", "POST repos/own/c/issues/7/comments", to];
+async function answerAll(result) { posts.forEach((p) => p[result]()); await settle(); }
+const onC = () => { const is = snap(); return { ...mine(is), errors: [is.composeError, is.talkError, is.actError], sel: is["c.sel"], at: at() }; };
+const WHERE = { "it shows": [() => {}, () => {}], "another repo shows": [away, () => go("/r/c")] };
+
+for (const [name, dr] of Object.entries(DRAFT)) for (const how of ["works", "fails", "never ends"]) for (const [where, [there, back]] of Object.entries(WHERE)) {
+  const when = `the link's lookup ${how} while ${where}`, errors = ["refused", "refused", `${dr[3]}: refused`];
+  test(`stays: PR 7 has text, tags, a ${name} and an error for each, then ${when}: they're all there, and go to PR 7`, async () => {
+    await onSeven();
+    writeAll(dr);
+    const was = onC();
+    await sendAll(dr);
+    await answerAll("refused");
+    await there();
+    await ends(how, 0);
+    await back();
+    const is = onC();
+    await sendAll(dr);
+    expect([is, posts.map((p) => p.to), thrown]).toEqual([{ ...was, errors, at: "c7" }, [...onPR7(dr), ...onPR7(dr)], []]);
+  });
+  for (const result of ["posted", "refused"]) test(`stays: PR 7's comment, Conversation comment and ${name} are being sent, then ${when}, and they're ${result}: ${result === "posted" ? "none comes back" : "they're all there"}`, async () => {
+    await onSeven();
+    writeAll(dr);
+    const was = onC();
+    await sendAll(dr);
+    await there();
+    await ends(how, 0);
+    await answerAll(result);
+    await back();
+    expect([onC(), posts.map((p) => p.to), notes.length, thrown])
+      .toEqual([result === "posted" ? { ...NOTHING, errors: [null, null, null], sel: null, at: "c7" } : { ...was, errors, at: "c7" }, onPR7(dr), result === "posted" ? 0 : 3, []]);
+  });
+}
+
+// What waits in a repo that doesn't show belongs to the PR open there, so it goes if another opens (an old click).
+const GONE = { text: "", tag: null, composeError: null, talk: "", talkTag: null, talkError: null, draft: null, actError: null };
+const waiting = () => { const is = snap(); return Object.fromEntries(Object.keys(GONE).map((k) => [k, is[`a parked ${k}`]])); };
+const repoA = () => view.repos.get("null|/r/a");
+const refuse1 = async (name) => { await press(name); await answer(true, WRITE[name].sent[0]); };
+const OLD = {
+  "branch": async () => {
+    const { exec } = stand.herdr;
+    stand.herdr.exec = async (...a) => (a[1][0] === "for-each-ref" ? answered("refs/heads/topic\t2026-12-01T09:00:00Z\n") : exec(...a));
+    await tap("base-chip");
+    return drawn("base-0");
+  },
+  "swap button": () => { view.cur.branch = "topic"; return drawn("swap-sides"); },
+};
+for (const [what, find] of Object.entries(OLD)) test(`stays: an old ${what}, clicked once another repo shows: Compare branches opens there without PR 7's text, and nothing here is cleared`, async () => {
+  await pick(0);
+  const old = await find();
+  await pick(1);
+  busyWith("a7");
+  await away();
+  const was = mine(snap());
+  pressOld(old);
+  await settle();
+  const is = mine(snap());
+  await go("/r/a");
+  expect([is, at(), mine(snap()), thrown]).toEqual([was, "alocal", NOTHING, []]);
+});
+
+for (const name of DRAFTS) for (const [on, third] of [["a thread", "resolve"], ["the Conversation", "talk delete"]]) {
+  test(`stays: PR 7's text, tags, ${name} and errors (the third on ${on}) wait in another repo, and PR 8 opens there: only a thread's error is left`, async () => {
+    for (const write of ["line", "talk", third]) await refuse1(write);
+    view.tag = view.talkTag = null; // each press takes a tag off again
+    WRITE[name].ready();
+    await go("/r/b");
+    const a = repoA(), old = a.parked, copy = { ...old }, was = waiting(), { released: before } = snap();
+    view.open(a, 8, cx);
+    await settle();
+    expect([Object.values(was).every(Boolean), waiting(), snap().released - before]).toEqual([true, { ...GONE, actError: third === "resolve" ? "a7-T1: refused" : null }, 1]);
+    expect([a.parked === old, old, thrown]).toEqual([false, copy, []]);
+  });
+}
+
+test("stays: what waits in another repo, and the same PR opens there again: nothing changes", async () => {
+  for (const write of ["line", "talk", "resolve"]) await refuse1(write);
+  busyWith("a7");
+  await away();
+  const old = repoA().parked, was = snap();
+  for (const reload of [false, true]) view.open(repoA(), 7, cx, reload);
+  await settle();
+  expect([changed(was, snap()), repoA().parked === old]).toEqual([{}, true]);
+});
+
+test("stays: PR 8 opens in another repo, and the waiting draft's box can't be released: what waited has still gone", async () => {
+  busyWith("a7");
+  await away();
+  repoA().parked.draft.state.release();
+  expect(() => view.open(repoA(), 8, cx)).toThrow("used after its release");
+  expect(waiting()).toEqual(GONE);
+});
+
+for (const name of ["line", "talk", ...DRAFTS]) for (const fail of [false, true]) {
+  test(`stays: ${name} is being sent from another repo, PR 8 opens there, and it's ${fail ? "refused" : "posted"}: its text doesn't come back, and only a thread's error is kept`, async () => {
+    await press(name);
+    await away();
+    view.open(repoA(), 8, cx);
+    await settle();
+    const was = snap(), error = fail && WRITE[name].on === "a7-T1" ? "a7-T1: refused" : null;
+    await answer(fail);
+    expect([changed(was, snap()), waiting(), notes, thrown]).toEqual([{ running: "", ...(error && { "a parked actError": error }) }, { ...GONE, actError: error }, fail ? [note(name)] : [], []]);
+  });
+}
 
