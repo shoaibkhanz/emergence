@@ -1,6 +1,7 @@
 // The Git panel's tabs: the keys on Changes, the header at each width, the window and full size. Through the real init()
 // and render() (tabs-setup.js says how).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { stand } from "../stand-ins.js";
 import { w, view, cx, NOW, ok, failed, hold, begin, end } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { ONE_COMMIT, did, go, frame, draw, show, copy, press, pick, pickFile, ask, link, key, says, header, forge, ours } from "./tabs-setup.js";
@@ -250,7 +251,7 @@ describe("the window, and full size", () => {
     expect([win.tab, win.changesPane.cur.id, view.changesPane.cur.id]).toEqual(["changes", { repo: "/r/shop-2", machine: "box" }, { repo: "/r/shop-2", machine: "box" }]);
   });
 
-  describe("Changes' worktree goes with it only if it's pinned, or it was found in the folder the pane is in now", () => {
+  describe("Changes' worktree goes with it only if it's pinned, there's no pane, or it was found in the folder the pane is in now", () => {
     const top = (run) => ok(`/r/${run.cwd.split("/")[2]}\n`);
     const start = (more) => go({ saved: { "git.last": "changes" }, git: { "rev-parse": top }, ...more });
     const sent = () => { const { tab, root, machine } = did.opened.at(-1).props; return root === undefined ? [tab] : [tab, root, machine]; };
@@ -315,18 +316,40 @@ describe("the window, and full size", () => {
       expect(sent()).toEqual(["changes", "/r/shop", "box"]);
     });
 
-    test("no pane, from the start, or since, with Refresh too: it follows", async () => {
+    test("no pane from the start: there's nothing to send", async () => {
       await start({ cwd: null });
       view.popOut();
       expect(sent()).toEqual(FOLLOWS);
+    });
+
+    test.each([["", []], [", with Refresh running", ["after"]], [", while Refresh checked its folder", ["before"]]])(
+      "the pane has closed%s: what's shown goes, and the window follows the next pane", async (_how, refresh) => {
+        await start();
+        const slow = hold();
+        Object.assign(w.git, refresh.length && { "rev-parse": () => slow, status: () => slow });
+        if (refresh.includes("before")) await press("pr-refresh");
+        await move({ cwd: null });
+        if (refresh.includes("after")) await press("pr-refresh");
+        await press("pr-expand");
+        expect([sent(), view.changesPane.cur.name]).toEqual([SHOP, "shop"]);
+        w.git["rev-parse"] = top;
+        const win = await copy({ ...did.opened.at(-1).props, overlay: "o2" });
+        expect(win.changesPane.cur.name).toBe("shop");
+        w.cwd = "/r/other";
+        await show(win);
+        expect([win.changesPane.cur.name, win.changesPane.pin]).toEqual(["other", null]);
+      });
+
+    // What focused() answers, and the panes there are. A layout's terminal has no pane, and a mod's pane has no terminal.
+    test.each([["nothing focused in this tab", {}, [], SHOP], ["a pane's folder that only panes() has", { pane: "p", terminal: "t" }, [{ pane: "p", cwd: "/r/shop" }], SHOP],
+      ["another, the same way", { pane: "p", terminal: "t" }, [{ pane: "p", cwd: "/r/other" }], FOLLOWS], ["a pane whose folder isn't known", { pane: "p", terminal: "t" }, [{ pane: "p", cwd: null }], FOLLOWS],
+      ["a pane that isn't listed", { pane: "p", terminal: "t" }, [], FOLLOWS], ["a mod's pane", { pane: "m" }, [{ pane: "m", terminal: null }], FOLLOWS],
+      ["a layout's terminal whose folder isn't known", { terminal: "t" }, [], FOLLOWS]])("%s: what's shown goes only if there's no pane, or that's its folder", async (_what, focus, panes, goes) => {
       await start();
-      await move({ cwd: null });
-      for (const refresh of [false, true]) {
-        if (refresh) await press("pr-refresh");
-        view.popOut();
-        expect([refresh, sent(), view.changesPane.cur.name]).toEqual([refresh, FOLLOWS, "shop"]);
-        w.saved["pr-review.window"] = null;
-      }
+      stand.herdr.focused = () => ({ space: "s1", tab: "1", pane: null, terminal: null, cwd: null, ...focus });
+      w.panes = panes;
+      view.popOut();
+      expect([sent(), view.changesPane.cur.name]).toEqual([goes, "shop"]);
     });
 
     test("a failed check: what it found there before still goes, and from a new folder, nothing", async () => {

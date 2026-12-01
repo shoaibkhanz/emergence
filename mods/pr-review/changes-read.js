@@ -4,7 +4,7 @@
 // It never asks Git to change anything, and does nothing that `git status` and `git diff` wouldn't do in a terminal
 // there. READ and SAFE_DIFF say what's turned off. Git may still run filters the person has set up (Git LFS is one), and
 // download what's missing from a partial clone, or from a submodule that is one.
-import { exec, watchFolder, window as herdrWindow } from "herdr";
+import { exec, focused, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
 import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
 
@@ -113,10 +113,12 @@ export const changesReads = {
   },
 
   // The worktree that goes with ⤢, for the window to pin: one that's pinned here, or was found in the folder the focused
-  // pane is in now. Any other may be one the pane has left, and the window would stay on it: it follows the pane instead.
+  // pane is in now, or the one that's shown if no pane is focused. Any other may be one the pane has left, and the window
+  // would stay on it: it follows the pane instead. A pane whose folder isn't known (a mod's has none) counts as moved.
   worktreeToSend() {
-    const c = this.changesPane, f = this.focusInfo();
-    return c.pin || (f && keyOf(f.machine, f.dir) === c.homeOf) ? c.cur?.id : null;
+    const c = this.changesPane, f = this.focusInfo(), at = focused();
+    const same = f ? keyOf(f.machine, f.dir) === c.homeOf : !at?.pane && !at?.terminal; // a layout's terminal has no pane
+    return c.pin || same ? c.cur?.id : null;
   },
 
   // ---- keeping it up to date ----
