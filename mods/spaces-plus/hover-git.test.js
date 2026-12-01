@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { stand } from "../stand-ins.js";
 import { readHover, readArgs } from "./git-hover.js";
+import { defaultBase } from "./git-read.js";
 import { arrive, card as shown, cx, draw, key, pass, rowOf, start, stop, val, view, world } from "./hover-setup.js";
 
 // READ as it was at 9b949c1, and with no download guard: what the new reads are compared with.
@@ -34,16 +35,16 @@ const put = (file, text) => { mkdirSync(join(file, ".."), { recursive: true }); 
 const commit = (cwd, file, text, msg) => { put(join(cwd, file), text); git(cwd, "add", "-A"); git(cwd, "commit", "-q", "-m", msg); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms).unref());
 
-// The card's read in a folder, with the given way of building a command's arguments.
-// `cache` is its conflict checks (the app keeps one for all a repo's reads), and `codes` gets how each first part ended.
-const card = (cwd, build = readArgs, { cache = new Map(), codes = [] } = {}) => {
-  const read = (args) => new Promise((resolve, reject) => execFile("git", build(args), { cwd, env: ENV, maxBuffer: 1 << 24, timeout: LIMIT }, (err, stdout) => {
-    if (args[0] === "merge-tree" && args.includes("--quiet")) codes.push(err ? err.code : 0);
-    if (!err) return resolve({ code: 0, stdout });
-    typeof err.code === "number" ? resolve({ code: err.code, stdout }) : reject(err);
-  }));
-  return readHover(read, { cache, timeout: 20000, sleep });
-};
+// Runs the card's Git commands in a folder, with the given way of building a command's arguments. `codes` gets how each
+// conflict check's first part ended.
+const reader = (cwd, build = readArgs, codes = []) => (args) => new Promise((resolve, reject) => execFile("git", build(args), { cwd, env: ENV, maxBuffer: 1 << 24, timeout: LIMIT }, (err, stdout) => {
+  if (args[0] === "merge-tree" && args.includes("--quiet")) codes.push(err ? err.code : 0);
+  if (!err) return resolve({ code: 0, stdout });
+  typeof err.code === "number" ? resolve({ code: err.code, stdout }) : reject(err);
+}));
+// The card's read in a folder. `cache` is its conflict checks (the app keeps one for all a repo's reads).
+const card = (cwd, build = readArgs, { cache = new Map(), codes = [], read = reader(cwd, build, codes) } = {}) =>
+  readHover(read, { cache, timeout: 20000, sleep });
 const failed = (p) => p.then(() => null, (e) => e ?? new Error("rejected"));
 const REFUSED = "git symbolic-ref exited 128"; // readHover's error when Git refuses a folder (not when it's out of time)
 
@@ -269,6 +270,98 @@ testCheck("the same answers as before, whole, in ordinary repos, a linked worktr
   expect(clean).toEqual(await card(main, oldArgs));
   expect(clean).toMatchObject({ branch: "main", isBase: true, status: { changed: 0, fresh: 0, conflicts: 0 } });
   expect(dir).toBeTruthy();
+}, 60000);
+
+// What the card compares with. LINE has no refs but feature, which is checked out. Commit k of its other line (1 to 6) is
+// k commits ahead of where feature began, and conflicts with feature in k files. Each ref a test adds is on a k of its
+// own, so a wrong choice has a wrong ID, a wrong count and a wrong number of files.
+function lineRepo() {
+  const top = join(base("line"), "repo"), files = [..."123456"].map((n) => `${n}.txt`);
+  mkdirSync(top);
+  git(top, "init", "-q", "-b", "line");
+  for (const f of files) put(join(top, f), "base\n");
+  commit(top, "all.txt", "base\n", "base");
+  git(top, "branch", "feature");
+  const oids = files.map((f) => { commit(top, f, "line\n", f); return git(top, "rev-parse", "HEAD").trim(); });
+  git(top, "checkout", "-q", "feature");
+  for (const f of files) put(join(top, f), "feature\n");
+  commit(top, "all.txt", "feature\n", "feature");
+  git(top, "branch", "-q", "-D", "line");
+  return { top, oids };
+}
+const LINE = lineRepo();
+// A copy of LINE with these refs ({ name: k }, or an object's name in place of k) and origin/HEAD's target, if any. Its
+// origin is LINE, and `uploadpack` is a program of this test's, so any fetch leaves a mark.
+function withRefs(refs, target) {
+  const dir = base(`refs-${readdirSync(ROOT).length}`), top = join(dir, "repo");
+  cpSync(LINE.top, top, { recursive: true });
+  for (const [ref, k] of Object.entries(refs)) git(top, "update-ref", ref, typeof k === "number" ? LINE.oids[k - 1] : git(top, "rev-parse", k).trim());
+  if (target) git(top, "symbolic-ref", "refs/remotes/origin/HEAD", target);
+  git(top, "config", "remote.origin.url", `file://${LINE.top}`);
+  git(top, "config", "remote.origin.uploadpack", `sh ${program(dir, "p-upload", "exec git upload-pack \"$@\"")}`);
+  return { dir, top };
+}
+// What defaultBase and the card say, having checked that they write nothing (but the conflict check's objects) and
+// fetch nothing. `others` is any command of defaultBase's but its two, with full names. `lost` is a command that rejects.
+const FULL = /^(symbolic-ref -q refs\/remotes\/origin\/HEAD|rev-parse --verify --quiet --end-of-options refs\/\S+\^\{commit\})$/;
+async function compared({ dir, top }, lost) {
+  const calls = [], real = reader(top);
+  const read = async (args) => { calls.push(args); if (args.join(" ") === lost) throw new Error("lost"); return real(args); };
+  const before = snap(dir), found = await defaultBase(read);
+  expect(changes(before, snap(dir))).toEqual([]);
+  const others = calls.map((args) => args.join(" ")).filter((line) => !FULL.test(line));
+  const facts = await card(top, readArgs, { read });
+  expect(changes(before, snap(dir)).filter((p) => !p.startsWith(join("repo", ".git", "objects")))).toEqual([]);
+  expect([calls.filter((args) => args.includes("fetch")), ran(dir)]).toEqual([[], []]);
+  git(top, "ls-remote", "-q", "origin"); // the control: asking origin for anything leaves a mark
+  expect(ran(dir)).toEqual(["p-upload"]);
+  const { base: name, isBase, behind, conflict } = facts;
+  return { found, others, card: { base: name, isBase, behind, conflict } };
+}
+const comparedWith = (ref, name, k) => ({ found: { ref, name, oid: LINE.oids[k - 1] }, others: [], card: { base: name, isBase: false, behind: k, conflict: CAN_CHECK ? { files: k } : null } });
+const NOTHING = { found: null, others: [], card: { base: null, isBase: false, behind: 0, conflict: null } };
+
+const O_MAIN = "refs/remotes/origin/main", O_MASTER = "refs/remotes/origin/master", MAIN = "refs/heads/main", MASTER = "refs/heads/master";
+const TWO = { [MAIN]: 2, [O_MAIN]: 4 }; // the decoys below are on other commits
+const BASES = [ // the refs, origin/HEAD's target (if any), and the base's full name, short name and commit
+  ["a tag called main, with no remote", { "refs/tags/main": 3, [MAIN]: 2 }, null, [MAIN, "main", 2]],
+  ["a tag called main, without origin/HEAD", { ...TWO, "refs/tags/main": 3 }, null, [O_MAIN, "main", 4]],
+  ["a tag called main, with origin/HEAD", { ...TWO, "refs/tags/main": 3 }, O_MAIN, [O_MAIN, "main", 4]],
+  ["a tag called origin/main, without origin/HEAD", { ...TWO, "refs/tags/origin/main": 3 }, null, [O_MAIN, "main", 4]],
+  ["a tag called origin/main, with origin/HEAD", { ...TWO, "refs/tags/origin/main": 3 }, O_MAIN, [O_MAIN, "main", 4]],
+  ["a local branch called origin/main, without origin/HEAD", { ...TWO, "refs/heads/origin/main": 3 }, null, [O_MAIN, "main", 4]],
+  ["a local branch called origin/main, with origin/HEAD", { ...TWO, "refs/heads/origin/main": 3 }, O_MAIN, [O_MAIN, "main", 4]],
+  ["a tag called master, with no remote", { "refs/tags/master": 3, [MASTER]: 2 }, null, [MASTER, "master", 2]],
+  ["a tag and a local branch called origin/master, without origin/HEAD", { "refs/tags/origin/master": 1, "refs/heads/origin/master": 3, [MASTER]: 2, [O_MASTER]: 4 }, null, [O_MASTER, "master", 4]],
+  ["origin/HEAD at master, with every usual name there", { ...TWO, [MASTER]: 1, [O_MASTER]: 5, "refs/tags/origin/master": 3 }, O_MASTER, [O_MASTER, "master", 5]],
+  ["every usual name: origin's main first", { ...TWO, [MASTER]: 1, [O_MASTER]: 5 }, null, [O_MAIN, "main", 4]],
+  ["every usual name but that: origin's master next", { [MAIN]: 2, [MASTER]: 1, [O_MASTER]: 5 }, null, [O_MASTER, "master", 5]],
+  ["main and master here: main next", { [MAIN]: 2, [MASTER]: 1 }, null, [MAIN, "main", 2]],
+  ["a name with slashes", { ...TWO, "refs/remotes/origin/origin/heads/v2": 5, "refs/tags/origin/origin/heads/v2": 3 }, "refs/remotes/origin/origin/heads/v2", ["refs/remotes/origin/origin/heads/v2", "origin/heads/v2", 5]],
+  ["a name that looks like an option", { ...TWO, "refs/remotes/origin/-x": 5, "refs/tags/origin/-x": 3 }, "refs/remotes/origin/-x", ["refs/remotes/origin/-x", "-x", 5]],
+  ["origin/HEAD at a local branch, with a tag of that name", { ...TWO, "refs/heads/origin/trunk": 5, "refs/tags/origin/trunk": 3 }, "refs/heads/origin/trunk", ["refs/heads/origin/trunk", "origin/trunk", 5]],
+  ["origin/HEAD at another remote's branch, with a tag and a local branch of that name", { ...TWO, "refs/remotes/up/main": 5, "refs/tags/up/main": 3, "refs/heads/up/main": 1 }, "refs/remotes/up/main", ["refs/remotes/up/main", "up/main", 5]],
+  ["origin/HEAD at a tag", { ...TWO, "refs/tags/v1": 3 }, "refs/tags/v1", null],
+  ["origin/HEAD at main, not a full name, with a tag called main", { ...TWO, "refs/tags/main": 3 }, "main", null],
+  ["origin/HEAD at a missing ref, with a tag and a local branch of that name", { ...TWO, "refs/tags/origin/gone": 3, "refs/heads/origin/gone": 5 }, "refs/remotes/origin/gone", [O_MAIN, "main", 4]],
+  ["no branch, but tags and a local branch with the names tried", { "refs/tags/main": 1, "refs/tags/origin/main": 2, "refs/tags/master": 3, "refs/heads/origin/master": 4 }, null, null],
+  ["a known limit: no main, but a branch called refs/heads/main", { "refs/heads/refs/heads/main": 5 }, null, [MAIN, "main", 5]],
+  ["origin's main isn't a commit", { [MAIN]: 2, [O_MAIN]: "HEAD^{tree}" }, null, [MAIN, "main", 2]],
+];
+for (const [title, refs, target, expected] of BASES) {
+  test(`the default branch (${title}): its names and commit, how far behind it feature is, and the conflict`, async () => {
+    expect(await compared(withRefs(refs, target))).toEqual(expected ? comparedWith(...expected) : NOTHING);
+  }, 60000);
+}
+
+test("the default branch: if any read rejects, there's no base, though a later name is there", async () => {
+  const repo = withRefs({ [MASTER]: 2, "refs/tags/master": 3 }, "refs/remotes/origin/gone");
+  expect(await compared(repo)).toEqual(comparedWith(MASTER, "master", 2));
+  const names = ["refs/remotes/origin/gone", O_MAIN, O_MASTER, MAIN, MASTER].map((ref) => `rev-parse --verify --quiet --end-of-options ${ref}^{commit}`);
+  for (const lost of ["symbolic-ref -q refs/remotes/origin/HEAD", ...names]) {
+    rmSync(join(repo.dir, "marks", "ran"));
+    expect([lost, await compared(repo, lost)]).toEqual([lost, NOTHING]);
+  }
 }, 60000);
 
 // A repo and a bare clone of it.

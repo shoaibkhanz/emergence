@@ -150,9 +150,9 @@ const fake = (over = []) => {
   const calls = [];
   const rows = [...over,
     [/^symbolic-ref --short -q HEAD$/, { code: 0, stdout: "feat/x\n" }],
-    [/^symbolic-ref --short -q refs\/remotes\/origin\/HEAD$/, { code: 0, stdout: "origin/main\n" }],
+    [/^symbolic-ref -q refs\/remotes\/origin\/HEAD$/, { code: 0, stdout: "refs/remotes/origin/main\n" }],
     [/^rev-parse --verify --quiet HEAD\^\{commit\}$/, { code: 0, stdout: "hhh\n" }],
-    [/^rev-parse --verify --quiet --end-of-options origin\/main\^\{commit\}$/, { code: 0, stdout: "bbb\n" }],
+    [/^rev-parse --verify --quiet --end-of-options refs\/remotes\/origin\/main\^\{commit\}$/, { code: 0, stdout: "bbb\n" }],
     [/^rev-list --left-right --count HEAD\.\.\.@\{upstream\}$/, { code: 0, stdout: "1\t0\n" }],
     [/^rev-list --count hhh\.\.bbb$/, { code: 0, stdout: "4\n" }],
     [/^log -1 /, { code: 0, stdout: "1000 Fix the thing\n" }],
@@ -182,11 +182,11 @@ test("readHover: reads everything, and nothing else", async () => {
     "merge-tree --write-tree --quiet bbb hhh",
     "rev-list --count hhh..bbb",
     "rev-list --left-right --count HEAD...@{upstream}",
-    "rev-parse --verify --quiet --end-of-options origin/main^{commit}",
+    "rev-parse --verify --quiet --end-of-options refs/remotes/origin/main^{commit}",
     "rev-parse --verify --quiet HEAD^{commit}",
     "status --porcelain=v2 --branch -z --untracked-files=all",
     "symbolic-ref --short -q HEAD",
-    "symbolic-ref --short -q refs/remotes/origin/HEAD",
+    "symbolic-ref -q refs/remotes/origin/HEAD",
   ]);
 });
 
@@ -280,8 +280,8 @@ test("readHover: a check against a branch that is level with the default branch 
 test("readHover: a branch or default branch called -x never becomes an option", async () => {
   const { git, calls } = fake([
     [/^symbolic-ref --short -q HEAD$/, { code: 0, stdout: "-x\n" }],
-    [/^symbolic-ref --short -q refs\/remotes\/origin\/HEAD$/, { code: 0, stdout: "origin/-y\n" }],
-    [/^rev-parse --verify --quiet --end-of-options origin\/-y\^\{commit\}$/, { code: 0, stdout: "bbb\n" }]]);
+    [/^symbolic-ref -q refs\/remotes\/origin\/HEAD$/, { code: 0, stdout: "refs/remotes/origin/-y\n" }],
+    [/^rev-parse --verify --quiet --end-of-options refs\/remotes\/origin\/-y\^\{commit\}$/, { code: 0, stdout: "bbb\n" }]]);
   const facts = await readHover(git, opts());
   expect(facts).toMatchObject({ branch: "-x", base: "-y", behind: 4, conflict: { files: 1 } });
   for (const a of calls.filter((c) => c.at(-1).includes("-y"))) expect(a.at(-2)).toBe("--end-of-options"); // only rev-parse sees the name

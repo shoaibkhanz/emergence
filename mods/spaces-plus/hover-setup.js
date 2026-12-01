@@ -56,8 +56,8 @@ export function reply(args, cwd, on) {
   const said = args.slice(READ.length), what = said.join(" "), ok = (stdout, code = 0) => ({ code, stdout, stderr: "" });
   expect(args.slice(0, READ.length)).toEqual(READ);
   if (what === "symbolic-ref --short -q HEAD") { if (f.fail) throw new Error("the machine is away"); return ok(`${f.branch}\n`); }
-  if (what === "symbolic-ref --short -q refs/remotes/origin/HEAD") return ok("origin/main\n");
-  if (what.endsWith("origin/main^{commit}")) return ok("base\n");
+  if (what === "symbolic-ref -q refs/remotes/origin/HEAD") return ok("refs/remotes/origin/main\n");
+  if (what === "rev-parse --verify --quiet --end-of-options refs/remotes/origin/main^{commit}") return ok("base\n");
   if (what.endsWith("HEAD^{commit}")) return ok(`${f.head}\n`);
   if (what.startsWith("rev-list --left-right")) return ok("1\t0\n");
   if (what.startsWith("rev-list --count")) return ok(`${f.behind}\n`);
