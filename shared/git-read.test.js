@@ -85,17 +85,25 @@ const route = (table) => {
   return { git, seen };
 };
 
-test("defaultBase: origin/HEAD's target first, with its short name", async () => {
-  const { git, seen } = route([[/symbolic-ref/, { code: 0, stdout: "origin/trunk\n" }], [/rev-parse/, { code: 0, stdout: "abc\n" }]]);
-  expect(await defaultBase(git)).toEqual({ ref: "origin/trunk", name: "trunk", oid: "abc" });
-  expect(seen[1]).toEqual(["rev-parse", "--verify", "--quiet", "--end-of-options", "origin/trunk^{commit}"]);
+test("defaultBase: origin/HEAD's target first, by its full name, with its short name", async () => {
+  const { git, seen } = route([[/symbolic-ref/, { code: 0, stdout: "refs/remotes/origin/trunk\n" }], [/rev-parse/, { code: 0, stdout: "abc\n" }]]);
+  expect(await defaultBase(git)).toEqual({ ref: "refs/remotes/origin/trunk", name: "trunk", oid: "abc" });
+  expect(seen).toEqual([["symbolic-ref", "-q", "refs/remotes/origin/HEAD"], ["rev-parse", "--verify", "--quiet", "--end-of-options", "refs/remotes/origin/trunk^{commit}"]]);
 });
 
-test("defaultBase: without origin/HEAD, the first of origin/main, origin/master, main, master that exists", async () => {
-  const { git } = route([[/symbolic-ref/, { code: 1, stdout: "" }], [/ master\^/, { code: 0, stdout: "m1\n" }]]);
-  expect(await defaultBase(git)).toEqual({ ref: "master", name: "master", oid: "m1" });
-  const { git: git2 } = route([[/origin\/main\^/, { code: 0, stdout: "o1\n" }], [/ main\^/, { code: 0, stdout: "m2\n" }]]);
-  expect(await defaultBase(git2)).toEqual({ ref: "origin/main", name: "main", oid: "o1" });
+test("defaultBase: an origin/HEAD target that isn't a branch's full name is unknown, never looked up or replaced by another name", async () => {
+  for (const target of ["main", "origin/main", "refs/main", "refs/tags/main"]) {
+    const { git, seen } = route([[/symbolic-ref/, { code: 0, stdout: `${target}\n` }], [/rev-parse/, { code: 0, stdout: "abc\n" }]]);
+    expect([target, await defaultBase(git), seen.length]).toEqual([target, null, 1]);
+  }
+});
+
+test("defaultBase: without origin/HEAD, the first of origin/main, origin/master, main, master that exists, by full names only", async () => {
+  const { git, seen } = route([[/symbolic-ref/, { code: 1, stdout: "" }], [/ refs\/heads\/master\^/, { code: 0, stdout: "m1\n" }]]);
+  expect(await defaultBase(git)).toEqual({ ref: "refs/heads/master", name: "master", oid: "m1" });
+  expect(seen.slice(1).map((a) => a.at(-1))).toEqual(["refs/remotes/origin/main^{commit}", "refs/remotes/origin/master^{commit}", "refs/heads/main^{commit}", "refs/heads/master^{commit}"]);
+  const { git: git2 } = route([[/ refs\/remotes\/origin\/main\^/, { code: 0, stdout: "o1\n" }], [/ refs\/heads\/main\^/, { code: 0, stdout: "m2\n" }]]);
+  expect(await defaultBase(git2)).toEqual({ ref: "refs/remotes/origin/main", name: "main", oid: "o1" });
 });
 
 test("defaultBase: nothing found, or every read rejecting, is null", async () => {
@@ -107,20 +115,22 @@ test("defaultBase: a rejected read is unknown, never a reason to pick another na
   const answers = (reject) => async (args) => {
     const line = args.join(" ");
     if (reject.test(line)) throw new Error("lost");
-    if (args[0] === "symbolic-ref") return { code: 0, stdout: "origin/trunk\n" };
-    return /origin\/trunk\^|origin\/main\^|master\^/.test(line) ? { code: 1, stdout: "" } : { code: 0, stdout: "later\n" }; // main would resolve
+    if (args[0] === "symbolic-ref") return { code: 0, stdout: "refs/remotes/origin/trunk\n" };
+    return / refs\/remotes\/origin\/(trunk|main|master)\^/.test(line) ? { code: 1, stdout: "" } : { code: 0, stdout: "later\n" }; // main would resolve
   };
+  expect(await defaultBase(answers(/nothing/))).toEqual({ ref: "refs/heads/main", name: "main", oid: "later" }); // the control
   expect(await defaultBase(answers(/symbolic-ref/))).toBeNull(); // the origin/HEAD read
-  expect(await defaultBase(answers(/origin\/trunk\^/))).toBeNull(); // its target
-  expect(await defaultBase(answers(/ origin\/master\^/))).toBeNull(); // a fixed name
+  expect(await defaultBase(answers(/ refs\/remotes\/origin\/trunk\^/))).toBeNull(); // its target
+  expect(await defaultBase(answers(/ refs\/remotes\/origin\/master\^/))).toBeNull(); // a fixed name
 });
 
 test("defaultBase: a non-zero exit still tries the next name", async () => {
-  const { git } = route([[/symbolic-ref/, { code: 128, stdout: "" }], [/ origin\/main\^/, { code: 128, stdout: "" }], [/ main\^/, { code: 0, stdout: "m\n" }]]);
-  expect(await defaultBase(git)).toEqual({ ref: "main", name: "main", oid: "m" });
+  const { git } = route([[/symbolic-ref/, { code: 128, stdout: "" }], [/ refs\/remotes\/origin\/main\^/, { code: 128, stdout: "" }], [/ refs\/heads\/main\^/, { code: 0, stdout: "m\n" }]]);
+  expect(await defaultBase(git)).toEqual({ ref: "refs/heads/main", name: "main", oid: "m" });
 });
 
 test("a branch named like an option never becomes one", async () => {
-  const seen = []; await defaultBase(async (args) => { seen.push(args); return { code: 0, stdout: args[0] === "symbolic-ref" ? "origin/-x\n" : "abc\n" }; });
+  const seen = []; await defaultBase(async (args) => { seen.push(args); return { code: 0, stdout: args[0] === "symbolic-ref" ? "refs/remotes/origin/-x\n" : "abc\n" }; });
+  expect(seen.map((a) => a.at(-1))).toEqual(["refs/remotes/origin/HEAD", "refs/remotes/origin/-x^{commit}"]);
   for (const args of seen.filter((a) => a[0] === "rev-parse")) expect(args.indexOf("--end-of-options")).toBe(args.length - 2);
 });
