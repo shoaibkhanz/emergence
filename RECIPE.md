@@ -17,40 +17,63 @@ tab bar or over the status bar. The panes and the side panel are cards (radius 1
 `input`, the others veiled 0.2). Text is 11, 12 or 13px. `themes/emergence.json` (black, amber) is optional: the layout
 sets no theme. In the sidebar:
 
-- **Sidebar** (`chrome`; open 268px, folded to a 48px rail or 20px dots, by its width: under 34 dots, under 160 rail):
-  - The brand row (46px, Herdr's `workspace-chrome`), hidden while folded.
+- **Sidebar** (`chrome`; open or hidden, 268px until it's resized, 200–480):
+  - The top row (46px, `emergence-brand`: Herdr's own button only narrows the sidebar): Herdr's logo and name, search,
+    and a button that hides the sidebar. On a Mac, its left 76px is clear for the window buttons (14 in full screen).
   - **Spaces** (`spaces-plus`), sized by the inbox (`fitSpaces`) to the height Spaces publishes in
-    `shared("spaces.want")`: 45px plus 30px a space, 28px a worktree row, plus 26px a machine header once there are
-    several (rail: 26px a cell; dots: 22px a square, no header). It gives way while the inbox below lacks room for
+    `shared("spaces.want")`: 31px header, 28px a row, 14px below, plus 36px for an open filter box (its results don't
+    change it) and 26px a machine header once there are several. It gives way while the inbox below lacks room for
     its content, but not below half the height the two share, never under 60px and never leaving the inbox under
-    90px; before the inbox has measured, 285px at most. Rows past that scroll. The avatar is a soft tile: the space's
-    colour at 15% with a 20% border, its letter in the colour, 18px, radius 5.
-    - Under a repo's first main space: its other spaces' worktrees, then every worktree of the repo with no space yet,
-      greyed (28px rows: branch icon, branch name in plain Geist 13px, ↑/↓ counts). An open worktree is matched by
-      path or branch (git prints `/tmp` where rev-parse prints `/private/tmp`). A chevron folds a repo
-      (`localStorage` `spaces.folded`); folded, it says "N worktrees". A nested space ends with its agent state:
-      a 7px `blocked` dot, the still spinner (`working`) or a check (`done`).
-    - Rail: a 32px cell per space (avatar, 7px status dot top right for blocked or working). Dots: an 8px square in
-      the space's colour (55% unless active), in a 1.5px `blocked`/`working` ring when it needs you or is working.
-      Folded, the top 36px stays clear for macOS's window buttons.
-  - **Shared by the sections.** Each list scrolls behind a thin bar: Herdr's `Scrollbar` (no width to set) in a 5px strip
-    that shows about 2px of it and still drags; none while folded. While a list has the keyboard, its header says what
-    the keys do on its row (Spaces `lib.js` `hintOf`, in `key()`'s order). Emergence settings hide Inbox, Ports and Side
-    chats (shared `sidebar.off`): Ports then stops polling, and the Inbox draws nothing but still sizes the column
+    90px (folded: 31 and 41); before the inbox has measured, 285px at most. Rows past that scroll.
+    - A row: 8px at each end and between parts, a 12px chevron slot (empty without one), a 14px `dim` icon
+      (`folder-git-2` a repo, `git-branch` a worktree, else `folder`), the name (150px at most), a note, ↑/↓, "N
+      worktrees" if folded, and a 14px status column: a 7px `blocked` dot, the still spinner (`working`), a check
+      (`done`) or nothing. A repo's worktrees are 20px further in. The note (`branchNote`: the repo and branch, only
+      where they say something new; never main or master) goes first, when it has under 40px, then the name shrinks; the
+      count shows whole or not at all; ↑/↓ and the status never shrink. `space.colors` isn't drawn here, but is still
+      saved, for Herdr's picker.
+    - Under a repo's first main space: its other spaces' worktrees, then "Other worktrees N", which opens to the rest,
+      greyed, and Clean up…. An open worktree is matched by path or branch (git prints `/tmp` where rev-parse prints
+      `/private/tmp`). A chevron folds a repo (`localStorage` `spaces.folded`).
+    - **Tools** (`tools.js`, methods added to the view): with the pointer on the heading or the filter box open, four
+      26px buttons replace the key hint. Filter opens and closes a 30px box. It lists the rows whose name (a worktree
+      with no space: its label) has the text, any case, under their repo, or "No spaces match."; it looks past repo and
+      machine folds and changes none. Show the current space unfolds only what hides it. Expand all and Collapse all
+      change only repos' folds. All but Collapse all open a folded Spaces; Show and Collapse all close the box.
+    - **The Git card** (`hover.js`, `card.js`; its words and reads: `shared/git-hover.js`, `git-read.js`): 400ms after
+      the pointer reaches a space or worktree in a repo, and once its facts are in, a 300px card opens beside it, past
+      the sidebar's edge. At most four lines, in order: the branch, with "1 to push" or else, on the default branch, "2
+      to pull"; "2 conflicts to fix", "Not committed: 2 changed, 1 new" or "Nothing to commit or push" ("Nothing to
+      commit" with commits to push, or if that isn't known); "Would conflict with main: 2 files" (not with conflicts to
+      fix), else "3 behind main"; a working agent's task, else the last commit and its age. Unknown facts are left out,
+      never "Loading". `blocked` only for a conflict or a possible one. No buttons, shortcuts or keyboard. It closes when
+      the pointer moves off the row, or after 12s, but never relies on a departure being reported. Conflicts are checked
+      once per pair of commits, as that can add objects to `.git`: [rules](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-card).
+  - **Shared by the sections.** Each list scrolls behind a thin bar, shown only when there's something to scroll: Herdr's
+    `Scrollbar` (no width to set) in a 5px strip that shows about 2px of it and still drags. While a list has the
+    keyboard, its header says what the keys do on its row (Spaces `lib.js` `hintOf`, in `key()`'s order). Emergence
+    settings hide Inbox, Ports and Side chats (shared `sidebar.off`): Ports then stops polling, and the Inbox draws nothing but still sizes the column
     (`inboxOff`, its block's `min` is 0). Spaces' ctrl-j and Ports' ctrl-k both ask for `inbox.focus`, so each section
     writes `sidebar.keys` when it has the keyboard, and a hidden Inbox passes it on the way it was going (`pastInbox`);
-    ⌘⇧I then runs `inbox.next`. Empty Ports and Side chats take no room, and keep a dragged size for when they have rows.
-  - **Inbox** (`inbox`), the rest of the height. Its header is "Inbox N" (12px, `dim`), "N need you" (`blocked`) when any do, and its key as plain text on the right
+    ⌘⇧I then goes to the next agent. Empty Ports and Side chats take no room, and keep a dragged size for when they have rows.
+  - **Folds.** Clicking a section's name (`shared/fold-title.js`) folds it to its heading, or opens it: shared
+    `sidebar.folds`, `{spaces?, inbox?, ports?, "side-chats"?: true}`, only through `shared/fold.js`, never the old
+    `sidebar.folded`. A folded section stays loaded, and draws and asks for its heading alone (Spaces 31px, the others
+    41; Ports also keeps Working), or its block's `min` if that's more. Its dragged size (shared `sidebar.sized`) waits,
+    as Ports' does while the Inbox is folded, so folding the Inbox always frees its space. With no heading (no ports or
+    an error, no side chats, the Inbox off), the saved fold waits. Folding gives back a keyboard that was there. Every
+    way a section takes the keyboard opens it first (`takeKeys`); folded with the keyboard, a row key only opens it.
+    Just after folds change, no size is saved as a drag, and a refused ask isn't repeated: [why](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#sidebar-sizes-and-folds).
+  - **Inbox** (`inbox`), the rest of the height. Its header is "Inbox N" (12px, `dim`), "N need you" (`blocked`) when any do (`shared/waiting.js` `needYou`, as the tab bar does), and its key as plain text on the right
     showing the binding of `tabs-plus.attention` (⌘⇧I).
     - Each row is 2 lines on an 8px-radius row: the program mark (14px), the branch (else the folder) in 13px
       `foreground`, and the age or "Needs you" (`blocked`); under it the task (12px `muted`), indented to the text.
     - At the foot, once anything is settled, a "Settled N" shelf.
     - With nothing waiting: a circle-check and "All caught up".
-    - Folded: only the count of rows, at the foot: a 22px round `blocked` badge on the rail, the number on dots.
   - **Ports** (`ports`), right under the inbox's cards: "Ports N" header (41px, as the inbox's) and its rows (30px),
     or only Working when there are none (an error takes one 32px line); the slack below; then "Working N ›" (32px, spinner glyph, still), the sidebar's last
     row. The inbox sizes the block (`splitColumn`, with Spaces): what Ports publishes in `shared("ports.want")` (header,
-    up to 5 rows, Working; from its row count alone) plus the room under the inbox's cards. Folded: 0px, no polling.
+    up to 5 rows, Working; never from a measured size) plus the room under the inbox's cards. Sidebar hidden: no polling.
     - A row: what it is (a 14px `muted` Lucide icon from `kindOf`: app-window web, database, bug debugger, container
       Docker, plug other), `:port` in 13px, the process name (12px `muted`), and on the right a `dim`
       globe when your network can reach it, then who: the owner's program mark (12px; half strength when only
@@ -60,20 +83,14 @@ sets no theme. In the sidebar:
       it runs in a Claude scratchpad, else its folder; then "· age", the age in `working` past an hour. An app or agent
       CLI on the chain also stops the folder guess (an outside app's server is never "probably" a Herdr agent's).
       Hover swaps the owner for an Open chip (web servers only).
-    - The card (`port-card`, a 560px dialog sized by `lib.js` `cardHeight`: 308 owned, 338 orphan). Its words are
-      decided in `ports/lib.js` (`ownerLines`, `stopFact`, `folderLabel`); the card only draws:
-      - Title: kind icon, `:port` 15/600, process `muted`, the Esc chip.
-      - Who, two lines: the program (500) and its space with the state on the right ("working", "needs you",
-        "finished", "idle" in their colours), then what it's doing and the branch, or "Probably: it runs in this
-        agent's scratchpad / worktree". For a server outside Herdr: "Claude app", "Codex in iTerm", "Started by a
-        Claude session that has ended", "Started outside Herdr", then "in <worktree>" whole.
-      - A `surface` box: the address with "This Mac only" / "Your network" and copy, then the command in `dim`.
-      - Folder (only when it isn't the agent's; a scratchpad reads "Claude scratchpad/…", home as `~`, cut from the
-        start), Running ("2d 20h · N% CPU · size"; an orphan's age in `working` past an hour), Also on.
-      - Buttons: Go to agent / Go to terminal, Stop, Open. The Stop question states the deciding fact and never a
-        verdict: "Stop Python (pid 8035)? Its Claude session has ended. Closes :18791 and :18792."
-  - The footer (69px, `workspace-chrome {footer: true}`), hidden while folded.
-- **Tab bar** (42px, `tabs-plus`, Herdr's tab bar): the space's tabs (settled ones hidden unless shown), `+`, then
+    - The card (`port-card`, a 560px dialog, 308 high, 338 for an orphan): who started the server, its address (with
+      copy) and command, its folder, running time and other ports, then Go to agent / terminal, Stop and Open. Its words
+      are decided in `ports/lib.js`; the card only draws. Stop's question states the deciding fact, never a verdict:
+      [what it draws](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-port-card).
+  - The footer (69px, `workspace-chrome {footer: true}`).
+- **Tab bar** (42px, `tabs-plus`, Herdr's tab bar): while the sidebar is hidden, a button to show it (its tooltip names
+  the key) and, when any agent is blocked, a `blocked` dot and "1 needs you" / "2 need you" (runs
+  `tabs-plus.attention`); the space's tabs (settled ones hidden unless shown), `+`, then
   buttons for Files, Changes, Agents, PRs, Library and Usage. When the Emergence clone is behind GitHub's `main`, an
   "Update" chip (`accent` dot and text; "Update failed" in `blocked`) follows; clicking it pulls and reruns
   `install.sh`.
@@ -87,12 +104,9 @@ sets no theme. In the sidebar:
   `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
   them when the space is on another machine.
-  - Click one: **System**, status-plus opened as a centred 560px dialog (`props: { popup: true, tab }`): the
-    Library's segmented tabs (CPU, Memory, Disk), a 15px headline with a `dim` caption and a 6px meter (`accent`,
-    `working`, `blocked`), then "By agent" (32px rows: mark, branch, value; ≥ 1% CPU or ≥ 100 MB; click goes to the
-    agent), "Everything else" (`dim`), and "Top processes" (8: name, a `:port` chip unless it's an agent's own, owner
-    branch or —, value). Disk: free of total, then every worktree of the open terminals' repos by size (`du -sk`, one
-    at a time, 30 s each, kept 5 minutes in `shared("system.du")`; "…" until measured, "too big to measure").
+  - Click one: **System**, status-plus opened as a centred 560px dialog (`props: { popup: true, tab }`): with
+    CPU, Memory and Disk tabs: each agent's share (click goes to it) and the top processes, or every worktree's size
+    (`du -sk`, one at a time, 30 s each, kept 5 minutes in `shared("system.du")`): [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
 - A 0px `nav-keys` block in the work column.
 
 Colours are theme tokens throughout. The data colours are fixed:
@@ -104,7 +118,8 @@ Colours are theme tokens throughout. The data colours are fixed:
 Type is Geist, Herdr's interface font: no mod sets a font, as none of Herdr's own interface mods does. Monospace only for code itself:
 PR review's diff lines and hunk headers, and the Library's code view; everything around them (branches, PR numbers,
 file paths, commit hashes, counts) is Geist. Sizes: title 15/600, body 13, a name 13/500, secondary 12
-`muted`, labels and section headers 11.5 `dim`, hints and chips 11 `dim`, buttons 12/500.
+`muted`, labels and section headers 11.5 `dim`, hints and chips 11 `dim`, buttons 12/500. Our icons are drawn at 1.5 on a 24-unit
+grid (`mods/icons.test.js`), but for the window buttons, PR review's spinner and Excalidraw's tools.
 
 Dialogs (Emergence's own: confirm-safe, the port card, System, the keys list, settings and Delete worktrees; Jump and
 the Library are palettes with their search field as the header) share one frame: `popover`, radius 10, 24px padding,
@@ -138,7 +153,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Hovering swaps the age for **Settle** (`tab.settle`). Settled tabs go to the shelf; Herdr brings one back when its
     agent needs you. Clicking a shelf row shows the tab.
   - Sub-agents (started with `hc run --bg`) have no tab, so `agents()` misses them: the inbox adds them from
-    `terminals()` (`lib.js` `subAgents`: live, with a parent, an agent program or a status report). A blocked one gets a
+    `terminals()` (`shared/waiting.js` `subAgents`: live, with a parent, an agent program or a status report). A blocked one gets a
     "Needs you" card that peeks at it (`terminal.peek`); working ones count in "Working N".
   - "Working N" (drawn by `ports`, so it stays the last row) is always there (N may be 0) and opens the Agents panel.
     The panel's header has an Active | All switch with each view's count (Active: every agent but the idle; All: every
@@ -154,7 +169,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     space the worktrees its agents work in, an unopened worktree row its own. Otherwise the focused terminal's agent.
     Active only still draws what the sidebar cursor marks, so its ring always has a card.
   - The sidebar's sections keep their own copies of one set of sizes (header 41, row 30, empty line 32, 14 under a
-    list); `mods/sidebar.test.js` fails when the copies disagree. Inbox's height is `inbox/lib.js` `inboxHeight`.
+    list; Spaces: header 31, row 28); `mods/sidebar.test.js` fails when the copies disagree. Inbox's height is `inbox/lib.js` `inboxHeight`.
   - The inbox order drives ⌘] / ⌘[ (`setAgentOrder`).
 - **Ports.**
   - Every 5 s: `lsof -nP -iTCP -sTCP:LISTEN -Fpcn`, `ps -axo pid=,ppid=,etime=,comm=`, the listeners' folders
@@ -174,20 +189,30 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     "Stopped" (it closes), or "Still running" and a notice.
   - Keyboard: ctrl-j from the inbox (`ports.focus`; nothing when there are no ports), ↑ ↓, ↵ the card, ← the card
     asking Stop, ctrl-k to the inbox, ctrl-l / Esc back. The card returns the keyboard here on Esc (`emergence.over`).
-- **Sidebar sizes (`tabs-plus`, in this layout only).**
-  - ⌘B (`tabs-plus.rail`): folded or hidden → open at the last open width with the keyboard in Spaces. Open → fold to
-    the last folded size (`shared("sidebar.folded")`, default rail) when the sidebar holds the keyboard, else only
-    give Spaces the keyboard. There's no blur event, so it asks: `spaces-plus.toggle` folds (`tabs-plus.fold`) if
-    Spaces' focus handle is focused, else `inbox.toggle` folds if the inbox's is, else `ports.toggle` if Ports' is,
-    else `spaces-plus.focus`.
-  - ⌘⌥B (`tabs-plus.thinner`): open → rail → dots → open; the folded size it lands on is remembered.
-  - Folding hands the keyboard back to the pane `focused()` reports (it keeps reporting the terminal while a mod
-    holds the keyboard). A saved 14px fold from before opens like any folded size.
-  - Clicking the inbox's badge opens the sidebar.
+- **The sidebar, open or hidden (`tabs-plus`, in this layout only)** ([why](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#showing-and-hiding-the-sidebar)).
+  - ⌘B (`tabs-plus.rail`, as the top row's and tab bar's buttons) hides or shows it in one press, wherever the keyboard
+    is, and never changes a fold. Hiding saves an open width (shared `sidebar.width`), clears `spaces.cursor` and
+    `inbox.cursor`, and runs `layout.hide` on the whole `sidebar` column, never `pane.focus`: Herdr gives a section's
+    keyboard to the terminal. Showing writes shared `sidebar.shown` (the time), then `emergence.opened` (Spaces, or
+    nothing if it's folded), shows the top row, Spaces and the footer, sets the last open width (else 268) and shows the
+    column. The named section takes the keyboard once drawn, unless one of our dialogs is open.
+  - Under 200px (an old narrow width, or its edge dragged in; `lib.js` `sidebarState`) `render` hides it, once each
+    time, without saving that width. An open sidebar's top row and footer are each shown again if hidden. A layout with no `sidebar` is left alone.
+  - Hidden, its sections still run but aren't drawn and get no commands: their 250ms checks ask for no redraw
+    (`shared/keyboard.js` `sidebarHidden`), Ports stops polling, and `tabs-plus` sets the ⌘] / ⌘[ order when it changes.
+    A list drawn after a new `sidebar.shown` forgets what it missed (`decide`).
+  - `tabs-plus.hide` and `tabs-plus.show` each do one half, and never move the keyboard (PRs' full size).
 - **Sidebar keyboard** (`"focusable": true` in both mod.json files, so `pane.go` reaches them too).
   - Spaces: ↑/↓ move an `accent` 1px ring (it stops at both ends; it stays on its row across refreshes, or moves to
     the nearest row above when its row goes), → unfolds and ← folds the repo under it, ↵ selects the space or opens
     the worktree (`space.new {folder, machine}`). Inbox: ↑/↓, ↵ focuses the agent.
+  - **While the filter box is open,** whoever has the keyboard, `key()` ignores ←, →, ⇧←, a held ↵ and any ↵ on Clean
+    up…, so no key asks to delete or archive; h only goes to a row's repo, l does nothing. Right-click and a click on
+    Clean up… still ask. **This depends only on the box being open:** [why](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-spaces-filter).
+    (A ← pressed just before Filter is clicked can still open its dialog.) The box stops arrows, ↵ and Esc itself;
+    other keys reach `key()`, whose first line returns unless the list has the keyboard. In the box, Esc closes it, and
+    ↵ or ↓ goes to the first match: only these move the keyboard to the list. Any other way of closing it calls the
+    input's `blur()` first. `takeKeys` gives the keyboard to an open box, else the list.
   - On a worktree (greyed, or an open space in a linked worktree; not a main checkout: lib.js `actionTarget`), ←
     deletes and → archives, each after `confirm-safe` (Herdr's confirm with Cancel selected: Enter alone cancels;
     a short title, one sentence, the branch and its path (shortened in the middle) in a box, an amber line when a space closes, and a
@@ -220,14 +245,15 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     keys.json binds them in `mod:spaces-plus` / `mod:inbox` (`inbox.focus`, `spaces-plus.focus`, `<mod>.back`):
     a binding runs before `on_key_down`, so a global ctrl-j/k/l (`pane.go:*`) would otherwise take them.
   - The ring clears when the keyboard leaves: a 250ms timer compares `is_focused()` with what was drawn.
-- **Keys** (`layout:emergence`: only the emergence layout shows tabs-plus; ⌘E is global). ⌘B and ⌘⌥B as above.
+- **Keys** (`layout:emergence`: only the emergence layout shows tabs-plus; ⌘E is global). ⌘B as above.
   - ⌘⇧A (Agents), ⌘⇧R (PRs: review), ⌘⇧K (Library) and ⌘⇧U (Usage) toggle the panels.
   - ⌘⇧/ (`mod.open:emergence-keys`, also a keyboard button after the panel buttons) lists every Emergence key: bound
     ones read live from `keys()`, the ones mods handle themselves as written (`emergence-keys/lib.js`). install.sh's
     SHADOWS lets it replace Herdr's global ⌘⇧/ (`app.help`, still on ⌘/).
   - ⌘⌥, (`mod.open:emergence-settings`, also a sliders button after the keyboard one) opens Emergence settings, a
     560×600 dialog of switches grouped by mod, each written at once to the shared value its mod already reads
-    (`emergence-settings/lib.js` `sections`): Sidebar "Fold to dots" (`sidebar.folded` dots / rail), PRs "Side by side
+    (`emergence-settings/lib.js` `sections`): Sidebar's sections (`sidebar.off`) and "Dragged sizes" (off clears
+    `sidebar.sized`, not folds), PRs "Side by side
     diffs" (`pr-review.split`), Library "Large skill window" (`skills.big`, clearing `skills.wsize` as the window's
     own toggle does), and Side chats a switch per harness (`side.harnesses`, only flipped supported ones saved; the
     names and the supported list come from side's resident copy in `shared("side.supported")`, since mods can't import
@@ -236,8 +262,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     rewritten each start), hence a page of our own. Not on it: view state (panel widths, Usage's range and harness
     chips, folded repos, the graph's card positions: each copy's own `localStorage`, out of another mod's reach) and
     the Agents panel's Active | All, which is decided each time it opens.
-  - ⌘⇧I (not ⌘⇧J: Homerow takes that system-wide for its scroll mode) puts the keyboard in the Inbox (`inbox.focus`),
-    opening the sidebar first if it's folded; ↵ there runs
+  - ⌘⇧I (not ⌘⇧J: Homerow takes that system-wide for its scroll mode) puts the keyboard in the Inbox (`inbox.focus`,
+    which unfolds it); hidden, `tabs-plus` unfolds it and shows the sidebar with the Inbox named. With the Inbox off, it goes to the first agent
+    waiting (`inbox.next`; hidden, `tabs-plus` does it itself with `shared/waiting.js`, and the sidebar stays hidden). ↵ there runs
     `agent.focus` then `pane.focus` on that agent's terminal (pane.focus releases the Inbox's keyboard).
   - ⌘⇧O opens Herdr's Open worktree dialog for the focused pane's repo.
   - ⌘E opens Jump.
@@ -299,16 +326,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     `historySince`); the panel says it reads that (shared `agent-graph.historyOffered`), which shows the row. The card: the task's title; its state line
     "Working · <what it's doing now>" (a Bash call's description, omp's intent, else "Edit <file>") or "Finished 4m";
     "✎ N" edited files and its metrics in the dim slot. Hovering lists the files; the list view lists them under its row, worktree-relative, newest first, with a dot on those
-    still uncommitted. A click (or ↵) opens its details (`detail.js`, the mod's own dialog: 680 × 0.9): title and state
-    ("Working · <its newest step>" while it runs), type · "from <agent>" · its worktree, then three tabs (←/→):
-    Overview (stat tiles: tool calls and how many failed, how long it ran, tokens and model, cost; "What it did", a
-    bar of its calls by kind: Read, Edit, Run, Search, Web, Sub-agent; Task and Result, folded by length until Space,
-    markdown drawn as headings, bullets and Geist Mono code), Steps (every call on a timeline: offset, kind dot, its
-    label or a command's program ("git status", never its arguments), its target (a file's last two folders), duration
-    or a red "failed"; three or more of a kind in a row fold into "Run · 25 calls ▸", a failure never; Space on a call
-    reads its input and the first 40 lines of its output), Files (Edited, uncommitted marked, and Read; a 260px
-    list with the selected file beside it as it is now, as PR review's tree and diff (the dialog opens up to 1000px
-    wide for it), read with `head` when picked, never kept: code in `shared/code-view.js`, Markdown rendered).
+    still uncommitted. A click (or ↵) opens its details (`detail.js`, the mod's own dialog: 680 × 0.9): title and state,
+    type · "from <agent>" · its worktree, then three tabs (←/→): Overview (its numbers, task and result), Steps (every
+    call, failures in red) and Files (edited and read, the picked one beside the list): [what each shows](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#a-sub-agents-details).
     ↑/↓ move, Space opens, ↵ "Go to agent", Esc closes. `subagents.py --detail` (called through `subagents.js`, the one client of subagents.py, as the graph's scan is) reads the transcript when it opens and every 5 s
     while it runs, `--step` one call when opened; nothing is cached, and a transcript past Claude Code's ~30 days says
     so. Claude Code and omp alike (each harness's adapter turns its lines into the same events, and its tools into the same kinds); a sub-agent on another
@@ -356,14 +376,10 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Select lines by click, shift-click or drag. The comment box then docks under the diff with tag chips: Statement
     (green), Question (blue), Nit (purple), Minor (yellow), Major (red). A tag posts as
     `![tag](https://img.shields.io/badge/<tag>-<color>)` on its own line, then the comment.
-  - Outdated threads (a later push changed their line; GitHub gives `line: null`) are carried to the head: once per
-    commit and head, `GET repos/<nwo>/compare/<originalCommit>...<head>` (`github.js` `compare`), and `lib.js`
-    `carryLine` takes `originalLine` through that file's patch: an unchanged line to its new number, a deleted one to
-    the next new line in its hunk (what replaced it), else moved by the lines added and removed above (`carryThreads`;
-    a compare that isn't `ahead`, as after a force-push, carries nothing). The card hangs under that line with an
-    "Outdated · was line N" chip (never on whatever code now has the old number). One with nowhere to go stacks above
-    the file's first row and shows the last 4 lines of the hunk it was written on (`diffHunk`), drawn as diff lines. A
-    resolved outdated thread folds to one row with both chips, like any resolved one.
+  - Outdated threads (a later push changed their line; GitHub gives `line: null`) are carried to their line at the
+    head, with an "Outdated · was line N" chip, never put on whatever code now has the old number. One with nowhere
+    to go stacks above the file's first row with the end of its old hunk. A resolved one folds to one row:
+    [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#pr-threads-and-live-updates).
   - Reply, edit, delete and resolve threads. Esc steps back out. Comment authors are in accent; @mentions (users,
     org/teams, not in code) render as profile links (`mentions` in lib.js).
   - Conversation: "N comments" in the header swaps the changes for the description, the comments on the PR itself and
@@ -374,13 +390,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     draft and busy state. ⌘F there searches it (author or text; the card tinted, ↵ scrolls to it). They come with the
     review threads, in one GraphQL query. Commits and Conversation share the header's slot (`d.pane`); Esc closes
     either.
-  - Live: every 5 s while it shows, the threads and conversation refetch; the diff follows when the PR's head has moved
-    past the one shown (this branch: every 5 s, from the working tree), unless a commit, a selection or a draft is open
-    (it catches up after). The diff's head (`d.at`, the `commit_id` a new comment is posted at) is read with `viewPR`
-    (`headRefOid`; GitLab's MR `sha`) just before the diff, so a push in between only makes the diff newer and the next poll refetches it.
-    Threads fetched at a head wait (`d.next`) until the diff shown is that head's (`lib.js` `settle`), so a newer
-    head's line numbers never land on an older diff's rows; the conversation shows at once. The PR list refreshes every 30 s. A hidden panel doesn't poll, nor does the panel while the
-    window is open (one set of GitHub calls: about 840 GraphQL points an hour of the 5,000).
+  - Live: every 5 s while it shows, the threads and conversation refetch, and the diff follows the head unless a
+    commit, a selection or a draft is open; the PR list, every 30 s. Threads wait for their own head's diff (`settle`;
+    the same notes). Neither a hidden panel nor the panel behind its open window polls.
   - Find (⌘F, or the search button on the file's header): a bar over the diff, All files (the default) or This file,
     smart case (an upper-case letter makes it exact); ⌘F again selects the query. It matches diff lines (each hit
     marked) and review comments by author or text (the comment tinted; a resolved thread opens), in drawn order.
@@ -390,20 +402,16 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     `git log` for this branch). One opens its own diff (`gh api` with `Accept: application/vnd.github.diff`; `git show`)
     under a bar with Commit i of N, ‹ ›, and All changes; [ / ] step. Comments, their counts and the comment box stay
     on All changes, because their lines are the whole PR's. A refresh goes back to All changes.
-  - Hidden lines: a hunk header with lines hidden above it reads "N lines" (unfold icon) and shows them on click; a
-    "Rest of the file" row after the last hunk does the same, and the file header's unfold button shows the whole file.
-    The lines come from the new side, fetched once per file (`gh api …/contents/<path>?ref=<head or commit>` raw; for
-    this branch the working tree, or `git show <commit>:<path>`), and splice in as muted context rows that can't be
-    commented on (GitHub only takes lines in the diff). Not for added, deleted or binary files.
+  - Hidden lines: a hunk header reading "N lines", "Rest of the file" and the unfold button show them, read once per
+    file, as rows that can't be commented on (GitHub only takes lines in the diff). Not for added, deleted or binary
+    files (the same notes).
   - Room: the panel-left button left of the PR title hides the PR list (and brings it back); the header's « goes full
-    size: the sidebar folds away as ⌘B does (`tabs-plus.rail`), the terminal keeps the sidebar's old width on the left and the panel takes
-    the rest; » puts all of it back. ⤢ opens the same PR in a window.
-  - The window opens unkeyed (a keyed window reopens wherever it was last dropped) at the centre, 94% × 90% of the
-    screen; ⤢ always opens it that big (a hand-made size only lasts until then).
-    It's frameless, draws its own 10px border and shadow, and resizes from the right and bottom edges and that corner
-    (Herdr can't place a window, so the left and top stay put), pressing gives it the keyboard so Esc still closes it,
-    min 640×420, never past the screen; the size is kept in `shared("pr-review.wsize")`. A window `mod.open` puts up
-    (agent-graph's deep link, the CLI) hands over to a centred one at once.
+    size: an open sidebar hides (`tabs-plus.hide`), the terminal keeps its width on the left and the panel takes
+    the rest; » puts the panel's width back, and the sidebar (`tabs-plus.show`) only if « hid it, it's still hidden and
+    `sidebar.shown` hasn't changed since. A press within 500 ms of the last that counted is ignored (`layout()` lags
+    `run()`). Neither moves the keyboard. ⤢ opens the same PR in a window.
+  - The window opens unkeyed, centred, 94% × 90% of the screen each time, resizes from its right and bottom edges
+    (min 640×420) and closes on Esc: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-pr-window).
 - **Excalidraw panel.**
   - The whiteboard (`mods/excalidraw`, SOURCE.md): open drawing, tools across the top, zoom and file at the bottom. It
     follows `data/excalidraw/open.json`: that names the drawing it shows, it starts from it (the last drawing only when
@@ -416,31 +424,18 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     drawing in an 0.92 × 0.88 window (`open.js` openWindow, key `excalidraw-big`) with the house title row and Esc chip;
     Esc closes it once nothing is selected. Pinch and ⌘-scroll zoom about the pointer; zoom, scroll and the redrawn
     layers change in one step (at most one redraw per 40 ms, the steps in between folded in), so nothing flickers.
-  - ⌘C / ⌘X / ⌘V (`clipboard.js`): the selection with the text in its shapes as Excalidraw's clipboard JSON, so it
-    pastes between drawings and with excalidraw.com; a paste gets fresh ids, joins text, arrow ends and groups among
-    the copies, lands under the pointer; plain text pastes as a text element. The canvas stops these keys so Herdr's
-    terminal copy/paste doesn't act on the agent's prompt too. Double-clicking an arrow or its label edits the label.
-  - Connecting (`connect.js`): four dots on a hovered or selected box, ellipse or diamond; a press on one draws an
-    arrow bound there. ⌘+arrow is Excalidraw's
-    flowchart: faded previews of copies 100 away, one more per press (a new direction starts over), stacked, centred
-    and slid clear of other shapes as Excalidraw places them, each on a right-angle arrow; letting go of ⌘, ↵, a click
-    or any other key adds them (one undo), Esc drops them, and they're never saved while showing. ⌥+arrow selects the
-    connected shape that way; ↵ edits its words. While a new arrow is drawn, the shape its end will attach to has an accent outline.
+  - ⌘C / ⌘X / ⌘V (`clipboard.js`) use Excalidraw's clipboard JSON, so shapes paste to and from excalidraw.com. The
+    canvas stops these keys, so Herdr doesn't also act on the agent's prompt. Double-clicking an arrow edits its label.
+  - Connecting (`connect.js`): drag from a dot on a box, ellipse or diamond to draw a bound arrow. ⌘+arrow previews
+    connected copies (letting go of ⌘, ↵, a click or any other key adds them, Esc drops them; never saved while
+    showing). ⌥+arrow goes to the connected shape, ↵ edits its words. This, the background and the library: [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#excalidraw-details).
     Why releasing an arrow is fast, and the patch for it: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#excalidraws-arrow-speed).
-  - Under the drawing, the Agents graph's background (`backdrop.js`, its copy, kept equal by a test; `ground.js`): the
-    same Settings rows, Grain, Background and Background strength. Plain patterns build in render from cached tiles;
-    fading dots, gravity and topographic follow the boxes (rectangles, ellipses, diamonds, images; not arrows, words or
-    frames around other boxes), build with their paths in a timer step of their own (topographic at full size ~15 ms,
-    paths ~13 ms), slide with any pan since and hide while a zoom catches up. Ink: the panels' foreground.
-  - The library (`library-view.js`, ported from the retired Diagrams library: `library.js` sections, search, repo keys,
-    trash; `store.js` the folder, `index.json` written compare-and-swap, fingerprints from one `stat` listing so only
-    changed drawings are read; `preview.js` outline SVGs in one ink): a 680 × 640 movable window. This repo | Pinned |
-    All | Trash, search, ↵ opens in the panel (or the big window without one; opened from the big window, its pick
-    switches that window), ⌘S pin, ⌘R rename, ⌘K repos, ⌘⌫ trash; the selected row has buttons for each, Duplicate
-    too. Trash lists deleted drawings (in `.trash/`) with the days left of their 30: Restore (↵; under a free name if
-    the name was reused) or Delete forever (⌘⌫, asked twice). A drawing whose file is in the folder is never trashed. Herdr's global ⌘P / ⌘D are left alone. Choose
-    folder… opens the mod's own folder picker (`props.picker`), which sends a drawing to the panel or a new tab; never
-    `pane.split`. A drawing's repos: the index's, plus any it names in `appState.herdr_repos`.
+  - Under the drawing, the Agents graph's background (`backdrop.js`, its copy, kept equal by a test; `ground.js`),
+    from the same Settings rows. Heavy patterns build in a timer step of their own, never in render.
+  - The library (`library-view.js`, `library.js`, `store.js`, `preview.js`), a 680 × 640 movable window: This repo |
+    Pinned | All | Trash, search, ↵ opens, and pin, rename, repos, duplicate and trash. Trash keeps a drawing 30 days.
+    `index.json` is written compare-and-swap. A drawing whose file is in the folder is never trashed. Choose folder…
+    never uses `pane.split`.
   - Agents: skill `herdr-excalidraw` (`dot2excalidraw.py`: DOT laid out by Graphviz, every box sized by the panel's text
     metric and fixed, arrows bound, clusters as frames; `--into` adds beside what's drawn, `--open` shows it).
 - **Library panel.**
@@ -454,20 +449,10 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Rescans the logs when it shows and every minute while it shows (about 1.5 s: only changed logs are read); `output.py`
     (git, and gh, whose calls share the agents' GitHub budget) reruns with it at most every 15 min, and on ↻.
   - Tabs:
-    - **Overview:** tiles for sessions, cost (and per day), agent commits (and cost per commit) and clean runs, each
-      against the period before only when the history covers it (`tiles.before`). "Day by day" (weeks past a month):
-      stacked areas by harness of sessions, cost or commits, straight with a dot per day up to a month, smooth beyond,
-      a day label under each point up to two weeks. The year's calendar, its cells growing to fill the card (11 to
-      18px), days outside the period grey at their level, its readout the period's totals and busiest day. "Where the
-      spend went": the top four projects (scan.py's `where`: the repo's name, a removed worktree's repo, "temporary
-      folder", "home folder") and the rest in one row, so it adds up to the Cost tile. "What the work was": all six
-      kinds, and per harness its runs, cost per run and spend. "Where the tokens go", its legend on one row.
-    - **Compare:** kind-of-work chips and Same repos only; a success-vs-cost scatter (log x, dot size = runs, 95%
-      interval line, each price under its own point); a model comparison table; the cost anatomy. "Strengths by kind
-      of work" (`strengthsOf`): pairs with 10+ sessions, the six busiest. A grid of pairs by kind, each cell tinted by
-      its clean-run rate, the best per column outlined; then a radar per pair with each kind's numbers beside it, two
-      to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and best and weakest go by
-      the low end of the rate's interval.
+    - **Overview:** tiles against the period before (only when the history covers it), day by day, the calendar, spend
+      by project (adding up to the Cost tile), kinds of work and tokens. **Compare:** success against cost, a model
+      table, the cost anatomy and strengths by kind of work, from pairs with 10+ sessions and kinds with 5+ runs:
+      [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#usages-overview-and-compare-tabs).
     - **Output:** commits, lines, PRs/MRs, worktrees; added/removed bars; top repos; spend per commit, merged PR and
       1K lines; recent PRs.
     - **Harnesses:** tokens by harness as stacked areas, models, effort.
@@ -496,25 +481,25 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 ## Built from
 
 - **`layouts/emergence.json`**, a clone of `main` 0.1.15 (`titlebar: none`, `traffic_lights: [12, 16]`):
-  - root row → `sidebar` column (`brand` workspace-chrome; `sidebar-lists` column of `spaces` spaces-plus px 75 min 60
-    `inbox` inbox weight 1 min 90 and `ports` ports px 32 min 0; `sidebar-footer` workspace-chrome `{footer: true}`)
+  - root row → `sidebar` column (268px; `brand` emergence-brand; `sidebar-lists` column of `spaces` spaces-plus px 75 min 31,
+    `inbox` weight 1, `ports` px 32 and `side-chats` px 0, all min 0; `sidebar-footer` workspace-chrome `{footer: true}`)
   - `work` column (`tabs` tabs-plus 42px; `work-body` row of `main` and a `panel` column → `panel-body` stack of
     files, changes, graph, prs, skills, usage; `status` status-plus; `nav-keys` 0px `{resident: true}`).
 - **`mods/tabs-plus`** (clone of `tabs`):
   - PANELS `[id, label, icon, width]`; remembers each panel's width and per-space choice; hides settled tabs.
-  - `nextCommand` handles `graph`, `prs`, `skills`, `usage`, `attention`, `rail`, `thinner`, `fold`, `back`, `worktrees` and `update`.
+  - `nextCommand` handles `graph`, `prs`, `skills`, `usage`, `attention`, `rail`, `hide`, `show`, `back`, `worktrees` and `update`.
   - Tab names (`autoName`, one `git rev-parse --show-toplevel` per folder, again after 30 s if it couldn't run; a rename
     not landed in 10 s is sent again) and `jump.recent`, both from `render`.
   - Updates: only a clone on `main` of this repo; an hourly `git fetch`; the chip's click fetches again, then runs
     `git merge --ff-only`, `install.sh` and, when needed, a layout reload: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#updates).
 - **`mods/inbox`**: `agents()`, `terminals()` (parent), `panes()` (cwd, branch), `spaces()` (tabs, settled,
-  changed_at), `keys()`, `focused()`, `shared("spaces.want")`, `setAgentOrder`, `run("agent.focus" | "tab.settle" |
-  "tab.select" | "tabs-plus.rail" | "tabs-plus.fold" | "spaces-plus.focus" | "ports.toggle" | "pane.focus")`, and
-  `layout.resize` for the Spaces and Ports blocks. Commands `focus`, `toggle`.
+  changed_at), `keys()`, `focused()`, `shared("spaces.want" | "ports.want" | "side-chats.want")`, `setAgentOrder`,
+  `run("agent.focus" | "tab.settle" | "tab.select" | "terminal.peek" | "spaces-plus.focus" | "ports.down" |
+  "pane.focus")`, and `layout.resize` for the other three sections. Commands `focus`, `next`, `back`.
 - **`mods/ports`**: `exec` (`lsof`, `ps`, `git`), `terminals()` (pid, foreground, machine, parent), `agents()`,
   `panes()`, `spaces()`, `openOverlay` (`port-card`), `shared("ports.open")`, `setShared("ports.want")`,
-  `run("tabs-plus.graph" | "tabs-plus.fold" | "inbox.focus" | "spaces-plus.focus" | "pane.focus")`. Commands
-  `focus`, `back`, `toggle`. `lib.js` (`parseLsof`, `parsePs`, `ownerContext`, `owner`, `servers`, `urlFor`, `isWeb`,
+  `run("tabs-plus.graph" | "inbox.focus" | "side-chats.down" | "pane.focus")`. Commands
+  `focus`, `down`, `up`, `back`. `lib.js` (`parseLsof`, `parsePs`, `ownerContext`, `owner`, `servers`, `urlFor`, `isWeb`,
   `blockHeight`, `subAgents`, …) is pure and tested.
 - **`mods/status-plus`**: Herdr's `workspace-status` (bar.js) and the System popup (popup.js), picked by props in
   main.js. `exec` (`ps`, `vm_stat`, `sysctl`, `df`, `pmset`; the popup also `lsof`, `git worktree list`, `du`),
@@ -524,11 +509,12 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 - **`mods/port-card`**: props `{ server, who, ask }` from ports; `exec` (`ps`, `lsof`, `kill`), `open_url`,
   `write_to_clipboard`, `run("agent.focus" | "pane.focus" | "tab.select" | "terminal.peek")`, `notify`,
   `setShared("emergence.over")`. `lib.js` copies ports' `parseLsof` / `holds`.
-- **`mods/spaces-plus`**: a clone of `spaces` with soft avatars, worktree rows (`lib.js`: `parseWorktrees`,
-  `parseTrack`, `addWorktrees`, `nearest`, tested in `lib.test.js`), folding, the keyboard and the rail and dots
-  sizes. Per main checkout it runs `git worktree list --porcelain` and
+- **`mods/emergence-brand`**: the sidebar's top row, from Herdr's `workspace-chrome`. `run("mod.open" | "tabs-plus.rail")`.
+- **`mods/spaces-plus`**: a clone of `spaces` with line icons, worktree rows (`lib.js`:
+  `parseTrack`, `addWorktrees`, `matchSpaces`, `nearest`, tested in `lib.test.js`; `git-read.js` `parseWorktrees`),
+  folding, the keyboard, the tools and the Git card. Per main checkout it runs `git worktree list --porcelain` and
   `git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads`; a machine that stops answering keeps
-  its last list. Commands `focus`, `toggle`, and for its dialogs `archive`, `delete`, `force-delete`, `sweep` and the
+  its last list. Commands `focus`, `back`, and for its dialogs `archive`, `delete`, `force-delete`, `sweep` and the
   row menu's `ask-*`.
 - **`mods/worktree-sweep`**: the bulk delete dialog. Props `{ items, ticked }` from spaces-plus, `exec` (`git status
   --porcelain` per row), `setShared("spaces.sweep" | "emergence.over")`, `run("spaces-plus.sweep")`. `lib.js`
@@ -551,11 +537,12 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - `lib.js` does the maths: Wilson intervals, quartile levels, cost anatomy, rhythm.
   - `main.js` draws with divs only.
 - **`programs.json`**: gives omp its icon (`mods/inbox/omp.svg`, omp's MIT favicon).
-- **`keys.json`**: `layout:emergence` ⌘⇧A/R/K/U/J/O, ⌘⇧/, ⌘⌥/, ⌘⌥, (settings), ⌘B and ⌘⌥B; `global` ⌘E
+- **`keys.json`**: `layout:emergence` ⌘⇧A/E/F/G/I/K/O/R/S/U, ⌘⇧/, ⌘⌥/, ⌘⌥, (settings) and ⌘B; `global` ⌘E
   (`mod.open:jump`). The layout section beats `global` and still applies while a terminal is focused (only a
   `terminal` binding for the same key would shadow it).
   `install.sh` drops the keys it used to add (`RETIRED`: ⌘⇧G, old ⌘⇧U, ⌘⇧M, and the panel keys in `global`) while
   they still hold its value, but only once that action's new key is theirs or free to add; then it adds the new ones.
+  ⌘⌥B goes at once if it's still exactly ours (`tabs-plus.thinner`), as nothing replaces it.
 
 ## Watch out
 
@@ -595,8 +582,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     don't fire). Those end in the terminal.
 - **Gotchas that bit the first build.**
   - `on_size_change` reports zoomed px: divide by `settings().zoom`.
-  - A collapsed column counts as not shown, so `<mod>.<command>` fails there. That's why `nav-keys` and every command
-    live in the work column, and ⌘B lives in tabs-plus.
+  - A hidden or collapsed column counts as not shown, so `<mod>.<command>` fails there (hidden, its mods still run).
+    That's why `nav-keys` lives in the work column and ⌘B in tabs-plus, and why showing the sidebar uses shared values.
   - An invisible window takes every click: host resident mods in a 0px block.
   - `hc keys` presses keys only after ~3 s without a person's keypress (bound keys count), so nav-keys gives Neovim
     its ctrl-h/j/k/l over its socket (`nvim --server … --remote-send`) and keeps `hc keys` for vim.
@@ -610,13 +597,14 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 
 ## Done when
 
-- `herdr-app check` passes for agent-graph, inbox, jump, nav-keys, pr-review, skills, spaces-plus, tabs-plus and usage.
+- `herdr-app check` passes for agent-graph, emergence-brand, inbox, jump, nav-keys, pr-review, skills, spaces-plus, tabs-plus and usage.
 - `herdr-app do layout.switch --name emergence` shows Spaces and an Inbox in the sidebar.
 - `herdr-app do tabs-plus.graph`, then `.prs`, `.skills` and `.usage`, each open their panel. `bun test` passes in
   agent-graph, pr-review, skills, spaces-plus and usage, and `python3 mods/usage/test_scan.py`, `python3
   mods/side/test_side.py` and `python3 mods/agent-graph/test_subagents.py` pass.
-- A terminal printing `\033]7501;state=blocked:app=claude\033\\` shows a "Needs you" row. `tabs-plus.thinner` then
-  folds to the rail with a count badge, again to dots with the number, and once more opens the sidebar.
+- A terminal printing `\033]7501;state=blocked:app=claude\033\\` shows a "Needs you" row. `tabs-plus.rail` then
+  hides the sidebar, and the tab bar starts with a button to show it and "1 needs you"; again, and the sidebar is back
+  at its width, with the keyboard in Spaces.
 - With a repo open as a space and another worktree of it (`git worktree add`), that worktree shows greyed under it;
   opening it as a space turns it into a nested space row, never a second row.
 - `python3 mods/usage/scan.py | head -c 50` starts with `{"scanned_at":`.

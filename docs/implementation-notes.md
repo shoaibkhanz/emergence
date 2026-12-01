@@ -1,7 +1,155 @@
 # Emergence: implementation notes
 
 Details of how parts of [`RECIPE.md`](../RECIPE.md) are built. They're here because herdr.dev's gallery skips a recipe
-over 64 KB. What a part does, what it runs and what it reads stay in the recipe.
+over 64 KB. The recipe says what each part does. Some of the details of what it shows, runs and reads are only here.
+
+## Showing and hiding the sidebar
+
+- **Hiding doesn't unload anything.** A first check took a hidden section's "unknown command" to mean that it was
+  unloaded. It isn't ([platform notes](platform-notes.md#layout-state)): the same copy comes back with its state, its
+  timers run, and nothing starts again. So a section can't use `init` to notice a show. It looks when it's drawn.
+- **A show leaves a message.** A hidden section hears no commands, so `tabs-plus` writes shared values before its first
+  `layout.show`: `sidebar.shown` (the time), then `emergence.opened` (`{id, at}`, as for the panels), if a section is
+  to take the keyboard. The section reads them when it's drawn (`shared/keyboard-lib.js` `decide`). It takes the
+  keyboard 50 ms later if the message is under 3 s old and none of our dialogs is open by then. Without that check, ⌘B
+  took the keyboard from the shortcuts list.
+- **`sidebar.shown` makes a list forget what it missed.** A list isn't drawn while it's hidden, so it misses dialogs
+  that open and close. When it was drawn again, an old change could look new, and it could take the keyboard back for
+  no reason. On its first draw after a new `sidebar.shown`, it starts again from what's true now. It keeps only which
+  `opened` it has already used, so one written with this show still counts. Panels ignore `sidebar.shown`. It's written
+  on every show, never on a hide. Full size uses it too.
+- **A dialog left open by a crash.** If Herdr stops with a dialog up, `emergence.over` stays open, and no section
+  would ever take the keyboard when shown. A restart or layout switch closes our dialogs, so `tabs-plus` closes the
+  signal as it starts, as "moved on", so nothing takes the keyboard back.
+- **Hiding never runs `pane.focus`.** You may be typing in a panel, and Herdr already gives a hidden section's keyboard
+  to the terminal. A hidden list can't clear its own cursor, so `tabs-plus` clears both. Otherwise the Agents graph
+  would keep ringing their rows.
+- **No redraws while hidden.** A section's 250 ms check asks for a redraw when its ring is out of date. Only a draw
+  brings it up to date, so a hidden section would have kept asking. `sidebarHidden` stops that. A layout with no
+  sidebar counts as showing.
+- **The agent order.** The Inbox sets the ⌘] / ⌘[ order when it's drawn. While it's hidden, `tabs-plus` sets it, once
+  for the same agents. It forgets that order when the sidebar is shown, as the Inbox may set another before the next hide.
+- **Under 200 px.** Someone's saved width can still be an old 48 or 20 px, and the sidebar's edge can be dragged in. Either
+  way, `tabs-plus` hides it, but only once for each time it gets that narrow: `layout()` can lag, so asking on every
+  draw would repeat the hide. A width under 200 is never saved, or used if it was saved before.
+- **The top row and footer.** The old narrow sizes hid both. A sidebar saved like that, then dragged wide, opened without
+  them, and the Mac's window buttons could cover Spaces' heading. Now each is shown if it's hidden in an open sidebar.
+  One flag for both wasn't enough. If the footer was hidden before `layout()` had the top row back, the footer's show
+  was never sent. Each is tracked by itself.
+- **Why `sidebar.folds` and never `sidebar.folded`.** `sidebar.folded` was the old choice of rail or dots. It can still
+  be in people's saved values as text, so nothing reads, writes or clears it. `fold.js` counts only `true` in a plain
+  object as a fold, so any other saved value folds nothing.
+- **Full size and the 500 ms rule.** `layout()` lags a little behind `run()`, so a quick second press saw the sidebar
+  from before the first. Full size used to keep its own record for that gap. But its own show could still be on its
+  way, so a later show was taken as its own too, even if it was yours, and going back could show a sidebar you had
+  hidden. Counting only a show within a second as its own still needed that record. Now there's no record:
+  a press within 500 ms of the last one that counted does nothing, and any other goes by `layout()`. An ignored press
+  doesn't start the 500 ms again, and a clock set back doesn't block the next press. Going back shows the sidebar only
+  if full size hid it, it's still hidden, and `sidebar.shown` hasn't changed. If you showed it, then hid it, it stays hidden.
+
+## Sidebar sizes and folds
+
+The Inbox sizes all four sections (`fitSpaces`, with the sums in `lib.js` `splitColumn`), even when it's folded or
+switched off. The others share the height they want and the height they were last drawn at.
+
+- **Telling a drag from our own resize.** Herdr reports no drags. For each section, the Inbox keeps the size it last
+  asked for, the one before (which may still be on its way), and the size it asked from (`sent`, `dragsOf`). Its first
+  look accepts the sizes it finds. After that, a size more than a pixel from those two counts as a drag, and is saved
+  in shared `sidebar.sized`. `sent` is kept while the sidebar is hidden, so a resize that lands then isn't taken for a
+  drag.
+- **The turn.** That isn't enough when a section folds. One click resizes several sections, some in steps, because a
+  section shares its new height a draw after the click. More resizes can be on their way than `sent` remembers, and
+  nothing tells a late one from a drag. So when the folds change, a turn starts, and no section's size is saved until
+  it's over. A real drag during a turn is put back: that's the cost.
+- **When a turn ends.** It lasts until 1 s (`LANDS_MS`) after the last new size was asked for. Asking for the same size
+  again doesn't make it longer (an open section does that on every draw until the resize lands). It ends only at the end
+  of a look that fits the column, never just because a timer ran. Resizes also land when there are no looks, with the
+  sidebar hidden or the window covered, and the next look must not save them. Ending when the sizes looked at rest was
+  wrong: folds changed back before a resize landed could look at rest. If the sidebar was then hidden, and shown over a
+  second later, that resize was saved as a drag. Nothing else may draw as a turn runs out, so the Inbox books one look
+  to end it, never two at once. A clock set back still ends it. A fold's resize landed in 24 to 36 ms in a demo Herdr
+  (52 measured, with the window being drawn). That doesn't say how long one takes with the window covered.
+- **Heights that wait.** A folded section's dragged height isn't used or changed until the section opens. Ports'
+  also waits while the Inbox is folded: with Ports dragged, a folded Inbox used to keep more than its heading. Now its
+  space goes to Ports. A switched-off Inbox's fold doesn't count.
+- **`min`.** Herdr may refuse to make a section smaller than its block's `min`, and someone's own layout can have a
+  higher one than ours. For a folded section, the Inbox asks for its heading's height or that `min`, whichever is
+  more. It counts only if it's a number. Our layout's `min` for Spaces is 31, its heading's height.
+- **A folded section is only asked once.** A resize might still be refused, say by a `min` that `layout()` doesn't show
+  (it isn't known whether Herdr does that). Asking on every draw could then redraw forever. So the same ask isn't repeated while the size asked for, the size now, the `min`
+  and the column's height all stay the same. The exception is a resize that has landed: if the section has moved since,
+  it's asked for again. Before that, a folded section dragged to the same place twice stayed there.
+- **A folded section can still have the keyboard.** Folding one gives the keyboard back, but a saved fold can start to
+  count later, as Ports' does when its error clears. The row keys then acted on rows you couldn't see. Now the first one only opens it, and any new key that acts on rows
+  must do the same (`KEYS` in `mods/sidebar-setup.js`).
+
+## The Spaces filter
+
+In Spaces' list, ← asks to delete a worktree and → asks to archive it. In the filter box, the same keys move through
+the text. If a key meant for the box reaches the list, it can open a delete dialog.
+
+- **Nothing can say which of the two has the keyboard.** A focus handle doesn't report a text box inside its element,
+  the box's `focus` event wasn't seen in the sidebar, and there's no event when the keyboard leaves
+  ([platform notes](platform-notes.md#keyboard-in-a-layout-block)).
+- **Tracking it went wrong each time.** At first, Spaces could take the keyboard back for its list while the box was
+  open. Then the box was given it back, after any sign that the box had it. But between the click on Filter and the
+  box getting the keyboard, the list still acted on keys. Next, the list did nothing until the box had the keyboard,
+  for up to 1 s, and held keys were ignored. That wait ended if the keyboard was seen to leave. But the keyboard can
+  leave the list for one draw and come back by itself. The wait was over, the box was open, and ← could ask to delete.
+  A click on a terminal that had the keyboard all along couldn't be seen at all.
+- **So safety depends only on the box being open** (`filtering`), from the click on Filter until the box closes.
+  Whoever has the keyboard, `key()` then ignores ←, →, ⇧←, a held Enter, and any Enter on Clean up…. Never add a
+  condition about the keyboard to that check. The right-click menu and a click on Clean up… still ask.
+- **What can still happen.** If ← or → is pressed just before Filter is clicked, its dialog can open after the click,
+  because it waits for Git. Just after the click, the list may still act on ↑, ↓, j, k, h and a new Enter, which can
+  open a space or worktree. None of them deletes or archives anything.
+- **There's a second guard.** The box's own handler stops arrows, Enter and Esc. It can't stop letters, or they
+  wouldn't be typed. They go on to `key()`, whose first check returns unless the list has the keyboard.
+- **Moving the keyboard.** Esc, Enter and ↓ give it to the list once the press is over, because one press of Enter can
+  arrive twice, as a submit and as a key. If the box was closed and opened again by then, nothing happens. The box gets
+  the keyboard only after it's been drawn, from one timer. Closing the box any other way calls `blur()` first, which
+  does nothing unless the box has the keyboard.
+- **Late folds.** `shared()` can be a few draws behind, so a folded draw just after the box opens isn't taken for a
+  fold. If Spaces is still folded 1 s after the click, one timer closes the box. After the box has been drawn, a
+  late fold closes it at once.
+- `mods/sidebar-filter.test.js` tries every key that acts on rows, new and held, on every row, wherever the keyboard is,
+  after many orders of events.
+
+## The Git card
+
+- **A departure may never be reported.** In real Herdr, pointing opened an early version of the card, but `on_hover`
+  reported one fewer departure than arrivals. The cause isn't known. A card that waits for a departure could stay open for good. So each of these
+  closes it on its own, even if none of the others happens:
+  - the row's departure, another row's arrival, or a press on any row
+  - the pointer moving off the row. Only while a card is open or waiting, a plain element covers the row and follows the
+    pointer across the window. It has no click or hover handling of its own, stops no events, and goes when the card closes
+  - the row going (folded, filtered out, removed, or its space closed), or the list scrolling
+  - the filter box, a drag, a row menu or one of our dialogs opening, Spaces folding, or the sidebar hiding
+  - 12 s after it opened, as Herdr may report nothing once the pointer leaves the window. It opens again only after a
+    new arrival
+- **When it opens:** at least 400 ms after the pointer arrives, once its facts are in. Reading starts after 150 ms, so
+  moving across the list reads nothing. It never opens with the filter box, a drag, a row menu or one of our dialogs open, or
+  with the sidebar hidden. With nothing pointed at, it has no timers, reads or redraws, and at most one card has a timer.
+- **What it reads:** only the row the pointer is on, on that row's machine. One read runs at a time for each folder,
+  and its answer is kept for 10 s. An old answer never opens or changes another row's card. If the read fails, there's
+  no card, and the row keeps its tooltip. Otherwise, a row that can have a card has no tooltip. Other rows keep theirs.
+- **Its facts** (`shared/git-read.js`, `shared/git-hover.js`): its Git commands take no optional locks and don't refresh
+  the index, because Spaces watches `.git`. A status check or conflict check slower than 400 ms is left out. It's
+  never guessed or shown as loading. If the branch can't be read, there's no card. If the default branch
+  can't be read, nothing is compared with it.
+- **Conflicts:** it runs `git merge-tree --write-tree`, on committed work only, and only when the branch is behind the
+  default branch. That can add loose objects to `.git`, so each pair of commits is checked once, with the last 200 pairs
+  kept in memory. A slow check carries on for next time, and one that couldn't run is tried again. A result that's
+  neither clean nor a conflict shows nothing. Conflicts that need fixing hide the possible ones.
+- **Whose task:** the first working agent in the agents' order whose folder is in that worktree, on that machine, and
+  not in another worktree inside it. The task is worded as in the Inbox, with the agent's own logo. Otherwise, it's the
+  last commit and its age.
+- **Colour:** red is only for a conflict or a possible one. The branch, changes and commits to push use the main text
+  colour, and the rest is quieter. Every line has an icon and words. "1 to push" is never cut short, but the branch's
+  name can be. It doesn't use the colours for an agent working or done, and only the small ↑ is green (`ansi2`).
+- **Place:** it's a `Popup` on a 1 px trigger at the row's top right, with 16 px before the card, so it starts past the
+  sidebar's edge. Herdr keeps it inside the window. `card.js` draws it 300 px wide on `raised`, with a 1 px `border`,
+  radius 10, 12 px text, 22 px lines and 14 px icons.
 
 ## Updates
 
@@ -74,3 +222,115 @@ curve pieces the binding gap makes, ~40 ms a line in QuickJS (releasing an arrow
 shapes lagged). Patched in `main.js` (`herdr-mods:` at `np`/`ip`/`curveChordHits`): two straight-edge crossings
 skip the curves (a line meets a convex outline at most twice), and curve pieces are cut by 8 chords, within 0.6 px
 of the exact crossing, and both crossings where a line cuts a corner. Releasing an arrow is now ~60 ms.
+
+## A sub-agent's details
+
+Its dialog (`detail.js`) has its title and state
+("Working · <its newest step>" while it runs), type · "from <agent>" · its worktree, then three tabs (←/→):
+Overview (stat tiles: tool calls and how many failed, how long it ran, tokens and model, cost; "What it did", a
+bar of its calls by kind: Read, Edit, Run, Search, Web, Sub-agent; Task and Result, folded by length until Space,
+markdown drawn as headings, bullets and Geist Mono code), Steps (every call on a timeline: offset, kind dot, its
+label or a command's program ("git status", never its arguments), its target (a file's last two folders), duration
+or a red "failed"; three or more of a kind in a row fold into "Run · 25 calls ▸", a failure never; Space on a call
+reads its input and the first 40 lines of its output), Files (Edited, uncommitted marked, and Read; a 260px
+list with the selected file beside it as it is now, as PR review's tree and diff (the dialog opens up to 1000px
+wide for it), read with `head` when picked, never kept: code in `shared/code-view.js`, Markdown rendered).
+
+## PR threads and live updates
+
+- Hidden lines: a hunk header with lines hidden above it reads "N lines" (unfold icon) and shows them on click; a
+  "Rest of the file" row after the last hunk does the same, and the file header's unfold button shows the whole file.
+  The lines come from the new side, fetched once per file (`gh api …/contents/<path>?ref=<head or commit>` raw; for
+  this branch the working tree, or `git show <commit>:<path>`), and splice in as muted context rows that can't be
+  commented on (GitHub only takes lines in the diff). Not for added, deleted or binary files.
+- Outdated threads (a later push changed their line; GitHub gives `line: null`) are carried to the head: once per
+  commit and head, `GET repos/<nwo>/compare/<originalCommit>...<head>` (`github.js` `compare`), and `lib.js`
+  `carryLine` takes `originalLine` through that file's patch: an unchanged line to its new number, a deleted one to
+  the next new line in its hunk (what replaced it), else moved by the lines added and removed above (`carryThreads`;
+  a compare that isn't `ahead`, as after a force-push, carries nothing). The card hangs under that line with an
+  "Outdated · was line N" chip (never on whatever code now has the old number). One with nowhere to go stacks above
+  the file's first row and shows the last 4 lines of the hunk it was written on (`diffHunk`), drawn as diff lines. A
+  resolved outdated thread folds to one row with both chips, like any resolved one.
+- Live: every 5 s while it shows, the threads and conversation refetch; the diff follows when the PR's head has moved
+  past the one shown (this branch: every 5 s, from the working tree), unless a commit, a selection or a draft is open
+  (it catches up after). The diff's head (`d.at`, the `commit_id` a new comment is posted at) is read with `viewPR`
+  (`headRefOid`; GitLab's MR `sha`) just before the diff, so a push in between only makes the diff newer and the next poll refetches it.
+  Threads fetched at a head wait (`d.next`) until the diff shown is that head's (`lib.js` `settle`), so a newer
+  head's line numbers never land on an older diff's rows; the conversation shows at once. The PR list refreshes every 30 s. A hidden panel doesn't poll, nor does the panel while the
+  window is open (one set of GitHub calls: about 840 GraphQL points an hour of the 5,000).
+
+## Excalidraw details
+
+- ⌘C / ⌘X / ⌘V (`clipboard.js`): the selection with the text in its shapes as Excalidraw's clipboard JSON, so it
+  pastes between drawings and with excalidraw.com; a paste gets fresh ids, joins text, arrow ends and groups among
+  the copies, lands under the pointer; plain text pastes as a text element. The canvas stops these keys so Herdr's
+  terminal copy/paste doesn't act on the agent's prompt too. Double-clicking an arrow or its label edits the label.
+- Connecting (`connect.js`): four dots on a hovered or selected box, ellipse or diamond; a press on one draws an
+  arrow bound there. ⌘+arrow is Excalidraw's
+  flowchart: faded previews of copies 100 away, one more per press (a new direction starts over), stacked, centred
+  and slid clear of other shapes as Excalidraw places them, each on a right-angle arrow; letting go of ⌘, ↵, a click
+  or any other key adds them (one undo), Esc drops them, and they're never saved while showing. ⌥+arrow selects the
+  connected shape that way; ↵ edits its words. While a new arrow is drawn, the shape its end will attach to has an accent outline.
+- Under the drawing, the Agents graph's background (`backdrop.js`, its copy, kept equal by a test; `ground.js`): the
+  same Settings rows, Grain, Background and Background strength. Plain patterns build in render from cached tiles;
+  fading dots, gravity and topographic follow the boxes (rectangles, ellipses, diamonds, images; not arrows, words or
+  frames around other boxes), build with their paths in a timer step of their own (topographic at full size ~15 ms,
+  paths ~13 ms), slide with any pan since and hide while a zoom catches up. Ink: the panels' foreground.
+- The library (`library-view.js`, ported from the retired Diagrams library: `library.js` sections, search, repo keys,
+  trash; `store.js` the folder, `index.json` written compare-and-swap, fingerprints from one `stat` listing so only
+  changed drawings are read; `preview.js` outline SVGs in one ink): a 680 × 640 movable window. This repo | Pinned |
+  All | Trash, search, ↵ opens in the panel (or the big window without one; opened from the big window, its pick
+  switches that window), ⌘S pin, ⌘R rename, ⌘K repos, ⌘⌫ trash; the selected row has buttons for each, Duplicate
+  too. Trash lists deleted drawings (in `.trash/`) with the days left of their 30: Restore (↵; under a free name if
+  the name was reused) or Delete forever (⌘⌫, asked twice). A drawing whose file is in the folder is never trashed. Herdr's global ⌘P / ⌘D are left alone. Choose
+  folder… opens the mod's own folder picker (`props.picker`), which sends a drawing to the panel or a new tab; never
+  `pane.split`. A drawing's repos: the index's, plus any it names in `appState.herdr_repos`.
+
+## The port card
+
+- The card (`port-card`, a 560px dialog sized by `lib.js` `cardHeight`: 308 owned, 338 orphan). Its words are
+  decided in `ports/lib.js` (`ownerLines`, `stopFact`, `folderLabel`); the card only draws:
+  - Title: kind icon, `:port` 15/600, process `muted`, the Esc chip.
+  - Who, two lines: the program (500) and its space with the state on the right ("working", "needs you",
+    "finished", "idle" in their colours), then what it's doing and the branch, or "Probably: it runs in this
+    agent's scratchpad / worktree". For a server outside Herdr: "Claude app", "Codex in iTerm", "Started by a
+    Claude session that has ended", "Started outside Herdr", then "in <worktree>" whole.
+  - A `surface` box: the address with "This Mac only" / "Your network" and copy, then the command in `dim`.
+  - Folder (only when it isn't the agent's; a scratchpad reads "Claude scratchpad/…", home as `~`, cut from the
+    start), Running ("2d 20h · N% CPU · size"; an orphan's age in `working` past an hour), Also on.
+  - Buttons: Go to agent / Go to terminal, Stop, Open. The Stop question states the deciding fact and never a
+    verdict: "Stop Python (pid 8035)? Its Claude session has ended. Closes :18791 and :18792."
+
+## The PR window
+
+- The window opens unkeyed (a keyed window reopens wherever it was last dropped) at the centre, 94% × 90% of the
+  screen; ⤢ always opens it that big (a hand-made size only lasts until then).
+  It's frameless, draws its own 10px border and shadow, and resizes from the right and bottom edges and that corner
+  (Herdr can't place a window, so the left and top stay put), pressing gives it the keyboard so Esc still closes it,
+  min 640×420, never past the screen; the size is kept in `shared("pr-review.wsize")`. A window `mod.open` puts up
+  (agent-graph's deep link, the CLI) hands over to a centred one at once.
+
+## Usage's Overview and Compare tabs
+
+- **Overview:** tiles for sessions, cost (and per day), agent commits (and cost per commit) and clean runs, each
+  against the period before only when the history covers it (`tiles.before`). "Day by day" (weeks past a month):
+  stacked areas by harness of sessions, cost or commits, straight with a dot per day up to a month, smooth beyond,
+  a day label under each point up to two weeks. The year's calendar, its cells growing to fill the card (11 to
+  18px), days outside the period grey at their level, its readout the period's totals and busiest day. "Where the
+  spend went": the top four projects (scan.py's `where`: the repo's name, a removed worktree's repo, "temporary
+  folder", "home folder") and the rest in one row, so it adds up to the Cost tile. "What the work was": all six
+  kinds, and per harness its runs, cost per run and spend. "Where the tokens go", its legend on one row.
+- **Compare:** kind-of-work chips and Same repos only; a success-vs-cost scatter (log x, dot size = runs, 95%
+  interval line, each price under its own point); a model comparison table; the cost anatomy. "Strengths by kind
+  of work" (`strengthsOf`): pairs with 10+ sessions, the six busiest. A grid of pairs by kind, each cell tinted by
+  its clean-run rate, the best per column outlined; then a radar per pair with each kind's numbers beside it, two
+  to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and best and weakest go by
+  the low end of the rate's interval.
+
+## The System popup
+
+It has the Library's segmented tabs (CPU, Memory, Disk), a 15px headline with a `dim` caption and a 6px meter (`accent`,
+`working`, `blocked`), then "By agent" (32px rows: mark, branch, value; ≥ 1% CPU or ≥ 100 MB; click goes to the
+agent), "Everything else" (`dim`), and "Top processes" (8: name, a `:port` chip unless it's an agent's own, owner
+branch or —, value). Disk: free of total, then every worktree of the open terminals' repos by size (`du -sk`, one
+at a time, 30 s each, kept 5 minutes in `shared("system.du")`; "…" until measured, "too big to measure").

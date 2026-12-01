@@ -37,6 +37,8 @@ It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod, its
 | You're juggling tabs, agents and worktrees | **⌘E** [finds any of them](#jump-e) and shows what each agent is on; type "needs you" to see who's waiting |
 | Merged worktrees are piling up | **Clean up…** in the [sidebar](#sidebar) ticks them for you to delete |
 | Something is using a port | [Ports](#sidebar) shows what started it, which agent if it was one, and can stop it |
+| You want to know how a branch stands without opening it | Point at it in the [sidebar](#sidebar): what's not committed or pushed, and whether it would conflict |
+| You want the whole window for the work | **⌘B** hides the [sidebar](#sidebar), and the tab bar still says how many agents need you |
 | It's easier to draw it | **⌘⇧E** opens a [whiteboard](#excalidraw-e) you and your agents both draw on |
 
 ## What you get
@@ -117,8 +119,9 @@ your uncommitted changes included when the first is the branch you're on. **Pull
 or GitLab merge requests (search, Open · Closed · All), each comparing its own branch with the one it merges into
 (`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. Comments carry a
 tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Find (⌘F) across code and comments, step
-through commits with [ ], reply, edit, resolve. Refreshes every 5 s. Full size keeps the agent's terminal beside
-it; it also opens in its own window.
+through commits with [ ], reply, edit, resolve. Refreshes every 5 s. Full size hides the sidebar and keeps the
+agent's terminal beside the review. Press it again to bring the sidebar back, if full size hid it and you haven't
+shown it yourself since. A review also opens in its own window.
 
 ### Usage (⌘⇧U)
 
@@ -181,13 +184,34 @@ one searchable list showing where each lives.
 While a section has the keyboard, its heading says what the keys do on the selected row: on a worktree, **← delete
 → archive**.
 
-- **Spaces**: every worktree under its repo, with ↑/↓ commits and agent status. Worktrees with no space open fold into
+- **Show or hide it all**: ⌘B, or the button in its top row, hides the whole sidebar, so the terminal gets its room.
+  Press ⌘B again and it's back at its last width, with the keyboard in Spaces (if Spaces is folded, the keyboard stays
+  where it is). Dragging its edge in to under 200 px hides it too. While it's hidden, the tab bar has a button to show
+  it, and says "1 needs you" when an agent is stuck. Click that, or press ⌘⇧I, to open the Inbox.
+- **Fold a section**: click Spaces, Inbox, Ports or Side chats to fold it down to its heading. Fold Ports while you
+  review, say, and Working still shows under it. Folds are remembered, ⌘B doesn't change them, and giving a folded
+  section the keyboard opens it. Folding the Inbox always frees its space, even if you've dragged Ports to a set height.
+- **Spaces**: every worktree under its repo, with ↑/↓ commits and agent status. A plain icon says whether a row is a repo,
+  a worktree or a folder. Agent statuses line up at the end of the rows, and when there isn't much room, the repo and
+  branch beside a name give way first. Worktrees with no space open fold into
   **Other worktrees** (→ or ↵ lists them greyed, ↵ opens one); its **Clean up…** opens the bulk delete with the merged ones ticked.
   On a worktree, ← deletes it (`git worktree remove`; refused with uncommitted changes, branch kept) and → archives it
   (hidden, still on disk; reopen from ⌘E). Right-click for the same. Both ask first (Cancel selected), then leave
   the keyboard in Spaces.
-- **Inbox**: every agent waiting on you (and how many need an answer), newest first, including a blocked sub-agent another agent started (click to
-  peek at it); Settle puts one away.
+- **Find a space**: point at the Spaces heading for four buttons. **Filter** narrows the list as you type: "tax" finds
+  `tax-rounding` and keeps its repo above it, even if that repo is folded. **Show the current space** unfolds what's
+  hiding it and scrolls to it. **Expand all** and **Collapse all** open or fold every repo's worktrees. While the filter
+  box is open, ←, →, ⇧← and ↵ on "Clean up…" don't ask to delete or archive anything. Right-clicking still does. In
+  the box, Esc closes it, and ↵ or ↓ goes to the first match. (If you press ← just before you click Filter, its dialog
+  can still open.)
+- **See a branch's Git state**: point at a space or worktree in a repo, and a small card opens beside it, so you can
+  check its work without opening it. It shows the branch and "1 to push", or "2 to pull" on the default branch;
+  "Not committed: 2 changed, 1 new" or "2 conflicts to fix"; "3 behind main", or "Would conflict with main: 2 files"
+  before you try to merge; and what its working agent is on, or the last commit. Red only means a conflict or a possible one. Only
+  committed work is checked for possible conflicts, and anything that can't be checked in time is left out. There's
+  nothing to click: it closes when you move off the row, or after 12 seconds.
+- **Inbox**: every agent waiting on you (and how many need an answer, the same number the tab bar shows), newest first, including a blocked sub-agent another agent started (click to
+  peek at it); Settle puts one away. ⌘⇧I opens it, even when it's folded or the sidebar is hidden.
 - **Ports**: every server listening on this Mac and the agent that started it. One started outside Herdr says by
   what ("Claude app", "Codex in iTerm"); "Claude ended" means the session that started it has ended but the server
   still runs (amber past an hour); a half-strength icon means probably that agent (started in the background, matched
@@ -197,18 +221,19 @@ While a section has the keyboard, its heading says what the keys do on the selec
   keeps them. ⇧← ticks several worktrees to delete at once.
 - **Side chats**: each open side chat and its state. Ports and Side chats take no room while they're empty.
 - **Show or hide** the Inbox, Ports and Side chats in Settings. With the Inbox hidden, ⌘⇧I goes straight to the first
-  agent waiting on you; with Ports hidden, nothing checks for servers.
+  agent waiting on you (a hidden sidebar stays hidden); with Ports hidden, nothing checks for servers.
 - **Working N**, under Ports: opens the graph on what's working (everything at 0).
-- **Sizes**: open, rail, dots (⌘B, ⌘⌥B).
+- **Sizes**: open, at the width you drag it to (200 to 480 px), or completely hidden (⌘B).
 - **Drag the lines** between Spaces, Inbox, Ports and Side chats: a section keeps the size you give it (it scrolls
-  past that); the rest fit their content. Settings (⌘⌥,) → Dragged sizes off fits them all again.
+  past that, with a scrollbar only when there's more to see); the rest fit their content. Folding a section doesn't
+  lose its size. Settings (⌘⌥,) → Dragged sizes off fits them all again.
 
 ### Settings (⌘⌥,)
 
 <img src="docs/images/settings.png" alt="Emergence settings" width="400">
 
 Every switch the mods keep, in one dialog, saved as you change it: how far back Agents lists finished sub-agents
-(1 day, 3 days or 1 week), what's behind the Agents graph (sparse dots by default; gravity, fading or isometric dots, graph paper, topographic lines, or none), how strongly it shows and how much film grain sits over it, which sidebar sections show (Inbox, Ports, Side chats) and how the sidebar folds, whether every
+(1 day, 3 days or 1 week), what's behind the Agents graph (sparse dots by default; gravity, fading or isometric dots, graph paper, topographic lines, or none), how strongly it shows and how much film grain sits over it, which sidebar sections show (Inbox, Ports, Side chats) and whether they keep the heights you dragged them to, whether every
 panel button says its name, whether the status bar shows system stats, side-by-side diffs, the Library's window size, and which harnesses a
 side chat (⌘⌥/) opens for.
 
@@ -245,11 +270,12 @@ window or popup to the panel), and ctrl-h / ctrl-l move it between the terminal 
 | ⌘⇧/ | layout | every Emergence key (⌘/ is Herdr's) |
 | ⌘⌥, | layout | Emergence settings |
 | ⌘⇧F · ⌘⇧G · ⌘⇧A · ⌘⇧E · ⌘⇧R · ⌘⇧K · ⌘⇧U · ⌘⇧S | layout | the side panel's tabs, open or close: Files · Changes · Agents · Excalidraw · PRs · Library · Usage · Side (⌘⇧S opens it on the chat with the agent you're on, starting one if it has none; ⌘⌥/ always starts another) |
-| ⌘⇧I | layout | keyboard into the Inbox |
+| ⌘⇧I | layout | keyboard into the Inbox, shown and unfolded first if need be |
 | ⌘⇧O | layout | worktrees of this repo |
-| ⌘B · ⌘⌥B | layout | sidebar open/fold · one size thinner |
+| ⌘B | layout | hide the sidebar, or show it with the keyboard in Spaces (unless Spaces is folded) |
 | ↑ ↓ (or j k) · ↵ | sidebar | move · open (h l fold in Spaces) |
-| ← → | Spaces | repo: fold · worktree: delete / archive |
+| ← → | Spaces | repo: fold · worktree: delete / archive (neither while its filter box is open) |
+| ↵ ↓ · Esc | Spaces' filter box | to the first match · close it |
 | ctrl-j · ctrl-k · ctrl-l | sidebar | down (Spaces → Inbox → Ports → Side chats) · up · back to the terminal (also Esc) |
 | ↵ · ← | Ports | the port's card · stop it (asks first) |
 | ↑ ↓ · ← → · A · ↵ | Agents | select · fold / unfold · Active or All · open (a sub-agent: its details) |
@@ -278,7 +304,10 @@ model provider, and agents use the network as they normally do.
 - **Library**: lists the skill folders above and `~/.claude/plugins/installed_plugins.json`.
 - **Usage**: `mods/usage/scan.py` reads session logs (counts, models, timestamps, and the `git commit` calls agents
   ran; never prompts), cached in Herdr's `data/usage/`; `output.py` runs `git log` (diffing each commit once), `gh`/`glab` and `git worktree list`.
-- **Spaces**: `git rev-parse`, `rev-list`, `worktree list`, `for-each-ref`; delete runs `git worktree remove`.
+- **Spaces**: `git rev-parse`, `symbolic-ref`, `rev-list`, `worktree list`, `for-each-ref`; delete and archive run
+  `git status` and `rev-list` before they ask, and delete runs `git worktree remove`. The Git card also runs
+  `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so it
+  runs once for each pair of commits while the sidebar's loaded (it remembers the last 200 pairs).
 - **Tab bar**: an hourly `git fetch` of `main` into your clone, for the [Update](#update-or-remove) chip.
 - **Excalidraw**: reads and writes drawings in `~/.config/herdr-app/data/excalidraw`; the agent skill runs `dot`.
 - **Inbox**: nothing outside Herdr.
@@ -325,7 +354,7 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 |---|---|
 | `mods/agent-graph`, `pr-review`, `skills`, `usage`, `excalidraw` | the side panels |
 | `mods/side`, `side-chats` | side chats beside an agent, and their rows in the sidebar |
-| `mods/inbox`, `spaces-plus`, `ports` | the sidebar |
+| `mods/inbox`, `spaces-plus`, `ports`, `emergence-brand` | the sidebar, and its top row |
 | `mods/port-card` | a port's card |
 | `mods/status-plus` | the status bar and its System popup |
 | `mods/tabs-plus` | tab bar, panel buttons, tab names, updates |
@@ -342,7 +371,9 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 | `RECIPE.md` | how to rebuild it |
 | `docs/implementation-notes.md` | the details `RECIPE.md` links to, kept apart so it stays under the gallery's 64 KB |
 
-`spaces-plus`, `tabs-plus`, `status-plus` and the layout are copies of Herdr 0.1.15's own.
+`spaces-plus`, `tabs-plus`, `status-plus` and the layout are copies of Herdr 0.1.15's own, and `emergence-brand` is the
+top row of its `workspace-chrome`. Code that several mods share is in `shared/`: change it there, then run
+`scripts/sync-shared.sh`.
 
 ```sh
 herdr-app check ~/.config/herdr-app/mods/<name>   # load and render once
@@ -367,6 +398,6 @@ above but `herdr-app check` on each push, and `main` is never force-pushed (clon
 Edits need a reload: switch to `main`, then back to `emergence`. Read [`docs/platform-notes.md`](docs/platform-notes.md)
 first.
 
-MIT ([`LICENSE`](LICENSE)). Icons: [Lucide](https://lucide.dev) (ISC); omp's icon is its own (MIT). The Excalidraw mod is coyaSONG's
+MIT ([`LICENSE`](LICENSE)). Icons: [Lucide](https://lucide.dev) (ISC; MIT for those from Feather); omp's icon is its own (MIT). The Excalidraw mod is coyaSONG's
 (MIT), copied from [herdr-orca](https://github.com/VladTemp27/herdr-orca); it bundles Excalidraw (MIT) and Excalifont
 (OFL): see [`mods/excalidraw/SOURCE.md`](mods/excalidraw/SOURCE.md).

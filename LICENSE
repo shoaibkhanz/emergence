@@ -36,6 +36,7 @@ mods/skills/: back (chevron-left), close (x), code, open (external-link), shrink
 mods/tabs-plus/: panel-left (sidebar)
 mods/ports/: database, external-link
 mods/port-card/: database
+mods/spaces-plus/: arrow-up, triangle-alert (alert-triangle)
 
 ISC License
 
