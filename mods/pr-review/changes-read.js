@@ -1,5 +1,9 @@
 // Changes: which worktree it shows, its reads of Git, and keeping what it shows up to date. Methods of PrReview, which
 // changes-view.js adds with its own.
+//
+// It never asks Git to change anything, and does nothing that `git status` and `git diff` wouldn't do in a terminal
+// there. READ and SAFE_DIFF say what's turned off. Git may still run filters the person has set up (Git LFS is one), and
+// download what's missing from a partial clone, or from a submodule that is one.
 import { exec, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
 import { parseChanges, complete, diffOf, drawnDiff, firstLine } from "./changes-lib.js";

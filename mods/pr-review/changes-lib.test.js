@@ -177,7 +177,7 @@ describe("agentsIn", () => {
 
 describe("a file's diff", () => {
   const file = (path, letter = "M", untracked = false) => ({ path, letter, untracked });
-  const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
+  const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/"];
   test("what's read, or what's said with nothing read", () => {
     expect(diffOf(file("-n"), "abc")).toEqual({ noIndex: false, args: ["--literal-pathspecs", "diff", ...PLAIN, "--no-renames", "HEAD", "--", "-n"] });
     expect(diffOf(file("gone", "D"), "abc").args.slice(-3)).toEqual(["HEAD", "--", "gone"]);

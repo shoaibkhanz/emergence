@@ -85,17 +85,21 @@ export const firstLine = (text, other) => String(text ?? "").split("\n").map((li
 const EXEC_BYTES = 8388608;
 export const complete = (stdout, { nul = false } = {}) => stdout.length * 3 < EXEC_BYTES && (!nul || !stdout || stdout.endsWith("\0"));
 
+// For every diff, whatever the settings. --no-color: no colour codes in its lines. --no-ext-diff: no diff.external, nor
+// a driver's command. --no-textconv: no driver's textconv, nor the notes it can save (refs/notes/textconv).
+// --submodule=short: with diff.submodule=diff, Git starts a second diff inside a changed submodule, without these
+// options, and a list of its commits (log) can't be drawn; this shows its two commits' IDs. These don't turn off filters.
+export const SAFE_DIFF = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short"];
+
 // How a listed file's diff is read ({ args, noIndex }), or what to say when there's nothing to read ({ say }). oid is
 // null in a repo with no commits. Paths are literal, after --; --no-index gets ./ first, so "-" isn't standard input.
-// --no-textconv: a driver that caches its text (diff.<driver>.cachetextconv) would write refs/notes/textconv.
-const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv"];
 // The names in each patch's header start a/ and b/, as patchPath needs, whatever the person's diff.*Prefix settings say.
 const PREFIXES = ["--src-prefix=a/", "--dst-prefix=b/"];
 export function diffOf({ path, letter, untracked }, oid) {
   if (path.endsWith("/")) return { say: "A separate Git repo" };
   if (!oid && letter === "D") return { say: "Deleted before its first commit" };
-  if (untracked || !oid) return { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", ...PLAIN, ...PREFIXES, "--", "/dev/null", `./${path}`] };
-  return { noIndex: false, args: ["--literal-pathspecs", "diff", ...PLAIN, ...PREFIXES, "--no-renames", "HEAD", "--", path] };
+  if (untracked || !oid) return { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", ...SAFE_DIFF, ...PREFIXES, "--", "/dev/null", `./${path}`] };
+  return { noIndex: false, args: ["--literal-pathspecs", "diff", ...SAFE_DIFF, ...PREFIXES, "--no-renames", "HEAD", "--", path] };
 }
 
 // A diff's patches, each from its header. Only a line feed ends a line, so nothing in a file's lines can look like one.

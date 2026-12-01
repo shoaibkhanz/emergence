@@ -1,9 +1,14 @@
 // Reading a worktree's Git state, with no Herdr import: every function takes `git(args) -> Promise<{ code, stdout }>`.
 // Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI.
 
-// Options for every read, so it never takes a lock or touches the index (Emergence watches .git). `git` gets bare
-// arguments; the caller puts READ in front of them.
-export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+// Options for every read. `git` gets bare arguments; the caller puts READ in front of them.
+// - --no-optional-locks and diff.autoRefreshIndex=false: no optional lock, so a read doesn't update the index (Emergence
+//   watches .git). core.fsmonitor=false: no fsmonitor program or daemon.
+// - safe.bareRepository=explicit: a repo can commit a folder that is itself a Git folder (HEAD, config, objects, refs).
+//   Git would then take that folder for a repo and use its config, filters included, which came with the clone. With
+//   this, it refuses, and it also refuses to read in a bare repo. It's new in Git 2.38. Older Git should ignore it, so
+//   it isn't protected, and nothing here checks the version.
+export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"];
 
 const MAX_PAIRS = 200;
 

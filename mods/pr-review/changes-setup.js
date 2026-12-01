@@ -83,9 +83,11 @@ export function realGit() {
 
 // Every file, link and folder in a folder, .git's too: what's in it, and when it was last changed. A folder's time shows
 // a file that came and went. Reading a split index changes its sharedindex file's time, so that one's is left out (M6).
-export const everything = (dir) => readdirSync(dir, { recursive: true }).sort().map((name) => {
-  const at = join(dir, name), s = lstatSync(at);
-  return [name, s.isSymbolicLink() ? readlinkSync(at) : s.isFile() ? Bun.hash(readFileSync(at)).toString() : "folder", /(^|\/)sharedindex\.[^/]*$/.test(name) ? null : s.mtimeMs];
+// Links aren't followed (as readdir's own `recursive` does here).
+export const everything = (dir, folder = "") => readdirSync(join(dir, folder)).sort().flatMap((name) => {
+  const path = join(folder, name), at = join(dir, path), s = lstatSync(at);
+  const is = s.isSymbolicLink() ? readlinkSync(at) : s.isFile() ? Bun.hash(readFileSync(at)).toString() : "folder";
+  return [[path, is, name.startsWith("sharedindex.") ? null : s.mtimeMs], ...(s.isDirectory() ? everything(dir, path) : [])];
 });
 
 // For each test file's beforeEach and afterEach.
