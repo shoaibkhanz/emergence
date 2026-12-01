@@ -1,8 +1,8 @@
 # Emergence: platform notes
 
 Herdr's manual is `~/.config/herdr-app/AGENTS.md`; types are `herdr.d.ts` and `gpui-kit.d.ts` (800 KB: grep it).
-These are the Herdr 0.1.15 behaviours we hit that the manual gets wrong or leaves out. Each was seen live, unless it says otherwise.
-The notes from the open-or-hidden sidebar change (the sizes, hiding, covered windows and hover notes) were seen in Herdr 0.1.18.
+These are Herdr behaviours we hit that the manual gets wrong or leaves out. They're from 0.1.15, except for the list below. Each was seen live, unless it says otherwise.
+These notes are from Herdr 0.1.18: that a hidden column counts as not shown; what `layout.hide` does; commands after `layout.show`; `min` in `layout()`; hiding the section that has the keyboard; an `Input`'s `focus` event in the sidebar; whether a tooltip that's showing takes new text; missed `on_hover` departures and `HoverCard`; `Popup` and `openOverlay` cards; and covered windows.
 
 ## Sizes and zoom
 

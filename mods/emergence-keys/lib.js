@@ -16,7 +16,7 @@ export const GROUPS = [
     [{ keys: "ctrl-h · ctrl-l" }, "From a panel to the terminal · from the terminal into the panel"],
   ]],
   ["Sidebar", [
-    [{ action: "tabs-plus.rail" }, "Hide it, or show it with the keyboard in Spaces (unless Spaces is folded)"],
+    [{ action: "tabs-plus.rail" }, "Hide it, or show it with the keyboard in Spaces (if unfolded)"],
     [{ action: "tabs-plus.attention" }, "The keyboard into the Inbox"],
     [{ keys: "↑ ↓ · ↵" }, "Move · open the space or worktree, or go to the agent"],
     [{ keys: "← →" }, "On a repo: fold or unfold it"],

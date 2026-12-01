@@ -151,29 +151,37 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
 
 ## Previewing a worktree
 
-`scripts/preview.sh on` (from a worktree) and `off` show a worktree in your Herdr and put it back.
+`scripts/preview.sh on` shows a worktree in your Herdr, and `off` goes back.
 
-- **How it works:** it only changes links. `on` first saves each link's exact text in `<home>/backups/preview/links.json`,
-  and rolls everything back if anything fails or it's stopped. `off` puts a link back only if it still leads where
-  `on` left it; a changed link is named and left alone. The record is never shortened, and is kept under another name
-  once everything is back, never removed while something still needs to go back.
-- **What it needs:** Git 2.36 or newer for `on`, Python 3, and a disk for the home that supports `flock` and hard links.
-- **Limits:** one home at a time for each clone (its layout copy is in the clone's `.git/preview`). Use the same
-  spelling of the home's path for both commands. Neither command can stop something else changing a link in the
-  instant between its check and its change. Layout edits made during a preview are lost, as `off` replaces the copy.
-- **If `off` names something,** it changed nothing for that link and kept the record, so `off` is safe to run again.
-  To finish by hand:
-  - An existing link must have its record's `orig` or `target` text. Put it back with `ln -sfn <orig> <path>`, or fix it
-    so it has `target`, then run `off`.
-  - A new mod's link must be exactly its `target`, or absent.
-  - To keep a different link: check that everything else is back, then move `links.json` aside under a name that
-    doesn't exist yet (`mv -n`), so `on` works again. Never overwrite or delete it.
-  - If the clone the preview came from is gone, or Git can't run, or `previous.json` is missing, the links still go
-    back, but `off` names the layout copy and keeps the record. The copy lives in that clone's `.git/preview`: if the
-    clone is gone, so is the copy. Otherwise leave it or delete it as you like (`previous.json`, if it's there, is
-    what an earlier preview left). Then move the record aside as above.
-  - A file called `tmp` in the backups folder stops links being restored (the error is only "File exists"): move it
-    aside, and `off` finishes.
+- **How it works:** `on` saves each link's exact text in `<home>/backups/preview/links.json`, puts a layout copy in the
+  main checkout's `.git/preview` if it changes the layout link, then changes links and adds links for new mods. If it
+  fails or is stopped, it puts back what it can. After a crash, run `off`. `off` changes only links that still have the
+  text `on` gave them, so it doesn't need the worktree. The record is never shortened, and gets a new name only once
+  everything is back.
+- **Needs:** Python 3, Git 2.36 or newer (without it, `off` can't restore the layout copy), and a home on a disk with
+  `flock` and hard links. Use one home at a time per clone, always spelled the same way. `off` replaces or removes the
+  layout copy, so changes to it are lost. Nothing stops a link changing between a command's check and its change.
+- **Backups:** each `on` can replace the ones in `backups/preview`. If the clone was deleted during a preview, they may be
+  the only copy of its layout: copy that whole folder somewhere else before the next `on`, even if `off` worked.
+- **If `off` says "not put back",** fix each reason it gives (if Herdr couldn't reload, quit it; if Git failed, fix Git),
+  then run `off` again. If something is in a link's place, or a link has gone, read `links.json` (never edit it), and
+  look at the path with `ls -ld '<path>'`. Move anything there into a new, empty folder, where it can't replace anything:
+
+  ```sh
+  kept=$(mktemp -d "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/backups/kept.XXXXXX") && mv '<path>' "$kept/" && ls -lA "$kept"
+  ```
+
+  If that doesn't list what you moved, stop. Keep every `kept` folder. Never put a `/` after a path, as `mv` could then
+  move the folder a link leads to. If a path, or its text in the record, has a `\` or a `'` in it, don't paste it into a
+  command.
+  - **A path in `links`:** if anything's there, even a broken link, move it as above. Then run
+    `ln -sn -- '<orig>' '<path>'` with that path's `orig`, check that `readlink '<path>'` prints exactly that text, and
+    run `off`.
+  - **A path in `added` (a new mod):** if anything's there, move it, then run `off`.
+  - **"File exists":** if `tmp` in `backups/preview` is a file or a link, not a real folder, move it, then run `off`.
+- **Not covered:** anything else, such as a link you want to keep, a layout copy that can't be put back, a clone that
+  has moved or gone, or a record that `off` calls malformed (it changes nothing then). `on` refuses while there's a
+  record. Keep `backups/preview` as it is, because it has that record.
 
 ## Updates
 

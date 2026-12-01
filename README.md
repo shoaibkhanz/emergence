@@ -374,18 +374,27 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 top row of its `workspace-chrome`. Code that several mods share is in `shared/`: change it there, then run
 `scripts/sync-shared.sh`.
 
-To try a branch or pull request in your own Herdr, then go back, run `scripts/preview.sh on` from a worktree of the
-branch. It only moves links, so no checkout is switched. When you've finished, run `scripts/preview.sh off` from the
-**same worktree**, **before you delete that worktree**.
+To try a branch or pull request in your own Herdr, make a worktree of it in your clone. **If it has no
+`scripts/preview.test.sh`, its `preview.sh` is an older one: don't run it.** Update that branch from one that has the
+file first. A preview runs the branch's code, so only use code you trust. Then run `scripts/preview.sh on` there. It
+changes links in Herdr's home, and keeps backups (and a layout copy, if it changes the layout link), but never switches
+a checkout. When you've finished, run `scripts/preview.sh off` there, **before you delete that worktree or the clone, or
+switch its branch**, and before you merge, update or run `install.sh`.
 
-- There's one preview at a time.
-- Close our overlays and floating windows first. For `on`, Herdr must also be on `emergence`, with no errors.
+- If the worktree is gone or on another branch, run `off` from another checkout of the same clone that has
+  `scripts/preview.test.sh`. If there isn't one, make a worktree of the previewed branch again (`git worktree add`).
+  Never use an older script while a preview is on: its `off` can delete the theme link.
+- There's one preview at a time. Use one Herdr home at a time for each clone.
+- Close every overlay and floating window first. For `on`, Herdr must also be on `emergence`, with no errors. If one
+  won't close, quit Herdr, then run `off`.
 - "Partly on" lists what it can't show from the worktree. It isn't an error.
-- If `off` names a link, it left that link alone because it had changed since `on`, and kept its record. For how to
-  finish, see "Previewing a worktree" in [`docs/implementation-notes.md`](docs/implementation-notes.md#previewing-a-worktree).
-- Use this version of the script for both commands, and never an older branch's script while a preview is on. Until
-  `main` has this version, that means the same worktree. (An older script's `off` can delete the theme link.)
-- Layout changes you make during a preview are lost when you turn it off.
+- If `off` says "not put back", it normally left what it names alone, says why, and kept its record. "Previewing a
+  worktree" in [`docs/implementation-notes.md`](docs/implementation-notes.md#previewing-a-worktree) covers the common
+  cases.
+- If the preview replaced your layout link, layout changes you make during it are lost when you turn it off.
+- Each `on` can replace the backups in `backups/preview`, in Herdr's home. If the clone was deleted during a preview,
+  they may be the only copy of its layout, so copy that folder somewhere else before the next `on`, even if `off`
+  worked.
 
 ```sh
 herdr-app check ~/.config/herdr-app/mods/<name>   # load and render once
@@ -406,8 +415,9 @@ bash scripts/preview.test.sh                      # preview.sh, in throwaway hom
 Before merging a refactor: on `main`, `scripts/verify.sh --record-golden` and `scripts/verify-live.sh --record`; then on
 the branch (its checkout linked, for the live one), both again without the flag. Baselines stay in `.git/verify/`.
 
-Every push to `main` reaches people through the Update chip, so CI (`.github/workflows/check.yml`) runs all of the
-above but `herdr-app check` on each push, and `main` is never force-pushed (clones could no longer fast-forward).
+Every push to `main` reaches people through the Update chip, so CI (`.github/workflows/check.yml`) runs all of the above
+on each push, except `herdr-app check`, `preview.test.sh`, the live check and its tests, and the sub-agent comparison
+with `main`, and `main` is never force-pushed (clones could no longer fast-forward).
 
 Edits need a reload: switch to `main`, then back to `emergence`. Read [`docs/platform-notes.md`](docs/platform-notes.md)
 first.
