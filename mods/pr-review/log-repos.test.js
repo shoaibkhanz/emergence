@@ -123,6 +123,41 @@ test("Date and Path leave out no commit: not below an old date, nor on a branch 
   }
 });
 
+test("every worktree's commit: in the log and in \"Not pushed\", but not with a Branch filter", async () => {
+  const { dir, g, commit } = newRepo("heads");
+  const one = commit("one");
+  g("remote", "add", "origin", "/nowhere"); g("update-ref", "refs/remotes/origin/main", one);
+  const detached = join(ROOT, "heads-detached");
+  g("worktree", "add", "-q", "--detach", detached);
+  make(detached, ["commit", "-q", "--allow-empty", "-m", "only on a detached HEAD"]);
+  const lost = make(detached, ["rev-parse", "HEAD"]);
+  const heads = g("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("HEAD ")).map((line) => line.slice(5));
+  expect(heads).toEqual([one, lost]); // the first is already in the list
+  const ids = ({ rows }) => rows.map(({ oid }) => oid);
+
+  expect(ids(await read(dir))).toEqual([one]);
+  for (const list of [heads, [...heads, ...heads]]) {
+    const all = await read(dir, {}, 1000, list);
+    expect([ids(all), all.unpushed, all.lanes.map(({ pieces }) => pieces.length)]).toEqual([[lost, one], new Set([lost]), [1, 1]]);
+  }
+  expect(ids(await read(dir, { text: "detached" }, 1000, heads))).toEqual([lost]);
+  const filtered = await read(dir, { refs: ["refs/heads/main"] }, 1000, heads);
+  expect([ids(filtered), filtered.unpushed]).toEqual([[one], new Set([lost])]);
+  g("switch", "-q", "--orphan", "new"); // HEAD has no commit
+  expect(ids(await read(dir, {}, 1000, [lost]))).toEqual([lost, one]);
+
+  await expect(read(dir, {}, 1000, ["1".repeat(40)])).rejects.toThrow("bad object");
+  expect(ids(await read(dir, { refs: ["refs/heads/main"] }, 1000, ["1".repeat(40)]))).toEqual([one]);
+  const before = calls.length;
+  const bad = [lost.slice(0, 39), `${lost}\n`, lost.toUpperCase(), "HEAD", "main", "refs/heads/main", "--all", `^${one}`, `${one}..${lost}`, "", null, undefined, [lost]];
+  for (const wrong of bad) {
+    for (const refs of [[], ["refs/heads/main"]]) await expect(read(dir, { refs }, 1000, [lost, wrong])).rejects.toThrow("isn't a full commit ID");
+  }
+  await expect(read(dir, { refs: ["--all"] })).rejects.toThrow("isn't a branch or tag");
+  await expect(read(dir, {}, 0)).rejects.toThrow(RangeError);
+  expect(calls.length).toBe(before); // Git isn't asked
+});
+
 test("read-only: every Git command these tests ran only reads", () => {
   expect(calls.filter((args) => !allowed(args))).toEqual([]);
 });

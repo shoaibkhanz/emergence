@@ -61,13 +61,14 @@ const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line 
 
 // The `git log` for a filter, asking for one commit more than `limit`, and whether lines can be drawn from it. Only the
 // Branch filter (`refs`: full names or commit IDs) keeps a commit's parents in the list. `head`: whether HEAD has a
-// commit. It throws if it can't make a safe command. Git that's too old for an option gives an error, never a
-// list with commits left out: `since` needs Git 2.37.
-export function logArgs({ refs, author, agent, since, path, text }, limit, head = true) {
+// commit. `heads`: the worktrees' commits, as full IDs, for when there's no Branch filter. It throws if it can't make a
+// safe command. Git that's too old for an option gives an error, never a list with commits left out: `since` needs 2.37.
+export function logArgs({ refs, author, agent, since, path, text }, limit, head = true, heads = []) {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("limit must be a whole number of at least 1");
   checkRefs(refs);
+  if (!heads.every((id) => typeof id === "string" && FULL_ID.test(id))) throw new Error("A worktree's HEAD isn't a full commit ID");
   const grep = oneLine(text).trim() ? oneLine(text) : "";
-  const everything = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : [])];
+  const everything = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads];
   return {
     args: [
       "--literal-pathspecs", "-c", "trailer.separators=:", "-c", "core.commentChar=#", // other values hide co-authors
@@ -134,10 +135,10 @@ async function remoteState(git) {
 // didn't update a remote branch here: in a --single-branch clone, or after a push to a URL. `before` is remoteState from
 // before the log was read. If it's null, has changed since, or any read isn't whole, we can't tell, so it's empty. (With
 // its remote gone, every commit would be listed.)
-async function readUnpushed(git, head, before) {
+async function readUnpushed(git, head, heads, before) {
   if (before === null) return new Set();
   try {
-    const ids = await askLines(git, ["rev-list", "--branches", ...(head ? ["HEAD"] : []), "--not", "--remotes", `--max-count=${UNPUSHED}`, "--"]);
+    const ids = await askLines(git, ["rev-list", "--branches", ...(head ? ["HEAD"] : []), ...heads, "--not", "--remotes", `--max-count=${UNPUSHED}`, "--"]);
     const sure = ids.every((id) => FULL_ID.test(id)) && await remoteState(git) === before;
     return new Set(sure ? ids : []);
   } catch { return new Set(); } // unknown
@@ -156,10 +157,11 @@ async function readCommits(git, args) {
 // Up to `limit + 1` commits, or as many as the agent filter finds. It can't be part of the command, so it reads more
 // and more of the log, `limit` commits at a time. Each time it reads the whole list again: the repo can change between
 // two reads, so a page could leave a gap. `stopped`: it looked through AGENT_COMMITS, and there are more.
-async function findCommits(git, filter, limit, head, pause) {
-  if (!filter.agent) return { found: await readCommits(git, logArgs(filter, limit, head).args), stopped: false };
+// `argsFor(size)` gives the command that asks for that many, and one more.
+async function findCommits(git, argsFor, limit, agent, pause) {
+  if (!agent) return { found: await readCommits(git, argsFor(limit)), stopped: false };
   for (let size = Math.min(limit, AGENT_COMMITS); ; size = Math.min(size + limit, AGENT_COMMITS)) {
-    const commits = await readCommits(git, logArgs(filter, size, head).args);
+    const commits = await readCommits(git, argsFor(size));
     const found = commits.slice(0, size).filter(({ agents }) => agents.length > 0);
     const all = commits.length <= size;
     if (all || found.length > limit || size === AGENT_COMMITS) return { found, stopped: !all && found.length <= limit };
@@ -175,14 +177,17 @@ async function findCommits(git, filter, limit, head, pause) {
 // Uncommitted changes aren't rows here: adding them (withUncommitted) means working out overLimit and lanes again.
 // The refs can change while it reads. The default branch and `unpushed` are read after the log, so a branch that has
 // moved on since gives no tip, not an old one. Take the fingerprint BEFORE this read, or that change is never noticed.
-export async function readLog(given, filter, limit, pause) {
+// `heads` are the worktrees' HEAD commits, as full IDs (leave out a worktree with no commit yet: `worktree list` gives
+// it an ID of only zeros). They're in the log unless there's a Branch filter, and always count for `unpushed`. One that's
+// missing makes the log an error.
+export async function readLog(given, filter, limit, pause, heads = []) {
   const git = asStored(given);
+  const { lines } = logArgs(filter, limit, true, heads); // anything wrong with these is an error before Git runs
   const [head, before, refs] = await Promise.all([headExists(git), remoteState(git), currentIds(git, filter.refs)]);
-  const wanted = { ...filter, refs };
-  const { lines } = logArgs(wanted, limit, head);
-  const { found, stopped } = await findCommits(git, wanted, limit, head, pause);
+  const argsFor = (size) => logArgs({ ...filter, refs }, size, head, heads).args;
+  const { found, stopped } = await findCommits(git, argsFor, limit, filter.agent, pause);
   const rows = found.slice(0, limit);
-  const [unpushed, base] = await Promise.all([readUnpushed(git, head, before), defaultBase(git)]);
+  const [unpushed, base] = await Promise.all([readUnpushed(git, head, heads, before), defaultBase(git)]);
   const mainTip = rows.some(({ oid }) => oid === base?.oid) ? base.oid : null;
   const plain = lines ? overLimit(rows) : null;
   await pause();
