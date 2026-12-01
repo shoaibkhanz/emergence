@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The README's pictures, cut from demo.sh's screenshots (3200 x 2002): dev/demo/images.sh <shots> <out>. Needs ImageMagick.
+# The README's pictures, cut from demo.sh's screenshots (3200 x 2000): dev/demo/images.sh <shots> <out>. Needs ImageMagick.
 set -euo pipefail
 in="$1"; out="$2"; mkdir -p "$out"
 cut() { magick "$in/$1.png" -crop "$2" +repage -resize "${4:-1600}x" -strip -define png:compression-level=9 "$out/$3.png"; }
@@ -18,6 +18,11 @@ for v in overview compare output harnesses skills rhythm; do cut "usage-$v" 2040
 cut library 2040x1240+1144+100 library
 cut excalidraw 2040x1826+1144+100 excalidraw
 cut prs 2664x1700+536+84 prs 2000
-# The sidebar open, and the same part of the window with it hidden, side by side.
-magick \( "$in/sidebar-open.png" -crop 643x2002+0+0 +repage \) \( -size 70x2002 xc:black \) \( "$in/sidebar-hidden.png" -crop 643x2002+0+0 +repage \) \
-  +append -resize 900x -strip "$out/sidebar.png"
+# The sidebar open, then the left part of the window with it hidden. The hidden one's right edge fades to black over
+# 300 px, so no word looks cut off by mistake.
+magick \( "$in/sidebar-open.png" -crop 643x2000+0+0 +repage \) \( -size 70x2000 xc:black \) \
+  \( "$in/sidebar-hidden.png" -crop 1120x2000+0+0 +repage \
+     \( -size 300x2000 -define gradient:direction=east gradient:none-black \) -gravity east -composite \) \
+  -gravity northwest -background black +append -resize 1300x -depth 8 -strip -define png:compression-level=9 "$out/sidebar.png"
+# git-card.png isn't made here, because the demo can't hover. It's a screenshot of the card in the demo at 120%, cut to
+# 1700x545+0+110, with the same 300 px fade on its right edge, then resized to 1300 wide.

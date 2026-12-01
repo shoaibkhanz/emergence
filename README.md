@@ -179,7 +179,7 @@ one searchable list showing where each lives.
 
 ### Sidebar
 
-<img src="docs/images/sidebar.png" alt="The sidebar at its three sizes" width="450">
+<img src="docs/images/sidebar.png" alt="The sidebar open, and the window with it hidden: the tab bar has a button to show it, and says 1 needs you" width="650">
 
 While a section has the keyboard, its heading says what the keys do on the selected row: on a worktree, **← delete
 → archive**.
@@ -211,6 +211,8 @@ While a section has the keyboard, its heading says what the keys do on the selec
   before you try to merge; and what its working agent is on, or the last commit. Red only means a conflict or a possible one. Only
   committed work is checked for possible conflicts. If that check, or the one for uncommitted changes, takes too long, its result is left out. There's
   nothing to click: it closes when you move off the row or scroll the list, or after 12 seconds.
+
+  ![Pointing at a worktree: its branch, 1 to push, 1 changed file, a possible conflict with main, and what its agent is on](docs/images/git-card.png)
 - **Inbox**: every agent waiting on you (and how many need an answer, the same number the tab bar shows), newest first, including a blocked sub-agent another agent started (click to
   peek at it); Settle puts one away. ⌘⇧I opens it, even when it's folded or the sidebar is hidden.
 - **Ports**: every server listening on this Mac and the agent that started it. One started outside Herdr says by
