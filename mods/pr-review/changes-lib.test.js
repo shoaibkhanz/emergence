@@ -1,5 +1,6 @@
-import { test, expect } from "bun:test";
-import { parseChanges, keepTicks, gitState } from "./changes-lib.js";
+import { describe, test, expect } from "bun:test";
+import { agentIn } from "../spaces-plus/lib.js";
+import { parseChanges, keepTicks, gitState, agentsIn, diffOf, drawnDiff } from "./changes-lib.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 const flat = (out) => parseChanges(out).files.map((f) => [f.letter, f.path, f.untracked]);
@@ -57,7 +58,9 @@ test("parseChanges: one entry for each path", () => {
   expect(flat(Z(one("AD", "f")))).toEqual([["D", "f", false]]);
   expect(flat(Z(one(".A", "f")))).toEqual([["A", "f", false]]);
   expect(flat(Z(one("AM", "f"), "? f"))).toEqual([["M", "f", true]]);
-  expect(flat(Z(uu("f"), "? f"))).toEqual([["U", "f", true]]);
+  // a conflict is tracked, whichever comes first
+  expect(flat(Z(uu("f"), "? f"))).toEqual([["U", "f", false]]);
+  expect(flat(Z("? f", uu("f")))).toEqual([["U", "f", false]]);
   expect(flat(Z(uu("f"), one(".M", "f")))).toEqual([["U", "f", false]]);
   expect(flat(Z("? f", "? f"))).toEqual([["A", "f", true]]);
 });
@@ -127,4 +130,89 @@ test("gitState: rebase, merge, cherry-pick, revert, in that order, truthy only",
   expect([gitState(), gitState(null), gitState(undefined), gitState({ rebase: 0, merge: "", pick: null, revert: false })]).toEqual([null, null, null, null]);
   expect(gitState({ rebase: 1 })).toBe("rebase");
   expect(gitState({ merge: "x" })).toBe("merge");
+});
+
+test("parseChanges: files called __proto__ and constructor are files like any other", () => {
+  expect(flat(Z(one(".M", "__proto__"), one(".D", "constructor"), "? toString", uu("hasOwnProperty"))))
+    .toEqual([["U", "hasOwnProperty", false], ["M", "__proto__", false], ["D", "constructor", false], ["A", "toString", true]]);
+  expect(flat(Z("_ x", "constructor x"))).toEqual([]); // not a kind of record
+});
+
+describe("agentsIn", () => {
+  const at = (cwd, more, i = 0) => ({ agent: { address: `t${i}`, pane: `p${i}`, status: "working", ...more }, pane: { pane: `p${i}`, cwd } });
+  const found = (root, machine, list, worktrees) => {
+    const all = list.map(([cwd, more], i) => at(cwd, more, i));
+    return agentsIn(root, machine, all.map((x) => x.agent), all.map((x) => x.pane), worktrees).map((a) => a.pane);
+  };
+  test("those whose folder is root or inside it, by whole names", () => {
+    expect(found("/r/shop", null, [["/r/shop"], ["/r/shop/"], ["/r/shop/sub/deep"], ["/r/shop-2"], ["/r/shop-2/sub"], ["/r"], ["/"], ["shop"]])).toEqual(["p0", "p1", "p2"]);
+    expect(found("/r/shop/", null, [["/r/shop"], ["/r/shop-2"]])).toEqual(["p0"]);
+    expect(found("/", null, [["/x"]])).toEqual(["p0"]);
+  });
+  test("on that machine only", () => {
+    const both = [["/r/shop", { address: "t1" }], ["/r/shop", { address: "box/t2" }], ["/r/shop", { address: "box-2/t3" }]];
+    expect(found("/r/shop", null, both)).toEqual(["p0"]);
+    expect(found("/r/shop", undefined, both)).toEqual(["p0"]);
+    expect(found("/r/shop", "box", both)).toEqual(["p1"]);
+  });
+  test("in any state, and nowhere when its folder isn't known", () => {
+    expect(found("/r", null, [["/r", { status: "blocked" }], ["/r", { status: "idle" }], [null], [""], [7], ["/r", { pane: "gone" }]])).toEqual(["p0", "p1"]);
+  });
+  test("an agent in a worktree inside this one is only there, as in the sidebar", () => {
+    const list = [["/r/shop"], ["/r/shop/.claude/worktrees/x/src"], ["/r/shop/.claude/worktrees/x-2"]], tops = ["/r/shop", "/r/shop/.claude/worktrees/x", "/r"];
+    expect(found("/r/shop", null, list, tops)).toEqual(["p0", "p2"]);
+    expect(found("/r/shop/.claude/worktrees/x", null, list, tops)).toEqual(["p1"]);
+  });
+  // spaces-plus' agentIn gives the first working one, and finds its machine by its space
+  test("it agrees with the sidebar's agentIn", () => {
+    const tops = ["/a/b", "/a/b/.claude/worktrees/x", "/a/bc"], spaces = [{ id: "s", machine: null }, { id: "r", machine: "box" }];
+    for (const cwd of ["/a/b", "/a/b/", "/a/b/src", "/a/bc", "/a", "", null, "/a/b/.claude/worktrees/x", "/a/b/.claude/worktrees/xy"]) for (const machine of [null, "box"]) {
+      const agent = { address: machine ? "box/t" : "t", pane: "p", space: machine ? "r" : "s", status: "working" }, panes = [{ pane: "p", cwd }];
+      for (const top of tops) for (const on of [null, "box"])
+        expect([cwd, machine, top, on, agentsIn(top, on, [agent], panes, tops)[0] ?? null])
+          .toEqual([cwd, machine, top, on, agentIn(JSON.stringify([on, top]), tops.map((x) => [on, x]), { agents: [agent], panes, spaces })]);
+    }
+  });
+});
+
+describe("a file's diff", () => {
+  const file = (path, letter = "M", untracked = false) => ({ path, letter, untracked });
+  test("what's read, or what's said with nothing read", () => {
+    expect(diffOf(file("-n"), "abc")).toEqual({ noIndex: false, args: ["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "HEAD", "--", "-n"] });
+    expect(diffOf(file("gone", "D"), "abc").args.slice(-3)).toEqual(["HEAD", "--", "gone"]);
+    expect(diffOf(file("clash", "U"), "abc").args.slice(-3)).toEqual(["HEAD", "--", "clash"]);
+    const fresh = { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "/dev/null", "./-"] };
+    expect(diffOf(file("-", "A", true), "abc")).toEqual(fresh);
+    expect(diffOf(file("-", "M"), null)).toEqual(fresh); // no commits
+    expect(diffOf(file("gone", "D"), null)).toEqual({ say: "Deleted before its first commit" });
+    expect(diffOf(file("inner/", "A", true), null)).toEqual({ say: "A separate Git repo" });
+  });
+  const diff = (header, ...rows) => [`diff --git ${header}`, ...rows].join("\n");
+  const answer = (code, stdout = "", stderr = "") => ({ code, stdout, stderr });
+  const NEW = diff("a/./n b/./n", "new file mode 100644", "--- /dev/null", "+++ b/./n", "@@ -0,0 +1 @@", "+hi\n");
+  test("--no-index: 1 is a difference, but only when it printed one", () => {
+    const fresh = diffOf(file("n", "A", true), "abc");
+    for (const code of [0, 1]) expect(drawnDiff(file("n"), fresh, answer(code, NEW))).toMatchObject({ status: "added", additions: 1, rows: [{ kind: "hunk" }, { text: "hi" }] });
+    expect(() => drawnDiff(file("n"), fresh, answer(1, "", "\nerror: Could not access './n'\nmore"))).toThrow(/^error: Could not access '\.\/n'$/);
+    expect(() => drawnDiff(file("n"), fresh, answer(128, NEW, "fatal: no"))).toThrow(/^fatal: no$/);
+    expect(() => drawnDiff(file("n"), diffOf(file("n"), "abc"), answer(1, NEW, ""))).toThrow("Git stopped with code 1"); // a tracked file's
+  });
+  test("a folder, or a link to one: never what's inside it", () => {
+    const plan = diffOf(file("link", "A", true), "abc"), say = "A folder, or a link to one";
+    expect(drawnDiff(file("link"), plan, answer(1, "", "error: Could not access './link/null'\n"))).toEqual({ say });
+    expect(drawnDiff(file("link"), plan, answer(1, NEW.replaceAll("./n", "./link/null")))).toEqual({ say });
+    expect(drawnDiff(file("null"), diffOf(file("null", "A", true), "abc"), answer(1, NEW.replaceAll("./n", "./null")))).toMatchObject({ additions: 1 }); // a file called null
+  });
+  test("what's said in place of a diff that can't be drawn", () => {
+    const tracked = diffOf(file("f"), "abc"), fresh = diffOf(file("f", "A", true), "abc");
+    expect(drawnDiff(file("f"), tracked, answer(0))).toEqual({ say: "Same as the last commit" });
+    expect(drawnDiff(file("f", "D"), tracked, answer(0))).toEqual({ say: "Deleted before its first commit" });
+    expect(drawnDiff(file("f"), fresh, answer(1, diff("a/./f b/./f", "new file mode 100644", "")))).toEqual({ say: "Empty file" });
+    expect(drawnDiff(file("f"), tracked, answer(0, diff("a/f b/f", "new file mode 100644", "")))).toEqual({ say: "Empty file" });
+    expect(drawnDiff(file("f"), tracked, answer(0, "Submodule f 1..2:\n"))).toEqual({ say: "No preview" });
+    expect(drawnDiff(file("f"), tracked, answer(0, NEW.padEnd(400001, "x")))).toEqual({ say: "Too large to preview" });
+    expect(drawnDiff(file("f"), tracked, answer(0, NEW.padEnd(400000, "x")))).toMatchObject({ additions: 1 });
+    expect(drawnDiff(file("f"), tracked, answer(0, diff("a/f b/f", "Binary files a/f and b/f differ", "")))).toMatchObject({ binary: true, rows: [] });
+    expect(drawnDiff(file("f"), tracked, answer(0, diff("a/f b/f", "old mode 100644", "new mode 100755", "")))).toMatchObject({ status: "modified", rows: [] });
+  });
 });
