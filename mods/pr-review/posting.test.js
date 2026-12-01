@@ -15,11 +15,13 @@ let notes, frames; // Herdr's messages, and the redraws asked for
 // An element that draws what when() adds, keeps its handlers by its id, and the text it's given.
 const element = () => {
   let id;
-  const el = new Proxy(() => el, { get: (_t, k) => (...a) => {
-    if (k === "id") id = a[0];
-    if (k === "child" && typeof a[0] === "string") said.push(a[0]);
-    if (/^on_/.test(k)) hands[id] = { ...hands[id], [k]: a.at(-1) };
-    return k === "when" && a[0] ? a[1](el) : el;
+  const same = () => el; // most calls only style it, so they're kept quick
+  const el = new Proxy(same, { get: (_t, k) => {
+    if (k === "id") return (x) => { id = x; return el; };
+    if (k === "child") return (x) => { if (typeof x === "string") said.push(x); return el; };
+    if (k === "when") return (on, then) => (on ? then(el) : el);
+    if (k.startsWith("on_")) return (...a) => { hands[id] = { ...hands[id], [k]: a.at(-1) }; return el; };
+    return same;
   } });
   return el;
 };
