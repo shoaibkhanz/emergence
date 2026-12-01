@@ -409,8 +409,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     files (the same notes).
   - Room: the panel-left button left of the PR title hides the PR list (and brings it back); the header's « goes full
     size: an open sidebar hides (`tabs-plus.hide`), the terminal keeps the sidebar's width on the left and the panel takes
-    the rest; » puts the panel's width back, and the sidebar (`tabs-plus.show`) only if « hid it, it's still hidden and
-    `sidebar.shown` hasn't changed since. A press within 500 ms of the last that counted is ignored (`layout()` lags
+    the rest; » puts the panel's width back, and the sidebar (`tabs-plus.show`) only if « hid it and it's still
+    hidden; showing it yourself ends full size. A press within 500 ms of the last that counted is ignored (`layout()` lags
     `run()`). Neither asks to move the keyboard. ⤢ opens the same PR in a window.
   - The window opens unkeyed, centred, 94% × 90% of the screen each time, resizes from its right and bottom edges
     (min 640×420) and closes on Esc: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-pr-window).

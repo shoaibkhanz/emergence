@@ -45,7 +45,23 @@ over 64 KB. The recipe says what each part does. Some of the details of what it 
   hidden. Counting only a show within a second as its own still needed that record. Now there's no record:
   a press within 500 ms of the last one that counted does nothing, and any other goes by `layout()`. An ignored press
   doesn't start the 500 ms again, and a clock set back doesn't block the next press. Going back shows the sidebar only
-  if full size hid it, it's still hidden, and `sidebar.shown` hasn't changed. If you showed it, then hid it, it stays hidden.
+  if full size hid it, it's still hidden, and `sidebar.shown` hasn't changed.
+  Showing it yourself ends full size, so if you then hide it, it stays hidden.
+- **Showing the sidebar ends full size.** Together they'd leave the terminal no width, and the tab bar's "needs you"
+  button shows the sidebar. So `showSidebar` sets shared `pr-review.wide` to false, after `sidebar.shown` and before its
+  commands. The panel's check for being too wide isn't enough by itself. Before `layout()` shows the sidebar, the full
+  width still seems to fit, so closing or switching the panel saved it. If the window had grown, it did fit. If it had
+  shrunk, the check chose a width with no room for the sidebar, then had to choose again. If the sidebar was hidden
+  again before a draw saw it, the check never acted.
+  - So `tabs-plus` keeps the width `layout()` has at that moment, until `layout()` has another. PRs is never saved at that
+    width. Once `layout()` shows the sidebar, PRs' usual width is asked for, once. It isn't if a panel was opened since,
+    as PRs' width could land on that panel. The check waits until then, and up to 1 s more. ⌘B also asks before
+    it hides the sidebar, in case nothing has been drawn. PR review's own `tabs-plus.show` keeps no width: its press
+    has put the width back, and `shared()` may still say full size.
+  - PR review's full size has ended if `pr-review.wide` is false and `sidebar.shown` has changed. Just after a press,
+    `shared()` can still say false from before, but `sidebar.shown` hasn't changed. Without that, the button could
+    say the wrong thing for a few draws. For 500 ms after the sidebar is shown, a press does nothing while `layout()`
+    still has the panel at the full width. It would go back to that width next time, and leave the sidebar showing.
 
 ## Sidebar sizes and folds
 

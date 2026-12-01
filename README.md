@@ -120,8 +120,8 @@ or GitLab merge requests (search, Open · Closed · All), each comparing its own
 (`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. Comments carry a
 tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Find (⌘F) across code and comments, step
 through commits with [ ], reply, edit, resolve. Refreshes every 5 s. Full size hides the sidebar and keeps the
-agent's terminal beside the review. Press it again to bring the sidebar back, if full size hid it and you haven't
-shown it yourself since. A review also opens in its own window.
+agent's terminal beside the review. Press it again to go back, with the sidebar too if full size hid it. Showing the
+sidebar yourself also ends full size. A review also opens in its own window.
 
 ### Usage (⌘⇧U)
 

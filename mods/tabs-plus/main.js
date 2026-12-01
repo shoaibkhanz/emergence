@@ -64,8 +64,15 @@ function hideSidebar() {
 }
 
 // id: the section that takes the keyboard ("spaces-plus" | "inbox"), or null to leave it where it is.
-function showSidebar(id) {
+// It ends PR review's full size, which would leave the terminal no width. view (Tabs) then brings the panel back (bringBack).
+// It's not given for pr-review's own show: that press has put the width back, and shared() may still say full size.
+function showSidebar(id, view) {
   setShared("sidebar.shown", Date.now()); // before the first show: the lists forget what they missed while hidden (shared/keyboard-lib.js)
+  if (shared("pr-review.wide")) {
+    const px = find(layout(), "panel")?.size?.px;
+    if (view && px) view.full = { px, asked: 0 };
+    setShared("pr-review.wide", false); // after sidebar.shown: pr-review's isWide() reads both
+  }
   if (id) setShared("emergence.opened", { id, at: Date.now() });
   for (const block of ["brand", "spaces", "sidebar-footer"]) run("layout.show", { id: block });
   run("layout.resize", { id: "sidebar", px: openWidth(shared("sidebar.width")) });
@@ -74,10 +81,10 @@ function showSidebar(id) {
 
 // ⌘B never changes a section's fold (shared sidebar.folds; a "folded" sidebar, below 200 px, is something else). A
 // folded Spaces would open to take the keyboard, so then it stays where it is.
-function rail() {
+function rail(view) {
   const state = sidebarNow();
-  if (state === "open") hideSidebar();
-  else if (state !== "none") showSidebar(isFolded(shared("sidebar.folds"), "spaces") ? null : "spaces-plus");
+  if (state === "open") { view.bringBack(); hideSidebar(); }
+  else if (state !== "none") showSidebar(isFolded(shared("sidebar.folds"), "spaces") ? null : "spaces-plus", view);
 }
 
 // Every agent as the Inbox counts them (sub-agents included), with the tabs and parents waiting() reads.
@@ -90,12 +97,12 @@ function agentsNow() {
 // Open: the Inbox takes the keyboard (switched off: its next agent). Hidden: show the sidebar with the Inbox holding
 // the keyboard, unfolded if it was down to its heading (open, its own focus does that); with the Inbox switched off
 // nothing shows, and the next agent that needs you is gone to as the Inbox's go() does.
-function attention() {
+function attention(view) {
   const state = sidebarNow(), off = shared("sidebar.off")?.inbox;
   if (state === "open" || state === "none") return run(off ? "inbox.next" : "inbox.focus");
   if (!off) {
     if (isFolded(shared("sidebar.folds"), "inbox")) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "inbox", false));
-    return showSidebar("inbox");
+    return showSidebar("inbox", view);
   }
   const { all, tabs, parents } = agentsNow(), [a] = waiting(all, tabs, parents);
   if (!a) return notify({ title: "No agent needs you" });
@@ -150,7 +157,7 @@ export default class Tabs extends View {
     // hides or shows the sidebar; "tabs-plus.hide" and "tabs-plus.show" do each alone, never moving the keyboard (pr-review's full size);
     // "tabs-plus.worktrees" (⌘⇧O) lists every worktree of the repo you're in, in Herdr's own dialog (Enter opens one as a space);
     // "tabs-plus.update" applies a pending update (the chip's click).
-    const commands = { attention, rail, back,
+    const commands = { attention: () => attention(this), rail: () => rail(this), back,
       hide: () => { if (sidebarNow() === "open") hideSidebar(); },
       show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null); } };
     // A dialog signal saved open (Herdr crashed with one up) would stop every list taking the keyboard when shown: our
@@ -159,6 +166,8 @@ export default class Tabs extends View {
     this.hidFolded = false; // the folded sidebar's hide has been sent (render)
     this.shownEnds = []; // which of an open sidebar's hidden top row and footer have been sent a show (render)
     this.order = null; // the agent order last set while the sidebar was hidden (render)
+    this.full = null; // once showSidebar ends PR review's full size, till layout() has the panel at another width (bringBack):
+    // { px: the width it had, asked: when another was asked for, or 0 }
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c, true); cx.notify(); } });
     this.update = null; // { behind, busy?, error? } once main has commits this clone lacks
     cx.spawn(async (cx) => { await cx.sleep(16); this.checkUpdate(cx); }); // host calls before the first frame never resolve
@@ -196,11 +205,12 @@ export default class Tabs extends View {
   }
 
   // Each panel keeps its own width: what the person last dragged it to, else its default. Not PRs gone full size
-  // (pr-review's widen() sets shared "pr-review.wide"): that width is the window's, not a choice. Nor any width the
-  // window can't hold (maxPanel): saved before that guard, or by a stale flag, it reopened every panel over the terminal.
+  // (pr-review's widen() sets shared "pr-review.wide"): that width is the window's, not a choice, even once it has ended
+  // and layout() still has it (this.full). Nor any width the window can't hold (maxPanel): saved before that guard, or
+  // by a stale flag, it reopened every panel over the terminal.
   remember(panel, body) {
     const px = panel?.size?.px;
-    if (panel && !panel.hidden && body?.active && px && px <= maxPanel() && !(body.active === "prs" && shared("pr-review.wide"))) {
+    if (panel && !panel.hidden && body?.active && px && px <= maxPanel() && !(body.active === "prs" && (shared("pr-review.wide") || px === this.full?.px))) {
       this.widths[body.active] = px;
       localStorage.setItem("widths", JSON.stringify(this.widths));
     }
@@ -212,7 +222,26 @@ export default class Tabs extends View {
     return Math.min(saved && saved <= max ? saved : PANELS.find(p => p[0] === id)?.[3] ?? 368, max);
   }
 
+  // Showing the sidebar ended full size (this.full), and layout() still has PRs at its width. Once layout() shows the
+  // sidebar, so maxPanel() is right and all that was asked for before has landed, PRs' own width is asked for, even if
+  // this window could hold the full one. Only once, and not if a panel has been opened since (show): that one's width
+  // may be on its way. Draws call this, and so does ⌘B as it hides the sidebar, as there may have been no draw since it
+  // was shown. shared() may still say full size, but we ended it.
+  // Returns whether the check for too wide a panel waits: till then, and 1 s for what was asked for to land.
+  bringBack(root = layout()) {
+    const panel = find(root, "panel");
+    if (panel?.size?.px !== this.full?.px) this.full = null;
+    if (!this.full || panel.hidden || find(root, "panel-body")?.active !== "prs") return false;
+    if (!this.full.asked && stateOf(find(root, "sidebar")) !== "hidden") {
+      const own = this.widthOf("prs");
+      if (own !== this.full.px) run("layout.resize", { id: "panel", px: own });
+      this.full = { ...this.full, asked: Date.now() };
+    }
+    return !this.full.asked || Math.abs(Date.now() - this.full.asked) < 1000;
+  }
+
   show(id) {
+    if (this.full) this.full = { ...this.full, asked: Date.now() };
     run("layout.select", { stack: "panel-body", child: id });
     run("layout.resize", { id: "panel", px: this.widthOf(id) });
     run("layout.show", { id: "panel" });
@@ -375,8 +404,9 @@ export default class Tabs extends View {
     const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...OURS].filter(id => blocks.has(id));
     this.syncPanel(space, panel, body, enabled);
     // A panel wider than the window can hold (the layout's saved state, another window's width) comes back in.
-    // Not PRs at full size: widen() hides the sidebar as it resizes, and the old sidebar width would undo it.
-    const wide = body?.active === "prs" && shared("pr-review.wide");
+    // Not PRs at full size: widen() hides the sidebar as it resizes, and the old sidebar width would undo it. Nor PRs
+    // on its way back from it.
+    const wide = this.bringBack(root) || (body?.active === "prs" && shared("pr-review.wide"));
     if (panel && !panel.hidden && !wide && (panel.size?.px ?? 0) > maxPanel()) run("layout.resize", { id: "panel", px: this.widthOf(body?.active) });
     const bound = keys();
     const panelButton = ([id, label, icon]) => {

@@ -185,13 +185,16 @@ export default class PrReview extends View {
   // Panel: full size for reviewing beside an agent. An open sidebar is hidden (tabs-plus.hide and show: the keyboard
   // stays here), the terminal keeps its width on the left, the PR takes the rest. Again: the panel's old width, and
   // the sidebar if this hid it and it's still hidden: not once you've shown it (shared sidebar.shown), even if you
-  // then hid it yourself.
+  // then hid it yourself. Showing it ends full size (isWide), so the next press starts another.
   // layout() lags a little behind run(), so a press within WIDEN_MS of the last one that counted (a double-click) is
-  // ignored: every other press finds layout() caught up.
+  // ignored. So is one within WIDEN_MS of that end while layout() still has the panel at full size (to). Every other
+  // press finds layout() caught up.
   widen() {
-    if (Math.abs(Date.now() - this.widenedAt) < WIDEN_MS) return; // none yet: NaN, so it counts; abs: the clock may be set back
-    this.widenedAt = Date.now();
-    const s = find(layout(), "sidebar"), from = this.wideFrom, shown = shared("sidebar.shown");
+    const now = Date.now(), from = this.isWide() ? this.wideFrom : null, shown = shared("sidebar.shown"), was = find(layout(), "panel")?.size?.px ?? 860;
+    if (Math.abs(now - this.widenedAt) < WIDEN_MS) return; // none yet: NaN, so it counts; abs: the clock may be set back
+    if (!from && was === this.wideFrom?.to && Math.abs(now - shown) < WIDEN_MS) return;
+    this.widenedAt = now;
+    const s = find(layout(), "sidebar");
     setShared("pr-review.wide", !from); // tabs-plus doesn't remember the PRs width while it's full size
     if (from) {
       run("layout.resize", { id: "panel", px: from.px });
@@ -199,9 +202,15 @@ export default class PrReview extends View {
       return void (this.wideFrom = null);
     }
     const { hide, px } = fullSize({ ...sidebarOf(s, shared("sidebar.width")), window: window.viewport_size().width, zoom: this.zoom });
-    this.wideFrom = { px: find(layout(), "panel")?.size?.px ?? 860, hid: hide, shown };
+    this.wideFrom = { px: was, to: px, hid: hide, shown };
     if (hide) run("tabs-plus.hide");
     run("layout.resize", { id: "panel", px });
+  }
+
+  // Full size is on until a press goes back, or tabs-plus ends it as it shows the sidebar: it writes sidebar.shown, then
+  // pr-review.wide false. Just after widen(), shared() can still have an old false, but then sidebar.shown hasn't changed.
+  isWide() {
+    return Boolean(this.wideFrom) && (shared("pr-review.wide") !== false || shared("sidebar.shown") === this.wideFrom.shown);
   }
 
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.
@@ -869,14 +878,14 @@ export default class PrReview extends View {
       .when(Boolean(s?.id?.machine), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`on ${s.id.machine}`)));
     const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => this.refresh(cx), busy);
     if (this.panel) {
-      const back = view === "pr" || view === "diff";
+      const back = view === "pr" || view === "diff", wide = this.isWide();
       return h_flex().h(42).flex_none().pl(back ? 8 : 14).pr(8).gap(8).items_center().border_b(1).border_color(t.border)
         .when(back, (el) => el.child(btn("pr-back", "chevron-left", "Back", () => this.back(s)))
           .child(div().min_w(0).truncate().font_semibold().child(view === "diff" ? s.diffs.get(s.entry)?.files?.[s.diffs.get(s.entry).fi]?.path.split("/").pop() ?? "Changes" : this.entryInfo(s).title)))
         .when(!back, (el) => where(el.child(div().flex_none().font_semibold().child(s?.id ? s.name : "Pull requests"))))
         .child(div().flex_1())
         .child(refresh)
-        .child(btn("pr-widen", this.wideFrom ? "chevrons-right" : "chevrons-left", this.wideFrom ? "Back to the panel" : "Full size, beside the agent", () => this.widen()))
+        .child(btn("pr-widen", wide ? "chevrons-right" : "chevrons-left", wide ? "Back to the panel" : "Full size, beside the agent", () => this.widen()))
         .child(btn("pr-expand", "maximize-2", "Open in window", () => this.popOut()));
     }
     return where(h_flex().h(40).flex_none().pl(16).pr(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border)
