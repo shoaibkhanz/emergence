@@ -25,7 +25,6 @@ const holds = (it, ri) => (it.k === "row" && it.ri === ri) || (it.k === "pair" &
 const STATES = [["open", "Open"], ["closed", "Closed"], ["all", "All"]];
 const BLOCK = "prs"; // this mod's block id in the layout's panel-body stack
 const NARROW = 760; // panel width below which it drills down: list → PR → diff
-const CLEAR_MS = 1000; // how long after the panel takes a link its request is cleared: shared() can be a few draws behind (syncTarget)
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -224,12 +223,10 @@ export default class PrReview extends View {
     if (req?.at && req.at !== this.handledAt && Date.now() - req.at < 30000) {
       this.handledAt = req.at;
       this.pin = { dir: req.repo, machine: req.machine ?? null, number: req.number, at: req.at, focus: fk };
-      // The panel clears the link it took, never a newer one or what Open in window sends. Until then a copy that
-      // opens gets it too; if it's never cleared, it's too old after 30 s.
-      if (this.panel) cx.spawn(async (cx) => {
-        await cx.sleep(CLEAR_MS);
-        if (shared("pr-review.open")?.at === req.at) setShared("pr-review.open", null);
-      });
+      // The panel clears the link at once, with no wait: while it's there, any other copy that's drawn opens its PR too,
+      // over what's half-written on another PR of that repo. It doesn't look at what it clears, so a newer link, or what
+      // Open in window sends, that comes before this starts goes with it.
+      if (this.panel) cx.spawn(async () => setShared("pr-review.open", null));
     }
     if (this.pin && f && fk !== this.pin.focus) this.pin = null;
     const want = this.pin ?? f;

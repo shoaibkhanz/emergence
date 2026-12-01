@@ -1269,10 +1269,10 @@ for (const [where, to] of [["its repo shows", []], ["another repo shows", ["/r/b
   });
 }
 
-// ---- a link's request: only the one that was taken is cleared, a second after it's taken ----
+// ---- a link's request: the panel clears it as soon as it's taken ----
 // The panel shows a's PR 7. One link is to a's PR 8, the next to b's PR 7.
 
-const CLEAR = 1000, WINDOW = { placed: true, overlay: "w1" };
+const WINDOW = { placed: true, overlay: "w1" };
 const request = () => saved["pr-review.open"]?.at(-1)?.value ?? null; // what's really there, whatever a copy sees yet
 // Time passes: every sleep that's due ends, and all that follows.
 async function later(ms) {
@@ -1282,10 +1282,12 @@ async function later(ms) {
   due.forEach((nap) => nap.ok());
   await settle();
 }
-// Enough draws of every copy for shared() to catch up, and what each draw starts runs before the next.
+// Enough draws for shared() to catch up, and what each draw starts runs before the next: of every copy, or of the panel alone.
 const redraw = async () => { for (let i = 0; i <= lag; i++) { draw(); copies.forEach((other) => other.render(cx)); await settle(); } };
-const taken = () => { for (let i = 0; i <= lag; i++) draw(); }; // the same for the panel alone, and nothing it starts has run
-const linkTo = async (repo, number) => { sendLink(repo, number); await redraw(); };
+const alone = async () => { for (let i = 0; i <= lag; i++) { draw(); await settle(); } };
+const taken = () => { for (let i = 0; i <= lag; i++) draw(); }; // the panel alone again, and nothing it starts has run
+// A link that only the panel takes. It's drawn again until it sees its own clearing.
+const linkTo = async (repo, number) => { sendLink(repo, number); await alone(); await alone(); };
 // Another copy of the view, with the same repos loaded: a second panel, or the window. Its own opens are in its went.
 function copy(as = { panel: true }) {
   const { props } = stand.herdr;
@@ -1302,31 +1304,131 @@ function copy(as = { panel: true }) {
 // Where a copy is, and how often it opened that PR.
 const has = (v, pr) => ({ at: `${v.cur.name}${v.cur.entry ?? ""}`, opened: v.went.filter((x) => x === pr).length });
 const ONCE = (pr) => ({ at: pr, opened: 1 });
+// What's pressed, typed and read is another copy's, until the steps are done.
+async function inCopy(other, steps) {
+  const panel = view;
+  view = other;
+  try { return await steps(); } finally { view = panel; }
+}
+// A copy that's open already, with half-written text on a's PR 7. It's drawn 16 ms after the panel has taken a link
+// and cleared it. Gives what's left of the request then, and that copy's text if all of it is as it was.
+const drawnAfter = (as, repo, number) => async () => {
+  const other = copy(as);
+  await redraw();
+  const was = await inCopy(other, async () => { await pick(1); busyWith("a7"); return mine(snap()); });
+  await linkTo(repo, number);
+  const left = request();
+  await later(16);
+  await redraw();
+  return [left, has(view, `${repo}${number}`), has(other, "a7"), Bun.deepEquals(await inCopy(other, () => mine(snap())), was) && was.talk];
+};
+const KEPT = (pr) => [null, ONCE(pr), ONCE("a7"), TALK];
 
 // What's done, and what's seen: the same whether shared() is up to date or 5 draws behind, and whichever of a draw's
 // bodies starts first.
 const REQUESTS = {
-  "a second link before the panel's drawn: only its PR opens, and it's cleared a second after": [async () => {
+  "a window with half-written text on PR 7, drawn after the panel takes a link to PR 8: the request has gone, and it keeps its PR and text": [drawnAfter(WINDOW, "a", 8), KEPT("a8")],
+  "a window with half-written text on PR 7, drawn after the panel takes a link to another repo: the request has gone, and it keeps its PR and text": [drawnAfter(WINDOW, "b", 7), KEPT("b7")],
+  "a second panel with half-written text on PR 7, drawn after the first takes a link to PR 8: the request has gone, and it keeps its PR and text": [drawnAfter({ panel: true }, "a", 8), KEPT("a8")],
+  "a second panel with half-written text on PR 7, drawn after the first takes a link to another repo: the request has gone, and it keeps its PR and text": [drawnAfter({ panel: true }, "b", 7), KEPT("b7")],
+  "a second panel drawn in the same pass as the first: the link's PR opens once in each, and a third one opened after doesn't take it": [async () => {
+    const second = copy();
+    await redraw();
+    sendLink("a", 8);
+    await redraw();
+    const both = [has(view, "a8"), has(second, "a8")];
+    await redraw();
+    const third = copy();
+    await redraw();
+    return [both, request(), has(view, "a8"), has(second, "a8"), third.went];
+  }, [[ONCE("a8"), ONCE("a8")], null, ONCE("a8"), ONCE("a8"), []]],
+  "a panel reloaded, and a window opened, once the link is taken: neither opens its PR": [async () => {
+    await linkTo("a", 8);
+    await later(16);
+    const [panel, win] = [copy(), copy(WINDOW)];
+    await redraw();
+    return [panel.went, win.went, has(view, "a8"), request()];
+  }, [[], [], ONCE("a8"), null]],
+  "a link while the panel's hidden, with a window open: the window opens its PR and leaves the request, and the panel opens it when it's shown": [async () => {
+    const win = copy(WINDOW);
+    await redraw();
+    hidden = true;
+    sendLink("a", 8);
+    await redraw();
+    const then = [has(win, "a8"), went.length, request()?.number];
+    hidden = false;
+    await alone();
+    return [then, has(view, "a8"), request()];
+  }, [[ONCE("a8"), 0, 8], ONCE("a8"), null]],
+  "Open in window in the link's second, PR 7 opened and written on since, then the panel hidden and shown within three draws: PR 7 and its text stay, and the window opens it": [async () => {
+    await linkTo("a", 8);
+    await pick(1);
+    busyWith("a7");
+    const was = mine(snap());
+    await later(500);
+    view.popOut();
+    const win = copy(WINDOW);
+    view.render(cx);
+    hidden = true;
+    view.render(cx);
+    hidden = false;
+    view.render(cx);
+    await settle();
+    await redraw();
+    await redraw();
+    return [at(), Bun.deepEquals(mine(snap()), was) && was.talk, request()?.number, has(win, "a7")];
+  }, ["a7", TALK, 7, ONCE("a7")]],
+  "Open in window within a second of a link, with text on its PR: what the window is sent stays, and so does the text": [async () => {
+    await linkTo("a", 8);
+    view.talkBox.type(TALK);
+    await later(500);
+    view.popOut();
+    const win = copy(WINDOW);
+    await redraw();
+    await later(500);
+    await redraw();
+    return [request()?.number, win.cur.entry, [...new Set(win.went)], at(), view.talkBox.value()];
+  }, [8, 8, ["a8"], "a8", TALK]],
+  "the clock set back a second, ten seconds and an hour between links: each one's PR still opens, and each is cleared as it's taken": [async () => {
+    await linkTo("a", 8);
+    const left = [request()];
+    for (const [back, repo, number] of [[1000, "b", 7], [10000, "a", 8], [3600000, "b", 7]]) {
+      clock -= back;
+      await linkTo(repo, number);
+      left.push(request());
+    }
+    return [[...went], left];
+  }, [["a8", "b7", "a8", "b7"], [null, null, null, null]]],
+  "a second link before the panel's drawn: only its PR opens, and it's cleared as it's taken": [async () => {
     sendLink("a", 8);
     sendLink("b", 7);
-    await redraw();
-    const then = [has(view, "b7"), went.includes("a8"), request()?.number];
-    await later(CLEAR);
-    await redraw();
-    return [then, request()];
-  }, [[ONCE("b7"), false, 7], null]],
-  "a second link once the first is taken, before anything that started has run: it isn't erased, and its PR opens": [async () => {
+    await alone();
+    return [has(view, "b7"), went.includes("a8"), request()];
+  }, [ONCE("b7"), false, null]],
+  "a second link once the first is cleared: each PR opens once, and each is cleared as it's taken": [async () => {
+    await linkTo("a", 8);
+    const first = [has(view, "a8"), request()];
+    await later(500);
+    await linkTo("b", 7);
+    return [first, has(view, "b7"), has(view, "a8").opened, request()];
+  }, [[ONCE("a8"), null], ONCE("b7"), 1, null]],
+  "the same link pressed again, with text on its PR: the text stays, and the second request is cleared as it's taken": [async () => {
+    await linkTo("a", 8);
+    view.talkBox.type(TALK);
+    await later(500);
+    await linkTo("a", 8);
+    return [request(), at(), view.talkBox.value()];
+  }, [null, "a8", TALK]],
+  // The three below are what's left of the old clearing: it doesn't look at what it clears.
+  "a known limit: a second link once the first is taken, before its clearing has started, is cleared with it, and its PR never opens": [async () => {
     sendLink("a", 8);
     taken();
     sendLink("b", 7);
     await settle();
     await redraw();
-    const then = [has(view, "b7"), request()?.number];
-    await later(CLEAR);
-    await redraw();
-    return [then, request(), has(view, "b7")];
-  }, [[ONCE("b7"), 7], null, ONCE("b7")]],
-  "a second link while the panel's hidden, once the first is taken: it isn't erased, and its PR opens when the panel shows": [async () => {
+    return [request(), at(), went.includes("b7")];
+  }, [null, "a8", false]],
+  "a known limit: the same while the panel's hidden: the second link's PR doesn't open when the panel shows": [async () => {
     sendLink("a", 8);
     taken();
     hidden = true;
@@ -1335,112 +1437,17 @@ const REQUESTS = {
     await settle();
     hidden = false;
     await redraw();
-    return [has(view, "b7"), request()?.number];
-  }, [ONCE("b7"), 7]],
-  "a second link during the first one's wait: the first one's clearing leaves it, and its own clears it": [async () => {
-    await linkTo("a", 8);
-    await later(CLEAR / 2);
-    await linkTo("b", 7);
-    const then = [has(view, "b7"), has(view, "a8").opened];
-    await later(CLEAR / 2);
-    await redraw();
-    const left = request()?.number;
-    await later(CLEAR / 2);
-    await redraw();
-    return [then, left, request(), has(view, "b7")];
-  }, [[ONCE("b7"), 1], 7, null, ONCE("b7")]],
-  "a second link after the first one's wait: each is cleared, and each PR opens once": [async () => {
-    await linkTo("a", 8);
-    const first = [has(view, "a8"), request()?.number];
-    await later(CLEAR);
-    await redraw();
-    const cleared = request();
-    await linkTo("b", 7);
-    const then = [has(view, "b7"), request()?.number];
-    await later(CLEAR);
-    await redraw();
-    return [first, cleared, then, request()];
-  }, [[ONCE("a8"), 8], null, [ONCE("b7"), 7], null]],
-  "Open in window once a link is taken, before anything that started has run: what the window is sent isn't erased, and it opens that PR once": [async () => {
+    return [request(), at(), went.includes("b7")];
+  }, [null, "a8", false]],
+  "a known limit: Open in window once a link is taken, before its clearing has started: PR 7, which the window is sent, is cleared too, and never opens there": [async () => {
     sendLink("a", 8);
     taken();
     view.popOut();
     const win = copy(WINDOW);
     await settle();
     await redraw();
-    return [request()?.number, has(win, "a7")];
-  }, [7, ONCE("a7")]],
-  "Open in window within a second of a link, with text on its PR: the link's clearing leaves what the window is sent, and the text stays": [async () => {
-    await linkTo("a", 8);
-    view.talkBox.type(TALK);
-    await later(CLEAR / 2);
-    view.popOut();
-    const win = copy(WINDOW);
-    await redraw();
-    await later(CLEAR / 2);
-    await redraw();
-    return [request()?.number, win.cur.entry, [...new Set(win.went)], at(), view.talkBox.value()];
-  }, [8, 8, ["a8"], "a8", TALK]],
-  "the same link pressed again within a second, with text on its PR: the text stays, and the second request is cleared by its own wait": [async () => {
-    await linkTo("a", 8);
-    view.talkBox.type(TALK);
-    await later(CLEAR / 2);
-    await linkTo("a", 8);
-    await later(CLEAR / 2);
-    await redraw();
-    const left = request()?.number;
-    await later(CLEAR / 2);
-    await redraw();
-    return [left, request(), at(), view.talkBox.value()];
-  }, [8, null, "a8", TALK]],
-  "a second panel: the link's PR opens once in each, and a third one opened after the wait doesn't take it": [async () => {
-    const second = copy();
-    await redraw();
-    await linkTo("a", 8);
-    const both = [has(view, "a8"), has(second, "a8")];
-    await later(CLEAR);
-    await redraw();
-    const third = copy();
-    await redraw();
-    return [both, request(), has(view, "a8"), has(second, "a8"), third.went];
-  }, [[ONCE("a8"), ONCE("a8")], null, ONCE("a8"), ONCE("a8"), []]],
-  "a panel opened or reloaded during the wait: the link's PR opens there once, and nowhere again": [async () => {
-    await linkTo("a", 8);
-    await later(CLEAR / 2);
-    const opened = copy();
-    await redraw();
-    const then = has(opened, "a8");
-    await later(CLEAR / 2);
-    await redraw();
-    const cleared = request();
-    await later(CLEAR);
-    await redraw();
-    return [then, cleared, request(), has(opened, "a8"), has(view, "a8")];
-  }, [ONCE("a8"), null, null, ONCE("a8"), ONCE("a8")]],
-  "a window opened during the wait, and one after it: the first opens the link's PR once, and the second doesn't": [async () => {
-    await linkTo("a", 8);
-    await later(CLEAR / 2);
-    const during = copy(WINDOW);
-    await redraw();
-    await later(CLEAR / 2);
-    await redraw();
-    const after = copy(WINDOW);
-    await redraw();
-    return [has(during, "a8"), request(), after.went, has(view, "a8")];
-  }, [ONCE("a8"), null, [], ONCE("a8")]],
-  "the wait is stopped: the request stays, the panel doesn't take it again, and a window does only for 30 seconds": [async () => {
-    await linkTo("a", 8);
-    naps.splice(0).forEach((nap) => nap.fail(new Error("stopped")));
-    await settle();
-    await hideAndShow();
-    await later(29000);
-    const soon = copy(WINDOW);
-    await redraw();
-    await later(2000);
-    const late = copy(WINDOW);
-    await redraw();
-    return [thrown.splice(0), request()?.number, has(view, "a8"), has(soon, "a8"), late.went];
-  }, [["stopped"], 8, ONCE("a8"), ONCE("a8"), []]],
+    return [request(), win.went.includes("a7")];
+  }, [null, false]],
 };
 const EVERY = [[0, false], [0, true], [5, false], [5, true]]; // how far shared() is behind, and whether a draw's bodies start last first
 for (const [what, [steps, want]] of Object.entries(REQUESTS)) test(`request: ${what}`, async () => {
