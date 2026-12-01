@@ -13,6 +13,9 @@ import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 import { step, tick, plan, tally, question, choices, onlyHereArgs } from "./lib.js";
 
+// Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
+// folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
+const SAFE = ["-c", "safe.bareRepository=explicit"];
 
 export default class WorktreeSweep extends View {
   init(_props, cx) {
@@ -26,7 +29,7 @@ export default class WorktreeSweep extends View {
     this.cur = Math.max(0, (props()?.items ?? []).findIndex((it) => this.ticked.has(it.key))); // on the row it was opened from
     this.asking = null; // the confirm's { list, sel } while it asks
     for (const it of props()?.items ?? []) cx.spawn(async (cx) => {
-      const st = await exec("git", ["-C", it.path, "status", "--porcelain"], { on: it.on }).catch(() => ({ code: 1 }));
+      const st = await exec("git", [...SAFE, "-C", it.path, "status", "--porcelain"], { on: it.on }).catch(() => ({ code: 1 }));
       this.counts = { ...this.counts, [it.key]: st.code === 0 ? st.stdout.split("\n").filter(Boolean).length : null };
       cx.notify();
       const only = await exec("git", ["-C", it.path, ...onlyHereArgs(it.branch)], { on: it.on }).catch(() => ({ code: 1 }));
