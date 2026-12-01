@@ -80,10 +80,10 @@ export const asks = (args, ...words) => words.every((word) => args.includes(word
 const ALLOWED = {
   "for-each-ref": { options: ["--format="] },
   log: {
-    before: ["--literal-pathspecs"],
+    before: ["--literal-pathspecs", "-c trailer.separators=:", "-c core.commentChar=#"],
     options: [
-      "-z", "--topo-order", "--decorate=full", "--no-show-signature", "--encoding=UTF-8", "--no-use-mailmap", "--no-follow", "--format=", "--max-count=",
-      "--regexp-ignore-case", "--fixed-strings", "--grep=", "--author=", "--since=", "--branches", "--remotes", "--tags",
+      "-z", "--topo-order", "--decorate=full", "--decorate-refs=", "--no-show-signature", "--encoding=UTF-8", "--no-use-mailmap", "--no-follow", "--format=",
+      "--max-count=", "--regexp-ignore-case", "--fixed-strings", "--grep=", "--author=", "--since=", "--branches", "--remotes", "--tags",
     ],
   },
   "merge-tree": { options: ["--write-tree", "--quiet", "--name-only", "--no-messages", "-z"] },

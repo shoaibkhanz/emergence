@@ -63,6 +63,32 @@ test("unpushed: says nothing in a shallow clone, or if it can't tell whether it'
   }
 });
 
+test("a person's Git settings hide no label and no agent, in the log or with the agent filter", async () => {
+  const { dir, g, commit } = newRepo("hiding");
+  commit("plain");
+  g("switch", "-q", "--detach");
+  const made = commit("made by an agent\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>");
+  for (const ref of ["refs/heads/a/b", "refs/remotes/origin/a/b", "refs/tags/v1", "refs/other/x"]) g("update-ref", ref, made);
+  const both = async () => [await read(dir), await read(dir, { agent: true })];
+  const plain = await both();
+  const labels = ["head HEAD", "branch a/b", "remote origin/a/b", "tag v1"].sort();
+  for (const { rows } of plain) {
+    expect([rows[0].oid, rows[0].agents]).toEqual([made, ["Claude"]]);
+    expect(rows[0].refs.map(({ kind, name }) => `${kind} ${name}`).sort()).toEqual(labels);
+  }
+  expect(plain.map(({ rows }) => rows.length)).toEqual([2, 1]);
+  const settings = [
+    ...["refs/heads/*", "refs/heads", "refs/remotes/*", "refs/tags/*", "HEAD", "*"].map((value) => [["log.excludeDecoration", value]]),
+    [["log.initialDecorationSet", "all"]], [["trailer.separators", "="]], [["core.commentChar", "C"]], [["core.commentString", "Co-"]],
+    [["core.commentChar", "C"], ["core.commentString", "Co-"]], [["core.commentString", "Co-"], ["core.commentChar", "C"]],
+  ];
+  for (const setting of settings) {
+    for (const [name, value] of setting) g("config", name, value);
+    expect([setting, ...await both()]).toEqual([setting, ...plain]);
+    for (const [name] of setting) g("config", "--unset", name);
+  }
+});
+
 test("read-only: every Git command these tests ran only reads", () => {
   expect(calls.filter((args) => !allowed(args))).toEqual([]);
 });

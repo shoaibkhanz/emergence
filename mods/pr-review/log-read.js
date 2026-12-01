@@ -69,7 +69,9 @@ export function logArgs({ refs, author, agent, since, path, text }, limit, head 
   const everything = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : [])];
   return {
     args: [
-      "--literal-pathspecs", "log", "-z", "--topo-order", "--decorate=full", "--no-show-signature", "--encoding=UTF-8",
+      "--literal-pathspecs", "-c", "trailer.separators=:", "-c", "core.commentChar=#", // other values hide co-authors
+      "log", "-z", "--topo-order", "--decorate=full", "--no-show-signature", "--encoding=UTF-8",
+      ...["HEAD", "refs/heads", "refs/remotes", "refs/tags"].map((ref) => `--decorate-refs=${ref}`), // log.excludeDecoration hides labels
       "--no-use-mailmap", // --author looks for the name as we show it
       "--no-follow", // log.follow adds other files' commits to a path's
       `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`,
