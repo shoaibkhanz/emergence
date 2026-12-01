@@ -189,9 +189,12 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   is left out. It's never guessed or shown as loading. If the branch can't be read, there's no card. If the default
   branch can't be read, nothing is compared with it. They also set `safe.bareRepository=explicit`, so Git never uses a
   folder that a repo's own committed files (`HEAD`, `config`, `objects/`, `refs/`) made a Git repo, which would run the
-  programs in its committed config. Limits: a Git older than 2.38 ignores it, so it isn't protected; a repo set up as a
-  bare-style folder with its own `core.worktree` has no card; `status` and `log` can still download in a partial clone;
-  and filters or merge drivers people set up themselves still run.
+  programs in its committed config. That protects only the card's reads, not Spaces' other checks. A Git older than 2.38
+  ignores it, so it isn't protected. Such a folder's programs can still run if the person sets that up: with a `.git`
+  file they point at it, a worktree they make from it, or a clone they keep inside another repo's `.git/worktrees/` or
+  `.git/modules/`. Filters and merge drivers people set up themselves still run too, and `status` and `log` can still
+  download in a partial clone. The cost: a Git folder opened directly has no card any more if its own `core.worktree` is
+  that folder or one inside it. A real bare repo has no work tree, so it never had a card, and the card never reads it.
 - **Conflicts:** it runs `git merge-tree --write-tree`, on committed work only, and only when the branch is behind the
   default branch. That can add loose objects to `.git`, so each pair of commits is checked once while its result is
   kept. They're kept in memory, in a set for each repo on each machine: 50 sets at most, with the last 200 pairs in
@@ -201,8 +204,10 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   fails, the conflict is still kept, and shows with no number of files. If the first part gives any result except a
   conflict, that's kept as no conflict. With no conflict to show, the line can still say how far behind the branch is.
   Conflicts that need fixing hide the possible ones. `merge-tree` alone gets `--no-lazy-fetch`, so the check never
-  downloads missing files from a partial clone: Git gives 128, which counts as unknown, so no warning shows. That costs
-  an older Git nothing, since `merge-tree --quiet` needs Git 2.50 and `--no-lazy-fetch` 2.45.
+  downloads a partial clone's missing files. If the first part needs one, Git gives 128. That's kept as no conflict too,
+  so a real conflict shows no warning, even once the files arrive. It's only checked again once either commit changes,
+  its result is dropped, or Spaces reloads. The option costs an older Git nothing, since `merge-tree --quiet` needs Git
+  2.50 and `--no-lazy-fetch` 2.45.
 - **Whose task:** the first working agent in the agents' order whose folder is in that worktree, on that machine, and
   not in another worktree that Spaces knows of inside it. The task is worded as in the Inbox, with the agent's own logo
   (a plain robot if it has none). Otherwise, it's the last commit and its age.

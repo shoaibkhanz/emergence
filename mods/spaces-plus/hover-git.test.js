@@ -7,13 +7,16 @@ import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { stand } from "../stand-ins.js";
 import { readHover, readArgs } from "./git-hover.js";
+import { arrive, card as shown, cx, draw, key, pass, rowOf, start, stop, val, view, world } from "./hover-setup.js";
 
 // READ as it was at 9b949c1, and with no download guard: what the new reads are compared with.
 const OLD_READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const oldArgs = (args) => [...OLD_READ, ...args];
 const noGuard = (args) => readArgs(args).filter((a) => a !== "--no-lazy-fetch");
 
+const LIMIT = 20000; // the longest any Git command here may take (ms)
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "card-reads-")));
 const HOME = join(ROOT, "home");
 mkdirSync(HOME);
@@ -21,9 +24,10 @@ const ENV = { PATH: process.env.PATH, HOME, GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C
 writeFileSync(join(HOME, ".gitconfig"), "[user]\n\tname = T\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n[protocol \"file\"]\n\tallow = always\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n");
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
+const run = (cwd, args) => spawnSync("git", args, { cwd, env: ENV, encoding: "utf8", timeout: LIMIT });
 const git = (cwd, ...args) => {
-  const r = spawnSync("git", args, { cwd, env: ENV, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`git ${args.join(" ")} (in ${cwd}): ${r.stderr}`);
+  const r = run(cwd, args);
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} (in ${cwd}): ${r.error ?? r.stderr}`);
   return r.stdout;
 };
 const put = (file, text) => { mkdirSync(join(file, ".."), { recursive: true }); writeFileSync(file, text); };
@@ -32,13 +36,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms).unref());
 
 // The card's read in a folder, with the given way of building a command's arguments.
 const card = (cwd, build = readArgs) => {
-  const run = (args) => new Promise((resolve, reject) => execFile("git", build(args), { cwd, env: ENV, maxBuffer: 1 << 24 }, (err, stdout) => {
+  const read = (args) => new Promise((resolve, reject) => execFile("git", build(args), { cwd, env: ENV, maxBuffer: 1 << 24, timeout: LIMIT }, (err, stdout) => {
     if (!err) return resolve({ code: 0, stdout });
     typeof err.code === "number" ? resolve({ code: err.code, stdout }) : reject(err);
   }));
-  return readHover(run, { cache: new Map(), timeout: 20000, sleep });
+  return readHover(read, { cache: new Map(), timeout: 20000, sleep });
 };
 const failed = (p) => p.then(() => null, (e) => e ?? new Error("rejected"));
+const REFUSED = "git symbolic-ref exited 128"; // readHover's error when Git refuses a folder (not when it's out of time)
 
 // Name, kind, size, time and a hash of the contents, of everything under dir.
 function snap(dir) {
@@ -66,6 +71,21 @@ function program(dir, name, then = "") {
 }
 const base = (name) => { const dir = join(ROOT, name); mkdirSync(join(dir, "marks"), { recursive: true }); return dir; };
 
+// Whether this Git can make the card's conflict check, found by making one. A Git without one of its options gives 129.
+// Anything but that or 0 is a real failure, so it isn't a reason to skip tests.
+function canCheck() {
+  const dir = base("can-check");
+  git(dir, "init", "-q");
+  commit(dir, "a.txt", "a\n", "a");
+  const { status, error, stderr } = run(dir, readArgs(["merge-tree", "--write-tree", "--quiet", "HEAD", "HEAD"]));
+  if (status !== 0 && status !== 129) throw new Error(`git merge-tree --quiet ended with ${status}: ${error ?? stderr}`);
+  return status === 0;
+}
+const CAN_CHECK = canCheck();
+if (!CAN_CHECK) console.warn("hover-git.test.js: this Git has no `merge-tree --quiet` (Git 2.50 added it), so the tests that need it are skipped. "
+  + "The hostile-folder tests still run, but without the conflict checks or the programs only those start.");
+const testCheck = test.skipIf(!CAN_CHECK);
+
 // An inner repo (feature is behind main, and conflicts), whose Git folder's files are committed in kit/ of an outer repo
 // that does the same. `kit` is then a Git folder that only committed files made, with a program of its own.
 const PROGRAMS = {
@@ -74,7 +94,7 @@ const PROGRAMS = {
   fsmonitor: { attributes: "", set: (c, p) => c.filter = [["core.fsmonitor", p("p-fsmonitor")]] },
   external: { attributes: "*.txt diff=x\n", set: (c, p) => c.filter = [["diff.external", p("p-external")], ["diff.x.textconv", p("p-textconv", "cat \"$1\"")]] },
 };
-function hostile(name, { kind, bare, index }) {
+function hostile(name, { kind, bare, index, renormalize = false }) {
   const dir = base(name), inner = join(dir, "inner"), src = join(dir, "src"), kit = join(src, "kit");
   mkdirSync(inner);
   git(inner, "init", "-q");
@@ -94,7 +114,7 @@ function hostile(name, { kind, bare, index }) {
   if (!index) rmSync(join(kit, "index"));
   const spec = { filter: [] };
   PROGRAMS[kind].set(spec, (n, then) => program(dir, n, then));
-  const settings = [["core.worktree", "."], ["core.bare", String(bare)], ...spec.filter.map(([k, v]) => [k, v.replace(join(dir, "progs") + "/", "./")])];
+  const settings = [["core.worktree", "."], ["core.bare", String(bare)], ["merge.renormalize", String(renormalize)], ...spec.filter.map(([k, v]) => [k, v.replace(join(dir, "progs") + "/", "./")])];
   for (const [k, v] of settings) git(src, "config", "-f", join(kit, "config"), k, v);
   for (const f of readdirSync(join(dir, "progs"))) cpSync(join(dir, "progs", f), join(kit, f)); // so that "./p-clean" is a file there too
   commit(src, "top.txt", "base\n", "base");
@@ -116,18 +136,23 @@ function hostile(name, { kind, bare, index }) {
 const HOSTILE = [
   ["clean filter, worktree=., bare=false, with an index", { kind: "clean", bare: false, index: true }],
   ["clean filter, worktree=., bare=true, with an index", { kind: "clean", bare: true, index: true }],
-  ["clean filter, worktree=., bare=false, no index", { kind: "clean", bare: false, index: false }],
+  ["clean filter and merge.renormalize, worktree=., bare=false, no index", { kind: "clean", bare: false, index: false, renormalize: true }],
   ["merge driver, worktree=., bare=true, with an index", { kind: "merge", bare: true, index: true }],
   ["merge driver, worktree=., bare=false, no index", { kind: "merge", bare: false, index: false }],
   ["core.fsmonitor, worktree=., bare=false, with an index", { kind: "fsmonitor", bare: false, index: true }],
   ["diff.external and a textconv, worktree=., bare=true, with an index", { kind: "external", bare: true, index: true }],
 ];
 // The old reads (with no safe.bareRepository) run the program of these in the clone's committed Git folder: status runs a
-// clean filter only for a tracked file with a work tree (bare=false) and an index, merge-tree runs a merge driver anyway.
-const CAUGHT = ({ kind, bare, index }) => kind === "merge" || (kind === "clean" && !bare && index);
+// clean filter only for a tracked file with a work tree (bare=false) and an index. merge-tree runs a merge driver anyway
+// and, with merge.renormalize, a clean filter with no index (with bare=true, Git 2.56.1 crashes instead). They can't run
+// the other programs: core.fsmonitor was already off, and no read shows a diff.
+const RUNS = ({ kind, bare }) => kind === "merge" || (kind === "clean" && !bare);
+const CAUGHT = (opts) => RUNS(opts) && (CAN_CHECK || (opts.kind === "clean" && opts.index));
 
 for (const [title, opts] of HOSTILE) {
-  test(`hostile clone (${title}): in kit, below it and at the top, nothing runs and nothing is written`, async () => {
+  const checks = RUNS(opts) ? "in kit, below it and at the top, nothing runs and nothing is written"
+    : "only checks that kit is refused and nothing is written, as the old reads can't run its program either";
+  test(`hostile clone (${title}): ${checks}`, async () => {
     const { dir, top, bad } = hostile(`hostile-${HOSTILE.findIndex((h) => h[0] === title)}`, opts);
     await failed(card(join(bad, "kit"), oldArgs)); // the control: without safe.bareRepository, the program runs
     await failed(card(join(bad, "kit", "sub"), oldArgs));
@@ -138,8 +163,8 @@ for (const [title, opts] of HOSTILE) {
       const result = where ? await failed(card(join(top, where))) : await card(top);
       const changed = changes(before, snap(dir)).filter((p) => !(where === "" && p.startsWith(join("clone", ".git", "objects"))));
       expect([where, ran(dir), changed]).toEqual([where, [], []]);
-      if (where) expect(result).toBeInstanceOf(Error); // no card for a folder that only committed files made a repo
-      else expect(result).toMatchObject({ branch: "feature", behind: 1, conflict: { files: 1 } });
+      if (where) expect(result?.message).toBe(REFUSED); // no card for a folder that only committed files made a repo
+      else expect(result).toMatchObject({ branch: "feature", behind: 1, conflict: CAN_CHECK ? { files: 1 } : null });
     }
   }, 60000);
 }
@@ -165,7 +190,7 @@ function partial(name, filter) {
   return { dir, clone };
 }
 for (const filter of ["blob:none", "tree:0"]) {
-  test(`partial clone (${filter}): the conflict check downloads nothing and shows no warning while files are missing, and is right when they're there`, async () => {
+  testCheck(`partial clone (${filter}): the conflict check downloads nothing and shows no warning while files are missing, and is right when they're there`, async () => {
     const { dir, clone } = partial(`partial-${filter.replace(":", "-")}`, filter);
     const before = snap(dir);
     const missing = await card(clone);
@@ -213,7 +238,7 @@ function ordinary(name) {
   git(at("empty"), "init", "-q");
   return { dir, at, main };
 }
-test("the same answers as before, whole, in ordinary repos, a linked worktree, a submodule, a bare repo's worktree, no commits and a detached HEAD", async () => {
+testCheck("the same answers as before, whole, in ordinary repos, a linked worktree, a submodule, a bare repo's worktree, no commits and a detached HEAD", async () => {
   const { dir, at, main } = ordinary("ordinary");
   put(join(main, "a.txt"), "changed\n");
   put(join(main, "new.txt"), "n\n");
@@ -234,9 +259,49 @@ test("the same answers as before, whole, in ordinary repos, a linked worktree, a
   expect(dir).toBeTruthy();
 }, 60000);
 
-test("a real bare repo: what the card did before, and now", async () => {
-  const { at } = ordinary("bare");
-  const [now, old] = [await failed(card(at("bare.git"))), await card(at("bare.git"), oldArgs)];
-  expect(now).toBeInstanceOf(Error); // no card at all: Git won't use a bare repo it found by its folder
-  expect(old).toMatchObject({ branch: "main", status: null });
+// A repo and a bare clone of it.
+function withBare(name) {
+  const dir = base(name), main = join(dir, "main"), bare = join(dir, "bare.git");
+  mkdirSync(main);
+  git(main, "init", "-q");
+  commit(main, "a.txt", "one\n", "base");
+  git(dir, "clone", "-q", "--bare", `file://${main}`, bare);
+  return { main, bare };
+}
+
+// Spaces itself, with real Git: what its check() says of a folder, then what pointing at that space's row does.
+async function pointedAt(folder) {
+  await start();
+  const commands = [], place = key(folder);
+  Object.assign(stand.herdr, { watchFolder: () => new Promise(() => {}), exec: async (_command, args, { cwd }) => {
+    commands.push(args);
+    const { status, stdout, stderr, error } = run(cwd, args);
+    if (error) throw error;
+    return { code: status, stdout, stderr };
+  } });
+  world.list = [{ ...world.list[0], folder }];
+  stand.herdr.panes = () => [];
+  Object.assign(view, { git: {}, trees: {} }); // none of the made-up repos
+  await view.check(place, cx);
+  const checked = commands.length;
+  draw();
+  arrive("shop");
+  await pass(400);
+  draw();
+  return { found: Boolean(view.git[place]), reads: commands.length - checked, branch: shown()?.[0] ?? null, tooltip: val(rowOf("shop"), "tooltip") };
+}
+test("a real bare repo: Spaces finds no work tree there, so its row has no card, read or tooltip (the same as before)", async () => {
+  const { main, bare } = withBare("bare");
+  try {
+    expect(await pointedAt(bare)).toEqual({ found: false, reads: 0, branch: null, tooltip: undefined });
+    expect(await pointedAt(main)).toMatchObject({ found: true, branch: "main" }); // the control: a row with a card
+  } finally { stop(); }
+}, 60000);
+
+test("a Git folder whose own core.worktree is that folder (.): it was read before, and is refused now", async () => {
+  const { bare } = withBare("own");
+  git(bare, "config", "core.bare", "false");
+  git(bare, "config", "core.worktree", ".");
+  expect(await card(bare, oldArgs)).toMatchObject({ branch: "main" });
+  expect((await failed(card(bare)))?.message).toBe(REFUSED);
 }, 60000);

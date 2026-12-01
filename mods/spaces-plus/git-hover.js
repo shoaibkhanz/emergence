@@ -3,8 +3,9 @@
 import { READ, parseStatus, defaultBase, conflictsWith } from "./git-read.js";
 
 // The whole argument list of one Git command (hover.js runs it, and so does hover-git.test.js). merge-tree never downloads
-// (--no-lazy-fetch): with files missing it gives 128, which is "unknown", so no warning. It costs older Git nothing:
-// `merge-tree --quiet` needs Git 2.50 and --no-lazy-fetch 2.45, so a Git that lacks the option can't make the check anyway.
+// (--no-lazy-fetch): if it needs missing files it gives 128. conflictsWith keeps that as no conflict, so there's no
+// warning, even once the files arrive. It costs older Git nothing: `merge-tree --quiet` needs Git 2.50 and
+// --no-lazy-fetch 2.45, so a Git that lacks the option can't make the check anyway.
 export const readArgs = (args) => [...READ, ...(args[0] === "merge-tree" ? ["--no-lazy-fetch"] : []), ...args];
 
 const MAX_TEXT = 72;
@@ -95,7 +96,7 @@ async function lastCommit(git) {
 
 // Facts for cardParts. The branch, push/pull and last-commit reads never wait for status; `sleep(ms)` (Herdr has no setTimeout) ends the wait for status
 // and the conflict check after `timeout`, but the check carries on so the next hover finds it ready. Rejects only when the
-// branch can't be read, so the caller keeps its old text. `git` gets bare arguments: the caller adds READ.
+// branch can't be read, so the caller keeps its old text. `git` gets bare arguments, and adds the options with readArgs.
 export async function readHover(git, { cache, timeout = 400, sleep }) {
   const late = sleep(timeout).then(() => null, () => null);
   const status = orNull(git(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]), late);

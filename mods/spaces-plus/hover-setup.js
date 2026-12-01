@@ -82,9 +82,12 @@ export async function start() {
     panes: () => [...SPACES.map(([id]) => ({ pane: `first-${id}`, tab: `t-${id}`, cwd: `/r/${id}` })), ...world.extra],
     exec: (command, args, { cwd, on, timeout }) => {
       if (drawing) throw new Error("read in a draw");
-      // merge-tree alone has --no-lazy-fetch after READ; it's taken off here (and recorded), so every other argument of every command is still checked
-      const lazy = args[READ.length] === "--no-lazy-fetch" && args[READ.length + 1] === "merge-tree";
-      const rest = lazy ? [...args.slice(0, READ.length), ...args.slice(READ.length + 1)] : args;
+      // Any --no-lazy-fetch is recorded, wherever it is, but only merge-tree's, just after READ, is taken off. reply()
+      // checks READ, but not every argument after it: log and status only by name, and merge-tree by that and
+      // --name-only. git-hover.test.js checks each command's exact arguments, without READ and --no-lazy-fetch.
+      const lazy = args.includes("--no-lazy-fetch");
+      const taken = args[READ.length] === "--no-lazy-fetch" && args[READ.length + 1] === "merge-tree";
+      const rest = taken ? [...args.slice(0, READ.length), ...args.slice(READ.length + 1)] : args;
       world.execs.push({ command, args: rest.slice(READ.length), cwd, on, timeout, lazy });
       return Promise.all([gates[`${cwd} ${rest[READ.length]}`], gates[cwd]]).then(() => reply(rest, cwd, on));
     } };
