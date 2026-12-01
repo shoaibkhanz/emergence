@@ -82,10 +82,11 @@ These notes are from Herdr 0.1.18: that a hidden column counts as not shown; wha
 - `props()` is `null` under `herdr-app check`. A View method named `close` collides with the lifecycle
   `async close(cx)`: use another name (`dismiss`).
 - `InputState.set_value` doesn't fire `change`.
-- `exec`'s `timeout` stops the program: one due to run for 12 s had gone after its 5 s limit. The manual only says that
-  `exec` rejects. Seen on one Mac, by command in a demo Herdr. It hasn't been tried on another machine.
+- `exec`'s `timeout` stops the program: a 5 s limit did in both of two tries. The manual only says that `exec` rejects.
+  Seen on one Mac, by command in a demo Herdr. It hasn't been tried on another machine.
 - A repeating timer (`cx.timer.every`) keeps going after one of its calls throws. Herdr logged the error with its file
-  and line, but `herdr-app status` didn't list it. Seen with one error, on one Mac, by command in a demo Herdr.
+  and line, but `herdr-app status` didn't list it. Seen in two tries, with one error in each, on one Mac, by command in
+  a demo Herdr.
 - `.tooltip()` on tiny cells (an 11 px heatmap square) never showed for the person; an `on_hover` that sets state
   and a readout line under the chart works every time (the Usage panel does this throughout). It isn't known whether
   a tooltip that's already showing takes new text.

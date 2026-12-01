@@ -48,9 +48,9 @@ sets no theme. In the sidebar:
       with main: 2 files" (not with conflicts to fix), else "3 behind main"; a working agent's task, else the last
       commit and its age. Unknown facts are left out, never "Loading". `blocked` only for a conflict or a possible one.
       No buttons, shortcuts or keyboard. It closes when the pointer moves off the row, or after 12s, but never relies on
-      a departure being reported. An error in a check ends the hover (in a draw, it leaves out the card). At most one
-      read runs here, and one elsewhere. A command gets 5s, except `merge-tree`. Conflicts are checked once per pair of
-      commits, as that can add objects to `.git`, with one cache for each repo on each machine: [rules](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-card).
+      a departure being reported. An error checking if it may show ends the hover (in a draw, it leaves out the card).
+      At most one read runs here, and one elsewhere. A command gets 5s, except `merge-tree`. Conflicts are checked once
+      per pair of commits, as that can add objects to `.git`, with one cache for each repo on each machine: [rules](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-card).
   - **Shared by the sections.** Each list scrolls behind a thin bar, shown when the theme says (no `mode`): Herdr's
     `Scrollbar` (no width to set) in a 5px strip that shows about 2px of it and still drags. While a list has the
     keyboard, its header says what the keys do on its row (Spaces `lib.js` `hintOf`, in `key()`'s order). Emergence
@@ -200,7 +200,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     column. The named section takes the keyboard once drawn, unless one of our dialogs is open.
   - Under 200px (an old narrow width, or its edge dragged in; `lib.js` `sidebarState`) `render` hides it, once each
     time, without saving that width. An open sidebar's top row and footer are each shown again if hidden. A layout with no `sidebar` is left alone.
-  - Hidden, its sections still run but aren't drawn and get no commands: their 250ms checks ask for no redraw
+  - Hidden, its sections still run but aren't drawn and get no commands: their 250ms checks don't keep asking for redraws
     (`shared/keyboard.js` `sidebarHidden`), Ports stops polling, and `tabs-plus` sets the ⌘] / ⌘[ order when it changes.
     A list drawn after a new `sidebar.shown` forgets what it missed (`decide`).
   - `tabs-plus.hide` and `tabs-plus.show` each do one half, and never ask to move the keyboard (PRs' full size).

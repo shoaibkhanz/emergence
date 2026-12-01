@@ -225,9 +225,9 @@ While a section has the keyboard, its heading says what the keys do on the selec
   agent waiting on you (a hidden sidebar stays hidden); with Ports hidden, nothing checks for servers.
 - **Working N**, under Ports: opens the graph on what's working (everything at 0).
 - **Sizes**: open, at the width you drag it to (200 to 480 px), or completely hidden (⌘B).
-- **Drag the lines** between Spaces, Inbox, Ports and Side chats: a section keeps the size you give it (it scrolls
-  past that, and the theme decides when its scrollbar shows); the rest fit their content. Folding a section doesn't
-  lose its size. Settings (⌘⌥,) → Dragged sizes off fits them all again.
+- **Drag the lines** between Spaces, Inbox, Ports and Side chats: a section keeps the size you give it (it scrolls past
+  that, with a thin scrollbar); the rest fit their content. Folding a section doesn't lose its size. Settings (⌘⌥,) →
+  Dragged sizes off fits them all again.
 
 ### Settings (⌘⌥,)
 
@@ -307,7 +307,9 @@ model provider, and agents use the network as they normally do.
   ran; never prompts), cached in Herdr's `data/usage/`; `output.py` runs `git log` (diffing each commit once), `gh`/`glab` and `git worktree list`.
 - **Spaces**: `git rev-parse`, `symbolic-ref`, `rev-list`, `worktree list`, `for-each-ref`; delete and archive run
   `git status` and `rev-list` before they ask, and delete runs `git worktree remove`. The Git card also runs
-  `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so a finished check isn't repeated for the same pair of commits while the sidebar's loaded (it remembers the last 200 pairs for each repo on each machine, and at most 50 of these). A conflict takes two runs.
+  `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so a finished
+  check isn't repeated for the same pair of commits while the sidebar's loaded (it remembers the last 200 pairs in each
+  repo on each machine, for at most 50 of those repos). A conflict takes two runs.
 - **Tab bar**: an hourly `git fetch` of `main` into your clone, for the [Update](#update-or-remove) chip.
 - **Excalidraw**: reads and writes drawings in `~/.config/herdr-app/data/excalidraw`; the agent skill runs `dot`.
 - **Inbox**: nothing outside Herdr.
@@ -380,7 +382,7 @@ To try a branch or pull request in your own Herdr, make a worktree of it in your
 file first. A preview runs the branch's code, so only use code you trust. Then run `scripts/preview.sh on` there. It
 changes links in Herdr's home, and keeps backups (and a layout copy, if it changes the layout link), but never switches
 a checkout. When you've finished, run `scripts/preview.sh off` there, **before you switch that worktree's branch, or
-delete it or the clone**, and before you merge, update or run `install.sh`.
+delete the worktree or the clone**, and before you merge, update or run `install.sh`.
 
 - If the worktree is gone or on another branch, run `off` from another checkout of the same clone that has
   `scripts/preview.test.sh`. If there isn't one, make a worktree of the previewed branch again (`git worktree add`).

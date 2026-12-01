@@ -24,9 +24,9 @@ over 64 KB. The recipe says what each part does. Some of the details of what it 
 - **Hiding never runs `pane.focus`.** You may be typing in a panel, and Herdr already gives a hidden section's keyboard
   to the terminal. A hidden list can't clear its own cursor, so `tabs-plus` clears both. Otherwise the Agents graph
   would keep ringing their rows.
-- **The 250 ms checks ask for no redraws while hidden.** A section's 250 ms check asks for a redraw when its ring is out of date. Only a draw
-  brings it up to date, so a hidden section would have kept asking. `sidebarHidden` stops that. A layout with no
-  sidebar counts as showing.
+- **The 250 ms checks don't keep asking for redraws while hidden.** A section's 250 ms check asks for a redraw when its
+  ring is out of date. Only a draw brings it up to date, so a hidden section would have kept asking. `sidebarHidden`
+  stops that. A layout with no sidebar counts as showing.
 - **The agent order.** The Inbox sets the ⌘] / ⌘[ order when it's drawn. While it's hidden, `tabs-plus` sets it, once
   for the same agents. It forgets that order when the sidebar is shown, as the Inbox may set another before the next hide.
 - **Under 200 px.** Someone's saved width can still be an old 48 or 20 px, and the sidebar's edge can be dragged in. Either
@@ -67,7 +67,9 @@ switched off. The others share the height they want and the height they were las
   sidebar hidden or the window covered, and the next look must not save them. Ending when the sizes looked at rest was
   wrong: folds changed back before a resize landed could look at rest. If the sidebar was then hidden, and shown over a
   second later, that resize was saved as a drag. Nothing else may draw as a turn runs out, so the Inbox books one look
-  to end it, never two at once. A clock set back still ends it. In a demo Herdr, with the window being drawn, the slowest of 52 resizes took 36 ms. A resize asked for just before the window is covered hasn't been measured.
+  to end it, never two at once. A clock set back still ends it. In a demo Herdr, with the window being drawn, the
+  slowest of 102 resizes, in two runs, took 37 ms. A resize asked for just before the window is covered hasn't been
+  measured.
 - **Heights that wait.** A folded section's dragged height isn't used or changed until the section opens. Ports'
   also waits while the Inbox is folded: with Ports dragged, a folded Inbox used to keep more than its heading. Now its
   space goes to Ports. A switched-off Inbox's fold doesn't count.
@@ -125,8 +127,8 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   - a press anywhere outside a 1 px element beside the row: on any row, a fold arrow or the terminal. Herdr's types say
     it's reported before anything can stop the press (in the capture phase). Whether real Herdr sends it hasn't been
     tried with a real mouse
-  - the row going (folded, its worktree archived or its space closed), or its space moving to another worktree or out of
-    the repo. A draw finds these
+  - the row going (folded, its worktree archived or deleted, or its space closed), or its space moving to a folder that
+    isn't known to be in the same worktree. A draw finds these
   - the filter box opening (at once)
   - a drag, our row menu or one of our dialogs opening, Spaces folding, or too little room (below). A draw or Spaces'
     250 ms check notices these
@@ -149,14 +151,16 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   with the filter box, a drag, our row menu or one of our dialogs open, with Spaces folded or the sidebar hidden, or
   with too little room. A dialog's signal from before Spaces loaded doesn't count.
 - **Room:** from the row's right edge (8 px inside the sidebar's), it needs the 24 px gap, the 300 px card and 8 px at
-  the window's edge. That's a 592 px window with a 268 px sidebar, in px divided by the zoom. Otherwise, Herdr would
-  move the card over its row, and it could keep opening and closing. If Herdr can't give the window's size, that counts
-  as enough room. An unknown sidebar width counts as 480 px, the widest it can be.
-- **Errors:** if a check fails with an error, in any timer, arrival, answer or the 250 ms check, that hover ends (or
-  never starts), and the error is still reported. A step books its next timer before any work that could fail. In the
-  first version, one error in a timer's check left the card open with no timer. A review showed that with the real code.
-  If a check fails in a draw, only the card is left out, and the list is still drawn. A draw doesn't report that error,
-  but the other checks report theirs. An error in drawing the card itself isn't caught.
+  the window's edge. That's a 592 px window with a 268 px sidebar, in px divided by the zoom. At zoom 1.2 with that
+  sidebar, a demo Herdr showed no card in a 710 px window, and a whole card, clear of its row, in a 712 px one. With
+  less room, Herdr would move the card over its row, and it could keep opening and closing. If Herdr can't give the
+  window's size, that counts as enough room. An unknown sidebar width counts as 480 px, the widest it can be.
+- **Errors:** if checking whether the card may show or stay fails with an error, in any timer, arrival, answer or the
+  250 ms check, that hover ends (or never starts), and the error is still reported. A step books its next timer before
+  any work that could fail. In the first version, one error in a timer's check left the card open with no timer. A
+  review showed that with the real code. If a check fails in a draw, only the card is left out, and the list is still
+  drawn. A draw doesn't report that error, but the other checks report theirs. An error in drawing the card itself isn't
+  caught.
 - **What it reads:** only the hovered row's folder, on that row's machine. There's one read at a time on this computer,
   and one at a time for all the other machines together. A slow machine never holds up this computer, but can hold up
   the others. Nothing is queued: when a read ends, only the row hovered then can be read. A read keeps its place until
@@ -180,9 +184,9 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   each. One set for everything would be wrong. A Git that's too old to check would count as "no conflict" for the same
   commits on every other machine, and a slow machine's unfinished check would make the others wait. A slow check carries
   on for next time. If Git can't be run or takes over 30 s for the first part, it's tried again. If only the second part
-  fails, the conflict shows with no number of files. Any other result is kept, and counts as no conflict. With no
-  conflict to show, the line can still say how far behind the branch is. Conflicts that need fixing hide the possible
-  ones.
+  fails, the conflict is still kept, and shows with no number of files. If the first part gives any result except a
+  conflict, that's kept as no conflict. With no conflict to show, the line can still say how far behind the branch is.
+  Conflicts that need fixing hide the possible ones.
 - **Whose task:** the first working agent in the agents' order whose folder is in that worktree, on that machine, and
   not in another worktree that Spaces knows of inside it. The task is worded as in the Inbox, with the agent's own logo
   (a plain robot if it has none). Otherwise, it's the last commit and its age.
@@ -191,10 +195,11 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   line has an icon and words. "1 to push" is never cut short, but the branch's name can be. The card doesn't use the
   colours for an agent working or done.
 - **Place:** it's a `Popup` on a 1 px trigger at the row's top right, with 24 px before the card, so it starts past the
-  sidebar's edge. At 16 px, the card's edge was just outside the terminal's border (3 px out at zoom 1.0, 1.7 px at
-  1.2), and looked like a mistake. The distance changes with the zoom, so it can't line up at both. At 24 px, it's about
-  5.5 to 6 px inside. Near the bottom of the window, Herdr moves it up to stay inside. `card.js` draws it 300 px wide on
-  `raised`, with a 1 px `border`, radius 10, a shadow, 12 px text, 22 px lines and 14 px icons (the ↑ is 12 px).
+  sidebar's edge. At 16 px, the card's edge was just outside the terminal's border, and looked like a mistake. The
+  distance changes with the zoom, so it can't line up at every zoom. At 24 px, measured from pictures of a demo Herdr
+  0.1.18 on one Mac, it's 6 px inside at zoom 1.0 and 6.7 px at 1.2. Near the bottom of the window, Herdr moves it up to
+  stay inside. `card.js` draws it 300 px wide on `raised`, with a 1 px `border`, radius 10, a shadow, 12 px text, 22 px
+  lines and 14 px icons (the ↑ is 12 px).
 
 ## Previewing a worktree
 
