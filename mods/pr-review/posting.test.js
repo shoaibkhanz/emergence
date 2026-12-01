@@ -756,6 +756,17 @@ for (const pair of [["line", "resolve"], ["talk", "talk edit"], ["talk", "talk d
   });
 }
 
+test("decision 1: a write that fails twice sends a message each time", async () => {
+  half();
+  const twice = [["line", "compose-post"], ["talk", "talk-post"], ["resolve", "res-a7-T1"]].flatMap((write) => [write, write]);
+  for (const [, button] of twice) { click(button); await settle(); await answer(true); }
+  expect({ notes, errors: errors().length, thrown }).toEqual({ notes: twice.map(([name]) => note(name)), errors: 3, thrown: [] });
+});
+
+test("decision 1: a reason whose message is inherited is read too", async () => {
+  expect(await refuse("line", SHOWN, "later", Object.create({ message: "refused" }))).toEqual(refusedAt("line", "here"));
+});
+
 // Drawing can throw after this Refresh, because the file picked isn't one of the PR's. So nothing's drawn after it.
 for (const name of ALL) test(`decision 1: ${name}, failed while Refresh loads, with a file picked that only a commit has: one message`, async () => {
   Object.assign(now, { commits: [{ oid: "c1", headline: "one", author: "ann", at: "2026-12-01T09:00:00Z" }], commitDiff: diffOf() + diffOf().replaceAll("x.js", "y.js") });
@@ -913,6 +924,44 @@ test("link: Compare branches opened before either lookup ends: the first one to 
   expect([went, at()]).toEqual([["clocal"], "c"]);
 });
 
+test("link: Compare branches opened before the default branch is known, and another repo shows when it is: the link is used up there too, and opens nothing over it", async () => {
+  useGh();
+  now.noDefault = true;
+  const named = holdGit("symbolic-ref");
+  await link("c", 5);
+  await ends("works"); // all but the default branch's name
+  await pick(0);
+  await go("/r/b");
+  await named();
+  await go("/r/c");
+  await hideAndShow();
+  expect([went, at(), thrown]).toEqual([["clocal"], "clocal", []]);
+});
+
+test("link: its folder can't be read at first: the link isn't used up, and its PR opens once the panel's hidden and shown", async () => {
+  useGh();
+  const { exec } = stand.herdr;
+  let fails = true;
+  stand.herdr.exec = async (...a) => (fails && a[1].includes("--show-toplevel") && a[2].cwd === "/r/c" ? refusal("unreadable") : exec(...a));
+  await link("c", 5);
+  const first = [view.cur.none, [...went]];
+  fails = false;
+  await hideAndShow();
+  await ends("works");
+  expect([first, went, at(), thrown]).toEqual([["This folder isn't a git repository.", []], ["c5"], "c5", []]);
+});
+
+test("link: the pane moves to another repo before the link's folder is read: that read, when it comes, changes nothing", async () => {
+  useGh();
+  const read = holdGit("rev-parse");
+  pressLink("c", 5);
+  await settle();
+  await go("/r/b");
+  const was = at();
+  await read();
+  expect([was, at(), went, view.repos.has("null|/r/c"), thrown]).toEqual(["b7", "b7", [], false, []]);
+});
+
 const NOTHING = { text: "", tag: null, talk: "", talkTag: null, reply: null };
 for (const [from, move] of [["its repo shows", () => {}], ["another repo shows", away]]) for (const n of [7, 8]) {
   test(`link: PR 7 has half-written text, and ${from}: a link to PR ${n} ${n === 7 ? "keeps it" : "opens that, and clears it as before"}`, async () => {
@@ -928,7 +977,7 @@ for (const [from, move] of [["its repo shows", () => {}], ["another repo shows",
 // ---- text stays on its PR ----
 
 const awayAndBack = async () => { await go("/r/b"); await go("/r/c"); };
-const STAYS = { "the panel's hidden and shown": [hideAndShow], "another repo shows, then this one": [awayAndBack], "Refresh": [refresh], "all three": [awayAndBack, refresh, hideAndShow] };
+const STAYS = { "the panel's hidden and shown": [hideAndShow], "another repo shows, then this one": [awayAndBack], "Refresh": [refresh], "all three": [hideAndShow, awayAndBack, refresh] }; // hidden first: another repo showing would drop the link's pin
 for (const [what, changes] of Object.entries(STAYS)) test(`stays: a link opened PR 5, PR 7 was opened and written on, then ${what}: PR 7 stays open with its text`, async () => {
   useGh();
   await link("c", 5);
