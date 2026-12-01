@@ -267,33 +267,48 @@ export async function readBranches(given, base) {
   });
 }
 
+// A common Git folder as Git spells it (the whole answer, never trimmed or changed), or null if the answer is anything else.
+const commonFolder = ({ code, stdout, stderr }) => (code === 0 && stderr === "" && stdout.startsWith("/") && stdout.endsWith("\n") ? stdout : null);
+
 // A worktree's path, HEAD's commit and branch, and how many files have changed. Each is null if it's unknown: if that
 // were an error, one broken worktree would hide every other change. HEAD comes first, so it's right even when the list
 // of files was cut off. Git can leave files out and still exit with 0, with only a warning (such as a folder it can't
 // open), so the number is known only if it printed nothing to stderr. `ownTurn` waits for a turn that parses no other.
-// If the worktree's own .git is gone, Git would read the repo around it, or that repo's work tree somewhere else, and
-// `status` would describe that one. So `rev-parse` runs first, and it must give one of the three answers below.
-// The first line is Git's own "true" or "false". Git prints the prefix as it is, so it's last: one that isn't empty ends
-// in "/" and a newline, never two newlines, whatever the folders are called. So these answers can only mean that the
-// prefix is empty, and that Git opened a repo with this folder at its top (or in one of the last two layouts). They
-// don't show that it's the repo that was meant.
-// Known limits: the two commands aren't one, so if .git goes away between them `status` can still read the outer repo.
-// A broken worktree looks like a top if the outer repo's core.worktree is this very folder. Git can be led to another
-// repo by a .git that names it or links to it, or by a Git folder whose path ends in a newline (Git drops that newline
-// when it reads the path from a .git file). A real repo put where the worktree was is read as itself, not as unknown.
-// So before showing a worktree's HEAD, branch or count as its work, the caller must compare its common Git folder with
-// the log's own (Task 3 does). That can't catch a mix-up inside one repo: a .git or a folder that leads to another of
-// its worktrees or to its main Git folder, or the first two limits if the outer repo is the log's own. It can't catch a
-// swap after the check either. It hasn't been tried when the log itself is opened in a work tree whose Git folder's path
-// ends in a newline.
-async function worktreeState(git, path, ownTurn) {
+// `repo` is the log's own common Git folder (from commonFolder), or null.
+// `status` describes whatever repo Git finds from this folder, and runs the programs in that repo's config (a filter,
+// for one). So two checks come first, here, where no caller can skip them. Neither runs a program: they print paths.
+// 1. Its place, which catches a worktree with no .git inside the log's own repo (Git reads the repo around it). The
+//    first line is Git's own "true" or "false". Git prints the prefix as it is, so it's last: one that isn't empty ends
+//    in "/" and a newline, never two newlines, whatever the folders are called. So these three answers can only mean
+//    that the prefix is empty, and that Git opened a repo with this folder at its top (or in one of the last two
+//    layouts). A bare repo, and one with core.bare=true, print the last two as well: `status` fails there, so it's null.
+// 2. Whose it is, which catches another repo: one around it, in its place or in its own files, or one that its .git or
+//    commondir leads to. Its common Git folder must be the log's own, in exactly the same text.
+// Known limits. Both paths are Git's own text: if the repo's folder, or one above it, was renamed only in letter case
+// or Unicode form after the worktree was made (or a .git or commondir is written that way by hand), they differ, so the
+// worktree is unknown until the folder is renamed back or the path is corrected. A linked worktree with its own
+// core.worktree elsewhere is unknown too: it can't be told from a broken one. Asking Git again inside the folder it
+// named wouldn't be safe: a Git folder anywhere whose own commondir names this repo's would give this repo's answer.
+// Neither check catches a mix-up inside the log's own repo. A .git, a link or a commondir that leads to another of its
+// worktrees, to its main Git folder or to any Git folder whose commondir names it gives that one's state; so does a
+// broken worktree if the repo's core.worktree is this very folder. Only the repo's own config is used then, UNLESS it
+// has extensions.worktreeConfig: `status` then also runs programs from that Git folder's config.worktree. The worktree's
+// own files can be such a folder (HEAD, commondir, config.worktree and index, with .git gone); PR 2's
+// safe.bareRepository stops that one, except under .git/modules or .git/worktrees.
+// The commands aren't one, so a swap after the checks isn't caught. And if the log itself is opened where Git already
+// reads another repo (inside a committed Git folder, or in a work tree whose Git folder's path ends in newlines or
+// carriage returns, which Git drops from a .git file), both answers are that repo's.
+async function worktreeState(git, path, repo, ownTurn) {
+  if (repo === null) return [path, null, null, null]; // unknown: there's nothing to compare it with
   let answer;
   try {
     const { code, stdout, stderr } = await git(["-C", path, "rev-parse", "--is-inside-work-tree", "--git-dir", "--show-prefix"]);
-    const own = (stdout.startsWith("true\n") && stdout.endsWith("\n\n")) // the top of a work tree, wherever its Git folder is
+    const top = (stdout.startsWith("true\n") && stdout.endsWith("\n\n")) // the top of a work tree, wherever its Git folder is
       || stdout === "false\n.\n\n" // a Git folder whose files are elsewhere: Git lists a submodule's main checkout as one
       || stdout === "false\n.git\n\n"; // .git is here, but core.worktree says its files are elsewhere
-    if (code !== 0 || stderr !== "" || !own) return [path, null, null, null]; // unknown
+    if (code !== 0 || stderr !== "" || !top) return [path, null, null, null]; // unknown
+    const common = commonFolder(await git(["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]));
+    if (common !== repo) return [path, null, null, null]; // unknown, or another repo's
     answer = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
   } catch { return [path, null, null, null]; } // unknown
   if (typeof answer?.stdout !== "string") return [path, null, null, null]; // unknown: there's nothing to parse
@@ -305,19 +320,28 @@ async function worktreeState(git, path, ownTurn) {
   return [path, oid, branch, code === 0 && stderr === "" && whole ? changed + fresh + conflicts : null];
 }
 
+// The common Git folder of the repo the log is open in, or null if it's unknown (a read that's rejected is unknown too).
+async function ownRepo(git) {
+  try {
+    return commonFolder(await git(["rev-parse", "--path-format=absolute", "--git-common-dir"]));
+  } catch { return null; } // unknown
+}
+
 // Text that changes when the log would: the refs, whether the repo is shallow (so when its other commits arrive, but not
 // when only some of them do), and each worktree's HEAD and number of changed files. `worktrees` comes from
-// parseWorktrees. It rejects when the refs, or whether it's shallow, can't be read: that's unknown, not a change. It
-// never looks at the objects in .git, so a conflict check can't change it. `pause` is the same as readLog's. There's one
-// for each status, and only one at a time, so two are never parsed in the same turn.
+// parseWorktrees. A worktree that isn't this repo's is unknown (nulls), and so is every one if this repo's own common
+// Git folder can't be read: no worktree is read then. It rejects when the refs, or whether it's shallow, can't be read:
+// that's unknown, not a change. It never looks at the objects in .git, so a conflict check can't change it. `pause` is
+// the same as readLog's. There's one for each status, and only one at a time, so two are never parsed in the same turn.
 export async function fingerprint(given, worktrees, pause) {
   const git = asStored(given);
   let turn = Promise.resolve();
   const ownTurn = () => (turn = turn.then(() => pause()));
+  const listed = worktrees.filter(({ bare, prunable }) => !bare && !prunable);
   const [refs, shallow, states] = await Promise.all([
     askLines(git, ["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes", "refs/tags"]),
     askLines(git, ["rev-parse", "--is-shallow-repository"]),
-    fewAtATime(worktrees.filter(({ bare, prunable }) => !bare && !prunable), ({ path }) => worktreeState(git, path, ownTurn)),
+    ownRepo(git).then((repo) => fewAtATime(listed, ({ path }) => worktreeState(git, path, repo, ownTurn))),
   ]);
   return JSON.stringify([[refs, shallow], ...states]);
 }

@@ -108,15 +108,17 @@ const ALLOWED = {
   "merge-tree": { options: ["--write-tree", "--quiet", "--name-only", "--no-messages", "-z"] },
   remote: { options: [], names: 0 }, // a name could be `remote add`
   "rev-list": { options: ["--branches", "--not", "--remotes", "--max-count=", "--left-right", "--count"] },
-  "rev-parse": { options: ["--verify", "--quiet", "--is-shallow-repository"] }, // and PLACE
+  "rev-parse": { options: ["--verify", "--quiet", "--is-shallow-repository"] }, // and PLACE and COMMON
   status: { before: ["-C"], options: ["--porcelain=v2", "--branch", "-z", "--untracked-files=all"] },
   "symbolic-ref": { options: ["--short", "-q"], names: 1 }, // a second name would be written
 };
-// The check of a worktree's place: these options are allowed only together, in this command. No other rev-parse can have -C.
+// The checks of a worktree's place, and of whose it is: each one's options are allowed only together, in this command.
+// No other rev-parse can have -C.
 const PLACE = ["rev-parse", "--is-inside-work-tree", "--git-dir", "--show-prefix"];
+const COMMON = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
 export function allowed(args) {
   const { before, command } = parts(args);
-  if (JSON.stringify(command) === JSON.stringify(PLACE)) return before.every((option) => option === "--no-replace-objects" || option === "-C");
+  if ([PLACE, COMMON].some((whole) => JSON.stringify(command) === JSON.stringify(whole))) return before.every((option) => option === "--no-replace-objects" || option === "-C");
   const [name, ...rest] = command;
   if (!Object.hasOwn(ALLOWED, name)) return false;
   const { before: first = [], options, names = Infinity } = ALLOWED[name];

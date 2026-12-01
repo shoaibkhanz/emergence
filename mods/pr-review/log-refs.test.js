@@ -12,6 +12,8 @@ const LIMIT = 8388608; // what Herdr keeps of a program's output, in bytes
 const still = async () => {}; // a pause that does not wait
 const fingerprint = (git, worktrees, pause = still) => fingerprintWith(git, worktrees, pause);
 const TOP = "true\n.git\n\n"; // what Git says at the top of an ordinary repo
+const REPO = "/r/.git\n"; // a stand-in's common Git folder, for the log and for each worktree
+const checks = (args) => (asks(args, "--show-prefix") ? TOP : asks(args, "--git-common-dir") ? REPO : null); // a stand-in's answers to the two checks
 
 test("findCommit: a commit by its ID, short or whole, and null for a word, a name, an option or two matches", async () => {
   const { dir, g, commit } = newRepo("find");
@@ -167,14 +169,15 @@ test("fingerprint: a worktree Git can't fully read has an unknown count, never 0
     writeFileSync(join(path, "new"), "x");
     return path;
   };
-  const state = async (path) => JSON.parse(await fingerprint(gitIn(dir), [{ path }]))[1].slice(1);
+  const state = async (path, log = dir) => JSON.parse(await fingerprint(gitIn(log), [{ path }]))[1].slice(1);
   expect(readFileSync(join(add("absolute"), ".git"), "utf8").startsWith("gitdir: /")).toBe(true);
   writeFileSync(join(add("relative"), ".git"), "gitdir: ../../.git/worktrees/relative\n"); // as newer Git can write it
   add("locked", "--lock");
   for (const name of ["absolute", "relative", "locked"]) expect(await state(join(dir, "trees", name))).toEqual([head, name, 1]);
   writeFileSync(join(dir, "new"), "x"); writeFileSync(join(dir, "inside/new"), "x");
   expect(await state(dir)).toEqual([head, "main", 2]); // its own new file, and the submodule's
-  expect(await state(join(dir, "inside"))).toEqual([source.g("rev-parse", "HEAD"), "main", 1]);
+  expect(await state(join(dir, "inside"), join(dir, "inside"))).toEqual([source.g("rev-parse", "HEAD"), "main", 1]);
+  expect(await state(join(dir, "inside"))).toEqual([null, null, null]); // from the repo that holds it, a submodule is another repo
 
   const closed = add("closed"); // Git only gives a warning, and leaves out the new file inside
   rmSync(join(closed, "new")); mkdirSync(join(closed, "no-access")); writeFileSync(join(closed, "no-access/new"), "x");
@@ -195,8 +198,8 @@ test("fingerprint: a worktree Git can't fully read has an unknown count, never 0
   }
 });
 
-// What fingerprint did at 9ef172b: `status` alone, with the worktree's place never checked first.
-const statusOnly = (dir) => gitIn(dir, (args, answer) => (asks(args, "--show-prefix") ? { code: 0, stdout: TOP, stderr: "" } : answer()));
+// What fingerprint did at 9ef172b: `status` alone, with the worktree's place and repo never checked first.
+const statusOnly = (dir) => gitIn(dir, (args, answer) => (checks(args) ? { code: 0, stdout: checks(args), stderr: "" } : answer()));
 const stateOf = async (git, path) => JSON.parse(await fingerprint(git, [{ path }]))[1];
 
 test("fingerprint: every kind of working worktree is read as before; a broken one inside another repo is unknown, never that repo's", async () => {
@@ -213,7 +216,7 @@ test("fingerprint: every kind of working worktree is read as before; a broken on
     writeFileSync(join(path, "new"), "x");
     return path;
   };
-  const read = async (path) => [await stateOf(gitIn(dir), path), await stateOf(statusOnly(dir), path)]; // now, before
+  const read = async (path, log = dir) => [await stateOf(gitIn(log), path), await stateOf(statusOnly(log), path)]; // now, before
 
   const bare = join(ROOT, "top-bare.git"), sep = join(ROOT, "top-sep"), empty = newRepo("top-empty").dir, linked = join(dir, "trees", "link");
   make(dir, ["clone", "-q", "--bare", dir, bare]);
@@ -225,16 +228,17 @@ test("fingerprint: every kind of working worktree is read as before; a broken on
   writeFileSync(join(add("relative"), ".git"), "gitdir: ../../.git/worktrees/relative\n"); // as newer Git can write it
   writeFileSync(join(dir, "new"), "x"); writeFileSync(join(empty, "new"), "x");
   const working = {
-    main: dir, submodule: join(dir, "inside"), absolute: add("absolute"), relative: join(dir, "trees", "relative"), locked: add("locked", "--lock"),
+    main: dir, absolute: add("absolute"), relative: join(dir, "trees", "relative"), locked: add("locked", "--lock"),
     detached: add("detached", "--detach"), "a b": add("a b"), newline: add("a\nb"), "-dash": add("-dash"), link: linked,
-    bare: join(ROOT, "top-bare-wt"), separate: sep, none: empty,
   };
+  const others = { submodule: join(dir, "inside"), bare: join(ROOT, "top-bare-wt"), separate: sep, none: empty }; // each in a repo of its own
   expect(readFileSync(join(working.absolute, ".git"), "utf8").startsWith("gitdir: /")).toBe(true);
-  for (const [name, path] of Object.entries(working)) {
-    const [now, before] = await read(path);
+  for (const [name, path, log] of [...Object.entries(working), ...Object.entries(others).map(([name, path]) => [name, path, path])]) {
+    const [now, before] = await read(path, log);
     expect([name, now]).toEqual([name, before]); // exactly as at 9ef172b
     expect([name, typeof now[3]]).toEqual([name, "number"]);
   }
+  for (const [name, path] of Object.entries(others)) expect([name, (await read(path))[0]]).toEqual([name, [path, null, null, null]]); // not `top`'s
 
   const broken = {
     removed: (path) => rmSync(join(path, ".git")),
@@ -256,12 +260,12 @@ test("fingerprint: every kind of working worktree is read as before; a broken on
   }
   expect(wrong).toEqual(["removed", "locked and removed", "empty folder"]);
 
-  // A real repo of its own where the worktree was is not this worktree, but Git can't tell. It's read as itself.
+  // A real repo of its own where the worktree was is not this worktree, nor this repo's.
   const nested = add("nested");
   rmSync(nested, { recursive: true }); mkdirSync(nested);
   make(nested, ["init", "-q", "-b", "inner"]);
   make(nested, ["commit", "-q", "--allow-empty", "-m", "i"]);
-  expect(await stateOf(gitIn(dir), nested)).toEqual([nested, make(nested, ["rev-parse", "HEAD"]), "inner", 0]);
+  expect(await read(nested)).toEqual([[nested, null, null, null], [nested, make(nested, ["rev-parse", "HEAD"]), "inner", 0]]);
 });
 
 test("fingerprint: someone else's repo is unknown and runs nothing", async () => {
@@ -334,7 +338,7 @@ test("fingerprint: each worktree's place is checked first; any other answer, or 
   const read = (prefix) => stateOf(async (args) => {
     asked.push(subcommand(args)[0] + (asks(args, "--show-prefix") ? " place" : ""));
     if (asks(args, "--show-prefix")) return typeof prefix === "function" ? prefix() : prefix;
-    return subcommand(args)[0] === "status" ? status : { code: 0, stdout: "false\n", stderr: "" };
+    return subcommand(args)[0] === "status" ? status : { code: 0, stdout: checks(args) ?? "false\n", stderr: "" };
   }, "/w");
   const good = [TOP, "true\n/a/.git/worktrees/w\n\n", "true\n/a\n\nb/.git\n\n", "false\n.\n\n", "false\n.git\n\n"];
   for (const stdout of good) {
@@ -366,7 +370,7 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
   let now = 0, most = 0;
   const git = (status, refs = { code: 0, stdout: "a refs/heads/a \n", stderr: "" }) => async (args) => {
     if (subcommand(args)[0] === "for-each-ref") return refs;
-    if (subcommand(args)[0] === "rev-parse") return { code: 0, stdout: asks(args, "--show-prefix") ? TOP : "false\n", stderr: "" };
+    if (subcommand(args)[0] === "rev-parse") return { code: 0, stdout: checks(args) ?? "false\n", stderr: "" };
     most = Math.max(most, ++now);
     await Bun.sleep(1);
     now--;
@@ -394,7 +398,7 @@ test("fingerprint: a status with no text makes only its own worktree unknown, an
   const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
   const read = async (odd) => JSON.parse(await fingerprint(async (args) => {
     if (subcommand(args)[0] === "for-each-ref") return ok("a refs/heads/a \n");
-    if (subcommand(args)[0] === "rev-parse") return ok(asks(args, "--show-prefix") ? TOP : "false\n");
+    if (subcommand(args)[0] === "rev-parse") return ok(checks(args) ?? "false\n");
     const path = args[args.indexOf("-C") + 1];
     return path === "/odd" ? odd : ok(`# branch.oid ${path}\0# branch.head main\0? new\0`);
   }, worktrees));
@@ -412,7 +416,7 @@ test("fingerprint: each status is parsed in its own turn, and only the first 10,
   const texts = { cut: start + "? aaaa\0".repeat(1190000), whole: `${start}? b\0`, failed: start + "? c\0".repeat(1000000), tiny: start };
   expect(texts.cut.length).toBeGreaterThan(LIMIT - 100000);
   const git = async (args) => {
-    if (subcommand(args)[0] !== "status") return { code: 0, stdout: asks(args, "--show-prefix") ? TOP : "x\n", stderr: "" };
+    if (subcommand(args)[0] !== "status") return { code: 0, stdout: checks(args) ?? "x\n", stderr: "" };
     const name = args[args.indexOf("-C") + 1];
     return { code: name === "failed" ? 1 : 0, stdout: texts[name], stderr: "" };
   };
@@ -437,7 +441,7 @@ test("fingerprint: each status is parsed in its own turn, and only the first 10,
   expect(Math.max(...parsed.map(([, length]) => length))).toBeLessThanOrEqual(10000);
   // Only whole rows are parsed, so half a name is never taken for the branch.
   const long = `# branch.oid ${"a".repeat(40)}\0# branch.head ${"b".repeat(12000)}\0${"? x\0".repeat(1000000)}`;
-  const half = await fingerprint(async (args) => ({ code: 0, stdout: subcommand(args)[0] === "status" ? long : asks(args, "--show-prefix") ? TOP : "x\n", stderr: "" }), [{ path: "/w" }]);
+  const half = await fingerprint(async (args) => ({ code: 0, stdout: subcommand(args)[0] === "status" ? long : checks(args) ?? "x\n", stderr: "" }), [{ path: "/w" }]);
   expect(JSON.parse(half)[1]).toEqual(["/w", "a".repeat(40), null, null]);
   await expect(fingerprint(git, worktrees, async () => { throw new Error("closed"); })).rejects.toThrow("closed");
 });
