@@ -1,22 +1,16 @@
 // The confirm, drawn with stand-ins for Herdr's modules (mods/stand-ins.js): what a click on each button does. No Git,
 // and nothing runs: run and closeOverlay are stand-ins.
-import { test, expect, mock, afterAll } from "bun:test";
+import { test, expect, mock } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
-const { default: ConfirmSafe } = await import("./main.js");
 
-// The stand-ins are one element that keeps only text. In this file, each h_flex keeps its on_click, by its id.
-const flat = { ...await import("gpui-base") }, clicks = {};
-function row() {
-  let id;
-  const el = new Proxy({}, { get: (_me, k) => (...a) => {
-    if (k === "id") [id] = a;
-    if (k === "on_click") clicks[id] = a[0];
-    return el;
-  } });
-  return el;
-}
-mock.module("gpui-base", () => ({ ...flat, h_flex: row }));
-afterAll(() => { mock.module("gpui-base", () => flat); });
+// The stand-ins keep only text, so this mod's own copy of dialog.js keeps each button's on_click, by its id. No other
+// mod loads that copy, so nothing has to be put back.
+const real = { ...await import("./dialog.js") }, clicks = {};
+mock.module("./dialog.js", () => ({ ...real, dialogButton(t, id, label, on, danger, onClick) {
+  clicks[id] = onClick;
+  return real.dialogButton(t, id, label, on, danger, onClick);
+} }));
+const { default: ConfirmSafe } = await import("./main.js");
 
 test("a double-click never confirms: each button ignores a click counted above 1; a first, late or uncounted click works", () => {
   const command = { name: "spaces-plus.delete" }, extra = { action: "Delete permanently", warn: "It loses changes.", command: { name: "spaces-plus.force-delete" } };
