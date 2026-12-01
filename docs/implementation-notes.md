@@ -22,7 +22,8 @@ for each, gathered in its `HARNESS`: how to scan one, find a sub-agent's transcr
 events, name its tools' kinds, and say a transcript is gone. A new harness is a module and its row in
 `adapters/__init__.py`, its lines' marks in `transcripts.py` `KEYS`, and its name in lib.js `READ`, which
 `fixtures/harnesses.json` holds to the adapters in both languages' tests) takes the local claude and omp agents (`{address, pid, harness, top}`) and
-prints their sub-agents and recent edits: Claude by pid → `~/.claude/sessions/<pid>.json` → `~/.claude/projects/*/
+prints their sub-agents and recent edits: Claude by pid → `~/.claude/sessions/<pid>.json` (with a `parkedJobId`,
+the one `"kind": "bg"` record with that `jobId` instead, if its process is running) → `~/.claude/projects/*/
 <sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`; omp by tty → `~/.omp/agent/terminal-sessions/<tty>` → the
 session's `<session>/<Task>.jsonl` (nested a level down; `__*` skipped). Edited = Edit/Write paths plus the files a
 Bash call changed (`bashEditDiff`), omp's edit/write paths; uncommitted from `git --no-optional-locks status --porcelain -z` (no index.lock while agents commit). Each log

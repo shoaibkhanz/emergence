@@ -324,6 +324,150 @@ class EndedTest(Base):
         self.assertEqual(sa.scan([{"address": "e", "session": elsewhere, "harness": "omp", "top": self.wt}], env(self.home))["agents"]["e"]["subagents"], [])
 
 
+class BackgroundTest(Base):
+    """A terminal whose Claude Code shows a background session: its own record (pid 300) is parked on a job, and the
+    session on screen is the one whose record (pid 400, "bg") has that job. Each record that mustn't be followed differs
+    from a good one in one thing only."""
+    PS = "100 1 ttys001\n300 100 ttys001\n400 1 ??\n401 1 ??\n"  # the job's process isn't under the terminal
+
+    def setUp(self):
+        super().setUp()
+        self.dir = os.path.join(self.home, ".claude", "sessions")
+        for sid, sub in (("S-a", "a1"), ("S-b", "b1"), ("S-c", "c1")):
+            d = os.path.join(self.home, ".claude", "projects", "-repo", sid)
+            jsonl(d + ".jsonl", [msg(NOW - MIN, f"m-{sid}", sid=sid)])
+            write(os.path.join(d, "subagents", f"agent-{sub}.meta.json"), {"description": f"Task {sub}"})
+            jsonl(os.path.join(d, "subagents", f"agent-{sub}.jsonl"), [use(NOW - MIN, "u1", "Bash", {"command": f"echo {sub}"})])
+        self.record(300, "S-a", kind="interactive", status="idle", parkedJobId="job-1")
+        self.record(400, "S-b", kind="bg", jobId="job-1")
+
+    def record(self, pid, sid, name=None, **fields):
+        write(os.path.join(self.dir, f"{name or pid}.json"), {"pid": pid, "sessionId": sid, "cwd": self.wt, **fields})
+
+    def raw(self, name, data):
+        with open(os.path.join(self.dir, name), "wb") as f:
+            f.write(data)
+
+    def env(self, ps=PS, **kw):
+        return env(self.home, lambda pid: tr.procs_from(ps, pid), **kw)
+
+    def scan(self, ps=PS, pid=100, **kw):
+        with contextlib.redirect_stderr(io.StringIO()):  # a damaged record is named there
+            return sa.scan([{"address": "t", "pid": pid, "harness": "claude", "top": self.wt}], self.env(ps, **kw))["agents"]["t"]
+
+    def reads(self, sid, **kw):
+        out = self.scan(**kw)
+        self.assertEqual((out.get("session"), [s["id"] for s in out.get("subagents", [])]), (sid, [f"{sid[-1]}1"]), out.get("error"))
+
+    def test_the_session_on_screen_is_read_wherever_its_process_is(self):
+        self.record(401, "S-c", kind="bg", jobId="job-2")  # another job: the newest, and the deepest below
+        self.reads("S-b")
+        self.reads("S-b", ps="100 1 ttys001\n300 100 ttys001\n400 300 ??\n401 400 ??\n")
+        self.reads("S-b", pid=300)  # no shell above it
+
+    def test_two_terminals_each_get_their_own_job(self):
+        self.record(310, "S-x", kind="interactive", parkedJobId="job-2")
+        self.record(401, "S-c", kind="bg", jobId="job-2")
+        ps = "100 1 ttys001\n300 100 ttys001\n350 300 ??\n400 350 ??\n401 350 ??\n200 1 ttys002\n310 200 ttys002\n"
+        self.reads("S-b", ps=ps)
+        self.reads("S-c", ps=ps, pid=200)  # run by the background service the first terminal started
+
+    def test_not_parked_is_its_own_session(self):
+        self.record(300, "S-a", kind="interactive")
+        self.reads("S-a")
+        self.reads("S-a", ps="100 1 ttys001\n300 100 ttys001\n400 300 ??\n")
+
+    def test_only_a_good_record_that_is_running_now_is_followed(self):
+        self.reads("S-b")  # the good one
+        self.reads("S-a", ps="100 1 ttys001\n300 100 ttys001\n")  # left behind: nothing has its pid now
+        good = {"kind": "bg", "jobId": "job-1"}
+        for why, pid, sid, fields in [
+            ("another job", 400, "S-b", {**good, "jobId": "job-2"}), ("no job", 400, "S-b", {"kind": "bg"}),
+            ("not a background session", 400, "S-b", {**good, "kind": "interactive"}), ("no kind", 400, "S-b", {"jobId": "job-1"}),
+            ("another file's pid", 401, "S-b", good), ("pid as text", "400", "S-b", good), ("no pid", None, "S-b", good),
+            *[(f"session {bad!r:.20}", 400, bad, good) for bad in ("../S-b", "", "S-b\n", "x" * 65, 7, None, ["S-b"])]]:
+            with self.subTest(why):
+                self.record(pid, sid, name="400", **fields)
+                self.reads("S-a")
+        for data in (b"", b"{broken", b"\xff\xfe", b"[]", b"7", b"null", b"[" * 200_000):
+            with self.subTest(data[:8]):
+                self.raw("400.json", data)
+                self.reads("S-a")
+        os.remove(os.path.join(self.dir, "400.json"))  # it ended
+        self.reads("S-a")
+        os.mkdir(os.path.join(self.dir, "400.json"))
+        self.reads("S-a")
+        for pid in (400.0, True):  # equal to a running pid (400, 1) without being one
+            with self.subTest(pid):
+                self.record(pid, "S-b", **good)
+                self.reads("S-a", ps=self.PS + "1 0 ??\n")
+                os.remove(os.path.join(self.dir, f"{pid}.json"))
+
+    def test_two_records_for_the_job_are_no_answer(self):
+        self.record(401, "S-c", kind="bg", jobId="job-1")
+        self.reads("S-a")
+        self.reads("S-a", ps="100 1 ttys001\n300 100 ttys001\n400 1 ??\n")  # even with one of them not running
+
+    def test_other_records_beside_it_dont_matter(self):
+        for name, data in (("1.json", b"{broken"), ("2.json", b"[1]"), ("3.json", b"\xff"), ("notes.json", b"{}"), ("400.txt", b"x")):
+            self.raw(name, data)
+        os.mkdir(os.path.join(self.dir, "5.json"))
+        self.raw("6.json", b"{}")
+        os.chmod(os.path.join(self.dir, "6.json"), 0)  # can't be read
+        self.reads("S-b")
+
+    def test_a_bad_job_is_never_followed_or_made_a_path(self):
+        for job in ("../x", "a/b", "*", "", "\0", "job-1\n", "x" * 100_000, 7, True, None, ["job-1"], {"job": 1}):
+            with self.subTest(f"{job!r:.20}"):
+                self.record(300, "S-a", kind="interactive", parkedJobId=job)
+                self.record(400, "S-b", kind="bg", jobId=job)  # even when a record has the same
+                write(os.path.join(self.home, ".claude", "x.json"), {"pid": 400, "sessionId": "S-c", "kind": "bg", "jobId": job})
+                with unittest.mock.patch.object(claude, "load", wraps=tr.load) as load:
+                    self.reads("S-a")
+                read = {os.path.realpath(c.args[0]) for c in load.call_args_list}
+                self.assertNotIn(os.path.join(self.home, ".claude", "x.json"), read)
+
+    def test_its_cost_is_counted_by_its_own_process(self):
+        key = "sk-ant-api03-" + "K" * 30 + "SUFFIXSUFFIXSUFFIX20"
+        write(os.path.join(self.home, ".claude.json"), {"customApiKeyResponses": {"approved": [key[-20:]]}})
+        for billed, kind in ((400, "api"), (300, "estimate")):
+            penv = lambda pid: f"claude ANTHROPIC_API_KEY={key}" if pid == billed else ""
+            out = self.scan(penv=penv)
+            self.assertEqual((out["session"], out["costKind"]), ("S-b", kind))
+            found = claude.locate({"pid": 100}, "b1", self.env(penv=penv))
+            self.assertEqual((os.path.basename(found["log"] or ""), found["kind"]), ("agent-b1.jsonl", kind))
+
+    def test_its_sub_agents_details_and_steps_open(self):
+        req = {"pid": 100, "harness": "claude", "top": self.wt, "id": "b1"}
+        self.assertEqual(sa.detail(req, self.env())["detail"]["title"], "Task b1")
+        self.assertEqual(sa.step({**req, "call": "u1"}, self.env())["step"]["input"], "echo b1")
+
+    def test_a_remembered_session_comes_first_so_the_earlier_one_stays_readable(self):
+        # What the graph asks once the terminal has moved on (lib.test.js): the terminal, and the session it showed before.
+        ask = lambda sid: [{"address": "t", "pid": 100, "harness": "claude", "top": self.wt},
+                           {"address": "e", "session": sid, "pid": 100, "harness": "claude", "top": self.wt, "kind": "api"}]
+        got = lambda sid: {k: (v["session"], [s["id"] for s in v["subagents"]], v["costKind"])
+                           for k, v in sa.scan(ask(sid), self.env())["agents"].items()}
+        self.assertEqual(got("S-a"), {"t": ("S-b", ["b1"], "estimate"), "e": ("S-a", ["a1"], "api")})
+        d = sa.detail({"session": "S-a", "pid": 100, "harness": "claude", "top": self.wt, "id": "a1"}, self.env())
+        self.assertEqual(d["detail"]["title"], "Task a1")
+        self.record(300, "S-a", kind="interactive")  # and back
+        self.assertEqual(got("S-b"), {"t": ("S-a", ["a1"], "estimate"), "e": ("S-b", ["b1"], "api")})
+
+    def test_no_process_more_is_run(self):
+        ran = []
+
+        def run(argv):
+            ran.append(argv)
+            return 0, self.PS if "-axo" in argv else ""
+
+        with unittest.mock.patch.dict(os.environ, {"HOME": self.home, "HERDR_APP_HOME": os.path.join(self.home, "app")}), \
+                unittest.mock.patch.object(sa, "run", run):
+            out = sa.scan([{"address": "t", "pid": 100, "harness": "claude", "top": None}], sa.real_env())["agents"]["t"]
+        self.assertEqual(out["session"], "S-b")
+        self.assertEqual([a[1:] for a in ran], [["-axo", "pid=,ppid=,tty="], ["eww", "-o", "command=", "-p", "400"]])
+
+
 class DetailTest(Base):
     """One sub-agent's whole story, read when its details open: printed for the view, never cached."""
     claude = ClaudeTest.claude

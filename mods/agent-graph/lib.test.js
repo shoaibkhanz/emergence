@@ -518,6 +518,28 @@ test("subRequests / detailRequest: an ended agent is asked about by its session,
   expect(detailRequest({ sub: { id: "a1" }, owner: "ended:S1" }, [owner], () => "/x")).toEqual({ session: "S1", harness: "claude", top: "/r", id: "a1" });
 });
 
+test("a terminal that shows a background session, then its own again: each keeps its sub-agents, details and cost, once", () => {
+  const DAY = 86_400_000, now = 10 * DAY, since = now - 7 * DAY, top = () => "/r";
+  const items = [{ id: "t1", agent: true, pid: 5, machine: null, harness: "claude", cwd: "/r", name: "x" }];
+  const read = (session, id, cost, costKind) => ({ session, cost, costKind, tokens: 1, subagents: [{ id, title: id, finishedAt: now }] });
+  const A = read("SA", "a1", 1, "api"), B = read("SB", "b1", 2, "estimate");
+  const look = (sessions, scan) => {
+    const all = [...items, ...endedItems(sessions, scan, since)];
+    const open = subItems(all, scan, since).filter((s) => s.sub).map((s) => detailRequest(s, all, top));
+    return { open, cost: metered(all, scan).reduce((sum, i) => sum + (i.m?.cost ?? 0), 0) };
+  };
+  const live = (id) => ({ pid: 5, harness: "claude", top: "/r", id }), ended = (session, id) => ({ session, harness: "claude", top: "/r", id });
+  const own = trackSessions({}, items, { t1: A }, top, now, since).sessions;
+  const shown = trackSessions(own, items, { t1: B }, top, now + 1, since);
+  expect([shown.save, shown.sessions.SA.endedAt, shown.sessions.SB.endedAt]).toEqual([true, now + 1, null]);
+  expect(subRequests(items, top, shown.sessions)[1]).toEqual({ address: "ended:SA", session: "SA", harness: "claude", top: "/r", kind: "api" });
+  expect(look(shown.sessions, { t1: B, "ended:SA": A })).toEqual({ open: [live("b1"), ended("SA", "a1")], cost: 3 });
+  const back = trackSessions(shown.sessions, items, { t1: A, "ended:SA": A }, top, now + 2, since); // asked before it was back
+  expect([back.save, back.sessions.SA.endedAt, back.sessions.SB.endedAt]).toEqual([true, null, now + 2]);
+  expect(look(back.sessions, { t1: A, "ended:SA": A })).toEqual({ open: [live("a1")], cost: 1 }); // once; SB's come with the next read
+  expect(look(back.sessions, { t1: A, "ended:SB": B })).toEqual({ open: [live("a1"), ended("SB", "b1")], cost: 3 });
+});
+
 import { foldMarkdown } from "./lib.js";
 
 test("foldMarkdown: whole lines within the fold; a cut inside a code fence closes it, so the rest never renders as code", () => {

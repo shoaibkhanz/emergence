@@ -167,6 +167,7 @@ def approved_key(env: Env, pid: int) -> bool:
 
 
 SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude session id: a path part, never a path
+JOB_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")  # a background job's (its form isn't documented): only ever compared
 
 
 def cost_kind(a: dict, env: Env, pid) -> str:
@@ -176,9 +177,31 @@ def cost_kind(a: dict, env: Env, pid) -> str:
     return a.get("kind") if a.get("kind") in ("api", "estimate") else "estimate"
 
 
+def background_session(job, env: Env) -> tuple | None:
+    """(sessionId, pid) of the background session that has this job (a record's parkedJobId), else None. Its process
+    may be outside the terminal's tree. These fields are Claude Code's own, undocumented and may be left behind: only
+    one "bg" record may have that jobId, under its own pid, running now."""
+    if not isinstance(job, str) or not JOB_ID.fullmatch(job):
+        return None
+    found = []
+    for f in glob.glob(os.path.join(env.home, ".claude", "sessions", "*.json")):
+        try:
+            r = load(f) if os.path.isfile(f) else None
+        except (OSError, ValueError, RecursionError) as ex:  # damaged, or just gone
+            print(f"subagents: {f}: {type(ex).__name__}", file=sys.stderr)
+            continue
+        if isinstance(r, dict) and r.get("kind") == "bg" and r.get("jobId") == job:
+            found.append((os.path.basename(f), r.get("pid"), r.get("sessionId")))
+    if len(found) != 1:
+        return None
+    name, pid, sid = found[0]
+    good = type(pid) is int and name == f"{pid}.json" and isinstance(sid, str) and SESSION_ID.fullmatch(sid)
+    return (sid, pid) if good and any(p.pid == pid for p in env.procs(pid)) else None
+
+
 def claude_session(a: dict, env: Env) -> tuple:
-    """(sessionId, the pid it belongs to): the remembered session of an ended agent (pid None), else the Claude Code under
-    a's foreground pid, else (None, None)."""
+    """(sessionId, the pid it belongs to): the remembered session of an ended agent (pid None), else the one the Claude
+    Code under a's foreground pid shows (a background session it's parked on, else its own), else (None, None)."""
     given = a.get("session")
     if isinstance(given, str) and SESSION_ID.match(given):  # anything else (a path) is ignored
         return given, None
@@ -187,12 +210,14 @@ def claude_session(a: dict, env: Env) -> tuple:
     for p in env.procs(int(a["pid"])):
         f = os.path.join(env.home, ".claude", "sessions", f"{p.pid}.json")
         if os.path.isfile(f):
-            return (load(f) or {}).get("sessionId"), p.pid
+            own = load(f) or {}
+            return background_session(own.get("parkedJobId"), env) or (own.get("sessionId"), p.pid)
     return None, None
 
 
 def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
-    """A Claude Code agent: its pid's tree -> ~/.claude/sessions/<pid>.json -> sessionId -> the transcript beside
+    """A Claude Code agent: its pid's tree -> ~/.claude/sessions/<pid>.json -> sessionId (its background
+    session's while it shows one: claude_session) -> the transcript beside
     ~/.claude/projects/*/<sessionId>/subagents/agent-<id>.jsonl (+ .meta.json)."""
     sid, pid = claude_session(a, env)
     out = {"edited": [], "subagents": [], **metrics(None, None)}
