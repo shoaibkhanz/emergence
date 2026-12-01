@@ -13,7 +13,7 @@ import scan  # noqa: E402
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
 from hostile_repo import ABSENT, programs_run  # noqa: E402
 
-T =1_790_000_000  # session start, epoch seconds
+T = 1_790_000_000  # session start, epoch seconds
 
 
 def iso(sec):
@@ -391,8 +391,8 @@ class CommittedGitFolderTest(unittest.TestCase):
         def read(kit: str) -> None:
             self.assertEqual(scan.repo_of(kit), kit)  # so Output is given it
             output.repo_facts(kit, SINCE, {})
-        self.assertEqual(programs_run(read, True), ["log"])
-        self.assertEqual(programs_run(read), [])
+        self.assertEqual(programs_run(read, True), {"ran": ["log"], "refused": []})
+        self.assertEqual(programs_run(read), {"ran": [], "refused": ["log"]})
 
     def test_output_counts_lines_without_running_its_programs(self) -> None:
         def read(kit: str) -> None:  # a commit the list named, whose contents aren't there
@@ -400,8 +400,8 @@ class CommittedGitFolderTest(unittest.TestCase):
             listed = lambda args, cwd: f"{ABSENT} 1700000000\n" if "log" in args else real(args, cwd)
             with mock.patch.object(output, "run", listed):
                 output.commit_counts(kit, "me@example.com", SINCE, {})
-        self.assertEqual(programs_run(read, True), ["show"])
-        self.assertEqual(programs_run(read), [])
+        self.assertEqual(programs_run(read, True), {"ran": ["show"], "refused": []})
+        self.assertEqual(programs_run(read), {"ran": [], "refused": ["show"]})
 
 
 if __name__ == "__main__":

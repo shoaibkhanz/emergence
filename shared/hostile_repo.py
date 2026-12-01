@@ -106,15 +106,20 @@ def subcommand(argv: list[str]) -> str:
     return argv[at]
 
 
-def programs_run(use: Callable[[str], Any], unprotected: bool = False) -> list[str]:
-    """Runs use(kit) in a new clone, with real Git and nothing else (gh, glab: not installed) -> the Git commands that
-    ran one of kit's programs. unprotected: with OPTION taken out, to see that they would."""
+def programs_run(use: Callable[[str], Any], unprotected: bool = False) -> dict[str, list[str]]:
+    """Runs use(kit) in a new clone, with real Git and nothing else (gh, glab: not installed) -> the Git commands, in
+    order, that ran one of kit's programs ("ran") and that Git refused to run there because of OPTION ("refused").
+    unprotected: with OPTION taken out, to see that they would. Git, or a program it started, ending with a signal
+    fails the test, and no more Git runs in it."""
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.realpath(tmp)
         kit = build(root)
         hits: list[str] = []
+        refused: list[str] = []
+        died: list[str] = []
 
         def run(argv: list[str], **options: Any) -> Any:
+            assert not died, died
             if argv[0] != "git":
                 raise FileNotFoundError(argv[0])
             cwd = os.path.realpath(argv[argv.index("-C") + 1] if "-C" in argv else options["cwd"])
@@ -124,11 +129,16 @@ def programs_run(use: Callable[[str], Any], unprotected: bool = False) -> list[s
             result = RUN(given, **{**options, "env": env(root), "timeout": 20})
             if len(ran(root)) > before:
                 hits.append(subcommand(argv))
+            if "cannot use bare repository" in result.stderr:
+                refused.append(subcommand(argv))
+            if result.returncode < 0 or "died of signal" in result.stderr:
+                died.append(f"don't run this again: {' '.join(argv)} ended with a signal ({result.returncode})")
             return result
 
         with mock.patch("subprocess.run", run):
             use(kit)
-        return hits
+        assert not died, died
+        return {"ran": hits, "refused": refused}
 
 
 if __name__ == "__main__":

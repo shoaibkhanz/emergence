@@ -1,7 +1,10 @@
 // The bulk delete dialog's checks, with stand-ins for Herdr's modules (mods/stand-ins.js): with real Git, in a folder
-// whose committed files also make it a Git folder (shared/hostile_repo.py; its made-up worktrees can be listed here),
-// and what it shows and sends for each answer (no Git, and nothing is deleted: exec and shared are stand-ins).
+// whose committed files also make it a Git folder (shared/hostile_repo.py; Spaces doesn't list one, but an old list
+// could), and in ordinary worktrees; and what it shows and sends for each answer (no Git, and nothing is deleted: exec
+// and shared are stand-ins).
 import { test, expect } from "bun:test";
+import { dirname, join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { stand, colors, count, NO_COUNT } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
 import { plan } from "./lib.js";
@@ -27,11 +30,27 @@ test("the folder's programs never run, and a failed check is skipped or said, ne
     await dialog.done;
   };
   for (const ssh of [false, true]) {
-    expect(await programsRun(check, true, ssh)).toEqual(["status", "rev-list"]); // they would, without the option
-    expect(await programsRun(check, false, ssh)).toEqual([]);
+    expect(await programsRun(check, true, ssh)).toEqual({ ran: ["status", "rev-list"], refused: [] }); // they would, without the option
+    expect(await programsRun(check, false, ssh)).toEqual({ ran: [], refused: ["status", "rev-list"] });
     expect([view.counts, view.only]).toEqual([{ k: null }, { k: null }]);
     expect(plan(items, view.ticked, view.counts, false)).toEqual({ remove: [], skip: items });
   }
+}, 30000);
+
+test("in ordinary worktrees, on a branch and detached, both checks give their real answers", async () => {
+  let view;
+  expect(await programsRun(async (kit, exec) => {
+    const clone = dirname(kit), at = (name) => join(dirname(clone), "home", name), git = (cwd, ...args) => exec("git", args, { cwd });
+    for (const [name, ...how] of [["feat", "-b", "feat"], ["loose", "--detach"]]) {
+      await git(clone, "worktree", "add", "-q", ...how, at(name));
+      await git(at(name), "commit", "-q", "--allow-empty", "-m", `work in ${name}`);
+    }
+    writeFileSync(join(at("loose"), "new.txt"), "new\n");
+    const dialog = opened([["feat", "feat"], ["loose", null]].map(([key, branch]) => ({ key, on: null, path: at(key), label: key, branch })), exec);
+    view = dialog.view;
+    await dialog.done;
+  })).toEqual({ ran: [], refused: [] });
+  expect([view.counts, view.only]).toEqual([{ feat: 0, loose: 1 }, { feat: 1, loose: 1 }]);
 }, 30000);
 
 const FAILED = [new Error("a machine away"), ...NO_COUNT];

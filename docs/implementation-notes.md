@@ -67,7 +67,10 @@ archive (Spaces and the bulk delete), the branch Spaces reads before them, the g
 The other commands don't have it, because they ran nothing:
 - **The committed tests** (`shared/hostile_repo.py`) run the protected commands, and the `rev-parse`,
   `symbolic-ref`, `worktree list`, `config` and `remote` reads beside them, in one layout of such a folder. Its
-  author's programs there are only a clean filter and a download.
+  author's programs there are only a clean filter and a download. Git itself must refuse each protected command
+  there, and each must give its real answer in an ordinary repo. Without the option, each must run a program, except
+  Jump's dates, which are never read without it: on a Mac, that sometimes crashes Git. (The branch read runs nothing
+  either way.) A test fails if Git, or a program it starts, ends with a signal.
 - **Checked separately, by hand:** more layouts, folders and programs, and the commands those tests never run there:
   `worktree remove`, and the reads in Disk, Ports, Skills, tab names and drawings. Also the Git commands that `gh` and
   `glab` start before they connect. **Nothing after they connect was tested,** and in the committed tests they aren't
@@ -107,7 +110,7 @@ safe.**
 ### Limits
 
 - **Real bare repos:** Git refuses one when it's found from a folder inside it. With a pane there, Jump still lists
-  its branches, but without dates, so not newest first. Its worktrees, opened themselves, aren't affected.
+  its worktrees, but without dates, so not newest first. Those worktrees, opened themselves, aren't affected.
 - **Your own `core.worktree` repo, opened from inside its Git folder:** Git can't tell it from this attack. It loses
   Spaces' worktree list (the bulk delete's too), ahead/behind in Spaces and the graph, Jump's dates, the graph's
   uncommitted marks and Usage's commits. Delete says "Couldn't check", and archive can't count its changes or the

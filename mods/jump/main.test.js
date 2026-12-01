@@ -41,14 +41,17 @@ async function openedIn(cwd, exec) {
   return view.wts;
 }
 
-test("a repo's committed Git folder: opening Jump with a pane in it runs none of its programs", async () => {
-  for (const ssh of [false, true]) {
-    expect(await programsRun(openedIn, true, ssh)).toEqual(["for-each-ref"]); // it would, without the option
-    expect(await programsRun(openedIn, false, ssh)).toEqual([]);
-  }
+// Without the option, the dates read can crash Git on a Mac (after the failed download). So it's never run without it,
+// even to see that it would run the download: Git's own refusal shows that the option is what stops it.
+test("a repo's committed Git folder: with a pane in it, opening Jump runs none of its programs, as Git refuses to read its dates", async () => {
+  const careful = (kit, exec) => openedIn(kit, async (cmd, args, o) => {
+    if (args.includes("for-each-ref") && !(args[0] === "-c" && args[1] === "safe.bareRepository=explicit")) throw new Error("not run: it can crash Git");
+    return exec(cmd, args, o);
+  });
+  for (const ssh of [false, true]) expect(await programsRun(careful, false, ssh)).toEqual({ ran: [], refused: ["for-each-ref"] });
 }, 30000);
 
-test("an ordinary repo's worktrees keep their dates; a real bare repo's branches are still listed, without dates", async () => {
+test("an ordinary repo's worktrees keep their dates; a real bare repo's worktrees are still listed, without dates", async () => {
   let ordinary, bare, at;
   await programsRun(async (kit, exec) => {
     const clone = dirname(kit), home = join(dirname(clone), "home"), git = (cwd, ...args) => exec("git", args, { cwd });

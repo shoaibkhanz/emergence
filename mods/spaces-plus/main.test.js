@@ -37,9 +37,9 @@ function spacesIn(exec) {
 }
 
 test("a repo's committed Git folder: looking at it runs none of its programs", async () => {
-  const look = (kit, exec) => spacesIn(exec).view.check(JSON.stringify([null, kit]), {});
-  expect(await programsRun(look)).toEqual([]);
-  expect(await programsRun(look, true)).toEqual(["rev-list", "for-each-ref", "for-each-ref"]); // they would, without the option
+  const look = (kit, exec) => spacesIn(exec).view.check(JSON.stringify([null, kit]), {}), reads = ["rev-list", "for-each-ref", "for-each-ref"];
+  expect(await programsRun(look)).toEqual({ ran: [], refused: reads });
+  expect(await programsRun(look, true)).toEqual({ ran: reads, refused: [] }); // they would, without the option
 }, 30000);
 
 const UNCHECKED = "Couldn't check for commits that are only here.";
@@ -52,11 +52,11 @@ test("a repo's committed Git folder: delete and archive run none of its programs
     await shown.view.ask(kind, { on: null, path: `${kit}/refs`, label: "main", space: "s1", branch: "main" }, {});
   };
   for (const ssh of [false, true]) {
-    for (const kind of ["delete", "archive"]) expect(await programsRun(ask(kind), true, ssh)).toEqual(["status", "rev-list"]); // they would, without the option
-    for (const [head, name] of [[null, "refs"], [{ code: 0, stdout: "refs/heads/main\n", stderr: "" }, "main"]]) {
-      expect(await programsRun(ask("delete", head), false, ssh)).toEqual([]);
+    for (const kind of ["delete", "archive"]) expect(await programsRun(ask(kind), true, ssh)).toEqual({ ran: ["status", "rev-list"], refused: [] }); // they would, without the option
+    for (const [head, name, refused] of [[null, "refs", ["symbolic-ref", "status"]], [{ code: 0, stdout: "refs/heads/main\n", stderr: "" }, "main", ["status", "rev-list"]]]) {
+      expect(await programsRun(ask("delete", head), false, ssh)).toEqual({ ran: [], refused });
       expect({ said: shown.said, asked: shown.asked }).toEqual({ said: [`Couldn't check ${name}`], asked: [] });
-      expect(await programsRun(ask("archive", head), false, ssh)).toEqual([]);
+      expect(await programsRun(ask("archive", head), false, ssh)).toEqual({ ran: [], refused });
       expect(shown.asked.map((p) => [p.name, p.extra.warn, p.note])).toEqual([[name, "Delete permanently loses any uncommitted changes. Can't be undone.", UNCHECKED]]);
     }
   }
@@ -174,7 +174,7 @@ test("the bulk delete's notice says branches stay only when each worktree remove
 
 // Runs use(clone, exec, git, add) there, and none of kit's programs may run. add(name, …) makes a worktree with one commit of its own.
 async function inClone(use) {
-  expect(await programsRun(async (kit, exec) => {
+  const { ran } = await programsRun(async (kit, exec) => {
     const clone = dirname(kit);
     const git = async (cwd, ...args) => {
       const r = await exec("git", args, { cwd });
@@ -188,7 +188,8 @@ async function inClone(use) {
       return path;
     };
     await use(clone, exec, git, add);
-  })).toEqual([]);
+  });
+  expect(ran).toEqual([]);
 }
 
 // Spaces once it has looked at `dirs`, and what its rows stand for: open(dir), a space there; grey(path), a listed worktree.
@@ -210,6 +211,20 @@ async function bothDialogs({ view, asked }, target) {
   for (const kind of ["delete", "archive"]) await view.ask(kind, target, {});
   return [...asked];
 }
+
+test("real Git: in an ordinary repo, looking at it gives its real ahead/behind, worktrees, and which branches are merged", async () => {
+  await inClone(async (clone, exec, git, add) => {
+    const feat = await add("feat", "-b", "feat"), start = await git(clone, "rev-parse", "HEAD");
+    await git(clone, "branch", "-q", "--set-upstream-to=origin/main", "feat");
+    await git(clone, "commit", "-q", "--allow-empty", "-m", "main's own");
+    await git(clone, "branch", "done", start);
+    const { view } = await looked(exec, clone, feat), repo = JSON.stringify([null, join(clone, ".git")]);
+    expect([clone, feat].map((dir) => view.git[JSON.stringify([null, dir])])).toMatchObject([{ branch: "main", ahead: 1, behind: 0 }, { branch: "feat", ahead: 1, behind: 0 }]);
+    expect(view.trees[repo].list.map((wt) => [wt.path, wt.branch])).toEqual([[clone, "main"], [feat, "feat"]]);
+    expect(view.trees[repo].track).toEqual({ done: { ahead: 0, behind: 0 }, feat: { ahead: 1, behind: 0 }, main: { ahead: 1, behind: 0 } });
+    expect([...view.trees[repo].merged]).toEqual(["done"]);
+  });
+}, 60000);
 
 test("real Git: on a branch, whatever its name, the dialogs are as before; detached, they never say a branch keeps anything", async () => {
   await inClone(async (clone, exec, git, add) => {

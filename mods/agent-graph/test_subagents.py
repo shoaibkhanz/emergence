@@ -717,8 +717,19 @@ class ProtocolTest(Base):
     def test_status_in_a_committed_git_folder_runs_none_of_its_programs(self) -> None:
         def status(kit: str) -> None:
             sa.real_env().git_status(kit)
-        self.assertEqual(programs_run(status, True), ["status"])  # it would, without the option
-        self.assertEqual(programs_run(status), [])
+        self.assertEqual(programs_run(status, True), {"ran": ["status"], "refused": []})  # it would, without the option
+        self.assertEqual(programs_run(status), {"ran": [], "refused": ["status"]})
+
+    def test_status_in_an_ordinary_repo_lists_its_changes(self) -> None:
+        listed = []
+
+        def status(kit: str) -> None:
+            clone = os.path.dirname(kit)
+            with open(os.path.join(clone, "new.txt"), "w") as f:
+                f.write("new\n")
+            listed.append(sa.real_env().git_status(clone))
+        self.assertEqual(programs_run(status), {"ran": [], "refused": []})
+        self.assertEqual(listed, ["?? new.txt\0"])
 
     def test_cli_always_json(self):
         r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "subagents.py"), "--json", "{bad"],
