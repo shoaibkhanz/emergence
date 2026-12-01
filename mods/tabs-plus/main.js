@@ -423,9 +423,10 @@ export default class Tabs extends View {
     const hiddenOnly = side !== "hidden" ? [] : [
       h_flex().id("sidebar-show").size(28).flex_none().items_center().justify_center().rounded(8).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", stop).on_click(() => run("tabs-plus.rail")).tooltip(railKey ? `Show the sidebar (${glyphs(railKey)})` : "Show the sidebar")
+        .role("button").accessibility_label("Show the sidebar")
         .child(svg("mods/tabs-plus/panel-left.svg").size(15)),
       ...(needs ? [h_flex().id("sidebar-needs").h(28).px(6).gap(6).flex_none().items_center().rounded(8).text_size(12).text_color(t.blocked).hover(s => s.bg(t.hover))
-        .on_mouse_down("left", stop).on_click(() => run("tabs-plus.attention")).child(div().size(6).rounded(3).bg(t.blocked)).child(needs)] : []),
+        .on_mouse_down("left", stop).on_click(() => run("tabs-plus.attention")).role("button").accessibility_label(needs).child(div().size(6).rounded(3).bg(t.blocked)).child(needs)] : []),
     ];
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome)
       .on_mouse_up("left", () => { this.pressed = null; })

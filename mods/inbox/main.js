@@ -55,7 +55,7 @@ export default class Inbox extends View {
         cx.notify();
       }
     });
-    cx.timer.every(250, (cx) => { if (!sidebarHidden() && this.fh.is_focused() !== this.ringed) cx.notify(); }); // no blur event
+    cx.timer.every(250, (cx) => { if (this.fh.is_focused() !== this.ringed && !sidebarHidden()) cx.notify(); }); // no blur event
   }
 
   // Folded to its heading: saved (shared sidebar.folds, written by each section's heading), and not switched off.

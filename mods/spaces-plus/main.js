@@ -128,7 +128,7 @@ export default class Spaces extends View {
     if (due.size) this.refreshGit(due, cx);
     // No blur event: the cursor ring goes when the keyboard has left (a click elsewhere, pane.go). Hidden with the sidebar
     // it isn't drawn, so this asks for no redraw (the next draw finds out; ringed is only updated there).
-    if (!sidebarHidden() && (sp.some((s) => !this.seen.has(s.id)) || this.orderingDue(now) || this.fh.is_focused() !== this.ringed)) cx.notify();
+    if ((sp.some((s) => !this.seen.has(s.id)) || this.orderingDue(now) || this.fh.is_focused() !== this.ringed) && !sidebarHidden()) cx.notify();
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -516,7 +516,7 @@ export default class Spaces extends View {
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("space.new", { machine: m ?? "" }))
         .child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there");
-      if (rebuilt) return [head];
+      if (rebuilt) return [out(null, head)];
       const guidance = login ? [v_flex().px(8).pb(6).gap(3).flex_none()
         .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
         .child(h_flex().gap(5).items_center()

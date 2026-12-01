@@ -10,7 +10,7 @@ const CHEVRON = 12, GAP = 8, COUNT_GAP = 6;
 // heading too narrow for everything (near 200 px), the name shortens, so nothing after it is pushed out.
 export function foldTitle(t, { id, label, count = 0, medium = false, folded, toggle }) {
   return h_flex().id(id).min_w(0).gap(GAP).items_center().cursor_pointer().text_size(12).text_color(t.dim)
-    .hover((s) => s.text_color(t.foreground)).tooltip(folded ? "Unfold" : "Fold").on_click(() => toggle())
+    .hover((s) => s.text_color(t.foreground)).tooltip(folded ? "Unfold" : "Fold").role("button").accessibility_label(label).on_click(() => toggle())
     .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(CHEVRON).flex_none())
     .child(h_flex().min_w(0).gap(COUNT_GAP).items_center()
       .child(div().min_w(0).truncate().when(medium, (el) => el.font_medium()).child(label))

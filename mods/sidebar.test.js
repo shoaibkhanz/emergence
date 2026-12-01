@@ -76,6 +76,7 @@ describe.each(Object.keys(SECTIONS))("folding %s", (name) => {
     const s = await live(name, { saved: isFolded ? folded : {} }), root = s.draw(), el = title(root), [chevron, text] = inside(el), [label] = inside(text);
     expect([val(heading(root), "h"), val(heading(root), "pl"), inside(heading(root))[0]]).toEqual([H.h, 16, el]);
     expect([val(el, "tooltip"), calls(el, "cursor_pointer").length, val(el, "gap"), val(el, "px"), val(el, "pl")]).toEqual([tip, 1, 8, undefined, undefined]);
+    expect([calls(el, "role"), calls(el, "accessibility_label")]).toEqual([[["role", "button"]], [["accessibility_label", H.name]]]); // its name alone
     expect([chevron.calls[0], val(chevron, "size"), calls(chevron, "flex_none").length]).toEqual([["svg", `mods/workspace-chrome/chevron-${way}.svg`], 12, 1]); // so the name starts at 16 + 12 + 8
     expect([inside(label), calls(label, "font_medium").length, words(text), val(text, "gap")]).toEqual([[H.name], H.weight, [H.name, ...(H.count ? [H.count] : [])], 6]);
     expect([el, text, label].map((e) => val(e, "min_w")).concat(calls(label, "truncate").length)).toEqual([0, 0, 0, 1]); // the name gives way, nothing after it

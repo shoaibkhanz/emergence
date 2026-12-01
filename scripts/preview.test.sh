@@ -17,7 +17,6 @@ trap 'exit 1' HUP INT TERM
 t="$(cd "$t" && pwd -P)"; o="$(cd "$o" && pwd -P)"
 : > "$t/.preview-test"
 cp "${PREVIEW_SRC:-$(dirname "$0")/preview.sh}" "$t/source" # only ever read: what runs is a copy of it in a throwaway repo
-
 cat > "$t/stand.py" <<'PY'
 import builtins, errno, fcntl, json, os, signal, sys, time
 C, role, args = os.environ["PREVIEW_TEST"], sys.argv[1], sys.argv[2:]

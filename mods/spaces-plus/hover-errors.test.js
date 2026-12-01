@@ -3,8 +3,8 @@
 // everything works for a new arrival.
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { stand } from "../stand-ins.js";
-import { arrive, at, booked, card, cardRow, cx, draw, facts, gone, now, open, pass, point, popup, quiet, reads, rowOf,
-  shut, tick, view, wait, world, zero, start, stop } from "./hover-setup.js";
+import { arrive, at, booked, card, cardRow, cx, draw, facts, gone, move, now, open, pass, point, popup, pressARow, quiet, reads, rowOf,
+  shut, tick, val, view, wait, watcher, world, zero, start, stop } from "./hover-setup.js";
 
 let errors, release;
 beforeEach(async () => {
@@ -144,6 +144,34 @@ describe("and", () => {
     await status();
     draw();
     expect([errors, reads(), cardRow()]).toEqual([["layout failed"], ["/r/shop", "/r/checkout"], "space-checkout"]);
+  });
+  test("drawing the card fails: the list is drawn without it, the hover and its timer stay, and it's back once it works", async () => {
+    await open();
+    const left = booked(), { agents } = stand.herdr;
+    stand.herdr.agents = () => { throw new Error("agents failed"); };
+    cx.notified = 0;
+    for (let draws = 0; draws < 3; draws++) {
+      draw();
+      expect([Boolean(rowOf("shop")), Boolean(rowOf("site")), val(popup(), "content"), Boolean(watcher())]).toEqual([true, true, undefined, true]);
+    }
+    expect([errors, booked(), cx.notified]).toEqual([[], left, 0]);
+    stand.herdr.agents = agents;
+    draw();
+    expect(cardRow()).toBe("space-shop");
+  });
+  const CLOSES = { "its row's departure": () => point("shop", false), "another row's arrival": () => point("checkout"), "the pointer moving off": () => move(-5, -5),
+    "a press": () => pressARow(), "the 250 ms check": () => { world.scroll = -9; tick(); }, "its 12 s": () => pass(12000) };
+  for (const [name, close] of Object.entries(CLOSES)) test(`while drawing the card fails, ${name} still ends its hover`, async () => {
+    await open();
+    const { turn } = view.hovered, { agents } = stand.herdr;
+    stand.herdr.agents = () => { throw new Error("agents failed"); };
+    draw();
+    await close();
+    expect([errors, view.hovered?.turn === turn]).toEqual([[], false]);
+    stand.herdr.agents = agents;
+    if (view.hovered) point("checkout", false);
+    world.scroll = 0;
+    await works();
   });
   test("a check fails in a draw, once or every time: the list is drawn without the card, and its hover ends", async () => {
     for (const times of [1, Infinity]) {

@@ -73,13 +73,15 @@ export const hover = {
   // Three plain elements, while the card waits or is open. The first covers the row (and its ring's 1 px border) and only
   // watches the pointer move. The second is just left of the row, so a press on any row is outside it, and Herdr reports
   // that before anything can stop the press. The third is where the card goes: it's there first, to be measured.
+  // If drawing the card throws, only the card is left out, not the whole list, and what closes it still does. That isn't
+  // reported: only a draw's own error is, which would lose the list, and a draw mustn't start anything to report it later.
   withCard(el, h, t) {
     const edge = this.ring(h.row) ? -1 : 0, end = (cx) => { if (this.hovered?.turn === h.turn) this.endHover(cx); };
     return el.relative()
       .child(div().absolute().top(edge).bottom(edge).left(edge).right(edge).on_window_mouse_move((e, cx) => { if (isOutside(e)) end(cx); }))
       .child(div().absolute().top(0).left(edge - 1).size(1).on_mouse_down_out((_e, cx) => end(cx)))
       .child(div().absolute().top(0).right(0).child(Popup.new("spaces-card", div().size(1)).anchor("top_left")
-        .when(Boolean(h.answer), (popup) => popup.content(div().pl(CARD_GAP).child(this.drawCard(h, t))))));
+        .when(Boolean(h.answer), (popup) => { try { return popup.content(div().pl(CARD_GAP).child(this.drawCard(h, t))); } catch { return popup; } })));
   },
 
   // The agent and its task are read at each draw; Git's facts are the answer's.

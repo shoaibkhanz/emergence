@@ -175,8 +175,8 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   250 ms check, that hover ends (or never starts), and the error is still reported. A step books its next timer before
   any work that could fail. In the first version, one error in a timer's check left the card open with no timer. A
   review showed that with the real code. If a check fails in a draw, only the card is left out, and the list is still
-  drawn. A draw doesn't report that error, but the other checks report theirs. An error in drawing the card itself isn't
-  caught.
+  drawn. A draw doesn't report that error, but the other checks report theirs. If drawing the card itself fails, only the
+  card is left out too, and it still closes as usual. That error isn't reported.
 - **What it reads:** only the hovered row's folder, on that row's machine. There's one read at a time on this computer,
   and one at a time for all the other machines together. A slow machine never holds up this computer, but can hold up
   the others. Nothing is queued: when a read ends, only the row hovered then can be read. A read keeps its place until

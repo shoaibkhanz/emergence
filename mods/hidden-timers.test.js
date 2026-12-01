@@ -67,6 +67,19 @@ test("spaces-plus, folded: a space made then is asked for once drawn, and not ag
 
 for (const name of Object.keys(SECTIONS)) {
   describe(name, () => {
+    // Ports looks for the System popup's request too, but only while hidden, so it always asks.
+    test(`with nothing to redraw, its check ${name === "ports" ? "asks layout() once" : "never asks layout()"}`, async () => {
+      for (const now of [{ size: { px: 268 } }, { size: { px: 268 }, hidden: true }]) {
+        sidebar = now;
+        const cx = await stale(name), { layout } = stand.herdr;
+        cx.focus = true; // as it believes
+        let asked = 0;
+        stand.herdr.layout = () => { asked++; return layout(); };
+        cx.every(250);
+        stand.herdr.layout = layout;
+        expect([asked, cx.notified]).toEqual([name === "ports" ? 1 : 0, 0]);
+      }
+    });
     test("hidden with the sidebar: its check never asks for a redraw", async () => {
       sidebar = { size: { px: 268 }, hidden: true };
       const cx = await stale(name);

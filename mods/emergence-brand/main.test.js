@@ -2,7 +2,8 @@
 // the left padding clears the Mac's traffic lights only outside full screen.
 import { test, expect, beforeEach } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
-const { default: Brand, leftPad, hideTip } = await import("./main.js");
+import { byId, val } from "../sidebar-setup.js";
+const { default: Brand, leftPad } = await import("./main.js");
 
 let ran;
 beforeEach(() => {
@@ -25,9 +26,15 @@ test("76 px on the left on a Mac that isn't full screen, else 14", () => {
   expect(leftPad({ platform: "linux", fullscreen: false })).toBe(14);
 });
 
-test("the sidebar button's tooltip names its key when it has one", () => {
-  expect(hideTip([{ action: "tabs-plus.rail", keys: "cmd-b" }])).toBe("Hide the sidebar (⌘B)");
-  expect(hideTip([])).toBe("Hide the sidebar");
+const FIND = "Go to a tab, space or agent", HIDE = "Hide the sidebar";
+test("each button is named for a screen reader, and its tooltip adds its key when it has one", () => {
+  for (const [keys, find, hide] of [[[], FIND, HIDE],
+    [[{ action: "mod.open:picker", keys: "cmd-p" }, { action: "tabs-plus.rail", keys: "cmd-b" }], `${FIND} (⌘P)`, `${HIDE} (⌘B)`]]) {
+    stand.herdr.keys = () => keys;
+    const root = Object.create(Brand.prototype).render();
+    for (const [id, name, tip] of [["search", FIND, find], ["sidebar-toggle", HIDE, hide]])
+      expect([id, ...["role", "accessibility_label", "tooltip"].map((k) => val(byId(root, id), k))]).toEqual([id, "button", name, tip]);
+  }
 });
 
 test("the layout's brand block is ours, and the footer is still Herdr's", async () => {

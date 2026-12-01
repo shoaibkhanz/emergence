@@ -14,7 +14,7 @@ const make = (...made) => {
     if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
     if (k === "id") lastId = a[0];
     if (k === "on_click") stand.clicks[lastId] = a[0];
-    if (k === "when" && a[0]) a[1](el);
+    if (k === "when" && a[0]) return a[1](el); // a branch that forgets to return its element breaks the chain
     return el;
   } });
   return el;

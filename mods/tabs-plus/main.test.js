@@ -2,6 +2,7 @@
 // only Side's key (⌘⇧S) may start anything.
 import { test, expect, beforeEach, describe } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
+import { byId, val } from "../sidebar-setup.js";
 import { OVER } from "./keyboard-lib.js";
 import { taskOf } from "../inbox/lib.js";
 const { default: Tabs } = await import("./main.js");
@@ -365,6 +366,16 @@ test("the hidden-only controls: the button shows the sidebar and names its key, 
   stand.clicks = {};
   saidWith({ hidden: false, size: { px: 268 } }, 2);
   expect(stand.clicks["sidebar-show"]).toBeUndefined();
+});
+
+test("the hidden-only controls are named for a screen reader: the button without its key, the label with its count", () => {
+  for (const [blocked, needs] of [[1, "1 needs you"], [2, "2 need you"]]) {
+    agentList = Array.from({ length: blocked }, (_x, i) => ({ address: `a${i}`, status: "blocked", tab: "t1" }));
+    sidebar = { hidden: true };
+    const root = view().render(cx), named = (id) => ["role", "accessibility_label"].map((k) => val(byId(root, id), k));
+    expect([named("sidebar-show"), named("sidebar-needs")]).toEqual([["button", "Show the sidebar"], ["button", needs]]);
+    expect(val(byId(root, "sidebar-show"), "tooltip")).toBe("Show the sidebar (⌘B)");
+  }
 });
 
 describe("start-up: a dialog signal left open by a crash", () => {

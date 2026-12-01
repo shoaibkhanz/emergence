@@ -16,7 +16,7 @@ export const SECTIONS = {
     says: ["Spaces", "← fold", "shop", "spike", "↑1", "Other worktrees", "This computer", "+", "a-login", "needs a login: run", "hc machine login a-login", "Copy",
       "New space there", "b-new", "rebuilt ·", "Connect", "c-empty", "d-loading", "Loading…", "e-asleep", "asleep", "f-again", "No route", "Connecting…"],
     clicks: ["space-new", "machine-local", "machine-add-local", "machine-login-copy-a-login", "machine-new-a-login", "machine-connect-b-new", "machine-new-c-empty"],
-    list: [null, "s:s1", "o:s1", ...Array(9).fill(null)], // this computer, then a-login's 3 and c's, d's and e's 2 (a rebuilt machine's lone header isn't in it)
+    list: [null, "s:s1", "o:s1", ...Array(11).fill(null)], // this computer, then a-login's 3, b's 1, c's, d's and e's 2, and f's 1
     shares: { "spaces.want": 31 + 14 + (28 + 28) + (6 + 1) * 26, "spaces.cursor": { kind: "space", id: "s1" } }, // header, pad, the rows, a head a machine
   },
   inbox: {

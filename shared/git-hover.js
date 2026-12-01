@@ -83,7 +83,7 @@ async function pushPull(git) {
 }
 
 async function lastCommit(git) {
-  const r = await safely(() => git(["log", "-1", "--format=%ct %s"]));
+  const r = await safely(() => git(["log", "-1", "--no-show-signature", "--format=%ct %s"]));
   const m = r?.code === 0 ? /^(\d+) ?([\s\S]*)/.exec(r.stdout.trim()) : null;
   return m ? { at: Number(m[1]) * 1000, subject: m[2] } : null;
 }

@@ -100,6 +100,18 @@ function status(el) {
 }
 const column = (mark) => ({ w: 14, fixed: true, centred: true, mark });
 
+test("below a rebuilt machine's heading, or one being connected again, the list still scrolls to the row itself", () => {
+  const rebuilt = { name: "a-new", state: "unreachable", why: 'a different core answers there ("z")' }, scrolled = [];
+  view.machines = [rebuilt, ...view.machines];
+  view.reconnecting = { "b-again": { machine: { name: "b-again" }, busy: true } };
+  view.list = { scroll_to_item: (at) => scrolled.push(at) };
+  const items = inside(byId(view.render(cx), "spaces-list"));
+  expect(items.map((e) => val(e, "id")).filter((id) => id?.startsWith("machine-"))).toEqual(["machine-local", "machine-a-new", "machine-b-again", "machine-box"]);
+  expect(view.drawn).toHaveLength(items.length);
+  view.scrollTo("s:api");
+  expect(scrolled.map((at) => val(items[at], "id"))).toEqual(["space-api"]);
+});
+
 test("each kind of row has its own icon, all 14 px and dim", () => {
   const root = view.render(cx);
   const icons = (id) => all(row(id, root)).filter((e) => icon(e)?.startsWith("mods/spaces-plus/")).map((e) => [icon(e), val(e, "size"), val(e, "text_color")]);

@@ -177,7 +177,7 @@ test("readHover: reads everything, and nothing else", async () => {
     conflict: { files: 1 }, last: { at: 1000000, subject: "Fix the thing" },
   });
   expect(calls.map((a) => a.join(" ")).sort()).toEqual([
-    "log -1 --format=%ct %s",
+    "log -1 --no-show-signature --format=%ct %s",
     "merge-tree --write-tree --name-only --no-messages -z bbb hhh",
     "merge-tree --write-tree --quiet bbb hhh",
     "rev-list --count hhh..bbb",
