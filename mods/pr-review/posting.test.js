@@ -73,7 +73,7 @@ afterAll(() => {
 // ---- the forge: repo a has PRs 7 and 8, repo b another 7 ----
 
 let calls, now;
-const ID = { a: { repo: "/r/a", machine: null }, b: { repo: "/r/b", machine: null } };
+const ID = { a: { repo: "/r/a", machine: null }, b: { repo: "/r/b", machine: null } }, OWN = { a: { nwo: "own/a", defaultBranch: "main" }, b: { nwo: "own/b", defaultBranch: "main" } }; // OWN: what each repo's lookup gave
 const FIRST = { a7: 100, a8: 200, b7: 300, c5: 500, c6: 600, c7: 700, d6: 800 }; // its comments' ids come after this one
 const headOf = (pr) => now.head[pr] ?? `head-${pr}`;
 const diffOf = (extra = "") => `diff --git a/x.js b/x.js\n--- a/x.js\n+++ b/x.js\n@@ -1,2 +1,${extra ? 5 : 4} @@\n${extra} one\n+two\n+three\n four\n`;
@@ -82,8 +82,8 @@ const comment = (databaseId) => ({ id: `c${databaseId}`, databaseId, body: `comm
 const thread = (pr, i) => ({ id: `${pr}-T${i}`, path: "x.js", line: i + 1, diffSide: "RIGHT", isResolved: i === 2, comments: [comment(FIRST[pr] + i)] });
 const READS = {
   listPRs: (repo) => (repo === "a" ? [pull("a", 7), pull("a", 8)] : [pull("b", 7)]),
-  viewPR: (repo, [, n]) => pull(repo, n),
-  prDiff: (repo, [, n]) => now.diff[`${repo}${n}`] ?? diffOf(),
+  viewPR: (repo, [, , n]) => pull(repo, n),
+  prDiff: (repo, [, , n]) => now.diff[`${repo}${n}`] ?? diffOf(),
   prCommits: () => now.commits,
   commitDiff: () => now.commitDiff ?? diffOf(),
   fileAt: () => "one\ntwo\nthree\nfour\nfive\n",
@@ -192,16 +192,16 @@ const draft = (open, tag, send) => ({ ready: () => { half(); click(open); view.d
 const ask = (id) => ({ ready: () => { half(); click(`del-${id}`); }, press: () => click(`del-yes-${id}`) });
 const WRITE = {
   line: { ready: half, press: () => click("compose-post"), box: () => view.composer, tag: "compose",
-    sent: ["createComment", ID.a, "own/a", 7, { body: `${NIT}${LINE}`, commit_id: "head-a7", path: "x.js", line: 3, side: "RIGHT", start_line: 2, start_side: "RIGHT", old_path: "x.js",
+    sent: ["createComment", ID.a, OWN.a, 7, { body: `${NIT}${LINE}`, commit_id: "head-a7", path: "x.js", line: 3, side: "RIGHT", start_line: 2, start_side: "RIGHT", old_path: "x.js",
       anchor: { start: { old: null, new: 2, pos: [2, 2] }, end: { old: null, new: 3, pos: [2, 3] } } }] },
-  talk: { ready: half, press: () => click("talk-post"), box: () => view.talkBox, tag: "talk", sent: ["postComment", ID.a, "own/a", 7, `${QUESTION}${TALK}`] },
-  reply: { ...draft("reply-a7-T1", "reply-a7-T1", "reply-send-a7-T1"), sent: ["reply", ID.a, "own/a", 7, 101, `${NIT}my words`, "a7-T1"], on: "a7-T1" },
-  edit: { ...draft("edit-101", "edit-101", "edit-save-101"), sent: ["editComment", ID.a, "own/a", 101, `${NIT}my words`, undefined, 7], on: "a7-T1" },
-  "talk edit": { ...draft("edit-105", "edit-105", "edit-save-105"), sent: ["editComment", ID.a, "own/a", 105, `${NIT}my words`, "issues", 7], on: "talk" },
-  delete: { ...ask(101), sent: ["deleteComment", ID.a, "own/a", 101, undefined, 7], on: "a7-T1" },
-  "talk delete": { ...ask(105), sent: ["deleteComment", ID.a, "own/a", 105, "issues", 7], on: "talk" },
-  resolve: { ready: half, press: () => click("res-a7-T1"), sent: ["resolveThread", ID.a, "a7-T1", "own/a", 7], on: "a7-T1" },
-  unresolve: { ready: half, press: () => click("res-a7-T2"), sent: ["unresolveThread", ID.a, "a7-T2", "own/a", 7], on: "a7-T2" },
+  talk: { ready: half, press: () => click("talk-post"), box: () => view.talkBox, tag: "talk", sent: ["postComment", ID.a, OWN.a, 7, `${QUESTION}${TALK}`] },
+  reply: { ...draft("reply-a7-T1", "reply-a7-T1", "reply-send-a7-T1"), sent: ["reply", ID.a, OWN.a, 7, 101, `${NIT}my words`, "a7-T1"], on: "a7-T1" },
+  edit: { ...draft("edit-101", "edit-101", "edit-save-101"), sent: ["editComment", ID.a, OWN.a, 101, `${NIT}my words`, undefined, 7], on: "a7-T1" },
+  "talk edit": { ...draft("edit-105", "edit-105", "edit-save-105"), sent: ["editComment", ID.a, OWN.a, 105, `${NIT}my words`, "issues", 7], on: "talk" },
+  delete: { ...ask(101), sent: ["deleteComment", ID.a, OWN.a, 101, undefined, 7], on: "a7-T1" },
+  "talk delete": { ...ask(105), sent: ["deleteComment", ID.a, OWN.a, 105, "issues", 7], on: "talk" },
+  resolve: { ready: half, press: () => click("res-a7-T1"), sent: ["resolveThread", ID.a, "a7-T1", OWN.a, 7], on: "a7-T1" },
+  unresolve: { ready: half, press: () => click("res-a7-T2"), sent: ["unresolveThread", ID.a, "a7-T2", OWN.a, 7], on: "a7-T2" },
 };
 const isDraft = (w) => Boolean(w.box && w.on);
 
@@ -250,7 +250,7 @@ const note = (name, body = "refused") => ({ title: `${KIND[name]} on a #7 may no
 
 // ---- the tests ----
 
-const threads7 = ["threads", ID.a, "own/a", 7];
+const threads7 = ["threads", ID.a, OWN.a, 7];
 const asked = (from, names) => calls.slice(from).filter((c) => names.includes(c.name)).map((c) => [c.name, ...c.args]);
 
 // Presses the write twice, makes the change (before its body starts, or after), then answers it.
@@ -331,7 +331,7 @@ for (const name of Object.keys(WRITE)) {
     await answer();
     await go("/r/a");
     expect({ ...mine(snap()), sel: snap()["a.sel"], error: shows(), notes, thrown }).toEqual({ ...mine(was), sel: was["a.sel"], error: true, notes: [note(name)], thrown: [] });
-    expect(asked(0, WRITES)).toEqual([WRITE[name].sent, ["resolveThread", ID.b, "b7-T1", "own/b", 7]]);
+    expect(asked(0, WRITES)).toEqual([WRITE[name].sent, ["resolveThread", ID.b, "b7-T1", OWN.b, 7]]);
   });
 }
 
@@ -474,9 +474,9 @@ const USES = {
   "compose-post": [half, () => asked(0, WRITES), [WRITE.line.sent]],
   "compose-cancel": [half, () => [view.cur.sel, view.tag, view.composer.value()], [null, null, `${LINE}\n`]],
   "talk-post": [half, () => asked(0, WRITES), [WRITE.talk.sent]],
-  "reply-send-a7-T1": [opened("reply-a7-T1"), () => asked(0, WRITES), [["reply", ID.a, "own/a", 7, 101, "my words", "a7-T1"]]],
+  "reply-send-a7-T1": [opened("reply-a7-T1"), () => asked(0, WRITES), [["reply", ID.a, OWN.a, 7, 101, "my words", "a7-T1"]]],
   "reply-cancel-a7-T1": [opened("reply-a7-T1"), () => view.draft, null],
-  "edit-save-101": [opened("edit-101"), () => asked(0, WRITES), [["editComment", ID.a, "own/a", 101, "my words", undefined, 7]]],
+  "edit-save-101": [opened("edit-101"), () => asked(0, WRITES), [["editComment", ID.a, OWN.a, 101, "my words", undefined, 7]]],
   "edit-cancel-101": [opened("edit-101"), () => view.draft, null],
   "res-a7-T1": [() => {}, () => asked(0, WRITES), [WRITE.resolve.sent]],
   "reply-a7-T1": [() => {}, () => told(view.draft), "reply a7-T1, no tag: "],
@@ -525,7 +525,7 @@ test("5: an old Resolve, then the new one at the same time: only the new one is 
   pressOld(old);
   click("res-a8-T1");
   await settle();
-  expect(asked(0, WRITES)).toEqual([["resolveThread", ID.a, "a8-T1", "own/a", 8]]);
+  expect(asked(0, WRITES)).toEqual([["resolveThread", ID.a, "a8-T1", OWN.a, 8]]);
 });
 
 for (const to of ["another repo", "a folder that's no repo"]) test(`5: a PR in the list, drawn before ${to} showed: its click does nothing, so PR 7's text and error stay on PR 7`, async () => {
@@ -584,7 +584,7 @@ test("6: a link's PR, opened once its repo no longer shows: the repo that does k
   stand.herdr.exec = async (cmd, args, how) => {
     if (cmd !== "gh" && cmd !== "glab") return exec(cmd, args, how);
     await wait;
-    return { code: 0, stdout: JSON.stringify({ nameWithOwner: "own/c", full_name: "own/c", username: "ann" }), stderr: "" }; // gitlab.js keeps who's signed in, for every test after
+    return { code: 0, stdout: JSON.stringify({ nameWithOwner: "own/c", full_name: "own/c", username: "ann", id: 1, path_with_namespace: "own/c", web_url: "https://gitlab.com/own/c" }), stderr: "" }; // gitlab.js keeps who's signed in, for every test after
   };
   stand.herdr.setShared("pr-review.open", { repo: "/r/c", number: 5, at: Date.now() });
   draw();
@@ -791,10 +791,10 @@ const refusal = (stderr) => ({ code: 1, stdout: "", stderr });
 const nodes = (list) => ({ nodes: list });
 const GH = [
   [/^pr list/, (repo) => [5, 6, 7].map((n) => pull(repo, n))],
-  [/^pr view \d+ --json commits$/, () => ({ commits: [] })],
-  [/^pr view (\d+)/, pull],
+  [/^pr view -R \S+ \d+ --json commits$/, () => ({ commits: [] })],
+  [/^pr view -R \S+ (\d+)/, pull],
   [/^pr diff/, () => diffOf()],
-  [/^api graphql -f query=query.*number=(\d+)$/s, (repo, n) => ({ data: { repository: { pullRequest: { headRefOid: headOf(`${repo}${n}`), body: "What it does", createdAt: "2026-12-01T09:00:00Z",
+  [/^api --hostname \S+ graphql -f query=query.*number=(\d+)$/s, (repo, n) => ({ data: { repository: { pullRequest: { headRefOid: headOf(`${repo}${n}`), body: "What it does", createdAt: "2026-12-01T09:00:00Z",
     comments: nodes([comment(FIRST[`${repo}${n}`] + 5)]), reviews: nodes([]),
     reviewThreads: nodes([1, 2].map((i) => thread(`${repo}${n}`, i)).map((th) => ({ ...th, comments: nodes(th.comments) }))) } } } })],
 ];
@@ -815,8 +815,8 @@ const GL = [
 ];
 function glab(args, repo) {
   const asks = args.join(" "), read = GL.find(([is]) => is.test(asks));
-  if (asks.startsWith("repo view")) return new Promise((ok) => lookups.push({ "fails": () => ok(refusal("timed out")), "works": () => ok(answered({ path_with_namespace: `grp/${repo}`, default_branch: "main" })) }));
-  if (args[1] === "-X") return new Promise((ok) => posts.push({ to: `glab ${repo}: ${args[2]} ${args[3]}`, posted: () => ok(answered({})), refused: () => ok(refusal("refused")) }));
+  if (asks.startsWith("repo view")) return new Promise((ok) => lookups.push({ "fails": () => ok(refusal("timed out")), "works": () => ok(answered({ id: 1, path_with_namespace: `grp/${repo}`, web_url: `https://gitlab.com/grp/${repo}`, default_branch: "main" })) }));
+  if (args[3] === "-X") return new Promise((ok) => posts.push({ to: `glab ${repo}: ${args[4]} ${args.at(-1)}`, posted: () => ok(answered({})), refused: () => ok(refusal("refused")) }));
   return answered(read[1](repo, Number(asks.match(read[0])[1])));
 }
 // both: the forge of origin, for a repo that has a GitHub and a GitLab remote; without it, GitHub only.
@@ -831,10 +831,10 @@ function useGh(both) {
     if (cmd === "sh") return answered(`${"a".repeat(40)}  -`); // a range's line code, for GitLab
     if (cmd === "glab") return both ? glab(args, repo) : refusal("not a GitLab repository");
     if (asks.startsWith("repo view")) return new Promise((ok) => lookups.push({ "never ends": () => {}, "fails": () => ok(refusal("timed out")),
-      "works": () => ok(answered({ nameWithOwner: `own/${repo}`, defaultBranchRef: now.noDefault ? null : { name: "main" } })) }));
+      "works": () => ok(answered({ nameWithOwner: `own/${repo}`, url: `https://github.com/own/${repo}`, defaultBranchRef: now.noDefault ? null : { name: "main" } })) }));
     const read = GH.find(([is]) => is.test(asks));
     if (read) return answered(read[1](repo, Number(asks.match(read[0])[1])));
-    return new Promise((ok) => posts.push({ to: args[1] === "graphql" ? args.at(-1) : `${args[2]} ${args[3]}`, posted: () => ok(answered({})), refused: () => ok(refusal("refused")) }));
+    return new Promise((ok) => posts.push({ to: args[3] === "graphql" ? args.at(-1) : `${args[4]} ${args[5]}`, posted: () => ok(answered({})), refused: () => ok(refusal("refused")) }));
   };
 }
 const sendLink = (repo, number) => stand.herdr.setShared("pr-review.open", { repo: `/r/${repo}`, number, at: Date.now() + ++links });
@@ -1115,7 +1115,7 @@ for (const name of ["line", "talk", ...DRAFTS]) for (const fail of [false, true]
 // Repo c has a GitHub and a GitLab remote. Its first lookup is slow and Refresh's works, PR 7 is opened and written on,
 // then the slow one fails on that forge and asks the other, which works.
 
-const MR7 = "glab c: {} projects/:id/merge_requests/7", glTo = (verb, rest) => `${MR7.replace("{}", verb)}/${rest}`;
+const MR7 = "glab c: {} projects/1/merge_requests/7", glTo = (verb, rest) => `${MR7.replace("{}", verb)}/${rest}`;
 const SENT_TO = {
   github: { line: "POST repos/own/c/pulls/7/comments", talk: "POST repos/own/c/issues/7/comments", reply: "POST repos/own/c/pulls/7/comments/701/replies",
     edit: "PATCH repos/own/c/pulls/comments/701", delete: "DELETE repos/own/c/pulls/comments/701", resolve: "id=c7-T1" },
@@ -1166,7 +1166,8 @@ async function twoLookups(repo, { first, named, plans }, order, more) {
   const wait = (answer) => new Promise((ok) => { const i = whose; waits[i].push(() => ok(answer(i))); });
   const forge = (cmd, i) => {
     if (plans[i][asks[i]++] === "fails") return refusal("timed out");
-    return answered(cmd === "gh" ? { nameWithOwner: `own/${repo}`, defaultBranchRef: named ? { name: "main" } : null } : { path_with_namespace: `grp/${repo}`, default_branch: named ? "main" : null });
+    return answered(cmd === "gh" ? { nameWithOwner: `own/${repo}`, url: `https://github.com/own/${repo}`, defaultBranchRef: named ? { name: "main" } : null }
+      : { id: 1, path_with_namespace: `grp/${repo}`, web_url: `https://gitlab.com/grp/${repo}`, default_branch: named ? "main" : null });
   };
   view.open = (_s, entry) => { opened.push(entry); };
   stand.herdr.exec = (cmd, args, how) => {

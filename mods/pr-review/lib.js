@@ -291,3 +291,14 @@ export function pickerRows(branches, q, { other, here, head }) {
     .map((b) => ({ ...b, hit: at(b.name) >= 0 ? [at(b.name), at(b.name) + k.length] : null }));
   return head && here.toLowerCase().includes(k) ? [null, ...rows] : rows;
 }
+
+// The host in a project's web address (url), or null unless that's exactly http(s)://host/path and gh or glab can
+// read neither part as anything else: an option, a port, a sign-in, another folder, a query or a placeholder. The
+// host is names of letters, digits and "-" joined by dots. The path is two or more names (GitLab's groups nest) of
+// letters, digits, ".", "_" and "-", none starting with "-", and none "." or "..".
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i, NAME = /^(?!-|\.\.?$)[a-z0-9._-]+$/i;
+export function webHost(url, path) {
+  if (typeof url !== "string" || typeof path !== "string") return null;
+  const [, host, rest] = /^https?:\/\/([^/]*)\/(.*)$/.exec(url) ?? [], names = path.split("/");
+  return host && HOST.test(host) && rest === path && names.length > 1 && names.every((name) => NAME.test(name)) ? host : null;
+}

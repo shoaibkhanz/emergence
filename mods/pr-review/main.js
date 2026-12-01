@@ -157,7 +157,7 @@ export default class PrReview extends View {
           if (pair === (entry === "local" && this.compareTitle(s))) {
             if (got.commits) d.commits = got.commits;
             if (text === d.text) { d.at = got.head ?? null; Object.assign(d, settle(d)); } // a new head with the same changes (base merged in, message amended)
-            if (entry !== "local") d.commits = await s.api.prCommits(s.id, entry).catch(() => d.commits);
+            if (entry !== "local") d.commits = await s.api.prCommits(s.id, s.info, entry).catch(() => d.commits);
             if (text !== d.text && !d.loading && !d.commit && !s.sel) this.applyDiff(d, text, got.head); // a selection made meanwhile keeps its lines
           }
         }
@@ -297,7 +297,7 @@ export default class PrReview extends View {
     const ask = `${s.state}|${s.search}`;
     cx.spawn(async (cx) => {
       try {
-        const prs = await s.api.listPRs(s.id, s.state, s.search.trim());
+        const prs = await s.api.listPRs(s.id, s.info, s.state, s.search.trim());
         if (ask !== `${s.state}|${s.search}`) return;
         const rank = (p) => (p.state === "OPEN" ? 0 : 1);
         s.prs = prs.sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt));
@@ -328,8 +328,8 @@ export default class PrReview extends View {
     });
     if (entry === "local") return;
     this.loadThreads(s, entry, cx);
-    if (!d.pr) cx.spawn(async (cx) => { d.pr = await s.api.viewPR(s.id, entry).catch(() => null); cx.notify(); });
-    cx.spawn(async (cx) => { d.commits = await s.api.prCommits(s.id, entry).catch(() => d.commits); cx.notify(); });
+    if (!d.pr) cx.spawn(async (cx) => { d.pr = await s.api.viewPR(s.id, s.info, entry).catch(() => null); cx.notify(); });
+    cx.spawn(async (cx) => { d.commits = await s.api.prCommits(s.id, s.info, entry).catch(() => d.commits); cx.notify(); });
   }
 
   // The two sides "This branch" compares, picked per repo: the base (else the default branch) and the head (else
@@ -343,7 +343,7 @@ export default class PrReview extends View {
   // would add others' work); a picked one, as is. A PR's head is read just before its diff (got.head): a push in
   // between only makes the diff newer than the head it's marked with, which the next poll refetches.
   async diffText(s, entry, got) {
-    if (entry !== "local") { got.head = (await s.api.viewPR(s.id, entry)).headRefOid; return s.api.prDiff(s.id, entry); }
+    if (entry !== "local") { got.head = (await s.api.viewPR(s.id, s.info, entry)).headRefOid; return s.api.prDiff(s.id, s.info, entry); }
     const base = this.baseOf(s), head = this.headOf(s), to = head ?? "HEAD", picked = base !== s.info.defaultBranch;
     const mb = (await (picked ? git(s.id, ["merge-base", base, to]) : git(s.id, ["merge-base", `origin/${base}`, to]).catch(() => git(s.id, ["merge-base", base, to])))).trim();
     got.commits = (await git(s.id, ["log", "--reverse", "--format=%H%x09%an%x09%cI%x09%s", `${mb}..${to}`])).split("\n").filter(Boolean)
@@ -487,7 +487,7 @@ export default class PrReview extends View {
     d.commitLoading = true;
     cx.spawn(async (cx) => {
       try {
-        const files = parseDiff(s.entry === "local" ? await git(s.id, ["show", "--format=", "--no-color", "--no-ext-diff", "--diff-merges=first-parent", oid]) : await s.api.commitDiff(s.id, s.info.nwo, oid));
+        const files = parseDiff(s.entry === "local" ? await git(s.id, ["show", "--format=", "--no-color", "--no-ext-diff", "--diff-merges=first-parent", oid]) : await s.api.commitDiff(s.id, s.info, oid));
         const v = { files, order: fileTree(files).filter((r) => !r.dir).map((r) => r.fi) };
         (d.byCommit ??= new Map()).set(oid, v);
         if (d.commit === oid) show(v);
@@ -503,13 +503,13 @@ export default class PrReview extends View {
     if (!d) return;
     const seq = (d.tseq = (d.tseq ?? 0) + 1);
     try {
-      const r = await s.api.threads(s.id, s.info.nwo, n);
+      const r = await s.api.threads(s.id, s.info, n);
       if (seq !== d.tseq) return; // a later fetch (after a reply or resolve) got there first
       // Outdated threads carry to this head through a compare from the commit each was written on, once per commit.
       // ponytail: a failed compare stays null until the head moves; retry it if that bites.
       if (d.comparedTo !== r.headOid) Object.assign(d, { compares: new Map(), comparedTo: r.headOid });
       const cmp = d.compares, oids = [...new Set(r.threads.map(toCarry).filter((o) => o && !cmp.has(o)))];
-      await Promise.all(oids.map(async (o) => cmp.set(o, await s.api.compare(s.id, s.info.nwo, o, r.headOid).catch(() => null))));
+      await Promise.all(oids.map(async (o) => cmp.set(o, await s.api.compare(s.id, s.info, o, r.headOid).catch(() => null))));
       if (seq !== d.tseq) return;
       // The comments wait for a diff taken at their head before they go on it (settle); the conversation needn't.
       Object.assign(d, { headOid: r.headOid, talk: r.talk, threadsError: null, next: { at: r.headOid, threads: carryThreads(r.threads, (o) => cmp.get(o)) } });
@@ -587,14 +587,14 @@ export default class PrReview extends View {
     const s = this.cur, n = s?.entry, sel = s?.sel, d = s?.diffs.get(n), f = sel && d?.files[sel.fi];
     const text = this.composer.value().trim();
     if (!f || !text || this.posting || d.loading || !d.headOid) return; // loading: its lines may not be the new head's
-    const { api, info: { nwo } } = s, { tag } = this, { focus } = sel, where = commentPayload(f.path, selectRange(f.rows, sel.anchor, focus), f.rows, f.oldPath);
+    const { api, info } = s, { tag } = this, { focus } = sel, where = commentPayload(f.path, selectRange(f.rows, sel.anchor, focus), f.rows, f.oldPath);
     const comment = { body: tagBody(tag, text), commit_id: d.at ?? d.headOid, ...where }; // the lines are the shown diff's
     this.posting = true;
     this.composeError = null;
     cx.spawn(async (cx) => {
       let sent = false;
       try {
-        await api.createComment(s.id, nwo, n, comment);
+        await api.createComment(s.id, info, n, comment);
         sent = true;
         if (this.clearPosted(s, n, text, tag, this.composer, "composer", "tag") && (!s.sel || (s.sel === sel && sel.focus === focus))) { // not other lines since
           s.sel = null;
@@ -635,13 +635,13 @@ export default class PrReview extends View {
 
   // One thread write (what: its kind; fn), to the PR open now: busy while it runs, then its error or the fresh threads.
   act(what, th, fn, cx, after) {
-    const s = this.cur, n = s.entry, { api, info: { nwo } } = s;
+    const s = this.cur, n = s.entry, { api, info } = s;
     if (this.busy) return;
     this.busy = th.id;
     this.actError = null;
     cx.spawn(async (cx) => {
       let sent = false;
-      try { await fn(api, nwo, n); sent = true; after?.(); await this.fetchThreads(s, n); this.catchUp(s, n, cx); }
+      try { await fn(api, info, n); sent = true; after?.(); await this.fetchThreads(s, n); this.catchUp(s, n, cx); }
       catch (e) {
         if (sent) throw e;
         this.failed(s, n, what, "actError", { thread: th.id, msg: reason(e) });
@@ -667,7 +667,7 @@ export default class PrReview extends View {
     const th = body && (dr.thread === TALK.id ? TALK : s.diffs.get(s.entry)?.threads?.find((x) => x.id === dr.thread));
     if (!th) return;
     this.act(dr.kind === "reply" ? "Reply" : "Edit", th,
-      (api, nwo, n) => (dr.kind === "reply" ? api.reply(s.id, nwo, n, th.comments[0].databaseId, body, th.id) : api.editComment(s.id, nwo, dr.comment, body, th.where, n)), cx,
+      (api, info, n) => (dr.kind === "reply" ? api.reply(s.id, info, n, th.comments[0].databaseId, body, th.id) : api.editComment(s.id, info, dr.comment, body, th.where, n)), cx,
       () => this.closeSent(s, dr, body));
   }
 
@@ -1198,13 +1198,13 @@ export default class PrReview extends View {
   postTalk(cx) {
     const s = this.cur, n = s?.entry, text = this.talkBox.value().trim();
     if (!text || this.talkPosting || typeof n !== "number") return;
-    const { api, info: { nwo } } = s, tag = this.talkTag, body = tagBody(tag, text);
+    const { api, info } = s, tag = this.talkTag, body = tagBody(tag, text);
     this.talkPosting = true;
     this.talkError = null;
     cx.spawn(async (cx) => {
       let sent = false;
       try {
-        await api.postComment(s.id, nwo, n, body);
+        await api.postComment(s.id, info, n, body);
         sent = true;
         this.clearPosted(s, n, text, tag, this.talkBox, "talk", "talkTag");
         await this.fetchThreads(s, n);
@@ -1339,7 +1339,7 @@ export default class PrReview extends View {
       try {
         if (!f.lines) {
           let text;
-          if (s.entry !== "local") text = await s.api.fileAt(s.id, s.info.nwo, f.path, d.commit ?? d.at ?? d.headOid ?? d.pr?.headRefName);
+          if (s.entry !== "local") text = await s.api.fileAt(s.id, s.info, f.path, d.commit ?? d.at ?? d.headOid ?? d.pr?.headRefName);
           else if (d.commit || this.headOf(s)) text = await git(s.id, ["show", `${d.commit ?? this.headOf(s)}:${f.path}`]);
           else { const r = await exec("cat", [f.path], { cwd: s.id.repo, on: s.id.machine }); if (r.code !== 0) throw new Error(r.stderr.trim() || "can't read it"); text = r.stdout; }
           f.lines = text.replace(/\n$/, "").split("\n");
@@ -1550,7 +1550,7 @@ export default class PrReview extends View {
         .child(div().flex_1())
         .when(busy, (el) => el.child(icon("spinner").size(13).text_color(t.dim).spin(900)))
         .when(!busy, (el) => el.child(this.link(t, `res-${th.id}`, th.isResolved ? "Unresolve" : "Resolve",
-          (cx) => this.act(th.isResolved ? "Unresolve" : "Resolve", th, (api, nwo, n) => (th.isResolved ? api.unresolveThread : api.resolveThread)(s.id, th.id, nwo, n), cx)))))
+          (cx) => this.act(th.isResolved ? "Unresolve" : "Resolve", th, (api, info, n) => (th.isResolved ? api.unresolveThread : api.resolveThread)(s.id, th.id, info, n), cx)))))
       .when(code.length > 0, (el) => el.child(v_flex().py(4).bg(t.background).border_b(1).border_color(t.border)
         .children(code.map((l, i) => h_flex().id(`hunk-${th.id}-${i}`).h(H.row).px(12).gap(8).items_center().font_family(MONO).text_size(12)
           .when(l.kind === "add", (x) => x.bg(tint(t.done, "1a"))).when(l.kind === "del", (x) => x.bg(tint(t.blocked, "1a")))
@@ -1588,7 +1588,7 @@ export default class PrReview extends View {
     return row
       .when(confirming, (el) => el
         .child(div().text_size(12).text_color(t.muted).child("Delete this comment?"))
-        .child(this.link(t, `del-yes-${id}`, "Delete", (cx) => { this.confirm = null; this.act("Delete", th, (api, nwo, n) => api.deleteComment(s.id, nwo, id, th.where, n), cx); }, t.blocked))
+        .child(this.link(t, `del-yes-${id}`, "Delete", (cx) => { this.confirm = null; this.act("Delete", th, (api, info, n) => api.deleteComment(s.id, info, id, th.where, n), cx); }, t.blocked))
         .child(this.link(t, `del-no-${id}`, "Keep", () => (this.confirm = null))))
       .when(idle && c.viewerCanUpdate, (el) => el.child(this.link(t, `edit-${id}`, "Edit", () => this.startDraft("edit", th, c))))
       .when(idle && c.viewerCanDelete, (el) => el.child(this.link(t, `del-${id}`, "Delete", () => (this.confirm = id))));
