@@ -162,7 +162,7 @@ safe.**
 - **A row's name has a tooltip** with its whole name and its path, because names that differ only at the end are cut
   off alike in a small window. A click on the name still ticks its row.
 - **A double-click never confirms the bulk delete.** A click on Delete… turns the buttons into the question's, and
-  Delete N appears where Delete… was. So each of the question's buttons, Back too, ignores a click that Herdr counts
+  Delete N, Delete the other N or (when all could lose work) Back appears where Delete… was. So each of the question's buttons, Back too, ignores a click that Herdr counts
   as the second or later of a double-click (`click_count` above 1). A first click works, and so does one with no
   count or 0 (a key's or a screen reader's): two slow clicks are two choices. Cancel, Delete…, the rows and Open still
   take every click, and the keys haven't changed (a second ↵ presses Back). Spaces' confirm ignores the same clicks
