@@ -2,9 +2,9 @@
 // loses nothing. Through the real init() and render() (tabs-setup.js says how). Their keys, the header and the window
 // are in tabs-header.test.js.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
-import { w, view, cx, NOW, kindOf, hold, begin } from "./changes-setup.js";
+import { w, view, cx, NOW, kindOf, hold, settle, wake, begin } from "./changes-setup.js";
 import { byId, calls, val } from "../sidebar-setup.js";
-import { ONE_COMMIT, pr, go, end, frame, draw, show, copy, press, pick, pickFile, ask, link, later, key, says, forge, ours } from "./tabs-setup.js";
+import { ONE_COMMIT, pr, did, go, end, frame, draw, show, copy, press, pick, pickFile, ask, link, later, key, says, forge, ours } from "./tabs-setup.js";
 
 const NO_REMOTE = "No GitHub or GitLab remote for this repository.", PICK = "Pick a pull request, or Compare branches, to see its changes.";
 const DIFF = `diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -0,0 +1,9 @@\n${"+x\n".repeat(9)}`;
@@ -49,11 +49,13 @@ describe("which tab shows", () => {
     expect([view.tab, ours().length > 0]).toEqual([tab, tab === "changes"]);
   });
 
-  test("each git.tab is used once, one for a tab there isn't is ignored, and a panel clears what it uses", async () => {
+  test("each git.tab is used once, one for a tab there isn't is ignored, and a panel clears what it uses, a second later", async () => {
     await go();
     ask("changes");
     const at = Date.now();
     await show();
+    expect([view.tab, w.saved["git.tab"]?.at, w.saved["git.last"]]).toEqual(["changes", at, "changes"]);
+    await wake(1000);
     expect([view.tab, w.saved["git.tab"], w.saved["git.last"]]).toEqual(["changes", null, "changes"]);
     await pick("prs");
     ask("changes", { at });
@@ -81,33 +83,88 @@ describe("which tab shows", () => {
 });
 
 describe("several copies", () => {
-  test("a request is used once by each, with shared() behind, and no copy undoes another's choice", async () => {
+  test("a git.tab is used once by each panel's copy, with shared() behind, and no copy undoes another's choice", async () => {
     await go({ behind: true });
     const left = await copy({ panel: true }), win = await copy({ placed: true, overlay: "o1" }), copies = [view, left, win];
     const tabs = () => { for (const v of copies) draw(v); return copies.map((v) => v.tab); };
     ask("changes");
     expect(tabs()).toEqual(["prs", "prs", "prs"]);
     frame();
-    expect([tabs(), w.saved["git.tab"]]).toEqual([["changes", "changes", "changes"], null]);
+    expect(tabs()).toEqual(["changes", "changes", "prs"]);
     await pick("prs");
     await pick("changes", left);
     await pick("prs");
-    for (let i = 0; i < 3; i++) expect(tabs()).toEqual(["prs", "changes", "changes"]); // git.tab still says Changes there
+    await wake(1000);
+    expect(w.saved["git.tab"]).toBe(null);
+    for (let i = 0; i < 3; i++) expect(tabs()).toEqual(["prs", "changes", "prs"]); // git.tab still says Changes there
     frame();
-    for (let i = 0; i < 3; i++) expect([tabs(), w.saved["git.last"]]).toEqual([["prs", "changes", "changes"], "prs"]);
+    for (let i = 0; i < 3; i++) expect([tabs(), w.saved["git.last"]]).toEqual([["prs", "changes", "prs"], "prs"]);
     for (const v of copies) await later(60000, v);
-    expect([tabs(), w.saved["git.last"]]).toEqual([["prs", "changes", "changes"], "prs"]);
+    expect([tabs(), w.saved["git.last"]]).toEqual([["prs", "changes", "prs"], "prs"]);
   });
 
-  test("a window's choice is its own: the panel's, which tabs-plus goes by, isn't changed, and it clears no request", async () => {
-    await go({ saved: { "git.last": "changes" } });
-    const win = await copy({ placed: true, overlay: "o1", tab: "changes" });
-    await pick("prs", win);
-    expect([view.tab, win.tab, w.saved["git.last"]]).toEqual(["changes", "prs", "changes"]);
+  describe("the panel, with a window over it", () => {
+    const ORDERS = [["panel", "current"], ["panel", "behind"], ["window", "current"], ["window", "behind"]];
+    // Both, on that tab. both(): draws each, in that order. → the panel's tab, and the window's.
+    async function pair(first, seen, tab) {
+      await go({ saved: { "git.last": tab }, behind: seen === "behind" });
+      const win = await copy({ placed: true, overlay: "o1", tab });
+      w.saved["pr-review.window"] = "o1";
+      if (seen === "behind") frame();
+      return { win, both: () => { for (const v of first === "panel" ? [view, win] : [win, view]) draw(v); return [view.tab, win.tab]; } };
+    }
+
+    test.each(ORDERS)("git.tab, with the %s drawn first and shared() %s: the panel switches, once, and the window never does", async (first, seen) => {
+      const { win, both } = await pair(first, seen, "changes"), behind = seen === "behind";
+      ask("prs");
+      if (behind) { for (let i = 0; i < 3; i++) expect(both()).toEqual(["changes", "changes"]); frame(); }
+      for (let i = 0; i < 3; i++) expect([both(), w.saved["git.last"]]).toEqual([["prs", "changes"], "prs"]);
+      await pick("changes"); // it isn't used again, before it's cleared or after
+      for (let i = 0; i < 3; i++) expect([both(), w.saved["git.last"]]).toEqual([["changes", "changes"], "changes"]);
+      await wake(1000);
+      expect([both(), w.saved["git.tab"]]).toEqual([["changes", "changes"], null]);
+      if (behind) frame();
+      await pick("prs", win); // the window's own choice is only its own
+      for (let i = 0; i < 3; i++) expect([both(), w.saved["git.last"]]).toEqual([["changes", "prs"], "changes"]);
+      setSystemTime(Date.now() + 1);
+      ask("changes");
+      const request = w.saved["git.tab"];
+      if (behind) frame();
+      for (let i = 0; i < 3; i++) await show(win);
+      expect([win.tab, w.saved["git.tab"], w.saved["git.last"]]).toEqual(["prs", request, "changes"]);
+    });
+
+    // A panel still clears a link as it draws, so a window drawn after that can miss it, unless shared() is behind.
+    test.each(ORDERS.map((order) => [...order, order.join() === "panel,current" ? ["prs", "changes"] : ["prs", "prs"]]))("a link, with the %s drawn first and shared() %s: %p", async (first, seen, tabs) => {
+      const { win, both } = await pair(first, seen, "changes");
+      link(7);
+      if (seen === "behind") { expect(both()).toEqual(["changes", "changes"]); frame(); }
+      expect([both(), w.saved["pr-review.open"]]).toEqual([tabs, null]);
+      did.seen = null;
+      for (const v of [view, win]) await show(v);
+      expect([view.cur.entry, win.cur?.entry]).toEqual([7, tabs[1] === "prs" ? 7 : undefined]);
+      await pick("changes");
+      expect([both()[0], w.saved["git.last"]]).toEqual(["changes", "changes"]);
+    });
+  });
+
+  test.each(["just before it's taken, as shared() is behind", "just after it's taken"])("a panel clears only the git.tab it took: a newer one, written %s, stays until it's taken too", async (when) => {
+    await go({ behind: true });
     ask("changes");
-    const request = w.saved["git.tab"];
-    await show(win);
-    expect([win.tab, w.saved["git.tab"]]).toEqual(["changes", request]);
+    frame();
+    const write = () => { setSystemTime(Date.now() + 1); ask("prs"); };
+    if (when.startsWith("just before")) write();
+    draw();
+    await settle();
+    if (when.startsWith("just after")) write();
+    const newer = w.saved["git.tab"];
+    expect([view.tab, newer?.tab]).toEqual(["changes", "prs"]);
+    frame(); // well within the second
+    await wake(1000);
+    expect([view.tab, w.saved["git.tab"]]).toEqual(["changes", newer]);
+    await show();
+    await wake(1000);
+    expect([view.tab, w.saved["git.tab"]]).toEqual(["prs", null]);
   });
 
   test("a hidden panel takes a request once it shows", async () => {
@@ -117,6 +174,7 @@ describe("several copies", () => {
     expect([view.tab, w.saved["git.tab"].tab]).toEqual(["prs", "changes"]);
     w.hidden = false;
     await show();
+    await wake(1000);
     expect([view.tab, w.saved["git.tab"]]).toEqual(["changes", null]);
   });
 });

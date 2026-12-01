@@ -22,6 +22,7 @@ import { changesView } from "./changes-view.js";
 
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
+const CLEAR_MS = 1000; // how long after the panel takes a git.tab it's cleared: shared() can be a few draws behind (takeRequests)
 
 // The floating window: 94% × 90% of the screen until resized by hand (⤢ from the panel always opens it that big),
 // never bigger than the screen; opened unkeyed at the centre (a keyed window reopens wherever it was last dropped).
@@ -222,18 +223,24 @@ export default class PrReview extends View {
   }
 
   // Another mod's request, unless this copy has had it (seen: that one's `at`) or it's too old.
-  request(key, seen, cx) {
+  request(key, seen) {
     const req = shared(key);
-    if (!(req?.at && req.at !== seen && Date.now() - req.at < REQUEST_MS)) return null;
-    if (this.panel) cx.spawn(async () => setShared(key, null)); // a window opening right after still gets it (30 s)
-    return req;
+    return req?.at && req.at !== seen && Date.now() - req.at < REQUEST_MS ? req : null;
   }
 
-  // A link to a PR (pr-review.open), and a tab that a key or a link asks for (git.tab). The later one picks the tab.
+  // A link to a PR (pr-review.open), and, for the panel only, a tab that a key or a link asks for (git.tab): a window
+  // gets its tab as it opens (startTab). The later one picks the tab. The panel clears what it took.
   takeRequests(cx) {
-    const link = this.request("pr-review.open", this.handledAt, cx), asked = this.request("git.tab", this.tabAt, cx);
-    if (asked) this.tabAt = asked.at;
+    const link = this.request("pr-review.open", this.handledAt), asked = this.panel ? this.request("git.tab", this.tabAt) : null;
+    if (asked) {
+      this.tabAt = asked.at;
+      cx.spawn(async (cx) => { // unless there's a newer one, once shared() has caught up
+        await cx.sleep(CLEAR_MS);
+        if (shared("git.tab")?.at === asked.at) setShared("git.tab", null);
+      });
+    }
     if (link) {
+      if (this.panel) cx.spawn(async () => setShared("pr-review.open", null)); // a window opening right after still gets it (30 s)
       const f = this.focusInfo();
       this.handledAt = link.at;
       this.pin = { dir: link.repo, machine: link.machine ?? null, number: link.number, at: link.at, focus: link.focus ?? (f && `${f.machine}|${f.dir}`) };
