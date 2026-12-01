@@ -7,8 +7,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, Popup } from "gpui-base";
 import { agents, exec, layout, panes, settings, shared, spaces } from "herdr";
-import { READ } from "./git-read.js";
-import { cardParts, readHover } from "./git-hover.js";
+import { cardParts, readHover, readArgs } from "./git-hover.js";
 import { sidebarHidden } from "./keyboard.js";
 import { OVER } from "./keyboard-lib.js";
 import { card } from "./card.js";
@@ -225,7 +224,7 @@ export const hover = {
     let failed = false;
     const git = (args) => {
       if (failed && args[0] !== "merge-tree") throw new Error("this read has failed");
-      const command = exec("git", [...READ, ...args], { cwd, on, ...(args[0] !== "merge-tree" && { timeout: COMMAND_LIMIT }) });
+      const command = exec("git", readArgs(args), { cwd, on, ...(args[0] !== "merge-tree" && { timeout: COMMAND_LIMIT }) });
       commands.push(command.catch(() => {})); // only to know it's over: readHover deals with its failure
       return command;
     };

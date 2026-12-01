@@ -2,8 +2,10 @@
 // Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI.
 
 // Options for every read, so it never takes a lock or touches the index (Emergence watches .git). `git` gets bare
-// arguments; the caller puts READ in front of them.
-export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+// arguments; the caller puts READ in front of them. safe.bareRepository stops Git from using a folder that a repo's own
+// committed files (HEAD, config, objects/, refs/) have turned into a Git repo, and so from running the programs in its
+// committed config. Git 2.38 added it; an older Git ignores it, so it isn't protected.
+export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"];
 
 const MAX_PAIRS = 200;
 

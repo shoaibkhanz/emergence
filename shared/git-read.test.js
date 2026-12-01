@@ -3,8 +3,8 @@ import { READ, parseStatus, defaultBase, conflictsWith } from "./git-read.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 
-test("READ: the three options, for the caller to put first", () => {
-  expect(READ).toEqual(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"]);
+test("READ: the options for the caller to put first, the last one stopping a folder that committed files made a repo", () => {
+  expect(READ).toEqual(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"]);
 });
 
 test("parseStatus: changed, new and conflicted files, whatever their names", () => {

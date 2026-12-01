@@ -187,7 +187,11 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
 - **Its facts** (`shared/git-read.js`, Spaces' `git-hover.js`): its Git commands take no optional locks and don't refresh
   the index, because Spaces watches `.git`. A status check or conflict check that isn't done 400 ms after reading starts
   is left out. It's never guessed or shown as loading. If the branch can't be read, there's no card. If the default
-  branch can't be read, nothing is compared with it.
+  branch can't be read, nothing is compared with it. They also set `safe.bareRepository=explicit`, so Git never uses a
+  folder that a repo's own committed files (`HEAD`, `config`, `objects/`, `refs/`) made a Git repo, which would run the
+  programs in its committed config. Limits: a Git older than 2.38 ignores it, so it isn't protected; a repo set up as a
+  bare-style folder with its own `core.worktree` has no card; `status` and `log` can still download in a partial clone;
+  and filters or merge drivers people set up themselves still run.
 - **Conflicts:** it runs `git merge-tree --write-tree`, on committed work only, and only when the branch is behind the
   default branch. That can add loose objects to `.git`, so each pair of commits is checked once while its result is
   kept. They're kept in memory, in a set for each repo on each machine: 50 sets at most, with the last 200 pairs in
@@ -196,7 +200,9 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   on for next time. If Git can't be run or takes over 30 s for the first part, it's tried again. If only the second part
   fails, the conflict is still kept, and shows with no number of files. If the first part gives any result except a
   conflict, that's kept as no conflict. With no conflict to show, the line can still say how far behind the branch is.
-  Conflicts that need fixing hide the possible ones.
+  Conflicts that need fixing hide the possible ones. `merge-tree` alone gets `--no-lazy-fetch`, so the check never
+  downloads missing files from a partial clone: Git gives 128, which counts as unknown, so no warning shows. That costs
+  an older Git nothing, since `merge-tree --quiet` needs Git 2.50 and `--no-lazy-fetch` 2.45.
 - **Whose task:** the first working agent in the agents' order whose folder is in that worktree, on that machine, and
   not in another worktree that Spaces knows of inside it. The task is worded as in the Inbox, with the agent's own logo
   (a plain robot if it has none). Otherwise, it's the last commit and its age.

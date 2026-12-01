@@ -82,8 +82,11 @@ export async function start() {
     panes: () => [...SPACES.map(([id]) => ({ pane: `first-${id}`, tab: `t-${id}`, cwd: `/r/${id}` })), ...world.extra],
     exec: (command, args, { cwd, on, timeout }) => {
       if (drawing) throw new Error("read in a draw");
-      world.execs.push({ command, args: args.slice(READ.length), cwd, on, timeout });
-      return Promise.all([gates[`${cwd} ${args[READ.length]}`], gates[cwd]]).then(() => reply(args, cwd, on));
+      // merge-tree alone has --no-lazy-fetch after READ; it's taken off here (and recorded), so every other argument of every command is still checked
+      const lazy = args[READ.length] === "--no-lazy-fetch" && args[READ.length + 1] === "merge-tree";
+      const rest = lazy ? [...args.slice(0, READ.length), ...args.slice(READ.length + 1)] : args;
+      world.execs.push({ command, args: rest.slice(READ.length), cwd, on, timeout, lazy });
+      return Promise.all([gates[`${cwd} ${rest[READ.length]}`], gates[cwd]]).then(() => reply(rest, cwd, on));
     } };
   cx = Object.assign(initCx(), { stop_propagation: () => { throw new Error("stopped an event"); }, notify: () => { if (drawing) throw new Error("redraw asked for in a draw"); cx.notified++; } });
   cx.sleep = (ms) => new Promise((done) => wait(ms, done, true));

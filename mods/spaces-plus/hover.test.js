@@ -497,6 +497,14 @@ describe("reads", () => {
     const limits = (conflict) => world.execs.filter((e) => (e.args[0] === "merge-tree") === conflict).map((e) => e.timeout);
     expect([limits(true), limits(false)]).toEqual([[undefined, undefined], Array(8).fill(5000)]);
   });
+  test("only merge-tree, in both calls of a check, never downloads; no other command has that option", async () => {
+    facts["/r/checkout"] = { behind: 2, merge: 1 };
+    await open("checkout");
+    const merges = world.execs.filter((e) => e.args[0] === "merge-tree");
+    expect(merges.length).toBe(2);
+    expect(world.execs.filter((e) => e.lazy).length).toBe(2);
+    expect(world.execs.every((e) => e.lazy === (e.args[0] === "merge-tree"))).toBe(true);
+  });
   test("a read that fails at once frees its place", async () => {
     facts["/r/shop"] = { fail: true };
     const { exec } = stand.herdr;
