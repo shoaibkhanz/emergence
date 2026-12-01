@@ -282,7 +282,7 @@ export const changesReads = {
     const { visit } = this.changesPane;
     if (!visit?.ready) return;
     if (kind === "list") visit.due = Date.now() + EVERY_MS;
-    const read = (current, cx) => (kind === "list" ? this.readList(visit.s, current, cx) : this.readPicked(visit.s, current));
+    const read = (current, cx) => (kind === "list" ? this.readList(visit.s, current, cx) : this.readPicked(visit.s, current, cx));
     this.inLane(visit.s, kind, () => this.staysOn(visit), read, cx);
   },
 
@@ -313,10 +313,11 @@ export const changesReads = {
     return file != null;
   },
 
-  async readPicked(s, current) {
-    const f = picked(this.changesPane, s), { showing } = s;
+  // With no command to wait for, it waits anyway: a draw may have asked for it, and a redraw can't be asked for in one.
+  async readPicked(s, current, cx) {
+    const f = picked(this.changesPane, s), { showing } = s, of = f && { ...f, path: f.file }, plan = f && diffOf(of, s.oid);
+    if (!plan?.args) await cx.sleep(0);
     if (!f) return;
-    const of = { ...f, path: f.file }, plan = diffOf(of, s.oid);
     let got = plan;
     try {
       if (!plan.say) got = drawnDiff(of, plan, await run(current, s.id, plan.args));

@@ -3,8 +3,8 @@
 import { setSystemTime } from "bun:test";
 import { stand } from "../stand-ins.js";
 import { READ } from "./git-read.js";
-import { w, view, cx, ok, failed, kindOf, start, settle, end as endChanges } from "./changes-setup.js";
-import { byId, calls, inside, tick, val, words } from "../sidebar-setup.js";
+import { w, view, cx, ok, failed, kindOf, start, settle, drawingCx } from "./changes-setup.js";
+import { byId, calls, inside, val, words } from "../sidebar-setup.js";
 const { InputState, TextareaState, ScrollHandle, VirtualListScrollHandle } = await import("gpui-base");
 const { default: PrReview } = await import("./main.js");
 
@@ -21,9 +21,8 @@ const GH = {
 };
 export const ONE_COMMIT = { "pr view 7 --json commits": { commits: [{ oid: "1234567", messageHeadline: "One", authors: [], committedDate: "2026-12-01T10:00:00Z" }] } };
 
-// What each forge command answers (the longest start counts), then Git. An Error fails it. It takes a tick (drawingCx).
+// What each forge command answers (the longest start counts), then Git. An Error fails it.
 async function answer(args, options) {
-  await tick();
   const line = args.join(" "), key = Object.keys(w.gh).filter((k) => line.startsWith(k)).sort((a, b) => b.length - a.length)[0];
   if (key) { const a = await w.gh[key]; return a instanceof Error ? failed(a.message, 1) : ok(typeof a === "string" ? a : JSON.stringify(a)); }
   if (line.startsWith("branch ")) return ok("main\n");
@@ -39,41 +38,17 @@ export const frame = () => { did.seen = { ...w.saved }; };
 export async function go({ saved = {}, gh = {}, behind = false, ...more } = {}) {
   Object.assign(did, { sent: [], opened: [], closed: [], seen: null });
   await start({ saved: { ...saved }, gh: { ...GH, ...gh }, exec: answer, ...more });
-  const { sleep } = cx;
-  cx.sleep = async (ms) => { await tick(); return sleep(ms); };
   Object.assign(stand.herdr, { run: (...a) => { did.sent.push(a); }, openOverlay: (o) => { did.opened.push(o); return "o2"; },
     closeOverlay: (id) => { did.closed.push(id); }, shared: (k) => (did.seen ?? w.saved)[k] });
   if (behind) frame();
   await show();
 }
 
-// As in Herdr, notify() throws in a draw, or in a task it starts until that task's first real wait. Commands and sleeps
-// take a tick here, so they're real waits. An await that's over sooner isn't. spawn's own timer is set before any of the task's.
-// Each one refused is kept too, in case the code catches it: end() fails the test for it.
-const refused = [];
-const refuse = (error) => { refused.push(error); throw error; };
-const drawingCx = (over) => Object.assign(Object.create(cx), {
-  notify: () => (over() ? cx.notify() : refuse(new Error("notify() while drawing"))),
-  spawn: (f) => {
-    let waited = over();
-    setTimeout(() => { waited = true; }, 0);
-    const task = f(drawingCx(() => waited));
-    task?.catch?.((e) => { if (!refused.includes(e)) throw e; }); // else bun stops the test there, and what's left of it runs in the next one
-    return task;
-  },
-});
-// For afterEach, instead of Changes' own.
-export function end() {
-  const [first] = refused.splice(0);
-  endChanges();
-  if (first) throw first;
-}
-
-// Nor can drawing make a text box or a scroll handle.
+// As in Herdr, drawing can't make a text box or a scroll handle.
 export function draw(v = view) {
   const kinds = [InputState, TextareaState, ScrollHandle, VirtualListScrollHandle], makes = kinds.map((kind) => kind.new);
   kinds.forEach((kind) => { kind.new = () => { throw new Error("made while drawing: make it in init()"); }; });
-  try { return v.render(drawingCx(() => false)); } finally { kinds.forEach((kind, i) => { kind.new = makes[i]; }); }
+  try { return v.render(drawingCx()); } finally { kinds.forEach((kind, i) => { kind.new = makes[i]; }); }
 }
 export const show = async (v = view) => { for (let i = 0; i < 2; i++) { draw(v); await settle(); } };
 

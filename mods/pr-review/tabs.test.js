@@ -2,9 +2,9 @@
 // loses nothing. Through the real init() and render() (tabs-setup.js says how). Their keys, the header and the window
 // are in tabs-header.test.js, and coming back to Pull requests is in tabs-back.test.js.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
-import { w, view, cx, NOW, kindOf, settle, wake, begin } from "./changes-setup.js";
+import { w, view, cx, NOW, kindOf, settle, wake, begin, end } from "./changes-setup.js";
 import { byId, calls, val } from "../sidebar-setup.js";
-import { ONE_COMMIT, pr, did, go, end, frame, draw, show, copy, press, pick, pickFile, ask, link, later, key, says, forge, ours } from "./tabs-setup.js";
+import { ONE_COMMIT, pr, did, go, frame, draw, show, copy, press, pick, pickFile, ask, link, later, key, says, forge, ours } from "./tabs-setup.js";
 
 const NO_REMOTE = "No GitHub or GitLab remote for this repository.", PICK = "Pick a pull request, or Compare branches, to see its changes.";
 const never = new Promise(() => {});

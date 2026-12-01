@@ -25,7 +25,7 @@ export const TREES = [["/r/shop", "main"], ["/r/shop/.claude/worktrees/tax", "fe
 
 // What Herdr answers, and what it's asked. git: what each kind of command answers. As in Herdr, a command or a watch
 // started before the copy's first frame (framed) never answers. That frame comes once the code that made the copy is done.
-// holds: how long the sleeps are that wait for wake(), besides 150 ms. late: a list to keep tasks in, to start later.
+// holds: how long the sleeps are that wait for wake(), besides those over 16 ms. late: a list to keep tasks in, to start later.
 export let w, view, cx, real;
 export const ran = (kind) => w.runs.filter((r) => kindOf(r.args) === kind);
 export async function start({ width = 1200, ...more } = {}) {
@@ -34,7 +34,7 @@ export async function start({ width = 1200, ...more } = {}) {
   setTimeout(() => { world.framed = true; }, 0);
   w.git = { "rev-parse": ({ cwd }) => ok(`${/^\/r\/[^/]+(\/\.claude\/worktrees\/[^/]+)?/.exec(cwd)[0]}\n`), status: () => ok(listed(...FILES)),
     worktree: () => ok(TREES), diff: ({ args }) => ok(patch(args.at(-1), "x")), ...more.git };
-  cx = Object.assign(initCx(), { stop_propagation() {}, spawn: (task) => (w.late ? void w.late.push(() => task(cx)) : task(cx)), sleep: (ms) => new Promise((wake) => (ms === 16 && !w.holds.includes(16) ? setTimeout(wake, 0) : w.sleeps.push({ ms, wake }))) });
+  cx = Object.assign(initCx(), { stop_propagation() {}, spawn: (task) => (w.late ? void w.late.push(() => task(cx)) : task(cx)), sleep: (ms) => new Promise((wake) => ([0, 16].includes(ms) && !w.holds.includes(ms) ? setTimeout(wake, 0) : w.sleeps.push({ ms, wake }))) });
   stand.herdr = {
     props: () => (w.window ? { placed: true, overlay: "o1" } : { panel: true }), shared: (k) => w.saved[k], setShared: (k, v) => { w.saved[k] = v; },
     layout: () => ({ id: "root", children: [{ id: "panel", ...(w.hidden && { hidden: true }), children: [{ id: "panel-body", active: w.body }] }] }),
@@ -42,14 +42,31 @@ export async function start({ width = 1200, ...more } = {}) {
     panes: () => w.panes, agents: () => w.agents, theme: () => colors, settings: () => ({ zoom: 1 }), window: () => ({ visible: w.visible }),
     nextCommand: () => new Promise(() => {}), run() {}, openOverlay: () => "o2", closeOverlay() {},
     watchFolder: (path) => { let done; const { framed } = w, watch = new Promise((r) => { done = framed ? r : () => {}; }); w.watches.push(Object.assign(watch, { path, live: true, end: (v) => { watch.live = false; done(v); }, cancel: () => watch.end([]) })); return watch; },
-    exec: async (_program, args, options) => { w.runs.push({ args, ...options }); if (!w.framed) await new Promise(() => {}); return w.exec ? w.exec(args, options) : w.git[kindOf(args)]({ args, ...options }); },
+    exec: async (_program, args, options) => { w.runs.push({ args, ...options }); if (!w.framed) await new Promise(() => {}); try { return await (w.exec ? w.exec(args, options) : w.git[kindOf(args)]({ args, ...options })); } finally { await tick(); } },
   };
   view = Object.create(PrReview.prototype);
   view.init({}, cx);
   Object.assign(view, { width, zoom: 1 });
 }
 export const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
-export const draw = () => view.drawChanges(colors, cx);
+// As in Herdr, notify() throws in a draw, or in a task it starts until that task's first real wait. Commands and sleeps
+// take a tick here, so they're real waits. An await that's over sooner isn't. spawn's own timer is set before any of the task's.
+// Each one refused is kept too, in case the code catches it: end() fails the test for it.
+const refused = [];
+const refuse = (error) => { refused.push(error); throw error; };
+export const drawingCx = (over = () => false) => Object.assign(Object.create(cx), {
+  notify: () => (over() ? cx.notify() : refuse(new Error("notify() while drawing"))),
+  spawn: (f) => {
+    let waited = over();
+    setTimeout(() => { waited = true; }, 0);
+    return cx.spawn(() => {
+      const task = f(drawingCx(() => waited));
+      task?.catch?.((e) => { if (!refused.includes(e)) throw e; }); // else bun stops the test there, and what's left of it runs in the next one
+      return task;
+    });
+  },
+});
+export const draw = () => view.drawChanges(colors, drawingCx());
 export async function open(options) { await start(options); view.showChanges(true, cx); draw(); await settle(); }
 export const c = () => view.changesPane, d = () => c().cur.diffs.get("changes"), picked = () => d().files[d().fi];
 export async function click(id, e = {}) { val(byId(draw(), id), "on_click")(e, cx); draw(); await settle(); }
@@ -97,4 +114,8 @@ export function begin() {
   setSystemTime(NOW);
   InputState.new = TextareaState.new = () => Object.assign(textBox(cx ?? initCx()), { release() {}, set_selected_range() {} });
 }
-export function end() { setSystemTime(); globalThis.window = real.window; InputState.new = real.input; TextareaState.new = real.textarea; }
+export function end() {
+  setSystemTime(); globalThis.window = real.window; InputState.new = real.input; TextareaState.new = real.textarea;
+  const [first] = refused.splice(0);
+  if (first) throw first;
+}

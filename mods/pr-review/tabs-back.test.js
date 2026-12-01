@@ -1,8 +1,8 @@
 // The Git panel's tabs: coming back to Pull requests reads it exactly once, out of the draw, and moves nothing that's
 // half-written. Through the real init() and render() (tabs-setup.js says how).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { w, view, cx, failed, hold, settle, wake, begin } from "./changes-setup.js";
-import { go, end, draw, show, press, pick, later, key, forge } from "./tabs-setup.js";
+import { w, view, cx, failed, hold, settle, wake, begin, end } from "./changes-setup.js";
+import { go, draw, show, press, pick, later, key, forge } from "./tabs-setup.js";
 
 beforeEach(begin);
 afterEach(end);

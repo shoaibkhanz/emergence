@@ -14,7 +14,7 @@ const option = READ.indexOf("safe.bareRepository=explicit"), READ_BEFORE = READ.
 const RAN = join(home, "ran"), program = (name) => `echo ${name} >> '${RAN}'; cat`;
 const ran = () => (existsSync(RAN) ? [...new Set(readFileSync(RAN, "utf8").trim().split("\n"))].sort() : []);
 beforeEach(begin);
-afterEach(() => { end(); config(); rmSync(RAN, { force: true }); });
+afterEach(() => { config(); rmSync(RAN, { force: true }); end(); });
 afterAll(real.remove);
 
 async function openReal(dir) {

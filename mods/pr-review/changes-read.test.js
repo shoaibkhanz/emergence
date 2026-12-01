@@ -239,6 +239,53 @@ describe("an answer that Herdr may have cut off", () => {
   });
 });
 
+describe("a picked file with a fixed message, which no command is run for", () => {
+  const SEPARATE = "A separate Git repo";
+  // Picked, with its wait not over yet.
+  async function waiting() {
+    await open({ git: { status: () => ok(listed([".M", "a.js"], ["?", "inner/"])) }, holds: [0] });
+    await pick("inner/");
+    expect([ran("diff"), w.sleeps.map((s) => s.ms), says().includes(SEPARATE), says().includes("Loading diff…")]).toEqual([[], [0], false, true]);
+  }
+  test("it waits, then shows it and redraws", async () => {
+    await waiting();
+    const redraws = cx.notified;
+    await wake(0);
+    expect([says().includes(SEPARATE), cx.notified > redraws, ran("diff"), c().cur.lanes.file.busy]).toEqual([true, true, [], false]);
+  });
+
+  test("hidden by then: nothing is shown or redrawn, and it's read once it's back", async () => {
+    await waiting();
+    const redraws = cx.notified;
+    w.hidden = true;
+    await wake(0);
+    expect([picked().say, cx.notified, w.sleeps]).toEqual([null, redraws, []]);
+    w.hidden = false;
+    draw();
+    await settle();
+    await wake(0);
+    expect(says()).toContain(SEPARATE);
+  });
+
+  test("another file picked by then: only that one's shows", async () => {
+    await waiting();
+    await pick("a.js");
+    await wake(0);
+    expect([picked().rows.at(-1).text, d().files.map((f) => f.say), ran("diff").length]).toEqual(["x", [null, null], 1]);
+  });
+
+  test("a wait that never ends is lost after 15 s, like any read, and its late answer is dropped", async () => {
+    await waiting();
+    const [lost] = w.sleeps.splice(0);
+    c().visit.due = Infinity;
+    await later(15001);
+    expect([says().includes(LOST), c().cur.lanes.file.busy]).toEqual([true, false]);
+    lost.wake();
+    await settle();
+    expect([picked().say, says().includes(LOST)]).toEqual([null, true]);
+  });
+});
+
 // Nothing here calls the 1 s timer while it's hidden: each wait has to notice by itself.
 describe("hidden, nothing starts", () => {
   const started = () => [w.runs.length, w.watches.length, w.sleeps.length];
