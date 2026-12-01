@@ -389,7 +389,7 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
   }
 });
 
-test("fingerprint: a status with no text makes only its own worktree unknown, and the rest stays the same", async () => {
+test("fingerprint: a status with no text makes only its own worktree unknown, and one that can't be parsed is still an error", async () => {
   const worktrees = ["/a", "/odd", "/b"].map((path) => ({ path }));
   const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
   const read = async (odd) => JSON.parse(await fingerprint(async (args) => {
@@ -404,6 +404,7 @@ test("fingerprint: a status with no text makes only its own worktree unknown, an
     expect([odd, await read(odd)]).toEqual([odd, expected]);
   }
   expect((await read(ok("")))[2]).toEqual(["/odd", null, null, 0]); // empty text is still text, as before
+  await expect(read(ok("# branch.ab nonsense\0"))).rejects.toThrow(TypeError); // a bug in the parsing is never hidden as unknown
 });
 
 test("fingerprint: each status is parsed in its own turn, and only the first 10,000 characters of one that was cut off", async () => {
