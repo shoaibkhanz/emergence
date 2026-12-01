@@ -1196,7 +1196,7 @@ async function twoLookups(repo, { first, named, plans }, order, more) {
     if (s.info) loaded = is;
   }
   const on = winner != null && (plans[winner].length === 1) === (first === "github") ? "github" : "gitlab";
-  const end = { loading: s.loading, api: s.api === FORGE[on], nwo: s.info?.nwo, branch: winner == null || s.branch, main: s.info?.defaultBranch?.replace(/-\d$/, ""), error: winner == null && s.error, opened };
+  const end = { loading: s.loading, api: s.api === FORGE[on], nwo: s.info?.nwo, branch: winner == null ? /^branch-\d$/.test(s.branch) : s.branch, main: s.info?.defaultBranch?.replace(/-\d$/, ""), error: winner == null && s.error, opened };
   const want = winner == null ? { loading: false, api: false, nwo: undefined, branch: true, main: undefined, error: "timed out", opened: [] }
     : { loading: false, api: true, nwo: `${on === "github" ? "own" : "grp"}/${repo}`, branch: `branch-${winner}`, main: "main", error: false, opened: [5] };
   if (!Bun.deepEquals(end, want)) wrong.push(`in the end: ${JSON.stringify(end)}`);
@@ -1243,18 +1243,22 @@ test("a lookup refused with nothing, text, or an error with no message: its reas
   expect(got).toEqual(want);
 });
 
-test("link: in a narrow panel, Compare branches opened and left before the default branch is known: the waiting link's PR shows when it opens", async () => {
-  useGh();
-  now.noDefault = true;
-  const named = holdGit("symbolic-ref");
-  await link("c", 5);
-  view.width = 500;
-  await ends("works");
-  await tap("rail-0");
-  await tap("pr-back");
-  await named();
-  expect([went, at(), view.cur.level, thrown]).toEqual([["clocal", "c5"], "c5", "pr", []]);
-});
+for (const [where, to] of [["its repo shows", []], ["another repo shows", ["/r/b", "/r/c"]]]) {
+  test(`link: in a narrow panel, Compare branches opened and left before the default branch is known, and it is while ${where}: the waiting link's PR shows`, async () => {
+    useGh();
+    now.noDefault = true;
+    const named = holdGit("symbolic-ref");
+    await link("c", 5);
+    view.width = 500;
+    await ends("works");
+    await tap("rail-0");
+    await tap("pr-back");
+    if (to.length) await go(to[0]);
+    await named();
+    if (to.length) await go(to[1]);
+    expect([went, at(), view.cur.level, thrown]).toEqual([["clocal", "c5"], "c5", "pr", []]);
+  });
+}
 
 // ---- a link's request: only the one that was taken is cleared, a second after it's taken ----
 // The panel shows a's PR 7. One link is to a's PR 8, the next to b's PR 7.
