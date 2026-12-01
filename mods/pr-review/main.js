@@ -604,7 +604,7 @@ export default class PrReview extends View {
   // it. A thread's whole card must be: where its error is in there isn't known. A window open may cover the panel.
   inView(s, n, key, thread) {
     const d = this.shows(s, n) && this.shown() && !this.yields() && s.diffs.get(n);
-    if (!d || (this.narrow && (s.level ?? "list") === "list")) return false;
+    if (!d) return false;
     if (key === "talkError" || thread === TALK.id) return d.pane === "talk" && Boolean(d.talk) && (key === "talkError" || !this.talkError);
     if (d.pane || this.entryInfo(s).quiet || !(this.narrow ? s.level === "diff" : this.side() || d.view === "diff")) return false;
     const L = this.layout(s, d);

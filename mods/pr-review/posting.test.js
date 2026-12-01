@@ -725,7 +725,8 @@ for (const [what, [names, change]] of Object.entries(OUT_OF_VIEW)) for (const na
   });
 }
 
-for (const [what, change] of [["another file", () => tap("file-1")], ["a commit", commit1]]) for (const name of LINES) {
+const lineIn1 = async () => { await commit1(); row(1); }; // a commit's lines can be picked, but have no comment box
+for (const [what, change, names] of [["another file", () => tap("file-1"), LINES], ["a commit", commit1, LINES], ["a line in a commit", lineIn1, ["line"]]]) for (const name of names) {
   test(`decision 1: ${name}, failed, ${what} shown: one message`, async () => {
     await refreshed({ ...twoFiles, commits: [{ oid: "c1", headline: "one", author: "ann", at: "2026-12-01T09:00:00Z" }] });
     await press(name);
