@@ -3,8 +3,8 @@
 import { READ, parseStatus, defaultBase, conflictsWith } from "./git-read.js";
 
 // The whole argument list of one Git command (hover.js runs it, and so does hover-git.test.js). merge-tree never downloads
-// (--no-lazy-fetch): if it needs missing files it gives 128. conflictsWith keeps that as no conflict, so there's no
-// warning, even once the files arrive. It costs older Git nothing: `merge-tree --quiet` needs Git 2.50 and
+// (--no-lazy-fetch): if it needs missing files it gives 128. conflictsWith doesn't keep that, so there's no warning
+// until the files arrive and the row is read again. It costs older Git nothing: `merge-tree --quiet` needs Git 2.50 and
 // --no-lazy-fetch 2.45, so a Git that lacks the option can't make the check anyway.
 export const readArgs = (args) => [...READ, ...(args[0] === "merge-tree" ? ["--no-lazy-fetch"] : []), ...args];
 

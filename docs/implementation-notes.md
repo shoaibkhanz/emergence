@@ -202,11 +202,12 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   commits on every other machine, and a slow machine's unfinished check would make the others wait. A slow check carries
   on for next time. If Git can't be run or takes over 30 s for the first part, it's tried again. If only the second part
   fails, the conflict is still kept, and shows with no number of files. If the first part gives any result except a
-  conflict, that's kept as no conflict. With no conflict to show, the line can still say how far behind the branch is.
+  conflict or 128, that's kept as no conflict. 128 means Git couldn't finish, so it isn't kept: each later read of a
+  row with those commits runs the check once more. A row in another folder can do that at once. The same row can after
+  10 s, or sooner if 50 newer answers push its answer out or the clock moves. It never repeats without a read. With no conflict to show, the line can still say how far behind the branch is.
   Conflicts that need fixing hide the possible ones. `merge-tree` alone gets `--no-lazy-fetch`, so the check never
-  downloads a partial clone's missing files. If the first part needs one, Git gives 128. That's kept as no conflict too,
-  so a real conflict shows no warning, even once the files arrive. It's only checked again once either commit changes,
-  its result is dropped, or Spaces reloads. The option costs an older Git nothing, since `merge-tree --quiet` needs Git
+  downloads a partial clone's missing files. If the first part needs one, Git gives 128, so a real conflict shows no
+  warning until they arrive and the row is read again. The option costs an older Git nothing, since `merge-tree --quiet` needs Git
   2.50 and `--no-lazy-fetch` 2.45.
 - **Whose task:** the first working agent in the agents' order whose folder is in that worktree, on that machine, and
   not in another worktree that Spaces knows of inside it. The task is worded as in the Inbox, with the agent's own logo

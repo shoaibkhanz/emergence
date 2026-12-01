@@ -50,7 +50,7 @@ sets no theme. In the sidebar:
       No buttons, shortcuts or keyboard. It closes when the pointer moves off the row, or after 12s, but never relies on
       a departure being reported. An error checking if it may show ends the hover (in a draw, it leaves out the card).
       At most one read runs here, and one elsewhere. A command gets 5s, except `merge-tree`. Conflicts are checked once
-      per pair of commits, as that can add objects to `.git`, with one cache for each repo on each machine: [rules](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-card).
+      per pair of commits (unless Git couldn't finish), as that can add objects to `.git`, with one cache for each repo on each machine: [rules](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-card).
   - **Shared by the sections.** Each list scrolls behind a thin bar, shown when the theme says (no `mode`): Herdr's
     `Scrollbar` (no width to set) in a 5px strip that shows about 2px of it and still drags. While a list has the
     keyboard, its header says what the keys do on its row (Spaces `lib.js` `hintOf`, in `key()`'s order). Emergence

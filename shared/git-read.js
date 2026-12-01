@@ -1,10 +1,13 @@
 // Reading a worktree's Git state, with no Herdr import: every function takes `git(args) -> Promise<{ code, stdout }>`.
 // Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI.
 
-// Options for every read, so it never takes a lock or touches the index (Emergence watches .git). `git` gets bare
-// arguments; Spaces' readArgs puts READ in front of them. safe.bareRepository stops Git from using a folder that a repo's own
-// committed files (HEAD, config, objects/, refs/) have turned into a Git repo, and so from running the programs in its
-// committed config. Git 2.38 added it; an older Git ignores it, so it isn't protected.
+// Options for every read. `git` gets bare arguments; the caller puts READ in front of them.
+// - --no-optional-locks and diff.autoRefreshIndex=false: no optional lock, so a read doesn't update the index (Emergence
+//   watches .git). core.fsmonitor=false: no fsmonitor program or daemon.
+// - safe.bareRepository=explicit: a repo can commit a folder that is itself a Git folder (HEAD, config, objects, refs).
+//   Git would then take that folder for a repo and use its config, filters included, which came with the clone. With
+//   this, it refuses, and it also refuses to read in a bare repo. It's new in Git 2.38. Older Git should ignore it, so
+//   it isn't protected, and nothing here checks the version.
 export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"];
 
 const MAX_PAIRS = 200;
@@ -63,7 +66,10 @@ export async function defaultBase(git) {
 
 async function mergeCheck(git, baseOid, headOid) {
   const pair = [baseOid, headOid];
-  if ((await git(["merge-tree", "--write-tree", "--quiet", ...pair])).code !== 1) return null; // 0 clean, anything else unknown
+  const { code } = await git(["merge-tree", "--write-tree", "--quiet", ...pair]);
+  // 128: Git couldn't finish (files a partial clone lacks, say), which can change without new commits. So it isn't kept.
+  if (code === 128) throw new Error("git merge-tree exited 128");
+  if (code !== 1) return null; // 0 clean, anything else unknown (129: this Git can't)
   try {
     const r = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ...pair]);
     // the first field is the tree's ID, then one per file
@@ -71,8 +77,8 @@ async function mergeCheck(git, baseOid, headOid) {
   } catch { return { files: 0 }; } // the first call already showed a conflict
 }
 
-// Would head conflict with base? Committed work only. Once per pair of commit IDs, because the check can add loose objects
-// to .git: `cache` keeps the promises (so callers share one check), 200 pairs, the oldest out first.
+// Would head conflict with base? Committed work only. Once per pair of commit IDs (but again if Git couldn't finish),
+// because the check can add loose objects to .git: `cache` keeps the promises (so callers share one check), 200 pairs, the oldest out first.
 export function conflictsWith(git, baseOid, headOid, cache) {
   if (baseOid === headOid) return Promise.resolve(null);
   const key = `${baseOid} ${headOid}`;

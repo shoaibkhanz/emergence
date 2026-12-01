@@ -35,12 +35,14 @@ const commit = (cwd, file, text, msg) => { put(join(cwd, file), text); git(cwd, 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms).unref());
 
 // The card's read in a folder, with the given way of building a command's arguments.
-const card = (cwd, build = readArgs) => {
+// `cache` is its conflict checks (the app keeps one for all a repo's reads), and `codes` gets how each first part ended.
+const card = (cwd, build = readArgs, { cache = new Map(), codes = [] } = {}) => {
   const read = (args) => new Promise((resolve, reject) => execFile("git", build(args), { cwd, env: ENV, maxBuffer: 1 << 24, timeout: LIMIT }, (err, stdout) => {
+    if (args[0] === "merge-tree" && args.includes("--quiet")) codes.push(err ? err.code : 0);
     if (!err) return resolve({ code: 0, stdout });
     typeof err.code === "number" ? resolve({ code: err.code, stdout }) : reject(err);
   }));
-  return readHover(read, { cache: new Map(), timeout: 20000, sleep });
+  return readHover(read, { cache, timeout: 20000, sleep });
 };
 const failed = (p) => p.then(() => null, (e) => e ?? new Error("rejected"));
 const REFUSED = "git symbolic-ref exited 128"; // readHover's error when Git refuses a folder (not when it's out of time)
@@ -169,19 +171,21 @@ for (const [title, opts] of HOSTILE) {
   }, 60000);
 }
 
-// A repo whose feature branch is behind main and conflicts, with a partial clone of it, the clone's `uploadpack` being
-// a program of this test's (it adds a line, then does what the real one does).
-function partial(name, filter) {
+// A repo whose feature branch is behind main and conflicts (or, if clean, changes another line of the same file), with a
+// partial clone of it, the clone's `uploadpack` being a program of this test's (it adds a line, then does what the real
+// one does).
+const lines = (first, last) => `${first}\n${"same\n".repeat(20)}${last}\n`;
+function partial(name, filter, clean) {
   const dir = base(name), src = join(dir, "src");
   mkdirSync(src);
   git(src, "init", "-q");
   git(src, "config", "uploadpack.allowFilter", "true");
   git(src, "config", "uploadpack.allowAnySHA1InWant", "true");
-  commit(src, "a.txt", "one\n", "base");
+  commit(src, "a.txt", lines("base", "base"), "base");
   git(src, "checkout", "-q", "-b", "feature");
-  commit(src, "a.txt", "feature\n", "feature");
+  commit(src, "a.txt", lines("feature", "base"), "feature");
   git(src, "checkout", "-q", "main");
-  commit(src, "a.txt", "main\n", "main");
+  commit(src, "a.txt", clean ? lines("base", "main") : lines("main", "base"), "main");
   const clone = join(dir, "clone");
   git(dir, "clone", "-q", `--filter=${filter}`, `file://${src}`, clone);
   git(clone, "switch", "-q", "feature");
@@ -189,19 +193,26 @@ function partial(name, filter) {
   rmSync(join(dir, "marks", "ran"), { force: true });
   return { dir, clone };
 }
-for (const filter of ["blob:none", "tree:0"]) {
-  testCheck(`partial clone (${filter}): the conflict check downloads nothing and shows no warning while files are missing, and is right when they're there`, async () => {
-    const { dir, clone } = partial(`partial-${filter.replace(":", "-")}`, filter);
-    const before = snap(dir);
-    const missing = await card(clone);
-    expect([ran(dir), changes(before, snap(dir))]).toEqual([[], []]);
-    expect(missing).toMatchObject({ branch: "feature", behind: 1, conflict: null });
-    const without = await card(clone, noGuard); // the control: without --no-lazy-fetch it downloads
+for (const filter of ["blob:none", "tree:0"]) for (const clean of [false, true]) {
+  testCheck(`partial clone (${filter}, ${clean ? "no conflict" : "a conflict"}), one cache: no download or warning with files missing; once they've arrived, it's checked once more and right`, async () => {
+    const { dir, clone } = partial(`partial-${filter.replace(":", "-")}-${clean}`, filter, clean);
+    const conflict = clean ? null : { files: 1 }, app = { cache: new Map(), codes: [] };
+    const copy = join(dir, "copy");
+    cpSync(clone, copy, { recursive: true });
+    expect(await card(copy, noGuard)).toMatchObject({ behind: 1, conflict }); // the control: without --no-lazy-fetch it downloads
     expect(ran(dir).length).toBeGreaterThan(0);
-    expect(without).toMatchObject({ conflict: { files: 1 } });
-    const lines = ran(dir).length;
-    expect(await card(clone)).toMatchObject({ branch: "feature", behind: 1, conflict: { files: 1 } });
-    expect(ran(dir).length).toBe(lines);
+    rmSync(join(dir, "marks", "ran"));
+    const before = snap(dir);
+    const missing = await card(clone, readArgs, app);
+    expect([ran(dir), changes(before, snap(dir)), app.codes]).toEqual([[], [], [128]]);
+    expect(missing).toMatchObject({ branch: "feature", behind: 1, conflict: null });
+    git(clone, "cat-file", "-p", "origin/main~1:a.txt"); // fetches what's missing: the file as both branches started with it
+    expect(ran(dir).length).toBeGreaterThan(0);
+    rmSync(join(dir, "marks", "ran"));
+    for (const _ of "12") { // the first asks again, and its answer is kept
+      expect(await card(clone, readArgs, app)).toMatchObject({ branch: "feature", behind: 1, conflict });
+      expect([ran(dir), app.codes]).toEqual([[], [128, clean ? 0 : 1]]);
+    }
   }, 60000);
 }
 

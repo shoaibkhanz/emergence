@@ -531,6 +531,43 @@ describe("reads", () => {
     await open("site");
     expect([view.conflicts.size, view.conflicts.has("old 0"), view.conflicts.has(key("/r/site/.git", "vps"))]).toEqual([50, false, true]);
   });
+  describe("a conflict check that ends with 128 isn't kept", () => {
+    const missing = { head: "h", behind: 2, merge: 128 };
+    const checks = (cwd) => world.execs.filter((e) => e.args[0] === "merge-tree" && e.args.includes("--quiet") && (!cwd || e.cwd === cwd)).length;
+    test("it runs once for each read of its row and never loops, and an answer is kept", async () => {
+      facts["/r/checkout"] = missing;
+      await open("checkout");
+      expect([checks(), reads().length]).toEqual([1, 1]);
+      expect(card()).toContain("2 behind main");
+      for (let i = 0; i < 38; i++) { await pass(250); point("checkout"); move(5, 5); tick(); draw(); } // 9.75 s after its answer
+      expect([checks(), reads().length]).toEqual([1, 1]);
+      await pass(250); // 10 s
+      expect([checks(), reads().length]).toEqual([2, 2]);
+      for (let i = 0; i < 240; i++) { await pass(250); tick(); draw(); } // the pointer's departure is never reported
+      expect([checks(), reads().length]).toEqual([2, 2]);
+      facts["/r/checkout"] = { ...missing, merge: 1 }; // the files have arrived
+      await open("checkout");
+      expect([checks(), card()]).toEqual([3, expect.arrayContaining(["Would conflict with main: 2 files"])]);
+      await pass(10000); // read again, with nothing left to check
+      expect([checks(), reads().length]).toEqual([3, 4]);
+    });
+    test("however slow, each starts at least 10 s after the one before, and only while someone keeps pointing at the row", async () => {
+      const { exec } = stand.herdr, started = [];
+      facts["/r/checkout"] = missing;
+      stand.herdr.exec = async (command, args, o) => {
+        if (args.includes("merge-tree")) { started.push(now); await new Promise((done) => wait(10500, done, true)); }
+        return exec(command, args, o);
+      };
+      for (let i = 0; i < 240; i++) { arrive("checkout"); await pass(250); tick(); }
+      const gaps = started.slice(1).map((at, i) => at - started[i]);
+      expect(gaps.length).toBeGreaterThan(3);
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(10000);
+      point("checkout", false);
+      const { length } = started;
+      for (let i = 0; i < 240; i++) { await pass(250); tick(); draw(); }
+      expect(started.length).toBe(length);
+    });
+  });
   describe("while it's open, when its answer is 10 s old", () => {
     test("it's read again, once; new facts show and the 12 s don't start again", async () => {
       await open(); // 0.25 s after its answer

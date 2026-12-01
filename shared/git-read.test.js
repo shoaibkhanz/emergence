@@ -57,6 +57,16 @@ test("conflictsWith: a rejected check is forgotten, so the next hover tries agai
   expect(calls).toBe(3);
 });
 
+test("conflictsWith: only a first call that ends with 128 is forgotten, so the next read asks again; any other code is kept, and any from the second", async () => {
+  for (const [first, second, asked] of [[128, 0, 2], [0, 0, 1], [129, 0, 1], [2, 0, 1], [255, 0, 1], [1, 1, 1], [1, 128, 1]]) {
+    let n = 0;
+    const cache = new Map(), expected = first === 1 ? { files: second === 1 ? 1 : 0 } : null;
+    const git = async (args) => (args.includes("--quiet") ? (n++, { code: first, stdout: "" }) : { code: second, stdout: "tree\0a.js\0" });
+    const answers = [await conflictsWith(git, "B", "H", cache), await conflictsWith(git, "B", "H", cache)];
+    expect([first, second, n, answers]).toEqual([first, second, asked, [expected, expected]]);
+  }
+});
+
 test("conflictsWith: keeps 200 pairs, the oldest out first", async () => {
   let calls = 0;
   const git = async () => { calls++; return { code: 0, stdout: "" }; };
