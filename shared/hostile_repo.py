@@ -1,7 +1,8 @@
 """For tests: an ordinary clone whose kit/ folder is, by its committed files, also a Git folder. Git run in kit/ uses
 kit/config, which the repo's author wrote. Its programs only add their name to <root>/ran: a clean filter (status),
 and the "download" Git starts for a commit that isn't there (anything that reads kit's other branches): an uploadpack
-or, with ssh, an sshCommand.
+or, with ssh, an sshCommand. Its own HOME config turns off Git's background maintenance: a commit can start it, and on
+a Mac it can crash in a folder that a test has already deleted.
 
 `python3 hostile_repo.py ROOT [ssh]` makes one in ROOT (an empty temporary folder), for the JavaScript tests (hostile-repo.js).
 Both are here, not in mods/: install.sh links every folder in mods/, so it would link this file's __pycache__ there.
@@ -27,6 +28,10 @@ HOME = """[user]
  allow = never
 [protocol "file"]
  allow = always
+[maintenance]
+ auto = false
+[gc]
+ auto = 0
 """
 CONFIG = """[core]
  repositoryformatversion = 0

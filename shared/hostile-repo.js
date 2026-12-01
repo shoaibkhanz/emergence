@@ -10,6 +10,9 @@ const run = (argv, cwd, env) => {
   const r = Bun.spawnSync(argv, { cwd, env, stdin: "ignore", timeout: 20000 });
   return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString(), signal: r.signalCode };
 };
+// What Git gets here: its own HOME, whose config hostile_repo.py writes (only file://, and no background maintenance:
+// on a Mac, that can crash in a folder the test has already deleted), and nothing from outside.
+export const gitEnv = (root) => ({ PATH: process.env.PATH, HOME: join(root, "home"), GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" });
 const subcommand = (args) => {
   let at = 0;
   while (args[at].startsWith("-")) at += ["-c", "-C"].includes(args[at]) ? 2 : 1;
@@ -28,7 +31,7 @@ export async function programsRun(use, unprotected = false, ssh = false) {
     if (made.code !== 0) throw new Error(made.stderr);
     const kit = made.stdout.trim(), log = join(root, "ran"), hits = [], refused = [];
     let died = null;
-    const env = { PATH: process.env.PATH, HOME: join(root, "home"), GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
+    const env = gitEnv(root);
     const ran = () => (existsSync(log) ? readFileSync(log, "utf8").length : 0);
     const exec = async (cmd, args, { cwd } = {}) => {
       if (died) throw new Error(died);

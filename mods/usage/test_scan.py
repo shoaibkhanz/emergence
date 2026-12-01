@@ -366,6 +366,7 @@ class OutputTest(unittest.TestCase):
         self.repo = tempfile.mkdtemp()
         g = lambda *a: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True)
         g("init", "-q"); g("config", "user.email", "me@example.com"); g("config", "user.name", "me")
+        g("config", "maintenance.auto", "false"); g("config", "gc.auto", "0")  # a commit starts nothing in the background
         with open(os.path.join(self.repo, "a.txt"), "w") as f: f.write("1\n2\n3\n")
         g("add", "."); g("commit", "-qm", "one")
         with open(os.path.join(self.repo, "b.txt"), "w") as f: f.write("x\ny\n")
