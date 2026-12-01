@@ -1,51 +1,43 @@
-// A picked file's diff in Changes, read by real Git in throwaway repos (changes-setup.js says how the rest works). They're
-// in this file's own temporary folder, with their own HOME and Git config, and none of the GIT_* variables set outside.
+// A picked file's diff in Changes, read by real Git in throwaway repos (changes-setup.js says how, and how the rest works).
 import { describe, test, expect, beforeEach, afterEach, afterAll } from "bun:test";
-import { mkdtempSync, mkdirSync, realpathSync, readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { w, view, cx, kindOf, settle, draw, open, c, d, picked, click, pick, says, rowsOf, begin, end } from "./changes-setup.js";
+import { w, view, cx, kindOf, settle, draw, open, c, d, picked, click, pick, says, rowsOf, realGit, everything, begin, end } from "./changes-setup.js";
 import { words } from "../sidebar-setup.js";
 
+const real = realGit(), { home, run, git, put, config, repo, commit } = real;
 beforeEach(begin);
 afterEach(end);
+afterAll(real.remove);
+
+async function openReal(dir) {
+  const before = everything(dir);
+  await open({ cwd: dir, exec: async (args, { cwd }) => run(cwd, args) });
+  expect(everything(dir)).toEqual(before); // its first reads wrote nothing: a plain status would rewrite the index
+  expect(c().cur.id).toEqual({ repo: dir, machine: null });
+}
+// Picks a file, and checks that reading it, and the list, wrote nothing at all. → what it draws, or says instead.
+async function reads(dir, path) {
+  const before = everything(dir);
+  await pick(path);
+  view.refreshChanges(cx);
+  await settle();
+  const after = everything(dir);
+  expect([path, after]).toEqual([path, before]);
+  expect(after.filter(([name]) => name.endsWith(".lock"))).toEqual([]);
+  const f = picked();
+  expect(f.file).toBe(path);
+  expect(c().cur.error ?? f.error ?? null).toBeNull();
+  return f.say ?? (f.binary ? words(draw()).find((x) => x.startsWith("Binary")) : f.rows.filter((r) => r.kind !== "hunk").map((r) => ({ add: "+", del: "-", context: " " })[r.kind] + r.text).join("|"));
+}
+async function readsAll(dir, paths) {
+  const got = {};
+  for (const path of paths) got[path] = await reads(dir, path);
+  return got;
+}
 
 describe("a picked file's diff, read by real Git", () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "changes-view-")));
-  afterAll(() => rmSync(home, { recursive: true, force: true }));
-  const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CEILING_DIRECTORIES: home, LC_ALL: "C",
-    ...Object.fromEntries(["AUTHOR", "COMMITTER"].flatMap((who) => [[`GIT_${who}_NAME`, "t"], [`GIT_${who}_EMAIL`, "t@example.invalid"]])) };
-  const run = (cwd, args) => { const r = Bun.spawnSync(["git", ...args], { cwd, env, stdin: "ignore" }); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }; };
-  const git = (cwd, ...args) => { const r = run(cwd, args); if (r.code) throw new Error(`git ${args.join(" ")}: ${r.stderr}`); return r.stdout; };
-  // Every file and link in a folder, .git's too, with what's in it.
-  const everything = (dir) => readdirSync(dir, { recursive: true }).sort().map((name) => {
-    const at = join(dir, name), s = lstatSync(at);
-    return [name, s.isSymbolicLink() ? readlinkSync(at) : s.isFile() ? Bun.hash(readFileSync(at)).toString() : "folder"];
-  });
-  const repo = (name) => { const dir = join(home, name); mkdirSync(dir); git(dir, "init", "-q", "-b", "main"); return dir; };
-  const put = (dir, files) => { for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text); };
-  async function openReal(dir) {
-    const before = everything(dir);
-    await open({ cwd: dir, exec: async (args, { cwd }) => run(cwd, args) });
-    expect(everything(dir)).toEqual(before); // its first reads wrote nothing: a plain status would rewrite the index
-    expect(c().cur.id).toEqual({ repo: dir, machine: null });
-  }
-  // Picks a file, and checks that reading it, and the list, wrote nothing at all. → what it draws, or says instead.
-  async function reads(dir, path) {
-    const before = everything(dir);
-    await pick(path);
-    view.refreshChanges(cx);
-    await settle();
-    const after = everything(dir);
-    expect([path, after]).toEqual([path, before]);
-    expect(after.filter(([name]) => name.endsWith(".lock"))).toEqual([]);
-    const f = picked();
-    expect(f.file).toBe(path);
-    expect(c().cur.error ?? f.error ?? null).toBeNull();
-    return f.say ?? (f.binary ? words(draw()).find((x) => x.startsWith("Binary")) : f.rows.filter((r) => r.kind !== "hunk").map((r) => ({ add: "+", del: "-", context: " " })[r.kind] + r.text).join("|"));
-  }
-
-  test("every kind of file, each showing exactly itself, and nothing is ever written", async () => {
+  test("every kind of file, each showing exactly itself, and these reads write nothing", async () => {
     const dir = repo("kinds"), tracked = ["both", "x", ":(top)x", "a.js", "*.js", "-n", "gone", "touched"];
     put(dir, { ...Object.fromEntries(tracked.map((f) => [f, `${f} 1\n`])), logo: Buffer.from([0, 1]), "t.x": "one\n", ".gitattributes": "*.x diff=up\n" });
     git(dir, "--literal-pathspecs", "add", "--", ...tracked, "logo", "t.x", ".gitattributes");
@@ -72,22 +64,22 @@ describe("a picked file's diff, read by real Git", () => {
       gone: "-gone 1", "t.x": "-one|+two", "-": "+dash", "café.txt": "+coffee", "line\nbreak": "+two lines", null: "+a file",
       empty: "Empty file", "inner/": "A separate Git repo", huge: "Too large to preview", logo: "Binary file not shown.", "new.bin": "Binary file not shown.",
       link: "A folder, or a link to one", "link-2": "A folder, or a link to one" };
-    const got = {};
-    for (const path of Object.keys(wants)) got[path] = await reads(dir, path);
-    expect(got).toEqual(wants);
+    expect(await readsAll(dir, Object.keys(wants))).toEqual(wants);
     expect(d().files.map((f) => f.file).sort()).toEqual(Object.keys(wants).sort()); // "touched" isn't listed: nothing changed in it
     expect(words(draw())).not.toContain("SECRET");
   });
 
   test("a conflict shows its diff with HEAD, and says so in words", async () => {
     const dir = repo("conflict");
-    const commit = (files, message) => { put(dir, files); git(dir, "add", "-A"); git(dir, "commit", "-qm", message); };
-    commit({ f: "base\n", kept: "base\n" }, "base");
+    put(dir, { f: "base\n", kept: "base\n" });
+    commit(dir);
     git(dir, "switch", "-qc", "side");
     git(dir, "rm", "-q", "kept");
-    commit({ f: "side\n" }, "side");
+    put(dir, { f: "side\n" });
+    commit(dir);
     git(dir, "switch", "-q", "main");
-    commit({ f: "main\n", kept: "main\n" }, "main");
+    put(dir, { f: "main\n", kept: "main\n" });
+    commit(dir);
     expect(run(dir, ["merge", "side"]).code).toBe(1);
     await openReal(dir);
     expect(rowsOf()).toEqual([["U", "Conflict", "f"], ["U", "Conflict", "kept"]]);
@@ -109,8 +101,7 @@ describe("a picked file's diff, read by real Git", () => {
     expect([await reads(dir, "staged"), await reads(dir, "fresh")]).toEqual(["+2", "+new"]);
     rmSync(join(dir, "fresh"));
     put(dir, { gone: "1\n" });
-    git(dir, "add", "-A");
-    git(dir, "commit", "-qm", "first");
+    commit(dir);
     put(dir, { staged: "3\n", added: "1\n" });
     git(dir, "add", "-A");
     put(dir, { staged: "2\n" });
@@ -131,4 +122,42 @@ describe("a picked file's diff, read by real Git", () => {
     await click("changes-retry");
     expect([picked().file, says().includes("error: Could not access './f'")]).toEqual(["g", false]); // the list moved on
   });
+});
+
+describe("a file's whole change, and only its own, whatever the person's prefix settings", () => {
+  const PREFIXES = [["diff.mnemonicPrefix", "true"], ["diff.noprefix", "true"], ["diff.srcPrefix", "zz/"], ["diff.dstPrefix", "yy/"]];
+  const cases = [false, true].flatMap((staged) => [["no setting"], ...PREFIXES].map(([key, value]) => [key, staged ? "staged" : "not staged", value]));
+  test.each(cases)("%s, %s: a file and a link swapped, a new mode, and a file and a folder swapped", async (key, staged, value) => {
+    const dir = repo(`swaps ${key} ${staged}`);
+    put(dir, { f: "a file\n", mode: "same\n", "p/x": `${"y".repeat(99)}\n`.repeat(5000), q: "q, a file\n", to: "" });
+    symlinkSync("to", join(dir, "link"));
+    commit(dir);
+    if (value) config(`[diff]\n\t${key.slice("diff.".length)} = ${value}\n`);
+    for (const path of ["f", "link", "p", "q"]) rmSync(join(dir, path), { recursive: true });
+    symlinkSync("to", join(dir, "f"));
+    put(dir, { link: "not a link\n", p: "p, a file\n", "q/x": "in q\n" });
+    chmodSync(join(dir, "mode"), 0o755);
+    if (staged === "staged") git(dir, "add", "-A");
+    await openReal(dir);
+    const wants = { f: "-a file|+to", link: "-to|+not a link", mode: "", p: "+p, a file", "p/x": "Too large to preview", q: "-q, a file", "q/x": "+in q" };
+    expect(await readsAll(dir, Object.keys(wants))).toEqual(wants);
+    expect(d().files.map((f) => f.file)).toEqual(Object.keys(wants));
+    await pick("link");
+    expect([picked().status, picked().additions, picked().deletions, picked().rows.map((r) => r.hunk)]).toEqual(["modified", 1, 1, [0, 0, 1, 1]]);
+    await pick("mode");
+    expect(says()).toContain("No text changes.");
+    config();
+  }, 20000);
+
+  test.each([["true"], ["false"]])("with core.quotePath %s, each name Git quotes: tracked and not", async (quote) => {
+    const dir = repo(`names ${quote}`), names = ["bell\x07", "b\bv\vf\f", "t\tn\nr\r", "\"q\"", "back\\slash", "\\a", "\x01\x7f", "a b/c b/a b/c", "x b/x", "café", "日本\t語", " lead", "trail ", "%41", "é"];
+    git(dir, "config", "core.quotePath", quote);
+    put(dir, { seed: "", ...Object.fromEntries(names.map((name) => [name, "old\n"])) });
+    commit(dir);
+    put(dir, Object.fromEntries(names.flatMap((name) => [[name, "new\n"], [`${name}2`, "fresh\n"]])));
+    await openReal(dir);
+    const listed = d().files.map((f) => f.file);
+    expect(listed.length).toBe(names.length * 2);
+    expect(await readsAll(dir, listed)).toEqual(Object.fromEntries(listed.map((name) => [name, name.endsWith("2") ? "+fresh" : "-old|+new"])));
+  }, 20000);
 });

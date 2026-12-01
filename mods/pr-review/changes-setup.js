@@ -1,6 +1,10 @@
-// What Changes' tests share (changes-view.test.js, changes-git.test.js): PR review through its real init(), with
-// stand-ins for Herdr's modules (mods/stand-ins.js), what Herdr and Git answer, and how to use what's drawn. Not a test.
+// What Changes' tests share (changes-view.test.js, changes-read.test.js, changes-git.test.js): PR review through its real
+// init(), with stand-ins for Herdr's modules (mods/stand-ins.js), what Herdr and Git answer (or real Git, realGit), and
+// how to use what's drawn. Not a test.
 import { setSystemTime } from "bun:test";
+import { mkdtempSync, mkdirSync, realpathSync, readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { stand, colors, initCx, textBox } from "../stand-ins.js";
 import { byId, inside, tick, val, words } from "../sidebar-setup.js";
 import { READ } from "./git-read.js";
@@ -57,6 +61,32 @@ export const later = async (ms) => { setSystemTime(Date.now() + ms); cx.every(10
 export const says = () => words(draw());
 export const rowsOf = () => inside(byId(draw(), "changes-files")).map((row) => words(row));
 export const hold = () => { let answer; const p = new Promise((r) => { answer = r; }); return Object.assign(p, { answer }); };
+
+// Real Git, in throwaway repos only. They're all in one temporary folder, which is also HOME: its .gitconfig is the
+// global config. There's no system config, and no other GIT_* variable. Call remove() once the tests are done.
+export function realGit() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "changes-git-")));
+  // Who runs it: their own HOME in there, if not this one.
+  const run = (cwd, args, who = home) => {
+    if (![cwd, who].every((dir) => `${dir}/`.startsWith(`${home}/`))) throw new Error(`outside the test's folder: ${cwd}, ${who}`);
+    const r = Bun.spawnSync(["git", ...args], { cwd, env: { PATH: process.env.PATH, HOME: who, GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" }, stdin: "ignore", timeout: 15000 });
+    return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+  };
+  const git = (cwd, ...args) => { const r = run(cwd, args); if (r.code) throw new Error(`git ${args.join(" ")}: ${r.stderr}`); return r.stdout; };
+  const put = (dir, files) => { for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), text); } };
+  const config = (more = "") => put(home, { ".gitconfig": `[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n[maintenance]\n\tauto = false\n${more}` });
+  config();
+  return { home, run, git, put, config, remove: () => rmSync(home, { recursive: true, force: true }),
+    repo: (name) => { const dir = join(home, name); mkdirSync(dir, { recursive: true }); git(dir, "init", "-q"); return dir; },
+    commit: (dir, message = "1") => { git(dir, "add", "-A"); git(dir, "commit", "-qm", message); } };
+}
+
+// Every file, link and folder in a folder, .git's too: what's in it, and when it was last changed. A folder's time shows
+// a file that came and went. Reading a split index changes its sharedindex file's time, so that one's is left out (M6).
+export const everything = (dir) => readdirSync(dir, { recursive: true }).sort().map((name) => {
+  const at = join(dir, name), s = lstatSync(at);
+  return [name, s.isSymbolicLink() ? readlinkSync(at) : s.isFile() ? Bun.hash(readFileSync(at)).toString() : "folder", /(^|\/)sharedindex\.[^/]*$/.test(name) ? null : s.mtimeMs];
+});
 
 // For each test file's beforeEach and afterEach.
 export function begin() {

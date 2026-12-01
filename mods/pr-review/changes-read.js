@@ -312,10 +312,7 @@ export const changesReads = {
     const of = { ...f, path: f.file }, plan = diffOf(of, s.oid);
     let got = plan;
     try {
-      if (!plan.say) {
-        const answer = await run(current, s.id, plan.args), drawn = drawnDiff(of, plan, answer);
-        got = drawn.say ? drawn : { ...drawn, text: answer.stdout };
-      }
+      if (!plan.say) got = drawnDiff(of, plan, await run(current, s.id, plan.args));
     } catch (e) { got = { error: why(e) }; }
     if (current() && s.showing === showing) putDiff(s.diffs.get(ENTRY), f.file, got);
   },

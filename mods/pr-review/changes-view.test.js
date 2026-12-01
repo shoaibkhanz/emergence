@@ -19,7 +19,7 @@ describe("what's read, and when", () => {
     expect(ran("diff")).toEqual([]);
     expect(says()).toContain("Pick a file to see its changes.");
     await pick("lib/b.js");
-    const plain = ["--no-color", "--no-ext-diff", "--no-textconv"];
+    const plain = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
     expect(ran("diff")).toEqual([{ args: [...READ, "--literal-pathspecs", "diff", ...plain, "--no-renames", "HEAD", "--", "lib/b.js"], ...at("/r/shop") }]);
     await pick("new.js");
     expect(ran("diff").at(-1).args).toEqual([...READ, "--literal-pathspecs", "diff", "--no-index", ...plain, "--", "/dev/null", "./new.js"]);

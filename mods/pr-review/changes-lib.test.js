@@ -177,11 +177,12 @@ describe("agentsIn", () => {
 
 describe("a file's diff", () => {
   const file = (path, letter = "M", untracked = false) => ({ path, letter, untracked });
+  const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
   test("what's read, or what's said with nothing read", () => {
-    expect(diffOf(file("-n"), "abc")).toEqual({ noIndex: false, args: ["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "HEAD", "--", "-n"] });
+    expect(diffOf(file("-n"), "abc")).toEqual({ noIndex: false, args: ["--literal-pathspecs", "diff", ...PLAIN, "--no-renames", "HEAD", "--", "-n"] });
     expect(diffOf(file("gone", "D"), "abc").args.slice(-3)).toEqual(["HEAD", "--", "gone"]);
     expect(diffOf(file("clash", "U"), "abc").args.slice(-3)).toEqual(["HEAD", "--", "clash"]);
-    const fresh = { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "/dev/null", "./-"] };
+    const fresh = { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", ...PLAIN, "--", "/dev/null", "./-"] };
     expect(diffOf(file("-", "A", true), "abc")).toEqual(fresh);
     expect(diffOf(file("-", "M"), null)).toEqual(fresh); // no commits
     expect(diffOf(file("gone", "D"), null)).toEqual({ say: "Deleted before its first commit" });
@@ -221,9 +222,53 @@ describe("a file's diff", () => {
     expect(drawnDiff(file("f"), fresh, answer(1, diff("a/./f b/./f", "new file mode 100644", "")))).toEqual({ say: "Empty file" });
     expect(drawnDiff(file("f"), tracked, answer(0, diff("a/f b/f", "new file mode 100644", "")))).toEqual({ say: "Empty file" });
     expect(drawnDiff(file("f"), tracked, answer(0, "Submodule f 1..2:\n"))).toEqual({ say: "No preview" });
-    expect(drawnDiff(file("f"), tracked, answer(0, NEW.padEnd(400001, "x")))).toEqual({ say: "Too large to preview" });
-    expect(drawnDiff(file("f"), tracked, answer(0, NEW.padEnd(400000, "x")))).toMatchObject({ additions: 1 });
+    expect(drawnDiff(file("n"), tracked, answer(0, MADE.padEnd(400001, "x")))).toEqual({ say: "Too large to preview" });
+    expect(drawnDiff(file("n"), tracked, answer(0, MADE.padEnd(400000, "x")))).toMatchObject({ additions: 1 });
     expect(drawnDiff(file("f"), tracked, answer(0, diff("a/f b/f", "Binary files a/f and b/f differ", "")))).toMatchObject({ binary: true, rows: [] });
     expect(drawnDiff(file("f"), tracked, answer(0, diff("a/f b/f", "old mode 100644", "new mode 100755", "")))).toMatchObject({ status: "modified", rows: [] });
+  });
+
+  const MADE = NEW.replaceAll("./n", "n"), tracked = { noIndex: false };
+  const gone = (header, ...lines) => diff(header, "deleted file mode 100644", `--- ${header.split(" ")[0]}`, "+++ /dev/null", `@@ -1,${lines.length} +0,0 @@`, ...lines.map((l) => `-${l}`), "");
+  const own = (path, stdout) => drawnDiff(file(path), tracked, answer(0, stdout));
+  test("every patch of this path is one file's: its hunks numbered on, its counts added up", () => {
+    const got = own("n", gone("a/n b/n", "one", "two") + MADE);
+    expect(got).toMatchObject({ status: "modified", binary: false, additions: 1, deletions: 2, text: gone("a/n b/n", "one", "two") + MADE });
+    expect(got.rows.map((r) => [r.kind, r.hunk, r.old, r.new])).toEqual([["hunk", 0, null, null], ["del", 0, 1, null], ["del", 0, 2, null], ["hunk", 1, null, null], ["add", 1, null, 1]]);
+    const binary = diff("a/n b/n", "deleted file mode 100644", "Binary files a/n and /dev/null differ", "");
+    expect(own("n", binary + MADE)).toMatchObject({ status: "modified", binary: true, additions: 1, rows: [] });
+    expect(own("n", gone("a/n b/n", "one"))).toMatchObject({ status: "deleted", deletions: 1 }); // only one: its own status
+  });
+  test("another path's patch is never drawn, and doesn't count in the limits", () => {
+    const other = gone("a/n/x b/n/x", "NOT THIS"), mine = { additions: 1, deletions: 0, rows: [{ kind: "hunk" }, { text: "hi" }], text: MADE };
+    expect(own("n", other + MADE)).toMatchObject(mine);
+    expect(own("n", MADE + other)).toMatchObject({ ...mine, text: MADE.slice(0, -1) });
+    expect(own("n", gone("a/n/x b/n/x", "y".repeat(400000)) + MADE)).toMatchObject(mine);
+    expect(own("n", gone("a/n/x b/n/x", ...Array(20001).fill("y")) + MADE)).toMatchObject(mine);
+    expect(own("n", gone("a/n/x b/n/x", "y".repeat(2796203)) + MADE)).toEqual({ say: "Too large to preview" }); // it may be cut off
+    expect(own("n", other)).toEqual({ say: "No preview" });
+    expect(drawnDiff(file("n"), { noIndex: true }, answer(1, MADE))).toEqual({ say: "No preview" }); // it isn't ./n
+    for (const end of ["\r", " ", " "]) // only a line feed ends a line
+      expect(own("n", MADE.replace("+hi", `+hi${end}diff --git a/n/x b/n/x`))).toMatchObject({ additions: 1, rows: [{}, { text: `hi${end}diff --git a/n/x b/n/x` }] });
+  });
+  test("a path is taken from the header's two equal halves, with Git's quoting undone exactly", () => {
+    const named = (header) => MADE.replace("a/n b/n", header);
+    const names = [["a b/c", "a/a b/c b/a b/c"], ["x b/x", "a/x b/x b/x b/x"], [" ", "a/  b/ "], ["%41", "a/%41 b/%41"], ["a\x07b\bc\vd\fe", "\"a/a\\ab\\bc\\vd\\fe\" \"b/a\\ab\\bc\\vd\\fe\""],
+      ["t\tn\nr\r\"\\", "\"a/t\\tn\\nr\\r\\\"\\\\\" \"b/t\\tn\\nr\\r\\\"\\\\\""], ["café\x01%", "\"a/caf\\303\\251\\001%\" \"b/caf\\303\\251\\001%\""], ["日本\t", "\"a/日本\\t\" \"b/日本\\t\""],
+      ["\\a", "\"a/\\\\a\" \"b/\\\\a\""], ["\\101", "\"a/\\\\101\" \"b/\\\\101\""]];
+    for (const [path, header] of names) expect([header, own(path, named(header))]).toMatchObject([header, { additions: 1 }]);
+    for (const [path, header] of [["aab", "\"a/a\\ab\" \"b/a\\ab\""], ["c", "a/a b/c b/a b/c"], ["n", "a/n b/n b/n"]]) expect([header, own(path, named(header))]).toEqual([header, { say: "No preview" }]);
+  });
+  test("if any header can't be read for certain, there's no preview", () => {
+    for (const header of ["a/m b/n", "a/nb/n", "n n", "x/n y/n", "b/n a/n", "\"a/n\" b/n", "\"a/\\q\" \"b/\\q\"", "\"a/\\377\" \"b/\\377\"", "\"a/\\400\" \"b/\\400\"", "\"a/\"n\" \"b/\"n\"", ""])
+      expect([header, own("n", MADE + gone(header, "?"))]).toEqual([header, { say: "No preview" }]);
+  });
+  test("over 20,000 rows, hunk headers too, it's too large: counted before any is kept", () => {
+    const long = (n) => MADE.replace("+hi\n", `${"+\n".repeat(n - 1)}\\ No newline at end of file\n`);
+    expect(own("n", long(20000)).rows.length).toBe(20000);
+    expect(own("n", long(20001))).toEqual({ say: "Too large to preview" });
+    const two = (n) => gone("a/n b/n", ...Array(9999).fill("-- x")) + long(n); // lines like a header's
+    expect(own("n", two(10000)).rows.length).toBe(20000);
+    expect(own("n", two(10001))).toEqual({ say: "Too large to preview" });
   });
 });

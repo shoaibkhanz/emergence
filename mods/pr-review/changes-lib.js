@@ -3,7 +3,7 @@
 import { parseDiff } from "./lib.js";
 
 const MAX_FILES = 1000;
-const MAX_DIFF = 400000; // characters
+const MAX_DIFF = 400000, MAX_ROWS = 20000; // in a file: its characters, and its rows (hunk headers too)
 // Fields before the path (the kind included) in `git status --porcelain=v2 -z`: "1 XY sub mH mI mW hH hI path", "2 XY sub mH mI mW hH hI Xscore path" + old path
 // as the next NUL field, "u XY sub m1 m2 m3 mW h1 h2 h3 path", "? path".
 const BEFORE_PATH = { 1: 8, 2: 9, u: 10, "?": 1 };
@@ -89,27 +89,75 @@ export const complete = (stdout, { nul = false } = {}) => stdout.length * 3 < EX
 // null in a repo with no commits. Paths are literal, after --; --no-index gets ./ first, so "-" isn't standard input.
 // --no-textconv: a driver that caches its text (diff.<driver>.cachetextconv) would write refs/notes/textconv.
 const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv"];
+// The names in each patch's header start a/ and b/, as patchPath needs, whatever the person's diff.*Prefix settings say.
+const PREFIXES = ["--src-prefix=a/", "--dst-prefix=b/"];
 export function diffOf({ path, letter, untracked }, oid) {
   if (path.endsWith("/")) return { say: "A separate Git repo" };
   if (!oid && letter === "D") return { say: "Deleted before its first commit" };
-  if (untracked || !oid) return { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", ...PLAIN, "--", "/dev/null", `./${path}`] };
-  return { noIndex: false, args: ["--literal-pathspecs", "diff", ...PLAIN, "--no-renames", "HEAD", "--", path] };
+  if (untracked || !oid) return { noIndex: true, args: ["--literal-pathspecs", "diff", "--no-index", ...PLAIN, ...PREFIXES, "--", "/dev/null", `./${path}`] };
+  return { noIndex: false, args: ["--literal-pathspecs", "diff", ...PLAIN, ...PREFIXES, "--no-renames", "HEAD", "--", path] };
 }
 
-// That read's answer, to draw: its lines, or what to say instead ({ say }). Throws Git's first line if it failed.
+// A diff's patches, each from its header. Only a line feed ends a line, so nothing in a file's lines can look like one.
+const HEADER = "diff --git ";
+const patchesIn = (stdout) => `\n${stdout}`.split(`\n${HEADER}`).slice(1).map((patch) => HEADER + patch);
+
+// A name with Git's quoting (as in C) undone exactly, or null if it can't be. lib.js's unquote gets some escapes wrong.
+const ESCAPED = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+function unquoted(name) {
+  if (!name.startsWith('"')) return name;
+  if (!/^"(?:[^"\\]|\\[0-3][0-7]{2}|\\[abtnvfr"\\])*"$/.test(name)) return null;
+  const bytes = (text, code) => (!code ? encodeURIComponent(text) : code.length === 1 ? encodeURIComponent(ESCAPED[code])
+    : `%${Number.parseInt(code, 8).toString(16).padStart(2, "0")}`);
+  try { return decodeURIComponent(name.slice(1, -1).replace(/\\(\d{3}|.)|[^\\]+/g, bytes)); } catch { return null; } // it isn't UTF-8
+}
+
+// The path in a patch's header, or null if that isn't certain. Without renames, its two names are the same after a/ and
+// b/, so each is exactly half, whatever is in them.
+function patchPath(patch) {
+  const names = patch.split("\n", 1)[0].slice(HEADER.length), half = (names.length - 1) / 2;
+  const from = names[half] === " " ? unquoted(names.slice(0, half)) : null, path = from?.slice(2);
+  return from === `a/${path}` && unquoted(names.slice(half + 1)) === `b/${path}` ? path : null;
+}
+
+// How many rows parseDiff would make of a patch, without making any.
+function rowCount(patch) {
+  let n = 0;
+  for (let at = patch.indexOf("\n@@ "); at >= 0; at = patch.indexOf("\n", at + 1)) if (["@", "+", "-", " "].includes(patch[at + 1])) n++;
+  return n;
+}
+
+// One file's patches as one. There are two when its type changes: it's deleted, then added. Hunks are numbered on, and
+// rows are numbered by their place.
+function joined(parts) {
+  const sum = (key) => parts.reduce((n, part) => n + part[key], 0), binary = parts.some((part) => part.binary);
+  const numbered = ({ rows }, i) => {
+    const before = parts.slice(0, i).flatMap((part) => part.rows).filter((r) => r.kind === "hunk").length;
+    return rows.map((r) => ({ ...r, hunk: r.hunk + before }));
+  };
+  return { status: parts.length > 1 ? "modified" : parts[0].status, binary, additions: sum("additions"), deletions: sum("deletions"),
+    rows: binary ? [] : parts.length > 1 ? parts.flatMap(numbered) : parts[0].rows };
+}
+
+// That read's answer, to draw: its lines and its own part of the answer (text), or what to say instead ({ say }). Throws
+// Git's first line if it failed. Other paths' patches are left out: given a path that's been both a file and a folder,
+// Git prints those of what's in the folder too.
 // --no-index answers 1 for a difference, and prints it. It also answers 1 when it can't read the file, and prints
 // nothing. Given a folder, or a link to one, it reads a file named "null" in there (after /dev/null): never show that.
 export function drawnDiff({ path, letter }, { noIndex }, { code, stdout, stderr }) {
-  const inside = `./${path}/null`, folder = { say: "A folder, or a link to one" }, large = { say: "Too large to preview" };
+  const name = noIndex ? `./${path}` : path, inside = `${name}/null`;
+  const folder = { say: "A folder, or a link to one" }, large = { say: "Too large to preview" };
   const worked = code === 0 || (noIndex && code === 1 && stdout);
   if (worked && !complete(stdout)) return large;
   if (noIndex && stderr.includes(`'${inside}'`)) return folder;
   if (!worked) throw new Error(firstLine(stderr, `Git stopped with code ${code}`));
-  if (stdout.length > MAX_DIFF) return large;
   if (!stdout) return { say: letter === "D" ? "Deleted before its first commit" : "Same as the last commit" };
-  const f = parseDiff(stdout)[0];
-  if (!f) return { say: "No preview" };
-  if (noIndex && f.path.endsWith(inside)) return folder;
+  const patches = patchesIn(stdout), paths = patches.map(patchPath), own = patches.filter((_, i) => paths[i] === name);
+  if (noIndex && paths.includes(inside)) return folder;
+  if (!own.length || paths.includes(null)) return { say: "No preview" };
+  const text = own.join("\n");
+  if (text.length > MAX_DIFF || own.reduce((n, patch) => n + rowCount(patch), 0) > MAX_ROWS) return large;
+  const f = joined(parseDiff(text));
   if (f.status === "added" && !f.rows.length && !f.binary) return { say: "Empty file" };
-  return { status: f.status, binary: f.binary, additions: f.additions, deletions: f.deletions, rows: f.rows };
+  return { ...f, text };
 }
