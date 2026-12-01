@@ -344,6 +344,9 @@ test("↵ and Delete… wait for each ticked worktree's `status` and commits che
       expect([command, end, ticked, tries(view)]).toEqual([command, end, ticked, READY]); // never stuck
     }
   }
+  const { view, done } = checked([[CLEAN, count(0)]]);
+  await done;
+  for (const one of ["counts", "only"]) expect([one, tries(Object.assign(Object.create(view), { [one]: {} }))]).toEqual([one, WAITS]); // each by itself, whatever order they run in
 });
 
 test("every read runs on the worktree's own machine, and so will its delete", async () => {
