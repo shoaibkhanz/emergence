@@ -123,27 +123,33 @@ export const changesReads = {
 
   // ---- keeping it up to date ----
 
-  // Drawn: its tab is chosen, the panel shows it, with no window over it (yields), in a Herdr window that's in sight.
-  changesLive() { return Boolean(this.changesOn) && this.shown() && !this.yields() && herdrWindow()?.visible !== false; },
+  // Another tab that uses the pane's worktree (changesPane.cur) shows, or stops showing. Changes follows it anyway, while
+  // it's on. Nothing but the pane's folder is read for this.
+  followWorktree(on, cx) { this.followOn = on; this.syncChanges(cx); },
 
-  // Asked just before anything starts, and after each wait: whether it's drawn. If it isn't, its visit ends, and the
-  // pane's folder is asked about again once it's shown. The 1 s timer may be up to a second late to notice.
-  changesMayRun() {
-    if (this.changesLive()) return true;
-    this.changesPane.folder = null;
-    this.endVisit();
-    return false;
+  // Drawn: its tab is chosen, the panel shows it, with no window over it (yields), in a Herdr window that's in sight.
+  followLive() { return Boolean(this.changesOn || this.followOn) && this.shown() && !this.yields() && herdrWindow()?.visible !== false; },
+
+  // Asked just before anything starts, and after each wait: whether a tab that follows the worktree is drawn. If none is,
+  // the pane's folder is asked about again once one is. The 1 s timer may be up to a second late to notice. Changes'
+  // visit ends then too, or once only another tab follows it.
+  followMayRun() {
+    const live = this.followLive();
+    if (!live) this.changesPane.folder = null;
+    if (!live || !this.changesOn) this.endVisit();
+    return live;
   },
 
-  staysOn(visit) { return this.changesMayRun() && this.changesPane.visit === visit; },
+  staysOn(visit) { return this.followMayRun() && this.changesPane.visit === visit; },
 
-  // Called by each draw, every second, and when the worktree changes: while Changes isn't drawn, nothing runs. A visit
-  // is one stay on one worktree: an answer asked for in another is dropped. One that still isn't ready when its next
-  // read is due has lost its wait, so it's started again.
+  // Called by each draw, every second, and when the worktree changes: while no tab that follows it is drawn, nothing
+  // runs, and only Changes has visits. A visit is one stay on one worktree: an answer asked for in another is dropped.
+  // One that still isn't ready when its next read is due has lost its wait, so it's started again.
   syncChanges(cx) {
     const c = this.changesPane;
-    if (!this.changesMayRun()) return;
+    if (!this.followMayRun()) return;
     this.followFocus(cx);
+    if (!this.changesOn) return;
     const due = Date.now() >= c.visit?.due;
     if ((c.visit?.s ?? null) !== c.cur || (due && !c.visit.ready)) {
       this.endVisit();
@@ -208,7 +214,7 @@ export const changesReads = {
   // While another check waits, this one's answer is old, even for the same folder.
   checkFolder(cx) {
     const c = this.changesPane, { folder } = c, lane = c.lanes.folder;
-    if (folder !== null) this.inLane(c, "folder", () => this.changesMayRun() && !lane.again, (current, cx) => this.readFolder(folder, current, cx), cx);
+    if (folder !== null) this.inLane(c, "folder", () => this.followMayRun() && !lane.again, (current, cx) => this.readFolder(folder, current, cx), cx);
   },
 
   // A pin ends when that's another worktree than when it was set, but only if the folder, or the repo found there, isn't
@@ -238,7 +244,7 @@ export const changesReads = {
       Object.assign(c, { cur, bar: null, picking: false });
     }
     this.syncChanges(cx);
-    if (this.changesLive()) cx.notify();
+    if (this.followLive()) cx.notify();
   },
 
   // Find ends though nobody closed it. Its box lets go of the keyboard if it has it (else blur() does nothing), and the
@@ -270,7 +276,7 @@ export const changesReads = {
     Object.assign(lane, { busy: false, token: null });
     if (lane.again && owner === c) this.checkFolder(cx);
     else if (lane.again && owner === c.visit?.s) this.readChanges(kind, cx);
-    if (this.changesLive()) cx.notify();
+    if (this.followLive()) cx.notify();
   },
 
   // Every second, drawn or not. Herdr ends a command after LIMIT_MS, so a lane that's still busy 5 s later has lost its
