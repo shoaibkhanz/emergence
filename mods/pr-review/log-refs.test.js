@@ -2,7 +2,7 @@ import { setDefaultTimeout, test, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { defaultBase, READ } from "./git-read.js";
+import { defaultBase, parseWorktrees, READ } from "./git-read.js";
 import { findCommit, fingerprint as fingerprintWith, logArgs, readBranches, readLog } from "./log-read.js";
 import { allowed, asks, gitFolder, subcommand, watchText } from "./log-setup.js";
 
@@ -11,6 +11,7 @@ const { ROOT, calls, gitIn, make, manyCommits, newRepo, run } = gitFolder("log-r
 const LIMIT = 8388608; // what Herdr keeps of a program's output, in bytes
 const still = async () => {}; // a pause that does not wait
 const fingerprint = (git, worktrees, pause = still) => fingerprintWith(git, worktrees, pause);
+const TOP = "\ntrue\n.git\n"; // what Git says at the top of an ordinary repo
 
 test("findCommit: a commit by its ID, short or whole, and null for a word, a name, an option or two matches", async () => {
   const { dir, g, commit } = newRepo("find");
@@ -195,7 +196,7 @@ test("fingerprint: a worktree Git can't fully read has an unknown count, never 0
 });
 
 // What fingerprint did at 9ef172b: `status` alone, with the worktree's place never checked first.
-const statusOnly = (dir) => gitIn(dir, (args, answer) => (asks(args, "--show-prefix") ? { code: 0, stdout: "\n", stderr: "" } : answer()));
+const statusOnly = (dir) => gitIn(dir, (args, answer) => (asks(args, "--show-prefix") ? { code: 0, stdout: TOP, stderr: "" } : answer()));
 const stateOf = async (git, path) => JSON.parse(await fingerprint(git, [{ path }]))[1];
 
 test("fingerprint: every kind of working worktree is read as before; a broken one inside another repo is unknown, never that repo's", async () => {
@@ -282,20 +283,56 @@ test("fingerprint: someone else's repo is unknown and runs nothing", async () =>
   expect(existsSync(marker)).toBe(false);
 });
 
-test("fingerprint: each worktree's place is checked first; anything but exactly \"\\n\" with an empty stderr makes it unknown, without status", async () => {
+test("fingerprint: a broken worktree is unknown where Git finds a repo whose work tree is elsewhere, and that repo's own path is still read", async () => {
+  const { dir, g, commit } = newRepo("away");
+  const source = newRepo("away-source"); source.commit("inside");
+  commit("one");
+  g("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", `file://${source.dir}`, "inside");
+  const inside = join(dir, "inside"), files = join(ROOT, "away-files");
+  writeFileSync(join(inside, "new"), "x");
+  const moved = newRepo("away-moved"); const movedHead = moved.commit("moved");
+  mkdirSync(files); writeFileSync(join(files, "new"), "x"); moved.g("config", "core.worktree", files);
+  const listed = (from) => parseWorktrees(make(from, ["worktree", "list", "--porcelain"]))[0].path;
+  expect([listed(moved.dir), listed(inside)]).toEqual([moved.dir, join(dir, ".git/modules/inside")]); // not where their files are
+  expect(await stateOf(gitIn(moved.dir), moved.dir)).toEqual([moved.dir, movedHead, "main", 1]);
+  expect(await stateOf(gitIn(inside), listed(inside))).toEqual([listed(inside), source.g("rev-parse", "HEAD"), "main", 1]);
+
+  const broken = [];
+  for (const [owner, path] of [[dir, join(moved.dir, "wt-broken")], [inside, join(listed(inside), "wt-broken")]]) {
+    make(owner, ["worktree", "add", "-q", "-b", "broken", path]);
+    make(path, ["commit", "-q", "--allow-empty", "-m", "its own"]);
+    rmSync(join(path, ".git"));
+    const start = calls.length;
+    const state = await stateOf(gitIn(owner), path);
+    broken.push([state, calls.slice(start).some((args) => subcommand(args)[0] === "status")]);
+  }
+  expect(broken).toEqual([join(moved.dir, "wt-broken"), join(listed(inside), "wt-broken")].map((path) => [[path, null, null, null], false]));
+});
+
+test("fingerprint: each worktree's place is checked first; any other answer, or anything on stderr, makes it unknown, without status", async () => {
   const status = { code: 0, stdout: `# branch.oid ${"a".repeat(40)}\0# branch.head main\0? new\0`, stderr: "" };
-  const ok = { code: 0, stdout: "\n", stderr: "" };
+  const ok = { code: 0, stdout: TOP, stderr: "" };
   const asked = [];
   const read = (prefix) => stateOf(async (args) => {
     asked.push(subcommand(args)[0] + (asks(args, "--show-prefix") ? " place" : ""));
     if (asks(args, "--show-prefix")) return typeof prefix === "function" ? prefix() : prefix;
     return subcommand(args)[0] === "status" ? status : { code: 0, stdout: "false\n", stderr: "" };
   }, "/w");
-  expect(await read(ok)).toEqual(["/w", "a".repeat(40), "main", 1]);
-  expect(asked.filter((name) => name.endsWith("place") || name === "status")).toEqual(["rev-parse place", "status"]); // in this order
+  const good = [TOP, "\ntrue\n/a/.git/worktrees/w\n", "\nfalse\n.\n", "\nfalse\n.git\n"];
+  for (const stdout of good) {
+    asked.length = 0;
+    expect([stdout, await read({ ...ok, stdout })]).toEqual([stdout, ["/w", "a".repeat(40), "main", 1]]);
+    expect(asked.filter((name) => name.endsWith("place") || name === "status")).toEqual(["rev-parse place", "status"]); // in this order
+  }
   asked.length = 0;
-  const bad = [{ stdout: "trees/w/\n" }, { stdout: "" }, { stdout: "\n\n" }, { stdout: "\n", stderr: "warning: x\n" }, { code: 128 }, { code: 1 }, { code: -1 }, { stderr: undefined }];
-  for (const change of bad) expect([change, await read({ ...ok, ...change })]).toEqual([change, ["/w", null, null, null]]); // not HEAD, not the branch
+  const wrong = [
+    "", "\n", "\n\n", "\ntrue", "\nfalse\n", "\nfalse\n/a/.git\n", "\nfalse\n/a/.git/modules/s\n", "\nfalse\n..\n", "\nfalse\n.", "\nfalse\n.git", "\nfalse\n.\n\n",
+    "\nfalse\n.git/x\n", "true\n.git\n", "trees/w/\ntrue\n/a/.git\n", "trees/w/\nfalse\n.git\n", "\n--is-inside-work-tree\n.git\n", undefined, null,
+  ];
+  const unsure = good.flatMap((stdout) => [{ stderr: "warning: x\n" }, { code: 128 }, { code: 1 }, { code: -1 }, { stderr: undefined }].map((change) => ({ stdout, ...change })));
+  for (const change of [...wrong.map((stdout) => ({ stdout })), ...unsure]) {
+    expect([change, await read({ ...ok, ...change })]).toEqual([change, ["/w", null, null, null]]); // not HEAD, not the branch
+  }
   expect(await read(() => { throw new Error("closed"); })).toEqual(["/w", null, null, null]);
   expect(asked).not.toContain("status"); // it never ran
   // Accepted: between the two commands .git can go, and status then answers for the repo around it. Here that's `status` above.
@@ -307,7 +344,7 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
   let now = 0, most = 0;
   const git = (status, refs = { code: 0, stdout: "a refs/heads/a \n", stderr: "" }) => async (args) => {
     if (subcommand(args)[0] === "for-each-ref") return refs;
-    if (subcommand(args)[0] === "rev-parse") return { code: 0, stdout: asks(args, "--show-prefix") ? "\n" : "false\n", stderr: "" };
+    if (subcommand(args)[0] === "rev-parse") return { code: 0, stdout: asks(args, "--show-prefix") ? TOP : "false\n", stderr: "" };
     most = Math.max(most, ++now);
     await Bun.sleep(1);
     now--;
@@ -335,7 +372,7 @@ test("fingerprint: each status is parsed in its own turn, and only the first 10,
   const texts = { cut: start + "? aaaa\0".repeat(1190000), whole: `${start}? b\0`, failed: start + "? c\0".repeat(1000000), tiny: start };
   expect(texts.cut.length).toBeGreaterThan(LIMIT - 100000);
   const git = async (args) => {
-    if (subcommand(args)[0] !== "status") return { code: 0, stdout: asks(args, "--show-prefix") ? "\n" : "x\n", stderr: "" };
+    if (subcommand(args)[0] !== "status") return { code: 0, stdout: asks(args, "--show-prefix") ? TOP : "x\n", stderr: "" };
     const name = args[args.indexOf("-C") + 1];
     return { code: name === "failed" ? 1 : 0, stdout: texts[name], stderr: "" };
   };
@@ -360,9 +397,23 @@ test("fingerprint: each status is parsed in its own turn, and only the first 10,
   expect(Math.max(...parsed.map(([, length]) => length))).toBeLessThanOrEqual(10000);
   // Only whole rows are parsed, so half a name is never taken for the branch.
   const long = `# branch.oid ${"a".repeat(40)}\0# branch.head ${"b".repeat(12000)}\0${"? x\0".repeat(1000000)}`;
-  const half = await fingerprint(async (args) => ({ code: 0, stdout: subcommand(args)[0] === "status" ? long : asks(args, "--show-prefix") ? "\n" : "x\n", stderr: "" }), [{ path: "/w" }]);
+  const half = await fingerprint(async (args) => ({ code: 0, stdout: subcommand(args)[0] === "status" ? long : asks(args, "--show-prefix") ? TOP : "x\n", stderr: "" }), [{ path: "/w" }]);
   expect(JSON.parse(half)[1]).toEqual(["/w", "a".repeat(40), null, null]);
   await expect(fingerprint(git, worktrees, async () => { throw new Error("closed"); })).rejects.toThrow("closed");
+});
+
+test("read-only: the check of a worktree's place is allowed only whole, and its options nowhere else", () => {
+  const place = ["--show-prefix", "--is-inside-work-tree", "--git-dir"];
+  const all = ["--no-replace-objects", "-C", "/w", "rev-parse", ...place];
+  expect(allowed(all)).toBe(true);
+  for (const option of place) {
+    expect(allowed(all.filter((arg) => arg !== option))).toBe(false);
+    expect(allowed(["-C", "/w", "rev-parse", option])).toBe(false);
+    for (const other of ["rev-parse", "status", "log", "rev-list"]) expect(allowed([other, option])).toBe(false);
+  }
+  for (const more of ["--verify", "--quiet", "--is-shallow-repository", "--git-dir", "--show-toplevel", "HEAD", "--"]) expect(allowed([...all, more])).toBe(false);
+  for (const before of [["--git-dir=/x"], ["--work-tree=/x"], ["-c", "a.b=c"]]) expect(allowed([...before, ...all])).toBe(false);
+  expect(allowed(["-C", "/w", "rev-parse", "--verify", "HEAD"])).toBe(false); // only that command is for another folder
 });
 
 test("read-only: every Git command these tests ran only reads", () => {

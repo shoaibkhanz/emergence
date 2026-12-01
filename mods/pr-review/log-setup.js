@@ -108,12 +108,16 @@ const ALLOWED = {
   "merge-tree": { options: ["--write-tree", "--quiet", "--name-only", "--no-messages", "-z"] },
   remote: { options: [], names: 0 }, // a name could be `remote add`
   "rev-list": { options: ["--branches", "--not", "--remotes", "--max-count=", "--left-right", "--count"] },
-  "rev-parse": { before: ["-C"], options: ["--verify", "--quiet", "--is-shallow-repository", "--show-prefix"] },
+  "rev-parse": { options: ["--verify", "--quiet", "--is-shallow-repository"] }, // and PLACE
   status: { before: ["-C"], options: ["--porcelain=v2", "--branch", "-z", "--untracked-files=all"] },
   "symbolic-ref": { options: ["--short", "-q"], names: 1 }, // a second name would be written
 };
+// The check of a worktree's place: these options are allowed only together, in this command. No other rev-parse can have -C.
+const PLACE = ["rev-parse", "--show-prefix", "--is-inside-work-tree", "--git-dir"];
 export function allowed(args) {
-  const { before, command: [name, ...rest] } = parts(args);
+  const { before, command } = parts(args);
+  if (JSON.stringify(command) === JSON.stringify(PLACE)) return before.every((option) => option === "--no-replace-objects" || option === "-C");
+  const [name, ...rest] = command;
   if (!Object.hasOwn(ALLOWED, name)) return false;
   const { before: first = [], options, names = Infinity } = ALLOWED[name];
   const end = rest.findIndex((arg) => arg === "--end-of-options" || arg === "--");

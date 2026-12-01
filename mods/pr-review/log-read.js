@@ -271,15 +271,23 @@ export async function readBranches(given, base) {
 // were an error, one broken worktree would hide every other change. HEAD comes first, so it's right even when the list
 // of files was cut off. Git can leave files out and still exit with 0, with only a warning (such as a folder it can't
 // open), so the number is known only if it printed nothing to stderr. `ownTurn` waits for a turn that parses no other.
-// If the worktree's own .git is gone, Git would read the repo around it, and `status` would describe that one. So
-// `--show-prefix` runs first: the worktree is its own repo's top only if it prints exactly "\n" (a folder inside another
-// repo prints that repo's path to it). Known limit: the two commands aren't one, so if .git goes away between them
-// `status` can still read the outer repo. A real repo put where the worktree was is read as itself, not as unknown.
+// If the worktree's own .git is gone, Git would read the repo around it, or that repo's work tree somewhere else, and
+// `status` would describe that one. So `rev-parse` runs first, and it must give one of the three answers below.
+// Known limits: the two commands aren't one, so if .git goes away between them `status` can still read the outer repo.
+// Git prints the prefix as it is, so a broken worktree looks like a top if its path in the outer repo starts with
+// "\ntrue\n". It also does if the outer repo's core.worktree is this very folder.
+// A real repo put where the worktree was is read as itself, not as unknown. So before showing a worktree's HEAD, branch
+// or count as its work, the caller must compare its common Git folder with the log's own (Task 3 does). That can't catch
+// a mix-up inside one repo: a .git or a folder that leads to another of its worktrees, or the limits above if the outer
+// repo is the log's own. It can't catch a swap after the check either.
 async function worktreeState(git, path, ownTurn) {
   let answer;
   try {
-    const top = await git(["-C", path, "rev-parse", "--show-prefix"]);
-    if (top.code !== 0 || top.stdout !== "\n" || top.stderr !== "") return [path, null, null, null]; // unknown
+    const { code, stdout, stderr } = await git(["-C", path, "rev-parse", "--show-prefix", "--is-inside-work-tree", "--git-dir"]);
+    const own = stdout.startsWith("\ntrue\n") // the top of a work tree, wherever its Git folder is
+      || stdout === "\nfalse\n.\n" // a Git folder whose files are elsewhere: Git lists a submodule's main checkout as one
+      || stdout === "\nfalse\n.git\n"; // .git is here, but core.worktree says its files are elsewhere
+    if (code !== 0 || stderr !== "" || !own) return [path, null, null, null]; // unknown
     answer = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
   } catch { return [path, null, null, null]; } // unknown
   await ownTurn();
