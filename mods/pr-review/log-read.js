@@ -285,10 +285,11 @@ const commonFolder = ({ code, stdout, stderr }) => (code === 0 && stderr === "" 
 // 2. Whose it is, which catches another repo: one around it, in its place or in its own files, or one that its .git or
 //    commondir leads to. Its common Git folder must be the log's own, in exactly the same text.
 // Known limits. Both paths are Git's own text: if the repo's folder, or one above it, was renamed only in letter case
-// or Unicode form after the worktree was made (or a .git or commondir is written that way by hand), they differ, so the
-// worktree is unknown until the folder is renamed back or the path is corrected. A linked worktree with its own
-// core.worktree elsewhere is unknown too: it can't be told from a broken one. Asking Git again inside the folder it
-// named wouldn't be safe: a Git folder anywhere whose own commondir names this repo's would give this repo's answer.
+// or Unicode form after the worktree was made (or a .git or commondir is written by hand in another spelling of the
+// same folder, such as through /System/Volumes/Data), they differ, so the worktree is unknown until the folder is
+// renamed back or the path is corrected. A linked worktree with its own core.worktree elsewhere is unknown too: it
+// can't be told from a broken one. Asking Git again inside the folder it named wouldn't be safe: a Git folder anywhere
+// whose own commondir names this repo's would give this repo's answer.
 // Neither check catches a mix-up inside the log's own repo. A .git, a link or a commondir that leads to another of its
 // worktrees, to its main Git folder or to any Git folder whose commondir names it gives that one's state; so does a
 // broken worktree if the repo's core.worktree is this very folder. Only the repo's own config is used then, UNLESS it
@@ -329,10 +330,11 @@ async function ownRepo(git) {
 
 // Text that changes when the log would: the refs, whether the repo is shallow (so when its other commits arrive, but not
 // when only some of them do), and each worktree's HEAD and number of changed files. `worktrees` comes from
-// parseWorktrees. A worktree that isn't this repo's is unknown (nulls), and so is every one if this repo's own common
-// Git folder can't be read: no worktree is read then. It rejects when the refs, or whether it's shallow, can't be read:
-// that's unknown, not a change. It never looks at the objects in .git, so a conflict check can't change it. `pause` is
-// the same as readLog's. There's one for each status, and only one at a time, so two are never parsed in the same turn.
+// parseWorktrees. A worktree that isn't this repo's is unknown (nulls), and a submodule is a repo of its own. Every one
+// is unknown if this repo's own common Git folder can't be read: no worktree is read then. It rejects when the refs, or
+// whether it's shallow, can't be read: that's unknown, not a change. It never looks at the objects in .git, so a
+// conflict check can't change it. `pause` is the same as readLog's. There's one for each status, and only one at a
+// time, so two are never parsed in the same turn.
 export async function fingerprint(given, worktrees, pause) {
   const git = asStored(given);
   let turn = Promise.resolve();
