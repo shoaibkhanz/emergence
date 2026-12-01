@@ -1,7 +1,7 @@
 // The Git panel's tabs: the keys on Changes, the header at each width, the window and full size. Through the real init()
 // and render() (tabs-setup.js says how).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { w, view, NOW, hold, begin, end } from "./changes-setup.js";
+import { w, view, cx, NOW, ok, failed, hold, begin, end } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { ONE_COMMIT, did, go, frame, draw, show, copy, press, pick, pickFile, ask, link, key, says, header, forge, ours } from "./tabs-setup.js";
 
@@ -248,6 +248,110 @@ describe("the window, and full size", () => {
     await show();
     const win = await popped();
     expect([win.tab, win.changesPane.cur.id, view.changesPane.cur.id]).toEqual(["changes", { repo: "/r/shop-2", machine: "box" }, { repo: "/r/shop-2", machine: "box" }]);
+  });
+
+  describe("Changes' worktree goes with it only if it's pinned, or it was found in the folder the pane is in now", () => {
+    const top = (run) => ok(`/r/${run.cwd.split("/")[2]}\n`);
+    const start = (more) => go({ saved: { "git.last": "changes" }, git: { "rev-parse": top }, ...more });
+    const sent = () => { const { tab, root, machine } = did.opened.at(-1).props; return root === undefined ? [tab] : [tab, root, machine]; };
+    const move = async (to) => { Object.assign(w, to); await show(); };
+    const SHOP = ["changes", "/r/shop", null], OTHER = ["changes", "/r/other", null], FOLLOWS = ["changes"];
+
+    test.each([["only the new folder's check is slow", false], ["a check of the old folder, from Refresh, hasn't answered", true]])("the pane has moved, and %s: both end up on the pane's repo", async (_how, refresh) => {
+      await start();
+      const slow = hold();
+      w.git["rev-parse"] = (run) => (refresh || run.cwd === "/r/other" ? slow : top(run));
+      if (refresh) await press("pr-refresh");
+      await move({ cwd: "/r/other" });
+      await press("pr-expand");
+      expect([sent(), view.changesPane.cur.name]).toEqual([FOLLOWS, "shop"]);
+      w.git["rev-parse"] = top;
+      const win = await copy({ ...did.opened.at(-1).props, overlay: "o2" });
+      slow.answer(ok(refresh ? "/r/shop\n" : "/r/other\n"));
+      w.saved["pr-review.window"] = null;
+      for (let i = 0; i < 3; i++) { await show(); await show(win); }
+      expect([view, win].map((v) => [v.tab, v.changesPane.cur.name, v.changesPane.pin])).toEqual([["changes", "other", null], ["changes", "other", null]]);
+    });
+
+    test("nothing moved: it goes, while Refresh is running and with a window on top too", async () => {
+      await start();
+      await press("pr-expand");
+      expect(sent()).toEqual(SHOP);
+      w.saved["pr-review.window"] = null;
+      w.git["rev-parse"] = () => hold();
+      await press("pr-refresh");
+      await press("pr-expand");
+      expect([sent(), view.yields()]).toEqual([SHOP, true]);
+      await show();
+      await press("pr-expand");
+      expect([sent(), view.changesPane.folder]).toEqual([SHOP, null]);
+    });
+
+    test("moved, but not drawn since: not the old one; once the check answers, the new one; and back again", async () => {
+      await start();
+      w.cwd = "/r/other";
+      view.popOut();
+      expect(sent()).toEqual(FOLLOWS);
+      for (const [cwd, goes] of [["/r/other", OTHER], ["/r/shop", SHOP]]) {
+        w.saved["pr-review.window"] = null;
+        await move({ cwd });
+        view.popOut();
+        expect([cwd, sent()]).toEqual([cwd, goes]);
+      }
+    });
+
+    test("the same folder on another machine is another folder, until it's been checked", async () => {
+      await start();
+      const slow = hold();
+      w.git["rev-parse"] = () => slow;
+      await move({ space: "far" });
+      view.popOut();
+      expect(sent()).toEqual(FOLLOWS);
+      w.saved["pr-review.window"] = null;
+      w.git["rev-parse"] = top;
+      slow.answer(ok("/r/shop\n"));
+      await show();
+      view.popOut();
+      expect(sent()).toEqual(["changes", "/r/shop", "box"]);
+    });
+
+    test("no pane, from the start, or since, with Refresh too: it follows", async () => {
+      await start({ cwd: null });
+      view.popOut();
+      expect(sent()).toEqual(FOLLOWS);
+      await start();
+      await move({ cwd: null });
+      for (const refresh of [false, true]) {
+        if (refresh) await press("pr-refresh");
+        view.popOut();
+        expect([refresh, sent(), view.changesPane.cur.name]).toEqual([refresh, FOLLOWS, "shop"]);
+        w.saved["pr-review.window"] = null;
+      }
+    });
+
+    test("a failed check: what it found there before still goes, and from a new folder, nothing", async () => {
+      await start();
+      w.git["rev-parse"] = () => failed("fatal: for now");
+      for (const [cwd, goes] of [["/r/shop", SHOP], ["/r/other", FOLLOWS]]) {
+        await move({ cwd });
+        await press("pr-refresh");
+        view.popOut();
+        expect([cwd, sent(), view.changesPane.home.error]).toEqual([cwd, goes, "fatal: for now"]);
+        w.saved["pr-review.window"] = null;
+      }
+    });
+
+    test("pinned: it goes, with no pane, after a move in the repo, and while a new folder is checked", async () => {
+      await start();
+      view.openChanges(null, { root: "/r/shop-2", machine: "box" }, cx);
+      for (const to of [{}, { cwd: "/r/shop/lib" }, { cwd: null }, { cwd: "/r/other" }]) {
+        if (to.cwd === "/r/other") w.git["rev-parse"] = () => hold();
+        await move(to);
+        view.popOut();
+        expect([to, sent()]).toEqual([to, ["changes", "/r/shop-2", "box"]]);
+        w.saved["pr-review.window"] = null;
+      }
+    });
   });
 
   test("one opened by a link, in a layout with no panel, shows that PR", async () => {

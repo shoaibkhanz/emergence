@@ -110,6 +110,13 @@ export const changesReads = {
     this.setWorktree(cx);
   },
 
+  // The worktree that goes with ⤢, for the window to pin: one that's pinned here, or was found in the folder the focused
+  // pane is in now. Any other may be one the pane has left, and the window would stay on it: it follows the pane instead.
+  worktreeToSend() {
+    const c = this.changesPane, f = this.focusInfo();
+    return c.pin || (f && keyOf(f.machine, f.dir) === c.homeOf) ? c.cur?.id : null;
+  },
+
   // ---- keeping it up to date ----
 
   // Drawn: its tab is chosen, the panel shows it, with no window over it (yields), in a Herdr window that's in sight.

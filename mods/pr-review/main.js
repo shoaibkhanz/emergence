@@ -157,11 +157,11 @@ export default class PrReview extends View {
 
   dismiss() { closeOverlay(props().overlay); }
 
-  // Panel → the window, carrying over the tab (with Changes' worktree) and the open PR, which may be behind Changes
+  // Panel → the window, carrying over the tab (with worktreeToSend, on Changes) and the open PR, which may be behind it
   // (stay: it picks no tab, as a link would). focus: the window doesn't open it if the pane has moved since it was
   // chosen ("": no pane was focused, so any pane is a move). (Not `expand`: that's the hidden lines' below.)
   popOut() {
-    const s = this.cur, shows = this.tab === "changes" ? this.changesPane.cur?.id : null;
+    const s = this.cur, shows = this.tab === "changes" ? this.worktreeToSend() : null;
     this.handledAt = Date.now();
     // "This branch" too: a stale request (another PR, within 30 s) would reopen that PR instead.
     setShared("pr-review.open", typeof s?.entry === "number" ? { repo: s.id.repo, machine: s.id.machine, number: s.entry, at: this.handledAt, stay: true, focus: this.followed ?? "" } : null);
