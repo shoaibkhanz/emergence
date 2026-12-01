@@ -273,20 +273,26 @@ export async function readBranches(given, base) {
 // open), so the number is known only if it printed nothing to stderr. `ownTurn` waits for a turn that parses no other.
 // If the worktree's own .git is gone, Git would read the repo around it, or that repo's work tree somewhere else, and
 // `status` would describe that one. So `rev-parse` runs first, and it must give one of the three answers below.
+// The first line is Git's own "true" or "false". Git prints the prefix as it is, so it's last: one that isn't empty ends
+// in "/" and a newline, never two newlines, whatever the folders are called. So these answers can only mean that the
+// prefix is empty, and that Git opened a repo with this folder at its top (or in one of the last two layouts). They
+// don't show that it's the repo that was meant.
 // Known limits: the two commands aren't one, so if .git goes away between them `status` can still read the outer repo.
-// Git prints the prefix as it is, so a broken worktree looks like a top if its path in the outer repo starts with
-// "\ntrue\n". It also does if the outer repo's core.worktree is this very folder.
-// A real repo put where the worktree was is read as itself, not as unknown. So before showing a worktree's HEAD, branch
-// or count as its work, the caller must compare its common Git folder with the log's own (Task 3 does). That can't catch
-// a mix-up inside one repo: a .git or a folder that leads to another of its worktrees, or the limits above if the outer
-// repo is the log's own. It can't catch a swap after the check either.
+// A broken worktree looks like a top if the outer repo's core.worktree is this very folder. Git can be led to another
+// repo by a .git that names it or links to it, or by a Git folder whose path ends in a newline (Git drops that newline
+// when it reads the path from a .git file). A real repo put where the worktree was is read as itself, not as unknown.
+// So before showing a worktree's HEAD, branch or count as its work, the caller must compare its common Git folder with
+// the log's own (Task 3 does). That can't catch a mix-up inside one repo: a .git or a folder that leads to another of
+// its worktrees or to its main Git folder, or the first two limits if the outer repo is the log's own. It can't catch a
+// swap after the check either. It hasn't been tried when the log itself is opened in a work tree whose Git folder's path
+// ends in a newline.
 async function worktreeState(git, path, ownTurn) {
   let answer;
   try {
-    const { code, stdout, stderr } = await git(["-C", path, "rev-parse", "--show-prefix", "--is-inside-work-tree", "--git-dir"]);
-    const own = stdout.startsWith("\ntrue\n") // the top of a work tree, wherever its Git folder is
-      || stdout === "\nfalse\n.\n" // a Git folder whose files are elsewhere: Git lists a submodule's main checkout as one
-      || stdout === "\nfalse\n.git\n"; // .git is here, but core.worktree says its files are elsewhere
+    const { code, stdout, stderr } = await git(["-C", path, "rev-parse", "--is-inside-work-tree", "--git-dir", "--show-prefix"]);
+    const own = (stdout.startsWith("true\n") && stdout.endsWith("\n\n")) // the top of a work tree, wherever its Git folder is
+      || stdout === "false\n.\n\n" // a Git folder whose files are elsewhere: Git lists a submodule's main checkout as one
+      || stdout === "false\n.git\n\n"; // .git is here, but core.worktree says its files are elsewhere
     if (code !== 0 || stderr !== "" || !own) return [path, null, null, null]; // unknown
     answer = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
   } catch { return [path, null, null, null]; } // unknown

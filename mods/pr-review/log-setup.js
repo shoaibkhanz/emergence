@@ -113,7 +113,7 @@ const ALLOWED = {
   "symbolic-ref": { options: ["--short", "-q"], names: 1 }, // a second name would be written
 };
 // The check of a worktree's place: these options are allowed only together, in this command. No other rev-parse can have -C.
-const PLACE = ["rev-parse", "--show-prefix", "--is-inside-work-tree", "--git-dir"];
+const PLACE = ["rev-parse", "--is-inside-work-tree", "--git-dir", "--show-prefix"];
 export function allowed(args) {
   const { before, command } = parts(args);
   if (JSON.stringify(command) === JSON.stringify(PLACE)) return before.every((option) => option === "--no-replace-objects" || option === "-C");

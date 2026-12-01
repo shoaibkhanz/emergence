@@ -11,7 +11,7 @@ const { ROOT, calls, gitIn, make, manyCommits, newRepo, run } = gitFolder("log-r
 const LIMIT = 8388608; // what Herdr keeps of a program's output, in bytes
 const still = async () => {}; // a pause that does not wait
 const fingerprint = (git, worktrees, pause = still) => fingerprintWith(git, worktrees, pause);
-const TOP = "\ntrue\n.git\n"; // what Git says at the top of an ordinary repo
+const TOP = "true\n.git\n\n"; // what Git says at the top of an ordinary repo
 
 test("findCommit: a commit by its ID, short or whole, and null for a word, a name, an option or two matches", async () => {
   const { dir, g, commit } = newRepo("find");
@@ -309,6 +309,24 @@ test("fingerprint: a broken worktree is unknown where Git finds a repo whose wor
   expect(broken).toEqual([join(moved.dir, "wt-broken"), join(listed(inside), "wt-broken")].map((path) => [[path, null, null, null], false]));
 });
 
+test("fingerprint: no folder name makes a broken worktree look like the top of the repo around it", async () => {
+  const own = newRepo("names"), outer = newRepo("names-outer");
+  const heads = { [own.commit("the log's own")]: "own", [outer.commit("outer")]: "outer" };
+  const inOuter = ["\ntrue\nx", "\ntrue\n", "\ntrue\ndeep/more/wt", "\nfalse\n.", "x\n\n", "\n", "true\n"].map((name) => join(outer.dir, name));
+  const paths = [...inOuter, join(own.dir, "\ntrue\ninside-a")];
+  const states = [];
+  for (const path of paths) {
+    own.g("worktree", "add", "-q", "--detach", path);
+    make(path, ["commit", "-q", "--allow-empty", "-m", "its own"]);
+    expect((await stateOf(gitIn(own.dir), path))[1]).toBe(make(path, ["rev-parse", "HEAD"])); // it works until it's broken
+    rmSync(join(path, ".git"));
+    const start = calls.length;
+    const [, head, ...rest] = await stateOf(gitIn(own.dir), path);
+    states.push([path, heads[head] ?? head, ...rest, calls.slice(start).some((args) => subcommand(args)[0] === "status")]);
+  }
+  expect(states).toEqual(paths.map((path) => [path, null, null, null, false]));
+});
+
 test("fingerprint: each worktree's place is checked first; any other answer, or anything on stderr, makes it unknown, without status", async () => {
   const status = { code: 0, stdout: `# branch.oid ${"a".repeat(40)}\0# branch.head main\0? new\0`, stderr: "" };
   const ok = { code: 0, stdout: TOP, stderr: "" };
@@ -318,7 +336,7 @@ test("fingerprint: each worktree's place is checked first; any other answer, or 
     if (asks(args, "--show-prefix")) return typeof prefix === "function" ? prefix() : prefix;
     return subcommand(args)[0] === "status" ? status : { code: 0, stdout: "false\n", stderr: "" };
   }, "/w");
-  const good = [TOP, "\ntrue\n/a/.git/worktrees/w\n", "\nfalse\n.\n", "\nfalse\n.git\n"];
+  const good = [TOP, "true\n/a/.git/worktrees/w\n\n", "true\n/a\n\nb/.git\n\n", "false\n.\n\n", "false\n.git\n\n"];
   for (const stdout of good) {
     asked.length = 0;
     expect([stdout, await read({ ...ok, stdout })]).toEqual([stdout, ["/w", "a".repeat(40), "main", 1]]);
@@ -326,8 +344,12 @@ test("fingerprint: each worktree's place is checked first; any other answer, or 
   }
   asked.length = 0;
   const wrong = [
-    "", "\n", "\n\n", "\ntrue", "\nfalse\n", "\nfalse\n/a/.git\n", "\nfalse\n/a/.git/modules/s\n", "\nfalse\n..\n", "\nfalse\n.", "\nfalse\n.git", "\nfalse\n.\n\n",
-    "\nfalse\n.git/x\n", "true\n.git\n", "trees/w/\ntrue\n/a/.git\n", "trees/w/\nfalse\n.git\n", "\n--is-inside-work-tree\n.git\n", undefined, null,
+    ...good.map((stdout) => stdout.slice(0, -1)), // no final newline
+    "", "\n", "\n\n", "true", "true\n", "false", "false\n", "false\n\n", undefined, null,
+    ...["trees/w/", "\n/", "x\n\n/", "\ntrue\nx/", "\nfalse\n./"].flatMap((prefix) => ["true\n.git", "true\n/a/.git", "false\n.", "false\n.git"].map((start) => `${start}\n${prefix}\n`)),
+    "True\n.git\n\n", "\ntrue\n.git\n\n", "truex\n.git\n\n", "x\ntrue\n.git\n\n", "--is-inside-work-tree\n.git\n\n", "\nfalse\n.\n\n", "x\nfalse\n.git\n\n", // the first line
+    "false\n.\n\n\n", "false\n.git\n\n\n", "false\n.git/\n\n", "false\n.git/x\n\n", "false\n..\n\n", "false\n/full/path\n\n", "false\n/a/.git/modules/s\n\n",
+    "\ntrue\n.git\n", "\ntrue\n/a/.git/worktrees/w\n", "\nfalse\n.\n", "\nfalse\n.git\n", // the prefix first, as it used to be
   ];
   const unsure = good.flatMap((stdout) => [{ stderr: "warning: x\n" }, { code: 128 }, { code: 1 }, { code: -1 }, { stderr: undefined }].map((change) => ({ stdout, ...change })));
   for (const change of [...wrong.map((stdout) => ({ stdout })), ...unsure]) {
@@ -420,9 +442,13 @@ test("fingerprint: each status is parsed in its own turn, and only the first 10,
 });
 
 test("read-only: the check of a worktree's place is allowed only whole, and its options nowhere else", () => {
-  const place = ["--show-prefix", "--is-inside-work-tree", "--git-dir"];
+  const place = ["--is-inside-work-tree", "--git-dir", "--show-prefix"];
+  const [inside, gitDir, prefix] = place;
   const all = ["--no-replace-objects", "-C", "/w", "rev-parse", ...place];
   expect(allowed(all)).toBe(true);
+  for (const order of [[inside, prefix, gitDir], [gitDir, inside, prefix], [gitDir, prefix, inside], [prefix, inside, gitDir], [prefix, gitDir, inside]]) {
+    expect(allowed([...all.slice(0, -3), ...order])).toBe(false); // the prefix must be last, and Git's own word first
+  }
   for (const option of place) {
     expect(allowed(all.filter((arg) => arg !== option))).toBe(false);
     expect(allowed(["-C", "/w", "rev-parse", option])).toBe(false);
