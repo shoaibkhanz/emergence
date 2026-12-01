@@ -208,12 +208,12 @@ export default class PrReview extends View {
   // Shows that tab in this copy. A panel's is kept in git.last, only as it's picked: tabs-plus goes by it, and the next
   // copy starts on it. The tab left keeps all it has, so there's no leave() or enter(): they're for another repo, drop
   // some of it (errors, the branch picker), and a repo left twice would park empty boxes over what's half-written.
-  // Only what the pointer or keyboard was doing there ends, and finding Pull requests' repo, with the read after it.
+  // Only what the pointer or keyboard was doing there ends.
   pickTab(tab, cx) {
     if (this.panel) setShared("git.last", tab);
     if (tab === this.tab) return;
-    Object.assign(this, { tab, typing: false, inFind: false, inSearch: false, dragging: false, bar: null, wantKey: null, repoll: false });
-    if (tab === "prs") Object.assign(this, { stale: true, ticks: 0 }); // as when it's shown again (follow), with its list too
+    Object.assign(this, { tab, typing: false, inFind: false, inSearch: false, dragging: false, bar: null });
+    if (tab === "prs") Object.assign(this, { returned: true, ticks: 0 }); // render reads it once, its list too
     this.showChanges(tab === "changes", cx);
   }
 
@@ -256,11 +256,32 @@ export default class PrReview extends View {
     this.takeRequests(cx);
     if (this.tab === "changes" && !this.changesOn) this.showChanges(true, cx); // it started on Changes, and nothing has asked for another
     if (this.tab === "prs") {
-      // Shown again after a while, or back from Changes: re-resolve the target and poll it once.
+      const was = this.wantKey;
+      // Shown again after a while: re-resolve the target and poll it once.
       if (this.stale && !this.yields()) { this.stale = false; this.wantKey = null; this.repoll = true; }
       this.syncTarget(cx);
+      if (this.returned && !this.yields()) { // back from Changes: once too, and if the repo has changed, that one
+        this.returned = false;
+        if (this.wantKey === was && !this.repoll) this.pollBack(this.cur, cx);
+        else this.repoll = true;
+      }
     }
     if (this.panel) { this.kb.tick(cx); this.held = this.handle.is_focused(); } // the keyboard (shared/keyboard.js)
+  }
+
+  // Polls it once this draw is over: with nothing to wait for, a poll asks for a redraw at once, and a draw can't. One
+  // waits at a time. If it's hidden or under a window by then, that's for when it's back (returned). It's also left to
+  // what will read it next: the draw after a newer switch (returned), or the repo being found (repoll).
+  pollBack(s, cx) {
+    if (!s?.info || this.backWaits) return;
+    this.backWaits = true;
+    cx.spawn(async (cx) => {
+      await cx.sleep(16);
+      this.backWaits = false;
+      if (this.tab !== "prs" || this.cur !== s || this.returned || this.repoll) return;
+      if (this.shown() && !this.yields()) this.poll(s, cx);
+      else this.returned = true;
+    });
   }
 
   // ---- target: the focused pane's repo, or a deep link ----
@@ -278,12 +299,12 @@ export default class PrReview extends View {
     const want = this.pin ?? f;
     if (!want) return;
     const key = `${want.machine}|${want.dir}|${want.at ?? ""}`;
-    if (key === this.wantKey?.key) return;
-    const asked = (this.wantKey = { key }); // its own: an earlier lookup's answer is dropped, even one for the same place
+    if (key === this.wantKey) return;
+    this.wantKey = key;
     cx.spawn(async (cx) => {
       await cx.sleep(16); // host calls started before a copy's first frame never resolve
       const top = (await git({ repo: want.dir, machine: want.machine }, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim();
-      if (this.wantKey !== asked) return;
+      if (this.wantKey !== key) return;
       this.followed = want.focus ?? fk; // what cur is chosen by: a pin's focus, or this one. Set with cur, not before (popOut)
       if (!top) { this.leave(); this.cur = { none: "This folder isn't a git repository." }; cx.notify(); return; }
       const rk = `${want.machine}|${top}`;

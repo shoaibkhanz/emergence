@@ -1,13 +1,12 @@
 // The Git panel's tabs, Changes and Pull requests: which one shows in each copy, what each reads, and that switching
 // loses nothing. Through the real init() and render() (tabs-setup.js says how). Their keys, the header and the window
-// are in tabs-header.test.js.
+// are in tabs-header.test.js, and coming back to Pull requests is in tabs-back.test.js.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
-import { w, view, cx, NOW, kindOf, hold, settle, wake, begin } from "./changes-setup.js";
+import { w, view, cx, NOW, kindOf, settle, wake, begin } from "./changes-setup.js";
 import { byId, calls, val } from "../sidebar-setup.js";
 import { ONE_COMMIT, pr, did, go, end, frame, draw, show, copy, press, pick, pickFile, ask, link, later, key, says, forge, ours } from "./tabs-setup.js";
 
 const NO_REMOTE = "No GitHub or GitLab remote for this repository.", PICK = "Pick a pull request, or Compare branches, to see its changes.";
-const DIFF = `diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -0,0 +1,9 @@\n${"+x\n".repeat(9)}`;
 const never = new Promise(() => {});
 
 beforeEach(begin);
@@ -235,140 +234,6 @@ describe("each tab needs only its own", () => {
     const n = w.runs.length;
     await later(30000);
     expect([ours(n), w.watches.filter((x) => x.live)]).toEqual([[], []]);
-  });
-
-  test("with the window over the panel, going back to Pull requests reads nothing until it closes", async () => {
-    await go();
-    await press("rail-1");
-    await pick("changes");
-    w.saved["pr-review.window"] = "o9";
-    const n = w.runs.length;
-    await pick("prs");
-    await later(10000);
-    expect(forge(n)).toEqual([]);
-    w.saved["pr-review.window"] = null;
-    await show();
-    expect(forge(n).map((line) => line.split(" ")[1]).sort()).toEqual(["graphql", "list"]);
-  });
-
-  test("hidden while on Changes, going back to Pull requests still reads once, after it has found its repo", async () => {
-    await go();
-    await press("rail-1");
-    await pick("changes");
-    w.hidden = true;
-    await later(10000);
-    w.hidden = false;
-    await show();
-    const slow = hold(), top = w.git["rev-parse"], n = w.runs.length;
-    w.git["rev-parse"] = () => slow;
-    await pick("prs");
-    expect(forge(n)).toEqual([]);
-    slow.answer(top({ cwd: w.cwd }));
-    await show();
-    expect(forge(n).map((line) => line.split(" ")[1]).sort()).toEqual(["graphql", "list"]);
-  });
-
-  // What's open, and what coming back to it reads. With lines selected or a commit picked, a compare's poll has nothing
-  // to wait for, so it would ask for a redraw at once: drawing refuses that (tabs-setup.js).
-  const COMPARE = { "merge-base": "base\n", "log ": "1234567\tann\t2026-12-01T10:00:00Z\tOne\n", "diff --no-color": DIFF, show: DIFF };
-  const OPEN = [["a PR", "rail-1", () => {}, ["graphql", "list"]],
-    ["Compare branches with lines selected", "rail-0", () => { view.cur.sel = { fi: 0, anchor: 1, focus: 2 }; }, ["list"]],
-    ["Compare branches with a commit picked", "rail-0", () => { key("]"); }, ["list"]]];
-  const reads = (n) => forge(n).map((line) => line.split(" ")[1]).sort();
-  const held = () => { const s = view.cur, d = s.diffs.get(s.entry); return structuredClone([s.name, s.entry, s.sel, d.commit, d.files.length, Boolean(d.polling)]); };
-  async function opened(id, set) {
-    await go({ gh: COMPARE });
-    await press(id);
-    set();
-    await show();
-    const was = held();
-    expect([was[4] > 0, id === "rail-1" || Boolean(was[2]) !== Boolean(was[3])]).toEqual([true, true]);
-    return was;
-  }
-  const IN_BETWEEN = {
-    "at once": () => {},
-    "the panel hidden in between": async () => { w.hidden = true; await later(10000); w.hidden = false; await show(); },
-    "with a window on top until then": async (n) => {
-      w.saved["pr-review.window"] = "o9";
-      await pick("prs");
-      await later(10000);
-      expect(reads(n)).toEqual([]);
-      w.saved["pr-review.window"] = null;
-    },
-  };
-  for (const [how, between] of Object.entries(IN_BETWEEN)) test.each(OPEN)(`back to %s, ${how}: it's read once, and kept`, async (_what, id, set, read) => {
-    const was = await opened(id, set);
-    await pick("changes");
-    const n = w.runs.length;
-    await between(n);
-    if (view.tab === "changes") await pick("prs");
-    for (let i = 0; i < 3; i++) await show();
-    expect([reads(n), held()]).toEqual([read, was]);
-  });
-
-  test.each(OPEN)("back from %s to another repo, new or known: only that one is read, once", async (_what, id, set) => {
-    await opened(id, set);
-    const moveTo = async (cwd) => {
-      await pick("changes");
-      w.cwd = cwd;
-      const n = w.runs.length;
-      await pick("prs");
-      for (let i = 0; i < 3; i++) await show();
-      return [reads(n), [...new Set(w.runs.slice(n).filter((r) => r.args[0] === "pr").map((r) => r.cwd))]];
-    };
-    expect(await moveTo("/r/other")).toEqual([["list", "view"], ["/r/other"]]);
-    await press("rail-1");
-    await moveTo("/r/shop");
-    expect(await moveTo("/r/other")).toEqual([["graphql", "list"], ["/r/other"]]);
-  });
-
-  describe("leaving while Pull requests finds its repo", () => {
-    // Each lookup, unanswered, with how many there have been.
-    const lookups = () => {
-      const top = w.git["rev-parse"], asked = [];
-      w.git["rev-parse"] = ({ args, cwd }) => { if (args[0] !== "rev-parse") return top({ cwd }); const one = hold(); asked.push(() => one.answer(top({ cwd }))); return one; }; // Changes' are answered
-      return asked;
-    };
-    const FINDING = [["a new repo", () => { w.cwd = "/r/other"; }, "other", ["list", "view"]],
-      ["its own, shown again", async () => { w.hidden = true; await later(5000); w.hidden = false; }, "shop", ["graphql", "list"]]];
-    const leave = async (start) => { await opened("rail-1", () => {}); const asked = lookups(); await start(); await show(); await pick("changes"); expect(asked.length).toBe(1); return asked; };
-
-    test.each(FINDING)("%s: it starts nothing on Changes, and coming back asks again", async (_what, start, name, read) => {
-      const asked = await leave(start), n = w.runs.length;
-      asked[0]();
-      await later(10000);
-      expect([forge(n), view.cur.name]).toEqual([[], "shop"]);
-      await pick("prs");
-      expect([asked.length, forge(n)]).toEqual([2, []]);
-      asked[1]();
-      for (let i = 0; i < 3; i++) await show();
-      expect([reads(n), view.cur.name, asked.length]).toEqual([read, name, 2]);
-    });
-
-    test.each(FINDING)("%s: back before it's answered, only the new lookup counts", async (_what, start, name, read) => {
-      const asked = await leave(start), n = w.runs.length;
-      await pick("prs");
-      asked[0]();
-      await show();
-      expect([asked.length, forge(n), view.cur.name]).toEqual([2, [], "shop"]);
-      asked[1]();
-      for (let i = 0; i < 3; i++) await show();
-      expect([reads(n), view.cur.name]).toEqual([read, name]);
-    });
-
-    test("its own, shown again, then a window on top: coming back still reads nothing until it closes, then once", async () => {
-      const [, start] = FINDING[1], asked = await leave(start), n = w.runs.length;
-      w.saved["pr-review.window"] = "o9";
-      await pick("prs");
-      asked.forEach((answer) => answer());
-      await show();
-      expect([asked.length, forge(n)]).toEqual([2, []]);
-      w.saved["pr-review.window"] = null;
-      await show();
-      asked[2]();
-      for (let i = 0; i < 3; i++) await show();
-      expect(reads(n)).toEqual(["graphql", "list"]);
-    });
   });
 
   test("Refresh, and whether it turns, are the showing tab's", async () => {
