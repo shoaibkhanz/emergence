@@ -135,8 +135,9 @@ safe.**
   Delete N appears where Delete… was. So each of the question's buttons, Back too, ignores a click that Herdr counts
   as the second or later of a double-click (`click_count` above 1). A first click works, and so does one with no
   count or 0 (a key's or a screen reader's): two slow clicks are two choices. Cancel, Delete…, the rows and Open still
-  take every click, and the keys haven't changed (a second ↵ presses Back). Only stand-ins have tested this, not a
-  real mouse.
+  take every click, and the keys haven't changed (a second ↵ presses Back). Spaces' confirm ignores the same clicks
+  on its buttons: opened from the right-click menu, it could appear under the second click of a double-click on the
+  menu's item. Only stand-ins have tested this, not a real mouse.
 - The buttons, the first selection, the skipped worktrees and `--force` still go by `status` alone.
 - **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them
   until Git cleans them up (by default, that can be any written over two weeks ago, even right after the delete),

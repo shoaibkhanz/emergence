@@ -52,7 +52,8 @@ export default class ConfirmSafe extends View {
   render() {
     const t = theme(), p = { title: "", detail: "", name: "", path: "", action: "", ...props() }; // empty: herdr-app check
     // RECIPE "Dialogs": only the selected button, the one Enter presses, is filled (solid; a destructive one in blocked), with ↵.
-    const bs = this.buttons(p).map(([label, command, red], i) => dialogButton(t, `b${i}`, label, this.sel === i, red, () => this.done(command)));
+    // A click counted above 1 is the rest of a double-click that began before this opened (on a menu's item): ignored.
+    const bs = this.buttons(p).map(([label, command, red], i) => dialogButton(t, `b${i}`, label, this.sel === i, red, (e) => { if (!(e?.click_count > 1)) this.done(command); }));
     const row = [p.extra ? bs[0] : null, div().flex_1(), ...bs.slice(p.extra ? 1 : 0)].filter(Boolean); // the extra stands apart, at the left
     return v_flex().id("confirm-safe").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
