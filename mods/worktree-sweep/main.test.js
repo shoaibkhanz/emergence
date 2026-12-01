@@ -21,7 +21,7 @@ function opened(items, exec) {
 test("the folder's programs never run, and a failed check is skipped or said, never clean", async () => {
   let view, items;
   const check = async (kit, exec) => {
-    items = [{ key: "k", on: null, path: kit, label: "kit", branch: "main" }];
+    items = [{ key: "k", on: null, path: `${kit}/refs`, label: "kit", branch: "main" }]; // not kit itself: Spaces' test says why
     const dialog = opened(items, exec);
     view = dialog.view;
     await dialog.done;

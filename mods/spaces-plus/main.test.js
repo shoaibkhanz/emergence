@@ -43,8 +43,8 @@ test("a repo's committed Git folder: looking at it runs none of its programs", a
 const UNCHECKED = "Couldn't check for commits that are only here.";
 
 test("a repo's committed Git folder: delete and archive run none of its programs, and a failed check never looks safer", async () => {
-  let shown;
-  const ask = (kind) => async (kit, exec) => { shown = spacesIn(exec); await shown.view.ask(kind, { on: null, path: kit, label: "kit", space: null, branch: "main" }, {}); };
+  let shown; // in kit/refs: in kit itself, Git 2.54 stops at its HEAD file ("ambiguous argument") before rev-list reads anything
+  const ask = (kind) => async (kit, exec) => { shown = spacesIn(exec); await shown.view.ask(kind, { on: null, path: `${kit}/refs`, label: "kit", space: null, branch: "main" }, {}); };
   for (const ssh of [false, true]) {
     for (const kind of ["delete", "archive"]) expect(await programsRun(ask(kind), true, ssh)).toEqual(["status", "rev-list"]); // they would, without the option
     expect(await programsRun(ask("delete"), false, ssh)).toEqual([]);
