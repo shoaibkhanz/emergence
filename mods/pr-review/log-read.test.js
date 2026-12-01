@@ -38,7 +38,7 @@ test("logArgs: each filter alone drops the lines, blank ones don't count, and a 
   }
   expect(logArgs({ ...none, author: "", since: "", path: "", text: " \n " }, 10)).toEqual(logArgs(none, 10));
   const { args } = logArgs({ ...none, text: "a\nb\r\n\0c", author: "d\ne", since: "1 day\nago" }, 10);
-  expect(args).toEqual(expect.arrayContaining(["--grep=a b c", "--author=d e", "--since=1 day ago", "--regexp-ignore-case"]));
+  expect(args).toEqual(expect.arrayContaining(["--grep=a b c", "--author=d e", "--since-as-filter=1 day ago", "--regexp-ignore-case"]));
   expect(args.at(-1)).toBe("--");
 });
 

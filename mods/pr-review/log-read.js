@@ -61,7 +61,8 @@ const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line 
 
 // The `git log` for a filter, asking for one commit more than `limit`, and whether lines can be drawn from it. Only the
 // Branch filter (`refs`: full names or commit IDs) keeps a commit's parents in the list. `head`: whether HEAD has a
-// commit. It throws if it can't make a safe command.
+// commit. It throws if it can't make a safe command. Git that's too old for an option gives an error, never a
+// list with commits left out: `since` needs Git 2.37.
 export function logArgs({ refs, author, agent, since, path, text }, limit, head = true) {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("limit must be a whole number of at least 1");
   checkRefs(refs);
@@ -78,7 +79,8 @@ export function logArgs({ refs, author, agent, since, path, text }, limit, head 
       ...(grep || author ? ["--regexp-ignore-case", "--fixed-strings"] : []),
       ...(grep ? [`--grep=${grep}`] : []),
       ...(author ? [`--author=${oneLine(author)}`] : []),
-      ...(since ? [`--since=${oneLine(since)}`] : []),
+      ...(since ? [`--since-as-filter=${oneLine(since)}`] : []), // --since stops at an old date, and never sees newer ones below
+      ...(path ? ["--full-history"] : []), // or it leaves out a branch whose changes its merge dropped
       ...(refs.length ? ["--end-of-options", ...refs] : everything),
       "--", ...(path ? [path] : []),
     ],

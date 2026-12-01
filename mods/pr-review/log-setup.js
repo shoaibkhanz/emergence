@@ -83,7 +83,8 @@ const ALLOWED = {
     before: ["--literal-pathspecs", "-c trailer.separators=:", "-c core.commentChar=#"],
     options: [
       "-z", "--topo-order", "--decorate=full", "--decorate-refs=", "--no-show-signature", "--encoding=UTF-8", "--no-use-mailmap", "--no-follow", "--format=",
-      "--max-count=", "--regexp-ignore-case", "--fixed-strings", "--grep=", "--author=", "--since=", "--branches", "--remotes", "--tags",
+      "--max-count=", "--regexp-ignore-case", "--fixed-strings", "--grep=", "--author=", "--since-as-filter=", "--full-history",
+      "--branches", "--remotes", "--tags",
     ],
   },
   "merge-tree": { options: ["--write-tree", "--quiet", "--name-only", "--no-messages", "-z"] },

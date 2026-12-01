@@ -89,6 +89,40 @@ test("a person's Git settings hide no label and no agent, in the log or with the
   }
 });
 
+test("Date and Path leave out no commit: not below an old date, nor on a branch whose merge dropped its changes", async () => {
+  const { dir, g } = newRepo("left-out");
+  const [old, recent] = [Date.parse("2020-01-01") / 1000, Date.parse("2026-01-01") / 1000];
+  const trees = ["1", "2", "3"].map((text) => {
+    const blob = make(dir, ["hash-object", "-w", "--stdin"], { input: text });
+    return make(dir, ["mktree"], { input: `100644 blob ${blob}\tf\n` });
+  });
+  const raw = (tree, date, subject, ...parents) => make(dir, ["hash-object", "-t", "commit", "-w", "--stdin"], {
+    input: `tree ${trees[tree]}\n${parents.map((id) => `parent ${id}\n`).join("")}author T <t@x> ${date} +0000\ncommitter T <t@x> ${date} +0000\n\n${subject}\n`,
+  });
+  const first = raw(0, recent, "adds f");
+  const side = raw(2, recent + 2, "side again", raw(1, old, "side, with an old date", first));
+  const other = raw(0, recent + 1, "main", first);
+  g("update-ref", "refs/heads/main", raw(0, recent + 3, "merge that keeps main's f", other, side));
+  let tip = raw(0, recent, "bottom");
+  for (let i = 0; i < 12; i++) tip = raw(0, old, `old ${i}`, tip); // --since only looks a few commits past an old date
+  tip = raw(0, recent, "middle", tip);
+  for (let i = 12; i < 24; i++) tip = raw(0, old, `old ${i}`, tip);
+  g("update-ref", "refs/heads/dates", raw(0, recent, "top", tip));
+
+  const since = "2025-01-01T00:00:00Z";
+  const expected = [
+    [{ refs: ["refs/heads/dates"], since }, ["top", "middle", "bottom"]],
+    [{ refs: ["refs/heads/main"], path: "f" }, ["merge that keeps main's f", "side again", "side, with an old date", "adds f"]],
+    [{ refs: ["refs/heads/main"], path: "f", since }, ["merge that keeps main's f", "side again", "adds f"]],
+  ];
+  for (const [filter, subjects] of expected) {
+    for (const limit of [subjects.length - 1, subjects.length, subjects.length + 1]) {
+      const { rows, more } = await read(dir, filter, limit);
+      expect([rows.map(({ subject }) => subject), more]).toEqual([subjects.slice(0, limit), limit < subjects.length]);
+    }
+  }
+});
+
 test("read-only: every Git command these tests ran only reads", () => {
   expect(calls.filter((args) => !allowed(args))).toEqual([]);
 });
