@@ -45,6 +45,9 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
+// Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
+// folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
+const SAFE = ["-c", "safe.bareRepository=explicit"];
 
 // What a stored color name looks like on an avatar (the same in every mod
 // that draws space avatars): one strong color per hue, light and dark alike.
@@ -261,7 +264,7 @@ export default class Spaces extends View {
       const top = r.stdout.replace(/\n$/, ""), repo = common.stdout.replace(/\n$/, "");
       const [branch, counts] = await Promise.all([
         exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on }),
-        exec("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
+        exec("git", [...SAFE, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
       ]);
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
@@ -273,9 +276,9 @@ export default class Spaces extends View {
       if (!info.linked || !repo.endsWith("/.git")) {
         const [list, track, merged, head] = await Promise.all([
           exec("git", ["worktree", "list", "--porcelain"], { cwd, on }),
-          exec("git", ["for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads"], { cwd, on }),
+          exec("git", [...SAFE, "for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads"], { cwd, on }),
           // for Clean up's ticks; a failure ticks nothing, never costs the list
-          exec("git", ["for-each-ref", "--merged", "HEAD", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads"], { cwd, on }).catch(() => null),
+          exec("git", [...SAFE, "for-each-ref", "--merged", "HEAD", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads"], { cwd, on }).catch(() => null),
           exec("git", ["rev-parse", "HEAD"], { cwd, on }).catch(() => null),
         ]);
         // ponytail: merged into the main checkout's HEAD (squash merges aren't seen): Clean up ticks less, never more
@@ -312,7 +315,7 @@ export default class Spaces extends View {
   async ask(kind, target, cx) {
     const { on, path, label, space, branch } = target;
     const [st, only] = await Promise.all([
-      exec("git", ["-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
+      exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
       exec("git", ["-C", path, ...onlyHereArgs(branch)], { on }).catch(() => ({ code: 1 }))]);
     const note = keptNote(only.code === 0 ? Number(only.stdout.trim()) : null, branch); // where unshared commits stay
     if (kind === "delete") {
