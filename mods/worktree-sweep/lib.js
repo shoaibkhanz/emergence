@@ -69,8 +69,8 @@ function facts(items, ticked, counts, only, branches) {
     now: of((it) => lost(it) && !changed(counts, it.key)), later: of((it) => lost(it) && changed(counts, it.key)), kept: of((it) => branches[it.key] && only[it.key] > 0) };
 }
 
-// The line under the list. It and the question have two lines, and the rest is cut off: what matters most comes first
-// (commits that no branch has, changes, failed checks, commits that a branch keeps, then that the branches stay).
+// The line under the list. In it and the question, what matters most comes first (commits that no branch has, changes,
+// failed checks, commits that a branch keeps, then that the branches stay).
 export function tally(items, ticked, counts, only, branches) {
   const { n, d, failed, u, now, later, kept } = facts(items, ticked, counts, only, branches);
   if (!n) return "Nothing ticked";
@@ -86,15 +86,23 @@ function changes({ n, d, failed }, short) {
 }
 
 // The confirm's question. With commits on no branch or a failed check, shorter words: up to the failed checks, it has
-// to fit in a window 800 px wide at zoom 1.2 (lib.test.js).
+// to fit two lines in a window 800 px wide at zoom 1.2 (lib.test.js). A longer one grows, and then the list moves.
 export function question(items, ticked, counts, only, branches) {
   const f = facts(items, ticked, counts, only, branches), { n, stay, d, u, now, later, kept } = f, short = now + later + u > 0;
   const leave = (k) => `${k} ${k === 1 ? "leaves" : "leave"} commits on no branch`;
+  const [go, keep] = n === 1 ? ["Its folder goes", "its branch stays"] : ["Their folders go", "their branches stay"];
   return [`Delete ${n}${short ? "" : ` worktree${s(n)}`}?`,
     now ? `${leave(now)}${later ? ` (${now + later} if permanent)` : ""}.` : later && `If permanent, ${leave(later)}.`,
     d && changes(f, short), u && `${u} not checked for commits.`,
     kept && (kept === 1 ? "1 has commits only on its branch, which keeps them." : `${kept} have commits only on their branches, which keep them.`),
-    !d && (stay === n ?"Their folders go; their branches stay." : "Their folders go.")].filter(Boolean).join(" ");
+    !d && (stay === n ? `${go}; ${keep}.` : `${go}.`)].filter(Boolean).join(" ");
+}
+
+// Whether any ticked one has changes (with commits on no branch or not), couldn't be checked for changes or commits,
+// or has commits on no branch: the question is red.
+export function risky(items, ticked, counts, only, branches) {
+  const { d, u, now } = facts(items, ticked, counts, only, branches);
+  return d + u + now > 0;
 }
 
 // The confirm's buttons, [label, what], left to right, and the selected one: Back, never the red one.

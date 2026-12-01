@@ -11,7 +11,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
-import { step, tick, plan, tally, question, choices, headOf, onlyHereArgs, onlyHereCount, commitsMark } from "./lib.js";
+import { step, tick, plan, tally, question, risky, choices, headOf, onlyHereArgs, onlyHereCount, commitsMark } from "./lib.js";
 
 // Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
 // folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
@@ -121,12 +121,15 @@ export default class WorktreeSweep extends View {
   }
 
   render() {
-    const t = theme(), items = props()?.items ?? [], a = this.asking, { n, d } = this.picked(), ready = this.ready();
+    const t = theme(), items = props()?.items ?? [], a = this.asking, { n } = this.picked(), ready = this.ready();
+    const said = [items, this.ticked, this.counts, this.only, this.branches];
     const buttons = a
       ? a.list.map(([label, what], i) => dialogButton(t, `wb${i}`, label, a.sel === i, what === "force", (_e, cx) => { this.press(what); cx.notify(); }))
       : [dialogButton(t, "wb-cancel", "Cancel", false, false, () => this.dialog.dismiss()),
         dialogButton(t, "wb-ask", n ? `Delete ${n}…` : "Delete…", ready, false, (_e, cx) => { this.ask(); cx.notify(); }).when(!ready, (el) => el.opacity(0.5))];
-    const row = a?.list[0][1] === "force" ? [buttons[0], div().flex_1(), ...buttons.slice(1)] : [div().flex_1(), ...buttons];
+    // The red one is at the left, and the others are one group at the right: on the next line when they don't fit.
+    const red = a?.list[0][1] === "force" ? 1 : 0;
+    const row = [...buttons.slice(0, red), div().flex_1(), h_flex().flex_none().gap(8).children(buttons.slice(red))];
     return v_flex().id("worktree-sweep").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
@@ -140,9 +143,9 @@ export default class WorktreeSweep extends View {
           .when(!items.length, (el) => el.child(div().p(8).text_color(t.dim).child("No worktrees to delete.")))
           .children(items.map((it, i) => this.row(it, i, t)))))
       .child(v_flex().flex_none().gap(10)
-        // two lines tall whatever it says, so nothing moves when it needs the second
-        .child(div().h(32).flex_none().overflow_hidden().text_size(12).line_height("16px").text_color(a && d ? t.blocked : t.muted)
-          .child((a ? question : tally)(items, this.ticked, this.counts, this.only, this.branches)))
-        .child(h_flex().gap(8).children(row)));
+        // at least two lines tall, so nothing moves when it needs the second; with more, it grows and the list shrinks
+        .child(div().min_h(32).flex_none().text_size(12).line_height("16px").text_color(a && risky(...said) ? t.blocked : t.muted)
+          .child((a ? question : tally)(...said)))
+        .child(h_flex().flex_wrap().justify_end().gap(8).children(row)));
   }
 }
