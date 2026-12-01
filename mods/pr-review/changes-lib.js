@@ -3,6 +3,9 @@
 import { parseDiff } from "./lib.js";
 
 const MAX_FILES = 1000;
+// In what `git status -z` prints: more take too long to parse. Each row has one, up to four header rows too, but a rename
+// has two: so about 50,000 files, or 25,000 renames.
+const MAX_NULS = 50000;
 const MAX_DIFF = 400000, MAX_ROWS = 20000; // in a file: its characters, and its rows (hunk headers too)
 // In a diff: the first lines of all its patches together, in characters. Undoing the quoting of their names is slow, and
 // a file that replaced a folder has a patch for everything that was in it. It's at most 9,090 patches too, as each first
@@ -81,13 +84,20 @@ export function agentsIn(root, machine, agents, panes, worktrees = []) {
   });
 }
 
-// The first line that says something in what Git or Herdr answered, or else `other`.
-export const firstLine = (text, other) => String(text ?? "").split("\n").map((line) => line.trim()).find(Boolean) ?? other;
+// The first line that says something in what Git or Herdr answered, or else `other`. It doesn't go through the rest.
+export const firstLine = (text, other) => String(text ?? "").trimStart().split("\n", 1)[0].trim() || other;
 
 // Whether that's all a command printed. Past 8 MiB, Herdr's exec drops the rest and doesn't say so, and a character can
 // take 3 bytes, so some whole answers are refused too. nul: each record ends in NUL, so a cut-off last one shows.
 const EXEC_BYTES = 8388608;
 export const complete = (stdout, { nul = false } = {}) => stdout.length * 3 < EXEC_BYTES && (!nul || !stdout || stdout.endsWith("\0"));
+
+// Whether a list has over MAX_NULS, for before it's parsed. It stops counting there.
+export function tooMany(stdout) {
+  let nuls = 0;
+  for (let at = stdout.indexOf("\0"); at >= 0 && nuls <= MAX_NULS; at = stdout.indexOf("\0", at + 1)) nuls++;
+  return nuls > MAX_NULS;
+}
 
 // For every diff, whatever the settings. --no-color: no colour codes in its lines. --no-ext-diff: no diff.external, nor
 // a driver's command. --no-textconv: no driver's textconv, nor the notes it can save (refs/notes/textconv).

@@ -6,7 +6,7 @@
 // download what's missing from a partial clone, or from a submodule that is one.
 import { exec, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
-import { parseChanges, complete, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
+import { parseChanges, complete, tooMany, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
 
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
 const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
@@ -295,7 +295,7 @@ export const changesReads = {
   async readList(s, current, cx) {
     const [status, trees] = await Promise.all([ask(current, s.id, STATUS), ask(current, s.id, WORKTREES)]);
     if (!current()) return;
-    const error = status.error ?? (complete(status.stdout, { nul: true }) ? null : "Too many changes to show here.");
+    const error = status.error ?? (complete(status.stdout, { nul: true }) && !tooMany(status.stdout) ? null : "Too many changes to show here.");
     const treesError = trees.error ?? (complete(trees.stdout) ? null : "Too many worktrees to show here.");
     Object.assign(s, { error, treesError });
     if (!treesError) {

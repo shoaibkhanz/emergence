@@ -225,6 +225,21 @@ describe("an answer that Herdr may have cut off", () => {
     expect([rowsOf().length, says().includes("Too many changes to show here.")]).toEqual([2, false]);
   });
 
+  test("a list with over 50,000 NULs isn't parsed: the last one is kept, and it says so, until there are fewer", async () => {
+    await open();
+    const { split } = String.prototype, parsed = [];
+    String.prototype.split = function (by, ...more) { if (by === "\0") parsed.push(by); return split.call(this, by, ...more); };
+    try {
+      for (const [nuls, rows, many, limited, parses] of [[50001, 3, true, false, 0], [50000, 1000, false, true, 1], [50001, 1000, true, true, 0], [3, 1, false, false, 1]]) {
+        const list = listed(...Array.from({ length: nuls - 2 }, (_, i) => ["?", `f${i}`]));
+        w.git.status = () => ok(list);
+        parsed.length = 0;
+        await later(10000);
+        expect([nuls, rowsOf().length, says().includes("Too many changes to show here."), says().includes("Showing the first 1,000 files"), parsed.length]).toEqual([nuls, rows, many, limited, parses]);
+      }
+    } finally { String.prototype.split = split; }
+  });
+
   test("the worktrees: the last ones are kept, with an error", async () => {
     await open();
     const trees = `worktree /r/one\n\nworktree /r/two\n`;

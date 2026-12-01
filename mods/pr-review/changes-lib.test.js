@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { agentIn } from "../spaces-plus/lib.js";
-import { parseChanges, keepTicks, gitState, agentsIn, complete, diffOf, drawnDiff } from "./changes-lib.js";
+import { parseChanges, keepTicks, gitState, agentsIn, firstLine, complete, tooMany, diffOf, drawnDiff } from "./changes-lib.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 const flat = (out) => parseChanges(out).files.map((f) => [f.letter, f.path, f.untracked]);
@@ -138,6 +138,29 @@ test("parseChanges: files called __proto__ and constructor are files like any ot
   expect(flat(Z("_ x", "constructor x"))).toEqual([]); // not a kind of record
 });
 
+// What f gives, and what each call it makes of that function is called on. This counts its work, however long it takes.
+function counted(object, name, f) {
+  const real = object[name], on = [];
+  object[name] = function (...args) { on.push(this); return real.apply(this, args); };
+  try { return [f(), on]; } finally { object[name] = real; }
+}
+
+test("tooMany: over 50,000 NULs. Each row has one, the header's too, and a rename has two. It stops counting there", () => {
+  const head = ["# branch.oid abc", "# branch.head main"], rename = "2 R. N... 100644 100644 100644 a a R100 new\0old";
+  for (const [row, most] of [["? f", 49998], [one(".M", "f"), 49998], [uu("f"), 49998], [rename, 24999]])
+    expect([row, tooMany(Z(...head, ...Array(most).fill(row))), tooMany(Z(...head, ...Array(most + 1).fill(row)))]).toEqual([row, false, true]);
+  expect([tooMany(""), tooMany("x".repeat(2796202)), tooMany("\0".repeat(50000)), tooMany("\0".repeat(50001))]).toEqual([false, false, false, true]);
+  const [many, searches] = counted(String.prototype, "indexOf", () => tooMany("\0".repeat(2796202)));
+  expect([many, searches.length <= 50002]).toEqual([true, true]);
+});
+
+test("firstLine: the first that says something, however many don't, without reading the rest", () => {
+  for (const [text, line] of [["", "other"], [" \n\t\r\n", "other"], [null, "other"], [undefined, "other"], [7, "7"], ["one", "one"], ["\n\n \t one two \r\nthree\n", "one two"], ["\u2028 a\u2028b \u00a0\nc", "a\u2028b"]])
+    expect([text, firstLine(text, "other")]).toEqual([text, line]);
+  const [line, trims] = counted(String.prototype, "trim", () => firstLine(`${"\n".repeat(1000)} one${"\nmore".repeat(1000)}`, "other"));
+  expect([line, trims.length]).toEqual(["one", 1]);
+});
+
 describe("agentsIn", () => {
   const at = (cwd, more, i = 0) => ({ agent: { address: `t${i}`, pane: `p${i}`, status: "working", ...more }, pane: { pane: `p${i}`, cwd } });
   const found = (root, machine, list, worktrees) => {
@@ -272,12 +295,6 @@ describe("a file's diff", () => {
     expect(own("n", two(10001))).toEqual({ say: "Too large to preview" });
   });
 
-  // What f gives, and what each call it makes of that function is called on. This counts its work, however long it takes.
-  function counted(object, name, f) {
-    const real = object[name], on = [];
-    object[name] = function (...args) { on.push(this); return real.apply(this, args); };
-    try { return [f(), on]; } finally { object[name] = real; }
-  }
   const LARGE = { say: "Too large to preview" };
   // A patch whose first line is that long. A real one's is always even: an odd one can't be read.
   const headed = (length) => { const half = "x".repeat(Math.floor((length - 20) / 2)); return gone(`"a/${half}" "b/${half}"${length % 2 ? "x" : ""}`, "?"); };
