@@ -6,7 +6,7 @@
 // them, optionally tagged Nit · Minor · Major · Question · Statement.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView, ScrollHandle, Scrollbar } from "gpui-base";
-import { exec, focused, panes, spaces, theme, settings, props, shared, setShared, openOverlay, closeOverlay, run, layout, nextCommand } from "herdr";
+import { exec, focused, panes, spaces, theme, settings, props, shared, setShared, openOverlay, closeOverlay, run, layout, nextCommand, notify } from "herdr";
 import { holder } from "./keyboard.js";
 import * as github from "./github.js";
 import * as gitlab from "./gitlab.js";
@@ -285,7 +285,7 @@ export default class PrReview extends View {
   }
 
   open(s, entry, cx, reload) {
-    if (s.entry !== entry) { s.entry = entry; this.dropWork(s); }
+    if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); } // else the boxes are another repo's
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
     if (s.diffs.has(entry) && !reload) return;
@@ -408,12 +408,13 @@ export default class PrReview extends View {
       .child(icon("chevron-down").size(12).flex_none().text_color(on ? t.foreground : t.dim));
   }
 
-  // A PR's two branches into Compare branches, opened there: to swap them or try another base. A PR is what's on the
-  // remote, so each side is origin's copy when there is one.
+  // A PR's two branches into Compare branches, opened there if the PR still shows: to swap them or try another base.
+  // A PR is what's on the remote, so each side is origin's copy when there is one.
   comparePR(s, pr, cx) {
     cx.spawn(async (cx) => {
       const ref = async (b) => (await git(s.id, ["rev-parse", "--verify", "--quiet", `origin/${b}`]).then(() => true, () => false)) ? `origin/${b}` : b;
       const [h, b] = await Promise.all([ref(pr.headRefName), ref(pr.baseRefName)]);
+      if (!this.shows(s, pr.number)) return;
       setShared("pr-review.heads", { ...shared("pr-review.heads"), [s.id.repo]: h });
       setShared("pr-review.bases", { ...shared("pr-review.bases"), [s.id.repo]: b });
       s.cursor = 0; s.level = "pr";
@@ -506,16 +507,16 @@ export default class PrReview extends View {
     if (s.entry != null) this.open(s, s.entry, cx, true);
   }
 
-  // ---- writes: never retried, errors stay inline ----
+  // ---- writes: never retried, errors stay inline (and in a message, when one can't be seen with its text) ----
 
   // Another repo shows: what's half-written here (the comment and conversation boxes, tags, a reply or edit) waits
-  // on this repo, its line selection too (s.sel), and comes back with it. So does a thread's or the Conversation's
-  // error (actError), and any error a write has while it waits (keepError). No handle.focus(): the keyboard went
-  // wherever you clicked.
+  // on this repo, its line selection too (s.sel), and comes back with it. So do the errors shown, and any error a
+  // write has while it waits (keepError). No handle.focus(): the keyboard went wherever you clicked.
   leave() {
     const s = this.cur;
     if (!s?.id) return;
-    s.parked = { composer: this.composer.value(), talk: this.talkBox.value(), tag: this.tag, talkTag: this.talkTag, draft: this.draft, actError: this.actError };
+    s.parked = { composer: this.composer.value(), talk: this.talkBox.value(), tag: this.tag, talkTag: this.talkTag, draft: this.draft,
+      actError: this.actError, composeError: this.composeError, talkError: this.talkError };
     this.draft = this.actError = null;
     this.typing = this.basePick = false;
     this.tag = this.talkTag = this.talkError = this.composeError = this.confirm = null;
@@ -547,27 +548,31 @@ export default class PrReview extends View {
   // A focused text box that goes away takes the keyboard with it: hand it back to the view.
   unfocus() { if (this.typing) { this.typing = false; this.handle.focus(); } }
 
-  // A spawned body can start late, and anything can change before it ends: each write reads what it sends first.
+  // Herdr's types don't promise when a spawned body starts, and anything can change before it ends: each write reads
+  // what it sends first. Once it's sent, anything that throws is thrown again, never shown as a write that failed.
   post(cx) {
     const s = this.cur, n = s?.entry, sel = s?.sel, d = s?.diffs.get(n), f = sel && d?.files[sel.fi];
     const text = this.composer.value().trim();
-    if (!f || !text || this.posting || !d.headOid) return;
-    const { nwo } = s.info, { focus } = sel, where = commentPayload(f.path, selectRange(f.rows, sel.anchor, focus), f.rows, f.oldPath);
-    const comment = { body: tagBody(this.tag, text), commit_id: d.at ?? d.headOid, ...where }; // the lines are the shown diff's
+    if (!f || !text || this.posting || d.loading || !d.headOid) return; // loading: its lines may not be the new head's
+    const { api, info: { nwo } } = s, { tag } = this, { focus } = sel, where = commentPayload(f.path, selectRange(f.rows, sel.anchor, focus), f.rows, f.oldPath);
+    const comment = { body: tagBody(tag, text), commit_id: d.at ?? d.headOid, ...where }; // the lines are the shown diff's
     this.posting = true;
     this.composeError = null;
     cx.spawn(async (cx) => {
+      let sent = false;
       try {
-        await s.api.createComment(s.id, nwo, n, comment);
-        if (this.clearPosted(s, n, comment.body, this.composer, "composer", "tag") && s.sel === sel && sel.focus === focus) { // not other lines since
+        await api.createComment(s.id, nwo, n, comment);
+        sent = true;
+        if (this.clearPosted(s, n, text, tag, this.composer, "composer", "tag") && (!s.sel || (s.sel === sel && sel.focus === focus))) { // not other lines since
           s.sel = null;
           if (this.cur === s) this.unfocus();
         }
         await this.fetchThreads(s, n);
         this.catchUp(s, n, cx);
-      } catch (e) { if (s.entry === n) this.keepError(s, "composeError", e.message); }
-      this.posting = false;
-      cx.notify();
+      } catch (e) {
+        if (sent) throw e;
+        this.failed(s, n, "Comment", "composeError", e.message, () => !s.sel || this.composer.value().trim() !== text);
+      } finally { this.posting = false; cx.notify(); }
     });
     cx.notify();
   }
@@ -575,29 +580,52 @@ export default class PrReview extends View {
   // PR n of repo s still shows.
   shows(s, n) { return this.cur === s && s.entry === n; }
 
-  // Once posted to PR n of repo s: its text and tag are cleared, in its box or parked with its repo (as key), if they
-  // still make that body. Anything else there stays. Whether they were cleared.
-  clearPosted(s, n, body, box, key, tag) {
+  // Once posted to PR n of repo s: its text is cleared if it hasn't changed, in its box or parked with its repo (as
+  // key), and its tag too if it's still the one sent. Anything else there stays. Whether the text was cleared.
+  clearPosted(s, n, text, sentTag, box, key, tag) {
     const here = this.cur === s, at = here ? { [key]: box.value(), [tag]: this[tag] } : s.parked;
-    if (s.entry !== n || tagBody(at[tag], at[key].trim()) !== body) return false;
-    if (here) { box.set_value(""); this[tag] = null; } else s.parked = { ...s.parked, [key]: "", [tag]: null };
+    if (s.entry !== n || at[key].trim() !== text) return false;
+    const left = at[tag] === sentTag ? null : at[tag];
+    if (here) { box.set_value(""); this[tag] = left; } else s.parked = { ...s.parked, [key]: "", [tag]: left };
     return true;
   }
 
   // A failed write's error, where its text is: shown, or parked with its repo until that shows again (enter).
   keepError(s, key, error) { if (this.cur === s) this[key] = error; else s.parked = { ...s.parked, [key]: error }; }
 
-  // One thread write (fn), to the PR open now: busy while it runs, then its error or the fresh threads.
-  act(th, fn, cx, after) {
-    const s = this.cur, n = s.entry, { nwo } = s.info;
+  // A write (what) to PR n of repo s failed, or timed out after it was posted. Unless its error (key) and text (gone:
+  // it isn't there any more) are both in view, a message says so too.
+  failed(s, n, what, key, error, gone) {
+    if (s.entry === n || (error.thread && error.thread !== TALK.id)) this.keepError(s, key, error); // every PR has TALK
+    if (!this.inView(s, n, key, error.thread) || gone()) notify({ title: `${what} on ${s.name} #${n} may not have gone through`, body: error.msg ?? error, level: "error" });
+  }
+
+  // PR n's error (key; actError's is on that thread) is drawn where it can be seen, as main, talkView and thread draw
+  // it. A thread's whole card must be: where its error is in there isn't known. A window open may cover the panel.
+  inView(s, n, key, thread) {
+    const d = this.shows(s, n) && this.shown() && !this.yields() && s.diffs.get(n);
+    if (!d || (this.narrow && (s.level ?? "list") === "list")) return false;
+    if (key === "talkError" || thread === TALK.id) return d.pane === "talk" && Boolean(d.talk) && (key === "talkError" || !this.talkError);
+    if (d.pane || this.entryInfo(s).quiet || !(this.narrow ? s.level === "diff" : this.side() || d.view === "diff")) return false;
+    const L = this.layout(s, d);
+    if (key === "composeError") return Boolean(L.range) && !this.dragging && !d.commit;
+    const i = L.items.findIndex((x) => x.th?.id === thread), top = L.tops[i] - (s.scroll[n] ?? 0);
+    return i >= 0 && (!L.items[i].th.isResolved || this.expanded.has(thread)) && top >= 0 && top + L.heights[i] <= (this.diffH ?? 600);
+  }
+
+  // One thread write (what: its kind; fn), to the PR open now: busy while it runs, then its error or the fresh threads.
+  act(what, th, fn, cx, after, gone = () => false) {
+    const s = this.cur, n = s.entry, { api, info: { nwo } } = s;
     if (this.busy) return;
     this.busy = th.id;
     this.actError = null;
     cx.spawn(async (cx) => {
-      try { await fn(nwo, n); after?.(); await this.fetchThreads(s, n); this.catchUp(s, n, cx); }
-      catch (e) { if (s.entry === n || th !== TALK) this.keepError(s, "actError", { thread: th.id, msg: e.message }); } // every PR has TALK
-      this.busy = null;
-      cx.notify();
+      let sent = false;
+      try { await fn(api, nwo, n); sent = true; after?.(); await this.fetchThreads(s, n); this.catchUp(s, n, cx); }
+      catch (e) {
+        if (sent) throw e;
+        this.failed(s, n, what, "actError", { thread: th.id, msg: e.message }, gone);
+      } finally { this.busy = null; cx.notify(); }
     });
     cx.notify();
   }
@@ -618,8 +646,18 @@ export default class PrReview extends View {
     const body = text && tagBody(dr.tag, text);
     const th = body && (dr.thread === TALK.id ? TALK : s.diffs.get(s.entry)?.threads?.find((x) => x.id === dr.thread));
     if (!th) return;
-    this.act(th, (nwo, n) => (dr.kind === "reply" ? s.api.reply(s.id, nwo, n, th.comments[0].databaseId, body, th.id) : s.api.editComment(s.id, nwo, dr.comment, body, th.where, n)), cx,
-      () => this.closeSent(s, dr, body));
+    this.act(dr.kind === "reply" ? "Reply" : "Edit", th,
+      (api, nwo, n) => (dr.kind === "reply" ? api.reply(s.id, nwo, n, th.comments[0].databaseId, body, th.id) : api.editComment(s.id, nwo, dr.comment, body, th.where, n)), cx,
+      () => this.closeSent(s, dr, body), () => this.draft !== dr || !this.draftDrawn(s, dr));
+  }
+
+  // The shown draft's box is drawn: a reply's is under its thread, an edit's is in place of its comment, which can go.
+  // ponytail: in a Conversation that scrolls, an edit's place isn't known, so it counts as out of view; needs each card's place.
+  draftDrawn(s, dr) {
+    if (dr.kind === "reply") return true;
+    const d = s.diffs.get(s.entry), talk = dr.thread === TALK.id;
+    const all = talk ? d.talk : d.threads.find((x) => x.id === dr.thread).comments;
+    return all.some((c) => c.databaseId === dr.comment) && (!talk || this.talkScroll.content_size().height <= this.talkScroll.viewport_size().height + 1);
   }
 
   // A sent reply or edit (dr) closes, here or parked with its repo, unless its text or tag changed since. Its box
@@ -925,18 +963,21 @@ export default class PrReview extends View {
     return this.quiet(t, s.error, this.button(t, "pr-retry", "Try again", (cx) => this.refresh(cx)));
   }
 
+  // A click on a button or link only counts while the repo and PR it was drawn for show.
   button(t, id, label, onClick, primary, disabled) {
+    const s = this.cur, n = s?.entry;
     return h_flex().id(id).h(28).px(12).flex_none().items_center().rounded(6).text_size(12)
       .when(primary, (el) => el.bg(t.accent).text_color(t.accent_foreground).font_medium())
       .when(!primary, (el) => el.border_1().border_color(t.input).hover((x) => x.bg(t.hover)))
       .when(disabled, (el) => el.opacity(0.45))
-      .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => { onClick(cx); cx.notify(); }))
+      .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => { if (this.cur === s && s?.entry === n) onClick(cx); cx.notify(); }))
       .child(label);
   }
 
   link(t, id, label, onClick, color) {
+    const s = this.cur, n = s?.entry;
     return div().id(id).text_size(12).text_color(color ?? t.muted).cursor_pointer().hover((x) => x.text_color(t.foreground))
-      .on_click((_e, cx) => { onClick(cx); cx.notify(); }).child(label);
+      .on_click((_e, cx) => { if (this.cur === s && s?.entry === n) onClick(cx); cx.notify(); }).child(label);
   }
 
   chip(t, label, color) {
@@ -963,7 +1004,7 @@ export default class PrReview extends View {
     const row = (i, active, entry, content) => h_flex().id(`rail-${i}`).h(52).flex_none().mx(8).px(12).gap(10).items_center().rounded(8).cursor_pointer()
       .when(active, (el) => el.bg(t.selected)).when(!active && s.cursor === i, (el) => el.bg(t.hover))
       .hover((x) => x.bg(active ? t.selected : t.hover))
-      .on_click((_e, cx) => { s.cursor = i; s.level = "pr"; this.open(s, entry, cx); cx.notify(); })
+      .on_click((_e, cx) => { if (this.cur === s) { s.cursor = i; s.level = "pr"; this.open(s, entry, cx); } cx.notify(); }) // else its repo's text would be on another PR
       .child(content);
     const empty = s.prsError ?? (s.prs == null ? "Loading pull requests…" : prs.length ? null
       : s.search.trim() ? `No pull requests match “${s.search.trim()}”.` : `No ${s.state === "all" ? "" : s.state + " "}pull requests.`);
@@ -1146,19 +1187,22 @@ export default class PrReview extends View {
   postTalk(cx) {
     const s = this.cur, n = s?.entry, text = this.talkBox.value().trim();
     if (!text || this.talkPosting || typeof n !== "number") return;
-    const { nwo } = s.info, body = tagBody(this.talkTag, text);
+    const { api, info: { nwo } } = s, tag = this.talkTag, body = tagBody(tag, text);
     this.talkPosting = true;
     this.talkError = null;
     cx.spawn(async (cx) => {
+      let sent = false;
       try {
-        await s.api.postComment(s.id, nwo, n, body);
-        this.clearPosted(s, n, body, this.talkBox, "talk", "talkTag");
+        await api.postComment(s.id, nwo, n, body);
+        sent = true;
+        this.clearPosted(s, n, text, tag, this.talkBox, "talk", "talkTag");
         await this.fetchThreads(s, n);
         const talk = s.diffs.get(n)?.talk;
         if (talk && this.shows(s, n)) this.talkScroll.scroll_to_item(talk.length - 1);
-      } catch (e) { if (s.entry === n) this.keepError(s, "talkError", e.message); }
-      this.talkPosting = false;
-      cx.notify();
+      } catch (e) {
+        if (sent) throw e;
+        this.failed(s, n, "Comment", "talkError", e.message, () => this.talkBox.value().trim() !== text);
+      } finally { this.talkPosting = false; cx.notify(); }
     });
     cx.notify();
   }
@@ -1463,7 +1507,7 @@ export default class PrReview extends View {
       .when(Boolean(this.composeError), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.composeError)))
       .child(h_flex().gap(8).items_center().justify_end()
         .child(this.button(t, "compose-cancel", "Cancel", () => { s.sel = null; this.tag = null; this.composeError = null; this.unfocus(); }))
-        .child(this.button(t, "compose-post", this.posting ? "Posting…" : "Comment", (cx) => this.post(cx), true, this.posting || !d.headOid)));
+        .child(this.button(t, "compose-post", this.posting ? "Posting…" : "Comment", (cx) => this.post(cx), true, this.posting || d.loading || !d.headOid)));
   }
 
   thread(t, s, th, loose) {
@@ -1495,7 +1539,7 @@ export default class PrReview extends View {
         .child(div().flex_1())
         .when(busy, (el) => el.child(icon("spinner").size(13).text_color(t.dim).spin(900)))
         .when(!busy, (el) => el.child(this.link(t, `res-${th.id}`, th.isResolved ? "Unresolve" : "Resolve",
-          (cx) => this.act(th, (nwo, n) => (th.isResolved ? s.api.unresolveThread : s.api.resolveThread)(s.id, th.id, nwo, n), cx)))))
+          (cx) => this.act(th.isResolved ? "Unresolve" : "Resolve", th, (api, nwo, n) => (th.isResolved ? api.unresolveThread : api.resolveThread)(s.id, th.id, nwo, n), cx)))))
       .when(code.length > 0, (el) => el.child(v_flex().py(4).bg(t.background).border_b(1).border_color(t.border)
         .children(code.map((l, i) => h_flex().id(`hunk-${th.id}-${i}`).h(H.row).px(12).gap(8).items_center().font_family(MONO).text_size(12)
           .when(l.kind === "add", (x) => x.bg(tint(t.done, "1a"))).when(l.kind === "del", (x) => x.bg(tint(t.blocked, "1a")))
@@ -1533,7 +1577,7 @@ export default class PrReview extends View {
     return row
       .when(confirming, (el) => el
         .child(div().text_size(12).text_color(t.muted).child("Delete this comment?"))
-        .child(this.link(t, `del-yes-${id}`, "Delete", (cx) => { this.confirm = null; this.act(th, (nwo, n) => s.api.deleteComment(s.id, nwo, id, th.where, n), cx); }, t.blocked))
+        .child(this.link(t, `del-yes-${id}`, "Delete", (cx) => { this.confirm = null; this.act("Delete", th, (api, nwo, n) => api.deleteComment(s.id, nwo, id, th.where, n), cx); }, t.blocked))
         .child(this.link(t, `del-no-${id}`, "Keep", () => (this.confirm = null))))
       .when(idle && c.viewerCanUpdate, (el) => el.child(this.link(t, `edit-${id}`, "Edit", () => this.startDraft("edit", th, c))))
       .when(idle && c.viewerCanDelete, (el) => el.child(this.link(t, `del-${id}`, "Delete", () => (this.confirm = id))));
