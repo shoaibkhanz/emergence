@@ -201,14 +201,14 @@ While a section has the keyboard, its heading says what the keys do on the selec
 - **Find a space**: point at the Spaces heading for four buttons. **Filter** narrows the list as you type: "tax" finds
   `tax-rounding` and keeps its repo above it, even if that repo is folded. **Show the current space** unfolds what's
   hiding it and scrolls to it. **Expand all** and **Collapse all** open or fold every repo's worktrees. While the filter
-  box is open, ←, →, ⇧← and ↵ on "Clean up…" don't ask to delete or archive anything. Right-clicking still does. In
-  the box, Esc closes it, and ↵ or ↓ goes to the first match. (If you press ← just before you click Filter, its dialog
+  box is open, ←, →, ⇧← and ↵ on "Clean up…" don't ask to delete or archive anything. Right-clicking or clicking "Clean up…" still can. In
+  the box, Esc closes it, and ↵ or ↓ goes to the first match. (If you press ← or → just before you click Filter, its dialog
   can still open.)
 - **See a branch's Git state**: point at a space or worktree in a repo, and a small card opens beside it, so you can
   check its work without opening it. It shows the branch and "1 to push", or "2 to pull" on the default branch;
   "Not committed: 2 changed, 1 new" or "2 conflicts to fix"; "3 behind main", or "Would conflict with main: 2 files"
   before you try to merge; and what its working agent is on, or the last commit. Red only means a conflict or a possible one. Only
-  committed work is checked for possible conflicts, and anything that can't be checked in time is left out. There's
+  committed work is checked for possible conflicts. If that check, or the one for uncommitted changes, takes too long, its result is left out. There's
   nothing to click: it closes when you move off the row, or after 12 seconds.
 - **Inbox**: every agent waiting on you (and how many need an answer, the same number the tab bar shows), newest first, including a blocked sub-agent another agent started (click to
   peek at it); Settle puts one away. ⌘⇧I opens it, even when it's folded or the sidebar is hidden.
@@ -306,8 +306,7 @@ model provider, and agents use the network as they normally do.
   ran; never prompts), cached in Herdr's `data/usage/`; `output.py` runs `git log` (diffing each commit once), `gh`/`glab` and `git worktree list`.
 - **Spaces**: `git rev-parse`, `symbolic-ref`, `rev-list`, `worktree list`, `for-each-ref`; delete and archive run
   `git status` and `rev-list` before they ask, and delete runs `git worktree remove`. The Git card also runs
-  `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so it
-  runs once for each pair of commits while the sidebar's loaded (it remembers the last 200 pairs).
+  `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so a finished check isn't repeated for the same pair of commits while the sidebar's loaded (it remembers the last 200 pairs). A conflict takes two runs.
 - **Tab bar**: an hourly `git fetch` of `main` into your clone, for the [Update](#update-or-remove) chip.
 - **Excalidraw**: reads and writes drawings in `~/.config/herdr-app/data/excalidraw`; the agent skill runs `dot`.
 - **Inbox**: nothing outside Herdr.
@@ -367,13 +366,26 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 | `layouts/emergence.json` | the layout |
 | `themes/emergence.json` | the optional theme |
 | `dev/demo` | the made-up world the screenshots are taken in (`demo.sh`, then `images.sh` cuts them) |
-| `scripts/preview.sh` | show a worktree in the Herdr running here, and go back |
+| `scripts/preview.sh` | try a pull request in the Herdr running here: `on` from its worktree, `off` to go back (see below) |
 | `RECIPE.md` | how to rebuild it |
 | `docs/implementation-notes.md` | the details `RECIPE.md` links to, kept apart so it stays under the gallery's 64 KB |
 
 `spaces-plus`, `tabs-plus`, `status-plus` and the layout are copies of Herdr 0.1.15's own, and `emergence-brand` is the
 top row of its `workspace-chrome`. Code that several mods share is in `shared/`: change it there, then run
 `scripts/sync-shared.sh`.
+
+To try a branch or pull request in your own Herdr, then go back, run `scripts/preview.sh on` from a worktree of the
+branch. It only moves links, so no checkout is switched. When you've finished, run `scripts/preview.sh off` from the
+**same worktree**, **before you delete that worktree**.
+
+- There's one preview at a time.
+- Close our overlays and floating windows first. For `on`, Herdr must also be on `emergence`, with no errors.
+- "Partly on" lists what it can't show from the worktree. It isn't an error.
+- If `off` names a link, it left that link alone because it had changed since `on`, and kept its record. For how to
+  finish, see "Previewing a worktree" in [`docs/implementation-notes.md`](docs/implementation-notes.md#previewing-a-worktree).
+- Use this version of the script for both commands, and never an older branch's script while a preview is on. Until
+  `main` has this version, that means the same worktree. (An older script's `off` can delete the theme link.)
+- Layout changes you make during a preview are lost when you turn it off.
 
 ```sh
 herdr-app check ~/.config/herdr-app/mods/<name>   # load and render once
@@ -387,6 +399,8 @@ scripts/verify-live.sh                            # in the Herdr running here: e
                                                   # and draws as the baseline for this window size
                                                   # (--record once per size, on main; reloads the layout)
 bash scripts/verify-live.test.sh                  # the live check's image sets, with a stub Herdr (needs ImageMagick)
+bash scripts/preview.test.sh                      # preview.sh, in throwaway homes: a few minutes, and verify.sh doesn't run it
+                                                  # (CI does, when the script, its test or its workflow changes)
 ```
 
 Before merging a refactor: on `main`, `scripts/verify.sh --record-golden` and `scripts/verify-live.sh --record`; then on

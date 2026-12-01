@@ -2,6 +2,7 @@
 
 Herdr's manual is `~/.config/herdr-app/AGENTS.md`; types are `herdr.d.ts` and `gpui-kit.d.ts` (800 KB: grep it).
 These are the Herdr 0.1.15 behaviours we hit that the manual gets wrong or leaves out. Each was seen live, unless it says otherwise.
+The notes from the open-or-hidden sidebar change (the sizes, hiding, covered windows and hover notes) were seen in Herdr 0.1.18.
 
 ## Sizes and zoom
 
@@ -23,7 +24,7 @@ These are the Herdr 0.1.15 behaviours we hit that the manual gets wrong or leave
   shown or not", timers included. It isn't drawn while hidden, and what it last shared stays as it was.
 - After `layout.show`, the sidebar's commands worked on the first try both times: 49 and 34 ms after the show began
   (each call took about 16 ms of that). Commands sent in the same tick as the show weren't measured.
-- `layout()` includes each node's `min`. Whether Herdr ever refuses a resize because of a `min` that `layout()` doesn't
+- `layout()` includes a node's `min`, if it has one. Whether Herdr ever refuses a resize because of a `min` that `layout()` doesn't
   show isn't known. The Inbox allows for it.
 - Panel copies and windows don't pick up file edits: restart them with `layout.switch` main → emergence.
 
@@ -78,8 +79,7 @@ These are the Herdr 0.1.15 behaviours we hit that the manual gets wrong or leave
 - `.tooltip()` on tiny cells (an 11 px heatmap square) never showed for the person; an `on_hover` that sets state
   and a readout line under the chart works every time (the Usage panel does this throughout). It isn't known whether
   a tooltip that's already showing takes new text.
-- Don't rely on `on_hover` reporting every departure: pointing at sidebar rows in real Herdr, it reported one fewer than
-  arrivals. The cause isn't known. Pointing did open an early version of the Git card. It isn't known
+- Don't rely on `on_hover` reporting every departure: on two occasions in real Herdr, it reported one fewer than arrivals. The cause isn't known. Pointing did open an early version of the Git card. It isn't known
   whether `HoverCard` works.
 - A `Popup` in a scrolling list can open beside its row, over the terminal, and isn't cut off. With a 1 px trigger at the
   row's top, it's level with the row; a full-height trigger worked too. It starts at the row's edge, so add 16 px to

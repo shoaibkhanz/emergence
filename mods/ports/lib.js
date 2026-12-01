@@ -300,7 +300,7 @@ export const blockHeight = (rows, hidden, error = false, folded = false) => // n
   hidden ? 0 : (error ? EMPTY_H : rows ? HEADER_H + (folded ? 0 : Math.min(rows, MAX_ROWS) * ROW_H) : 0) + FOOT_H;
 
 // Sub-agents an agent started itself (`hc run --bg`): no tab, so agents() misses them, but a working one still counts
-// in "Working N". A copy of mods/inbox/lib.js subAgents (mods don't import across folders), kept identical.
+// in "Working N". A copy of shared/waiting.js subAgents, kept identical.
 export const subAgents = (terminals, known) => terminals
   .filter((x) => x.state === "live" && x.parent && (x.program?.agent || x.report) && !known.has(x.address))
   .map((x) => ({ address: x.address, status: x.status === "error" ? "blocked" : x.status, program: x.program, title: x.title || x.name,

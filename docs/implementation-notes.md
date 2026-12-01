@@ -19,12 +19,12 @@ over 64 KB. The recipe says what each part does. Some of the details of what it 
   `opened` it has already used, so one written with this show still counts. Panels ignore `sidebar.shown`. It's written
   on every show, never on a hide. Full size uses it too.
 - **A dialog left open by a crash.** If Herdr stops with a dialog up, `emergence.over` stays open, and no section
-  would ever take the keyboard when shown. A restart or layout switch closes our dialogs, so `tabs-plus` closes the
+  would take the keyboard when shown until another of our dialogs had closed. A restart or layout switch closes our dialogs, so `tabs-plus` closes the
   signal as it starts, as "moved on", so nothing takes the keyboard back.
 - **Hiding never runs `pane.focus`.** You may be typing in a panel, and Herdr already gives a hidden section's keyboard
   to the terminal. A hidden list can't clear its own cursor, so `tabs-plus` clears both. Otherwise the Agents graph
   would keep ringing their rows.
-- **No redraws while hidden.** A section's 250 ms check asks for a redraw when its ring is out of date. Only a draw
+- **The 250 ms checks ask for no redraws while hidden.** A section's 250 ms check asks for a redraw when its ring is out of date. Only a draw
   brings it up to date, so a hidden section would have kept asking. `sidebarHidden` stops that. A layout with no
   sidebar counts as showing.
 - **The agent order.** The Inbox sets the ⌘] / ⌘[ order when it's drawn. While it's hidden, `tabs-plus` sets it, once
@@ -67,8 +67,7 @@ switched off. The others share the height they want and the height they were las
   sidebar hidden or the window covered, and the next look must not save them. Ending when the sizes looked at rest was
   wrong: folds changed back before a resize landed could look at rest. If the sidebar was then hidden, and shown over a
   second later, that resize was saved as a drag. Nothing else may draw as a turn runs out, so the Inbox books one look
-  to end it, never two at once. A clock set back still ends it. A fold's resize landed in 24 to 36 ms in a demo Herdr
-  (52 measured, with the window being drawn). That doesn't say how long one takes with the window covered.
+  to end it, never two at once. A clock set back still ends it. In a demo Herdr, with the window being drawn, the slowest of 52 resizes took 36 ms. A resize asked for just before the window is covered hasn't been measured.
 - **Heights that wait.** A folded section's dragged height isn't used or changed until the section opens. Ports'
   also waits while the Inbox is folded: with Ports dragged, a folded Inbox used to keep more than its heading. Now its
   space goes to Ports. A switched-off Inbox's fold doesn't count.
@@ -106,8 +105,8 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
 - **There's a second guard.** The box's own handler stops arrows, Enter and Esc. It can't stop letters, or they
   wouldn't be typed. They go on to `key()`, whose first check returns unless the list has the keyboard.
 - **Moving the keyboard.** Esc, Enter and ↓ give it to the list once the press is over, because one press of Enter can
-  arrive twice, as a submit and as a key. If the box was closed and opened again by then, nothing happens. The box gets
-  the keyboard only after it's been drawn, from one timer. Closing the box any other way calls `blur()` first, which
+  arrive twice, as a submit and as a key. If the box was closed and opened again by then, nothing happens. After the click on Filter, the box gets
+  the keyboard only once it's been drawn, from one timer. Later, `takeKeys` can give it back. Closing the box any other way calls `blur()` first, which
   does nothing unless the box has the keyboard.
 - **Late folds.** `shared()` can be a few draws behind, so a folded draw just after the box opens isn't taken for a
   fold. If Spaces is still folded 1 s after the click, one timer closes the box. After the box has been drawn, a
@@ -117,8 +116,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
 
 ## The Git card
 
-- **A departure may never be reported.** In real Herdr, pointing opened an early version of the card, but `on_hover`
-  reported one fewer departure than arrivals. The cause isn't known. A card that waits for a departure could stay open for good. So each of these
+- **A departure may never be reported.** In real Herdr, pointing opened an early version of the card. On two occasions, `on_hover` reported one fewer departure than arrivals. The cause isn't known. A card that waits for a departure could stay open for good. So each of these
   closes it on its own, even if none of the others happens:
   - the row's departure, another row's arrival, or a press on any row
   - the pointer moving off the row. Only while a card is open or waiting, a plain element covers the row and follows the
@@ -128,13 +126,13 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   - 12 s after it opened, as Herdr may report nothing once the pointer leaves the window. It opens again only after a
     new arrival
 - **When it opens:** at least 400 ms after the pointer arrives, once its facts are in. Reading starts after 150 ms, so
-  moving across the list reads nothing. It never opens with the filter box, a drag, a row menu or one of our dialogs open, or
+  a row the pointer leaves sooner isn't read. It never opens with the filter box, a drag, a row menu or one of our dialogs open, or
   with the sidebar hidden. With nothing pointed at, it has no timers, reads or redraws, and at most one card has a timer.
-- **What it reads:** only the row the pointer is on, on that row's machine. One read runs at a time for each folder,
-  and its answer is kept for 10 s. An old answer never opens or changes another row's card. If the read fails, there's
+- **What it reads:** only the row the pointer is on, on that row's machine. One read runs at a time for each folder on each machine,
+  and its answer is kept for 10 s. An old answer never opens or changes another row's card. While a card is open, it changes if its facts do. If the read fails, there's
   no card, and the row keeps its tooltip. Otherwise, a row that can have a card has no tooltip. Other rows keep theirs.
 - **Its facts** (`shared/git-read.js`, `shared/git-hover.js`): its Git commands take no optional locks and don't refresh
-  the index, because Spaces watches `.git`. A status check or conflict check slower than 400 ms is left out. It's
+  the index, because Spaces watches `.git`. A status check or conflict check that isn't done 400 ms after reading starts is left out. It's
   never guessed or shown as loading. If the branch can't be read, there's no card. If the default branch
   can't be read, nothing is compared with it.
 - **Conflicts:** it runs `git merge-tree --write-tree`, on committed work only, and only when the branch is behind the
@@ -149,7 +147,33 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   name can be. It doesn't use the colours for an agent working or done, and only the small ↑ is green (`ansi2`).
 - **Place:** it's a `Popup` on a 1 px trigger at the row's top right, with 16 px before the card, so it starts past the
   sidebar's edge. Herdr keeps it inside the window. `card.js` draws it 300 px wide on `raised`, with a 1 px `border`,
-  radius 10, 12 px text, 22 px lines and 14 px icons.
+  radius 10, 12 px text, 22 px lines and 14 px icons (the ↑ is 12 px).
+
+## Previewing a worktree
+
+`scripts/preview.sh on` (from a worktree) and `off` show a worktree in your Herdr and put it back.
+
+- **How it works:** it only changes links. `on` first saves each link's exact text in `<home>/backups/preview/links.json`,
+  and rolls everything back if anything fails or it's stopped. `off` puts a link back only if it still leads where
+  `on` left it; a changed link is named and left alone. The record is never shortened, and is kept under another name
+  once everything is back, never removed while something still needs to go back.
+- **What it needs:** Git 2.36 or newer for `on`, Python 3, and a disk for the home that supports `flock` and hard links.
+- **Limits:** one home at a time for each clone (its layout copy is in the clone's `.git/preview`). Use the same
+  spelling of the home's path for both commands. Neither command can stop something else changing a link in the
+  instant between its check and its change. Layout edits made during a preview are lost, as `off` replaces the copy.
+- **If `off` names something,** it changed nothing for that link and kept the record, so `off` is safe to run again.
+  To finish by hand:
+  - An existing link must have its record's `orig` or `target` text. Put it back with `ln -sfn <orig> <path>`, or fix it
+    so it has `target`, then run `off`.
+  - A new mod's link must be exactly its `target`, or absent.
+  - To keep a different link: check that everything else is back, then move `links.json` aside under a name that
+    doesn't exist yet (`mv -n`), so `on` works again. Never overwrite or delete it.
+  - If the clone the preview came from is gone, or Git can't run, or `previous.json` is missing, the links still go
+    back, but `off` names the layout copy and keeps the record. The copy lives in that clone's `.git/preview`: if the
+    clone is gone, so is the copy. Otherwise leave it or delete it as you like (`previous.json`, if it's there, is
+    what an earlier preview left). Then move the record aside as above.
+  - A file called `tmp` in the backups folder stops links being restored (the error is only "File exists"): move it
+    aside, and `off` finishes.
 
 ## Updates
 
