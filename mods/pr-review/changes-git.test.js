@@ -25,8 +25,9 @@ describe("a picked file's diff, read by real Git", () => {
   const repo = (name) => { const dir = join(home, name); mkdirSync(dir); git(dir, "init", "-q", "-b", "main"); return dir; };
   const put = (dir, files) => { for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text); };
   async function openReal(dir) {
-    // What a plain read would write down: a file that only looks changed, and a converter that caches what it makes.
-    await open({ cwd: dir, exec: async (args, { cwd }) => run(cwd, args), git: {} });
+    const before = everything(dir);
+    await open({ cwd: dir, exec: async (args, { cwd }) => run(cwd, args) });
+    expect(everything(dir)).toEqual(before); // its first reads wrote nothing: a plain status would rewrite the index
     expect(c().cur.id).toEqual({ repo: dir, machine: null });
   }
   // Picks a file, and checks that reading it, and the list, wrote nothing at all. → what it draws, or says instead.
@@ -49,7 +50,7 @@ describe("a picked file's diff, read by real Git", () => {
     put(dir, { ...Object.fromEntries(tracked.map((f) => [f, `${f} 1\n`])), logo: Buffer.from([0, 1]), "t.x": "one\n", ".gitattributes": "*.x diff=up\n" });
     git(dir, "--literal-pathspecs", "add", "--", ...tracked, "logo", "t.x", ".gitattributes");
     git(dir, "commit", "-qm", "first");
-    git(dir, "config", "diff.up.textconv", "cat");
+    git(dir, "config", "diff.up.textconv", "cat"); // a diff would cache what this makes, in refs/notes/textconv
     git(dir, "config", "diff.up.cachetextconv", "true");
     put(dir, { both: "both 1\nstaged\n" });
     git(dir, "add", "both");
