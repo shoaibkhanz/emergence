@@ -24,8 +24,9 @@ export function find(node, id) {
   return null;
 }
 
-// Options for every command here. Not READ (git-read.js): its diff.autoRefreshIndex=false can list a file whose time
-// changed but not its contents. So a diff can still update the index, but nothing here may change what a diff shows.
+// Options for every command here. Not READ (git-read.js): its diff.autoRefreshIndex=false makes some diffs (--raw,
+// --name-only) list a file whose time changed but not its contents. A patch doesn't in Git 2.56, but may in others, and
+// nothing here may change what a diff shows. So a diff can still update the index.
 // - --no-optional-locks: a diff doesn't update the indexes of submodules. core.fsmonitor=false: no fsmonitor program.
 // - safe.bareRepository=explicit: a repo can commit a folder that is itself a Git folder, whose config came with the
 //   clone. Git 2.38 and later won't use it. Nothing here checks the version.

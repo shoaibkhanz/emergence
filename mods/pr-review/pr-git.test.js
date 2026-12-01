@@ -14,8 +14,8 @@ afterEach(() => { config(); forget(); end(); });
 afterAll(real.remove);
 
 const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"], NO_GPG = "--no-show-signature";
-// The same command as it was before its options.
-const plain = (args) => (SAFE.every((a, i) => args[i] === a) ? args.slice(SAFE.length) : args).filter((a) => a !== NO_GPG);
+// The same command as it was before its options, whatever they are now: else, if they changed, it could be compared with itself.
+const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG);
 const NONE = "This folder isn't a git repository.";
 
 // What Herdr's exec does here: real Git as `who`, with each command changed by `as`; cat; and the forge's stand-in, which
