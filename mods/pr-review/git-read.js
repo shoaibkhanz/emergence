@@ -51,14 +51,19 @@ async function resolve(git, ref) {
 }
 
 // The branch others merge into: origin/HEAD's target, else the usual names. `name` is what the branch is called here.
-// A non-zero exit means "not this one"; a rejected read means we can't tell, so no base at all rather than a guessed one.
+// `ref` is its full name: Git can take a short one for a tag, or for a local branch called origin/main.
+// A non-zero exit means "not this one". A rejected read, or a target that isn't a branch's full name (a tag, say), means
+// we can't tell, so no base at all rather than a guessed one.
+// Known limit: if there's no refs/heads/main, Git also looks for that whole name inside refs/, refs/tags/, refs/heads/
+// and refs/remotes/, so it can find refs/heads/refs/heads/main, or the tag refs/tags/refs/heads/main.
 export async function defaultBase(git) {
   try {
-    const r = await git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    const r = await git(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
     const head = r.code === 0 ? r.stdout.trim() || null : null;
-    for (const ref of [head, "origin/main", "origin/master", "main", "master"]) {
+    if (head && !/^refs\/(heads|remotes)\//.test(head)) return null;
+    for (const ref of [head, "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"]) {
       const oid = ref && await resolve(git, ref);
-      if (oid) return { ref, name: ref.replace(/^origin\//, ""), oid };
+      if (oid) return { ref, name: ref.replace(/^refs\/(heads|remotes(\/origin)?)\//, ""), oid };
     }
   } catch { /* unknown */ }
   return null;
