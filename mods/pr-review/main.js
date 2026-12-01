@@ -17,6 +17,7 @@ import { diffView } from "./diff-view.js";
 import { commentsView } from "./comments-view.js";
 import { railView } from "./rail-view.js";
 import { prView } from "./pr-view.js";
+import { changesView } from "./changes-view.js";
 
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 
@@ -76,6 +77,7 @@ export default class PrReview extends View {
     this.composer = this.textarea("Leave a comment", (cx) => this.post(cx));
     this.talkBox = this.textarea("Comment on the pull request", (cx) => this.postTalk(cx));
     this.talkScroll = ScrollHandle.new();
+    this.initChanges(cx); // Changes' own state and timer (changes-view.js)
     // A hidden panel skips polling and catches up when shown again.
     this.ticks = 0;
     if (this.panel) setShared("pr-review.wide", false); // full size doesn't outlive the copy (widen's wideFrom)
@@ -587,4 +589,4 @@ export default class PrReview extends View {
   }
 }
 
-Object.assign(PrReview.prototype, diffView, commentsView, railView, prView);
+Object.assign(PrReview.prototype, diffView, commentsView, railView, prView, changesView);

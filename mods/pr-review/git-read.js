@@ -1,0 +1,85 @@
+// Reading a worktree's Git state, with no Herdr import: every function takes `git(args) -> Promise<{ code, stdout }>`.
+// Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI.
+
+// Options for every read, so it never takes a lock or touches the index (Emergence watches .git). `git` gets bare
+// arguments; the caller puts READ in front of them.
+export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+
+const MAX_PAIRS = 200;
+
+// `git worktree list --porcelain`: one block per worktree; branch without refs/heads/, null when detached.
+export function parseWorktrees(text) {
+  return text.split(/\n\n+/).filter((b) => b.startsWith("worktree ")).map((b) => {
+    const lines = b.split("\n");
+    const branch = lines.find((l) => l.startsWith("branch "));
+    return {
+      path: lines[0].slice(9),
+      branch: branch ? branch.slice(7).replace(/^refs\/heads\//, "") : null,
+      bare: lines.includes("bare"),
+      prunable: lines.some((l) => l.startsWith("prunable")),
+    };
+  });
+}
+
+// `git status --porcelain=v2 --branch -z --untracked-files=all`: counts only, so a name with spaces or newlines is safe.
+export function parseStatus(text) {
+  const out = { oid: null, branch: null, ahead: 0, behind: 0, changed: 0, fresh: 0, conflicts: 0 };
+  const rows = text.split("\0");
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row.startsWith("# branch.oid ")) out.oid = row.slice(13) === "(initial)" ? null : row.slice(13);
+    else if (row.startsWith("# branch.head ")) out.branch = row.slice(14) === "(detached)" ? null : row.slice(14);
+    else if (row.startsWith("# branch.ab ")) [out.ahead, out.behind] = /\+(\d+) -(\d+)/.exec(row).slice(1).map(Number);
+    else if (row.startsWith("u ")) out.conflicts++;
+    else if (row.startsWith("? ")) out.fresh++;
+    else if (row.startsWith("1 ") || row.startsWith("2 ")) {
+      out.changed++;
+      if (row[0] === "2") i++; // the field after a rename is its old path
+    }
+  }
+  return out;
+}
+
+async function resolve(git, ref) {
+  const r = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]);
+  return r.code === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+}
+
+// The branch others merge into: origin/HEAD's target, else the usual names. `name` is what the branch is called here.
+// A non-zero exit means "not this one"; a rejected read means we can't tell, so no base at all rather than a guessed one.
+export async function defaultBase(git) {
+  try {
+    const r = await git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    const head = r.code === 0 ? r.stdout.trim() || null : null;
+    for (const ref of [head, "origin/main", "origin/master", "main", "master"]) {
+      const oid = ref && await resolve(git, ref);
+      if (oid) return { ref, name: ref.replace(/^origin\//, ""), oid };
+    }
+  } catch { /* unknown */ }
+  return null;
+}
+
+async function mergeCheck(git, baseOid, headOid) {
+  const pair = [baseOid, headOid];
+  if ((await git(["merge-tree", "--write-tree", "--quiet", ...pair])).code !== 1) return null; // 0 clean, anything else unknown
+  try {
+    const r = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ...pair]);
+    // the first field is the tree's ID, then one per file
+    return { files: r.code === 1 ? r.stdout.split("\0").slice(1).filter(Boolean).length : 0 };
+  } catch { return { files: 0 }; } // the first call already showed a conflict
+}
+
+// Would head conflict with base? Committed work only. Once per pair of commit IDs, because the check can add loose objects
+// to .git: `cache` keeps the promises (so callers share one check), 200 pairs, the oldest out first.
+export function conflictsWith(git, baseOid, headOid, cache) {
+  if (baseOid === headOid) return Promise.resolve(null);
+  const key = `${baseOid} ${headOid}`;
+  if (cache.has(key)) return cache.get(key);
+  const p = mergeCheck(git, baseOid, headOid).catch(() => { // Git itself failed: not a verdict, so ask again next time
+    if (cache.get(key) === p) cache.delete(key);
+    return null;
+  });
+  cache.set(key, p);
+  if (cache.size > MAX_PAIRS) cache.delete(cache.keys().next().value);
+  return p;
+}
