@@ -226,6 +226,21 @@ describe("errors", () => {
     expect([rowsOf().length, byId(draw(), "changes-retry")]).toEqual([1, undefined]);
   });
 
+  test("a list whose first 1,000 names come to over 200,000 characters: none is worked out, and the last list is kept, until they don't", async () => {
+    await open();
+    const { replace } = String.prototype, names = (first) => Array.from({ length: 1001 }, (_, i) => ["?", String(i).padStart(4, "0").padEnd(i ? 200 : first, "\x01")]);
+    let worked = 0;
+    String.prototype.replace = function (by, ...more) { if (by instanceof RegExp && by.source.includes("x00")) worked++; return replace.call(this, by, ...more); };
+    try {
+      for (const [total, shows, works] of [[200001, 18, 0], [200000, 200000, 1000], [200001, 200000, 0], [199999, 199999, 1000]]) {
+        w.git.status = () => ok(listed(...names(total - 999 * 200)));
+        worked = 0;
+        await later(10000);
+        expect([total, worked, d().files.reduce((n, f) => n + f.file.length, 0), says().includes("These files' names are too long to show here.")]).toEqual([total, works, shows, !works]);
+      }
+    } finally { String.prototype.replace = replace; }
+  });
+
   test("a failed diff keeps the last one, and one never read says why", async () => {
     await open();
     await pick("a.js");

@@ -220,7 +220,7 @@ describe("an answer that Herdr may have cut off", () => {
       expect([rowsOf(), says().includes("Too many changes to show here."), says().includes("Try again")]).toEqual([FILES.map(([, f]) => f).sort()
         .map((f) => [f === "new.js" ? "A" : "M", ...f.split("/").reverse()]), true, true]);
     }
-    w.git.status = () => ok(listed([".M", "a.js"], [".M", "x".repeat(most - listed([".M", "a.js"], [".M", ""]).length)]));
+    w.git.status = () => ok(`${listed([".M", "a.js"], [".M", "b.js"])}! `.padEnd(most - 1, "x") + "\0"); // "!": ignored, so it isn't listed
     await later(10000);
     expect([rowsOf().length, says().includes("Too many changes to show here.")]).toEqual([2, false]);
   });
@@ -252,6 +252,13 @@ describe("an answer that Herdr may have cut off", () => {
     await later(10000);
     expect([c().cur.worktrees.length, c().cur.treesError]).toEqual([2, null]);
   });
+});
+
+test("oneLine: each control character as JSON writes it, without asking it again, and every other as it is", async () => {
+  const { oneLine } = await import("./changes-read.js"), { stringify } = JSON, every = Array.from({ length: 65536 }, (_, i) => String.fromCharCode(i));
+  const wants = [...every.map((ch) => (ch < " " ? stringify(ch).slice(1, -1) : ch)), "a\\nb\\u0001\x7f\\\""];
+  JSON.stringify = () => { throw new Error("asked again"); };
+  try { expect([...every, "a\nb\x01\x7f\\\""].findIndex((path, i) => oneLine(path) !== wants[i])).toBe(-1); } finally { JSON.stringify = stringify; }
 });
 
 describe("a picked file with a fixed message, which no command is run for", () => {

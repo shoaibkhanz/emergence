@@ -6,6 +6,7 @@ const MAX_FILES = 1000;
 // In what `git status -z` prints: more take too long to parse. Each row has one, up to four header rows too, but a rename
 // has two: so about 50,000 files, or 25,000 renames.
 const MAX_NULS = 50000;
+const MAX_NAMES = 200000; // in the listed names together, in characters: control characters in them are slow to rewrite (oneLine)
 const MAX_DIFF = 400000, MAX_ROWS = 20000; // in a file: its characters, and its rows (hunk headers too)
 // In a diff: the first lines of all its patches together, in characters. Undoing the quoting of their names is slow, and
 // a file that replaced a folder has a patch for everything that was in it. It's at most 9,090 patches too, as each first
@@ -98,6 +99,9 @@ export function tooMany(stdout) {
   for (let at = stdout.indexOf("\0"); at >= 0 && nuls <= MAX_NULS; at = stdout.indexOf("\0", at + 1)) nuls++;
   return nuls > MAX_NULS;
 }
+
+// Whether the listed files' names come to over MAX_NAMES, for before any is worked out.
+export const longNames = (files) => files.reduce((n, f) => n + f.path.length, 0) > MAX_NAMES;
 
 // For every diff, whatever the settings. --no-color: no colour codes in its lines. --no-ext-diff: no diff.external, nor
 // a driver's command. --no-textconv: no driver's textconv, nor the notes it can save (refs/notes/textconv).

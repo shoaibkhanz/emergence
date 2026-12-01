@@ -6,7 +6,7 @@
 // download what's missing from a partial clone, or from a submodule that is one.
 import { exec, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
-import { parseChanges, complete, tooMany, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
+import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
 
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
 const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
@@ -46,7 +46,9 @@ async function topOf(current, { dir, machine }) {
 
 const keyOf = (machine, path) => JSON.stringify([machine ?? null, path]);
 export const baseName = (path) => path.split("/").filter(Boolean).pop() ?? path;
-export const oneLine = (path) => path.replace(/[\x00-\x1f\x7f]/g, (ch) => JSON.stringify(ch).slice(1, -1));
+// How each control character is shown, worked out once, as a list can have a lot of them.
+const SHOWN = Object.fromEntries([...Array(32).keys(), 127].map((code) => String.fromCharCode(code)).map((ch) => [ch, JSON.stringify(ch).slice(1, -1)]));
+export const oneLine = (path) => path.replace(/[\x00-\x1f\x7f]/g, (ch) => SHOWN[ch]);
 const blank = (letter) => ({ status: { A: "added", D: "deleted" }[letter] ?? "modified", rows: [], binary: false, additions: 0, deletions: 0,
   colsAt: null, text: null, say: null, error: null });
 // A listed file: `file` is its path exactly, `path` is that as it's shown.
@@ -310,7 +312,9 @@ export const changesReads = {
       Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: found.filter((w) => !w.bare && !w.prunable) });
     }
     if (error) return;
-    relist(s, parseChanges(status.stdout));
+    const list = parseChanges(status.stdout);
+    if (longNames(list.files)) return void (s.error = "These files' names are too long to show here.");
+    relist(s, list);
     if (!picked(this.changesPane, s)) this.dropFind();
     if (!this.showPicked(cx) && s.showing) this.readChanges("file", cx);
   },
