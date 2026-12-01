@@ -354,6 +354,22 @@ describe("with diff.suppressBlankEmpty, every row and line number is the same as
   }, 20000);
 });
 
+test.each([["U+2028", " "], ["a lone CR", "\r"]])("%s in the function name in a hunk's header: its lines are there, with their own numbers", async (what, ch) => {
+  const dir = repo(`header ${what}`), name = `function a${ch}b() {`, plain = "function c() {";
+  // The name is in both headers of `both`, and only in the second of `second`.
+  const text = (at, changed) => Array.from({ length: 40 }, (_, i) => `${i + 1 === at ? name : i ? `\t${changed && [10, 30].includes(i + 1) ? "new " : ""}${i + 1}` : plain}\n`).join("");
+  put(dir, { both: text(1, false), second: text(20, false) });
+  commit(dir);
+  put(dir, { both: text(1, true), second: text(20, true) });
+  await openReal(dir);
+  for (const [path, names] of [["both", [name, name]], ["second", [plain, name]]]) {
+    expect([path, (await reads(dir, path)).split("|").filter((l) => l[0] !== " ")]).toEqual([path, ["-\t10", "+\tnew 10", "-\t30", "+\tnew 30"]]);
+    const { rows } = picked();
+    expect([path, rows.filter((r) => r.kind === "hunk").map((r) => r.text.split(" @@ ")[1])]).toEqual([path, names]);
+    expect(rows.filter((r) => ["add", "del"].includes(r.kind)).map((r) => [r.hunk, r.old, r.new])).toEqual([[0, 10, null], [0, null, 10], [1, 30, null], [1, null, 30]]);
+  }
+}, 20000);
+
 describe("a file's whole change, and only its own, whatever the person's prefix settings", () => {
   const PREFIXES = [["diff.mnemonicPrefix", "true"], ["diff.noprefix", "true"], ["diff.srcPrefix", "zz/"], ["diff.dstPrefix", "yy/"]];
   const cases = [false, true].flatMap((staged) => [["no setting"], ...PREFIXES].map(([key, value]) => [key, staged ? "staged" : "not staged", value]));

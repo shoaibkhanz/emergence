@@ -235,6 +235,17 @@ test("parseDiff: git's quoted names (octal UTF-8) and the tab after a name with 
     ["added", null, "docs/new file é.md"], ["renamed", "CLAUDE.md", "docs/CLAUDE guide.md"], ["modified", "my notes.md", "my notes.md"], ["modified", 'q"t\\ab.md', 'q"t\\ab.md']]);
 });
 
+test.each([["U+2028", " "], ["U+2029", " "], ["a lone CR", "\r"], ["U+0085", "\u0085"], ["U+FEFF", "﻿"]])(
+  "parseDiff: %s is like any other character, in a hunk header or a line, and at its start or end", (_what, ch) => {
+    for (const text of [`a${ch}b`, `${ch}a`, `a${ch}`, ch]) {
+      const lines = ["@@ -1,3 +1,3 @@ x", ` ${text}`, `-${text}`, `+${text}`, " x", `@@ -9,2 +19,2 @@ ${text}`, ` ${text}`, `-${text}`, `+${text}`, `@@ -29 +39 @@${text}`, `-${text}`, `+${text}`];
+      const files = parseDiff(["diff --git a/f b/f", "--- a/f", "+++ b/f", ...lines, ""].join("\n"));
+      expect([text, files.map((f) => [f.path, f.additions, f.deletions])]).toEqual([text, [["f", 3, 3]]]);
+      expect(files[0].rows.map((r) => [r.hunk, r.old, r.new, r.text])).toEqual([[0, null, null, lines[0]], [0, 1, 1, text], [0, 2, null, text], [0, null, 2, text], [0, 3, 3, "x"],
+        [1, null, null, lines[5]], [1, 9, 19, text], [1, 10, null, text], [1, null, 20, text], [2, null, null, lines[9]], [2, 29, null, text], [2, null, 39, text]]);
+    }
+  });
+
 test("commentPayload: each end's place on both sides, as GitLab names a line (the side it isn't on: the next line there)", () => {
   const [f, added] = parseDiff([
     "diff --git a/R.md b/R.md", "@@ -6,9 +6,10 @@", " six", "-seven", "+SEVEN", " eight", "-nine", "+NINE", "+ten", " ten", " eleven", " twelve", "-thirteen", "+THIRTEEN",

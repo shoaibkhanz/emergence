@@ -24,7 +24,7 @@ export function parseDiff(text) {
       files.push(f); hunk = -1;
     } else if (!f) continue;
     else if (line.startsWith("@@")) {
-      const m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/);
+      const m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/); // the rest can be anything
       if (!m) continue;
       oldNo = +m[1]; newNo = +m[2]; hunk++;
       f.rows.push({ kind: "hunk", old: null, new: null, text: line, hunk });
