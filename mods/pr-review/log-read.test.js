@@ -347,9 +347,12 @@ test("read-only: every Git command in these files, and every one these tests ran
   });
   expect(written.length).toBeGreaterThan(10);
   expect(subcommand(logArgs(none, 10).args)[0]).toBe("log");
-  for (const args of [...written, ...calls]) if (!allowed(subcommand(args))) throw new Error(`not read-only: ${JSON.stringify(args)}`);
+  for (const args of [...written, ...calls]) if (!allowed(args)) throw new Error(`not read-only: ${JSON.stringify(args)}`);
   expect([...new Set(calls.map((args) => subcommand(args)[0]))].sort()).toEqual(["for-each-ref", "log", "remote", "rev-list", "rev-parse", "symbolic-ref"]);
-  for (const args of [["commit"], ["log", "--output=x"], ["diff", "--output", "x", "--"], ["-C", "log", "push"], ["-c", "a=b", "fetch"], ["remote", "add"], ["worktree", "prune"], ["symbolic-ref", "-q", "HEAD", "refs/heads/x"]]) {
-    expect(allowed(subcommand(args))).toBe(false);
-  }
+  const wrong = [
+    ["commit"], ["log", "--output=x"], ["log", "--textconv"], ["diff", "--output", "x", "--"], ["-C", "log", "push"], ["-c", "a=b", "fetch"], ["-c", "a=b", "log"],
+    ["-C", "x", "log"], ["--paginate", "log"], ["--git-dir=x", "log"], ["remote", "add"], ["worktree", "prune"], ["symbolic-ref", "-q", "HEAD", "refs/heads/x"],
+    ["symbolic-ref", "-d", "HEAD"], ["status", "--renames"], ["rev-parse", "--symbolic"], ["for-each-ref", "--shell"], ["rev-list", "--objects"], ["-C"], [],
+  ];
+  for (const args of wrong) expect([args, allowed(args)]).toEqual([args, false]);
 });

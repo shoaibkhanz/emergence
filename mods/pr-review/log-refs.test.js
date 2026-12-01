@@ -143,6 +143,6 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
 });
 
 test("read-only: every Git command these tests ran only reads", () => {
-  expect(calls.filter((args) => !allowed(subcommand(args)))).toEqual([]);
+  expect(calls.filter((args) => !allowed(args))).toEqual([]);
   expect([...new Set(calls.map((args) => subcommand(args)[0]))].sort()).toEqual(["for-each-ref", "rev-list", "rev-parse", "status", "symbolic-ref"]);
 });

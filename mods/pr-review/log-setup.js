@@ -61,23 +61,44 @@ export function gitFolder(prefix) {
   return { ROOT, calls, gitIn, make, manyCommits, newRepo, run };
 }
 
-// The subcommand and what follows it, without the options before it.
-export const subcommand = (args) => {
+// What comes before a command's name ("-c" with its value, "-C" without its folder), and then the name and what follows.
+function parts(args) {
+  const before = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "-C" || args[i] === "-c") i++;
-    else if (!args[i].startsWith("-")) return args.slice(i);
+    if (!args[i].startsWith("-")) return { before, command: args.slice(i) };
+    before.push(args[i] === "-c" ? `-c ${args[i + 1]}` : args[i]);
+    if (args[i] === "-c" || args[i] === "-C") i++;
   }
-  return [];
-};
+  return { before, command: [] };
+}
+export const subcommand = (args) => parts(args).command;
 export const asks = (args, ...words) => words.every((word) => args.includes(word));
 
-// Each subcommand the Git log may use, and what must be true of the arguments after it so that it only reads.
-const noFile = (rest) => !rest.slice(0, rest.includes("--") ? rest.indexOf("--") : rest.length).some((arg) => arg.startsWith("--output"));
+// Each command the Git log may use, and every option it may have, so a new one has to be added here on purpose. "--x="
+// takes any value, `before` goes before the name, and `names` is how many arguments that aren't options it may have.
+// Nothing is an option after "--end-of-options" or "--". (Only git-read.js uses merge-tree.)
 const ALLOWED = {
-  log: noFile, show: noFile, diff: noFile, "rev-parse": () => true, "rev-list": () => true, "for-each-ref": () => true,
-  status: () => true, "merge-tree": () => true,
-  "symbolic-ref": (rest) => rest.filter((arg) => !arg.startsWith("-")).length === 1, // a second name would be written
-  worktree: (rest) => rest[0] === "list",
-  remote: (rest) => rest.length === 0,
+  "for-each-ref": { options: ["--format="] },
+  log: {
+    before: ["--literal-pathspecs"],
+    options: [
+      "-z", "--topo-order", "--decorate=full", "--no-show-signature", "--encoding=UTF-8", "--no-use-mailmap", "--no-follow", "--format=", "--max-count=",
+      "--regexp-ignore-case", "--fixed-strings", "--grep=", "--author=", "--since=", "--branches", "--remotes", "--tags",
+    ],
+  },
+  "merge-tree": { options: ["--write-tree", "--quiet", "--name-only", "--no-messages", "-z"] },
+  remote: { options: [], names: 0 }, // a name could be `remote add`
+  "rev-list": { options: ["--branches", "--not", "--remotes", "--max-count=", "--left-right", "--count"] },
+  "rev-parse": { options: ["--verify", "--quiet"] },
+  status: { before: ["-C"], options: ["--porcelain=v2", "--branch", "-z", "--untracked-files=all"] },
+  "symbolic-ref": { options: ["--short", "-q"], names: 1 }, // a second name would be written
 };
-export const allowed = ([name, ...rest]) => Object.hasOwn(ALLOWED, name) && ALLOWED[name](rest);
+export function allowed(args) {
+  const { before, command: [name, ...rest] } = parts(args);
+  if (!Object.hasOwn(ALLOWED, name)) return false;
+  const { before: first = [], options, names = Infinity } = ALLOWED[name];
+  const end = rest.findIndex((arg) => arg === "--end-of-options" || arg === "--");
+  const used = (end < 0 ? rest : rest.slice(0, end)).filter((arg) => arg.startsWith("-"));
+  const known = (arg) => options.some((option) => (option.endsWith("=") ? arg.startsWith(option) : arg === option));
+  return before.every((option) => first.includes(option)) && used.every(known) && rest.filter((arg) => !arg.startsWith("-")).length <= names;
+}
