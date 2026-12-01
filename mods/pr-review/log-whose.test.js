@@ -11,6 +11,7 @@ setDefaultTimeout(60000); // real Git is slow on a busy machine
 const { ROOT, calls, gitIn, make, newRepo, run } = gitFolder("log-whose-");
 const still = async () => {}; // a pause that doesn't wait
 const TOP = "true\n.git\n\n", REPO = "/r/.git\n"; // a stand-in's answers at the top of an ordinary repo
+const NFD = `cafe${String.fromCharCode(0x301)}`, NFC = NFD.normalize("NFC"); // one name in two Unicode forms, which a Mac takes for one folder
 const stateOf = async (git, path) => JSON.parse(await fingerprint(git, [{ path }], still))[1];
 const unknown = (path) => [path, null, null, null];
 const ranStatus = (since) => calls.slice(since).some((args) => subcommand(args)[0] === "status");
@@ -163,7 +164,7 @@ test("fingerprint: a working worktree is read as before from every worktree of i
   make(dir, ["clone", "-q", "--bare", dir, bare]);
   mkdirSync(sep); make(sep, ["init", "-q", "-b", "main", `--separate-git-dir=${join(ROOT, "same-sep.git")}`]); make(sep, ["commit", "-q", "--allow-empty", "-m", "s"]);
   const repos = { // every folder the log can be opened in, and every way to write each worktree's path
-    ordinary: [dir, add(dir, join(ROOT, "same-linked")), add(dir, join(ROOT, "same-café")), add(dir, join(link, "trees-in-link"))],
+    ordinary: [dir, add(dir, join(ROOT, "same-linked")), add(dir, join(ROOT, `same-${NFD}`)), add(dir, join(link, "trees-in-link"))],
     submodule: [inside, add(inside, join(ROOT, "same-sub-linked")), add(inside, join(dir, ".git/modules/inside/live"))],
     bare: [add(bare, join(ROOT, "same-bare-one")), add(bare, join(bare, "two"))],
     separate: [sep, add(sep, join(ROOT, "same-sep-linked"))],
@@ -197,7 +198,7 @@ test("fingerprint: a working worktree is read as before from every worktree of i
 
 // Known limit: Git prints each worktree's common Git folder as that worktree's own files spell it.
 test("fingerprint: after its repo's folder is renamed only in letter case or Unicode form, an older worktree is unknown until it's renamed back", async () => {
-  for (const [from, to] of [["renamed", "Renamed"], ["rename-café", "rename-café"]]) {
+  for (const [from, to] of [["renamed", "Renamed"], [`rename-${NFC}`, `rename-${NFD}`]]) {
     const { dir: was, commit } = newRepo(from); commit("one");
     const older = add(was, join(ROOT, `${from}-older`)), now = join(ROOT, to);
     const folds = existsSync(now); // this file system takes both spellings for one folder. If it doesn't, the older worktree is simply broken.
@@ -258,7 +259,7 @@ test("fingerprint: a worktree is read only if its common Git folder is exactly t
   expect(whole.asked.length).toBe(3 + 3 * 5); // one more than before for the log, and one more for each worktree: nothing else is ever asked
 
   const near = [`${REPO}\n`, REPO.replace("\n", "\r\n"), REPO.replace("\n", "/\n"), REPO.toUpperCase(), REPO.replace("/r/", "/r/../r/"), `${REPO.trimEnd()}/worktrees/w\n`, "/r\n", "/\n"].map(ok);
-  const differs = [...odd.map((answer) => [ok(REPO), answer]), ...near.flatMap((answer) => [[ok(REPO), answer], [answer, ok(REPO)]]), [ok("/café/.git\n"), ok("/café/.git\n")]];
+  const differs = [...odd.map((answer) => [ok(REPO), answer]), ...near.flatMap((answer) => [[ok(REPO), answer], [answer, ok(REPO)]]), [ok(`/${NFC}/.git\n`), ok(`/${NFD}/.git\n`)]];
   for (const [own, theirs] of differs) {
     const { asked, read } = standIn(() => own, (path) => (path === "/odd" ? theirs : own));
     expect([theirs, await read(["/a", "/odd", "/b"])]).toEqual([theirs, [state("/a"), unknown("/odd"), state("/b")]]);
