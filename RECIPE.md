@@ -211,10 +211,10 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     "clean" `dim`; "couldn't check" counts as changed; changes and commits show together; "…" for a check that hasn't
     ended, as in "1 change · …", and never "clean" before both end). ↑/↓ move, Space or a click ticks, ↵ asks once
     both checks of each ticked one end: the line under the list becomes the question
-    ("Delete 3 worktrees? 1 has uncommitted changes: Delete skips it.") and the buttons Back (selected), Delete N
-    clean, and at the far left in red Delete permanently, including N with changes (←/→/Tab; as confirm-safe's, they
-    ignore the rest of a double-click). Its `lib.js` decides
-    (`plan`, `choices`, tested). The plan goes back in shared `spaces.sweep` and `spaces-plus.sweep` runs it (the
+    ("Delete 3? Delete skips 1: 1 with changes.") and the buttons Back (selected), Delete the other N, and at the far
+    left in red Delete all N permanently (←/→/Tab; as confirm-safe's, they ignore the rest of a double-click). Delete
+    skips any that could lose work (changes, commits on no branch, a failed check). Its `lib.js` decides
+    (`plan`, `choices`). The plan goes back in shared `spaces.sweep` and `spaces-plus.sweep` runs it (the
     dialog is gone by then): `space.close` for open ones, then `git worktree remove` one at a time, `--force` only for
     a changed one on the red choice, dropping removed ones from `spaces.archived`; a notice says what went, what was
     skipped, what git refused (`sweepReport`). Never a branch.

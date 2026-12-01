@@ -195,7 +195,8 @@ While a section has the keyboard, its heading says what the keys do on the selec
   and memory, with Open, Go to agent and Stop (asks first, and checks the process still holds the port).
   Deleting a clean worktree whose branch has commits nowhere else (not pushed or merged) says so in amber; the branch
   keeps them. If they're on no branch or remote, deleting leaves them behind: it says that, or that it couldn't check. ⇧←
-  ticks several worktrees to delete at once.
+  ticks several worktrees to delete at once. There, Delete skips any that could lose work (uncommitted changes, commits
+  on no branch, or a check that failed) and says how many, and why; only the red **Delete all permanently** removes those.
 - **Side chats**: each open side chat and its state. Ports and Side chats take no room while they're empty.
 - **Show or hide** the Inbox, Ports and Side chats in Settings. With the Inbox hidden, ⌘⇧I goes straight to the first
   agent waiting on you; with Ports hidden, nothing checks for servers.

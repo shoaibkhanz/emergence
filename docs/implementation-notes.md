@@ -71,7 +71,9 @@ The other commands don't have it, because they ran nothing:
   there, and each must give its real answer in an ordinary repo. Without the option, each must run a program, except
   Jump's dates, which are never read without it: on a Mac, that sometimes crashes Git. (The branch read runs nothing
   either way.) A test fails if Git ends with a signal, runs out of time, or says that something died of a signal. That
-  isn't every crash: one that's only an exit code (such as 137) isn't caught.
+  isn't every crash: one that's only an exit code (such as 137) isn't caught. The tests' Git has its own `HOME`
+  config, which also turns off background maintenance (`maintenance.auto` and `gc.auto`): a commit can start it, and
+  on a Mac it crashed in a folder that a test had already deleted.
 - **Checked separately, by hand:** more layouts, folders and programs, and the commands those tests never run there:
   `worktree remove`, and the reads in Disk, Ports, Skills, tab names and drawings. Also the Git commands that `gh` and
   `glab` start before they connect. **Nothing after they connect was tested,** and in the committed tests they aren't
@@ -117,25 +119,45 @@ safe.**
   dialog opens, and the bulk delete as its dialog opens. If a worktree is detached and gets a commit after that, either
   dialog can still say that its branch keeps that commit, or that its branch stays.
   A commit made after the commits check isn't counted, so neither dialog warns about it.
-- **The line under the list and the question** start with what matters most: (1) commits on no branch, (2) changes,
-  which Delete skips, (3) failed checks, (4) commits that a branch keeps, (5) that the folders go, and that their
-  branches stay only when that's known for every ticked worktree (above). Only the question says (5), in the singular
-  for one worktree, and not with changes: the line of instructions at the top and the notice afterwards never say that
-  branches stay (with nothing skipped or refused, the notice is only its title). Changed worktrees' commits go only
-  with Delete permanently, so the question counts them apart: "1 leaves commits on no branch (3 if permanent)". If any
-  `status` failed, part 2 says "changed or unchecked".
-- **The question is red** if any ticked worktree has changes, couldn't be checked for changes or commits, or has
-  commits on no branch. Otherwise, it's muted, as the line always is.
+- **Delete skips every ticked worktree that could lose work.** That's one with uncommitted changes, or whose
+  `status` failed; one whose commits couldn't be checked (an unknown branch counts); or a detached one with commits
+  on no branch. Commits that its own branch keeps aren't a risk. One rule in the bulk delete's lib.js (`atRisk`)
+  decides this for the plan, the buttons, the question and its colour, so they can't disagree. A check that's somehow
+  missing or odd when a button is pressed counts as a risk too. Delete removes only the others, still with plain
+  `git worktree remove`, so Git checks for changes again.
+- **The red button removes every ticked worktree.** It uses `--force` only for those with changes or a failed
+  `status`, as before: a clean one whose commits could be lost goes with a plain remove. It's there whenever any
+  ticked one could lose work, also when none has changes, so there's always a way to delete them on purpose. If all
+  could, there's only the red button and Back. Back is always selected first.
+- **The buttons say** "Delete all N permanently" in red ("Delete permanently" for one), then Back, then "Delete N", or
+  "Delete the other N" when Delete skips some. None says "clean" or "safe".
+- **The question says how many Delete skips, and why,** starting with what matters most: "Delete 5? Delete skips 4:
+  2 with commits on no branch, 2 changed or unchecked, 1 not checked for commits." A part that's 0 is left out, and
+  "with changes" takes the place of "changed or unchecked" when no `status` failed. One worktree can be in more than
+  one part, so they can add up to more than the number skipped. When all could lose work, it's "Delete 2? All could
+  lose work: …", and for one worktree there's a sentence for each reason, such as "It has commits on no branch." Then,
+  in every case, it says which have commits that a branch keeps. With nothing to lose, it's as it was: that the
+  folders go, and that their branches stay only when that's known for every ticked worktree (above), in the singular
+  for one.
+- **The line under the list hasn't changed.** It starts with what matters most too: commits on no branch, changes
+  ("changed or unchecked" if any `status` failed), failed commits checks, then commits that a branch keeps. It and
+  the line of instructions at the top never say that branches stay, and nor does the notice afterwards, which says
+  "Skipped N that could lose work: a, b." (with nothing skipped or refused, it's only its title).
+- **The question is red** if any ticked worktree could lose work, by the same rule. Otherwise, it's muted, as the line
+  always is.
 - **Both are at least two lines tall, and grow if they need to,** so no words are cut off: the list gives up the room.
-  The dialog is 70% of the window, so a line is `0.7 × window ÷ zoom − 48` px wide. With up to 99 worktrees, parts 1
-  to 3 fit two lines in a window 800 px wide at zoom 1.2 (419 px a line), with 8% to spare, so the list doesn't move
-  for them. That was measured in macOS's own font at 12 px, not in Geist. Parts 4 and 5 can add a line there.
-- **The buttons wrap when they don't fit in one row:** Delete permanently stays at the left of the first line, and
+  The dialog is 70% of the window, so a line is `0.7 × window ÷ zoom − 48` px wide. The question's words have changed
+  since they were measured (in macOS's own font at 12 px, not in Geist). Then, with up to 99 worktrees, 125 characters
+  fitted two lines in a window 800 px wide at zoom 1.2 (419 px a line), with 8% to spare. Up to its reasons, the
+  question is now 114 characters at most, so it should still fit two lines there, but it wasn't measured again. The
+  commits that a branch keeps can add a line.
+- **The buttons wrap when they don't fit in one row:** the red button stays at the left of the first line, and
   Back and Delete go together at the right of the next. The list gives up that room (40 px) too, so then it moves.
   The red button is never at the right, at any width: the other group's own left margin takes the spare room, and
-  nothing else pushes it. Estimated from pictures, with two-digit counts: all three fit one row when it's about
-  490 px wide (`0.7 × window ÷ zoom − 48`), and the red one and Back when it's about 365.
-  Below about 575 px at zoom 1.2, the window is too narrow even for Delete permanently by itself.
+  nothing else pushes it. The widths weren't estimated again for the new words: "Delete all 12 permanently" has 25
+  characters where the old red button had 45 (about 286 px), and "Delete the other 44" has 19 where "Delete 44 clean"
+  had 15 (about 116 px). So all three should fit one row in a narrower window than before (it took about 490 px,
+  `0.7 × window ÷ zoom − 48`), but that hasn't been seen.
 - **The line of instructions at the top wraps** in a narrow window, and the list gives up that room too.
 - **A row's name has a tooltip** with its whole name and its path, because names that differ only at the end are cut
   off alike in a small window. A click on the name still ticks its row.
@@ -146,7 +168,8 @@ safe.**
   take every click, and the keys haven't changed (a second ↵ presses Back). Spaces' confirm ignores the same clicks
   on its buttons: opened from the right-click menu, it could appear under the second click of a double-click on the
   menu's item. Only stand-ins have tested this, not a real mouse.
-- The buttons, the first selection, the skipped worktrees and `--force` still go by `status` alone.
+- `--force` still goes by `status` alone. When no ticked worktree's commits could be lost, the buttons (but for their
+  words), the first selection and the skipped worktrees are as they were, by `status` alone.
 - **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them
   until Git cleans them up (by default, that can be any written over two weeks ago, even right after the delete),
   `git show <id>` shows a commit's message, to find yours by, and `git branch <name> <id>` keeps it; this isn't
@@ -179,8 +202,9 @@ What the delete dialogs can't promise (the first four are also on `main`):
 - **A worktree inside another's ignored folder:** deleting the outer one also deletes the inner one, with its unsaved
   files.
 - **Recovering commits isn't guaranteed** (above).
-- **"Delete N clean" means only that those worktrees have no uncommitted changes** (also on `main`). Some can still
-  have commits on no branch, or commits that couldn't be checked. The question says so, in red.
+- **A commit made between the checks and the delete isn't counted.** A worktree with nothing to lose when it was
+  checked is still removed by Delete if it has since been detached and given a commit: Git's own check, on a plain
+  remove, only sees uncommitted changes.
 - **In a short window, Back and Delete can be off the bottom while the red button still shows:** when they wrap, they
   go under it, and the dialog doesn't scroll. Estimates, not seen: at zoom 1.2, whole buttons need a window about
   248 px tall in one row, 305 wrapped and 350 with a four-line question; at zoom 1.3, about 269, 330 and 379. The
