@@ -61,31 +61,66 @@ A repo can commit ordinary files (`HEAD`, `config`, `objects/`, `refs/`) that al
 folder. Git run there uses the author's committed config, so some commands run the author's programs (filters, hooks,
 fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
 ahead/behind and branch reads, Jump's branch dates, `status` and the "commits only here" check before a delete or
-archive (Spaces and the bulk delete), the graph's ahead/behind and `subagents.py`'s `status`, and `output.py`'s `log`
-and `show`. The other commands ran nothing in the tests, so they don't have it. Tests: `shared/hostile_repo.py`.
+archive (Spaces and the bulk delete), the branch Spaces reads before them, the graph's ahead/behind and
+`subagents.py`'s `status`, and `output.py`'s `log` and `show`.
+
+The other commands don't have it, because they ran nothing:
+- **The committed tests** (`shared/hostile_repo.py`) run the protected commands, and the `rev-parse`,
+  `symbolic-ref`, `worktree list`, `config` and `remote` reads beside them, in one layout of such a folder. Its
+  author's programs there are only a clean filter and a download.
+- **Checked separately, by hand:** more layouts, folders and programs, and the commands those tests never run there:
+  `worktree remove`, and the reads in Disk, Ports, Skills, tab names and drawings. Also the Git commands that `gh` and
+  `glab` start before they connect. **Nothing after they connect was tested,** and in the committed tests they aren't
+  installed.
 
 The sidebar's Git card (#46) and PR review (#48) are protected in their own pull requests: none of the three is
-enough by itself.
+enough by itself, and none covers the Git commands Herdr runs itself. **So none of this makes an untrusted folder
+safe.**
 
-A "commits only here" check that fails never counts as 0. Unless Git exits with 0 and prints only a whole number
-(`onlyHereCount` in each mod's lib.js), Spaces' dialogs say "Couldn't check for commits that are only here.". In the
-bulk delete, a worktree with no changes says "commits not checked" instead of "clean", and the line under the list
-and the question say how many ("2 not checked for commits only there"). With that, the question's other words get
-shorter to stay on one line at 680. The buttons, the skipped worktrees and `--force` still go by `status` alone. A
-worktree with no commits yet can't be checked either, so it says so too.
+### What delete and archive say about commits
 
-Limits:
+- **The branch:** before its other checks, Spaces reads it from the folder it will act on (`git symbolic-ref -q
+  HEAD`; `headOf` in lib.js). It never uses the row's, which can be old, or come from another folder: a committed Git
+  folder whose config acts on the worktree around it names its own. Exit 0 and one `refs/heads/<name>` line is a
+  branch. Exit 1 with nothing printed is detached: "It isn't on a branch.", and commits that are on no branch or
+  remote get their own warning. Anything else is unknown: nothing is said about a branch, the commits check doesn't
+  run, and the dialog says it couldn't check. An open space goes by the branch that was read, else by its folder's
+  name, also in errors and notices. A greyed row keeps its label. If two are asked for at once, an older one that
+  finishes later doesn't replace a newer one's dialog.
+- **A "commits only here" check that fails never counts as 0.** Git must exit with 0 and print only digits, then at
+  most one newline (`onlyHereCount` in each mod's lib.js). Anything else, such as a `\r\n` ending, is "Couldn't check
+  for commits that are only here.". A worktree with no commits can't be checked either, so it says so too.
+- **The bulk delete** goes by the worktree list Spaces last read, where a detached worktree has no branch. If one is
+  detached after that, the bulk delete can still say that its branch keeps its commits. With no changes, a row says
+  "1 not merged" when its branch has the commits, "1 on no branch" when none has, or "commits not checked".
+- **The line under the list and the question** start with what matters most: (1) commits on no branch, (2) changes,
+  which Delete skips, (3) failed checks, (4) commits that a branch keeps, (5) that the branches stay, only when every
+  ticked worktree is on one. Changed worktrees' commits go only with Delete permanently, so the question counts them
+  apart: "1 leaves commits on no branch (3 if permanent)". If any `status` failed, part 2 says "changed or unchecked".
+- **Both have two lines of fixed height, and the rest is cut off, with no "…".** The dialog is 70% of the window, so
+  a line is `0.7 × window ÷ zoom − 48` px wide. With up to 99 worktrees, parts 1 to 3 fit in a window 800 px wide at
+  zoom 1.2 (419 px a line), with 8% to spare. That was measured in macOS's own font at 12 px, not in Geist. Parts 4
+  and 5 can be cut off there.
+- The buttons, the first selection, the skipped worktrees and `--force` still go by `status` alone.
+- **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them until Git cleans them up (two weeks by default), `git show <id>` shows a commit's message, to find yours by, and `git branch <name> <id>` keeps it; this isn't guaranteed.
+
+### Limits
+
 - **Real bare repos:** Git refuses one when it's found from a folder inside it. With a pane there, Jump still lists
   its branches, but without dates, so not newest first. Its worktrees, opened themselves, aren't affected.
 - **Your own `core.worktree` repo, opened from inside its Git folder:** Git can't tell it from this attack. It loses
   Spaces' worktree list (the bulk delete's too), ahead/behind in Spaces and the graph, Jump's dates, the graph's
   uncommitted marks and Usage's commits. Delete says "Couldn't check", and archive can't count its changes or the
   commits that are only there, and says so.
-- **Git older than 2.38** doesn't have the option, so it isn't protected.
-- **A linked worktree made from such a folder** is found through its `.git` file, so the option probably doesn't help
-  there (not tested).
+- **Git older than 2.38** doesn't have the option, so it isn't protected. From 2.38 to about 2.44, Git might also
+  refuse inside `.git` or `.git/modules` (not tested).
+- **A linked worktree made from such a folder** is found through its `.git` file, so the option doesn't help there. In
+  one made by hand, with the option, `status` still ran the author's fsmonitor, and `rev-list` and `log` the download.
+- **Made-up worktrees:** such a folder can commit a `worktrees/` folder that lists paths its author chose. Spaces no
+  longer lists them, but Jump and Disk still do, and Disk runs `du` on them.
 - **Ordinary partial clones:** Git can still download what's missing from their remote.
-- **Programs you set up** yourself (filters, hooks, fsmonitor, in your own or the clone's own config) still run.
+- **Programs you set up** yourself (filters, hooks, fsmonitor, and diff, merge and other drivers, in your own or the
+  clone's own config) still run.
 
 ## GitLab in the PRs panel
 
