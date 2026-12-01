@@ -112,6 +112,12 @@ describe("a folded Ports is exactly its minimum, or within a pixel of more room,
   });
 });
 
+// Ports at 71, a pixel under its minimum of 73 (+1 would be 74): it's put back to the minimum or fills the room, and rests.
+test("a folded Ports a pixel or two under its minimum, with spare room under a pixel, comes to rest", () => {
+  const s = sidebar({ zoom: 0.9, height: 436, cards: 0, folded: ["ports"], mins: { ports: 73 }, sizes: { ports: 71 } });
+  expect([s.rests(), s.wrong(), s.sizes.ports >= 73, s.saved["sidebar.sized"]]).toEqual([true, [], true, undefined]);
+});
+
 test("a folded Ports with more room is also asked for once, however often it's drawn", () => {
   const s = sidebar({ cards: 0, folded: ["ports"] });
   s.rests();
