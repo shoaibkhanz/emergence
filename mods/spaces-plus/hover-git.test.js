@@ -74,12 +74,13 @@ function program(dir, name, then = "") {
 const base = (name) => { const dir = join(ROOT, name); mkdirSync(join(dir, "marks"), { recursive: true }); return dir; };
 
 // Whether this Git can make the card's conflict check, found by making one. A Git without one of its options gives 129.
-// Anything but that or 0 is a real failure, so it isn't a reason to skip tests.
+// Anything but that or 0 is a real failure, so it isn't a reason to skip tests. Fixed arguments, not readArgs: if that
+// broke and Git gave 129, the tests would call it an old Git and skip.
 function canCheck() {
   const dir = base("can-check");
   git(dir, "init", "-q");
   commit(dir, "a.txt", "a\n", "a");
-  const { status, error, stderr } = run(dir, readArgs(["merge-tree", "--write-tree", "--quiet", "HEAD", "HEAD"]));
+  const { status, error, stderr } = run(dir, ["--no-lazy-fetch", "merge-tree", "--write-tree", "--quiet", "HEAD", "HEAD"]);
   if (status !== 0 && status !== 129) throw new Error(`git merge-tree --quiet ended with ${status}: ${error ?? stderr}`);
   return status === 0;
 }

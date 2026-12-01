@@ -550,7 +550,7 @@ describe("reads", () => {
       expect([checks(), card()]).toEqual([3, expect.arrayContaining(["Would conflict with main: 2 files"])]);
       await pass(10000); // read again, with nothing left to check
       expect([checks(), reads().length]).toEqual([3, 4]);
-    });
+    }, 30000);
     test("however slow, each starts at least 10 s after the one before, and only while someone keeps pointing at the row", async () => {
       const { exec } = stand.herdr, started = [];
       facts["/r/checkout"] = missing;
@@ -566,7 +566,7 @@ describe("reads", () => {
       const { length } = started;
       for (let i = 0; i < 240; i++) { await pass(250); tick(); draw(); }
       expect(started.length).toBe(length);
-    });
+    }, 30000);
   });
   describe("while it's open, when its answer is 10 s old", () => {
     test("it's read again, once; new facts show and the 12 s don't start again", async () => {

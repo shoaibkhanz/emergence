@@ -175,8 +175,8 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   and one at a time for all the other machines together. A slow machine never holds up this computer, but can hold up
   the others. Nothing is queued: when a read ends, only the row hovered then can be read. A read keeps its place until
   all its commands end. A failed read starts no more, except the second part of a conflict check already running.
-- **Time limits:** each command gets 5 s, except `merge-tree`, which keeps Herdr's 30 s. Its answer is kept, so cutting
-  it short would only repeat it. Two slow ones can hold one side for about 60 s.
+- **Time limits:** each command gets 5 s, except `merge-tree`, which keeps Herdr's 30 s. Its answer is kept
+  unless it's 128, so cutting it short would only repeat it. Two slow ones can hold one side for about 60 s.
 - **Answers** are used for 10 s (failed ones too), and the newest 50 are kept. One only opens or changes a card for its
   own folder and machine, so two rows in one worktree share it. When an open card's facts are 10 s old, or once a read
   in its way ends, they're read once more. If that fails, they stay. The agent and its task are looked up at each draw,
@@ -203,12 +203,16 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   on for next time. If Git can't be run or takes over 30 s for the first part, it's tried again. If only the second part
   fails, the conflict is still kept, and shows with no number of files. If the first part gives any result except a
   conflict or 128, that's kept as no conflict. 128 means Git couldn't finish, so it isn't kept: each later read of a
-  row with those commits runs the check once more. A row in another folder can do that at once. The same row can after
-  10 s, or sooner if 50 newer answers push its answer out or the clock moves. It never repeats without a read. With no conflict to show, the line can still say how far behind the branch is.
+  row with those commits runs the check once more, until one gives an answer that's kept. A row in another folder can
+  do that at once. The same row can after 10 s, or sooner if 50 newer answers push its answer out or the clock moves.
+  It never repeats without a read. Branches with no shared history also give 128, and so can a person's own merge
+  driver, so the check can run again at each of those reads. A read keeps its place until all its commands end, so a
+  slow check that ends in 128 can delay other rows' cards on its side (this computer, or all other machines together)
+  at each of those reads. With no conflict to show, the line can still say how far behind the branch is.
   Conflicts that need fixing hide the possible ones. `merge-tree` alone gets `--no-lazy-fetch`, so the check never
   downloads a partial clone's missing files. If the first part needs one, Git gives 128, so a real conflict shows no
-  warning until they arrive and the row is read again. The option costs an older Git nothing, since `merge-tree --quiet` needs Git
-  2.50 and `--no-lazy-fetch` 2.45.
+  warning until they arrive and the row is read again. The option costs an older Git nothing, since
+  `merge-tree --quiet` needs Git 2.50 and `--no-lazy-fetch` 2.45.
 - **Whose task:** the first working agent in the agents' order whose folder is in that worktree, on that machine, and
   not in another worktree that Spaces knows of inside it. The task is worded as in the Inbox, with the agent's own logo
   (a plain robot if it has none). Otherwise, it's the last commit and its age.

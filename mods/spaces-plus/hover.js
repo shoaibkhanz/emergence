@@ -18,7 +18,8 @@ const KEEP = 10000; // how long an answer is used, a failed one too (ms)
 const LIMIT = 12000; // the longest wait for an answer, from the arrival, and the longest a card stays open (ms)
 const MOST = 50; // answers kept, and repos' conflict checks
 // The longest a command may take (ms): a hung one would hold up every card on its side for Herdr's own 30 s.
-// Not the conflict check: its answer is kept, so one cut short would only be started again at a later hover.
+// Not the conflict check: its answer is kept unless it's 128, so one cut short would only be started again at a later
+// hover.
 const COMMAND_LIMIT = 5000;
 const ICON = 14;
 
