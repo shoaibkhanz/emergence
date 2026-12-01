@@ -3,8 +3,8 @@
 import { parseDiff } from "./lib.js";
 
 const MAX_FILES = 1000;
-// In what `git status -z` prints: more take too long to parse. Each row has one, up to four header rows too, but a rename
-// has two: so about 50,000 files, or 25,000 renames.
+// In what `git status -z --no-renames` prints: more take too long to parse. Each row has one, the few header rows too:
+// so about 50,000 rows.
 const MAX_NULS = 50000;
 const MAX_NAMES = 250000; // in the listed names together, in characters: control characters in them are slow to rewrite (oneLine)
 const MAX_DIFF = 400000, MAX_ROWS = 20000; // in a file: its characters, and its rows (hunk headers too)
