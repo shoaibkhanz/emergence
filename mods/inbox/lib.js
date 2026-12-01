@@ -51,7 +51,7 @@ export function dragsOf(sent, laid) {
     const s = sent[id];
     if (s && !s.applied && px === s.from) continue;
     if (s && Math.abs(px - s.px) > 1 && Math.abs(px - (s.prev ?? s.px)) > 1) drags[id] = px; // either send in flight is ours
-    next[id] = { px, from: px, applied: true };
+    next[id] = { px: s && Math.abs(px - s.px) <= 1 ? s.px : px, from: px, applied: true };
   }
   return { drags, sent: next };
 }
