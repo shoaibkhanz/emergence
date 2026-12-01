@@ -130,7 +130,7 @@ async function settled(items, exec) {
 }
 const CLEAN_BUTTONS = { list: [["Back", "back"], ["Delete 1", "delete"]], sel: 0 };
 const plainly = (key) => ({ asking: CLEAN_BUTTONS, sends: { delete: { remove: [[key, false]], skip: [] } } });
-const forced = (key, label) => ({ asking: { list: [["Delete permanently, including 1 with changes", "force"], ["Back", "back"]], sel: 1 },
+const forced = (key) => ({ asking: { list: [["Delete permanently, including 1 with changes", "force"], ["Back", "back"]], sel: 1 },
   sends: { force: { remove: [[key, true]], skip: [] } } });
 const KEPT = { line: "1 ticked · 1 with commits only on its branch", question: "Delete 1 worktree? 1 has commits only on its branch, which keeps them. Its folder goes; its branch stays." };
 const NOT_CHECKED = ["commits not checked", "Couldn't check for commits that are only here."];
@@ -147,7 +147,7 @@ test("real Git: a saved branch that's now detached, with a commit of its own: it
       question: "Delete 1? 1 leaves commits on no branch. Its folder goes.", ...plainly("left") });
     writeFileSync(join(left, "new.txt"), "new\n");
     expect(await settled(items, exec)).toEqual({ rows: [["1 change · 1 on no branch", "feat", LOST_ONE]], line: "1 ticked · 1 with commits on no branch · 1 with uncommitted changes",
-      question: "Delete 1? If permanent, 1 leaves commits on no branch. It has uncommitted changes.", ...forced("left", "feat") });
+      question: "Delete 1? If permanent, 1 leaves commits on no branch. It has uncommitted changes.", ...forced("left") });
   });
 }, 60000);
 
@@ -201,7 +201,7 @@ test("real Git: an unknown branch: no commits check, neither kept nor lost, and 
         expect(ran).toEqual(["status"]);
       }
       expect(await settled(items, answering(exec, "-C", away))).toEqual({ rows: [[`couldn't check · ${NOT_CHECKED[0]}`, label, NOT_CHECKED[1]]], line: "1 ticked · 1 changed or unchecked · 1 not checked for commits",
-        question: "Delete 1? 1 changed or unchecked. 1 not checked for commits.", ...forced(key, label) });
+        question: "Delete 1? 1 changed or unchecked. 1 not checked for commits.", ...forced(key) });
     }
   });
 }, 60000);
@@ -343,6 +343,21 @@ test("↵ and Delete… wait for each ticked worktree's `status` and commits che
       view.ticked = new Set(ticked);
       expect([command, end, ticked, tries(view)]).toEqual([command, end, ticked, READY]); // never stuck
     }
+  }
+});
+
+test("every read runs on the worktree's own machine, and so will its delete", async () => {
+  const ran = [], answers = { "symbolic-ref": DETACHED, status: CLEAN, "rev-list": count(1) };
+  const { view, done } = opened([{ key: "k", on: "box", path: "/nowhere/w", label: "w", branch: null }], async (_cmd, args, options) => {
+    const word = Object.keys(answers).find((w) => args.includes(w));
+    ran.push([word, options.on]);
+    return answers[word];
+  });
+  await done;
+  expect(ran).toEqual([["symbolic-ref", "box"], ["status", "box"], ["rev-list", "box"]]);
+  for (const what of ["delete", "force"]) {
+    view.press(what);
+    expect(sent.remove.map((it) => [it.path, it.on])).toEqual([["/nowhere/w", "box"]]);
   }
 });
 

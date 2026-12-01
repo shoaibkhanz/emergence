@@ -166,7 +166,7 @@ function read(sentence) {
 // Every worktree there can be (and, with no branch known, some there can't), and every mix of one, two or three of them.
 const KINDS = [["w", undefined, undefined], [null, undefined, undefined], [undefined, undefined, undefined], // `status` not finished
   ...["w", null, undefined].flatMap((branch) => [0, 2, null].flatMap((changes) => [0, 1, 3, null, undefined].map((only) => [branch, changes, only])))];
-const MIXES =KINDS.flatMap((a, i) => [[a], ...KINDS.slice(i).flatMap((b, j) => [[a, b], ...KINDS.slice(i + j).map((c) => [a, b, c])])]);
+const MIXES = KINDS.flatMap((a, i) => [[a], ...KINDS.slice(i).flatMap((b, j) => [[a, b], ...KINDS.slice(i + j).map((c) => [a, b, c])])]);
 
 test("every mix of one to three worktrees: each sentence is true, none is missing, and they're in order; red if there's a risk; buttons and plan as before", () => {
   expect([KINDS.length, MIXES.length]).toEqual([48, 48 + 1176 + 19600]);

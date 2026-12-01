@@ -19,7 +19,8 @@ const subcommand = (args) => {
 // Runs use(kit, exec), exec standing in for Herdr's, in a new clone -> the Git commands, in order, that ran one of kit's
 // programs (`ran`) and that Git refused to run there because of OPTION (`refused`).
 // unprotected: with OPTION taken out, to see that they would. ssh: the download is an sshCommand. Any program but git (and test -d) isn't installed.
-// Git, or a program it started, ending with a signal (a crash, or out of time) fails the test, and no more Git runs in it.
+// If Git ends with a signal (a crash, or out of time) or says that something died of one, the test fails, and no more
+// Git runs in it. That isn't every crash: one that's only an exit code (such as 137) isn't caught.
 export async function programsRun(use, unprotected = false, ssh = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "hostile-repo-")));
   try {

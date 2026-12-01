@@ -70,7 +70,8 @@ The other commands don't have it, because they ran nothing:
   author's programs there are only a clean filter and a download. Git itself must refuse each protected command
   there, and each must give its real answer in an ordinary repo. Without the option, each must run a program, except
   Jump's dates, which are never read without it: on a Mac, that sometimes crashes Git. (The branch read runs nothing
-  either way.) A test fails if Git, or a program it starts, ends with a signal.
+  either way.) A test fails if Git ends with a signal, runs out of time, or says that something died of a signal. That
+  isn't every crash: one that's only an exit code (such as 137) isn't caught.
 - **Checked separately, by hand:** more layouts, folders and programs, and the commands those tests never run there:
   `worktree remove`, and the reads in Disk, Ports, Skills, tab names and drawings. Also the Git commands that `gh` and
   `glab` start before they connect. **Nothing after they connect was tested,** and in the committed tests they aren't

@@ -144,6 +144,26 @@ test("delete's notices have the dialog's name, and a machine that's away never l
   expect([shown.name, shown.detail, shown.note, shown.extra.warn]).toEqual(["x", HIDES, UNCHECKED, "Delete permanently loses any uncommitted changes. Can't be undone."]);
 });
 
+test("every read and delete runs on the worktree's own machine", async () => {
+  const ran = [], words = ["--show-toplevel", "--git-common-dir", "rev-parse", "symbolic-ref", "status", "rev-list", "for-each-ref", "list", "remove"];
+  const out = { "--show-toplevel": "/r\n", "--git-common-dir": "/r/.git\n", "rev-list": "0\n", "symbolic-ref": "refs/heads/x\n" }, { view } = spacesIn(async (_cmd, args, options) => {
+    const word = words.find((w) => args.includes(w));
+    ran.push([word, options.on]);
+    return { code: 0, stdout: out[word] ?? "", stderr: "" };
+  });
+  const onBox = (...all) => all.map((word) => [word, "box"]), asks = ["symbolic-ref", "status", "rev-list"];
+  for (const [kind, then] of [["delete", "delete"], ["archive", "force-delete"]]) {
+    await view.ask(kind, { on: "box", path: "/w", label: "w", space: null, branch: "x" }, {});
+    await view.act(then, {});
+  }
+  expect(ran.splice(0)).toEqual(onBox(...asks, "remove", ...asks, "remove"));
+  stand.herdr.shared = (key) => (key === "spaces.sweep" ? { at: Date.now(), remove: [{ key: "k", on: "box", path: "/w", label: "w", space: null, force: false }], skip: [] } : undefined);
+  await view.sweep({});
+  expect(ran.splice(0)).toEqual(onBox("remove"));
+  await view.check(JSON.stringify(["box", "/r"]), {});
+  expect(ran).toEqual(onBox("--show-toplevel", "--git-common-dir", "symbolic-ref", "rev-list", "list", "for-each-ref", "for-each-ref", "rev-parse"));
+});
+
 test("two asked at once: each opens when its checks finish, but an older one never replaces a newer one", async () => {
   const outcome = async (slow, command) => { // `command` in the worktree `slow` answers last
     let answer;

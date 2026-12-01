@@ -731,6 +731,23 @@ class ProtocolTest(Base):
         self.assertEqual(programs_run(status), {"ran": [], "refused": []})
         self.assertEqual(listed, ["?? new.txt\0"])
 
+    def test_git_out_of_time_fails_its_test_and_stops_git_even_if_the_error_is_hidden(self) -> None:
+        real, late = subprocess.run, []
+
+        def stand_in(argv: list, **options) -> subprocess.CompletedProcess:  # nothing waits, and no `status` runs
+            if "status" not in argv:
+                return real(argv, **options)
+            late.append(argv)
+            raise subprocess.TimeoutExpired(argv, options["timeout"])
+
+        def use(kit: str) -> None:
+            for error in (subprocess.TimeoutExpired, AssertionError):  # raised again, then no more Git
+                with self.assertRaises(error):
+                    subprocess.run(["git", "status"], cwd=kit)
+        with unittest.mock.patch("hostile_repo.RUN", stand_in), self.assertRaisesRegex(AssertionError, "git status ran out of time"):
+            programs_run(use)
+        self.assertEqual(late, [["git", "status"]])
+
     def test_cli_always_json(self):
         r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "subagents.py"), "--json", "{bad"],
                            capture_output=True, text=True, env={**os.environ, "HERDR_APP_HOME": self.home})

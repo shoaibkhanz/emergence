@@ -109,8 +109,9 @@ def subcommand(argv: list[str]) -> str:
 def programs_run(use: Callable[[str], Any], unprotected: bool = False) -> dict[str, list[str]]:
     """Runs use(kit) in a new clone, with real Git and nothing else (gh, glab: not installed) -> the Git commands, in
     order, that ran one of kit's programs ("ran") and that Git refused to run there because of OPTION ("refused").
-    unprotected: with OPTION taken out, to see that they would. Git, or a program it started, ending with a signal
-    fails the test, and no more Git runs in it."""
+    unprotected: with OPTION taken out, to see that they would. If Git ends with a signal (a crash), runs out of time
+    or says that something died of a signal, the test fails, and no more Git runs in it. That isn't every crash: one
+    that's only an exit code (such as 137) isn't caught."""
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.realpath(tmp)
         kit = build(root)
@@ -126,7 +127,11 @@ def programs_run(use: Callable[[str], Any], unprotected: bool = False) -> dict[s
             assert cwd.startswith(root + os.sep), cwd
             given = [a for a in argv if a not in OPTION] if unprotected else argv
             before = len(ran(root))
-            result = RUN(given, **{**options, "env": env(root), "timeout": 20})
+            try:
+                result = RUN(given, **{**options, "env": env(root), "timeout": 20})
+            except subprocess.TimeoutExpired:  # Python killed Git; a mod can hide the error
+                died.append(f"don't run this again: {' '.join(argv)} ran out of time")
+                raise
             if len(ran(root)) > before:
                 hits.append(subcommand(argv))
             if "cannot use bare repository" in result.stderr:
