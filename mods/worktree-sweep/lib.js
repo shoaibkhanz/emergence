@@ -69,13 +69,14 @@ export function commitsMark(n, branch) {
 // How many are ticked (n) and could lose work (r): they have commits on no branch (a), have changes or couldn't be
 // checked for them (b; `failed` of them couldn't), or their commits weren't checked (c; u of those checks failed: the
 // line says only those, as it also shows before a check ends). One worktree can be in more than one. And how many are
-// on a branch that was just read, and their commits check gave a number (stay: HEAD can name a branch that doesn't
-// exist, and that check fails without one), or have commits that only their branch has (kept).
+// on a branch that was just read (stay: that's said only when none could lose work, so each one's commits check gave
+// a number; HEAD can name a branch that doesn't exist, and that check fails without one), or have commits that only
+// their branch has (kept).
 function facts(items, ticked, counts, only, branches) {
   const keys = items.filter((it) => ticked.has(it.key)).map((it) => it.key), of = (test) => keys.filter(test).length;
   return { n: keys.length, r: of((k) => atRisk(k, counts, only, branches)), a: of((k) => lost(k, only, branches)),
     b: of((k) => changed(counts, k)), failed: of((k) => counts[k] === null), c: of((k) => unsure(k, only, branches)), u: of((k) => only[k] === null),
-    stay: of((k) => branches[k] && typeof only[k] === "number"), kept: of((k) => branches[k] && only[k] > 0) };
+    stay: of((k) => branches[k]), kept: of((k) => branches[k] && only[k] > 0) };
 }
 
 // The line under the list. In it and the question, what matters most comes first (commits that no branch has, changes,
