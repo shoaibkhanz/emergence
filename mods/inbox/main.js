@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { subAgents, columnHeight, splitColumn, dragsOf, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
+import { subAgents, columnHeight, splitColumn, dragsOf, resizeTo, inboxHeight, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey } from "./keyboard.js";
 
@@ -121,9 +121,9 @@ export default class Inbox extends View {
     this.mismatch = null;
     const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, collapsed, sized, inboxOff: isOff() });
     // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
-    // saved above, so it comes back as itself). Each send is noted for dragsOf.
+    // saved above, so it comes back as itself), unless only a pixel off (lib resizeTo). Each send is noted for dragsOf.
     const resize = (n, id, to) => {
-      if (!n || to === n.size?.px) return;
+      if (!n || resizeTo(to, n.size?.px) === null) return;
       run("layout.resize", { id, px: to });
       const was = this.sent?.[id];
       this.sent = { ...this.sent, [id]: { px: to, prev: was && !was.applied ? was.px : undefined, from: n.size?.px ?? 0, applied: false } };
