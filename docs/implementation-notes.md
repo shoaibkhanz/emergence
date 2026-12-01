@@ -130,7 +130,13 @@ safe.**
   for them. That was measured in macOS's own font at 12 px, not in Geist. Parts 4 and 5 can add a line there.
 - **The buttons wrap when they don't fit in one row:** Delete permanently stays at the left of the first line, and
   Back and Delete go together at the right of the next. The list gives up that room (40 px) too, so then it moves.
+  The red button is never at the right, at any width: the other group's own left margin takes the spare room, and
+  nothing else pushes it. Estimated from pictures, with two-digit counts: all three fit one row when it's about
+  490 px wide (`0.7 × window ÷ zoom − 48`), and the red one and Back when it's about 365.
   Below about 575 px at zoom 1.2, the window is too narrow even for Delete permanently by itself.
+- **The line of instructions at the top wraps** in a narrow window, and the list gives up that room too.
+- **A row's name has a tooltip** with its whole name and its path, because names that differ only at the end are cut
+  off alike in a small window. A click on the name still ticks its row.
 - **A double-click never confirms the bulk delete.** A click on Delete… turns the buttons into the question's, and
   Delete N appears where Delete… was. So each of the question's buttons, Back too, ignores a click that Herdr counts
   as the second or later of a double-click (`click_count` above 1). A first click works, and so does one with no

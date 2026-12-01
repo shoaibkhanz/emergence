@@ -11,15 +11,14 @@ import { plan } from "./lib.js";
 const { default: WorktreeSweep } = await import("./main.js");
 
 // The stand-ins keep only text, and are one element. In this file, each element is its own: it keeps its calls, as
-// [name, ...arguments], does what when() and map() are given, and keeps tooltips too. A colour is its name.
-const tips = [], kit = { ...await import("gpui-kit") }, flat = { ...await import("gpui-base") };
+// [name, ...arguments], and does what when() and map() are given. A colour is its name.
+const kit = { ...await import("gpui-kit") }, flat = { ...await import("gpui-base") };
 const colors = new Proxy({}, { get: (_t, name) => String(name) });
 let made = []; // every element, in order
 function element() {
   const calls = [], el = new Proxy({ calls }, { get: (me, k) => (k === "calls" ? me.calls : (...a) => {
     calls.push([k, ...a]);
     if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
-    if (k === "tooltip") tips.push(a[0]);
     if (k === "when" && a[0]) a[1](el);
     if (k === "map") a[0](el);
     return el;
@@ -48,12 +47,13 @@ function opened(items, exec) {
 const drawn = (view) => { stand.said.length = 0; made = []; view.render(); return [...stand.said]; };
 const within = (el) => el.calls.flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : []));
 const textOf = (el) => (typeof el === "string" ? el : within(el).map(textOf).filter(Boolean).join(" "));
-// A row's state, name and tooltip, as it's drawn (checkbox, name, tag, state, Open).
+// The tooltip of an element, or of the first one in it that has one.
+const tipIn = (el) => (typeof el === "string" ? null : given(el, "tooltip") ?? within(el).map(tipIn).find(Boolean) ?? null);
+// A row's state, name and its state's tooltip (the name has its own), as it's drawn (checkbox, name, tag, state, Open).
 function rowOf(view, it, i) {
-  tips.length = 0;
   made = [];
-  const [, name, , state] = within(view.row(it, i, colors)).map(textOf);
-  return [state, name, tips[0] ?? null];
+  const [, name, , state] = within(view.row(it, i, colors));
+  return [textOf(state), textOf(name), tipIn(state)];
 }
 // Whether ↵ asks, whether the Delete… button does, and whether it's dimmed and not filled.
 function tries(view) {
@@ -289,7 +289,7 @@ test("the rows, the line under them and the question: known counts, commits on n
     for (const text of ["commits not checked", "2 not merged", "clean", "3 ticked · 1 not checked for commits · 1 with commits only on its branch"]) expect(mixed.list).toContain(text);
     expect(mixed.asking).toContain("Delete 3? 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go.");
     const both = await shown([[BROKEN, r], [CHANGED, r], [CLEAN, count(1)]]); // status failed too: its own words in the row
-    for (const text of ["couldn't check", "1 change", "commits not checked","1 not merged", "3 ticked · 2 changed or unchecked · 2 not checked for commits · 1 with commits only on its branch"]) expect(both.list).toContain(text);
+    for (const text of ["couldn't check", "1 change", "commits not checked", "1 not merged", "3 ticked · 2 changed or unchecked · 2 not checked for commits · 1 with commits only on its branch"]) expect(both.list).toContain(text);
     expect(both.asking).toContain("Delete 3? Delete skips 2 changed or unchecked. 2 not checked for commits. 1 has commits only on its branch, which keeps them.");
   }
 });
@@ -311,7 +311,7 @@ test("a row says its changes and its commits mark together, \"…\" for a check 
     if (all.includes("…")) expect([checks, changes, given(around("…"), "text_color")]).toEqual([checks, changes, "dim"]);
     const dots = made.filter((el) => given(el, "rounded") === 3 && given(el, "size") === 6).map((el) => [given(el, "bg"), given(around(el), "text_color")]);
     expect(dots).toEqual([...(changes && !waits ? [["blocked", "blocked"]] : []), ...(tip ? [["working", "muted"]] : [])]);
-    expect([made.find((el) => given(el, "tooltip"))?.calls.some(([k, text]) => k === "child" && text === words) ?? false]).toEqual([tip !== undefined]); // the tooltip is the mark's
+    expect(made.filter((el) => given(el, "tooltip")).map(textOf)).toEqual([...(tip !== undefined ? [words] : []), "w0"]); // only the mark and the name have a tooltip
   }
 });
 
@@ -324,6 +324,28 @@ test("in a row, a long name is cut off first, with an ellipsis: its state never 
     expect(el.calls.filter(([k]) => /^(w|max_w|min_w|size|truncate|overflow_\w+|text_ellipsis|flex_(1|auto|initial|shrink\w*))$/.test(k))).toEqual([]);
     if (around(el) === withId("ws-0")) expect(el.calls).toContainEqual(["flex_none"]);
   }
+});
+
+test("a row's name has a tooltip with its whole name and path, and a click on the name still ticks the row", async () => {
+  const { view, done } = checked([[CLEAN, count(0)]]), [item] = stand.herdr.props().items, cx = { stop_propagation() {}, notify() {} };
+  await done;
+  made = [];
+  view.row(item, 0, colors);
+  const name = around("w0");
+  expect([given(name, "id"), given(name, "tooltip")]).toEqual(["wn-0", "w0\n/nowhere/0"]);
+  expect(name.calls.filter(([k]) => /^on_|^occlude|^block_mouse/.test(k))).toEqual([]); // nothing on the name takes the click: it's the row's
+  given(withId("ws-0"), "on_click")({ click_count: 1 }, cx);
+  expect([view.ticked.has("k0"), view.cur]).toEqual([false, 0]);
+  given(withId("ws-0"), "on_click")({ click_count: 2 }, cx); // a row takes every click, as before
+  expect(view.ticked.has("k0")).toBe(true);
+});
+
+test("the instructions at the top are at least one line tall and can wrap: never a fixed height, never cut off", async () => {
+  const { view, done } = checked([[CLEAN, count(0)]]);
+  await done;
+  drawn(view);
+  const hint = around("Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked.");
+  expect(hint.calls.filter(([k]) => k !== "child")).toEqual([["min_h", 18], ["flex_none"], ["text_size", 12], ["text_color", "muted"]]);
 });
 
 test("↵ and Delete… wait for each ticked worktree's `status` and commits check, however they end, and never for an unticked one's", async () => {
@@ -381,17 +403,18 @@ test("the line and the question are at least two lines tall and grow, so no word
   }
 });
 
-test("the buttons wrap when they don't fit: the red one first, and the other two always together at the right", async () => {
-  const BESIDE = [["flex_none"], ["gap", 8]], WRAPS = [["flex_wrap"], ["justify_end"], ["gap", 8]], changed = [CHANGED, count(0)], clean = [CLEAN, count(0)];
+test("the buttons wrap when they don't fit: the red one first and always at the left, the others always together at the right", async () => {
+  // The group's own left margin takes the spare room, so nothing else can push the red one to the right.
+  const BESIDE = [["flex_none"], ["ml_auto"], ["gap", 8]], WRAPS = [["flex_wrap"], ["gap", 8]], changed = [CHANGED, count(0)], clean = [CLEAN, count(0)];
   for (const [checks, red, together] of [[[changed, clean], "Delete permanently, including 1 with changes", ["Back ↵", "Delete 1 clean"]],
     [[changed], "Delete permanently, including 1 with changes", ["Back ↵"]], [[clean], null, ["Back ↵", "Delete 1"]]]) {
     const { view, done } = checked(checks);
     await done;
     for (const [first, labels] of [[null, ["Cancel", `Delete ${checks.length}… ↵`]], [red, together]]) {
       drawn(view);
-      const group = around(withId(first ? "wb1" : view.asking ? "wb0" : "wb-ask")), row = around(group), [spacer] = within(row).slice(-2), kept = (el) => el.calls.filter(([k]) => !/^child/.test(k));
-      expect([kept(row), kept(spacer), kept(group)]).toEqual([WRAPS, [["flex_1"]], BESIDE]);
-      expect([within(row).map(textOf), within(group).map(textOf)]).toEqual([[...(first ? [first] : []), "", labels.join(" ")], labels]);
+      const group = around(withId(first ? "wb1" : view.asking ? "wb0" : "wb-ask")), row = around(group), kept = (el) => el.calls.filter(([k]) => !/^child/.test(k));
+      expect([kept(row), kept(group)]).toEqual([WRAPS, BESIDE]);
+      expect([within(row).map(textOf), within(group).map(textOf)]).toEqual([[...(first ? [first] : []), labels.join(" ")], labels]);
       view.ask();
     }
   }

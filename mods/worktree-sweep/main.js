@@ -117,7 +117,8 @@ export default class WorktreeSweep extends View {
       .child(h_flex().size(14).flex_none().items_center().justify_center().rounded(3).border_1()
         .map((el) => on ? el.bg(t.solid).border_color(t.solid) : el.border_color(t.input))
         .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(10).text_color(t.solid_foreground))))
-      .child(div().flex_shrink(1).min_w(0).truncate().font_medium().text_color(t.foreground).child(it.label))
+      .child(div().id(`wn-${i}`).flex_shrink(1).min_w(0).truncate().font_medium().text_color(t.foreground)
+        .tooltip(`${it.label}\n${it.path}`).child(it.label)) // whole there: names that differ only at the end are cut off alike
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(tag))
       .child(div().flex_none().text_size(12).child(state)) // whole: a long name is cut off first
       .child(div().id(`wopen-${i}`).flex_none().px(8).py(2).rounded(5).text_size(12).text_color(t.muted).border_1().border_color(t.input)
@@ -136,15 +137,16 @@ export default class WorktreeSweep extends View {
       : [dialogButton(t, "wb-cancel", "Cancel", false, false, () => this.dialog.dismiss()),
         dialogButton(t, "wb-ask", n ? `Delete ${n}…` : "Delete…", ready, false, (_e, cx) => { this.ask(); cx.notify(); }).when(!ready, (el) => el.opacity(0.5))];
     // The red one is at the left, and the others are one group at the right: on the next line when they don't fit.
+    // The group's left margin takes the spare room, so the red one is never pushed right.
     const red = a?.list[0][1] === "force" ? 1 : 0;
-    const row = [...buttons.slice(0, red), div().flex_1(), h_flex().flex_none().gap(8).children(buttons.slice(red))];
+    const row = [...buttons.slice(0, red), h_flex().flex_none().ml_auto().gap(8).children(buttons.slice(red))];
     return v_flex().id("worktree-sweep").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
         .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child("Delete worktrees"))
         .child(this.dialog.escChip(t)))
       .child(v_flex().flex_1().min_h(0).gap(8)
-        .child(div().h(18).flex_none().text_size(12).text_color(t.muted)
+        .child(div().min_h(18).flex_none().text_size(12).text_color(t.muted) // it wraps in a narrow window
           .child("Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked."))
         .child(v_flex().id("ws-list").flex_1().min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)
           .overflow_y_scrollbar().track_scroll(this.list)
@@ -154,6 +156,6 @@ export default class WorktreeSweep extends View {
         // at least two lines tall, so nothing moves when it needs the second; with more, it grows and the list shrinks
         .child(div().min_h(32).flex_none().text_size(12).line_height("16px").text_color(a && risky(...said) ? t.blocked : t.muted)
           .child((a ? question : tally)(...said)))
-        .child(h_flex().flex_wrap().justify_end().gap(8).children(row)));
+        .child(h_flex().flex_wrap().gap(8).children(row)));
   }
 }

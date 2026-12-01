@@ -87,7 +87,7 @@ test("the line and the question, word for word", () => {
   const said = [
     // as before: nothing to warn about, or only changes
     [[OK], "1 ticked", "Delete 1 worktree? Its folder goes; its branch stays."],
-    [[OK, OK],"2 ticked", "Delete 2 worktrees? Their folders go; their branches stay."],
+    [[OK, OK], "2 ticked", "Delete 2 worktrees? Their folders go; their branches stay."],
     [[OK, OK, CHANGED], "3 ticked · 1 with uncommitted changes", "Delete 3 worktrees? 1 has uncommitted changes: Delete skips it."],
     [[OK, CHANGED, CHANGED], "3 ticked · 2 with uncommitted changes", "Delete 3 worktrees? 2 have uncommitted changes: Delete skips them."],
     [[CHANGED], "1 ticked · 1 with uncommitted changes", "Delete 1 worktree? It has uncommitted changes."],
