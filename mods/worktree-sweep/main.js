@@ -99,7 +99,7 @@ export default class WorktreeSweep extends View {
   // with no changes, or after them ("1 change · …"), so a row never looks finished before it is.
   state(it, i, t) {
     const n = this.counts[it.key], only = this.only[it.key], mark = commitsMark(only, this.branches[it.key]);
-    if (n === undefined || (n === 0 && only === undefined)) return div().text_color(t.dim).child("…");
+    if (n === undefined) return div().text_color(t.dim).child("…");
     const part = (el, dot, words) => el.gap(6).items_center().child(div().size(6).rounded(3).bg(dot)).child(words);
     const changes = n !== 0 && part(h_flex().text_color(t.blocked), t.blocked, n === null ? "couldn't check" : `${n} change${n === 1 ? "" : "s"}`);
     const commits = !mark && only === undefined ? div().text_color(t.dim).child("…")
