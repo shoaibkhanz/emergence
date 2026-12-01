@@ -2,7 +2,7 @@ import { setDefaultTimeout, test, expect } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultBase } from "./git-read.js";
-import { findCommit, fingerprint as fingerprintWith, readBranches } from "./log-read.js";
+import { findCommit, fingerprint as fingerprintWith, logArgs, readBranches, readLog } from "./log-read.js";
 import { allowed, asks, gitFolder, subcommand, watchText } from "./log-setup.js";
 
 setDefaultTimeout(30000); // real Git is slow on a busy machine
@@ -61,6 +61,23 @@ test("readBranches: the same numbers with and without ahead-behind, and other re
   const listing = (change) => (args, answer) => (asks(args, "refs/tags") ? change(answer()) : answer());
   for (const change of [(r) => ({ ...r, code: 1 }), (r) => ({ ...r, stdout: r.stdout.slice(0, -1) }), (r) => ({ ...r, stdout: "x\n".repeat(LIMIT / 4) })]) {
     await expect(readBranches(gitIn(dir, listing(change)), base)).rejects.toThrow();
+  }
+});
+
+test("odd spaces in names: they can't hide a range, and the branches still have numbers and can be filtered by", async () => {
+  const { dir, g, commit } = newRepo("spaces");
+  const one = commit("one"); const two = commit("two");
+  for (const name of ["a\u2028", "b\u00a0c", "d\u3000e\ufeff"]) g("update-ref", `refs/heads/${name}`, one);
+  const branches = await readBranches(gitIn(dir), { oid: two });
+  expect(branches.map(({ name, ahead, behind }) => [name, ahead, behind]).sort()).toEqual([["a\u2028", 0, 1], ["b\u00a0c", 0, 1], ["d\u3000e\ufeff", 0, 1], ["main", 0, 0]]);
+  const filter = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
+  for (const { ref, oid } of branches) {
+    expect((await readLog(gitIn(dir), { ...filter, refs: [ref] }, 10, still)).rows[0].oid).toBe(oid);
+  }
+  const range = "refs/heads/a\u2028..refs/heads/main";
+  expect(g("log", "--format=%s", "--end-of-options", range, "--")).toBe("two"); // Git reads it as a range
+  for (const ref of [range, "refs/heads/a\u2029@{1}", "refs/heads/a\u2028//b", "refs/heads/a\u2028...refs/heads/main"]) {
+    expect(() => logArgs({ ...filter, refs: [ref] }, 10)).toThrow("isn't a branch or tag");
   }
 });
 
@@ -241,5 +258,5 @@ test("fingerprint: each status is parsed in its own turn, and only the first 10,
 
 test("read-only: every Git command these tests ran only reads", () => {
   expect(calls.filter((args) => !allowed(args))).toEqual([]);
-  expect([...new Set(calls.map((args) => subcommand(args)[0]))].sort()).toEqual(["for-each-ref", "rev-list", "rev-parse", "status", "symbolic-ref"]);
+  expect([...new Set(calls.map((args) => subcommand(args)[0]))].sort()).toEqual(["for-each-ref", "log", "remote", "rev-list", "rev-parse", "status", "symbolic-ref"]);
 });

@@ -12,8 +12,9 @@ const STATUS_START = 10000; // characters parsed of a worktree's status that was
 const COUNTED = 50; // branches counted one by one, for a Git without %(ahead-behind:)
 const AT_ONCE = 4; // Git commands at the same time, when there's one for each branch or worktree
 
-// A full name, with nothing in it that Git reads as a range, a pattern, an older commit or a file.
-const REF = /^refs\/(?!.*(?:\.\.|@\{|\/\/))[^\x00-\x20\x7f~^:?*[\\]+$/;
+// A full name, with nothing in it that Git reads as a range, a pattern, an older commit or a file. The `s` makes "."
+// match U+2028 and U+2029 too, which a name can have.
+const REF = /^refs\/(?!.*(?:\.\.|@\{|\/\/))[^\x00-\x20\x7f~^:?*[\\]+$/s;
 const checkRefs = (refs) => {
   const bad = refs.findIndex((ref) => typeof ref !== "string" || !(REF.test(ref) || FULL_ID.test(ref)));
   if (bad >= 0) throw new Error(`${JSON.stringify(refs[bad])} isn't a branch or tag`);
@@ -232,7 +233,7 @@ async function countAll(git, baseOid, branches) {
     const { code, stdout } = await git(["for-each-ref", `--format=%(objectname) %(refname) %(ahead-behind:${baseOid})`, "refs/heads", "refs/remotes"]);
     if (code !== 0) return countEach(git, baseOid, branches.slice(0, COUNTED));
     const rows = isWhole(stdout) ? stdout.split("\n") : [];
-    return new Map(rows.map((row) => /^(\S+ \S+) (\d+ \d+)$/.exec(row)).filter(Boolean).map(([, key, counts]) => [key, counts]));
+    return new Map(rows.map((row) => /^([^ ]+ [^ ]+) (\d+ \d+)$/.exec(row)).filter(Boolean).map(([, key, counts]) => [key, counts]));
   } catch { return new Map(); } // unknown
 }
 async function countEach(git, baseOid, branches) {
