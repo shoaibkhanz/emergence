@@ -139,14 +139,14 @@ export default class Inbox extends View {
     this.mismatch = null;
     const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, sized, inboxOff, folds,
       spacesFolded: foldedPx(sp, SPACES_FOLDED), inboxFolded: foldedPx(find(layout(), "inbox"), HEADER_H) });
-    // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
-    // saved above, so it comes back as itself), unless only a pixel off (lib resizeTo). Each send is noted for dragsOf.
-    // A folded section goes to its exact size and asks once: the same ask as at the last fit, with nothing it depends
-    // on changed, is on its way or was refused (a min that layout() doesn't show), and asking on every draw could
-    // redraw forever. One that has landed (applied) is asked for again: its size has moved since.
+    // Against the layout's own sizes, not the last ones sent: a size changed elsewhere is put back (a drag, saved above,
+    // as itself), unless only a pixel off (lib resizeTo). Each send is noted for dragsOf. A folded section asks once: the
+    // same ask as at the last fit, with nothing it depends on changed, is on its way or was refused (a min that layout()
+    // doesn't show), and asking on every draw could redraw forever. One that landed (applied) asks again: it has moved.
     const tried = {};
     const resize = (n, id, to) => {
-      if (!n || (folds[id] ? to === n.size?.px : resizeTo(to, n.size?.px) === null)) return;
+      const exact = folds[id] && !(id === "ports" && to > portsMin); // above portsMin, Ports fills measured spare room
+      if (!n || (exact ? to === n.size?.px : resizeTo(to, n.size?.px) === null)) return;
       if (folds[id]) {
         tried[id] = JSON.stringify([to, n.size?.px, n.min, H]);
         if (tried[id] === this.tried?.[id] && !this.sent[id]?.applied) return;

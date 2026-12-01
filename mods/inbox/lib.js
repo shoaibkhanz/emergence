@@ -96,9 +96,9 @@ export const endTurn = (turn, now) => (turn.at !== null && Math.abs(now - turn.a
 // like 0.9 a section's edge can fall between two pixels: the inbox and Ports then measure themselves a pixel apart from
 // one pass to the next, and sending each new size back made Ports flick between two heights many times a second. A
 // pixel either way is zoom's rounding (as columnHeight and dragsOf read it), never worth a resize, so a one-pixel loop
-// can't start. A size of 0 always goes. A folded section goes to its exact size instead (main.js): Spaces' and Side
-// chats' come from a heading or a min, not a measurement (while the column holds them), so they can't loop. A
-// folded Ports can: it still takes the measured slack.
+// can't start. A size of 0 always goes. A folded section goes to its exact size instead (main.js): it comes from a
+// heading or a min, not a measurement (while the column holds it), so it can't loop. A folded Ports asked for more
+// than its minimum fills measured spare room, so it gets the pixel too.
 export function resizeTo(px, current) {
   if (current == null || px === 0) return px === current ? null : px;
   return Math.abs(px - current) > 1 ? px : null;
