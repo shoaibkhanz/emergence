@@ -77,11 +77,12 @@ const machineOf = ({ address }) => { const [machine, ...rest] = String(address ?
 // root (.claude/worktrees/x) is only there. One whose folder isn't known is nowhere. The sidebar's rules (agentIn in
 // spaces-plus), but an agent's machine is the start of its address.
 export function agentsIn(root, machine, agents, panes, worktrees = []) {
-  const inner = worktrees.filter((top) => holds(root, top) && !holds(top, root));
+  let inner; // only once an agent is in root, as the worktree picker asks this for every worktree
   return agents.filter((a) => {
     const cwd = panes.find((p) => p.pane === a.pane)?.cwd;
-    if (!cwd || typeof cwd !== "string" || machineOf(a) !== (machine ?? null)) return false;
-    return holds(root, cwd) && !inner.some((top) => holds(top, cwd));
+    if (!cwd || typeof cwd !== "string" || machineOf(a) !== (machine ?? null) || !holds(root, cwd)) return false;
+    inner ??= worktrees.filter((top) => holds(root, top) && !holds(top, root));
+    return !inner.some((top) => holds(top, cwd));
   });
 }
 

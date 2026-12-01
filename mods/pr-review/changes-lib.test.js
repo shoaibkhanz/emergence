@@ -186,6 +186,22 @@ describe("agentsIn", () => {
     expect(found("/r/shop", null, list, tops)).toEqual(["p0", "p2"]);
     expect(found("/r/shop/.claude/worktrees/x", null, list, tops)).toEqual(["p1"]);
   });
+  test("for a picker of every worktree, only those with an agent go through the others, and only once", () => {
+    const tops = Array.from({ length: 100 }, (_, i) => `/r/shop/trees/${i}`);
+    const looked = (...list) => {
+      const all = list.map(([cwd, more], i) => at(cwd, more, i)), agents = all.map((x) => x.agent), panes = all.map((x) => x.pane);
+      let n = 0;
+      const counted = new Proxy(tops, { get(all, key) { if (typeof key === "string" && /^\d+$/.test(key)) n++; return all[key]; } });
+      const found = tops.flatMap((top) => agentsIn(top, null, agents, panes, counted));
+      return [n, found.length];
+    };
+    const twenty = (cwd, more) => Array.from({ length: 20 }, (_, i) => [cwd(i), more]);
+    expect(looked()).toEqual([0, 0]);
+    expect(looked(...twenty(() => "/r/other"))).toEqual([0, 0]);
+    expect(looked(...twenty(() => "/r/shop/trees/7", { address: "box/t" }))).toEqual([0, 0]);
+    expect(looked(...twenty(() => "/r/shop/trees/7/src"))).toEqual([100, 20]);
+    expect(looked(...twenty((i) => `/r/shop/trees/${i}`))).toEqual([2000, 20]);
+  });
   // spaces-plus' agentIn gives the first working one, and finds its machine by its space
   test("it agrees with the sidebar's agentIn", () => {
     const tops = ["/a/b", "/a/b/.claude/worktrees/x", "/a/bc"], spaces = [{ id: "s", machine: null }, { id: "r", machine: "box" }];
