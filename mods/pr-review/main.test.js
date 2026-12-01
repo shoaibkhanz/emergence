@@ -76,12 +76,20 @@ describe("at full size, the person showed the sidebar: back only resizes the pan
     press();
     lands({ sidebar: HIDDEN, panel: FULL });
   });
-  const shows = () => { saved["sidebar.shown"] = Date.now(); sidebar = OPEN; }; // ⌘B: tabs-plus' showSidebar
-  test("with ⌘B", () => { clock(LATER); shows(); expect([...press()]).toEqual([resize(860)]); });
-  test("with ⌘B, at once", () => { clock(100); shows(); clock(500); expect([...press()]).toEqual([resize(860)]); });
   test("another way, which writes no sidebar.shown", () => { clock(500); sidebar = OPEN; expect([...press()]).toEqual([resize(860)]); });
   test("and is dragging it narrow, so tabs-plus is about to hide it", () => { clock(500); sidebar = { size: { px: 199 } }; expect([...press()]).toEqual([resize(860)]); });
-  test("and hid it again: now it's theirs", () => { clock(LATER); shows(); clock(LATER + 2000); sidebar = HIDDEN; expect([...press()]).toEqual([resize(860)]); });
+});
+
+describe("the person showed the sidebar, which ends full size: the next press goes to full size", () => {
+  beforeEach(() => {
+    saved["sidebar.shown"] = START - 9000;
+    press();
+    lands({ sidebar: HIDDEN, panel: FULL });
+  });
+  const shows = () => { saved["sidebar.shown"] = Date.now(); saved["pr-review.wide"] = false; lands({ sidebar: OPEN, panel: 860 }); }; // ⌘B: tabs-plus' showSidebar
+  test("with ⌘B", () => { clock(LATER); shows(); expect([...press()]).toEqual([HIDE, resize(FULL)]); });
+  test("with ⌘B, at once", () => { clock(100); shows(); clock(500); expect([...press()]).toEqual([HIDE, resize(FULL)]); });
+  test("and hid it again: now it's theirs", () => { clock(LATER); shows(); clock(LATER + 2000); sidebar = HIDDEN; expect([...press()]).toEqual([resize(2000 - 25 - 268)]); });
 });
 
 describe("a press within 500 ms of the last one that counted is ignored", () => {
