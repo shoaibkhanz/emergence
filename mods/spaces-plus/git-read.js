@@ -54,8 +54,9 @@ async function resolve(git, ref) {
 // `ref` is its full name: Git can take a short one for a tag, or for a local branch called origin/main.
 // A non-zero exit means "not this one". A rejected read, or a target that isn't a branch's full name (a tag, say), means
 // we can't tell, so no base at all rather than a guessed one.
-// Known limit: if there's no refs/heads/main, Git also looks for that whole name inside refs/, refs/tags/, refs/heads/
-// and refs/remotes/, so it can find refs/heads/refs/heads/main, or the tag refs/tags/refs/heads/main.
+// Known limit, for every name tried: if it doesn't exist, Git also looks for that whole name inside refs/, refs/tags/,
+// refs/heads/ and refs/remotes/. For refs/heads/main, say, it can find refs/heads/refs/heads/main, or the tag
+// refs/tags/refs/heads/main.
 export async function defaultBase(git) {
   try {
     const r = await git(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
