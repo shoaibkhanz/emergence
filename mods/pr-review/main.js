@@ -55,6 +55,13 @@ async function git(id, args) {
   return r.stdout;
 }
 
+// Why a write failed, always as text: anything can be thrown, even something that throws when it's read.
+function reason(e) {
+  let message;
+  try { message = e?.message; } catch { /* it can't be read, so it isn't text */ }
+  return [message, e].find((x) => typeof x === "string" && x.trim()) ?? "No reason was given.";
+}
+
 const TALK = { id: "talk", where: "issues" }; // the conversation, standing in for a thread in the comment writes (busy, drafts, errors)
 
 export default class PrReview extends View {
@@ -507,7 +514,7 @@ export default class PrReview extends View {
     if (s.entry != null) this.open(s, s.entry, cx, true);
   }
 
-  // ---- writes: never retried, errors stay inline (and in a message, when one can't be seen with its text) ----
+  // ---- writes: never retried; each that fails sends a message, and its error stays inline ----
 
   // Another repo shows: what's half-written here (the comment and conversation boxes, tags, a reply or edit) waits
   // on this repo, its line selection too (s.sel), and comes back with it. So do the errors shown, and any error a
@@ -571,7 +578,7 @@ export default class PrReview extends View {
         this.catchUp(s, n, cx);
       } catch (e) {
         if (sent) throw e;
-        this.failed(s, n, "Comment", "composeError", e.message, () => !s.sel || this.composer.value().trim() !== text);
+        this.failed(s, n, "Comment", "composeError", reason(e));
       } finally { this.posting = false; cx.notify(); }
     });
     cx.notify();
@@ -593,28 +600,15 @@ export default class PrReview extends View {
   // A failed write's error, where its text is: shown, or parked with its repo until that shows again (enter).
   keepError(s, key, error) { if (this.cur === s) this[key] = error; else s.parked = { ...s.parked, [key]: error }; }
 
-  // A write (what) to PR n of repo s failed, or timed out after it was posted. Unless its error (key) and text (gone:
-  // it isn't there any more) are both in view, a message says so too.
-  failed(s, n, what, key, error, gone) {
-    if (s.entry === n || (error.thread && error.thread !== TALK.id)) this.keepError(s, key, error); // every PR has TALK
-    if (!this.inView(s, n, key, error.thread) || gone()) notify({ title: `${what} on ${s.name} #${n} may not have gone through`, body: error.msg ?? error, level: "error" });
-  }
-
-  // PR n's error (key; actError's is on that thread) is drawn where it can be seen, as main, talkView and thread draw
-  // it. A thread's whole card must be: where its error is in there isn't known. A window open may cover the panel.
-  inView(s, n, key, thread) {
-    const d = this.shows(s, n) && this.shown() && !this.yields() && s.diffs.get(n);
-    if (!d) return false;
-    if (key === "talkError" || thread === TALK.id) return d.pane === "talk" && Boolean(d.talk) && (key === "talkError" || !this.talkError);
-    if (d.pane || this.entryInfo(s).quiet || !(this.narrow ? s.level === "diff" : this.side() || d.view === "diff")) return false;
-    const L = this.layout(s, d);
-    if (key === "composeError") return Boolean(L.range) && !this.dragging && !d.commit;
-    const i = L.items.findIndex((x) => x.th?.id === thread), top = L.tops[i] - (s.scroll[n] ?? 0);
-    return i >= 0 && (!L.items[i].th.isResolved || this.expanded.has(thread)) && top >= 0 && top + L.heights[i] <= (this.diffH ?? 600);
+  // A write (what) to PR n of repo s failed, or timed out after it was posted: a message says so, then its error (key)
+  // is kept, even if the message throws.
+  failed(s, n, what, key, error) {
+    try { notify({ title: `${what} on ${s.name} #${n} may not have gone through`, body: error.msg ?? error, level: "error" }); }
+    finally { if (s.entry === n || (error.thread && error.thread !== TALK.id)) this.keepError(s, key, error); } // every PR has TALK
   }
 
   // One thread write (what: its kind; fn), to the PR open now: busy while it runs, then its error or the fresh threads.
-  act(what, th, fn, cx, after, gone = () => false) {
+  act(what, th, fn, cx, after) {
     const s = this.cur, n = s.entry, { api, info: { nwo } } = s;
     if (this.busy) return;
     this.busy = th.id;
@@ -624,7 +618,7 @@ export default class PrReview extends View {
       try { await fn(api, nwo, n); sent = true; after?.(); await this.fetchThreads(s, n); this.catchUp(s, n, cx); }
       catch (e) {
         if (sent) throw e;
-        this.failed(s, n, what, "actError", { thread: th.id, msg: e.message }, gone);
+        this.failed(s, n, what, "actError", { thread: th.id, msg: reason(e) });
       } finally { this.busy = null; cx.notify(); }
     });
     cx.notify();
@@ -648,16 +642,7 @@ export default class PrReview extends View {
     if (!th) return;
     this.act(dr.kind === "reply" ? "Reply" : "Edit", th,
       (api, nwo, n) => (dr.kind === "reply" ? api.reply(s.id, nwo, n, th.comments[0].databaseId, body, th.id) : api.editComment(s.id, nwo, dr.comment, body, th.where, n)), cx,
-      () => this.closeSent(s, dr, body), () => this.draft !== dr || !this.draftDrawn(s, dr));
-  }
-
-  // The shown draft's box is drawn: a reply's is under its thread, an edit's is in place of its comment, which can go.
-  // ponytail: in a Conversation that scrolls, an edit's place isn't known, so it counts as out of view; needs each card's place.
-  draftDrawn(s, dr) {
-    if (dr.kind === "reply") return true;
-    const d = s.diffs.get(s.entry), talk = dr.thread === TALK.id;
-    const all = talk ? d.talk : d.threads.find((x) => x.id === dr.thread).comments;
-    return all.some((c) => c.databaseId === dr.comment) && (!talk || this.talkScroll.content_size().height <= this.talkScroll.viewport_size().height + 1);
+      () => this.closeSent(s, dr, body));
   }
 
   // A sent reply or edit (dr) closes, here or parked with its repo, unless its text or tag changed since. Its box
@@ -1201,7 +1186,7 @@ export default class PrReview extends View {
         if (talk && this.shows(s, n)) this.talkScroll.scroll_to_item(talk.length - 1);
       } catch (e) {
         if (sent) throw e;
-        this.failed(s, n, "Comment", "talkError", e.message, () => this.talkBox.value().trim() !== text);
+        this.failed(s, n, "Comment", "talkError", reason(e));
       } finally { this.talkPosting = false; cx.notify(); }
     });
     cx.notify();

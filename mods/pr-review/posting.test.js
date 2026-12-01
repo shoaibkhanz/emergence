@@ -10,7 +10,7 @@ const { default: PrReview } = await import("./main.js");
 // ---- Herdr ----
 
 let view, queue, timers, hands, said, keys, released, scrolls, thrown, hidden, folder, held; // held: the read not answered yet
-let boxes, notes, frames, front; // the text boxes drawn, Herdr's messages, the redraws asked for, the panel's block in front
+let notes, frames; // Herdr's messages, and the redraws asked for
 
 // An element that draws what when() adds, keeps its handlers by its id, and the text it's given.
 const element = () => {
@@ -47,7 +47,6 @@ beforeAll(() => {
   globalThis.window = { viewport_size: () => ({ width: 1600, height: 1000 }) };
   spies = [...["v_flex", "h_flex"].map((name) => spyOn(base, name)), ...["div", "svg"].map((name) => spyOn(kit, name)), spyOn(base.Textarea, "new"), spyOn(base.Input, "new")];
   spies.forEach((spy) => spy.mockImplementation(element));
-  base.Textarea.new.mockImplementation((state) => { boxes.push(state); return element(); });
   for (const kind of [base.InputState, base.TextareaState]) spies.push(spyOn(kind, "new").mockImplementation(textBox));
 });
 afterAll(() => {
@@ -71,9 +70,9 @@ const READS = {
   viewPR: (repo, [, n]) => pull(repo, n),
   prDiff: (repo, [, n]) => now.diff[`${repo}${n}`] ?? diffOf(),
   prCommits: () => now.commits,
-  commitDiff: () => diffOf(),
+  commitDiff: () => now.commitDiff ?? diffOf(),
   fileAt: () => "one\ntwo\nthree\nfour\nfive\n",
-  threads: (repo, [, , n]) => now.less({ headOid: now.head[`${repo}${n}`], threads: [thread(`${repo}${n}`, 1), thread(`${repo}${n}`, 2)],
+  threads: (repo, [, , n]) => ({ headOid: now.head[`${repo}${n}`], threads: [thread(`${repo}${n}`, 1), thread(`${repo}${n}`, 2)],
     talk: now.noTalk ? undefined : [{ id: "body", kind: "body", body: "What it does", at: "2026-12-01T09:00:00Z" }, { ...comment(FIRST[`${repo}${n}`] + 5), kind: "comment", author: "ann", at: "2026-12-01T09:00:00Z" }] }),
 };
 const WRITES = ["createComment", "postComment", "reply", "editComment", "deleteComment", "resolveThread", "unresolveThread"];
@@ -96,7 +95,7 @@ async function settle() {
 
 // Draws the changes and the Conversation, so hands has every button, and said every word.
 function draw() {
-  [hands, said, boxes] = [{}, [], []];
+  [hands, said] = [{}, []];
   const d = view.cur?.diffs?.get(view.cur.entry), pane = d?.pane;
   view.render(cx);
   if (!d?.talk) return;
@@ -128,19 +127,19 @@ function busyWith(pr) {
   half();
 }
 
-beforeEach(async () => {
+async function fresh() {
   spies.forEach((spy) => spy.mockClear()); // else they keep every element ever drawn
   [queue, timers, calls, thrown, scrolls, released, hidden, keys, held] = [[], [], [], [], 0, 0, false, "terminal", null];
-  [notes, frames, front] = [[], 0, "prs"];
-  now = { head: { a7: "head-a7", a8: "head-a8", b7: "head-b7" }, diff: {}, commits: [], less: (r) => r, long: false }; // less: the threads read, changed; long: the Conversation scrolls
+  [notes, frames] = [[], 0];
+  now = { head: { a7: "head-a7", a8: "head-a8", b7: "head-b7" }, diff: {}, commits: [] };
   const saved = {};
   stand.herdr = { props: () => ({ panel: true }), theme: () => colors, settings: () => ({ zoom: 1 }), shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; },
     panes: () => [], spaces: () => [], run() {}, nextCommand: () => new Promise(() => {}), focused: () => ({ cwd: folder, space: "s" }),
-    layout: () => ({ id: "panel", hidden, children: [{ id: "panel-body", active: front }] }), notify: (m) => { notes.push(m); },
+    layout: () => ({ id: "panel", hidden, children: [{ id: "panel-body", active: "prs" }] }), notify: (m) => { notes.push(m); },
     exec: async (_cmd, _args, { cwd }) => (cwd.startsWith("/r/") ? { code: 0, stdout: `${cwd}\n`, stderr: "" } : { code: 128, stdout: "", stderr: "not a git repository" }) };
   view = new PrReview();
   view.init({}, cx);
-  Object.assign(view, { width: 1400, talkScroll: { scroll_to_item: () => { scrolls++; }, content_size: () => ({ height: now.long ? 900 : 400 }), viewport_size: () => ({ height: 400 }) } });
+  Object.assign(view, { width: 1400, talkScroll: { scroll_to_item: () => { scrolls++; } } });
   for (const name of ["a", "b"]) view.repos.set(`null|/r/${name}`, { id: ID[name], name, state: "open", search: "", diffs: new Map(), scroll: {}, entry: null, cursor: 0,
     api: forge(name), info: { nwo: `own/${name}`, defaultBranch: "main" }, branch: "main" });
   for (const name of ["b", "a"]) {
@@ -150,7 +149,8 @@ beforeEach(async () => {
     await pick(1);
   }
   click("thr-a7-T2"); // resolved: opened, to unresolve it
-});
+}
+beforeEach(fresh);
 
 // ---- what must be as it was ----
 
@@ -222,11 +222,15 @@ function posted(w, name, where, { sel, dropped, retagged }, was) {
 }
 
 // What a failed write changes: only where its error waits. One on a thread shows only there, so it's kept for its PR.
-function failed(w, name, where) {
-  const key = { line: "composeError", talk: "talkError" }[name] ?? "actError", msg = w.on ? `${w.on}: refused` : "refused";
+function failed(w, name, where, text = "refused") {
+  const key = { line: "composeError", talk: "talkError" }[name] ?? "actError", msg = w.on ? `${w.on}: ${text}` : text;
   if (where === "parked") return { [`a parked ${key}`]: msg };
   return where !== "gone" || (w.on && w.on !== "talk") ? { [key]: msg } : {};
 }
+
+// The one message it sends, wherever the person is.
+const KIND = { line: "Comment", talk: "Comment", reply: "Reply", edit: "Edit", "talk edit": "Edit", delete: "Delete", "talk delete": "Delete", resolve: "Resolve", unresolve: "Unresolve" };
+const note = (name, body = "refused") => ({ title: `${KIND[name]} on a #7 may not have gone through`, body, level: "error" });
 
 // ---- the tests ----
 
@@ -248,7 +252,7 @@ async function run(w, change, { late, fail }) {
   await settle();
   const is = snap();
   draw();
-  return { sent: asked(0, WRITES), reads: asked(from, Object.keys(READS)), changed: changed(was, is), drawn: said.includes("refused"), thrown, was };
+  return { sent: asked(0, WRITES), reads: asked(from, Object.keys(READS)), changed: changed(was, is), drawn: said.includes("refused"), notes, thrown, was };
 }
 
 for (const [change, [where, make, how = {}]] of Object.entries(CHANGES)) describe(change, () => {
@@ -258,14 +262,16 @@ for (const [change, [where, make, how = {}]] of Object.entries(CHANGES)) describ
   });
   for (const name of FOUR) {
     const w = WRITE[name];
-    test(`${name}, started at once, posted: only what was posted is cleared, and its own PR is read`, async () => {
+    test(`${name}, started at once, posted: only what was posted is cleared, its own PR is read, and there's no message`, async () => {
       const got = await run(w, make, {});
-      expect({ changed: got.changed, reads: got.reads, thrown: got.thrown }).toEqual({ changed: { running: "", ...posted(w, name, where, how, got.was) }, reads: [threads7], thrown: [] });
+      expect({ changed: got.changed, reads: got.reads, notes: got.notes, thrown: got.thrown })
+        .toEqual({ changed: { running: "", ...posted(w, name, where, how, got.was) }, reads: [threads7], notes: [], thrown: [] });
     });
-    test(`${name}, started at once, failed: its text is kept, and its error shows only there`, async () => {
+    test(`${name}, started at once, failed: its text is kept, its error shows only there, and there's one message`, async () => {
       const got = await run(w, make, { fail: true });
       const drawn = ["here", "edited"].includes(where); // where its text (or its thread) is: not on another repo or PR
-      expect({ changed: got.changed, reads: got.reads, drawn: got.drawn, thrown: got.thrown }).toEqual({ changed: { running: "", ...failed(w, name, where) }, reads: [], drawn, thrown: [] });
+      expect({ changed: got.changed, reads: got.reads, drawn: got.drawn, notes: got.notes, thrown: got.thrown })
+        .toEqual({ changed: { running: "", ...failed(w, name, where) }, reads: [], drawn, notes: [note(name)], thrown: [] });
     });
   }
 });
@@ -298,7 +304,7 @@ for (const [name, left] of [["line", { text: "", tag: null }], ["talk", { talk: 
 }
 
 for (const name of Object.keys(WRITE)) {
-  test(`${name}, failed while another repo shows: its text and error wait there, through a write in the other repo, and it's never sent again by itself`, async () => {
+  test(`${name}, failed while another repo shows: its text and error wait there, through a write in the other repo, and neither it nor its message is sent again by itself`, async () => {
     await press(name);
     const was = snap();
     await away();
@@ -308,7 +314,7 @@ for (const name of Object.keys(WRITE)) {
     await settle();
     await answer();
     await go("/r/a");
-    expect({ ...mine(snap()), sel: snap()["a.sel"], error: shows(), thrown }).toEqual({ ...mine(was), sel: was["a.sel"], error: true, thrown: [] });
+    expect({ ...mine(snap()), sel: snap()["a.sel"], error: shows(), notes, thrown }).toEqual({ ...mine(was), sel: was["a.sel"], error: true, notes: [note(name)], thrown: [] });
     expect(asked(0, WRITES)).toEqual([WRITE[name].sent, ["resolveThread", ID.b, "b7-T1", "own/b", 7]]);
   });
 }
@@ -588,7 +594,7 @@ test("6: something else opened in a repo that doesn't show: its own lines are le
 
 // ---- 7: the keyboard comes back when its box has gone ----
 
-const look = () => { [hands, said, boxes] = [{}, [], []]; view.render(cx); return said.includes("refused"); }; // only what's really drawn
+const look = (text = "refused") => { [hands, said] = [{}, []]; view.render(cx); return said.includes(text); }; // only what's really drawn
 const tap = async (id) => { look(); hands[id].on_click({}, cx); await settle(); };
 const commit1 = async () => { await tap("commits-toggle"); await tap("commit-c1"); };
 for (const [what, change] of [["a commit picked", commit1], ["hidden lines shown", () => tap("tail-0")]]) {
@@ -633,120 +639,112 @@ for (const name of DRAFTS) test(`decision 2: ${name}, its tag changed while it's
   expect(told(view.draft)).toContain("major: my words");
 });
 
-// ---- decision 1: a failed write's message, unless its error and text are both in view ----
+// ---- decision 1: every failed write sends one message and keeps its error, wherever the person is ----
 
-const KIND = { line: "Comment", talk: "Comment", reply: "Reply", edit: "Edit", "talk edit": "Edit", delete: "Delete", "talk delete": "Delete", resolve: "Resolve", unresolve: "Unresolve" };
-const note = (name) => ({ title: `${KIND[name]} on a #7 may not have gone through`, body: "refused", level: "error" });
-const NOTEXT = ALL.filter((name) => !WRITE[name].box), LINES = ALL.filter((name) => !TALKS.includes(name)), T1 = ["reply", "edit", "delete", "resolve"];
-const narrow = (width) => { view.width = width; look(); };
-// Scrolls a diff 150 high to y. T1's card is at 68 to 200.
-const wheel = (y) => {
-  view.diffH = 150;
-  look();
-  hands.diff.on_scroll_wheel({ modifiers: {}, delta: { x: 0, y: view.cur.scroll[7] - y } }, cx);
-  look();
-};
-const refreshed = async (then) => { Object.assign(now, then); click("pr-refresh"); await settle(); };
-const less = async (f) => { now.less = (r) => ({ ...r, ...f(r) }); await poll(); };
-const twoFiles = { diff: { a7: diffOf() + diffOf().replaceAll("x.js", "y.js") } };
-
-const IN_VIEW = {
-  "nothing else happens": [ALL, () => {}],
-  "another repo, and back": [ALL, async () => { await away(); await go("/r/a"); }],
-  "another PR, and back": [NOTEXT, async () => { await other(); await pick(1); }], // no text to lose
-  "other lines, same text": [["line"], () => row(1)],
-  "its tag changed": [["line", "reply", "edit"], (w) => click(`${w.tag}-tag-major`)],
-  "more text typed": [DRAFTS, more],
-  "narrow, its file open": [LINES, async () => { narrow(500); await tap("tree-0"); }],
-  "narrow, the Conversation open": [TALKS, () => narrow(500)],
-  "no room for the tree, its file open": [LINES, async () => { narrow(1000); await tap("tree-0"); }],
-  "its whole card scrolled into view": [T1, () => wheel(60)],
-};
-const OUT_OF_VIEW = {
-  "another repo": [ALL, away],
-  "a folder that's no repo": [ALL, () => go("/none")],
-  "another PR": [ALL, other],
-  "another PR, and back (its text is gone)": [ALL.filter((name) => WRITE[name].box), async () => { await other(); await pick(1); }],
-  "out of the PR": [ALL, () => { narrow(500); click("pr-back"); }],
-  "narrow, on its PR's files": [LINES, () => narrow(500)],
-  "no room for the tree, its file not open": [LINES, () => narrow(1000)],
-  "the panel hidden": [ALL, () => { hidden = true; look(); }],
-  "another of the panel's tabs in front": [ALL, () => { front = "git"; look(); }],
-  "its window open over the panel": [ALL, () => stand.herdr.setShared("pr-review.window", "w1")],
-  "the Conversation opened": [LINES, () => tap("talk-toggle")],
-  "the Conversation closed": [TALKS, () => tap("talk-toggle")],
-  "its diff failed to load": [LINES, () => { view.cur.diffs.get(7).error = "no diff"; look(); }],
-  "Cancel": [["line", ...DRAFTS], (w) => click({ compose: "compose-cancel", "reply-a7-T1": "reply-cancel-a7-T1" }[w.tag] ?? w.tag.replace("edit-", "edit-cancel-"))],
-  "Esc": [["line", ...DRAFTS], esc],
-  "another reply opened": [["reply", "edit"], () => click("reply-a7-T2")],
-  "its text changed": [["line", "talk"], more],
-  "lines still being dragged over": [["line"], () => { look(); hands["r-0-2"].on_mouse_down({ modifiers: {} }, cx); }],
-  "a line that takes no comment picked": [["line"], async () => { await tap("tail-0"); row(5); }], // a hidden line, shown
-  "its card's end out of view": [T1, () => wheel(30)],
-  "its card's start out of view": [T1, () => wheel(100)],
-  "its card scrolled away": [T1, () => wheel(250)],
-  "its resolved thread closed": [["unresolve"], () => tap("thr-a7-T2")],
-  "its thread gone": [T1, () => less((r) => ({ threads: r.threads.slice(1) }))],
-  "its comment gone from its thread": [["edit"], () => less((r) => ({ threads: r.threads.map((th) => ({ ...th, comments: [comment(150)] })) }))],
-  "its comment gone from the Conversation": [["talk edit"], () => less((r) => ({ talk: r.talk.slice(0, 1) }))],
-  "the Conversation too long to show whole": [["talk edit"], () => { now.long = true; }],
+const NONE = "No reason was given.";
+const bare = (o) => Object.assign(Object.create(null), o);
+const revoked = () => { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy; };
+const once = () => { let reads = 0; return { get message() { return reads++ ? null : "refused"; } }; };
+// What a write can be refused with, and the text people see.
+const REFUSALS = {
+  "an Error": [() => new Error("refused"), "refused"],
+  "an Error, its message empty": [() => new Error(""), NONE],
+  "an Error, its message blank": [() => new Error(" \n"), NONE],
+  "text": [() => "refused", "refused"],
+  "empty text": [() => "", NONE],
+  "null": [() => null, NONE],
+  "undefined": [() => undefined, NONE],
+  "a number": [() => 42, NONE],
+  "a symbol": [() => Symbol("refused"), NONE],
+  "an object": [() => ({ code: 5 }), NONE],
+  "an object with no prototype": [() => bare({}), NONE],
+  "one with no prototype, and a message": [() => bare({ message: "refused" }), "refused"],
+  "its message a number": [() => ({ message: 42 }), NONE],
+  "its message an object": [() => ({ message: bare({}) }), NONE],
+  "its message a symbol": [() => ({ message: Symbol("refused") }), NONE],
+  "its message throws when read": [() => ({ get message() { throw new Error("unreadable"); } }), NONE],
+  "its message can only be read once": [once, "refused"],
+  "nothing in it can be read": [revoked, NONE],
 };
 const SHOWN = (name) => (TALKS.includes(name) ? tap("talk-toggle") : null);
+// Where the person is, and where the error is kept (see failed).
+const PLACES = {
+  "in view": ["here", SHOWN],
+  "in another repo": ["parked", away],
+  "on another PR": ["gone", other],
+  "with the panel hidden": ["here", async (name) => { await SHOWN(name); hidden = true; look(); }],
+};
 
-for (const [what, [names, change]] of Object.entries(IN_VIEW)) for (const name of names) {
-  test(`decision 1: ${name}, failed, ${what}: its error and text are in view, so there's no message`, async () => {
-    await press(name);
-    await SHOWN(name);
-    await change(WRITE[name]);
-    await answer(true);
-    const box = WRITE[name].box?.();
-    expect({ notes, error: look(), box: !box || boxes.includes(box), thrown }).toEqual({ notes: [], error: true, box: true, thrown: [] });
-  });
-}
-for (const [what, [names, change]] of Object.entries(OUT_OF_VIEW)) for (const name of names) {
-  test(`decision 1: ${name}, failed, ${what}: one message, and it's sent once`, async () => {
-    await press(name);
-    await SHOWN(name);
-    await change(WRITE[name]);
-    await answer(true);
-    await go("/r/a"); // nor is there another, or another try, when they come back
-    expect({ notes, sent: asked(0, WRITES), thrown }).toEqual({ notes: [note(name)], sent: [WRITE[name].sent], thrown: [] });
-  });
-}
-
-const lineIn1 = async () => { await commit1(); row(1); }; // a commit's lines can be picked, but have no comment box
-for (const [what, change, names] of [["another file", () => tap("file-1"), LINES], ["a commit", commit1, LINES], ["a line in a commit", lineIn1, ["line"]]]) for (const name of names) {
-  test(`decision 1: ${name}, failed, ${what} shown: one message`, async () => {
-    await refreshed({ ...twoFiles, commits: [{ oid: "c1", headline: "one", author: "ann", at: "2026-12-01T09:00:00Z" }] });
-    await press(name);
-    await change();
-    await answer(true);
-    expect({ notes, thrown }).toEqual({ notes: [note(name)], thrown: [] });
-  });
-}
-
-for (const [what, names] of [["diff", ALL], ["Conversation", TALKS]]) for (const name of names) test(`decision 1: ${name}, failed with its ${what} gone: one message, and nothing throws`, async () => {
-  await press(name);
-  await SHOWN(name);
-  LOST[what](view.cur);
-  await answer(true);
-  expect({ notes, running: snap().running, thrown }).toEqual({ notes: [note(name)], running: "", thrown: [] });
-});
-
-for (const name of ["talk edit", "talk delete"]) test(`decision 1: ${name}, failed while a Conversation comment's error shows in its place: one message`, async () => {
-  await press(name);
-  await SHOWN(name);
-  click("talk-post");
+// Presses the write, goes there, and refuses it: as its body starts, or later.
+async function refuse(name, there, when, reason) {
+  WRITE[name].ready();
+  WRITE[name].press();
+  const body = queue.splice(0);
+  if (when === "later") { start(body); await tick(); }
+  await there(name);
+  const was = snap();
+  if (when === "as it starts") start(body);
+  calls.findLast((c) => WRITES.includes(c.name)).fail(reason);
   await settle();
-  await answer(true, "postComment");
-  const first = [look(), [...notes]];
-  await answer(true, WRITE[name].sent[0]);
-  expect([first, notes]).toEqual([[true, []], [note(name)]]);
+  return { notes, changed: changed(was, snap()), sent: asked(0, WRITES), thrown };
+}
+const refusedAt = (name, where, text) => ({ notes: [note(name, text)], changed: { running: "", ...failed(WRITE[name], name, where, text) }, sent: [WRITE[name].sent], thrown: [] });
+
+for (const [place, [where, there]] of Object.entries(PLACES)) for (const when of ["as it starts", "later"]) for (const name of ALL) {
+  test(`decision 1: ${name}, refused ${when} with each kind of reason, ${place}: one message, and its error is kept where it was, with the same text`, async () => {
+    const got = {}, want = {};
+    for (const [kind, [reason, text]] of Object.entries(REFUSALS)) {
+      await fresh();
+      got[kind] = { ...await refuse(name, there, when, reason()), drawn: look(text) };
+      want[kind] = { ...refusedAt(name, where, text), drawn: where === "here" };
+    }
+    expect(got).toEqual(want);
+  });
+}
+
+const MORE = {
+  "in a folder that's no repo": ["parked", () => go("/none")],
+  "out of the PR": ["gone", MOVES["no PR"]],
+  "in another repo, and back": ["here", async () => { await away(); await go("/r/a"); }],
+  "on another PR, and back": ["here", async () => { await other(); await pick(1); }],
+};
+for (const [place, [where, there]] of Object.entries(MORE)) for (const name of ALL) test(`decision 1: ${name}, failed, ${place}: one message, and its error is kept where it was`, async () => {
+  expect(await refuse(name, there, "later", new Error("refused"))).toEqual(refusedAt(name, where));
 });
 
-for (const name of ALL) test(`decision 1: ${name}, posted while another repo shows: no message`, async () => {
+for (const name of ALL) for (const breaks of ["its message", "keeping its error"]) {
+  test(`decision 1: ${name}, failed, then ${breaks} throws: the message is first, the error is kept too, the throw isn't hidden, and it's no longer running`, async () => {
+    await press(name);
+    const did = [], from = frames;
+    stand.herdr.notify = (m) => { did.push(m); if (breaks === "its message") broken(); };
+    view.keepError = (...a) => { did.push("kept"); if (breaks === "keeping its error") broken(); PrReview.prototype.keepError.apply(view, a); };
+    await answer(true);
+    expect({ did, errors: errors().length, thrown, running: snap().running, redrawn: frames > from })
+      .toEqual({ did: [note(name), "kept"], errors: breaks === "its message" ? 1 : 0, thrown: ["broke"], running: "", redrawn: true });
+  });
+}
+
+for (const pair of [["line", "resolve"], ["talk", "talk edit"], ["talk", "talk delete"]]) for (const order of [pair, pair.toReversed()]) {
+  test(`decision 1: ${order.join(" and then ")} fail together: one message each, and both errors are kept`, async () => {
+    await press(pair[1]);
+    await press(pair[0]);
+    for (const name of order) await answer(true, WRITE[name].sent[0]);
+    expect({ notes, errors: errors().length, thrown }).toEqual({ notes: order.map((name) => note(name)), errors: 2, thrown: [] });
+  });
+}
+
+// Drawing can throw after this Refresh, because the file picked isn't one of the PR's. So nothing's drawn after it.
+for (const name of ALL) test(`decision 1: ${name}, failed while Refresh loads, with a file picked that only a commit has: one message`, async () => {
+  Object.assign(now, { commits: [{ oid: "c1", headline: "one", author: "ann", at: "2026-12-01T09:00:00Z" }], commitDiff: diffOf() + diffOf().replaceAll("x.js", "y.js") });
+  click("pr-refresh");
+  await settle();
   await press(name);
-  await away();
-  await answer();
-  expect(notes).toEqual([]);
+  await commit1();
+  await tap("tree-1");
+  held = "prDiff";
+  await tap("pr-refresh");
+  const { loading, files } = view.cur.diffs.get(7);
+  await answer(true);
+  expect({ loading, files: files.length, notes, running: snap().running, thrown }).toEqual({ loading: true, files: 1, notes: [note(name)], running: "", thrown: [] });
 });
+
