@@ -571,7 +571,7 @@ test("6: a link's PR, opened once its repo no longer shows: the repo that does k
   stand.herdr.exec = async (cmd, args, how) => {
     if (cmd !== "gh" && cmd !== "glab") return exec(cmd, args, how);
     await wait;
-    return { code: 0, stdout: JSON.stringify({ nameWithOwner: "own/c", full_name: "own/c" }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ nameWithOwner: "own/c", full_name: "own/c", username: "ann" }), stderr: "" }; // gitlab.js keeps who's signed in, for every test after
   };
   stand.herdr.setShared("pr-review.open", { repo: "/r/c", number: 5, at: Date.now() });
   draw();
@@ -774,15 +774,38 @@ const GH = [
     comments: nodes([comment(FIRST[`${repo}${n}`] + 5)]), reviews: nodes([]),
     reviewThreads: nodes([1, 2].map((i) => thread(`${repo}${n}`, i)).map((th) => ({ ...th, comments: nodes(th.comments) }))) } } } })],
 ];
-function useGh() {
+// The same PRs and comments as GitLab gives them, through the real gitlab.js: a glab whose lookups and writes wait too.
+const lines = (list) => list.map((x) => JSON.stringify(x)).join("\n");
+const mr = (repo, n) => ({ iid: n, title: `${repo}${n}`, state: "opened", author: { username: "ann" }, created_at: "2026-12-01T09:00:00Z", updated_at: `2026-12-01T0${9 - n}:00:00Z`,
+  description: "What it does", source_branch: "h", target_branch: "main", diff_refs: { head_sha: headOf(`${repo}${n}`) } });
+const glNote = (id, more) => ({ id, body: `comment ${id}`, author: { username: "ann" }, created_at: "2026-12-01T09:00:00Z", ...more });
+const GL = [
+  [/merge_requests\?/, (repo) => [5, 6, 7].map((n) => mr(repo, n))],
+  [/merge_requests\/(\d+)\/discussions$/, (repo, n) => lines([{ id: `${repo}${n}-N`, notes: [glNote(FIRST[`${repo}${n}`] + 5)] },
+    { id: `${repo}${n}-T1`, notes: [glNote(FIRST[`${repo}${n}`] + 1, { type: "DiffNote", position: { head_sha: headOf(`${repo}${n}`), new_path: "x.js", new_line: 2 } })] }])],
+  [/merge_requests\/(\d+)\/versions$/, (repo, n) => ({ head_commit_sha: headOf(`${repo}${n}`), base_commit_sha: "base", start_commit_sha: "base" })],
+  [/merge_requests\/\d+\/commits$/, () => ""],
+  [/merge_requests\/(\d+)$/, mr],
+  [/^mr diff/, () => diffOf()],
+  [/ user$/, () => ({ username: "ann" })],
+];
+function glab(args, repo) {
+  const asks = args.join(" "), read = GL.find(([is]) => is.test(asks));
+  if (asks.startsWith("repo view")) return new Promise((ok) => lookups.push({ "fails": () => ok(refusal("timed out")), "works": () => ok(answered({ path_with_namespace: `grp/${repo}`, default_branch: "main" })) }));
+  if (args[1] === "-X") return new Promise((ok) => posts.push({ to: `glab ${repo}: ${args[2]} ${args[3]}`, posted: () => ok(answered({})), refused: () => ok(refusal("refused")) }));
+  return answered(read[1](repo, Number(asks.match(read[0])[1])));
+}
+// both: the forge of origin, for a repo that has a GitHub and a GitLab remote; without it, GitHub only.
+function useGh(both) {
   [lookups, posts, went, links] = [[], [], [], 0];
   const { exec } = stand.herdr, { open } = view;
   view.open = (s, entry, ...more) => { went.push(`${s.name}${entry}`); return open.call(view, s, entry, ...more); };
   stand.herdr.exec = async (cmd, args, how) => {
-    const asks = args.join(" "), repo = how.cwd.split("/").pop();
-    if (asks === "remote get-url origin") return answered("https://github.com/own/it");
+    const asks = args.join(" "), repo = how.cwd?.split("/").pop();
+    if (asks === "remote get-url origin") return answered(`https://${both ?? "github"}.com/own/it`);
     if (cmd === "git") return exec(cmd, args, how);
-    if (cmd === "glab") return refusal("not a GitLab repository");
+    if (cmd === "sh") return answered(`${"a".repeat(40)}  -`); // a range's line code, for GitLab
+    if (cmd === "glab") return both ? glab(args, repo) : refusal("not a GitLab repository");
     if (asks.startsWith("repo view")) return new Promise((ok) => lookups.push({ "never ends": () => {}, "fails": () => ok(refusal("timed out")),
       "works": () => ok(answered({ nameWithOwner: `own/${repo}`, defaultBranchRef: now.noDefault ? null : { name: "main" } })) }));
     const read = GH.find(([is]) => is.test(asks));
@@ -1024,4 +1047,149 @@ for (const name of ["line", "talk", ...DRAFTS]) for (const fail of [false, true]
     expect([changed(was, snap()), waiting(), notes, thrown]).toEqual([{ running: "", ...(error && { "a parked actError": error }) }, { ...GONE, actError: error }, fail ? [note(name)] : [], []]);
   });
 }
+
+// ---- forges: once a repo has one, it keeps it ----
+// Repo c has a GitHub and a GitLab remote. Its first lookup is slow and Refresh's works, PR 7 is opened and written on,
+// then the slow one fails on that forge and asks the other, which works.
+
+const MR7 = "glab c: {} projects/:id/merge_requests/7", glTo = (verb, rest) => `${MR7.replace("{}", verb)}/${rest}`;
+const SENT_TO = {
+  github: { line: "POST repos/own/c/pulls/7/comments", talk: "POST repos/own/c/issues/7/comments", reply: "POST repos/own/c/pulls/7/comments/701/replies",
+    edit: "PATCH repos/own/c/pulls/comments/701", delete: "DELETE repos/own/c/pulls/comments/701", resolve: "id=c7-T1" },
+  gitlab: { line: glTo("POST", "discussions"), talk: glTo("POST", "notes"), reply: glTo("POST", "discussions/c7-T1/notes"), edit: glTo("PUT", "notes/701"),
+    delete: glTo("DELETE", "notes/701"), resolve: glTo("PUT", "discussions/c7-T1") },
+};
+// A thread's writes: what readies each, and what sends it. Then all six.
+const ON_THREAD = { reply: [opened("reply-c7-T1"), "reply-send-c7-T1"], edit: [opened("edit-701"), "edit-save-701"], delete: [() => click("del-701"), "del-yes-701"], resolve: [() => {}, "res-c7-T1"] };
+const SIX = { line: [half, "compose-post"], talk: [() => {}, "talk-post"], ...ON_THREAD };
+
+for (const first of ["github", "gitlab"]) for (const whose of ["a link's", "its"]) for (const [where, [there, back]] of Object.entries(WHERE)) for (const [name, [ready, button]] of Object.entries(ON_THREAD)) {
+  test(`forge: ${whose} first lookup, on ${first}, is slow and ends on the other forge while ${where}: a comment, a Conversation comment and a ${name} sent before that, and all six writes after it, go to ${first}'s PR 7, and nothing's lost`, async () => {
+    useGh(first);
+    if (whose === "its") await go("/r/c"); else await link("c", 5);
+    await refresh();
+    await ends("works");
+    await pick(3);
+    half();
+    ready();
+    const { info, api } = view.cur, was = onC();
+    for (const id of ["compose-post", "talk-post", button]) click(id);
+    await settle();
+    await there();
+    await ends("fails", 0); // so it asks the other forge
+    await ends("works");
+    await back();
+    const kept = onC();
+    await answerAll("posted");
+    for (const [make, send] of Object.values(SIX)) { make(); click(send); await settle(); await answerAll("posted"); }
+    const to = SENT_TO[first]; // GitLab reads a comment's version before it's sent, so the order isn't the presses'
+    expect([kept, view.cur.info === info, view.cur.api === api, at(), posts.map((p) => p.to).toSorted(), thrown])
+      .toEqual([was, true, true, "c7", [to.line, to.talk, to[name], ...Object.keys(SIX).map((write) => to[write])].toSorted(), []]);
+  });
+}
+
+// ---- two lookups of one repo (its first, and Refresh's), their steps answered in every order ----
+
+const FORGE = { github: await import("./github.js"), gitlab: await import("./gitlab.js") };
+const PLANS = { "its first forge works": ["works"], "its first forge fails and the other works": ["fails", "works"], "both forges fail": ["fails", "fails"] };
+
+// A link to a new repo, then Refresh. Each lookup's steps wait: its branch, each forge it asks, and the default
+// branch's name when the forge gives none (named: false). Each answer says which lookup it's for. Where both wait,
+// `order` says whose step is answered; past its end the first lookup's is, and the other choice is added to `more`.
+// Gives the order taken, and everything that changed on a repo that had loaded or was wrong in the end.
+async function twoLookups(repo, { first, named, plans }, order, more) {
+  const { exec } = stand.herdr, { open } = view, waits = [[], []], asks = [0, 0], wrong = [], took = [], opened = [];
+  let whose = 0, loaded = null, winner = null;
+  const wait = (answer) => new Promise((ok) => { const i = whose; waits[i].push(() => ok(answer(i))); });
+  const forge = (cmd, i) => {
+    if (plans[i][asks[i]++] === "fails") return refusal("timed out");
+    return answered(cmd === "gh" ? { nameWithOwner: `own/${repo}`, defaultBranchRef: named ? { name: "main" } : null } : { path_with_namespace: `grp/${repo}`, default_branch: named ? "main" : null });
+  };
+  view.open = (_s, entry) => { opened.push(entry); };
+  stand.herdr.exec = (cmd, args, how) => {
+    const ask = args.join(" ");
+    if (ask === "branch --show-current") return wait((i) => answered(`branch-${i}\n`));
+    if (ask === "remote get-url origin") return answered(`https://${first}.com/own/it`);
+    if (ask.startsWith("symbolic-ref")) return wait((i) => answered(`origin/main-${i}\n`));
+    if (ask.startsWith("repo view")) return wait((i) => forge(cmd, i));
+    return cmd === "git" ? exec(cmd, args, how) : answered([]);
+  };
+  pressLink(repo, 5);
+  await settle(); // the first lookup's branch waits
+  whose = 1;
+  view.refresh(cx);
+  await settle(); // and Refresh's
+  const s = view.cur;
+  for (let step = 0; waits[0].length || waits[1].length; step++) {
+    const both = waits[0].length && waits[1].length;
+    whose = both ? order[step] ?? 0 : waits[0].length ? 0 : 1;
+    if (both && step >= order.length) more.push([...took, 1]);
+    took.push(whose);
+    waits[whose].shift()();
+    await settle();
+    const is = { info: s.info, api: s.api, branch: s.branch, "default branch": s.info?.defaultBranch, error: s.error };
+    if (loaded) wrong.push(...Object.keys(is).filter((k) => is[k] !== loaded[k] && !(k === "default branch" && loaded[k] == null)).map((k) => `at step ${step + 1}, its ${k} changed`));
+    else if (s.info) winner = whose;
+    if (s.info) loaded = is;
+  }
+  const on = winner != null && (plans[winner].length === 1) === (first === "github") ? "github" : "gitlab";
+  const end = { loading: s.loading, api: s.api === FORGE[on], nwo: s.info?.nwo, branch: winner == null || s.branch, main: s.info?.defaultBranch?.replace(/-\d$/, ""), error: winner == null && s.error, opened };
+  const want = winner == null ? { loading: false, api: false, nwo: undefined, branch: true, main: undefined, error: "timed out", opened: [] }
+    : { loading: false, api: true, nwo: `${on === "github" ? "own" : "grp"}/${repo}`, branch: `branch-${winner}`, main: "main", error: false, opened: [5] };
+  if (!Bun.deepEquals(end, want)) wrong.push(`in the end: ${JSON.stringify(end)}`);
+  if (thrown.length) wrong.push(`thrown: ${thrown.splice(0).join()}`);
+  Object.assign(stand.herdr, { exec });
+  view.open = open;
+  return { took, wrong };
+}
+
+test("two lookups, their steps answered in every order: the repo keeps the forge, branch and default branch of the first that works, nothing later sets an error or leaves it loading, and its link opens once", async () => {
+  useGh();
+  const wrong = [];
+  let runs = 0;
+  for (const first of ["github", "gitlab"]) for (const named of [true, false]) for (const [one, a] of Object.entries(PLANS)) for (const [two, b] of Object.entries(PLANS)) {
+    for (const todo = [[]]; todo.length;) {
+      const got = await twoLookups(`x${runs++}`, { first, named, plans: [a, b] }, todo.pop(), todo);
+      if (got.wrong.length) wrong.push(`${first} first${named ? "" : ", which gives no default branch"}. The first lookup: ${one}. Refresh's: ${two}. Steps answered: ${got.took.map((i) => ["first", "Refresh's"][i]).join(", ")}. ${got.wrong.join("; ")}`);
+    }
+  }
+  expect([wrong.slice(0, 4), wrong.length, runs]).toEqual([[], 0, 896]);
+});
+
+// ---- a lookup that fails in any way ends with its error and Try again ----
+
+const REMOTE = "No GitHub or GitLab remote for this repository.";
+test("a lookup refused with nothing, text, or an error with no message: its reason shows with Try again, which works", async () => {
+  useGh();
+  const { exec } = stand.herdr, got = {}, want = {};
+  let refused;
+  stand.herdr.exec = async (cmd, args, how) => { if (refused && cmd !== "git" && args[0] === "repo") throw refused[0]; return exec(cmd, args, how); };
+  const KINDS = { "null": [null, NONE], "undefined": [undefined, NONE], "text": ["offline", "offline"], "text about its remote": ["no git remotes found", REMOTE],
+    "an Error": [new Error("timed out"), "timed out"], "an Error about its remote": [new Error("none of the git remotes point to a known host"), REMOTE], "an Error with no message": [new Error(""), NONE] };
+  for (const [i, [kind, [value, text]]] of Object.entries(KINDS).entries()) { // each in a new repo
+    refused = [value];
+    await go(`/r/e${i}`);
+    const shows = look(text), retry = Boolean(hands["pr-retry"]), { loading } = view.cur, before = lookups.length;
+    refused = null;
+    hands["pr-retry"]?.on_click({}, cx);
+    await settle();
+    if (lookups.length > before) await ends("works"); // Try again's lookup
+    got[kind] = { shows, retry, loading, loaded: Boolean(view.cur.info), thrown: thrown.splice(0) };
+    want[kind] = { shows: true, retry: true, loading: false, loaded: true, thrown: [] };
+  }
+  expect(got).toEqual(want);
+});
+
+test("link: in a narrow panel, Compare branches opened and left before the default branch is known: the waiting link's PR shows when it opens", async () => {
+  useGh();
+  now.noDefault = true;
+  const named = holdGit("symbolic-ref");
+  await link("c", 5);
+  view.width = 500;
+  await ends("works");
+  await tap("rail-0");
+  await tap("pr-back");
+  await named();
+  expect([went, at(), view.cur.level, thrown]).toEqual([["clocal", "c5"], "c5", "pr", []]);
+});
 

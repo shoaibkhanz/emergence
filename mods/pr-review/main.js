@@ -55,7 +55,7 @@ async function git(id, args) {
   return r.stdout;
 }
 
-// Why a write failed, always as text: anything can be thrown, even something that throws when it's read.
+// Why a write or a repo's lookup failed, always as text: anything can be thrown, even something that throws when it's read.
 function reason(e) {
   let message;
   try { message = e?.message; } catch { /* it can't be read, so it isn't text */ }
@@ -260,24 +260,29 @@ export default class PrReview extends View {
   loadRepo(s, cx) {
     s.loading = true;
     cx.spawn(async (cx) => {
-      s.branch = (await git(s.id, ["branch", "--show-current"]).catch(() => "")).trim() || "detached HEAD";
+      const branch = (await git(s.id, ["branch", "--show-current"]).catch(() => "")).trim() || "detached HEAD";
+      if (!s.info) s.branch = branch; // shown while it loads
       try {
         // The repo's forge: GitHub (gh) or GitLab (glab), the likelier first by its origin remote, else the other;
-        // the rest of the panel calls s.api.
+        // the rest of the panel calls s.api. Refresh can start a second lookup while the first is slow: the first
+        // that works decides the forge, with its branch, and a later one changes neither. Else what's written on an
+        // open PR would go to the same number on another forge.
         const order = forgeOrder((await git(s.id, ["remote", "get-url", "origin"]).catch(() => "")).trim()), apis = { github, gitlab };
         let why; // the likelier forge's error: the other's only says this isn't its kind of remote
         for (const name of order) {
-          try { s.info = await apis[name].repoInfo(s.id); s.api = apis[name]; break; } catch (e) { why ??= e; }
+          try { const info = await apis[name].repoInfo(s.id); if (!s.info) Object.assign(s, { info, api: apis[name], branch }); break; } catch (e) { why ??= e; }
         }
         if (!s.info) throw why;
-        s.info.defaultBranch ??= (await git(s.id, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "main")).trim().replace(/^origin\//, "");
+        const named = s.info.defaultBranch ?? (await git(s.id, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "main")).trim().replace(/^origin\//, "");
+        s.info.defaultBranch ??= named; // two lookups can both have asked: the first answer stays
       } catch (e) {
-        s.error = /remote|not a github|no known/i.test(e.message) ? "No GitHub or GitLab remote for this repository." : e.message;
+        const text = reason(e);
+        s.error = /remote|not a github|no known/i.test(text) ? "No GitHub or GitLab remote for this repository." : text;
       }
       s.loading = false;
-      if (s.info) { // the first lookup that works uses up the link; a later one never changes the PR open
+      if (s.info) { // the first lookup to end with the repo loaded uses up the link; a later one never changes the PR open
         this.loadPRs(s, cx);
-        if (s.link && s.entry == null) this.open(s, s.link, cx);
+        if (s.link && s.entry == null) { s.level = "pr"; this.open(s, s.link, cx); } // level: the PR shows in a narrow panel, whatever was opened and left meanwhile
         s.link = null;
       }
       cx.notify();
