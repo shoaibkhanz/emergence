@@ -199,8 +199,10 @@ test("sweepItems: every linked worktree, never a main, bare or prunable one; arc
 });
 
 test("sweepReport: what went, what was skipped for its changes, what git refused", () => {
-  expect(sweepReport(["a", "b"], [], [])).toEqual({ title: "Deleted 2 worktrees", body: "Branches stay.", level: "success" });
-  expect(sweepReport(["a"], ["c", "d"], [])).toEqual({ title: "Deleted 1 worktree", body: "Skipped 2 with uncommitted changes: c, d.", level: "warning" });
+  const gone = (...labels) => labels.map((label) => ({ label, branch: label }));
+  expect(sweepReport(gone("a", "b"), [], [])).toEqual({ title: "Deleted 2 worktrees", body: "Branches stay.", level: "success" });
+  expect(sweepReport([...gone("a"), { label: "b", branch: null }], [], [])).toEqual({ title: "Deleted 2 worktrees", body: "", level: "success" }); // b was detached
+  expect(sweepReport(gone("a"), ["c", "d"], [])).toEqual({ title: "Deleted 1 worktree", body: "Skipped 2 with uncommitted changes: c, d.", level: "warning" });
   expect(sweepReport([], [], [["e", "fatal: locked"]])).toEqual({ title: "No worktrees deleted", body: "Couldn't delete e: fatal: locked.", level: "error" });
 });
 

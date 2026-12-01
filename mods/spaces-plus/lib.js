@@ -170,12 +170,13 @@ export function sweepItems(trees, opens, archived = {}) {
   });
 }
 
-// The notice after a bulk delete: labels removed, labels skipped (uncommitted changes), [label, git's error] refused.
+// The notice after a bulk delete: items removed, labels skipped (uncommitted changes), [label, git's error] refused.
+// "Branches stay." only when each one removed was on a branch.
 export function sweepReport(removed, skipped, failed) {
   const n = removed.length;
   const body = [skipped.length ? `Skipped ${skipped.length} with uncommitted changes: ${skipped.join(", ")}.` : "",
     ...failed.map(([label, err]) => `Couldn't delete ${label}: ${err.replace(/\.$/, "")}.`)].filter(Boolean).join(" ");
-  return { title: n ? `Deleted ${n} worktree${n === 1 ? "" : "s"}` : "No worktrees deleted", body: body || "Branches stay.",
+  return { title: n ? `Deleted ${n} worktree${n === 1 ? "" : "s"}` : "No worktrees deleted", body: body || (removed.every((it) => it.branch) ? "Branches stay." : ""),
     level: failed.length ? "error" : skipped.length ? "warning" : "success" };
 }
 

@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { step, tick, plan, tally, question, choices, onlyHereArgs } from "./lib.js";
+import { step, tick, plan, tally, question, choices, onlyHereArgs, commitsMark, loose } from "./lib.js";
 import * as sweep from "./lib.js";
 import * as spaces from "../spaces-plus/lib.js";
 import { count, NO_COUNT } from "../stand-ins.js";
@@ -30,33 +30,10 @@ test("plan: clean ones go plainly; changed or unknown ones are skipped, or force
   expect(plan(items, new Set(["b"]), counts, false)).toEqual({ remove: [], skip: [items[1]] });
 });
 
-test("tally: the line under the list", () => {
-  expect(tally(items, new Set(), counts)).toBe("Nothing ticked");
-  expect(tally(items, new Set(["a"]), counts)).toBe("1 ticked");
-  expect(tally(items, new Set(["a", "b", "c"]), counts)).toBe("3 ticked · 2 with uncommitted changes");
-});
-
-test("question: how many go and how many have changes", () => {
-  expect(question(2, 0)).toBe("Delete 2 worktrees? Their folders go; their branches stay.");
-  expect(question(3, 1)).toBe("Delete 3 worktrees? 1 has uncommitted changes: Delete skips it.");
-  expect(question(3, 2)).toBe("Delete 3 worktrees? 2 have uncommitted changes: Delete skips them.");
-  expect(question(1, 1)).toBe("Delete 1 worktree? It has uncommitted changes.");
-  expect(question(2, 2)).toBe("Delete 2 worktrees? All have uncommitted changes.");
-});
-
 test("choices: the confirm's buttons, the red one first and only with changes; Back is selected", () => {
   expect(choices(2, 0)).toEqual({ list: [["Back", "back"], ["Delete 2", "delete"]], sel: 0 });
   expect(choices(3, 1)).toEqual({ list: [["Delete permanently, including 1 with changes", "force"], ["Back", "back"], ["Delete 2 clean", "delete"]], sel: 1 });
   expect(choices(2, 2)).toEqual({ list: [["Delete permanently, including 2 with changes", "force"], ["Back", "back"]], sel: 1 });
-});
-
-test("commits only on a branch: the tally and the question say the branches keep them", () => {
-  const items = [{ key: "a" }, { key: "b" }, { key: "c" }], counts = { a: 0, b: 0, c: 2 }, only = { a: 1, b: 0, c: 3 };
-  expect(tally(items, new Set(["a", "b"]), counts, only)).toBe("2 ticked · 1 with commits only on its branch");
-  expect(tally(items, new Set(["b"]), counts, only)).toBe("1 ticked");
-  expect(question(2, 0, 1)).toBe("Delete 2 worktrees? Their folders go; their branches stay. 1 has commits only there.");
-  expect(question(1, 0, 1)).toBe("Delete 1 worktree? Their folders go; their branches stay. It has commits only there.");
-  expect(question(2, 0, 0)).toBe("Delete 2 worktrees? Their folders go; their branches stay.");
 });
 
 test("onlyHereArgs: the same git question as Spaces' (mods can't import each other)", () => {
@@ -64,43 +41,142 @@ test("onlyHereArgs: the same git question as Spaces' (mods can't import each oth
   expect(onlyHereArgs(null)).toEqual(spaces.onlyHereArgs(null));
 });
 
-test("onlyHereCount: a whole number, else null, never 0; the same as Spaces', with the same words for null", () => {
+test("onlyHereCount: a whole number, else null, never 0; the same as Spaces'", () => {
   for (const { onlyHereCount } of [sweep, spaces]) {
     for (const n of [0, 1, 12]) expect(onlyHereCount(count(n))).toBe(n);
     for (const r of NO_COUNT) expect([r, onlyHereCount(r)]).toEqual([r, null]);
   }
-  expect(sweep.UNCHECKED).toBe(spaces.keptNote(null, "feat/x"));
 });
 
-test("failed checks for commits: the tally says how many, with the known counts", () => {
-  const items = ["a", "b", "c", "d"].map((key) => ({ key })), counts = { a: 0, b: 0, c: 2, d: 0 }, only = { a: null, b: 1, c: null, d: 0 };
-  expect(tally(items, new Set(["a"]), counts, only)).toBe("1 ticked · 1 not checked for commits only there");
-  expect(tally(items, new Set(["a", "b", "d"]), counts, only)).toBe("3 ticked · 1 not checked for commits only there; 1 has some");
-  expect(tally(items, new Set(["a", "b", "c"]), counts, only)).toBe("3 ticked · 1 with uncommitted changes · 2 not checked for commits only there; 1 has some");
-  expect(tally(items, new Set(["d"]), counts, only)).toBe("1 ticked"); // the unticked aren't counted
-});
-
-test("failed checks for commits: the question says how many, with the known counts or the changes", () => {
-  expect(question(1, 0, 0, 1)).toBe("Delete 1 worktree? Their folders go; their branches stay. 1 not checked for commits only there.");
-  expect(question(3, 0, 1, 2)).toBe("Delete 3 worktrees? Their branches stay. 2 not checked for commits only there; 1 has some.");
-  expect(question(5, 0, 2, 1)).toBe("Delete 5 worktrees? Their branches stay. 1 not checked for commits only there; 2 have some.");
-  expect(question(1, 1, 0, 1)).toBe("Delete 1 worktree? It has uncommitted changes. 1 not checked for commits only there.");
-  expect(question(2, 2, 1, 1)).toBe("Delete 2 worktrees? All have uncommitted changes. 1 not checked for commits only there.");
-  expect(question(3, 1, 1, 2)).toBe("Delete 3? 1 has uncommitted changes: Delete skips it. 2 not checked for commits only there.");
-});
-
-// A line has 632 px at 680 (24 px of padding a side). The longest here, at 12 px, took 600 in macOS's own font.
-test("failed checks for commits: the question and the tally stay on one line, with the changes and the failed checks", () => {
-  const some = [1, 2, 10, 98, 998, 999], upTo = (n) => [0, ...some.filter((x) => x <= n)];
-  for (const n of some) for (const d of upTo(n)) for (const u of upTo(n).slice(1)) for (const c of upTo(n - u)) {
-    const q = question(n, d, c, u), changes = !d ? "Delete" : d < n ? `${d} ha` : n === 1 ? "It has uncommitted" : "All have uncommitted";
-    const key = (i) => ({ key: i }), items = Array.from({ length: n }, (_x, i) => key(i)), ticked = new Set(items.map((it) => it.key));
-    const line = tally(items, ticked, items.map((_x, i) => (i < d ? 1 : 0)), items.map((_x, i) => (i < u ? null : i < u + c ? 1 : 0)));
-    for (const text of [q, line]) {
-      expect(text.length).toBeLessThanOrEqual(100);
-      expect(text).toContain(`${u} not checked for commits only there`);
-    }
-    expect(q).toContain(changes);
-    if (d) expect(line).toContain(`${d} with uncommitted changes`);
+test("commitsMark: a clean row's words and tooltip, with Spaces' words for a failed check and for commits on no branch", () => {
+  for (const branch of ["w", null]) {
+    for (const n of [0, undefined]) expect(commitsMark(n, branch)).toBe(null); // none, or not finished: "clean", as before
+    expect(commitsMark(null, branch)).toEqual(["commits not checked", "Couldn't check for commits that are only here."]);
+    expect(commitsMark(null, branch)[1]).toBe(spaces.keptNote(null, branch));
   }
+  expect(commitsMark(1, "w")).toEqual(["1 not merged", "1 commit only on w: not pushed or merged."]);
+  expect(commitsMark(3, "w")).toEqual(["3 not merged", "3 commits only on w: not pushed or merged."]);
+  expect(commitsMark(1, null)).toEqual(["1 on no branch", "1 commit here is on no branch or remote: deleting leaves it behind."]);
+  expect(commitsMark(3, null)).toEqual(["3 on no branch", "3 commits here are on no branch or remote: deleting leaves them behind."]);
+  for (const n of [1, 3]) expect(commitsMark(n, null)[1]).toBe(spaces.keptNote(n, null));
+});
+
+// ---- What the line under the list and the question say ----
+
+// Worktrees, one per [branch, files changed, commits only there]: null changes or commits, its check failed; undefined, not finished.
+function ticked(...kinds) {
+  const by = (at) => Object.fromEntries(kinds.map((kind, i) => [i, kind[at]]).filter(([, v]) => v !== undefined));
+  return [kinds.map(([branch], i) => ({ key: String(i), branch })), new Set(kinds.map((_k, i) => String(i))), by(1), by(2)];
+}
+const times = (n, kind) => Array.from({ length: n }, () => kind);
+
+test("the line and the question, word for word", () => {
+  const OK = ["w", 0, 0], KEPT = ["w", 0, 2], LOST = [null, 0, 2], LOOSE = [null, 0, 0], CHANGED = ["w", 4, 0], LOST_TOO = [null, 4, 2], UNSURE = ["w", 0, null];
+  const said = [
+    // as before: nothing to warn about, or only changes
+    [[OK], "1 ticked", "Delete 1 worktree? Their folders go; their branches stay."],
+    [[OK, OK], "2 ticked", "Delete 2 worktrees? Their folders go; their branches stay."],
+    [[OK, OK, CHANGED], "3 ticked · 1 with uncommitted changes", "Delete 3 worktrees? 1 has uncommitted changes: Delete skips it."],
+    [[OK, CHANGED, CHANGED], "3 ticked · 2 with uncommitted changes", "Delete 3 worktrees? 2 have uncommitted changes: Delete skips them."],
+    [[CHANGED], "1 ticked · 1 with uncommitted changes", "Delete 1 worktree? It has uncommitted changes."],
+    [[CHANGED, CHANGED], "2 ticked · 2 with uncommitted changes", "Delete 2 worktrees? All have uncommitted changes."],
+    // the branches keep them
+    [[KEPT], "1 ticked · 1 with commits only on its branch", "Delete 1 worktree? 1 has commits only on its branch, which keeps them. Their folders go; their branches stay."],
+    [[KEPT, KEPT], "2 ticked · 2 with commits only on their branches", "Delete 2 worktrees? 2 have commits only on their branches, which keep them. Their folders go; their branches stay."],
+    // detached: nothing keeps them, and nothing is said about branches staying
+    [[LOOSE, OK], "2 ticked", "Delete 2 worktrees? Their folders go."],
+    [[LOST], "1 ticked · 1 with commits on no branch", "Delete 1? 1 leaves commits on no branch. Their folders go."],
+    [[LOST, LOST, KEPT], "3 ticked · 2 with commits on no branch · 1 with commits only on its branch",
+      "Delete 3? 2 leave commits on no branch. 1 has commits only on its branch, which keeps them. Their folders go."],
+    [[LOST, CHANGED], "2 ticked · 1 with commits on no branch · 1 with uncommitted changes", "Delete 2? 1 leaves commits on no branch. Delete skips 1 with changes."],
+    // a changed one's go only with Delete permanently
+    [[OK, LOST_TOO], "2 ticked · 1 with commits on no branch · 1 with uncommitted changes", "Delete 2? If permanent, 1 leaves commits on no branch. Delete skips 1 with changes."],
+    [[LOST, LOST_TOO, LOST_TOO], "3 ticked · 3 with commits on no branch · 2 with uncommitted changes", "Delete 3? 1 leaves commits on no branch (3 if permanent). Delete skips 2 with changes."],
+    [[LOST_TOO], "1 ticked · 1 with commits on no branch · 1 with uncommitted changes", "Delete 1? If permanent, 1 leaves commits on no branch. It has uncommitted changes."],
+    // failed checks, and what is known beside them (the clean one's 7 were hidden before)
+    [[UNSURE], "1 ticked · 1 not checked for commits", "Delete 1? 1 not checked for commits. Their folders go; their branches stay."],
+    [[[null, 0, null]], "1 ticked · 1 not checked for commits", "Delete 1? 1 not checked for commits. Their folders go."],
+    [[["w", 0, 7], ["w", 1, null]], "2 ticked · 1 with uncommitted changes · 1 not checked for commits · 1 with commits only on its branch",
+      "Delete 2? Delete skips 1 with changes. 1 not checked for commits. 1 has commits only on its branch, which keeps them."],
+    [[OK, ["w", null, 0]], "2 ticked · 1 changed or unchecked", "Delete 2 worktrees? Delete skips 1 changed or unchecked."],
+    [[OK, CHANGED, ["w", null, null]], "3 ticked · 2 changed or unchecked · 1 not checked for commits", "Delete 3? Delete skips 2 changed or unchecked. 1 not checked for commits."],
+    [[["w", null, null]], "1 ticked · 1 changed or unchecked · 1 not checked for commits", "Delete 1? 1 changed or unchecked. 1 not checked for commits."],
+    // not finished: as before, but a detached one's branch never "stays"
+    [[["w", undefined, undefined]], "1 ticked · 1 with uncommitted changes", "Delete 1 worktree? It has uncommitted changes."],
+    [[["w", 0, undefined]], "1 ticked", "Delete 1 worktree? Their folders go; their branches stay."],
+    [[["w", 0, undefined], ["w", 1, undefined]], "2 ticked · 1 with uncommitted changes", "Delete 2 worktrees? 1 has uncommitted changes: Delete skips it."],
+    [[[null, 0, undefined]], "1 ticked", "Delete 1 worktree? Their folders go."],
+  ];
+  for (const [kinds, line, ask] of said) expect([kinds, tally(...ticked(...kinds)), question(...ticked(...kinds))]).toEqual([kinds, line, ask]);
+  expect(tally(items, new Set(), {}, {})).toBe("Nothing ticked");
+  const [two, , c, o] = ticked(LOST_TOO, OK);
+  expect([tally(two, new Set(["1"]), c, o), question(two, new Set(["1"]), c, o)]).toEqual(["1 ticked", "Delete 1 worktree? Their folders go; their branches stay."]); // the unticked aren't counted
+  expect([loose(two, new Set(["1"])), loose(two, new Set(["0", "1"]))]).toEqual([false, true]);
+});
+
+// Every sentence they can say (# for a number): its part, most important first, and the numbers that make it true.
+const QUESTION = {
+  "# leave commits on no branch": [1, (f) => !f.later && [f.now]], "# leave commits on no branch (# if permanent)": [1, (f) => f.now && f.later && [f.now, f.now + f.later]],
+  "If permanent, # leave commits on no branch": [1, (f) => !f.now && [f.later]],
+  "It has uncommitted changes": [2, (f) => f.n === 1 && f.d === 1 && !f.failed && []], "All have uncommitted changes": [2, (f) => f.n > 1 && f.d === f.n && !f.failed && []],
+  "# have uncommitted changes: Delete skips them": [2, (f) => f.d < f.n && !f.failed && [f.d]], "Delete skips # with changes": [2, (f) => f.d < f.n && !f.failed && [f.d]],
+  "Delete skips # changed or unchecked": [2, (f) => f.d < f.n && f.failed && [f.d]], "# changed or unchecked": [2, (f) => f.d === f.n && f.failed && [f.d]],
+  "# not checked for commits": [3, (f) => [f.u]], "# have commits only on their branches, which keep them": [4, (f) => [f.c]],
+  "Their folders go; their branches stay": [5, (f) => !f.loose && []], "Their folders go": [5, (f) => f.loose && []],
+};
+const LINE = {
+  "# with commits on no branch": [1, (f) => [f.now + f.later]], "# with uncommitted changes": [2, (f) => !f.failed && [f.d]], "# changed or unchecked": [2, (f) => f.failed && [f.d]],
+  "# not checked for commits": [3, (f) => [f.u]], "# with commits only on their branches": [4, (f) => [f.c]],
+};
+const ONE = [["1 leaves ", "1 leave "], ["1 has ", "1 have "], ["only on its branch, which keeps them", "only on their branches, which keep them"],
+  ["only on its branch", "only on their branches"], ["skips it", "skips them"]];
+// A sentence's shape and numbers. "1" must have the singular words, and only "1".
+function read(sentence) {
+  const nums = (sentence.match(/\d+/g) ?? []).map(Number), plural = ONE.reduce((text, [one, many]) => text.replace(one, many), sentence);
+  const varies = ONE.some(([one, many]) => sentence.includes(one) || sentence.includes(many));
+  if (varies && nums.length && (nums[0] === 1) !== (plural !== sentence)) throw new Error(`singular or plural: ${sentence}`);
+  return [plural.replace(/\d+/g, "#"), nums];
+}
+// Every worktree there can be, and every mix of one, two or three of them.
+const KINDS = ["w", null].flatMap((branch) => [0, 2, null].flatMap((changes) => [0, 1, 3, null, undefined].map((only) => [branch, changes, only])));
+const MIXES = KINDS.flatMap((a, i) => [[a], ...KINDS.slice(i).flatMap((b, j) => [[a, b], ...KINDS.slice(i + j).map((c) => [a, b, c])])]);
+
+test("every mix of one to three worktrees: each sentence is true, none is missing, and they're in order; buttons and plan as before", () => {
+  expect([KINDS.length, MIXES.length]).toEqual([30, 30 + 465 + 4960]);
+  for (const mix of MIXES) {
+    const of = (test) => mix.filter(([branch, changes, only]) => test(branch === null, changes !== 0, only, changes)).length;
+    const f = { n: mix.length, d: of((_l, changed) => changed), failed: of((_l, _c, _o, changes) => changes === null), u: of((_l, _c, only) => only === null), loose: of((l) => l),
+      now: of((l, changed, only) => l && !changed && only > 0), later: of((l, changed, only) => l && changed && only > 0), c: of((l, _c, only) => !l && only > 0) };
+    const args = ticked(...mix), [head, rest] = question(...args).replace(/\.$/, "").split("? "), [total, ...line] = tally(...args).split(" · ");
+    expect([mix, total, [`Delete ${f.n}`, `Delete ${f.n} worktree${f.n === 1 ? "" : "s"}`].includes(head)]).toEqual([mix, `${f.n} ticked`, true]);
+    const due = [f.now + f.later && 1, f.d && 2, f.u && 3, f.c && 4].filter(Boolean);
+    for (const [says, all, parts] of [[rest.split(". "), QUESTION, f.d ? due : [...due, 5]], [line, LINE, due]]) {
+      expect([mix, says, says.map((sentence) => all[read(sentence)[0]]?.[0])]).toEqual([mix, says, parts]);
+      for (const sentence of says) expect([mix, sentence, all[read(sentence)[0]][1](f)]).toEqual([mix, sentence, read(sentence)[1]]);
+    }
+    // What 11cf205 did: by `status` alone, whatever the branch or the commits.
+    const [list, keys, counts] = args, clean = list.filter((_it, i) => mix[i][1] === 0), changed = list.filter((_it, i) => mix[i][1] !== 0);
+    expect(choices(f.n, f.d)).toEqual({ sel: f.d ? 1 : 0, list: [...(f.d ? [[`Delete permanently, including ${f.d} with changes`, "force"]] : []), ["Back", "back"],
+      ...(f.n > f.d ? [[`Delete ${f.n - f.d}${f.d ? " clean" : ""}`, "delete"]] : [])] });
+    expect(plan(list, keys, counts, false)).toEqual({ remove: clean.map((it) => ({ ...it, force: false })), skip: changed });
+    expect(plan(list, keys, counts, true)).toEqual({ remove: list.map((it) => ({ ...it, force: changed.includes(it) })), skip: [] });
+  }
+});
+
+// At zoom 1.2 in a window 800 px wide, a line has 418 px (0.7 × 800 ÷ 1.2 − 48). In macOS's own font at 12 px, the
+// longest start below takes two (389 and 350 px). It's measured by hand, so this holds the words to that length.
+test("parts 1 to 3 are never longer than what was measured to fit two lines in a small window", () => {
+  const longest = "Delete 88? 88 leave commits on no branch (88 if permanent). Delete skips 88 changed or unchecked. 88 not checked for commits.".length;
+  const some = [0, 1, 2, 11, 33];
+  let most = 0;
+  for (const now of some) for (const later of some) for (const changed of some) for (const failed of [0, 1]) for (const u of some) {
+    const n = now + later + changed + failed + u;
+    if (!n || n > 99) continue;
+    const args = ticked(...times(now, [null, 0, 1]), ...times(later, [null, 1, 1]), ...times(changed, ["w", 1, 0]), ...times(failed, ["w", null, 0]), ...times(u, ["w", 0, null]));
+    const upTo3 = question(...args).replace(/ Their folders go.*$/, "");
+    most = Math.max(most, upTo3.length);
+    expect([upTo3, upTo3.length <= longest]).toEqual([upTo3, true]);
+    expect(tally(...args).length).toBeLessThanOrEqual(longest);
+  }
+  expect(most).toBe(longest);
 });

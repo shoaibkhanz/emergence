@@ -160,6 +160,16 @@ test("two asked at once: each opens when its checks finish, but an older one nev
   }
 });
 
+test("the bulk delete's notice says branches stay only when each worktree removed had one", async () => {
+  const bodies = [], { view } = spacesIn(async () => ({ code: 0, stdout: "", stderr: "" }));
+  for (const branch of ["w", null]) {
+    const plan = { at: Date.now(), remove: [{ key: "k", on: null, path: "/nowhere/w", label: "w", branch, space: null, force: false }], skip: [] };
+    Object.assign(stand.herdr, { notify: (n) => bodies.push(n.body), shared: (key) => (key === "spaces.sweep" ? plan : undefined) });
+    await view.sweep({});
+  }
+  expect(bodies).toEqual(["Branches stay.", ""]);
+});
+
 // ---- Which branch delete and archive say, with real Git in ordinary worktrees of the test's own clone ----
 
 // Runs use(clone, exec, git, add) there, and none of kit's programs may run. add(name, …) makes a worktree with one commit of its own.
