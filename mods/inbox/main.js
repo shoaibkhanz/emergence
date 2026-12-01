@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
+import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox, taskOf } from "./lib.js";
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
@@ -106,7 +106,8 @@ export default class Inbox extends View {
   // The column is shared by Spaces, this inbox, Side chats and Ports (lib.js splitColumn): Side chats exactly what its
   // rows need (side-chats.want); Spaces the height its rows ask for (spaces.want) while the inbox's content still fits;
   // Ports what its rows need (ports.want) plus the slack under the inbox's cards, so Working stays last.
-  // A folded section is its heading's height, which its want (the inbox's need) already is, or its layout node's min.
+  // A folded section is asked for its want (the inbox's need) or its layout node's min, if that's more. A folded Ports
+  // also fills spare room, and a folded inbox gets what's left.
   fitSpaces(cx, need) {
     const ms = machines().length, sp = find(layout(), "spaces"), po = find(layout(), "ports"), sc = find(layout(), "side-chats");
     if (!sp || sp.hidden) return;
@@ -139,14 +140,14 @@ export default class Inbox extends View {
     this.mismatch = null;
     const { spaces: px, side, ports } = splitColumn({ H, spacesWant, need, portsMin, sideWant, sized, inboxOff, folds,
       spacesFolded: foldedPx(sp, SPACES_FOLDED), inboxFolded: foldedPx(find(layout(), "inbox"), HEADER_H) });
-    // Against the layout's own sizes, not the last ones sent: a size changed from elsewhere is put back (a drag was
-    // saved above, so it comes back as itself). Each send is noted for dragsOf. A folded section asks once: the same
-    // ask as at the last fit, with nothing it depends on changed, is on its way or was refused (a min that layout()
-    // doesn't show), and asking on every draw could redraw forever. One that has landed (applied) is asked for again:
-    // its size has moved since.
+    // Against the layout's own sizes, not the last ones sent: a size changed elsewhere is put back (a drag, saved above,
+    // as itself), unless only a pixel off (lib resizeTo). Each send is noted for dragsOf. A folded section asks once: the
+    // same ask as at the last fit, with nothing it depends on changed, is on its way or was refused (a min that layout()
+    // doesn't show), and asking on every draw could redraw forever. One that landed (applied) asks again: it has moved.
     const tried = {};
     const resize = (n, id, to) => {
-      if (!n || to === n.size?.px) return;
+      const exact = folds[id] && !(id === "ports" && to > portsMin); // above portsMin, Ports fills measured spare room
+      if (!n || (exact ? to === n.size?.px : resizeTo(to, n.size?.px) === null)) return;
       if (folds[id]) {
         tried[id] = JSON.stringify([to, n.size?.px, n.min, H]);
         if (tried[id] === this.tried?.[id] && !this.sent[id]?.applied) return;

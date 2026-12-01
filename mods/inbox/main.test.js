@@ -53,6 +53,17 @@ test("drawn again, it still knows its own sizes: the next one the person drags i
   expect(saved["sidebar.sized"]).toEqual({ spaces: sizes.spaces });
 });
 
+test("a resize that lands after the next one was asked for isn't taken for a drag", () => {
+  draw();
+  const first = sent.spaces;
+  saved["spaces.want"] = 200;
+  draw();
+  expect(sent.spaces).not.toBe(first); // asked again before the first landed
+  lands({ spaces: first });
+  draw();
+  expect(saved["sidebar.sized"]).toBeUndefined();
+});
+
 test("before Spaces has shared the height it needs, the inbox guesses: its header and room below, and 28 px a row", () => {
   delete saved["spaces.want"];
   stand.herdr.spaces = () => ["a", "b", "c"].map((id) => ({ id, name: id, tabs: [] }));
