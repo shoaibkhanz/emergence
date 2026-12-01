@@ -1,9 +1,9 @@
 // The Git panel's tabs: the keys on Changes, the header at each width, the window and full size. Through the real init()
 // and render() (tabs-setup.js says how).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { w, view, NOW, begin, end } from "./changes-setup.js";
+import { w, view, NOW, begin } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
-import { ONE_COMMIT, did, go, frame, draw, show, copy, press, pick, pickFile, ask, key, says, header, forge, ours } from "./tabs-setup.js";
+import { ONE_COMMIT, did, go, end, frame, draw, show, copy, press, pick, pickFile, ask, key, says, header, forge, ours } from "./tabs-setup.js";
 
 beforeEach(begin);
 afterEach(end);

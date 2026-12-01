@@ -206,12 +206,12 @@ export default class PrReview extends View {
   // Shows that tab in this copy. A panel's is kept in git.last, only as it's picked: tabs-plus goes by it, and the next
   // copy starts on it. The tab left keeps all it has, so there's no leave() or enter(): they're for another repo, drop
   // some of it (errors, the branch picker), and a repo left twice would park empty boxes over what's half-written.
-  // Only what the pointer or keyboard was doing there ends.
+  // Only what the pointer or keyboard was doing there ends, and finding Pull requests' repo, with the read after it.
   pickTab(tab, cx) {
     if (this.panel) setShared("git.last", tab);
     if (tab === this.tab) return;
-    Object.assign(this, { tab, typing: false, inFind: false, inSearch: false, dragging: false, bar: null });
-    if (tab === "prs") Object.assign(this, { returned: true, ticks: 0 }); // render reads it once, its list too
+    Object.assign(this, { tab, typing: false, inFind: false, inSearch: false, dragging: false, bar: null, wantKey: null, repoll: false });
+    if (tab === "prs") Object.assign(this, { stale: true, ticks: 0 }); // as when it's shown again (follow), with its list too
     this.showChanges(tab === "changes", cx);
   }
 
@@ -248,15 +248,9 @@ export default class PrReview extends View {
     this.takeRequests(cx);
     if (this.tab === "changes" && !this.changesOn) this.showChanges(true, cx); // it started on Changes, and nothing has asked for another
     if (this.tab === "prs") {
-      const was = this.wantKey;
-      // Shown again after a while: re-resolve the target and poll it once.
+      // Shown again after a while, or back from Changes: re-resolve the target and poll it once.
       if (this.stale && !this.yields()) { this.stale = false; this.wantKey = null; this.repoll = true; }
       this.syncTarget(cx);
-      if (this.returned && !this.yields()) { // back from Changes: once too, and if the repo has changed, that one
-        this.returned = false;
-        if (this.wantKey === was && !this.repoll) this.poll(this.cur, cx);
-        else this.repoll = true;
-      }
     }
     if (this.panel) { this.kb.tick(cx); this.held = this.handle.is_focused(); } // the keyboard (shared/keyboard.js)
   }
@@ -276,12 +270,12 @@ export default class PrReview extends View {
     const want = this.pin ?? f;
     if (!want) return;
     const key = `${want.machine}|${want.dir}|${want.at ?? ""}`;
-    if (key === this.wantKey) return;
-    this.wantKey = key;
+    if (key === this.wantKey?.key) return;
+    const asked = (this.wantKey = { key }); // its own: an earlier lookup's answer is dropped, even one for the same place
     cx.spawn(async (cx) => {
       await cx.sleep(16); // host calls started before a copy's first frame never resolve
       const top = (await git({ repo: want.dir, machine: want.machine }, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim();
-      if (this.wantKey !== key) return;
+      if (this.wantKey !== asked) return;
       if (!top) { this.leave(); this.cur = { none: "This folder isn't a git repository." }; cx.notify(); return; }
       const rk = `${want.machine}|${top}`;
       let s = this.repos.get(rk), fresh = !s;
