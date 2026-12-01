@@ -265,14 +265,16 @@ async function worktreeState(git, path) {
   } catch { return [path, null, null, null]; }
 }
 
-// Text that changes when the log would: the refs, and each worktree's HEAD and number of changed files. `worktrees`
-// comes from parseWorktrees. It rejects when the refs can't be read: that's unknown, not a change. It never looks at
-// the objects in .git, so a conflict check can't change it.
+// Text that changes when the log would: the refs, whether the repo is shallow (so when its other commits arrive, but not
+// when only some of them do), and each worktree's HEAD and number of changed files. `worktrees` comes from
+// parseWorktrees. It rejects when the refs, or whether it's shallow, can't be read: that's unknown, not a change. It
+// never looks at the objects in .git, so a conflict check can't change it.
 export async function fingerprint(given, worktrees) {
   const git = asStored(given);
-  const [refs, states] = await Promise.all([
+  const [refs, shallow, states] = await Promise.all([
     askLines(git, ["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes", "refs/tags"]),
+    askLines(git, ["rev-parse", "--is-shallow-repository"]),
     fewAtATime(worktrees.filter(({ bare, prunable }) => !bare && !prunable), ({ path }) => worktreeState(git, path)),
   ]);
-  return JSON.stringify([refs, ...states]);
+  return JSON.stringify([[refs, shallow], ...states]);
 }

@@ -119,6 +119,21 @@ test("fingerprint: changes with a commit, a branch, a tag, a switch, or a new fi
   expect(filesIn(join(dir, ".git"))).not.toEqual(before); // so this would have noticed
 });
 
+test("fingerprint: changes when a shallow clone gets the rest of its history, and is an error if that can't be read", async () => {
+  const origin = newRepo("whole");
+  for (const name of ["one", "two", "three"]) origin.commit(name);
+  const dir = join(ROOT, "part");
+  origin.g("clone", "-q", "--depth=1", `file://${origin.dir}`, dir);
+  const [part, refs] = [await fingerprint(gitIn(dir), [{ path: dir }]), make(dir, ["for-each-ref"])];
+  make(dir, ["fetch", "-q", "--unshallow", "origin"]);
+  expect([make(dir, ["rev-list", "--count", "HEAD"]), make(dir, ["for-each-ref"])]).toEqual(["3", refs]); // only the history changed
+  expect(await fingerprint(gitIn(dir), [{ path: dir }])).not.toBe(part);
+  for (const change of [(r) => ({ ...r, code: 128 }), (r) => ({ ...r, stdout: "true" }), () => { throw new Error("late"); }]) {
+    const git = gitIn(dir, (args, answer) => (asks(args, "--is-shallow-repository") ? change(answer()) : answer()));
+    await expect(fingerprint(git, [{ path: dir }])).rejects.toThrow();
+  }
+});
+
 test("fingerprint: a worktree Git can't fully read has an unknown count, never 0, and every kind of working one is counted", async () => {
   const { dir, g, commit } = newRepo("kinds");
   const source = newRepo("kinds-source"); source.commit("inside");
@@ -164,6 +179,7 @@ test("fingerprint: four worktrees at a time, one that can't be read is unknown, 
   let now = 0, most = 0;
   const git = (status, refs = { code: 0, stdout: "a refs/heads/a \n", stderr: "" }) => async (args) => {
     if (subcommand(args)[0] === "for-each-ref") return refs;
+    if (subcommand(args)[0] === "rev-parse") return { code: 0, stdout: "false\n", stderr: "" };
     most = Math.max(most, ++now);
     await Bun.sleep(1);
     now--;
