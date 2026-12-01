@@ -177,6 +177,20 @@ What the delete dialogs can't promise (the first four are also on `main`):
 - **A worktree inside another's ignored folder:** deleting the outer one also deletes the inner one, with its unsaved
   files.
 - **Recovering commits isn't guaranteed** (above).
+- **"Delete N clean" means only that those worktrees have no uncommitted changes** (also on `main`). Some can still
+  have commits on no branch, or commits that couldn't be checked. The question says so, in red.
+- **In a short window, Back and Delete can be off the bottom while the red button still shows:** when they wrap, they
+  go under it, and the dialog doesn't scroll. Estimates, not seen: at zoom 1.2, whole buttons need a window about
+  248 px tall in one row, 305 wrapped and 350 with a four-line question; at zoom 1.3, about 269, 330 and 379. The
+  instructions add about 18 px more when they wrap. On `main` the buttons are in one row.
+- **The bulk delete starts one task for each worktree as it opens, and Herdr allows 1,024 at once** (`main` starts one
+  for each too). In the demo (Herdr 0.1.18), it didn't open with 707 worktrees, so nothing could be deleted there. It
+  isn't known how many it takes.
+- **A row still takes every click,** so the second click of a double-click that opens the bulk delete (Clean up…, or
+  the menu's Delete worktrees…) could tick or untick a row under the pointer. That wasn't seen; the line under the
+  list counts what's ticked.
+- **A row where neither check worked** says "couldn't check · commits not checked". In a window about 750 px wide at
+  zoom 1.3, that leaves no room for the name (its tooltip has it), and Open starts to go off the right.
 
 ## GitLab in the PRs panel
 
