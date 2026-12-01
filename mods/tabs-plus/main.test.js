@@ -518,6 +518,13 @@ describe("automatic tab names", () => {
     named("feat/b"); await pass(WAIT);
     expect(next()).toEqual(["feat/b", ["feat/later"]]);
   });
+  test("the branch changes and the rename never lands: after 10 s and a draw, the new name is asked for again", async () => {
+    draw(); named("feat/a"); draw(); await pass(WAIT);
+    branch = "feat/b"; draw();
+    expect(asks()).toEqual(["feat/a", "feat/b"]);
+    await pass(WAIT); draw(); draw();
+    expect(asks()).toEqual(["feat/a", "feat/b", "feat/b"]);
+  });
   test("it closes before the 10 s are up, its name landed or not: forgotten, so a new tab with its id is named too", async () => {
     for (const landed of [false, true]) {
       fresh();
