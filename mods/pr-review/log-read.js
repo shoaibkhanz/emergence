@@ -1,0 +1,257 @@
+// Reading the Git log, and knowing when it changed, with no Herdr import. It only ever reads. Every function takes
+// `git(args) -> Promise<{ code, stdout, stderr }>`: the caller picks the folder (a worktree's top folder, as a filter's
+// path starts there) and the machine, and puts READ (git-read.js) in front of the arguments.
+import { defaultBase, parseStatus } from "./git-read.js";
+import { FIELDS, FULL_ID, LOG_FORMAT, lanes, overLimit, parseLog, refOf } from "./log-lib.js";
+
+const OUTPUT_LIMIT = 8388608; // bytes. Herdr's exec drops the rest, keeps the program's exit code, and never says so
+const UNPUSHED = 10000; // commits listed as on no remote
+const AGENT_COMMITS = 10000; // commits the agent filter looks through
+const COUNTED = 50; // branches counted one by one, for a Git without %(ahead-behind:)
+const AT_ONCE = 4; // Git commands at the same time, when there's one for each branch or worktree
+
+// A full name, with nothing in it that Git reads as a range, a pattern, an older commit or a file.
+const REF = /^refs\/(?!.*(?:\.\.|@\{|\/\/))[^\x00-\x20\x7f~^:?*[\\]+$/;
+const checkRefs = (refs) => {
+  const bad = refs.findIndex((ref) => typeof ref !== "string" || !(REF.test(ref) || FULL_ID.test(ref)));
+  if (bad >= 0) throw new Error(`${JSON.stringify(refs[bad])} isn't a branch or tag`);
+};
+
+// A character is at most 3 bytes for each unit of its length, so this is never true of output that was cut off. The
+// length alone can't show it: cut output is 8,388,608 bytes, but so is some whole output.
+const isWhole = (text) => text.length * 3 < OUTPUT_LIMIT;
+
+function failure({ code, stderr }) {
+  const lines = (stderr ?? "").slice(-1000).trim().split("\n"); // warnings can come first
+  return new Error((lines.find((line) => line.startsWith("fatal: ")) ?? lines[0]) || `Git stopped with code ${code}`);
+}
+
+// All of Git's answer, or an error. It's never part of an answer.
+async function ask(git, args) {
+  const answer = await git(args);
+  if (answer.code !== 0) throw failure(answer);
+  if (!isWhole(answer.stdout)) throw new Error("That's too much for Git to list at once");
+  return answer.stdout;
+}
+async function askLines(git, args) {
+  const lines = (await ask(git, args)).split("\n");
+  if (lines.pop() !== "") throw new Error("Git's answer stopped early");
+  return lines;
+}
+
+// The results of `work` on each item, in the items' order, with AT_ONCE running at a time.
+async function fewAtATime(items, work) {
+  const results = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await work(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  return results;
+}
+
+const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line would be a pattern of its own
+
+// The `git log` for a filter, asking for one commit more than `limit`, and whether lines can be drawn from it. Only the
+// Branch filter (`refs`: full names or commit IDs) keeps a commit's parents in the list. `head`: whether HEAD has a
+// commit. It throws if it can't make a safe command.
+export function logArgs({ refs, author, agent, since, path, text }, limit, head = true) {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("limit must be a whole number of at least 1");
+  checkRefs(refs);
+  const grep = oneLine(text).trim() ? oneLine(text) : "";
+  const everything = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : [])];
+  return {
+    args: [
+      "--literal-pathspecs", "log", "-z", "--topo-order", "--decorate=full", "--no-show-signature", "--encoding=UTF-8",
+      "--no-use-mailmap", // --author looks for the name as we show it
+      "--no-follow", // log.follow adds other files' commits to a path's
+      `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`,
+      ...(grep || author ? ["--regexp-ignore-case", "--fixed-strings"] : []),
+      ...(grep ? [`--grep=${grep}`] : []),
+      ...(author ? [`--author=${oneLine(author)}`] : []),
+      ...(since ? [`--since=${oneLine(since)}`] : []),
+      ...(refs.length ? ["--end-of-options", ...refs] : everything),
+      "--", ...(path ? [path] : []),
+    ],
+    lines: !(grep || author || agent || since || path),
+  };
+}
+
+// The full ID of the commit whose ID starts with `text`, or null. Rejects if Git can't be run.
+export async function findCommit(git, text) {
+  if (!/^[0-9a-f]{4,64}$/i.test(text)) return null;
+  const { code, stdout } = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${text}^{commit}`]);
+  const oid = code === 0 ? stdout.trim() : "";
+  return FULL_ID.test(oid) && oid.startsWith(text.toLowerCase()) ? oid : null; // a branch called cafe isn't an ID
+}
+
+// Whether HEAD has a commit: a new repo's doesn't, and nor does a new branch from `git switch --orphan`. Git then
+// prints nothing and exits 1. If HEAD's branch is damaged, that's the same here, but then the log is an error.
+async function headExists(git) {
+  const answer = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD"]);
+  if (answer.code !== 0 && (answer.code !== 1 || answer.stdout !== "")) throw failure(answer);
+  return answer.code === 0;
+}
+
+// The filter's refs as IDs, all from one read (an ID stays as it is). One that has gone is an error. Its name could still
+// lead `git log` to something else: refs/heads/x can mean refs/heads/refs/heads/x, and a name ending in -0-gabc1234 can
+// mean the commit abc1234.
+async function currentIds(git, refs) {
+  checkRefs(refs);
+  const names = refs.filter((ref) => !FULL_ID.test(ref));
+  if (!names.length) return refs;
+  const lines = await askLines(git, ["for-each-ref", "--format=%(refname) %(objectname)", "--end-of-options", ...names]);
+  const ids = new Map(lines.map((line) => line.split(" ")));
+  const gone = names.find((name) => !FULL_ID.test(ids.get(name)));
+  if (gone) throw new Error(`${gone} isn't in this repo any more`);
+  return refs.map((ref) => ids.get(ref) ?? ref);
+}
+
+// Where this repo's remote branches are, as text, or null if it has no remote, no remote branches, or that's unknown.
+async function remoteState(git) {
+  try {
+    const remotes = await askLines(git, ["remote"]);
+    const refs = await askLines(git, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes"]);
+    return remotes.length && refs.length ? refs.join("\n") : null;
+  } catch { return null; } // unknown
+}
+
+// The newest commits on no remote. `before` is remoteState from before the log was read. If it's null, has changed
+// since, or any read isn't whole, we can't tell, so it's empty. (With its remote gone, every commit would be listed.)
+async function readUnpushed(git, head, before) {
+  if (before === null) return new Set();
+  try {
+    const ids = await askLines(git, ["rev-list", "--branches", ...(head ? ["HEAD"] : []), "--not", "--remotes", `--max-count=${UNPUSHED}`, "--"]);
+    const sure = ids.every((id) => FULL_ID.test(id)) && await remoteState(git) === before;
+    return new Set(sure ? ids : []);
+  } catch { return new Set(); } // unknown
+}
+
+// Every commit in one log, or an error. A commit can't hold a NUL, so the number of them shows if any was left out.
+async function readCommits(git, args) {
+  const out = await ask(git, args);
+  const commits = parseLog(out);
+  let nuls = 0; // counted without a second copy of the output, in the same turn as parseLog
+  for (let at = out.indexOf("\0"); at >= 0; at = out.indexOf("\0", at + 1)) nuls++;
+  if ((out && !out.endsWith("\0")) || commits.length * FIELDS !== nuls) throw new Error("Git's log didn't make sense");
+  return commits;
+}
+
+// Up to `limit + 1` commits, or as many as the agent filter finds. It can't be part of the command, so it reads more
+// and more of the log, `limit` commits at a time. Each time it reads the whole list again: the repo can change between
+// two reads, so a page could leave a gap. `stopped`: it looked through AGENT_COMMITS, and there are more.
+async function findCommits(git, filter, limit, head, pause) {
+  if (!filter.agent) return { found: await readCommits(git, logArgs(filter, limit, head).args), stopped: false };
+  for (let size = Math.min(limit, AGENT_COMMITS); ; size = Math.min(size + limit, AGENT_COMMITS)) {
+    const commits = await readCommits(git, logArgs(filter, size, head).args);
+    const found = commits.slice(0, size).filter(({ agents }) => agents.length > 0);
+    const all = commits.length <= size;
+    if (all || found.length > limit || size === AGENT_COMMITS) return { found, stopped: !all && found.length <= limit };
+    await pause();
+  }
+}
+
+// The log's rows and their lanes. `pause` must start a new turn of JavaScript (in Herdr, `() => cx.sleep(0)`), as Herdr
+// stops a turn at 500 ms. It rejects unless the whole list came back. Whatever else it can't be sure of is left out:
+// `unpushed` is empty, and `mainTip`, the default branch's newest commit, is null (as it is when it's not in the rows).
+// - `plain`: why there are too many commits for lines, "rows" or "parents". Null if they're drawn, or a filter drops them.
+// - `more`: there are more commits than `limit`. `stopped`: the agent filter stopped at 10,000 commits, with more to look at.
+// Uncommitted changes aren't rows here: adding them (withUncommitted) means working out overLimit and lanes again.
+// The refs can change while it reads. The default branch and `unpushed` are read after the log, so a branch that has
+// moved on since gives no tip, not an old one. Take the fingerprint BEFORE this read, or that change is never noticed.
+export async function readLog(git, filter, limit, pause) {
+  const [head, before, refs] = await Promise.all([headExists(git), remoteState(git), currentIds(git, filter.refs)]);
+  const wanted = { ...filter, refs };
+  const { lines } = logArgs(wanted, limit, head);
+  const { found, stopped } = await findCommits(git, wanted, limit, head, pause);
+  const rows = found.slice(0, limit);
+  const [unpushed, base] = await Promise.all([readUnpushed(git, head, before), defaultBase(git)]);
+  const mainTip = rows.some(({ oid }) => oid === base?.oid) ? base.oid : null;
+  const plain = lines ? overLimit(rows) : null;
+  await pause();
+  const drawn = lanes(rows, mainTip, { lines: lines && plain === null });
+  return { rows, lanes: drawn, plain, more: found.length > limit, stopped, unpushed, mainTip };
+}
+
+// Numbers the reads for one log on screen, so make one for each. `newest(read)` starts `read` and gives its answer. If a
+// newer read has started by then, it gives null: the old answer, or error, is dropped.
+export function newestOnly() {
+  let newest = 0;
+  return async (read) => {
+    const number = ++newest;
+    try {
+      const answer = await read();
+      return number === newest ? answer : null;
+    } catch (error) {
+      if (number === newest) throw error;
+      return null;
+    }
+  };
+}
+
+const keyOf = ({ oid, ref }) => `${oid} ${ref}`;
+
+// Each branch's "ahead behind" by its commit and name, so a branch that moves between two reads has no number. If it's
+// an older Git (it fails), each is counted on its own.
+async function countAll(git, baseOid, branches) {
+  try {
+    const { code, stdout } = await git(["for-each-ref", `--format=%(objectname) %(refname) %(ahead-behind:${baseOid})`, "refs/heads", "refs/remotes"]);
+    if (code !== 0) return countEach(git, baseOid, branches.slice(0, COUNTED));
+    const rows = isWhole(stdout) ? stdout.split("\n") : [];
+    return new Map(rows.map((row) => /^(\S+ \S+) (\d+ \d+)$/.exec(row)).filter(Boolean).map(([, key, counts]) => [key, counts]));
+  } catch { return new Map(); } // unknown
+}
+async function countEach(git, baseOid, branches) {
+  const counts = await fewAtATime(branches, async (branch) => {
+    try {
+      const { code, stdout } = await git(["rev-list", "--left-right", "--count", "--end-of-options", `${branch.oid}...${baseOid}`, "--"]);
+      return code === 0 ? stdout.trim().replace("\t", " ") : "";
+    } catch { return ""; } // unknown
+  });
+  return new Map(branches.map((branch, i) => [keyOf(branch), counts[i]]));
+}
+
+// Branches, remote branches and tags, each at the commit it leads to (one that leads to none is left out), with how far
+// each branch is from `base` (from defaultBase). `ahead` and `behind` are null for tags, and whenever they're unknown.
+// It rejects unless the whole list came back.
+export async function readBranches(git, base) {
+  const format = "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)";
+  const listed = (await askLines(git, ["for-each-ref", format, "refs/heads", "refs/remotes", "refs/tags"])).flatMap((line) => {
+    const [ref, type, id, innerType, inner] = line.split("\0");
+    const oid = type === "commit" ? id : innerType === "commit" ? inner : null;
+    const label = refOf(ref.replace(/^refs\/tags\//, "tag: $&")); // as `git log` writes a tag
+    return oid && label ? [{ ref, ...label, oid }] : [];
+  });
+  const branches = listed.filter(({ kind }) => kind !== "tag");
+  const counts = FULL_ID.test(base?.oid) ? await countAll(git, base.oid, branches) : new Map();
+  return listed.map((branch) => {
+    const [, ahead, behind] = /^(\d+) (\d+)$/.exec(counts.get(keyOf(branch)) ?? "") ?? [];
+    return { ...branch, ahead: ahead ? Number(ahead) : null, behind: behind ? Number(behind) : null };
+  });
+}
+
+// A worktree's path, HEAD's commit and branch, and how many files have changed. The path alone means it couldn't be
+// read: if that were an error, one broken worktree would hide every other change. HEAD comes first, so it's right
+// even when the list of files was cut off. Only the number of files is unknown then.
+async function worktreeState(git, path) {
+  try {
+    const { code, stdout } = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
+    if (code !== 0) return [path, null];
+    const { oid, branch, changed, fresh, conflicts } = parseStatus(stdout);
+    return [path, oid, branch, isWhole(stdout) ? changed + fresh + conflicts : null];
+  } catch { return [path, null]; }
+}
+
+// Text that changes when the log would: the refs, and each worktree's HEAD and number of changed files. `worktrees`
+// comes from parseWorktrees. It rejects when the refs can't be read: that's unknown, not a change. It never looks at
+// the objects in .git, so a conflict check can't change it.
+export async function fingerprint(git, worktrees) {
+  const [refs, states] = await Promise.all([
+    askLines(git, ["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes", "refs/tags"]),
+    fewAtATime(worktrees.filter(({ bare, prunable }) => !bare && !prunable), ({ path }) => worktreeState(git, path)),
+  ]);
+  return JSON.stringify([refs, ...states]);
+}

@@ -5,8 +5,8 @@
 // output is one flat list: 8 fields for each commit. Git never prints a NUL inside text, so nothing a commit says (its
 // subject, name or co-author line) can add a field, a commit or a parent.
 export const LOG_FORMAT = ["%H", "%P", "%an", "%aI", "%cI", "%D", "%(trailers:key=Co-authored-by,valueonly,separator=%x1d)", "%s"].join("%x00");
-const FIELDS = 8;
-const FULL_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+export const FIELDS = 8;
+export const FULL_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 // Agents that sign commits as a co-author, by the word their name starts with, in lower case. agent-graph's list
 // is its own, and a mod can't import from another.
@@ -22,7 +22,8 @@ function agentOf(coAuthor) {
   return AGENTS.get(word);
 }
 
-function refOf(text) {
+// A ref as `git log --decorate=full` prints it -> its kind and name, or null for one the log doesn't show.
+export function refOf(text) {
   const ref = text.replace(/^HEAD -> /, "");
   if (ref === "HEAD") return { kind: "head", name: "HEAD" };
   if (ref.startsWith("refs/heads/")) return { kind: "branch", name: ref.slice("refs/heads/".length) };

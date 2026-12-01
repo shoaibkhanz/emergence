@@ -1,0 +1,148 @@
+import { setDefaultTimeout, test, expect } from "bun:test";
+import { readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { defaultBase } from "./git-read.js";
+import { findCommit, fingerprint, readBranches } from "./log-read.js";
+import { allowed, asks, gitFolder, subcommand } from "./log-setup.js";
+
+setDefaultTimeout(30000); // real Git is slow on a busy machine
+const { ROOT, calls, gitIn, make, manyCommits, newRepo, run } = gitFolder("log-refs-");
+const LIMIT = 8388608; // what Herdr keeps of a program's output, in bytes
+
+test("findCommit: a commit by its ID, short or whole, and null for a word, a name, an option or two matches", async () => {
+  const { dir, g, commit } = newRepo("find");
+  const one = commit("one");
+  const git = gitIn(dir);
+  for (const text of [one, one.slice(0, 7), one.slice(0, 7).toUpperCase()]) expect(await findCommit(git, text)).toBe(one);
+  const before = calls.length;
+  for (const text of ["HEAD", "main", "--all", "abc", "", `${one}\n`, "a".repeat(65), `${one}^`, "--exec", "^abcd"]) expect(await findCommit(git, text)).toBeNull();
+  expect(calls.length).toBe(before); // Git isn't asked
+  expect(await findCommit(git, "deadbeef")).toBeNull();
+  expect(calls.at(-1)).toEqual(["rev-parse", "--verify", "--quiet", "--end-of-options", "deadbeef^{commit}"]);
+  g("branch", "cafe"); g("tag", "deadbeef");
+  expect([await findCommit(git, "cafe"), await findCommit(git, "deadbeef")]).toEqual([null, null]); // names, not IDs
+  expect(await findCommit(git, g("rev-parse", "HEAD^{tree}"))).toBeNull();
+  const { dir: many } = newRepo("find-many");
+  manyCommits(many, 1500);
+  const short = make(many, ["rev-list", "main"]).split("\n").map((oid) => oid.slice(0, 4));
+  const twice = short.find((text, i) => short.indexOf(text) !== i);
+  expect(twice).toMatch(/^[0-9a-f]{4}$/);
+  expect(await findCommit(gitIn(many), twice)).toBeNull();
+  await expect(findCommit(async () => { throw new Error("away"); }, "abcd")).rejects.toThrow("away");
+});
+
+test("readBranches: the same numbers with and without ahead-behind, and other remotes' HEADs and non-commits left out", async () => {
+  const { dir, g, commit } = newRepo("branches");
+  const root = commit("root");
+  g("switch", "-q", "-c", "feat/-x"); const x = commit("x"); commit("x2");
+  g("switch", "-q", "main"); const main = commit("main 2");
+  g("update-ref", "refs/remotes/me/fork/x", x); g("symbolic-ref", "refs/remotes/me/fork/HEAD", "refs/remotes/me/fork/x");
+  g("tag", "light", root); g("tag", "-a", "-m", "t", "v1", root); g("tag", "-a", "-m", "t", "v1-again", "v1");
+  g("tag", "blob", make(dir, ["hash-object", "-w", "--stdin"], { input: "x" }));
+  const base = await defaultBase(gitIn(dir));
+  const fast = await readBranches(gitIn(dir), base);
+  expect(fast.map(({ ref, name, kind, ahead, behind }) => [ref, name, kind, ahead, behind])).toEqual([
+    ["refs/heads/feat/-x", "feat/-x", "branch", 2, 1], ["refs/heads/main", "main", "branch", 0, 0],
+    ["refs/remotes/me/fork/x", "me/fork/x", "remote", 1, 1],
+    ["refs/tags/light", "light", "tag", null, null], ["refs/tags/v1", "v1", "tag", null, null], ["refs/tags/v1-again", "v1-again", "tag", null, null],
+  ]);
+  expect(fast.map(({ oid }) => oid)).toEqual([g("rev-parse", "feat/-x"), main, x, root, root, root]);
+  const old = (args, answer) => (args.some((arg) => arg.includes("ahead-behind")) ? { code: 128, stdout: "", stderr: "fatal: unknown field name" } : answer());
+  expect(await readBranches(gitIn(dir, old), base)).toEqual(fast);
+
+  const unknown = (rows) => rows.every(({ ahead, behind }) => ahead === null && behind === null);
+  for (const wrong of [null, { oid: "main" }, { oid: `${main})%(refname` }]) expect(unknown(await readBranches(gitIn(dir), wrong))).toBe(true);
+  const late = (args, answer) => { if (args.some((arg) => arg.includes("ahead-behind"))) throw null; return answer(); };
+  expect(unknown(await readBranches(gitIn(dir, late), base))).toBe(true);
+  const moved = (args, answer) => { if (args.some((arg) => arg.includes("ahead-behind"))) g("update-ref", "refs/heads/feat/-x", root); return answer(); };
+  expect((await readBranches(gitIn(dir, moved), base))[0]).toMatchObject({ ahead: null, behind: null }); // another commit's numbers
+  const listing = (change) => (args, answer) => (asks(args, "refs/tags") ? change(answer()) : answer());
+  for (const change of [(r) => ({ ...r, code: 1 }), (r) => ({ ...r, stdout: r.stdout.slice(0, -1) }), (r) => ({ ...r, stdout: "x\n".repeat(LIMIT / 4) })]) {
+    await expect(readBranches(gitIn(dir, listing(change)), base)).rejects.toThrow();
+  }
+});
+
+test("readBranches: without ahead-behind, it asks about 50 branches at most, four at a time, and the rest are unknown", async () => {
+  const { dir, g, commit } = newRepo("fifty");
+  const root = commit("root");
+  make(dir, ["update-ref", "--stdin"], { input: Array.from({ length: 60 }, (_, i) => `create refs/heads/b${String(i).padStart(2, "0")} ${root}\n`).join("") });
+  let asked = 0, now = 0, most = 0;
+  const git = gitIn(dir, async (args, answer) => {
+    if (args.some((arg) => arg.includes("ahead-behind"))) return { code: 128, stdout: "", stderr: "" };
+    if (!asks(args, "rev-list")) return answer();
+    most = Math.max(most, ++now);
+    await Bun.sleep(1);
+    now--;
+    if (++asked === 2) throw null; // only that branch is unknown
+    return answer();
+  });
+  const rows = await readBranches(git, { oid: g("rev-parse", "main") });
+  expect([rows.length, rows.filter(({ ahead }) => ahead === 0).length, asked, most]).toEqual([61, 49, 50, 4]);
+  expect(rows.slice(50).every(({ ahead, behind }) => ahead === null && behind === null)).toBe(true);
+});
+
+// Every file in a folder, with what would show that it was written again.
+const filesIn = (dir) => readdirSync(dir, { recursive: true }).sort().map((name) => {
+  const { ino, size, mtimeNs } = statSync(join(dir, name), { bigint: true });
+  return [name, ino, size, mtimeNs].join(" ");
+});
+
+test("fingerprint: changes with a commit, a branch, a tag, a switch, or a new file in another worktree, and writes nothing", async () => {
+  const { dir, g, commit } = newRepo("finger");
+  writeFileSync(join(dir, "file"), "same\n"); g("add", "file"); commit("one");
+  const other = join(ROOT, "finger-other");
+  g("worktree", "add", "-q", "-b", "other", other);
+  const worktrees = [{ path: dir }, { path: other }, { path: join(ROOT, "bare"), bare: true }, { path: join(ROOT, "gone"), prunable: true }];
+  const git = gitIn(dir);
+  let last = await fingerprint(git, worktrees);
+  const changes = [
+    () => commit("two"), () => g("branch", "new"), () => g("tag", "v1"), () => make(other, ["switch", "-q", "-c", "elsewhere"]),
+    () => writeFileSync(join(other, "fresh"), "x"), () => writeFileSync(join(dir, "file"), "changed\n"), () => make(other, ["switch", "-q", "--detach"]),
+    () => { g("update-ref", "refs/remotes/origin/a", "HEAD"); g("update-ref", "refs/remotes/origin/b", "HEAD"); },
+    () => g("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/a"),
+    () => g("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/b"), // the default branch, at the same commit
+  ];
+  for (const change of changes) {
+    change();
+    const next = await fingerprint(git, worktrees);
+    expect(next).not.toBe(last);
+    last = next;
+  }
+  writeFileSync(join(dir, "file"), "same\n");
+  last = await fingerprint(git, worktrees);
+  utimesSync(join(dir, "file"), 1700000000, 1700000000); // an ordinary `git status` would write the index again
+  const before = filesIn(join(dir, ".git"));
+  expect(await fingerprint(git, worktrees)).toBe(last);
+  expect(await fingerprint(git, worktrees)).toBe(last);
+  expect(filesIn(join(dir, ".git"))).toEqual(before);
+  run(dir, ["status"]);
+  expect(filesIn(join(dir, ".git"))).not.toEqual(before); // so this would have noticed
+});
+
+test("fingerprint: four worktrees at a time, one that can't be read is unknown, a cut status keeps its HEAD, and no refs is an error", async () => {
+  const worktrees = Array.from({ length: 9 }, (_, i) => ({ path: `/w${i}` }));
+  let now = 0, most = 0;
+  const git = (status, refs = { code: 0, stdout: "a refs/heads/a \n", stderr: "" }) => async (args) => {
+    if (args[0] === "for-each-ref") return refs;
+    most = Math.max(most, ++now);
+    await Bun.sleep(1);
+    now--;
+    return status(args[1]);
+  };
+  const ok = (head, extra = "") => ({ code: 0, stdout: `# branch.oid ${head}\0# branch.head main\0${extra}`, stderr: "" });
+  const first = await fingerprint(git((path) => { if (path === "/w3") throw null; return path === "/w4" ? { code: 128, stdout: "", stderr: "" } : ok("a"); }), worktrees);
+  expect(most).toBe(4);
+  expect(JSON.parse(first).slice(1).map((state) => state.slice(1))).toEqual(worktrees.map((_, i) => (i === 3 || i === 4 ? [null] : ["a", "main", 0])));
+  const long = (head, files) => git(() => ok(head, `? ${"x".repeat(100)}\0`.repeat(files)));
+  const cut = await fingerprint(long("a", 30000), [{ path: "/w" }]);
+  expect(JSON.parse(cut)[1]).toEqual(["/w", "a", "main", null]); // not a count of the files that fitted
+  expect(await fingerprint(long("b", 30000), [{ path: "/w" }])).not.toBe(cut);
+  for (const refs of [{ code: 128, stdout: "", stderr: "" }, { code: 0, stdout: "x\n".repeat(LIMIT / 4), stderr: "" }, { code: 0, stdout: "x", stderr: "" }]) {
+    await expect(fingerprint(git(() => ok("a"), refs), worktrees)).rejects.toThrow();
+  }
+});
+
+test("read-only: every Git command these tests ran only reads", () => {
+  expect(calls.filter((args) => !allowed(subcommand(args)))).toEqual([]);
+  expect([...new Set(calls.map((args) => subcommand(args)[0]))].sort()).toEqual(["for-each-ref", "rev-list", "rev-parse", "status", "symbolic-ref"]);
+});
