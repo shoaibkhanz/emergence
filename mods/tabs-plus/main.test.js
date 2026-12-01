@@ -3,6 +3,7 @@
 import { test, expect, beforeEach, describe } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
 import { OVER } from "./keyboard-lib.js";
+import { taskOf } from "../inbox/lib.js";
 const { default: Tabs } = await import("./main.js");
 
 // saved: what shared()/setShared() use. calls: every run() as [name] or [name, args]. orders: every setAgentOrder().
@@ -381,5 +382,184 @@ describe("start-up: a dialog signal left open by a crash", () => {
     delete saved[OVER];
     view();
     expect(overWrites()).toEqual([]);
+  });
+});
+
+// The tab as Herdr has it, a clock run by hand, and draws only when a test asks: a covered Herdr runs timers, not draws.
+describe("automatic tab names", () => {
+  const WAIT = 10000;
+  let tab, branch, ready, now, sleeps, redraws, v;
+  const hand = { ...cx, spawn: (f) => f(hand), notify: () => { redraws++; },
+    sleep: (ms) => new Promise((wake) => { sleeps = [...sleeps, { at: now + ms, wake }]; }) };
+  const fresh = () => {
+    saved = {}; calls = []; sleeps = []; now = 0; redraws = 0; branch = "feat/a"; ready = true;
+    opened();
+    v = view();
+  };
+  const opened = () => { tab = { id: "t1", name: "1", named: false }; };
+  beforeEach(() => {
+    stand.herdr = { ...stand.herdr, spaces: () => [{ id: "s", machine: "box", tabs: tab ? [tab] : [] }],
+      machines: () => [{ name: "box", layout: ready ? "ready" : "unavailable" }],
+      panes: () => (tab ? [{ tab: "t1", terminal: "x1", cwd: "/r", branch }] : []) };
+    fresh();
+  });
+  // A name lands: one asked for here, or one you gave ("": its number again, as Herdr does).
+  const named = (name) => { tab = { ...tab, name: name || "1", named: Boolean(name) }; };
+  const draw = () => v.render(hand);
+  const asks = () => calls.filter(([n]) => n === "tab.rename").map(([, a]) => a.name);
+  const auto = () => saved["tabs.auto"] ?? {};
+  const pass = async (ms) => {
+    const until = now + ms;
+    for (;;) {
+      const [due] = sleeps.filter((s) => s.at <= until).sort((a, b) => a.at - b.at);
+      if (!due) break;
+      sleeps = sleeps.filter((s) => s !== due);
+      now = due.at;
+      due.wake();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    now = until;
+  };
+  // Draws, then changes the branch: what tabs.auto has for the tab, and what's asked for next. Ours follows its branch.
+  const next = () => {
+    draw();
+    const had = auto().t1, before = asks().length;
+    branch = "feat/later";
+    draw(); draw();
+    return [had, asks().slice(before)];
+  };
+  const OURS = ["feat/a", ["feat/later"]], YOURS = [undefined, []];
+
+  test("landed while covered, drawn after 10 s: recorded, the Inbox shows the agent's title, and it follows its branch", async () => {
+    draw(); named("feat/a");
+    await pass(WAIT);
+    draw();
+    expect(auto()).toEqual({ t1: "feat/a" });
+    expect(taskOf({ title: "Fix the build", program: { key: "claude", name: "Claude Code" } }, tab, auto())).toBe("Fix the build");
+    expect(next()).toEqual(OURS);
+    named("feat/later"); draw();
+    expect(auto()).toEqual({ t1: "feat/later" });
+  });
+  test("landed and covered for ten minutes, or drawn before the 10 s are up: ours", async () => {
+    draw(); named("feat/a"); await pass(60 * WAIT);
+    expect(next()).toEqual(OURS);
+    fresh();
+    draw(); named("feat/a"); draw(); await pass(WAIT);
+    expect(next()).toEqual(OURS);
+  });
+  test("never lands: asked for once each 10 s, with a redraw asked for each time", async () => {
+    draw(); draw(); await pass(WAIT - 1); draw();
+    expect([asks().length, redraws]).toEqual([1, 0]);
+    await pass(1); draw(); draw();
+    expect([asks(), redraws]).toEqual([["feat/a", "feat/a"], 1]);
+    await pass(WAIT); draw(); draw();
+    expect([asks().length, redraws]).toEqual([3, 2]);
+  });
+  test("lands after the 10 s: ours if a draw asked again first, else taken as yours (a known gap)", async () => {
+    draw(); await pass(WAIT); draw(); await pass(2000); named("feat/a"); await pass(WAIT);
+    expect(next()).toEqual(OURS);
+    fresh();
+    draw(); await pass(WAIT + 2000); named("feat/a");
+    expect(next()).toEqual(YOURS);
+  });
+
+  describe.each([["before it lands", false], ["after it lands", true]])("you rename it %s", (_when, landed) => {
+    test.each([["a draw", true], ["no draw", false]])("%s in between, before or after the 10 s: yours", async (_draw, drawn) => {
+      for (const late of [false, true]) {
+        fresh();
+        draw();
+        if (landed) named("feat/a");
+        if (late) await pass(WAIT);
+        if (drawn) draw();
+        named("mine");
+        if (drawn) draw();
+        await pass(WAIT);
+        expect(next()).toEqual(YOURS);
+        expect(tab.name).toBe("mine");
+      }
+    });
+  });
+  test("you give it the very name asked for, before or after that lands: it can't be told from ours", async () => {
+    for (const times of [1, 2]) {
+      fresh();
+      draw();
+      for (let i = 0; i < times; i++) named("feat/a");
+      await pass(WAIT);
+      expect(next()).toEqual(OURS);
+    }
+  });
+  test("you rename it, then give it the branch's name: yours if a draw saw the first, else it can't be told from ours", async () => {
+    for (const [seen, expected] of [[true, YOURS], [false, OURS]]) {
+      fresh();
+      draw(); named("feat/a"); await pass(WAIT);
+      named("mine");
+      if (seen) draw();
+      named("feat/a");
+      expect(next()).toEqual(expected);
+    }
+  });
+  test("you clear a name that tabs.auto had: it's asked for again", async () => {
+    draw(); named("feat/a"); draw(); await pass(WAIT);
+    named(""); draw();
+    expect([asks(), auto()]).toEqual([["feat/a", "feat/a"], {}]);
+  });
+  test("you clear a name that was first drawn after its 10 s: not asked for again until the branch changes (a known gap)", async () => {
+    draw(); named("feat/a"); await pass(WAIT); draw();
+    named(""); await pass(WAIT); draw();
+    expect([asks(), auto()]).toEqual([["feat/a"], {}]);
+    branch = "feat/b"; draw();
+    expect(asks()).toEqual(["feat/a", "feat/b"]);
+  });
+
+  test("the branch changes before the next draw: the old name is recorded, and the new one asked for and recorded", async () => {
+    draw(); named("feat/a"); await pass(WAIT);
+    branch = "feat/b"; draw();
+    expect([auto(), asks()]).toEqual([{ t1: "feat/a" }, ["feat/a", "feat/b"]]);
+    named("feat/b"); await pass(WAIT);
+    expect(next()).toEqual(["feat/b", ["feat/later"]]);
+  });
+  test("it closes before the 10 s are up, its name landed or not: forgotten, so a new tab with its id is named too", async () => {
+    for (const landed of [false, true]) {
+      fresh();
+      draw();
+      if (landed) named("feat/a");
+      tab = null;
+      await pass(WAIT); draw();
+      expect(auto()).toEqual({});
+      opened(); draw();
+      expect(asks()).toEqual(["feat/a", "feat/a"]);
+    }
+  });
+
+  describe("its machine isn't ready, so its tabs aren't listed", () => {
+    const away = async () => {
+      const was = tab;
+      tab = null; ready = false;
+      await pass(WAIT); draw();
+      return () => { tab = was; ready = true; };
+    };
+    test("once tabs.auto has the name, or after the 10 s: still ours when it's back", async () => {
+      for (const drawn of [true, false]) {
+        fresh();
+        draw(); named("feat/a");
+        if (drawn) draw(); else await pass(WAIT);
+        const back = await away();
+        expect(auto()).toEqual(drawn ? { t1: "feat/a" } : {});
+        back();
+        expect(next()).toEqual(OURS);
+      }
+    });
+    test("the name never landed: asked for again when it's back", async () => {
+      draw();
+      const back = await away();
+      back(); draw();
+      expect(asks()).toEqual(["feat/a", "feat/a"]);
+    });
+    test("at the 10 s, with no draw since the name landed (a known gap: it looks closed): taken as yours", async () => {
+      draw(); named("feat/a");
+      const back = await away();
+      back();
+      expect(next()).toEqual(YOURS);
+    });
   });
 });

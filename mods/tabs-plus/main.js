@@ -267,7 +267,7 @@ export default class Tabs extends View {
 
   // Unnamed tabs take the name of their work: the branch checked out there (a worktree's), else the repo (or folder).
   // A name given here follows the branch; one the person gives (tab.rename) is theirs. "tabs.auto": tab id → the name
-  // given, once it has landed (a rename on its way is in `asked`). A machine not loaded yet keeps its tabs' entries.
+  // given, once a draw sees it has landed (till then it's in `asked`). A machine not loaded yet keeps its tabs' entries.
   autoName(cx) {
     const auto = shared("tabs.auto") ?? {}, keep = machines().every((m) => m.layout === "ready") ? {} : { ...auto }, all = panes();
     for (const s of spaces()) for (const tb of s.tabs) {
@@ -277,8 +277,14 @@ export default class Tabs extends View {
       const name = p && (p.branch && !/^(main|master|trunk|develop)$/.test(p.branch) ? p.branch : this.repoOf(p.cwd, s.machine, cx));
       if (name && name !== tb.name && this.asked[tb.id] !== name) {
         run("tab.rename", { id: tb.id, name: (this.asked[tb.id] = name) }); // once, not every frame until it lands
-        // run() can't say it failed: unlanded after 10 s, ask again (landed, tabs.auto has it, so `asked` is spent).
-        cx.spawn(async (cx) => { await cx.sleep(10000); if (this.asked[tb.id] === name) { delete this.asked[tb.id]; cx.notify(); } });
+        // run() can't say it failed: unlanded after 10 s, ask again. Landed, `asked` is spent once tabs.auto has the name;
+        // with no draw since (Herdr covered), it's all that tells the next draw the name is ours, so it stays.
+        cx.spawn(async (cx) => {
+          await cx.sleep(10000);
+          const tab = spaces().flatMap((x) => x.tabs).find((x) => x.id === tb.id);
+          const undrawn = tab?.named && tab.name === name && shared("tabs.auto")?.[tb.id] !== name;
+          if (this.asked[tb.id] === name && !undrawn) { delete this.asked[tb.id]; cx.notify(); }
+        });
       }
     }
     if (JSON.stringify(keep) !== JSON.stringify(auto)) setShared("tabs.auto", keep);
