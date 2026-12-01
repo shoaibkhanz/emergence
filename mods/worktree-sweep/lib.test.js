@@ -59,9 +59,9 @@ test("headOf: git symbolic-ref's answer is a branch, detached or unknown; the sa
   for (const { headOf } of [sweep, spaces]) for (const [r, head] of answers) expect([r, headOf(r)]).toEqual([r, head]);
 });
 
-test("commitsMark: a clean row's words and tooltip, with Spaces' words for a failed check and for commits on no branch", () => {
+test("commitsMark: a row's words and tooltip, with Spaces' words for a failed check and for commits on no branch", () => {
   for (const branch of ["w", null]) {
-    for (const n of [0, undefined]) expect(commitsMark(n, branch)).toBe(null); // none, or not finished: "clean", as before
+    for (const n of [0, undefined]) expect(commitsMark(n, branch)).toBe(null); // none, or not finished
     expect(commitsMark(null, branch)).toEqual(["commits not checked", "Couldn't check for commits that are only here."]);
     expect(commitsMark(null, branch)[1]).toBe(spaces.keptNote(null, branch));
   }

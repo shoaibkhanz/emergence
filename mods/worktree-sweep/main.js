@@ -50,10 +50,15 @@ export default class WorktreeSweep extends View {
     return { n: p.remove.length + p.skip.length, d: p.skip.length };
   }
 
-  // ↵ on the list: ask, once every ticked count is known.
+  // Whether ↵ and Delete… can ask: something's ticked, and the `status` and commits check of each one ticked have
+  // ended. They always end (exec has a time limit, and a failed one is null).
+  ready() {
+    return this.picked().n > 0 && [...this.ticked].every((k) => k in this.counts && k in this.only);
+  }
+
   ask() {
     const { n, d } = this.picked();
-    if (n && [...this.ticked].every((k) => k in this.counts)) this.asking = choices(n, d);
+    if (this.ready()) this.asking = choices(n, d);
   }
 
   press(what) {
@@ -86,15 +91,21 @@ export default class WorktreeSweep extends View {
     this.dialog.dismiss(true); // went: Open took you there
   }
 
+  // A row's state: its changes (the caution: Delete skips it unless forced), its commits mark, or both. It's "clean"
+  // only once both checks say so, and "…" until then.
+  state(it, i, t) {
+    const n = this.counts[it.key], only = this.only[it.key], mark = commitsMark(only, this.branches[it.key]);
+    if (n === undefined || (n === 0 && only === undefined)) return div().text_color(t.dim).child("…");
+    const part = (el, dot, words) => el.gap(6).items_center().child(div().size(6).rounded(3).bg(dot)).child(words);
+    const changes = n !== 0 && part(h_flex().text_color(t.blocked), t.blocked, n === null ? "couldn't check" : `${n} change${n === 1 ? "" : "s"}`);
+    const commits = mark && part(h_flex().id(`wo-${i}`).text_color(t.muted).tooltip(mark[1]), t.working, mark[0]);
+    if (changes && commits) return h_flex().gap(6).items_center().child(changes).child(div().text_color(t.dim).child("·")).child(commits);
+    return changes || commits || div().text_color(t.dim).child("clean");
+  }
+
   row(it, i, t) {
-    const on = this.ticked.has(it.key), n = this.counts[it.key], mark = commitsMark(this.only[it.key], this.branches[it.key]), cur = i === this.cur && !this.asking;
+    const on = this.ticked.has(it.key), state = this.state(it, i, t), cur = i === this.cur && !this.asking;
     const tag = [it.repo, it.space ? "open" : "", it.archived ? "archived" : ""].filter(Boolean).join(" · ");
-    const changes = n === undefined ? div().text_color(t.dim).child("…")
-      : n === 0 && mark ? h_flex().id(`wo-${i}`).gap(6).items_center().text_color(t.muted).tooltip(mark[1])
-        .child(div().size(6).rounded(3).bg(t.working)).child(mark[0])
-      : n === 0 ? div().text_color(t.dim).child("clean")
-      : h_flex().gap(6).items_center().text_color(t.blocked) // the caution: Delete skips it unless forced
-        .child(div().size(6).rounded(3).bg(t.blocked)).child(n === null ? "couldn't check" : `${n} change${n === 1 ? "" : "s"}`);
     return h_flex().id(`ws-${i}`).h(32).flex_none().px(10).gap(10).items_center().rounded(6).cursor_pointer()
       .when(cur, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { if (!this.asking) { this.cur = i; this.ticked = tick(this.ticked, it.key); cx.notify(); } })
@@ -103,15 +114,14 @@ export default class WorktreeSweep extends View {
         .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(10).text_color(t.solid_foreground))))
       .child(div().flex_shrink(1).min_w(0).truncate().font_medium().text_color(t.foreground).child(it.label))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(tag))
-      .child(div().flex_none().text_size(12).child(changes))
+      .child(div().flex_none().text_size(12).child(state)) // whole: a long name is cut off first
       .child(div().id(`wopen-${i}`).flex_none().px(8).py(2).rounded(5).text_size(12).text_color(t.muted).border_1().border_color(t.input)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); if (!this.asking) this.open(it); }).child("Open"));
   }
 
   render() {
-    const t = theme(), items = props()?.items ?? [], a = this.asking, { n, d } = this.picked();
-    const ready = n > 0 && [...this.ticked].every((k) => k in this.counts);
+    const t = theme(), items = props()?.items ?? [], a = this.asking, { n, d } = this.picked(), ready = this.ready();
     const buttons = a
       ? a.list.map(([label, what], i) => dialogButton(t, `wb${i}`, label, a.sel === i, what === "force", (_e, cx) => { this.press(what); cx.notify(); }))
       : [dialogButton(t, "wb-cancel", "Cancel", false, false, () => this.dialog.dismiss()),

@@ -46,7 +46,7 @@ export function onlyHereCount(r) {
   return Number.isSafeInteger(n) ? n : null;
 }
 
-// A row with no changes: its words and tooltip for that count (Spaces' keptNote's words, unless a branch has them), or
+// A row's commits mark: its words and tooltip for that count (Spaces' keptNote's words, unless a branch has them), or
 // null with none or not finished. `branch`: null when detached.
 export function commitsMark(n, branch) {
   if (n === null) return ["commits not checked", "Couldn't check for commits that are only here."];

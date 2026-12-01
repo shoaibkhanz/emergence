@@ -5,16 +5,35 @@
 import { test, expect, mock, afterAll } from "bun:test";
 import { dirname, join } from "node:path";
 import { writeFileSync } from "node:fs";
-import { stand, colors, count, NO_COUNT } from "../stand-ins.js";
+import { stand, count, NO_COUNT } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
 import { plan } from "./lib.js";
 const { default: WorktreeSweep } = await import("./main.js");
 
-// The stand-ins keep only text: in this file, h_flex (a row's) keeps its tooltips too.
-const tips = [], flat = { ...await import("gpui-base") };
-const tipped = new Proxy(flat.h_flex(), { get: (el, k) => (...a) => { if (k === "tooltip") tips.push(a[0]); el[k](...a); return tipped; } });
-mock.module("gpui-base", () => ({ ...flat, h_flex: () => tipped }));
-afterAll(() => mock.module("gpui-base", () => flat));
+// The stand-ins keep only text, and are one element. In this file, each element is its own: it keeps its calls, as
+// [name, ...arguments], does what when() and map() are given, and keeps tooltips too. A colour is its name.
+const tips = [], kit = { ...await import("gpui-kit") }, flat = { ...await import("gpui-base") };
+const colors = new Proxy({}, { get: (_t, name) => String(name) });
+let made = []; // every element, in order
+function element() {
+  const calls = [], el = new Proxy({ calls }, { get: (me, k) => (k === "calls" ? me.calls : (...a) => {
+    calls.push([k, ...a]);
+    if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
+    if (k === "tooltip") tips.push(a[0]);
+    if (k === "when" && a[0]) a[1](el);
+    if (k === "map") a[0](el);
+    return el;
+  }) });
+  made = [...made, el];
+  return el;
+}
+mock.module("gpui-kit", () => ({ ...kit, div: element, svg: element }));
+mock.module("gpui-base", () => ({ ...flat, h_flex: element, v_flex: element }));
+afterAll(() => { mock.module("gpui-kit", () => kit); mock.module("gpui-base", () => flat); });
+// The last thing given to an element's `name` call, the element with an id, and the one with a text or an element in it.
+const given = (el, name) => el.calls.findLast(([k]) => k === name)?.[1];
+const withId = (id) => made.find((el) => given(el, "id") === id);
+const around = (what) => made.find((el) => within(el).includes(what));
 
 let sent;
 // The dialog with `items` all ticked; `done` once its checks are.
@@ -26,7 +45,25 @@ function opened(items, exec) {
   view.init({}, cx);
   return { view, done: Promise.all(tasks) };
 }
-const drawn = (view) => { stand.said.length = 0; view.render(); return [...stand.said]; };
+const drawn = (view) => { stand.said.length = 0; made = []; view.render(); return [...stand.said]; };
+const within = (el) => el.calls.flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : []));
+const textOf = (el) => (typeof el === "string" ? el : within(el).map(textOf).filter(Boolean).join(" "));
+// A row's state, name and tooltip, as it's drawn (checkbox, name, tag, state, Open).
+function rowOf(view, it, i) {
+  tips.length = 0;
+  made = [];
+  const [, name, , state] = within(view.row(it, i, colors)).map(textOf);
+  return [state, name, tips[0] ?? null];
+}
+// Whether ↵ asks, whether the Delete… button does, and whether it's dimmed and not filled.
+function tries(view) {
+  const cx = { stop_propagation() {}, notify() {} };
+  const asks = (go) => { view.asking = null; drawn(view); go(); const asked = view.asking !== null; view.asking = null; return asked; };
+  const result = { enter: asks(() => view.key({ key: "enter" }, cx)), click: asks(() => given(withId("wb-ask"), "on_click")(null, cx)) };
+  drawn(view);
+  return { ...result, dimmed: given(withId("wb-ask"), "opacity") === 0.5 && given(withId("wb-ask"), "bg") !== "solid" };
+}
+const READY = { enter: true, click: true, dimmed: false }, WAITS = { enter: false, click: false, dimmed: true };
 // What each delete button sends: [key, --force] for each removed, and the labels skipped.
 function sends(view) {
   return Object.fromEntries(view.asking.list.filter(([, what]) => what !== "back").map(([, what]) => {
@@ -80,11 +117,7 @@ const listed = (path, branch) => ({ key: path.split("/").pop(), on: null, path, 
 
 // All a dialog says and does with these ticked: its rows, [words, name, tooltip], the line, the question and the buttons.
 function all(view, items) {
-  const rows = items.map((it, i) => {
-    stand.said.length = tips.length = 0;
-    view.row(it, i, colors);
-    return [stand.said[0], stand.said[1], tips[0] ?? null];
-  });
+  const rows = items.map((it, i) => rowOf(view, it, i));
   const line = drawn(view).find((text) => /^\d+ ticked/.test(text));
   view.ask();
   const says = drawn(view);
@@ -113,7 +146,7 @@ test("real Git: a saved branch that's now detached, with a commit of its own: it
     expect(shown).toEqual({ rows: [["1 on no branch", "feat", LOST_ONE]], line: "1 ticked · 1 with commits on no branch",
       question: "Delete 1? 1 leaves commits on no branch. Their folders go.", ...plainly("left") });
     writeFileSync(join(left, "new.txt"), "new\n");
-    expect(await settled(items, exec)).toEqual({ rows: [["1 change", "feat", null]], line: "1 ticked · 1 with commits on no branch · 1 with uncommitted changes",
+    expect(await settled(items, exec)).toEqual({ rows: [["1 change · 1 on no branch", "feat", LOST_ONE]], line: "1 ticked · 1 with commits on no branch · 1 with uncommitted changes",
       question: "Delete 1? If permanent, 1 leaves commits on no branch. It has uncommitted changes.", ...forced("left", "feat") });
   });
 }, 60000);
@@ -167,7 +200,7 @@ test("real Git: an unknown branch: no commits check, neither kept nor lost, and 
           question: "Delete 1? 1 not checked for commits. Their folders go.", ...plainly(key) }]);
         expect(ran).toEqual(["status"]);
       }
-      expect(await settled(items, answering(exec, "-C", away))).toEqual({ rows: [["couldn't check", label, null]], line: "1 ticked · 1 changed or unchecked · 1 not checked for commits",
+      expect(await settled(items, answering(exec, "-C", away))).toEqual({ rows: [[`couldn't check · ${NOT_CHECKED[0]}`, label, NOT_CHECKED[1]]], line: "1 ticked · 1 changed or unchecked · 1 not checked for commits",
         question: "Delete 1? 1 changed or unchecked. 1 not checked for commits.", ...forced(key, label) });
     }
   });
@@ -191,14 +224,13 @@ test("real Git: two worktrees' reads can finish in either order: neither waits f
       await Bun.sleep(1);
       expect(ran).toEqual({ [fast.key]: order, [slow.key]: order.slice(0, order.indexOf(command) + 1) });
       expect([view.only[fast.key], view.only[slow.key]]).toEqual([1, undefined]);
-      view.ask();
-      expect([command, view.asking !== null]).toEqual([command, command === "rev-list"]); // ↵ waits for every ticked `status`, so for the branches too
-      expect(drawn(view).filter((text) => command !== "rev-list" && /branch(es)? stay/i.test(text))).toEqual([]);
-      view.asking = null;
+      expect([command, tries(view)]).toEqual([command, WAITS]); // for every ticked one's last check, so for its first two
+      view.ticked = new Set([fast.key]);
+      expect([command, tries(view)]).toEqual([command, READY]); // never for an unticked one
       view.ticked = new Set([slow.key]);
       const line = { "symbolic-ref": "1 ticked · 1 with uncommitted changes", status: "1 ticked · 1 with uncommitted changes", "rev-list": "1 ticked" }[command];
       expect(drawn(view)).toContain(line); // not finished: as before
-      expect(drawn(view)).toContain(command === "rev-list" ? "clean" : "…");
+      expect([tries(view), rowOf(view, slow, 0)[0]]).toEqual([WAITS, "…"]);
       view.ticked = new Set(items.map((it) => it.key));
       answer();
       await done;
@@ -256,31 +288,69 @@ test("the rows, the line under them and the question: known counts, commits on n
     const mixed = await shown([[CLEAN, r], [CLEAN, count(2)], [CLEAN, count(0)]]);
     for (const text of ["commits not checked", "2 not merged", "clean", "3 ticked · 1 not checked for commits · 1 with commits only on its branch"]) expect(mixed.list).toContain(text);
     expect(mixed.asking).toContain("Delete 3? 1 not checked for commits. 1 has commits only on its branch, which keeps them. Their folders go.");
-    const both = await shown([[BROKEN, r], [CHANGED, r], [CLEAN, count(1)]]); // status failed too: its own words in the row, as before
-    for (const text of ["couldn't check", "1 change", "1 not merged", "3 ticked · 2 changed or unchecked · 2 not checked for commits · 1 with commits only on its branch"]) expect(both.list).toContain(text);
+    const both = await shown([[BROKEN, r], [CHANGED, r], [CLEAN, count(1)]]); // status failed too: its own words in the row
+    for (const text of ["couldn't check", "1 change", "commits not checked","1 not merged", "3 ticked · 2 changed or unchecked · 2 not checked for commits · 1 with commits only on its branch"]) expect(both.list).toContain(text);
     expect(both.asking).toContain("Delete 3? Delete skips 2 changed or unchecked. 2 not checked for commits. 1 has commits only on its branch, which keeps them.");
   }
 });
 
-test("until a check finishes, it shows what it did before, and nothing says branches stay", async () => {
-  const never = new Promise(() => {}), { view } = checked([[CLEAN, never]]);
-  await Bun.sleep(1);
-  expect(view.counts).toEqual({ k0: 0 });
-  for (const text of ["clean", "1 ticked"]) expect(drawn(view)).toContain(text);
-  view.ask();
-  expect(drawn(view)).toContain("Delete 1 worktree? Their folders go.");
-  const unread = checked([[CLEAN, count(1), never]]).view;
-  await Bun.sleep(1);
-  for (const text of ["…", "1 ticked · 1 with uncommitted changes"]) expect(drawn(unread)).toContain(text);
-  unread.ask();
-  expect([unread.asking, drawn(unread).filter((text) => /branch(es)? stay/i.test(text))]).toEqual([null, []]);
+const NEVER = new Promise(() => {});
+
+test("a row says its changes and its commits mark together, and \"clean\" only once both checks say so", async () => {
+  const [FAIL, AWAY] = [NO_COUNT[0], FAILED[0]], merged = (n) => [`${n} not merged`, `${n} commit${n === 1 ? "" : "s"} only on main: not pushed or merged.`];
+  const rows = [[[NEVER, count(0)], "…"], [[CLEAN, NEVER], "…"], [[CLEAN, NEVER, DETACHED], "…"], [[CLEAN, count(0), NEVER], "…"],
+    [[CLEAN, count(0)], "clean"], [[CLEAN, count(0), DETACHED], "clean"], [[CLEAN, count(2)], ...merged(2)], [[CLEAN, count(1), DETACHED], "1 on no branch", LOST_ONE],
+    ...[FAIL, AWAY].flatMap((r) => [[[CLEAN, r], ...NOT_CHECKED], [[CLEAN, count(1), r], ...NOT_CHECKED]])];
+  for (const [checks, words, tip] of rows) for (const [status, changes] of [[CLEAN], [CHANGED, "1 change"], [BROKEN, "couldn't check"], [AWAY, "couldn't check"]]) {
+    const [was, ...rest] = checks, { view } = checked([[was === CLEAN ? status : was, ...rest]]), item = { key: "k0", label: "w0" };
+    await Bun.sleep(1);
+    // With changes, "clean" goes, and so does an unfinished commits check's "…"; an unfinished branch read or status is always "…".
+    const waits = was === NEVER || rest[1] === NEVER, all = changes && !waits ? [changes, ...(["clean", "…"].includes(words) ? [] : [words])].join(" · ") : words;
+    expect([checks, changes, rowOf(view, item, 0)]).toEqual([checks, changes, [all, "w0", tip ?? null]]);
+    const dots = made.filter((el) => given(el, "rounded") === 3 && given(el, "size") === 6).map((el) => [given(el, "bg"), given(around(el), "text_color")]);
+    expect(dots).toEqual([...(changes && !waits ? [["blocked", "blocked"]] : []), ...(tip ? [["working", "muted"]] : [])]);
+    expect([made.find((el) => given(el, "tooltip"))?.calls.some(([k, text]) => k === "child" && text === words) ?? false]).toEqual([tip !== undefined]); // the tooltip is the mark's
+  }
+});
+
+test("in a row, a long name is cut off first, with an ellipsis: its state never is", async () => {
+  const { view, done } = checked([[CHANGED, count(1), DETACHED]]);
+  await done;
+  rowOf(view, { key: "k0", label: "w0" }, 0);
+  expect(around("w0").calls.filter(([k]) => /flex|w$|truncate|overflow/.test(k))).toEqual([["flex_shrink", 1], ["min_w", 0], ["truncate"]]);
+  for (let el = around("1 change"); el !== withId("ws-0"); el = around(el)) {
+    expect(el.calls.filter(([k]) => /^(w|max_w|min_w|size|truncate|overflow_\w+|text_ellipsis|flex_(1|auto|initial|shrink\w*))$/.test(k))).toEqual([]);
+    if (around(el) === withId("ws-0")) expect(el.calls).toContainEqual(["flex_none"]);
+  }
+});
+
+test("↵ and Delete… wait for each ticked worktree's `status` and commits check, however they end, and never for an unticked one's", async () => {
+  const ends = { "symbolic-ref": [ON, DETACHED, { code: 128, stdout: "", stderr: "fatal" }, FAILED[0]], status: [CLEAN, CHANGED, BROKEN, FAILED[0]], "rev-list": [count(0), count(1), ...FAILED] };
+  for (const [at, command] of [[2, "symbolic-ref"], [0, "status"], [1, "rev-list"]]) for (const end of ends[command]) {
+    let answer, fail;
+    const late = new Promise((go, no) => { answer = go; fail = no; }), slow = [CLEAN, count(0), ON].with(at, late), { view, done } = checked([[CLEAN, count(0)], slow]);
+    await Bun.sleep(0);
+    const waits = [[["k0", "k1"], WAITS], [["k1"], WAITS], [["k0"], READY], [[], WAITS]];
+    for (const [ticked, expected] of waits) {
+      view.ticked = new Set(ticked);
+      expect([command, ticked, tries(view)]).toEqual([command, ticked, expected]);
+      expect(drawn(view).filter((text) => /branch(es)? stay/i.test(text))).toEqual([]);
+    }
+    if (end instanceof Error) fail(end);
+    else answer(end);
+    await done;
+    for (const ticked of [["k0", "k1"], ["k1"], ["k0"]]) {
+      view.ticked = new Set(ticked);
+      expect([command, end, ticked, tries(view)]).toEqual([command, end, ticked, READY]); // never stuck
+    }
+  }
 });
 
 test("neither the branch nor the commits check, whatever they say, changes a button, selection, skip or --force", async () => {
   // The buttons and the selected one, then what each delete button sends.
   const outcome = async (status, only, ...heads) => {
-    const { view } = checked([[CLEAN, only, heads[0]], [status, only, heads[1]]]);
-    await Bun.sleep(1); // not `done`: one check never finishes
+    const { view, done } = checked([[CLEAN, only, heads[0]], [status, only, heads[1]]]);
+    await done;
     view.ask();
     return { asking: view.asking, sends: sends(view) };
   };
@@ -288,7 +358,7 @@ test("neither the branch nor the commits check, whatever they say, changes a but
   const changed = { asking: { list: [["Delete permanently, including 1 with changes", "force"], ["Back", "back"], ["Delete 1 clean", "delete"]], sel: 1 },
     sends: { force: { remove: [["k0", false], ["k1", true]], skip: [] }, delete: { remove: [["k0", false]], skip: ["w1"] } } };
   const heads = [ON, DETACHED, NO_HEAD[0], NO_HEAD[3]];
-  for (const only of [count(0), count(1), count(3), new Promise(() => {}), FAILED[0], FAILED[1]]) for (const one of heads) for (const two of heads) {
+  for (const only of [count(0), count(1), count(3), FAILED[0], FAILED[1]]) for (const one of heads) for (const two of heads) {
     expect(await outcome(CLEAN, only, one, two)).toEqual(clean);
     for (const status of [CHANGED, BROKEN]) expect(await outcome(status, only, one, two)).toEqual(changed);
   }
