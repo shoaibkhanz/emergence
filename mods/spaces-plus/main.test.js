@@ -164,6 +164,17 @@ test("every read and delete runs on the worktree's own machine", async () => {
   expect(ran).toEqual(onBox("--show-toplevel", "--git-common-dir", "symbolic-ref", "rev-list", "list", "for-each-ref", "for-each-ref", "rev-parse"));
 });
 
+test("delete's and archive's reads start with the option that keeps Git out of a folder's own Git files", async () => {
+  const ran = [], words = ["symbolic-ref", "status", "rev-list"], out = { "symbolic-ref": "refs/heads/x\n", status: "", "rev-list": "0\n" };
+  const { view } = spacesIn(async (_cmd, args) => {
+    const word = words.find((w) => args.includes(w));
+    ran.push([...args.slice(0, 2), word]);
+    return { code: 0, stdout: out[word], stderr: "" };
+  });
+  for (const kind of ["delete", "archive"]) await view.ask(kind, { on: null, path: "/w", label: "w", space: null, branch: "x" }, {});
+  expect(ran).toEqual([...words, ...words].map((word) => ["-c", "safe.bareRepository=explicit", word]));
+});
+
 test("two asked at once: each opens when its checks finish, but an older one never replaces a newer one", async () => {
   const outcome = async (slow, command) => { // `command` in the worktree `slow` answers last
     let answer;

@@ -388,6 +388,20 @@ test("every read runs on the worktree's own machine, and so will its delete", as
   }
 });
 
+test("every read starts with the option that keeps Git out of a folder's own Git files, and an unknown branch is missing, never detached", async () => {
+  const answers = { "symbolic-ref": ON, status: CLEAN, "rev-list": count(0) }, words = Object.keys(answers), ran = [];
+  const one = [{ key: "k", on: null, path: "/nowhere/w", label: "w", branch: null }];
+  await opened(one, async (_cmd, args) => {
+    const word = words.find((w) => args.includes(w));
+    ran.push([...args.slice(0, 2), word]);
+    return answers[word];
+  }).done;
+  expect(ran).toEqual(words.map((word) => ["-c", "safe.bareRepository=explicit", word]));
+  const { view, done } = opened(one, async (_cmd, args) => (args.includes("symbolic-ref") ? { code: 128, stdout: "", stderr: "fatal" } : CLEAN));
+  await done;
+  expect([view.branches, view.only]).toEqual([{}, { k: null }]); // null would say that it's detached
+});
+
 // The stand-ins can't lay anything out, so these two hold the calls that decide it: what's drawn is checked by hand.
 test("the line and the question are at least two lines tall and grow, so no words are cut off, and the list gives up the room", async () => {
   const { view, done } = checked([[CLEAN, count(1), DETACHED], [CHANGED, count(1)]]);
