@@ -66,7 +66,10 @@ export async function defaultBase(git) {
 
 async function mergeCheck(git, baseOid, headOid) {
   const pair = [baseOid, headOid];
-  if ((await git(["merge-tree", "--write-tree", "--quiet", ...pair])).code !== 1) return null; // 0 clean, anything else unknown
+  const { code } = await git(["merge-tree", "--write-tree", "--quiet", ...pair]);
+  // 128: Git couldn't finish (files a partial clone lacks, say), which can change without new commits. So it isn't kept.
+  if (code === 128) throw new Error("git merge-tree exited 128");
+  if (code !== 1) return null; // 0 clean, anything else unknown (129: this Git can't)
   try {
     const r = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ...pair]);
     // the first field is the tree's ID, then one per file
@@ -74,8 +77,8 @@ async function mergeCheck(git, baseOid, headOid) {
   } catch { return { files: 0 }; } // the first call already showed a conflict
 }
 
-// Would head conflict with base? Committed work only. Once per pair of commit IDs, because the check can add loose objects
-// to .git: `cache` keeps the promises (so callers share one check), 200 pairs, the oldest out first.
+// Would head conflict with base? Committed work only. Once per pair of commit IDs (but again if Git couldn't finish),
+// because the check can add loose objects to .git: `cache` keeps the promises (so callers share one check), 200 pairs, the oldest out first.
 export function conflictsWith(git, baseOid, headOid, cache) {
   if (baseOid === headOid) return Promise.resolve(null);
   const key = `${baseOid} ${headOid}`;
