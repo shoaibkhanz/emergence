@@ -354,7 +354,7 @@ describe("with diff.suppressBlankEmpty, every row and line number is the same as
   }, 20000);
 });
 
-test.each([["U+2028", " "], ["a lone CR", "\r"]])("%s in the function name in a hunk's header: its lines are there, with their own numbers", async (what, ch) => {
+test.each([["U+2028", "\u{2028}"], ["a lone CR", "\r"]])("%s in the function name in a hunk's header: its lines are there, with their own numbers", async (what, ch) => {
   const dir = repo(`header ${what}`), name = `function a${ch}b() {`, plain = "function c() {";
   // The name is in both headers of `both`, and only in the second of `second`.
   const text = (at, changed) => Array.from({ length: 40 }, (_, i) => `${i + 1 === at ? name : i ? `\t${changed && [10, 30].includes(i + 1) ? "new " : ""}${i + 1}` : plain}\n`).join("");

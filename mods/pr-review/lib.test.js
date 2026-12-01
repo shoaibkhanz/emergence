@@ -235,7 +235,7 @@ test("parseDiff: git's quoted names (octal UTF-8) and the tab after a name with 
     ["added", null, "docs/new file é.md"], ["renamed", "CLAUDE.md", "docs/CLAUDE guide.md"], ["modified", "my notes.md", "my notes.md"], ["modified", 'q"t\\ab.md', 'q"t\\ab.md']]);
 });
 
-test.each([["U+2028", " "], ["U+2029", " "], ["a lone CR", "\r"], ["U+0085", "\u0085"], ["U+FEFF", "﻿"]])(
+test.each([["U+2028", "\u{2028}"], ["U+2029", "\u{2029}"], ["a lone CR", "\r"], ["U+0085", "\u{85}"], ["U+FEFF", "\u{feff}"]])(
   "parseDiff: %s is like any other character, in a hunk header or a line, and at its start or end", (_what, ch) => {
     for (const text of [`a${ch}b`, `${ch}a`, `a${ch}`, ch]) {
       const lines = ["@@ -1,3 +1,3 @@ x", ` ${text}`, `-${text}`, `+${text}`, " x", `@@ -9,2 +19,2 @@ ${text}`, ` ${text}`, `-${text}`, `+${text}`, `@@ -29 +39 @@${text}`, `-${text}`, `+${text}`];
