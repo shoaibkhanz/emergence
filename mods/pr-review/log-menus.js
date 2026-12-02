@@ -63,7 +63,7 @@ export const logMenus = {
         .border_color(lu.searching ? t.accent : t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); lu.searching = true; lu.menu = null; })
         .child(icon("search").size(13).flex_none().text_color(t.dim))
         .child(Input.new(lu.query).id("log-query").flex_1().h_full().text_size(12)))
-      .child(this.link(t, "log-goto", "Go to", (cx) => this.logSearch(cx, ++lu.seq)))
+      .child(this.link(t, "log-goto", "Go to", (cx) => { lu.seq++; this.logSearch(cx); }))
       .when(set, (el) => el.child(this.link(t, "log-clear", "Clear filters", (cx) => this.logClear(cx))));
   },
 

@@ -9,19 +9,17 @@
 // (log-detail.js).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { agents, exec, panes } from "herdr";
+import { agents, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
-import { READ } from "./git-read.js";
 import { labelsOf } from "./log-lib.js";
 import { findCommit } from "./log-read.js";
-import { BLANK, logLive } from "./log-live.js";
+import { BLANK, LOST, logLive } from "./log-live.js";
 import { logMenus } from "./log-menus.js";
 import { detailView } from "./log-detail.js";
 import { ROW_H, laneColors, logRow, treeWidth } from "./log-draw.js";
 import { URGENT, reason } from "./ui.js";
 
 const TYPING_MS = 350; // typed text filters once typing pauses this long
-const LIMIT_MS = 30000;
 const ID_TEXT = /^[0-9a-f]{4,64}$/i; // text that could be a commit ID, which findCommit checks
 const STEP = { up: -1, down: 1 };
 
@@ -34,10 +32,10 @@ export const logView = {
   initLog(cx) {
     logLive.initLog.call(this, cx);
     this.initDetail();
-    const lu = (this.logUi = { menu: null, searching: false, seq: 0, goto: null, error: null, reveal: null,
+    const lu = (this.logUi = { menu: null, searching: false, seq: 0, find: null, goto: null, error: null, reveal: null,
       query: InputState.new({ placeholder: "Text or commit ID" }), menuQ: InputState.new({ placeholder: "Filter" }), scroll: VirtualListScrollHandle.new() });
-    lu.query.on("change", (_e, cx) => { const seq = ++lu.seq; cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx, seq)); });
-    lu.query.on("submit", (_e, cx) => { this.logSearch(cx, ++lu.seq); cx.notify(); });
+    lu.query.on("change", (_e, cx) => { const seq = ++lu.seq; lu.find = null; cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx)); });
+    lu.query.on("submit", (_e, cx) => { lu.seq++; this.logSearch(cx); cx.notify(); });
     lu.menuQ.on("change", (_e, cx) => cx.notify());
     lu.menuQ.on("submit", (_e, cx) => { this.logMenuEnter(cx); cx.notify(); });
   },
@@ -45,7 +43,7 @@ export const logView = {
   // Its tab is picked, or another is: what the keyboard was doing here ends. It can run in a draw, so it only sets.
   logShow(on, cx) {
     this.followWorktree(on, cx);
-    if (!on) Object.assign(this.logUi, { menu: null, searching: false });
+    if (!on) Object.assign(this.logUi, { menu: null, searching: false, find: null });
   },
 
   // ---- drawing ----
@@ -195,32 +193,40 @@ export const logView = {
 
   // ---- search ----
 
-  // The typed text: a commit's ID is found and picked (if it's listed); anything else filters by its text. One search at
-  // a time, and an older one is dropped. Git runs only from an event, and while the log is drawn, on the same worktree.
-  logSearch(cx, seq) {
-    const lu = this.logUi, text = lu.query.value(), at = this.changesPane.cur?.id, log = this.log;
-    if (!at || !log || !this.logWanted()) return;
+  // The typed text: a commit's ID is searched for (logFind), and anything else filters by its text. It's asked for only
+  // from an event, while the log is drawn.
+  logSearch(cx) {
+    const lu = this.logUi, text = lu.query.value();
+    if (!this.changesPane.cur || !this.log || !this.logWanted()) return;
     Object.assign(lu, { goto: null, error: null });
     if (!ID_TEXT.test(text)) return void this.logFilter({ text }, cx);
-    if (this.logPane.run) return void cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx, seq)); // after the read
-    const same = () => { const now = this.changesPane.cur?.id; return seq === lu.seq && this.logWanted() && now?.repo === at.repo && now.machine === at.machine; };
-    const git = (args) => {
-      if (!same()) throw new Error("This search isn't wanted any more");
-      return exec("git", [...READ, ...args], { cwd: at.repo, on: at.machine, timeout: LIMIT_MS });
-    };
-    cx.spawn(async (cx) => {
-      let oid;
-      try { oid = await findCommit(git, text); } catch (e) { if (same()) { lu.error = reason(e); cx.notify(); } return; }
-      if (!same()) return;
-      const { filter, data } = this.log;
-      if (!oid) this.setLog({ filter: { ...filter, text } }, cx);
-      else {
-        Object.assign(lu, { goto: oid, reveal: oid });
-        this.logDetails.opened = oid;
-        if (filter.text) this.setLog({ filter: { ...filter, text: "" }, picked: oid }, cx); // the read keeps it only if it's listed
-        else if (data?.rows.some((row) => row.oid === oid)) this.setLog({ picked: oid }, cx);
-      }
-      cx.notify();
-    });
+    lu.find = { text };
+    this.logWake(cx);
+  },
+
+  // A search for a commit's ID, as a step of the log's own read (log-live.js), so it never runs beside the log's other
+  // commands. One at a time: a newer search, typing or a tab switch replaces one that hasn't started, and drops the
+  // answer of one that has. Once found, it's picked if it's listed.
+  async logFind(run, cx) {
+    const lu = this.logUi, find = lu.find;
+    run.still = () => lu.find === find;
+    run.lost = () => { if (lu.find === find) Object.assign(lu, { find: null, error: LOST }); };
+    const { git } = this.logGit(run, this.changesPane.cur.id, cx);
+    let oid, error = null;
+    try { oid = await findCommit(git, find.text); } catch (e) { error = reason(e); }
+    if (this.logPane.run !== run || !this.logOk(run)) return;
+    lu.find = null;
+    if (error) lu.error = error;
+    else if (!oid) this.setLog({ filter: { ...this.log.filter, text: find.text } }, cx);
+    else this.logGoTo(oid, cx);
+    cx.notify();
+  },
+
+  logGoTo(oid, cx) {
+    const { filter, data } = this.log;
+    Object.assign(this.logUi, { goto: oid, reveal: oid });
+    this.logDetails.opened = oid;
+    if (filter.text) this.setLog({ filter: { ...filter, text: "" }, picked: oid }, cx); // the read keeps it only if it's listed
+    else if (data?.rows.some((row) => row.oid === oid)) this.setLog({ picked: oid }, cx);
   },
 };

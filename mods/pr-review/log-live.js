@@ -10,7 +10,8 @@
 //   that failed. A read that ends, even with an error, isn't run again by itself for the same ones, unless looks keep
 //   failing: then it runs every 30 s, counted from the later of its end and the first failed look. One that's dropped
 //   doesn't count.
-// - When neither is due, the same read does what a picked commit's details need (log-detail.js), one at a time.
+// - When neither is due, the same read runs Go to's search (log-view.js), then does what a picked commit's details need
+//   (log-detail.js), one at a time.
 // - Before each command and after each pause, the read must still be wanted: the log drawn, the same worktree, and for
 //   readLog the same print, filter, limit and Refresh. Once it isn't, it never is again: none of its commands start,
 //   and nothing it found is kept, since a read that's refused a command can still end with what's left unknown.
@@ -33,11 +34,14 @@ export const LIMIT = 1000; // commits read at first, and at least: the agent fil
 export const LOST = "Git didn't answer. Try again.";
 const OLD = "This read isn't wanted any more";
 export const BLANK = Object.freeze({ refs: Object.freeze([]), author: null, agent: false, since: null, path: null, text: "" });
+// Git commands at once for one copy: the log's and Changes' folder check (changes-read.js), which its tab starts too.
+export const AT_ONCE = 4;
 
 const keyOf = ({ repo, machine }) => JSON.stringify([machine ?? null, repo]);
 const limitOf = (limit) => (Number.isInteger(limit) ? Math.min(COMMITS - 1, Math.max(LIMIT, limit)) : LIMIT);
 const newState = () => ({ filter: BLANK, limit: LIMIT, picked: null, data: null, loading: false, error: null, lookError: null });
-const newRun = (waiting = false) => ({ since: Date.now(), dead: false, waiting, still: () => true, lost: () => {} });
+// busy: how many of its commands are running.
+const newRun = (waiting = false) => ({ since: Date.now(), dead: false, waiting, busy: 0, still: () => true, lost: () => {} });
 // The picked row if it's still listed, else the first commit.
 const keep = (picked, rows) => (rows.some(({ oid }) => oid === picked) ? picked : rows.find((row) => !row.uncommitted)?.oid ?? null);
 
@@ -112,8 +116,8 @@ export const logLive = {
     cx.spawn((cx) => this.logPass(run, cx));
   },
 
-  // "look", "read", then what a commit's details need (log-detail.js detailNext), or null, for the worktree shown now.
-  // (abs: the clock can be set back.)
+  // "look", "read", "find" (Go to's search, log-view.js logFind), then what a commit's details need (log-detail.js
+  // detailNext), or null, for the worktree shown now. (abs: the clock can be set back.)
   logNext() {
     const lp = this.logPane, repo = lp.repoOf.get(keyOf(this.changesPane.cur.id)), was = repo && lp.looks.get(repo);
     const gap = lp.away ? EVERY_MS : Math.max(EVERY_MS, SHARE * (was?.took ?? 0));
@@ -121,7 +125,7 @@ export const logLive = {
     const read = lp.read.get(repo), now = this.logFor(repo);
     if (read?.print !== now.print || read.rest !== now.rest) return "read";
     if (was.failing !== null && Math.abs(Date.now() - Math.max(read.end, was.failing)) >= AGAIN_MS) return "read";
-    return this.detailNext();
+    return this.logUi.find ? "find" : this.detailNext();
   },
 
   // What a read of that repo is for: look's print (compared as it is, as it holds every ref), and the rest.
@@ -142,7 +146,8 @@ export const logLive = {
         if (!this.logWanted()) return void (lp.away = true);
         const next = this.logNext();
         if (!next) return;
-        await (next === "look" ? this.logLook(run, cx) : next === "read" ? this.logRead(run, cx) : this.detailRead(next, run, cx));
+        const step = { look: this.logLook, read: this.logRead, find: this.logFind }[next];
+        await (step ? step.call(this, run, cx) : this.detailRead(next, run, cx));
       }
     } finally {
       if (lp.run === run) lp.run = null;
@@ -155,17 +160,28 @@ export const logLive = {
     return !run.dead;
   },
 
-  // The `git` and `pause` that look and readLog are given, for that worktree.
+  // The `git` and `pause` that look and readLog are given, for that worktree. A command waits its turn while AT_ONCE of
+  // the copy's are running, or Changes' folder check is waiting to run (gitBusy).
   logGit(run, { repo, machine }, cx) {
     const step = () => { if (this.logPane.run === run) run.since = Date.now(); };
     const check = () => { if (!this.logOk(run)) throw new Error(OLD); step(); };
     return {
       git: async (args) => {
         check();
-        try { return await exec("git", [...READ, ...args], { cwd: repo, on: machine, timeout: LIMIT_MS }); } finally { step(); }
+        while (this.gitBusy() >= AT_ONCE) { await cx.sleep(FRAME_MS); check(); }
+        run.busy++;
+        try { return await exec("git", [...READ, ...args], { cwd: repo, on: machine, timeout: LIMIT_MS }); } finally { run.busy--; step(); }
       },
       pause: async () => { await cx.sleep(0); check(); },
     };
+  },
+
+  // This copy's Git commands that are running, and those Changes' folder check is waiting to run. A dropped read's have
+  // all ended before the next read starts, and a lost one's were ended by Herdr's limit. So were the folder check's when
+  // its lane loses its token.
+  gitBusy() {
+    const folder = this.changesPane.lanes.folder.token;
+    return (this.logPane.run?.busy ?? 0) + (folder?.busy ?? 0) + (folder?.wants ?? 0);
   },
 
   async logLook(run, cx) {

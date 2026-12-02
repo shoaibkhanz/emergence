@@ -7,6 +7,7 @@
 import { exec, focused, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
 import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
+import { AT_ONCE } from "./log-live.js";
 
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
 const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
@@ -218,14 +219,18 @@ export const changesReads = {
   },
 
   // A pin ends when that's another worktree than when it was set, but only if the folder, or the repo found there, isn't
-  // the same as at the last check.
+  // the same as at the last check. Its one or two commands wait their turn while the log's are running (log-live.js
+  // gitBusy), and the lane isn't lost while they wait.
   async readFolder(folder, current, cx) {
-    const c = this.changesPane, [machine, dir] = JSON.parse(folder);
+    const c = this.changesPane, [machine, dir] = JSON.parse(folder), lane = c.lanes.folder, mine = lane.token;
     c.asked = folder;
     await cx.sleep(FRAME_MS);
-    const { pin } = c, from = pin?.from, here = topOf(current, { dir, machine });
-    const there = !from ? {} : keyOf(from.machine, from.dir) === folder ? here : topOf(current, from);
-    const [home, was] = await Promise.all([here, there]);
+    const { pin } = c, from = pin?.from, fromHere = !from || keyOf(from.machine, from.dir) === folder;
+    mine.wants = fromHere ? 1 : 2;
+    while (this.gitBusy() > AT_ONCE) { await cx.sleep(FRAME_MS); if (!current()) return; lane.since = Date.now(); }
+    Object.assign(mine, { busy: mine.wants, wants: 0 });
+    const here = topOf(current, { dir, machine }), there = !from ? {} : fromHere ? here : topOf(current, from);
+    const [home, was] = await Promise.all([here, there]).finally(() => { mine.busy = 0; });
     if (!current()) return;
     if (home.error) return this.showError(c, "folder", home.error, cx);
     const same = c.homeOf === folder && c.home.root === home.root;
