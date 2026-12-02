@@ -437,6 +437,17 @@ test("hidden lines from a file whose folder a plain git switch made a link to ou
   expect(line4(ROUND2_CAT, "./sub/f", dir)).toBe("SECRET 4");
 }, 30000);
 
+test("hidden lines from a repo whose top folder is named like a pattern: a folder swapped for a link to a neighbour the pattern matches isn't read", async () => {
+  const from = repo("pattern origin"), dir = join(home, "re*po"), neighbour = join(home, "rexpo");
+  put(neighbour, { "sub/f": SECRETS });
+  put(from, { "sub/f": LINES(30, "base"), "in/g": LINES(30, "base") });
+  commit(from);
+  git(home, "clone", "-q", `file://${from}`, dir);
+  put(dir, { "sub/f": LINES(30, "changed"), "in/g": LINES(30, "changed") });
+  const swap = () => { rmSync(join(dir, "sub"), { recursive: true }); symlinkSync(join(neighbour, "sub"), join(dir, "sub")); };
+  expect(await hiddenAfter(dir, swap)).toEqual([{ "in/g": READ, "sub/f": NOT_READ }, ["./in/g", "./sub/f"], []]);
+}, 30000);
+
 test("hidden lines from folders named with a space or a final newline: each is that folder, and one swapped for a link to outside the repo isn't read", async () => {
   const from = repo("names origin"), dir = join(home, "names"), outside = join(home, "names-outside"), files = ["a b/c d", "d/f", "d\n/f"];
   put(outside, { f: SECRETS });

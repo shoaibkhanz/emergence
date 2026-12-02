@@ -351,6 +351,7 @@ describe("the worktree picker", () => {
     draw();
     await click("changes-worktree");
     expect([rows().length, rows()[199], rows()[200], rows()[199].at(0)]).toEqual([201, ["✓", "shop-700", "detached HEAD"], ["800 more"], "✓"]);
+    expect(lit()).toEqual([["✓", "shop-700", "detached HEAD"]]); // exactly one drawn row, the open one
     expect([await key("enter"), c().cur.name]).toEqual([true, "shop-700"]);
     await click("changes-worktree");
     expect([await key("down"), await key("enter"), c().cur.name]).toEqual([true, true, "shop"]); // the next drawn row wraps to the first
@@ -382,6 +383,15 @@ describe("the worktree picker", () => {
       view.readChanges("list", cx);
       await settle();
       expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached HEAD"]]]);
+      expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
+    });
+    test("opening it again after ↓ and Escape: the highlight is back on the open one, and Enter keeps it", async () => {
+      await openAt("/w5");
+      await click("changes-worktree");
+      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached HEAD"]]]);
+      await key("escape");
+      await click("changes-worktree");
+      expect(lit()).toEqual([["✓", "w5", "detached HEAD"]]);
       expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
     });
     test.each([[null, ["/w5"]], ["down", ["/w5", "/w6"]]])("the open worktree goes too (after %p): nothing is highlighted, Enter does nothing, and the picker stays open", async (keys, gone) => {
