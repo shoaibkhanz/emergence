@@ -157,9 +157,11 @@ export const prView = {
 
   // The Git log with only the PR's branch here (lib logRef) in its Branch filter, at the PR's head commit. With none, a
   // note under the header instead: nothing is run or fetched. If that branch isn't at the head, one read asks which of
-  // its refs hold the head, as the log would otherwise pick another commit; with none, a note says to fetch.
+  // its refs hold the head, as the log would otherwise pick another commit; with none, a note says to fetch. The head is
+  // the one the diff was read at (d.at, re-read every 5 s), else the PR list's, which can be 30 s old.
   showInLog(s, pr, cx) {
-    const refs = s.here?.refs ?? [], ref = logRef(pr, refs), d = s.diffs.get(pr.number) ?? {}, oid = pr.headRefOid;
+    const d = s.diffs.get(pr.number) ?? {}, oid = FULL_ID.test(d.at ?? "") ? d.at : pr.headRefOid;
+    const refs = s.here?.refs ?? [], ref = logRef({ ...pr, headRefOid: oid }, refs);
     d.logNote = ref ? null : NOT_HERE;
     if (!ref) return;
     if (refs.some((r) => r.ref === ref && r.oid === oid)) return void this.openLog(s, { ref, oid }, cx);
