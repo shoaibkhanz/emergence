@@ -128,6 +128,23 @@ test("the Branch menu: its groups, a detached worktree's whole commit ID, refs k
   expect(words(byId(draw(), "log-filter-branch"))).toEqual(["2 branches"]);
 });
 
+test("with more refs than a menu lists, it lists the first 200 that match, in order, and reads no more names than it needs", async () => {
+  const refs = [...Array.from({ length: 600 }, (_, i) => `refs/heads/b${i}`), "refs/remotes/origin/b1"];
+  await open({ branches: refs.map((ref) => `${ref}\0commit\0${ID(1)}\0\0\n`).join("") });
+  let reads = 0;
+  for (const b of view.log.data.branches) {
+    const { name } = b;
+    Object.defineProperty(b, "name", { get: () => { reads++; return name; } });
+  }
+  await press("log-filter-branch");
+  reads = 0;
+  const all = menu(), drawn = reads;
+  view.logUi.menuQ.type("b");
+  const typed = menu();
+  expect([all.length, all.slice(0, 5), all.slice(-1), drawn < refs.length]).toEqual([4 + 199, ["Worktrees", "shop", "main · No changes", "Branches", "b0"], ["b198"], true]);
+  expect([typed.length, typed.slice(0, 2), typed.slice(-1)]).toEqual([1 + 200, ["Branches", "b0"], ["b199"]]); // not the worktree, nor origin/b1
+});
+
 test("a ref that's gone is an error, and stays in the filter: the log never shows more than was asked for", async () => {
   await open();
   view.setLog({ filter: { ...BLANK, refs: ["refs/heads/gone"] } }, cx);

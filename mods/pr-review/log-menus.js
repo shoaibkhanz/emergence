@@ -63,7 +63,16 @@ export const logMenus = {
     const f = log.filter, typed = this.logUi.menuQ.value().toLowerCase(), data = log.data;
     const refItem = (group, ref, text, detail) => ({ group, text, detail, on: f.refs.includes(ref),
       pick: (cx) => this.logFilter({ refs: f.refs.includes(ref) ? f.refs.filter((r) => r !== ref) : [...f.refs, ref] }, cx) });
-    const kind = (k, group) => (data.branches ?? []).filter((b) => b.kind === k).map((b) => refItem(group, b.ref, b.name));
+    const fits = (text) => text.toLowerCase().includes(typed);
+    // Each kind's first MOST that match, as a clone can have 100,000 refs and the menu is drawn at each keystroke.
+    const kind = (k, group) => {
+      const found = [];
+      for (const b of data.branches ?? []) {
+        if (found.length === MOST) break;
+        if (b.kind === k && fits(b.name)) found.push(refItem(group, b.ref, b.name));
+      }
+      return found;
+    };
     const prs = () => (data.branches ? this.logDetails.forges.get(this.logRepo())?.open ?? [] : []).map(({ number, title, headRefOid }) => {
       const at = headsOf(data.branches).get(headRefOid), text = `#${number} ${title}`;
       return at ? refItem("Pull requests", at.ref, text, short(at.ref)) : { group: "Pull requests", text, detail: NO_BRANCH, on: false, pick: null };
@@ -78,7 +87,7 @@ export const logMenus = {
     ] : name === "date" ? [{ text: "Any time", days: null }, ...DATES.map(([text, days]) => ({ text, days }))]
       .map(({ text, days }) => ({ group: "", text, on: false, pick: (cx) => this.logFilter({ since: days === null ? null : text }, cx) })) // its time is worked out at each read
       : f.path ? [{ group: "", text: "Any path", on: false, pick: (cx) => this.logFilter({ path: null }, cx) }] : [];
-    return (name === "date" || name === "path" ? items : items.filter(({ text }) => text.toLowerCase().includes(typed))).slice(0, MOST);
+    return (name === "date" || name === "path" ? items : items.filter(({ text }) => fits(text))).slice(0, MOST);
   },
 
   // Enter in a menu's box: Path and Author take what's typed (an author's matches part of a name), Branch the first item
