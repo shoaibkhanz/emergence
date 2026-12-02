@@ -717,10 +717,10 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
     Changes' status, worktree list and diff take no turn, so on its tab up to five can run at once, 10 s each.
 - **First rows.** A repo's first read shows its rows before the Branch menu's refs, as a window's count of how far each
   branch is behind can take as long again. Until then the menu says "Loading the branches…" and no conflict check starts.
-- **The forge.** A task of its own beside the read, so a slow `gh` or `glab` holds up nothing else: one at a time,
-  once per repo and Refresh, while the log shows. `findForge` (its one Git command waits its turn), then GitHub's newest
-  100 merged pull requests (`gh pr list --state merged`) for the merged labels, and in a window the open ones (30 s),
-  and it gives Open on the web. With no step for 35 s, it's lost.
+- **The forge.** Its own task beside the read, so a slow `gh` or `glab` holds up nothing: one at a time, once per repo
+  and Refresh, while the log shows. `findForge` (its Git command waits its turn), GitHub's newest 100 merged pull
+  requests for their labels, then the open ones (30 s) for labels, the Branch menu's Pull requests group (picked by a
+  branch here at the head; else not clickable) and a window's list. It gives Open on the web; no step for 35 s is lost.
 - **Drawing** (`log-draw.js`, `lanes` in `log-lib.js`). Rows are 28 px, drawn only on screen (`v_virtual_list`).
   - Lane 0 is only for the default branch while its newest commit is listed. A branch keeps its lane down to the
     commit it joins, and only a commit's first 64 different parents get lines. Only 8 places are drawn: the last, dimmed,
@@ -728,12 +728,13 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   - Lane colours are `#d6d6da`, then `#92b4ff`, `#c3a5cc` and `#8dc0b6` in turn on a dark background, else the theme's
     `foreground`, `ansi4`, `ansi5` and `ansi6`. A merge is a ring with a muted subject. An uncommitted row's ring and
     lines are dashed.
-  - Labels: a worktree's (its branch, or its folder when detached, with its agent's state), branches, merged pull
-    requests, remote branches, tags, then Not pushed. At most three, then "+N" with the rest in its tooltip.
+  - Labels: a worktree's (its branch, or its folder when detached, with its agent's state), branches, merged then open
+    pull requests, remote branches, tags, then Not pushed. At most three, then "+N" with the rest in its tooltip.
   - Text is cut at 300 characters, and control characters, bidi controls and line separators are written out as
     escapes, in rows, tooltips, details and errors.
   - Lines show with no filter or only the Branch filter. Any other filter, or text, leaves out parents: a dot, no lines.
 - **Details** (`log-detail.js`), read only for a commit a person picked. `git show -s --format=%B` for the message,
+  the row's author and `Co-authored-by` names (six, then "N more"; a log reads at most 20,000 such values),
   `for-each-ref --contains` for the branches that have it (six, then "N more"), and for each view
   `git diff <parent> <commit>` (`git show --root` for a first commit), with `SAFE_DIFF`. A merge of two parents is also
   read with `git show --remerge-diff` and `--attr-source=<the empty tree>`, so no merge driver or filter the repo's
@@ -765,8 +766,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   `extensions.worktreeConfig` its `config.worktree` programs run (`safe.bareRepository` stops some). `status` runs Git
   in submodules, as `git status` does. A swap between commands isn't caught, and a log opened where Git reads another
   repo (inside a committed Git folder, say) shows that repo's answers.
-- GitLab shows no merged pull request labels; only GitHub's newest 100 merged ones are labelled. Open pull requests
-  have no label on the rows, and the Branch menu has no pull requests: only a window's list shows them.
+- GitLab shows no merged pull request labels. Only GitHub's newest 100 merged ones, and 100 open ones, are labelled.
 - A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
   be lost at 35 s while the second still runs, and a Refresh then starts another beside it.
 - A menu lists 200 items; typing narrows it. A diff over 2,000,000 characters says "Too large to preview". Without a

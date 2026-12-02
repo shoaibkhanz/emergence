@@ -129,10 +129,11 @@ read-only and works without GitHub or GitLab. To commit, use Herdr's own Changes
 1,000 commits, then **Load 1,000 more**, up to 10,000. The default branch keeps the first lane, and a merge is a ring.
 Each worktree with uncommitted work has a dashed "Uncommitted changes, N files" row on its own commit, with its agent's
 state; click it to open Changes there. Labels name branches (a checked-out one with its worktree's icon), remote
-branches, tags, the pull request a commit was merged as (GitHub only) and "Not pushed", and a small robot marks
-commits an agent co-authored. Filter by **Branch**, **Author** (or **With an agent**), **Date** and **Path**, or type
-text or a commit ID and **Go to**; only the Branch filter keeps the lines. Pick a commit for its message, the branches
-that have it and its changes, with a **Conflicts** view for a merge someone fixed by hand. Copy its ID, open it on
+branches, tags, open pull requests, the pull request a commit was merged as (GitHub only) and "Not pushed", and a
+small robot marks commits an agent co-authored. Filter by **Branch** (worktrees, branches, open pull requests,
+remotes and tags), **Author** (or **With an agent**), **Date** and **Path**, or type text or a commit ID and **Go to**;
+only the Branch filter keeps the lines. Pick a commit for its message, author and co-authors, the branches that have
+it and its changes, with a **Conflicts** view for a merge someone fixed by hand. Copy its ID, open it on
 GitHub or GitLab, or compare it with your files; ← and → go to its parent and child. In the panel, the log sits over
 the picked commit; under 760 px, one at a time. In its own window (⤢), a list beside the log has the worktrees,
 branches, open pull requests, remotes and tags, how far each is behind the default branch, and a mark on a worktree
@@ -334,8 +335,8 @@ model provider, and agents use the network as they normally do.
   that forge's API. Changes runs only `git rev-parse` (in the focused terminal's folder), and `git status`, `git diff`
   and `git worktree list` (in the worktree it shows), none of which asks Git to change anything. Git log runs
   `git worktree list`, `rev-parse`, `status`, `remote`, `log`, `rev-list`, `for-each-ref`, `symbolic-ref`, `show`, `diff`
-  and `hash-object` in that worktree's repo, and `gh` (or `glab`) for merged pull requests. Its window also lists open
-  ones, and runs `merge-tree` for the conflict marks. That can add unused objects to `.git`, so a pair of commits is
+  and `hash-object` in that worktree's repo, and `gh` (or `glab`) for merged and open pull requests. Its window also
+  runs `merge-tree` for the conflict marks. That can add unused objects to `.git`, so a pair of commits is
   checked once (it remembers the last 200 pairs).
 - **Side chats**: `mods/side/side.py` finds the agent's session and starts a second agent from it, in a terminal
   `host.py` keeps ready. For Claude Code, pi and omp it writes the conversation to Herdr's `data/side/chats/` (the last

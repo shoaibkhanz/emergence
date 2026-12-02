@@ -365,10 +365,10 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Changes, read-only and with no forge: the focused pane's worktree or one from its picker, its changed files, and
     the picked one's diff with find. Herdr's Changes (⌘⇧G) still commits, every file. Reads and limits: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-panels-changes).
   - Git log, read-only, no key or forge: Changes' worktree's repo, the newest 1,000 commits of every ref and
-    worktree (Load 1,000 more, to 10,000) as a tree of 28px rows (lane 0 the default branch, a merge a ring), a dashed
-    row on each dirty worktree's HEAD (opens Changes), labels, and `bot` on agents' commits. Branch, Author (With an
-    agent), Date, Path, text and Go to; a pick's message, branches and diffs (a merge's Conflicts). A window adds the
-    refs with "N behind" and conflict marks. Looks every 5 s while shown: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-log).
+    worktree (Load more, to 10,000) as a tree (lane 0 the default branch, a merge a ring), a dashed row on each
+    dirty worktree's HEAD (opens Changes), labels, and `bot` on agents' commits. Branch (PRs too), Author (With an
+    agent), Date, Path, text and Go to; a pick's message, author, co-authors, branches and diffs (a merge's Conflicts).
+    A window adds the refs with "N behind" and conflict marks. Looks every 5 s while shown: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-log).
 - **Pull requests** (the Git panel's).
   - GitHub or GitLab: the likelier by the origin remote first (`forgeOrder`: a `github` host → GitHub), else the other
     (a GitHub Enterprise host or ssh alias needn't say "github"); main.js calls `s.api`. The Agents graph likewise runs
