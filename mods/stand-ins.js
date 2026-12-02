@@ -79,7 +79,7 @@ export const booking = (list) => (ms, fn) => {
 // A text box's state, to give as stand.input. box.held: it has the keyboard, which a mod can't ask. As in Herdr, taking
 // it means cx's focus handle no longer has it (a test's own handle must let go of box.held), set_value() fires no
 // "change", and blur() does nothing unless the box has it. Its "focus" and "blur" events never fire (in Herdr they may
-// not either). box.log has each focus(), blur() and set_value(), in order.
+// not either), unless a test sends one with box.emit("focus"). box.log has each focus(), blur() and set_value(), in order.
 export function textBox(cx) {
   const handlers = {};
   let text = "";
@@ -87,7 +87,7 @@ export function textBox(cx) {
     set_value: (next) => { text = next; box.log.push(["set_value", next]); },
     focus: () => { cx.focus = false; box.held = true; box.log.push(["focus"]); },
     blur: () => { box.held = false; box.log.push(["blur"]); },
-    type: (next) => { text = next; handlers.change?.({}, cx); }, submit: () => handlers.submit?.({}, cx) };
+    type: (next) => { text = next; handlers.change?.({}, cx); }, submit: () => handlers.submit?.({}, cx), emit: (event) => handlers[event]?.({}, cx) };
   return box;
 }
 

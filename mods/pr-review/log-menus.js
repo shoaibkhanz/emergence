@@ -43,6 +43,7 @@ export const logMenus = {
     if (!lu.menu) return;
     lu.menuQ.set_value(name === "path" ? this.log.filter.path ?? "" : "");
     if (name !== "date") lu.menuQ.focus();
+    else this.handle.focus(); // it has no box, but takes the keyboard from the search box
   },
 
   // The bar: a button for each menu (saying what it's set to), the search box, Go to, and Clear filters.
@@ -60,7 +61,7 @@ export const logMenus = {
       .child(btn("date", "calendar", f.since ? `Since ${f.since.slice(0, 10)}` : "Date", Boolean(f.since)))
       .child(btn("path", "file", f.path ? shown(f.path) : "Path", Boolean(f.path)))
       .child(h_flex().id("log-search").flex_1().min_w(120).h(26).px(8).gap(6).items_center().rounded(6).bg(t.background).border_1()
-        .border_color(lu.searching ? t.accent : t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); lu.searching = true; lu.menu = null; })
+        .border_color(lu.searching ? t.accent : t.input).on_mouse_down("left", field)
         .child(icon("search").size(13).flex_none().text_color(t.dim))
         .child(Input.new(lu.query).id("log-query").flex_1().h_full().text_size(12)))
       .child(this.link(t, "log-goto", "Go to", (cx) => { lu.seq++; this.logSearch(cx); }))

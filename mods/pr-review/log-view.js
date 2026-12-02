@@ -2,8 +2,9 @@
 // menus (log-menus.js), and here its list, states, search and keys. A row's drawing is in log-draw.js.
 //
 // Its own boxes and choices are in this.logUi, never on the view (PR review's typing, dragging and boxes stay its own):
-// menu: the open filter menu; searching: the search box has been given the keyboard. While either is so, its box keeps
-// every key but Esc. Esc closes the menu, then leaves the search, then closes the details' find, then isn't the log's.
+// menu: the open filter menu; searching: the search box has the keyboard, as its focus and blur say. While either is so,
+// its box keeps every key but Esc. A menu that opens takes the keyboard from the search box. Esc closes the menu (the
+// view takes the keyboard), then leaves the search, then closes the details' find, then isn't the log's.
 // ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed. Only a click or Enter on
 // an uncommitted row opens Changes, and only on a worktree's top. A click, an arrow or Go to opens a commit's details
 // (log-detail.js).
@@ -36,6 +37,8 @@ export const logView = {
       query: InputState.new({ placeholder: "Text or commit ID" }), menuQ: InputState.new({ placeholder: "Filter" }), scroll: VirtualListScrollHandle.new() });
     lu.query.on("change", (_e, cx) => { const seq = ++lu.seq; lu.find = null; cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx)); });
     lu.query.on("submit", (_e, cx) => { lu.seq++; this.logSearch(cx); cx.notify(); });
+    lu.query.on("focus", () => Object.assign(lu, { searching: true, menu: null })); // as main.js's boxes do
+    lu.query.on("blur", () => { lu.searching = false; });
     lu.menuQ.on("change", (_e, cx) => cx.notify());
     lu.menuQ.on("submit", (_e, cx) => { this.logMenuEnter(cx); cx.notify(); });
   },
@@ -64,7 +67,7 @@ export const logView = {
       if (log?.error && !log.loading) return this.quiet(t, log.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
       return this.quiet(t, "Loading the log…");
     }
-    return v_flex().id("log").flex_1().min_w(0).h_full().on_mouse_down("left", () => { this.logUi.searching = false; })
+    return v_flex().id("log").flex_1().min_w(0).h_full()
       .child(this.logBar(t, log))
       .when(Boolean(this.logUi.menu), (el) => el.child(this.logMenu(t, log)))
       .children(this.logNotes(t, log, c.home?.error))
@@ -179,7 +182,7 @@ export const logView = {
   logKeyUsed({ key, modifiers }, cx) {
     const lu = this.logUi, rows = this.log?.data?.rows ?? [], diff = this.logDiff;
     if (key === "escape") {
-      if (lu.menu) lu.menu = null;
+      if (lu.menu) { lu.menu = null; this.handle.focus(); }
       else if (lu.searching) { lu.searching = false; this.handle.focus(); }
       else if (diff.finding) diff.closeFind();
       else return false;
