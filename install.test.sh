@@ -19,6 +19,7 @@ export PATH="$t/bin:$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$t/gitconfig
 unset EMERGENCE_DIR HERDR_APP_HOME
 git config --global user.name test; git config --global user.email test@example.com
 git config --global init.defaultBranch main; git config --global advice.detachedHead false
+git config --global maintenance.auto false; git config --global gc.auto 0 # nothing runs in the background after a commit or a fetch
 git config --global "url.$t/origin.git.insteadOf" https://github.com/shoaibkhanz/emergence
 (cd "$here" && git ls-files -co --exclude-standard -z | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$t/src"
 git -C "$t/src" init -q; git -C "$t/src" add -A; git -C "$t/src" commit -qm base

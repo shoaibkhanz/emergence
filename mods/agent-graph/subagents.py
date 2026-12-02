@@ -256,8 +256,11 @@ def real_env() -> Env:
     def git_status(top: str):
         if not os.path.isdir(top):  # an isolated sub-agent's worktree, long removed
             return None
-        # no index.lock: the agents in that worktree may be committing right now
-        code, out = run(["git", "--no-optional-locks", "-C", top, "status", "--porcelain", "-z", "--untracked-files=all"])
+        # no index.lock: the agents in that worktree may be committing right now. safe.bareRepository: stops Git using a
+        # folder that a repo's ordinary files also make a Git folder, with its author's config (filters, fsmonitor,
+        # download programs). Git older than 2.38 isn't protected.
+        code, out = run(["git", "--no-optional-locks", "-c", "safe.bareRepository=explicit", "-C", top,
+                         "status", "--porcelain", "-z", "--untracked-files=all"])
         return out if code == 0 else None
 
     def penv(pid: int) -> str:

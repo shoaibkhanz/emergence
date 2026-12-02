@@ -195,7 +195,7 @@ While a section has the keyboard, its heading says what the keys do on the selec
   a worktree or a folder. Agent statuses line up at the end of the rows, and when there isn't much room, the repo and
   branch beside a name give way first. Worktrees with no space open fold into
   **Other worktrees** (→ or ↵ lists them greyed, ↵ opens one); its **Clean up…** opens the bulk delete with the merged ones ticked.
-  On a worktree, ← deletes it (`git worktree remove`; refused with uncommitted changes, branch kept) and → archives it
+  On a worktree, ← deletes it (`git worktree remove`; refused with uncommitted changes, any branch kept) and → archives it
   (hidden, still on disk; reopen from ⌘E). Right-click for the same. Both ask first (Cancel selected), then leave
   the keyboard in Spaces.
 - **Find a space**: point at the Spaces heading for four buttons. **Filter** narrows the list as you type: "tax" finds
@@ -221,7 +221,11 @@ While a section has the keyboard, its heading says what the keys do on the selec
   by folder); a globe means your network can reach it. Click (or ↵) for its card: address, agent, command, uptime, CPU
   and memory, with Open, Go to agent and Stop (asks first, and checks the process still holds the port).
   Deleting a clean worktree whose branch has commits nowhere else (not pushed or merged) says so in amber; the branch
-  keeps them. ⇧← ticks several worktrees to delete at once.
+  keeps them. If they're on no branch or remote, deleting leaves them behind: it says that, or that it couldn't check. ⇧←
+  ticks several worktrees to delete at once. There, Delete skips any with uncommitted changes that
+  `git status` shows, a check that failed, or, if detached, commits on no branch or remote, and says how many, and why;
+  only the red **Delete all N permanently** (**Delete permanently** for one) can remove those. However you delete a
+  worktree, its git-ignored files (such as `.env`) go too, even if it says "clean".
 - **Side chats**: each open side chat and its state. Ports and Side chats take no room while they're empty.
 - **Show or hide** the Inbox, Ports and Side chats in Settings. With the Inbox hidden, ⌘⇧I goes straight to the first
   agent waiting on you (a hidden sidebar stays hidden); with Ports hidden, nothing checks for servers.
@@ -307,8 +311,8 @@ model provider, and agents use the network as they normally do.
 - **Library**: lists the skill folders above and `~/.claude/plugins/installed_plugins.json`.
 - **Usage**: `mods/usage/scan.py` reads session logs (counts, models, timestamps, and the `git commit` calls agents
   ran; never prompts), cached in Herdr's `data/usage/`; `output.py` runs `git log` (diffing each commit once), `gh`/`glab` and `git worktree list`.
-- **Spaces**: `git rev-parse`, `symbolic-ref`, `rev-list`, `worktree list`, `for-each-ref`; delete and archive run
-  `git status` and `rev-list` before they ask, and delete runs `git worktree remove`. The Git card also runs
+- **Spaces**: `git rev-parse`, `symbolic-ref`, `status`, `rev-list`, `worktree list`, `for-each-ref`; delete and archive
+  run `git symbolic-ref`, `status` and `rev-list` before they ask, and delete runs `git worktree remove`. The Git card also runs
   `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so a finished
   check isn't repeated for the same pair of commits while the sidebar's loaded (it remembers the last 200 pairs in each
   repo on each machine, for at most 50 of those repos). A conflict takes two runs.

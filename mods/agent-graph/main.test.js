@@ -1,0 +1,35 @@
+// The graph's Git facts in a folder whose committed files also make it a Git folder (shared/hostile_repo.py), with
+// stand-ins for Herdr's modules (mods/stand-ins.js) and real Git.
+import { test, expect } from "bun:test";
+import { dirname } from "node:path";
+import { stand } from "../stand-ins.js";
+import { programsRun } from "../../shared/hostile-repo.js";
+const { default: AgentGraph } = await import("./main.js");
+
+// The graph's facts after a refresh with an agent in `cwd`.
+async function factsIn(cwd, exec) {
+  const tasks = [], cx = { spawn: (f) => tasks.push(f(cx)), notify() {}, sleep: async () => {} };
+  stand.herdr = { exec };
+  const view = Object.assign(Object.create(AgentGraph.prototype), { git: new Map(), prs: new Map(), sessions: {}, subs: {}, pollSubs() {},
+    items: () => [{ id: "t", machine: null, cwd, agent: true }] });
+  view.refresh(cx);
+  await Promise.all(tasks);
+  return [...view.git.values()].map((g) => g.v);
+}
+
+test("an agent in a repo's committed Git folder: the graph's refresh runs none of its programs, and it keeps its card", async () => {
+  let facts;
+  const refresh = async (kit, exec) => { facts = await factsIn(kit, exec); };
+  expect(await programsRun(refresh, true)).toEqual({ ran: ["rev-list"], refused: [] }); // it would, without the option
+  expect(await programsRun(refresh)).toEqual({ ran: [], refused: ["rev-list"] });
+  expect(facts.map((v) => v.branch)).toEqual(["main"]);
+}, 30000);
+
+test("in an ordinary repo, the graph's refresh gives its real ahead/behind", async () => {
+  let facts;
+  expect(await programsRun(async (kit, exec) => {
+    await exec("git", ["commit", "-q", "--allow-empty", "-m", "one ahead"], { cwd: dirname(kit) });
+    facts = await factsIn(dirname(kit), exec);
+  })).toEqual({ ran: [], refused: [] });
+  expect(facts).toMatchObject([{ branch: "main", ahead: 1, behind: 0 }]);
+}, 30000);

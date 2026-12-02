@@ -14,7 +14,7 @@ mkdir -p "$t/bin" "$repo/scripts" "$repo/dev/verify" "$repo/mods/agent-graph" "$
 cp "$here/verify-live.sh" "$repo/scripts/"
 ln -s "$repo/mods/agent-graph" "$HERDR_APP_HOME/mods/agent-graph"
 git -C "$repo" init -q
-git -C "$repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q --allow-empty -m base
+git -C "$repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false -c maintenance.auto=false -c gc.auto=0 commit -q --allow-empty -m base
 live="$repo/.git/verify/live"
 
 # The stub: a dialog takes the keyboard while it's open, and the window is drawn in $T/color at $T/window's size.

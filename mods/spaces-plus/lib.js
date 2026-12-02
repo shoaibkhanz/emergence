@@ -125,17 +125,39 @@ export function forceWarn(n) {
   return `Delete permanently loses ${what}. Can't be undone.`;
 }
 
+// `git symbolic-ref -q HEAD`'s exec result -> { known, branch }: the branch; null when detached (Git exits with 1 and
+// prints nothing); known: false for anything else (it failed, or HEAD isn't one of refs/heads/), never taken as either.
+export function headOf(r) {
+  const branch = r.code === 0 ? /^refs\/heads\/([^\0-\x20\x7f]+)\n?$/.exec(r.stdout)?.[1] ?? null : null;
+  return { known: branch !== null || (r.code === 1 && r.stdout === "" && r.stderr === ""), branch };
+}
+
+// The delete confirm's sentence, for headOf's answer and onlyHereCount's. HEAD can name a branch that doesn't exist, so
+// its branch stays only if its commits check gave a number (that check fails without one).
+export function removes({ known, branch }, n) {
+  if (known && !branch) return "Removes this folder from disk. It isn't on a branch.";
+  return `Removes this folder from disk.${branch && typeof n === "number" ? " Its branch stays." : ""}`;
+}
+
 // git's args for commits on a worktree's HEAD that no remote and no other local branch has: what lives only there.
 // --exclude takes the bare branch name under --branches. (A worktree's own branch is kept on delete; detached, they'd
 // be left behind.)
 export const onlyHereArgs = (branch) => ["rev-list", "--count", "HEAD", "--not", "--remotes", ...(branch ? [`--exclude=${branch}`] : []), "--branches"];
 
-// The amber line on a delete or archive confirm for those commits (n from onlyHereArgs; null: none or unknown).
+// onlyHereArgs' exec result -> how many commits; null: couldn't check (it failed, or its output isn't a number to
+// trust), which is never 0. worktree-sweep lib has both, and null's words below (a test keeps them equal).
+export function onlyHereCount(r) {
+  const n = r.code === 0 && /^\d+\n?$/.test(r.stdout) ? Number(r.stdout) : null;
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+// The amber line on a delete or archive confirm for those commits (n from onlyHereCount), or null when there are none.
 export function keptNote(n, branch) {
+  if (n === null) return "Couldn't check for commits that are only here.";
   if (!n) return null;
-  const c = `${n} commit${n === 1 ? "" : "s"}`;
-  return branch ? `${c} ${n === 1 ? "is" : "are"} only on ${branch}: not pushed or merged. The branch keeps ${n === 1 ? "it" : "them"}.`
-    : `${c} here are on no branch or remote: deleting leaves them behind.`;
+  const [c, are, them] = n === 1 ? ["1 commit", "is", "it"] : [`${n} commits`, "are", "them"];
+  return branch ? `${c} ${are} only on ${branch}: not pushed or merged. The branch keeps ${them}.`
+    : `${c} here ${are} on no branch or remote: deleting leaves ${them} behind.`;
 }
 
 // A repo's name from its git folder: /x/app/.git -> app, /x/app.git (bare) -> app.
@@ -155,12 +177,13 @@ export function sweepItems(trees, opens, archived = {}) {
   });
 }
 
-// The notice after a bulk delete: labels removed, labels skipped (uncommitted changes), [label, git's error] refused.
+// The notice after a bulk delete: labels removed, labels skipped (they could lose work: changes, commits on no branch,
+// or a check that failed), [label, git's error] refused. Never that branches stay: nothing has just read them.
 export function sweepReport(removed, skipped, failed) {
   const n = removed.length;
-  const body = [skipped.length ? `Skipped ${skipped.length} with uncommitted changes: ${skipped.join(", ")}.` : "",
+  const body = [skipped.length ? `Skipped ${skipped.length} that could lose work: ${skipped.join(", ")}.` : "",
     ...failed.map(([label, err]) => `Couldn't delete ${label}: ${err.replace(/\.$/, "")}.`)].filter(Boolean).join(" ");
-  return { title: n ? `Deleted ${n} worktree${n === 1 ? "" : "s"}` : "No worktrees deleted", body: body || "Branches stay.",
+  return { title: n ? `Deleted ${n} worktree${n === 1 ? "" : "s"}` : "No worktrees deleted", body,
     level: failed.length ? "error" : skipped.length ? "warning" : "success" };
 }
 
