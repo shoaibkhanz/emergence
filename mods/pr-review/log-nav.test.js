@@ -183,6 +183,16 @@ test("drawing the Branch or Author menu, and Enter, read no ref: each commit's b
   expect({ branchMenu, authorMenu, all: reads, feat: said.includes("#9 Feat") }).toEqual({ branchMenu: 0, authorMenu: 0, all: 0, feat: true });
 });
 
+test("the Author menu's items don't read the open pull requests: only the Branch menu has them", async () => {
+  await inPanel();
+  const entry = view.logDetails.forges.get(view.logRepo()), { open } = entry;
+  let reads = 0;
+  Object.defineProperty(entry, "open", { get: () => { reads++; return open; } });
+  const author = view.logItems("author", view.log), afterAuthor = reads;
+  const branch = view.logItems("branch", view.log);
+  expect([afterAuthor, reads > 0, author.some(({ text }) => text.startsWith("#9")), branch.some(({ text }) => text === "#9 Feat")]).toEqual([0, true, false, true]);
+});
+
 test("the panel asks for the open list once per read or Refresh: one gh call over 60 s of showing the log, and one more for a Refresh", async () => {
   await inPanel();
   await later(60000);

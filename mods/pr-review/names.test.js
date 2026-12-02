@@ -73,6 +73,7 @@ test("Changes' head and worktree picker write branch names out", async () => {
 const BAD = `fatal: bad ref refs/heads/x${RLO}y${LS}z${NEL}`, BAD_OUT = `fatal: bad ref refs/heads/x${out(0x202e)}y${out(0x2028)}z${out(0x85)}`;
 test.each([
   ["a status that fails", { status: () => changes.failed(BAD) }, async () => {}],
+  ["a status that fails after one that worked", {}, async () => { w.git.status = () => changes.failed(BAD); await changes.later(10000); }],
   ["a folder check that fails", { "rev-parse": () => changes.failed(BAD) }, async () => {}],
   ["a worktree list that fails", { worktree: () => changes.failed(BAD) }, () => changes.click("changes-worktree")],
   ["a file's diff that fails", { status: () => ok(listed([".M", "a.js"])), diff: () => changes.failed(BAD) }, () => changes.pick("a.js")],
