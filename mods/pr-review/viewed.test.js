@@ -104,6 +104,16 @@ test("setViewed: a tick made after the clock was set back is kept, and still cou
   expect([Object.keys(off).length, seen(off, k(52), a)]).toEqual([49, true]);
 });
 
+test("setViewed: with the clock set back, each tick still counts as newer than the one before, past 50 PRs", () => {
+  const k = (n) => viewedKey({ machine: "m", host: "h", nwo: "o/r", number: n });
+  let all = tick({}, k(0), a, true, 1e12);
+  for (let n = 1; n <= 51; n++) {
+    all = tick(all, k(n), a, true, 5); // the clock went back
+    expect([n, seen(all, k(n), a)]).toEqual([n, true]);
+  }
+  expect([Object.keys(all).length, seen(all, k(0), a), seen(all, k(1), a), seen(all, k(2), a)]).toEqual([50, false, false, true]);
+});
+
 test("a binary file, or one with no text (an empty new file, a new mode, a pure rename), can't be ticked", () => {
   const [bin] = diff("diff --git a/i.png b/i.png", "Binary files a/i.png and b/i.png differ");
   const [empty] = diff("diff --git a/e b/e", "new file mode 100644");
