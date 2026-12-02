@@ -384,6 +384,29 @@ describe("the worktree picker", () => {
       expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached HEAD"]]]);
       expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
     });
+    test.each([[null, ["/w5"]], ["down", ["/w5", "/w6"]]])("the open worktree goes too (after %p): nothing is highlighted, Enter does nothing, and the picker stays open", async (keys, gone) => {
+      await openAt("/w5");
+      await click("changes-worktree");
+      if (keys) await key(keys);
+      now = ten.filter((p) => !gone.includes(p));
+      view.readChanges("list", cx);
+      await settle();
+      expect([rows().length, lit(), c().picking]).toEqual([10 - gone.length, [], true]);
+      await key("enter");
+      expect([c().cur.name, c().picking, lit()]).toEqual(["w5", true, []]); // still the open worktree's name: nothing was opened
+    });
+    test("with nothing highlighted, ↓ starts from the first drawn row, and stays on its worktree across a re-read", async () => {
+      await openAt("/w5");
+      await click("changes-worktree");
+      now = ten.filter((p) => p !== "/w5");
+      view.readChanges("list", cx);
+      await settle();
+      expect([await key("down"), lit()]).toEqual([true, [["", "w1", "detached HEAD"]]]);
+      now = ten.filter((p) => p !== "/w5" && p !== "/r/shop");
+      view.readChanges("list", cx);
+      await settle();
+      expect(lit()).toEqual([["", "w1", "main"]]); // the list's first worktree shows the main branch
+    });
   });
 
   test("a choice lasts until the focused pane moves to another worktree, not to another folder in this one", async () => {

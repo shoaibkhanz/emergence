@@ -19,11 +19,11 @@ const INK = { A: "done", D: "idle", M: "working", U: "blocked" }; // the theme's
 const URGENT = { blocked: "Needs you", working: "Working", done: "Done" }; // the most urgent first
 
 const pickerRows = (worktrees, open) => firstWith(worktrees, open, PICKER_ROWS);
-// The highlighted row: the worktree at path, or the open one if it's gone, else the first. A path, not an index: the
+// The highlighted row: the worktree at path, or the open one if it's gone, else none (-1). A path, not an index: the
 // picker's re-read can add or take away rows above it.
 const pickIndex = (rows, path, open) => {
   const at = rows.findIndex((w) => w.path === path);
-  return at >= 0 ? at : Math.max(0, rows.findIndex((w) => w.path === open));
+  return at >= 0 ? at : rows.findIndex((w) => w.path === open);
 };
 
 // ---- drawing ----
@@ -109,9 +109,9 @@ export const changesView = {
     const c = this.changesPane, worktrees = pickerRows(c.cur.worktrees, c.cur.id.repo), n = worktrees.length;
     const at = pickIndex(worktrees, c.pickPath, c.cur.id.repo);
     if (key === "escape") c.picking = false;
-    else if (key === "enter" && n) this.pickWorktree(worktrees[at], cx);
+    else if (key === "enter") { if (at >= 0) this.pickWorktree(worktrees[at], cx); } // with none highlighted, it does nothing
     else if ((key === "up" || key === "down") && n) {
-      const next = (at + (key === "down" ? 1 : n - 1)) % n;
+      const next = (Math.max(0, at) + (key === "down" ? 1 : n - 1)) % n;
       c.pickPath = worktrees[next].path;
       c.pickScroll.scroll_to_item(next);
     } else return false;
