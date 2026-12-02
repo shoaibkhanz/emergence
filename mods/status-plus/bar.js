@@ -55,9 +55,10 @@ export class Bar {
     cx.timer.every(FOCUS_MS, (cx) => this.watch(cx));
   }
 
-  // The focused terminal's context, kept with that terminal; a panel or mod pane (no terminal) keeps the last one.
+  // The focused terminal's context, kept with that terminal; with a panel or mod pane (no terminal) focused, the last
+  // terminal's, still read.
   async context(cx) {
-    const term = focused()?.terminal;
+    const term = focused()?.terminal ?? this.ctx?.term;
     if (this.ctxBusy || !ctxOn() || !term) return;
     this.ctxBusy = true;
     try {
@@ -151,9 +152,9 @@ export class Bar {
       .children([0, 1].map((row) => div().size(3).rounded(1.5).bg(col * 2 + row < s.lit ? ink[s.level] : t.border)))));
     const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
       .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])
-      .when(s.id === "ctx", (el) => el.child(div().text_color(t.dim).child(s.name)).child(dots(s)))
-      .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id))
-        .child(svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)))
+      .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id)))
+      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), dots(s)]
+        : [svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)])
       .child(div().child(s.text));
     return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .on_size_change((size, cx) => {
