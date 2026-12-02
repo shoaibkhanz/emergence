@@ -425,6 +425,41 @@ test("under 760, Back from a file closes its find, so the next Esc steps out to 
   expect(parts()).toEqual(["log-nav", "log"]);
 });
 
+// ---- the panel ----
+
+async function panel(width) {
+  heads = { a: ID(2) };
+  checks = { heads: [], verdict: () => ({ code: 0, stdout: "", stderr: "" }) };
+  await goLog({ saved: {}, width });
+  w.logGit = { ...GIT };
+  await pick("log");
+}
+const parentOf = (id) => all(draw()).find((el) => inside(el).some((child) => val(child, "id") === id));
+
+test.each([1200, 760])("the panel at %i: the log over the details, with no list and no checks", async (width) => {
+  await panel(width);
+  await click(ID(2));
+  expect([parentOf("log-detail")?.calls[0][0], byId(draw(), "log-nav"), byId(draw(), "log-back"), checks.heads]).toEqual(["v_flex", undefined, undefined, []]);
+  expect(words(byId(draw(), "log-detail"))).toEqual(expect.arrayContaining(["Subject line", "a.js"]));
+});
+
+test("the panel under 760 drills down as the window does, without the list: the log, a commit with its files, then a file; Back and Esc step out", async () => {
+  await panel(700);
+  expect([val(frame(), "id"), byId(draw(), "log-detail")]).toEqual(["log", undefined]);
+  await click(ID(2));
+  expect([Boolean(byId(frame(), "log-back")), Boolean(byId(frame(), "files")), byId(frame(), "diff"), byId(draw(), "log-nav")]).toEqual([true, true, undefined, undefined]);
+  await press("tree-0");
+  expect([byId(frame(), "files"), Boolean(byId(frame(), "diff"))]).toEqual([undefined, true]);
+  await press("log-back");
+  expect(Boolean(byId(frame(), "files"))).toBe(true);
+  view.key({ key: "escape", modifiers: {} }, cx);
+  await show();
+  expect([val(frame(), "id"), byId(draw(), "log-back")]).toEqual(["log", undefined]);
+  view.key({ key: "enter", modifiers: {} }, cx);
+  await show();
+  expect([Boolean(byId(frame(), "log-back")), checks.heads]).toEqual([true, []]);
+});
+
 test("the window keeps the details' loading and error states, and Try again, in its own column", async () => {
   await win(1300);
   w.logGit.show = { code: 128, stdout: "", stderr: "fatal: bad object" };

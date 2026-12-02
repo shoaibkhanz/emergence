@@ -5,8 +5,8 @@
 // Its own boxes and choices are in this.logUi, never on the view (PR review's typing, dragging and boxes stay its own):
 // menu: the open filter menu; searching: the search box has the keyboard, as its focus and blur say. While either is so,
 // its box keeps every key but Esc. A menu that opens takes the keyboard from the search box. Esc closes the menu (the
-// view takes the keyboard), then leaves the search, then closes the details' find, then steps back in a window under
-// 760 px (level: "list", "commit" or "file"), then isn't the log's.
+// view takes the keyboard), then leaves the search, then closes the details' find, then steps back in a window or panel
+// under 760 px (level: "list", "commit" or "file"), then isn't the log's.
 // ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed. Only a click or Enter on
 // an uncommitted row opens Changes, and only on a worktree's top. A click, an arrow or Go to opens a commit's details
 // (log-detail.js); under 760 px, a click or Enter shows them.
@@ -77,7 +77,7 @@ export const logView = {
       .children(this.logNotes(t, log, c.home?.error))
       .child(log.data.rows.length ? this.logSplit(t, log, states) : this.logEmpty(t, log))
       .when(log.data.more, (el) => el.child(this.logMore(t, log)));
-    return this.panel ? body : this.navFrame(t, log, body, states);
+    return this.navFrame(t, log, body, states);
   },
 
   // No worktree yet: why, as Changes says it.
@@ -117,11 +117,10 @@ export const logView = {
     return notes;
   },
 
-  // The list, and beside it (under it when narrow) the details of a commit a person picked. A window's are under it
-  // (log-nav.js).
+  // The list, and under it what of a picked commit's details the layout puts there (log-nav.js).
   logSplit(t, log, states) {
-    const layout = this.logLayout(), detail = layout ? this.navUnder(t, layout) : this.detailPane(t);
-    return (this.narrow || layout ? v_flex() : h_flex()).flex_1().min_w(0).min_h(0).child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail));
+    const detail = this.navUnder(t, this.logLayout());
+    return v_flex().flex_1().min_w(0).min_h(0).child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail));
   },
 
   logMore(t, log) {

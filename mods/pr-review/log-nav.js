@@ -2,7 +2,7 @@
 // pull requests, remotes and tags, each with how far it's behind the default branch, and a mark on a worktree whose
 // commits would conflict with it. A click on a row sets the Branch filter, as the Branch menu does. Then the columns:
 // the list, the log over the diff, and the details; the details under the log when there's less room; and under 760
-// px one at a time (logLayout).
+// px one at a time (logLayout). The panel has no list: the log over the details, and under 760 px the same drill-down.
 //
 // The conflict checks are a task of their own beside the log's read, as the forge lookup is (log-detail.js): only for
 // worktrees, only while the window's list shows, at most two at a time, and once per pair of commits. Each command
@@ -84,18 +84,16 @@ export const logNav = {
     this.navWake(cx);
   },
 
-  // What the window shows: "three" (the list, the log over the diff, the details), "two" (the list, then the log over the
-  // details), or under 760 px one of "list" (the list over the log), "commit" (its details and files) and "file". The
-  // panel: null.
+  // What the log shows. A window: "three" (the list, the log over the diff, the details) or "two" (the list, then the log
+  // over the details); a panel: "over" (the log over the details). Under 760 px, either drills down: "list" (a window's
+  // list over the log; a panel's log), "commit" (its details and files) or "file".
   logLayout() {
-    if (this.panel) return null;
-    if (this.W >= THREE) return "three";
-    if (this.W >= NARROW) return "two";
+    if (this.panel ? !this.narrow : this.W >= NARROW) return this.panel ? "over" : this.W >= THREE ? "three" : "two";
     const { level } = this.logUi;
     return level !== "list" && this.detailWanted() ? level : "list";
   },
 
-  navShows() { return ["three", "two", "list"].includes(this.logLayout()) && this.logWanted(); },
+  navShows() { return !this.panel && ["three", "two", "list"].includes(this.logLayout()) && this.logWanted(); },
 
   // Back from a file to its commit, and from a commit to the list, closing the diff's find: it's drawn only with the
   // file. Whether there was one.
@@ -167,7 +165,8 @@ export const logNav = {
 
   // ---- drawing ----
 
-  // The window's log, around logBody's own (`body`: the bar, notes, list and Load more). states: agentStates'.
+  // The log around logBody's own (`body`: the bar, notes, list and Load more): a commit or a file under 760 px, else the
+  // panel's body alone or the window's list beside it. states: agentStates'.
   navFrame(t, log, body, states) {
     const layout = this.logLayout();
     if (layout === "commit" || layout === "file") {
@@ -176,6 +175,7 @@ export const logNav = {
           .child(this.iconBtn("log-back", "chevron-left", "Back", () => this.navBack())))
         .child(this.detailPane(t, layout === "commit" ? "tree" : "file"));
     }
+    if (this.panel) return body;
     const list = this.navList(t, log, states);
     if (layout === "list") return v_flex().flex_1().min_w(0).min_h(0).child(list.h(LIST_H).border_b(1)).child(body);
     const details = layout === "three" ? this.detailPane(t, "head") : null;
@@ -183,10 +183,10 @@ export const logNav = {
       .when(Boolean(details), (el) => el.child(details.w(DETAILS_W).flex_none()));
   },
 
-  // What's under the log: the diff (three columns), the details (two), or nothing.
+  // What's under the log: the diff (three columns), the details (two, or a panel's over), or nothing.
   navUnder(t, layout) {
     if (layout === "three") return this.detailPane(t, "diff")?.h(DIFF_H).flex_none() ?? null;
-    return layout === "two" ? this.detailPane(t) : null;
+    return layout === "two" || layout === "over" ? this.detailPane(t) : null;
   },
 
   // The list, drawn only where it's on screen, and why there are no pull requests in it if the forge couldn't list them.

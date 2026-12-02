@@ -255,16 +255,17 @@ export const detailView = {
 
   // ---- drawing ----
 
-  // Beside the list (under it when narrow), for a commit a person picked: what's read so far. A window draws a part of it
-  // (log-nav.js): "head" (its message and branches), "diff" (the views and the diff), "tree" (all but the file, its
-  // files standing alone) or "file". All but "diff" say that the commit is loading or failed: "file" stands alone too.
+  // For a commit a person picked: what's read so far, where the layout puts it (log-nav.js). "all" under the log; or a
+  // part: "head" (its message and branches, beside the log), "diff" (the views and the diff, under it), "tree" (all but
+  // the file, its files standing alone) or "file", each alone under 760 px. All but "diff" say that the commit is
+  // loading or failed.
   detailPane(t, part = "all") {
     const want = this.detailWanted();
     if (!want) return null;
     const d = this.logDetails, key = keyOf(want.repo, want.row.oid), info = d.infos.get(key), pane = this.logDiff, head = !["diff", "file"].includes(part);
     if (!info?.views && part === "diff") return null;
-    const under = this.narrow || part === "diff" || this.logLayout() === "two";
-    const box = v_flex().id(head ? "log-detail" : "log-detail-diff").flex_1().min_w(0).min_h(0).border_color(t.border).when(under, (el) => el.border_t(1)).when(!under, (el) => el.border_l(1))
+    const under = part === "all" || part === "diff";
+    const box = v_flex().id(head ? "log-detail" : "log-detail-diff").flex_1().min_w(0).min_h(0).border_color(t.border).when(under, (el) => el.border_t(1)).when(part === "head", (el) => el.border_l(1))
       .on_window_mouse_move((e, cx) => { if (pane.bar && e.pressed_button === "left") pane.barMove(e, cx); else pane.bar = null; })
       .on_window_mouse_up("left", () => { pane.bar = null; });
     if (!info) return box.child(this.quiet(t, "Loading the commit…"));
