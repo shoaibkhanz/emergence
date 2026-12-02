@@ -17,6 +17,8 @@ os.environ.update(GIT_CONFIG_GLOBAL=GITCONFIG, GIT_CONFIG_NOSYSTEM="1")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan  # noqa: E402
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
+from hostile_repo import ABSENT, programs_run  # noqa: E402
 
 T = 1_790_000_000  # session start, epoch seconds
 
@@ -395,6 +397,27 @@ class GitSettingsTest(unittest.TestCase):
         self.assertEqual([get("maintenance.auto"), get("gc.auto")], ["false", "0"])
         self.assertEqual(sorted(k for k in os.environ if k.startswith("GIT_")), ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"])
         self.assertEqual(os.environ["GIT_CONFIG_NOSYSTEM"], "1")
+
+
+class CommittedGitFolderTest(unittest.TestCase):
+    """Output in a folder whose committed files also make it a Git folder (shared/hostile_repo.py): none of its programs
+    run. Each would without the option (the True runs)."""
+
+    def test_output_lists_commits_without_running_its_programs(self) -> None:
+        def read(kit: str) -> None:
+            self.assertEqual(scan.repo_of(kit), kit)  # so Output is given it
+            output.repo_facts(kit, SINCE, {})
+        self.assertEqual(programs_run(read, True), {"ran": ["log"], "refused": []})
+        self.assertEqual(programs_run(read), {"ran": [], "refused": ["log"]})
+
+    def test_output_counts_lines_without_running_its_programs(self) -> None:
+        def read(kit: str) -> None:  # a commit the list named, whose contents aren't there
+            real = output.run
+            listed = lambda args, cwd: f"{ABSENT} 1700000000\n" if "log" in args else real(args, cwd)
+            with mock.patch.object(output, "run", listed):
+                output.commit_counts(kit, "me@example.com", SINCE, {})
+        self.assertEqual(programs_run(read, True), {"ran": ["show"], "refused": []})
+        self.assertEqual(programs_run(read), {"ran": [], "refused": ["show"]})
 
 
 if __name__ == "__main__":

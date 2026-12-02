@@ -518,3 +518,48 @@ describe("opening the box gives it the keyboard", () => {
     }
   });
 });
+
+// The dialog is for the worktree that was right-clicked; asks keep counting when the box opens.
+describe("delete and archive dialogs, with the box and the cursor", () => {
+  const confirms = () => { const out = []; Object.assign(stand.herdr, { openOverlay: (o) => { if (o.mod === "confirm-safe") out.push([o.props.title, o.props.path]); } }); return out; }; // the row menu is no dialog
+  const removed = (s) => s.ran.filter(([c, a]) => c === "git" && a.includes("remove")).map(([, a]) => a);
+
+  test("the dialog's worktree is acted on, not the one the cursor has moved to", async () => {
+    for (const [ask, choice] of [["ask-delete", "delete"], ["ask-archive", "archive"], ["ask-archive", "force-delete"]]) {
+      const s = await section({ from: "list" }), shown = confirms();
+      press(s, `wt-${XY}`, "on_mouse_down", "right");
+      s.view.cur = "s:s2"; // the worktree in space x, another one
+      draw(s);
+      await s.give(ask);
+      await settled();
+      expect([ask, shown]).toEqual([ask, [[ask === "ask-delete" ? "Delete worktree?" : "Archive worktree?", "/r/shop-xy"]]]);
+      s.view.cur = "s:s2";
+      await s.give(choice);
+      await settled();
+      expect([choice, removed(s), s.ran.filter(([c]) => c === "space.close")]).toEqual([choice,
+        choice === "archive" ? [] : [["-C", "/r/shop-xy", "worktree", "remove", ...(choice === "force-delete" ? ["--force"] : []), "/r/shop-xy"]], []]);
+      expect([choice, s.state["spaces.archived"]]).toEqual([choice, choice !== "archive" ? undefined : { [JSON.stringify([null, "/r/shop-xy"])]: null }]);
+    }
+  });
+
+  test("two asks, then the box opens: the next ask's dialog still opens, and is the one acted on", async () => {
+    const s = await section({ from: "list" }), shown = confirms();
+    for (const [id, ask] of [[`wt-${XY}`, "ask-archive"], ["space-s2", "ask-delete"]]) {
+      press(s, id, "on_mouse_down", "right");
+      await s.give(ask);
+      await settled();
+    }
+    expect(shown.length).toBe(2);
+    press(s, "spaces-filter");
+    draw(s); s.fire(); draw(s);
+    expect(s.view.filtering).toBe(true);
+    press(s, `wt-${XY}`, "on_mouse_down", "right");
+    await s.give("ask-delete");
+    await settled();
+    expect(shown.at(-1)).toEqual(["Delete worktree?", "/r/shop-xy"]);
+    expect(shown.length).toBe(3);
+    await s.give("delete");
+    await settled();
+    expect(removed(s)).toEqual([["-C", "/r/shop-xy", "worktree", "remove", "/r/shop-xy"]]);
+  });
+});

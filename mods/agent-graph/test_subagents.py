@@ -14,6 +14,8 @@ sys.path.insert(0, HERE)
 import subagents as sa  # noqa: E402
 import transcripts as tr  # noqa: E402
 from adapters import claude, omp  # noqa: E402
+sys.path.insert(1, os.path.join(HERE, "..", "..", "shared"))
+from hostile_repo import programs_run  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "detail.json")
 
@@ -711,6 +713,40 @@ class ProtocolTest(Base):
         out = sa.scan([{"address": "t1", "pid": "x", "harness": "claude"}, {"address": "t3", "harness": "codex"}], env(self.home))
         self.assertIn("error", out["agents"]["t1"])
         self.assertNotIn("t3", out["agents"])  # not a harness v1 reads
+
+    def test_status_in_a_committed_git_folder_runs_none_of_its_programs(self) -> None:
+        def status(kit: str) -> None:
+            sa.real_env().git_status(kit)
+        self.assertEqual(programs_run(status, True), {"ran": ["status"], "refused": []})  # it would, without the option
+        self.assertEqual(programs_run(status), {"ran": [], "refused": ["status"]})
+
+    def test_status_in_an_ordinary_repo_lists_its_changes(self) -> None:
+        listed = []
+
+        def status(kit: str) -> None:
+            clone = os.path.dirname(kit)
+            with open(os.path.join(clone, "new.txt"), "w") as f:
+                f.write("new\n")
+            listed.append(sa.real_env().git_status(clone))
+        self.assertEqual(programs_run(status), {"ran": [], "refused": []})
+        self.assertEqual(listed, ["?? new.txt\0"])
+
+    def test_git_out_of_time_fails_its_test_and_stops_git_even_if_the_error_is_hidden(self) -> None:
+        real, late = subprocess.run, []
+
+        def stand_in(argv: list, **options) -> subprocess.CompletedProcess:  # nothing waits, and no `status` runs
+            if "status" not in argv:
+                return real(argv, **options)
+            late.append(argv)
+            raise subprocess.TimeoutExpired(argv, options["timeout"])
+
+        def use(kit: str) -> None:
+            for error in (subprocess.TimeoutExpired, AssertionError):  # raised again, then no more Git
+                with self.assertRaises(error):
+                    subprocess.run(["git", "status"], cwd=kit)
+        with unittest.mock.patch("hostile_repo.RUN", stand_in), self.assertRaisesRegex(AssertionError, "git status ran out of time"):
+            programs_run(use)
+        self.assertEqual(late, [["git", "status"]])
 
     def test_cli_always_json(self):
         r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "subagents.py"), "--json", "{bad"],

@@ -29,11 +29,16 @@ const virtualList = (id, count, size, key, rows) => {
 export const colors = new Proxy({}, { get: () => "#808080" });
 export const stand = { herdr: {}, input: null, inputOptions: null, said: [], bars: [], clicks: {} };
 
+// exec's answers when asked for a count: count(n) is one; none of NO_COUNT is (git failed, odd output, too big).
+export const count = (n) => ({ code: 0, stdout: `${n}\n` });
+export const NO_COUNT = [{ code: 1 }, { code: 128, stdout: "0\n" }, { code: null, stdout: "0\n" }, { code: 0 },
+  ...["", "\n", " 3\n", "3 4", "3\n4\n", "-1\n", "+1\n", "1.5\n", "1e3\n", "0x10\n", "9007199254740992\n"].map((stdout) => ({ code: 0, stdout }))];
+
 const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "keys", "knownAgents", "layout", "machines",
   "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "setAgentOrder", "settings", "shared", "spaces", "terminals", "theme",
   "watchFolder", "window"];
 mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => stand.herdr[name]?.(...a)])));
-mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image") }));
+mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image"), PathBuilder: class {} }));
 mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: (options) => { stand.inputOptions = options; return stand.input ?? textBox(initCx()); } },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) },
   v_virtual_list: virtualList, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {} }) }, Popup: { new: (id, trigger) => make("Popup", id, trigger) }, TextView: { markdown: () => make("markdown") }, Editor: { new: () => make("Editor") },

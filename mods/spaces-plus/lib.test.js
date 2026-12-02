@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseWorktrees } from "./git-read.js";
-import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, matchSpaces, isMatch, hoverKey, isOutside, hasRoom, agentIn, agentTask } from "./lib.js";
+import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, headOf, removes, branchNote, matchSpaces, isMatch, hoverKey, isOutside, hasRoom, agentIn, agentTask } from "./lib.js";
 import { taskOf } from "../inbox/lib.js";
 
 const PORCELAIN = ["worktree /r", "HEAD a", "branch refs/heads/main", "",
@@ -200,9 +200,10 @@ test("sweepItems: every linked worktree, never a main, bare or prunable one; arc
     { key: JSON.stringify(["box", "/b/x"]), on: "box", path: "/b/x", label: "x", branch: "x", repo: "b", space: null, archived: false }]);
 });
 
-test("sweepReport: what went, what was skipped for its changes, what git refused", () => {
-  expect(sweepReport(["a", "b"], [], [])).toEqual({ title: "Deleted 2 worktrees", body: "Branches stay.", level: "success" });
-  expect(sweepReport(["a"], ["c", "d"], [])).toEqual({ title: "Deleted 1 worktree", body: "Skipped 2 with uncommitted changes: c, d.", level: "warning" });
+test("sweepReport: what went, what was skipped because it could lose work, what git refused", () => {
+  expect(sweepReport(["a", "b"], [], [])).toEqual({ title: "Deleted 2 worktrees", body: "", level: "success" }); // nothing about branches: none was just read
+  expect(sweepReport(["a"], ["c", "d"], [])).toEqual({ title: "Deleted 1 worktree", body: "Skipped 2 that could lose work: c, d.", level: "warning" });
+  expect(sweepReport([], ["c"], [])).toEqual({ title: "No worktrees deleted", body: "Skipped 1 that could lose work: c.", level: "warning" });
   expect(sweepReport([], [], [["e", "fatal: locked"]])).toEqual({ title: "No worktrees deleted", body: "Couldn't delete e: fatal: locked.", level: "error" });
 });
 
@@ -213,10 +214,25 @@ test("onlyHereArgs: commits on HEAD that no remote and no other local branch has
 
 test("keptNote: the amber line saying where a clean worktree's unshared commits stay", () => {
   expect(keptNote(0, "feat/x")).toBeNull();
-  expect(keptNote(null, "feat/x")).toBeNull();
+  for (const branch of ["feat/x", null]) expect(keptNote(null, branch)).toBe("Couldn't check for commits that are only here."); // unknown isn't none
   expect(keptNote(1, "feat/x")).toBe("1 commit is only on feat/x: not pushed or merged. The branch keeps it.");
   expect(keptNote(3, "feat/x")).toBe("3 commits are only on feat/x: not pushed or merged. The branch keeps them.");
+  expect(keptNote(1, null)).toBe("1 commit here is on no branch or remote: deleting leaves it behind.");
   expect(keptNote(2, null)).toBe("2 commits here are on no branch or remote: deleting leaves them behind.");
+});
+
+test("headOf: git symbolic-ref's answer is a branch, detached or unknown; removes says only what's known", () => {
+  const is = (code, stdout = "", stderr = "") => headOf({ code, stdout, stderr }), unknown = { known: false, branch: null };
+  for (const b of ["main", "feat/x/y", "(detached)", "x-(detached)", "refs/heads/x", "café x"]) expect(is(0, `refs/heads/${b}\n`)).toEqual({ known: true, branch: b });
+  expect(is(1)).toEqual({ known: true, branch: null });
+  for (const out of ["", "\n", "main\n", "refs/heads/\n", "refs/heads/a\nb\n", "refs/heads/a\n\n", " refs/heads/a\n", "refs/heads/a b\n", "refs/heads/a\r\n",
+    "refs/remotes/origin/a\n", "refs/foo/a\n"]) expect([out, is(0, out)]).toEqual([out, unknown]);
+  for (const r of [is(1, "x"), is(1, "\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(129, "refs/heads/a\n"),
+    headOf({ code: 0 }), headOf({ code: 1 }), headOf({ code: null })]) expect(r).toEqual(unknown); // a result with no output at all isn't "nothing printed"
+  const on = is(0, "refs/heads/a\n"), only = "Removes this folder from disk.";
+  for (const n of [0, 1, 12]) expect(removes(on, n)).toBe(`${only} Its branch stays.`);
+  for (const n of [null, undefined]) expect(removes(on, n)).toBe(only); // its commits weren't checked: the branch may not exist
+  for (const n of [0, 1, null]) expect([removes(is(1), n), removes(unknown, n)]).toEqual([`${only} It isn't on a branch.`, only]);
 });
 
 import { hintOf } from "./lib.js";
