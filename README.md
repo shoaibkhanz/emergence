@@ -313,7 +313,7 @@ model provider, and agents use the network as they normally do.
   ran; never prompts), cached in Herdr's `data/usage/`; `output.py` runs `git log` (diffing each commit once), `gh`/`glab` and `git worktree list`.
 - **Spaces**: `git rev-parse`, `symbolic-ref`, `status`, `rev-list`, `worktree list`, `for-each-ref`; delete and archive
   run `git symbolic-ref`, `status` and `rev-list` before they ask, and delete runs `git worktree remove`. The Git card also runs
-  `git status`, `log` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so a finished
+  `git status`, `log`, `hash-object` and `merge-tree` for the row you point at. `merge-tree` can add unused objects to `.git`, so a finished
   check isn't repeated for the same pair of commits while the sidebar's loaded (it remembers the last 200 pairs in each
   repo on each machine, for at most 50 of those repos). A conflict takes two runs.
 - **Tab bar**: an hourly `git fetch` of `main` into your clone, for the [Update](#update-or-remove) chip.
