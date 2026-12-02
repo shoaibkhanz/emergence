@@ -14,6 +14,7 @@ async function counted(args, options, program) {
   now++; most = Math.max(most, now);
   try {
     if (args.includes("--show-toplevel")) await w.folderHold;
+    if (args.includes("get-url")) await w.urlHold; // the forge lookup's
     return await logExec(args, options, program);
   } finally { now--; }
 }
@@ -35,6 +36,35 @@ test("Refresh: the log's four statuses and Changes' folder check, never more tha
   w.folderHold = s.folder;
   await press("pr-refresh");
   const at = most;
+  await s.release();
+  expect([at, most, now]).toEqual([4, 4, 0]);
+});
+
+test("a forge lookup that starts while the log's four statuses run: its Git command waits for them, never five at once", async () => {
+  const late = hold();
+  await goLog({ exec: counted, gh: { "pr list --state merged": late } }); // the first lookup waits for gh
+  w.logGit = { list: FOUR };
+  await pick("log");
+  const statuses = hold();
+  w.logHold = (name) => (name.startsWith("status") ? statuses : undefined);
+  now = 0; most = 0;
+  view.refreshLog(cx);
+  await show();
+  late.answer("[]"); // it was for the Refresh before, so another lookup starts
+  await show();
+  const at = most;
+  statuses.answer();
+  await show();
+  expect([at, most, now]).toEqual([4, 4, 0]);
+});
+
+test("the log's statuses asked while the forge lookup's Git command runs leave it room", async () => {
+  const s = await slow(), url = hold();
+  w.urlHold = url;
+  view.refreshLog(cx); // the lookup starts again, and asks first
+  await show();
+  const at = most;
+  url.answer();
   await s.release();
   expect([at, most, now]).toEqual([4, 4, 0]);
 });
