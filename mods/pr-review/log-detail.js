@@ -13,6 +13,7 @@ import { diffPane } from "./diff-view.js";
 import { findForge } from "./find-forge.js";
 import { parseStatus } from "./git-read.js";
 import { fileTree, parseDiff } from "./lib.js";
+import { shown, writtenOut } from "./log-draw.js";
 import { FULL_ID } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS } from "./log-live.js";
 import { git as runGit, reason } from "./ui.js";
@@ -252,7 +253,7 @@ export const detailView = {
       .on_window_mouse_move((e, cx) => { if (pane.bar && e.pressed_button === "left") pane.barMove(e, cx); else pane.bar = null; })
       .on_window_mouse_up("left", () => { pane.bar = null; });
     if (!info) return box.child(this.quiet(t, "Loading the commit…"));
-    if (!info.views) return box.child(this.quiet(t, info.error, this.button(t, "log-detail-retry", "Try again", (cx) => this.detailAgain(d.infos, key, cx))));
+    if (!info.views) return box.child(this.quiet(t, shown(info.error),this.button(t, "log-detail-retry", "Try again", (cx) => this.detailAgain(d.infos, key, cx))));
     const view = this.detailView(want, info);
     return box.child(this.detailHead(t, want, info)).child(this.detailTabs(t, want, info, view)).child(this.detailDiff(t, view, d.views.get(view.key)));
   },
@@ -261,16 +262,16 @@ export const detailView = {
   detailHead(t, { repo, row }, info) {
     const [subject, ...rest] = info.message.slice(0, SHOWN).split("\n"), body = rest.join("\n").trim();
     const forge = this.logDetails.forges.get(repo), url = forge?.api?.commitUrl(forge.info, row.oid) ?? null;
-    const on = info.names.length ? `On ${info.names.join(", ")}${info.more ? ` and ${info.more} more` : ""}` : "On no branch";
+    const on = info.names.length ? `On ${info.names.map(shown).join(", ")}${info.more ? ` and ${info.more} more` : ""}` : "On no branch";
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
       .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().font_medium().child(subject || "No message"))
+        .child(div().flex_1().min_w(0).truncate().font_medium().child(shown(subject) || "No message"))
         .child(div().flex_none().text_size(12).text_color(t.dim).child(row.oid.slice(0, 7)))
         .child(this.iconBtn("log-copy", "copy", "Copy the commit's ID", (cx) => cx.write_to_clipboard(row.oid)))
         .when(Boolean(url), (el) => el.child(this.iconBtn("log-open", "external-link", "Open on the web", (cx) => cx.open_url(url))))
         .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx))))
       .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
-        .children(body.split("\n").map((line) => div().min_h(16).child(line)))))
+        .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
       .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(on));
   },
 
@@ -291,7 +292,7 @@ export const detailView = {
   detailDiff(t, view, got) {
     const pane = this.logDiff;
     if (!got) return this.quiet(t, "Loading the changes…");
-    if (got.error) return this.quiet(t, got.error, this.button(t, "log-view-retry", "Try again", (cx) => this.detailAgain(this.logDetails.views, view.key, cx)));
+    if (got.error) return this.quiet(t, shown(got.error),this.button(t, "log-view-retry", "Try again", (cx) => this.detailAgain(this.logDetails.views, view.key, cx)));
     if (got.say) return this.quiet(t, got.say);
     const { s } = got, d = s.diffs.get("log");
     const file = v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));

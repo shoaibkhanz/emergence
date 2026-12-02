@@ -3,7 +3,7 @@
 // never makes a tooltip line. Stand-in Git.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, failed, begin, end } from "./changes-setup.js";
-import { all, byId, calls, words } from "../sidebar-setup.js";
+import { all, byId, calls, val, words } from "../sidebar-setup.js";
 import { draw } from "./tabs-setup.js";
 import { ID, record, status, goLog, pick, press, show } from "./log-live-setup.js";
 
@@ -70,4 +70,29 @@ test("Go to's error is written out", async () => {
   view.logUi.query.set_value("abcd");
   await press("log-goto");
   expect(words(byId(draw(), "log-search-error"))).toEqual(["no\\u2028\\u202egit"]);
+});
+
+// A commit's details: its subject, the branches that have it, its body and its errors. A body line isn't cut.
+const detail = async (git) => {
+  await goLog();
+  w.logGit = git;
+  await pick("log");
+  val(byId(draw(), "log-rows"), "on_item_click")(ID(2), cx);
+  await show();
+  return words(byId(draw(), "log-detail"));
+};
+const WIDE = `${"b".repeat(400)}${RLO}`;
+const MESSAGE = `fix ${RLO}txt.exe${ESC}[2J${LS}x\n\nbody ${RLO}y${PS}${LRM}${NEL}${LRI}\n${WIDE}\n`;
+
+test("the details write out the subject, each branch and the body, and never cut a body line", async () => {
+  const drawn = await detail({ holding: `refs/heads/${BRANCH}\0\nrefs/heads/main\0\n`, show: ({ args }) => (args.includes("-s") ? MESSAGE : "") });
+  expect(drawn.filter((s) => BAD.test(s))).toEqual([]);
+  expect(drawn).toEqual(expect.arrayContaining(["fix \\u202etxt.exe\\u001b[2J\\u2028x", "On evil\\u2028\\u202egnp.exe, main",
+    "body \\u202ey\\u2029\\u200e\\u0085\\u2066", `${"b".repeat(400)}\\u202e`]));
+});
+
+test.each(["holding", "diff"])("an error from %s is written out", async (name) => {
+  const drawn = await detail({ [name]: failed(`fatal: x${LS}${ESC}y${RLO}z`) });
+  expect(drawn.filter((s) => BAD.test(s))).toEqual([]);
+  expect(drawn).toContain("fatal: x\\u2028\\u001by\\u202ez");
 });
