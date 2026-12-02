@@ -18,6 +18,12 @@ const WORD = { A: "Added", D: "Deleted", M: "Modified", U: "Conflict" };
 const INK = { A: "done", D: "idle", M: "working", U: "blocked" }; // the theme's status colours
 const URGENT = { blocked: "Needs you", working: "Working", done: "Done" }; // the most urgent first
 
+// The picker's rows: the first PICKER_ROWS worktrees, with the open one in place of the last if it's past them.
+function pickerRows(worktrees, open) {
+  const shown = worktrees.slice(0, PICKER_ROWS), here = worktrees.find((w, i) => i >= PICKER_ROWS && w.path === open);
+  return here ? [...shown.slice(0, PICKER_ROWS - 1), here] : shown;
+}
+
 // ---- drawing ----
 
 // An agent's state, as the sidebar marks it.
@@ -97,7 +103,7 @@ export const changesView = {
   },
 
   worktreeKey(key, cx) {
-    const c = this.changesPane, { worktrees } = c.cur, n = Math.min(worktrees.length, PICKER_ROWS);
+    const c = this.changesPane, worktrees = pickerRows(c.cur.worktrees, c.cur.id.repo), n = worktrees.length;
     if (key === "escape") c.picking = false;
     else if (key === "enter" && n) this.pickWorktree(worktrees[Math.min(c.pickAt, n - 1)], cx);
     else if ((key === "up" || key === "down") && n) {
@@ -112,7 +118,7 @@ export const changesView = {
     c.picking = !c.picking;
     if (!c.picking) return;
     if (c.finding) c.closeFind();
-    c.pickAt = Math.max(0, worktrees.findIndex((w) => w.path === id.repo));
+    c.pickAt = Math.max(0, pickerRows(worktrees, id.repo).findIndex((w) => w.path === id.repo));
     this.handle.focus(); // for its keys
     this.readChanges("list", cx); // the worktrees there are now
   },
@@ -181,7 +187,7 @@ export const changesView = {
 
   worktreePicker(t, s) {
     const c = this.changesPane, all = agents(), where = panes(), tops = s.worktrees.map((w) => w.path);
-    const shown = s.worktrees.slice(0, PICKER_ROWS), more = s.worktrees.length - shown.length;
+    const shown = pickerRows(s.worktrees, s.id.repo), more = s.worktrees.length - shown.length;
     const row = (w, i) => {
       const here = agentsIn(w.path, s.id.machine, all, where, tops), state = Object.keys(URGENT).find((k) => here.some((a) => a.status === k));
       return h_flex().id(`changes-worktree-${i}`).h(ROW_H).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().tooltip(oneLine(w.path))

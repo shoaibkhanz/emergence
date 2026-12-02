@@ -329,6 +329,19 @@ describe("the worktree picker", () => {
     expect([c().cur.worktrees.length, rows().length, rows()[200], says().includes("Showing the first 1,000 worktrees")]).toEqual([1000, 201, ["800 more"], true]);
   });
 
+  test("with the open worktree past row 200, it's still drawn and highlighted, and Enter picks it, or the next drawn row after ↓", async () => {
+    const trees = Array.from({ length: 1000 }, (_, i) => (i ? `worktree /r/shop-${i}\ndetached` : "worktree /r/shop\nbranch refs/heads/main")).join("\n\n");
+    await open({ git: { worktree: () => ok(trees) } });
+    view.openChanges(null, { root: "/r/shop-700", machine: null }, cx);
+    await settle();
+    draw();
+    await click("changes-worktree");
+    expect([rows().length, rows()[199], rows()[200], rows()[199].at(0)]).toEqual([201, ["✓", "shop-700", "detached HEAD"], ["800 more"], "✓"]);
+    expect([await key("enter"), c().cur.name]).toEqual([true, "shop-700"]);
+    await click("changes-worktree");
+    expect([await key("down"), await key("enter"), c().cur.name]).toEqual([true, true, "shop"]); // the next drawn row wraps to the first
+  });
+
   test("a choice lasts until the focused pane moves to another worktree, not to another folder in this one", async () => {
     await open({ cwd: "/r/shop" });
     view.openChanges(null, { root: "/r/shop-2", machine: null }, cx);
