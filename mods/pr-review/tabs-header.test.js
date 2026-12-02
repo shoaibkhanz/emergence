@@ -5,6 +5,7 @@ import { stand } from "../stand-ins.js";
 import { w, view, cx, NOW, ok, failed, hold, begin, end } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { ONE_COMMIT, did, go, frame, draw, show, copy, press, pick, pickFile, ask, link, key, says, header, forge, ours } from "./tabs-setup.js";
+import { parseBranches } from "./lib.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -395,5 +396,25 @@ describe("the window, and full size", () => {
     const on = await widened("prs");
     expect(on).toEqual([[["layout.resize", { id: "panel", px: 2000 - 25 - 268 }]], true]);
     expect(await widened("changes")).toEqual(on);
+  });
+});
+
+describe("Compare's branch picker", () => {
+  test("draws at most 200 rows, the last saying how many more; typing narrows them; ↑ from the first goes to the last drawn, and ↵ picks it", async () => {
+    await go();
+    const s = view.cur;
+    view.open(s, "local", cx);
+    view.openBase(s, cx, "base");
+    await show();
+    s.branches = parseBranches(Array.from({ length: 1484 }, (_, i) => `refs/heads/b${i}\t2026-12-01T10:00:00+00:00`).join("\n"));
+    const rows = () => inside(byId(draw(), "base-list")).map((row) => words(row).filter(Boolean));
+    expect([rows().length, rows()[199], rows()[200], says().includes("1484 of 1484")]).toEqual([201, ["b199", "local", "2h"], ["1,284 more: type to narrow"], true]);
+    view.baseQ.type("b14");
+    expect([rows().length, rows().at(-1)]).toEqual([95, ["b14", "83", "local", "2h"]]); // b14, b140–b149 and b1400–b1483
+    view.baseQ.type("");
+    expect([key("up"), view.baseCursor]).toEqual([true, 199]);
+    view.baseQ.submit();
+    await show();
+    expect(w.saved["pr-review.bases"]).toEqual({ "/r/shop": "b199" });
   });
 });

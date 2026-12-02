@@ -14,6 +14,7 @@ const WORKTREES = ["worktree", "list", "--porcelain"];
 const LIMIT_MS = 10000, LOST_MS = LIMIT_MS + 5000, EVERY_MS = 10000, SOON_MS = 150;
 const FRAME_MS = 16; // host calls started before a copy's first frame never answer
 const LOST = "Git didn't answer. Try again.";
+const MAX_TREES = 1000; // worktrees kept: each draw asks which agents are in each
 
 // ---- reading ----
 
@@ -63,7 +64,7 @@ const worktreeState = ({ root, machine }) => ({
   id: { repo: root, machine }, name: baseName(root), info: {}, entry: ENTRY, level: "list", scroll: {},
   get sel() { return null; }, set sel(_lines) {},
   diffs: new Map([[ENTRY, { files: [], order: [], fi: -1 }]]),
-  read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], mainTree: null, treesError: null,
+  read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], treesLimited: false, mainTree: null, treesError: null,
   showing: null, // { file }: the pick whose diff is kept; each pick is its own
   lanes: { list: newLane(), file: newLane() },
 });
@@ -316,8 +317,8 @@ export const changesReads = {
     const treesError = trees.error ?? (complete(trees.stdout) ? null : "Too many worktrees to show here.");
     Object.assign(s, { error, treesError });
     if (!treesError) {
-      const found = parseWorktrees(trees.stdout);
-      Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: found.filter((w) => !w.bare && !w.prunable) });
+      const found = parseWorktrees(trees.stdout), kept = found.filter((w) => !w.bare && !w.prunable);
+      Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: kept.slice(0, MAX_TREES), treesLimited: kept.length > MAX_TREES });
     }
     if (error) return;
     const list = parseChanges(status.stdout);

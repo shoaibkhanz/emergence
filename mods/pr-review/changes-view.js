@@ -9,7 +9,7 @@ import { v_flex, h_flex, ScrollHandle, Scrollbar, v_virtual_list } from "gpui-ba
 import { agents, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
 import { ENTRY, baseName, oneLine, picked, newLane, changesReads } from "./changes-read.js";
-import { icon, NARROW } from "./ui.js";
+import { icon, NARROW, PICKER_ROWS, thousands } from "./ui.js";
 import { diffPane } from "./diff-view.js";
 
 const CHECK_MS = 1000;
@@ -97,7 +97,7 @@ export const changesView = {
   },
 
   worktreeKey(key, cx) {
-    const c = this.changesPane, { worktrees } = c.cur, n = worktrees.length;
+    const c = this.changesPane, { worktrees } = c.cur, n = Math.min(worktrees.length, PICKER_ROWS);
     if (key === "escape") c.picking = false;
     else if (key === "enter" && n) this.pickWorktree(worktrees[Math.min(c.pickAt, n - 1)], cx);
     else if ((key === "up" || key === "down") && n) {
@@ -181,10 +181,11 @@ export const changesView = {
 
   worktreePicker(t, s) {
     const c = this.changesPane, all = agents(), where = panes(), tops = s.worktrees.map((w) => w.path);
+    const shown = s.worktrees.slice(0, PICKER_ROWS), more = s.worktrees.length - shown.length;
     const row = (w, i) => {
       const here = agentsIn(w.path, s.id.machine, all, where, tops), state = Object.keys(URGENT).find((k) => here.some((a) => a.status === k));
       return h_flex().id(`changes-worktree-${i}`).h(ROW_H).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().tooltip(oneLine(w.path))
-        .when(i === Math.min(c.pickAt, tops.length - 1), (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
+        .when(i === Math.min(c.pickAt, shown.length - 1), (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
         .on_click((_e, cx) => { this.pickWorktree(w, cx); cx.notify(); })
         .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(w.path === s.id.repo ? "✓" : ""))
         .child(this.treeIcon(t, s, w.path))
@@ -193,9 +194,12 @@ export const changesView = {
         .when(Boolean(state), (el) => el.child(mark(t, state)).child(div().flex_none().text_size(12).text_color(t.muted).child(URGENT[state])));
     };
     const none = s.treesError ?? (tops.length ? null : "Loading worktrees…");
+    const quiet = (text) => div().px(14).pb(8).text_size(12).text_color(t.muted).child(text);
     return v_flex().flex_none().mx(8).mt(8).max_w(480).rounded(8).overflow_hidden().bg(t.surface).border_1().border_color(t.border).shadow_lg()
-      .child(v_flex().id("changes-worktrees").max_h(264).py(6).overflow_y_scrollbar().track_scroll(c.pickScroll).children(s.worktrees.map(row)))
-      .when(Boolean(none), (el) => el.child(div().px(14).pb(8).text_size(12).text_color(t.muted).child(none)));
+      .child(v_flex().id("changes-worktrees").max_h(264).py(6).overflow_y_scrollbar().track_scroll(c.pickScroll).children(shown.map(row))
+        .when(more > 0, (el) => el.child(div().px(14).py(6).text_size(12).text_color(t.muted).child(`${thousands(more)} more`))))
+      .when(s.treesLimited, (el) => el.child(quiet("Showing the first 1,000 worktrees")))
+      .when(Boolean(none), (el) => el.child(quiet(none)));
   },
 
   // Wide: the files beside the picked one. Narrow: the files, or the picked one with a way back.

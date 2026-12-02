@@ -14,6 +14,8 @@ export const holds = (it, ri) => (it.k === "row" && it.ri === ri) || (it.k === "
 export const STATES = [["open", "Open"], ["closed", "Closed"], ["all", "All"]];
 export const BLOCK = "prs"; // this mod's block id in the layout's panel-body stack
 export const NARROW = 760; // panel width below which it drills down: list → PR → diff
+export const PICKER_ROWS = 200; // the most rows a picker draws: a clone's 100,000 branches took 2 s to draw
+export const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); // 1284 → "1,284"
 
 export function find(node, id) {
   if (node?.id === id) return node;

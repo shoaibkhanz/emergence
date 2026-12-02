@@ -318,6 +318,17 @@ describe("the worktree picker", () => {
     expect([c().cur.name, c().picking]).toEqual(["tax", false]);
   });
 
+  test("at most 200 rows, the last saying how many more, and ↑ from the first goes to the last drawn; at most 1,000 worktrees kept, saying so", async () => {
+    const trees = (n) => Array.from({ length: n }, (_, i) => (i ? `worktree /r/shop-${i}\ndetached` : "worktree /r/shop\nbranch refs/heads/main")).join("\n\n");
+    await open({ git: { worktree: () => ok(trees(250)) } });
+    await click("changes-worktree");
+    expect([c().cur.worktrees.length, rows().length, rows()[199], rows()[200], says().some((x) => x.includes("worktrees"))]).toEqual([250, 201, ["", "shop-199", "detached HEAD"], ["50 more"], false]);
+    expect([await key("up"), c().pickAt, await key("enter"), c().cur.name]).toEqual([true, 199, true, "shop-199"]);
+    w.git.worktree = () => ok(trees(1284));
+    await click("changes-worktree");
+    expect([c().cur.worktrees.length, rows().length, rows()[200], says().includes("Showing the first 1,000 worktrees")]).toEqual([1000, 201, ["800 more"], true]);
+  });
+
   test("a choice lasts until the focused pane moves to another worktree, not to another folder in this one", async () => {
     await open({ cwd: "/r/shop" });
     view.openChanges(null, { root: "/r/shop-2", machine: null }, cx);

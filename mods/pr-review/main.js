@@ -11,7 +11,7 @@ import { focused, panes, spaces, theme, settings, props, shared, setShared, open
 import { holder } from "./keyboard.js";
 import { findForge } from "./find-forge.js";
 import { parseDiff, fileTree, TABS, isTab, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
-import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason } from "./ui.js";
+import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason, PICKER_ROWS } from "./ui.js";
 import { sameShows, dropParked } from "./places.js";
 import { SAFE_DIFF } from "./changes-lib.js";
 import { diffView } from "./diff-view.js";
@@ -544,7 +544,7 @@ export default class PrReview extends View {
     else if (k === "escape") {
       if (!this.prEscape(s)) return;
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret
-      const n = this.bases(this.cur).length;
+      const n = Math.min(this.bases(this.cur).length, PICKER_ROWS);
       if (n) { this.baseCursor = (this.baseCursor + (k === "down" ? 1 : n - 1)) % n; this.baseList.scroll_to_item(this.baseCursor); }
     } else if (this.typing) return;
     // The PR list's search, and ← / → over its Open / Closed / All only while ↑ / ↓ walk the list too (lib tabArrows).
