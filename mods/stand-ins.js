@@ -20,20 +20,31 @@ const make = (...made) => {
   } });
   return el;
 };
-// A virtual list draws every row, with the rows' drawing under Herdr's rule: no handlers there.
+// A virtual list draws every row, or only those in stand.visible ({ start, end }) when a test sets it, with the rows'
+// drawing under Herdr's rule: no handlers there. Nor do our rows call Herdr's functions.
 const virtualList = (id, count, size, key, rows) => {
+  const { start = 0, end = count } = stand.visible ?? {};
   inRows = true;
-  try { return make("v_virtual_list", count, size, Array.from({ length: count }, (_, i) => key(i))).id(id).children(rows({ start: 0, end: count })); }
+  try { return make("v_virtual_list", count, size, Array.from({ length: count }, (_, i) => key(i))).id(id).children(rows({ start, end: Math.min(end, count) })); }
   finally { inRows = false; }
 };
+// PathBuilder's paths, as what was asked for: { stroke (its width) or fill, dash, ops: [[name, ...args]] }. paint_path
+// is GPUI's window.paint_path, for each test's globalThis.window.
+const pathBuilder = (path) => new Proxy({}, { get: (_t, k) => (k === "build" ? () => path
+  : k === "dash_array" ? (dash) => pathBuilder({ ...path, dash }) : (...a) => pathBuilder({ ...path, ops: [...path.ops, [k, ...a]] })) });
+export const paintPath = (path, color) => make("paint_path", path, color);
 export const colors = new Proxy({}, { get: () => "#808080" });
-export const stand = { herdr: {}, input: null, inputOptions: null, said: [], bars: [], clicks: {} };
+export const stand = { herdr: {}, input: null, inputOptions: null, said: [], bars: [], clicks: {}, visible: null };
 
 const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "keys", "knownAgents", "layout", "machines",
   "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "setAgentOrder", "settings", "shared", "spaces", "terminals", "theme",
   "watchFolder", "window"];
-mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => stand.herdr[name]?.(...a)])));
-mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image") }));
+mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => {
+  if (inRows) throw new Error(`${name}() in a virtual list's row: read it once, before the list`);
+  return stand.herdr[name]?.(...a);
+}])));
+mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image"),
+  PathBuilder: { stroke: (stroke) => pathBuilder({ stroke, ops: [] }), fill: () => pathBuilder({ fill: true, ops: [] }) } }));
 mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: (options) => { stand.inputOptions = options; return stand.input ?? textBox(initCx()); } },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) },
   v_virtual_list: virtualList, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {} }) }, Popup: { new: (id, trigger) => make("Popup", id, trigger) }, TextView: { markdown: () => make("markdown") }, Editor: { new: () => make("Editor") },

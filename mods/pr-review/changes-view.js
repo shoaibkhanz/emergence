@@ -4,25 +4,21 @@
 // The diff is drawn by diff-view.js, whose methods, and the handlers they leave in what they draw, keep find, the
 // scrollbars, sizes and more on `this`. Here they're called on this.changesPane instead: an object that inherits from
 // the view, with its own copy of everything they write, so PR review's never changes (diffPane).
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
 import { ENTRY, baseName, oneLine, picked, newLane, changesReads } from "./changes-read.js";
-import { icon, NARROW } from "./ui.js";
+import { icon, mark, URGENT, NARROW } from "./ui.js";
 import { diffPane } from "./diff-view.js";
 
 const CHECK_MS = 1000;
 const LIST_W = 330, ROW_H = 30;
 const WORD = { A: "Added", D: "Deleted", M: "Modified", U: "Conflict" };
 const INK = { A: "done", D: "idle", M: "working", U: "blocked" }; // the theme's status colours
-const URGENT = { blocked: "Needs you", working: "Working", done: "Done" }; // the most urgent first
 
 // ---- drawing ----
 
-// An agent's state, as the sidebar marks it.
-const mark = (t, state) => (state === "blocked" ? div().size(7).rounded(4).flex_none().bg(t.blocked)
-  : svg(`mods/workspace-chrome/${state === "working" ? "spinner" : "check"}.svg`).size(12).flex_none().text_color(t[state]));
 const statusLetter = (t, f) => div().w(14).flex_none().text_size(12).font_semibold().text_color(t[INK[f.letter]]).child(f.letter);
 
 // No handlers: Herdr refuses them in a virtual list's rows (the list has on_item_click).

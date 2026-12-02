@@ -1,9 +1,13 @@
 // What PR review's files share: sizes, names, small helpers for drawing, and git.
-import { svg } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { exec } from "herdr";
 
 export const MONO = "Geist Mono";
 export const icon = (name) => svg(`mods/pr-review/${name}.svg`);
+export const URGENT = { blocked: "Needs you", working: "Working", done: "Done" }; // agents' states, the most urgent first
+// An agent's state, as the sidebar marks it.
+export const mark = (t, state) => (state === "blocked" ? div().size(7).rounded(4).flex_none().bg(t.blocked)
+  : svg(`mods/workspace-chrome/${state === "working" ? "spinner" : "check"}.svg`).size(12).flex_none().text_color(t[state]));
 export const tint = (c, a) => c.slice(0, 7) + a;
 export const H = { file: 40, row: 20, hunk: 28, note: 36, thread: 132, resolved: 44 };
 export const GUTTER = 104; // two line-number columns + sign: cards and notes line up with the code
