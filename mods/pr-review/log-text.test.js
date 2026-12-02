@@ -64,6 +64,40 @@ test("error text: a gone ref with U+2028, a look error and a branch error", asyn
   expect([...drawn, ...lines(tips), ...menu].filter((s) => BAD.test(s))).toEqual([]);
 });
 
+// Before any rows: the first read's error, and the worktree's own (Changes'), each in place of the log.
+test("the first read's error from Git is written out", async () => {
+  await goLog();
+  w.logGit = { log: failed(`fatal: refs/heads/${RLO}evil${ESC}[2J`) };
+  await pick("log");
+  const drawn = words(draw());
+  expect([drawn.filter((s) => BAD.test(s)), drawn.includes("fatal: refs/heads/\\u202eevil\\u001b[2J")]).toEqual([[], true]);
+});
+
+test("openLog's gone ref, on a first read, is written out", async () => {
+  await goLog();
+  w.logGit = { ids: "" };
+  view.openLog({ id: { repo: "/r/other", machine: null } }, { ref: `refs/heads/${RLO}gone`, oid: null }, cx);
+  await show();
+  const drawn = words(draw());
+  expect([drawn.filter((s) => BAD.test(s)), drawn.includes("refs/heads/\\u202egone isn't in this repo any more")]).toEqual([[], true]);
+});
+
+test("the worktree's own error is written out: with no worktree, and in a note over a pinned one's rows", async () => {
+  const folder = failed(`fatal: not a ${RLO}repo${ESC}[2J`), said = "fatal: not a \\u202erepo\\u001b[2J";
+  await goLog({ git: { "rev-parse": () => folder } });
+  await pick("log");
+  const none = words(draw());
+  w.git["rev-parse"] = ({ cwd }) => ({ code: 0, stdout: `${cwd}\n`, stderr: "" });
+  view.openLog({ id: { repo: "/r/shop", machine: null } }, { ref: null, oid: null }, cx);
+  await show();
+  w.git["rev-parse"] = () => folder;
+  w.cwd = "/r/elsewhere";
+  await show();
+  await show();
+  const note = words(byId(draw(), "log-home-error"));
+  expect([none.filter((s) => BAD.test(s)), none.includes(said), note]).toEqual([[], true, [said]]);
+});
+
 test("Go to's error is written out", async () => {
   await goLog();
   w.logGit = { resolve: () => Promise.reject(new Error(`no${LS}${RLO}git`)) };

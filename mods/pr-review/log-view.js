@@ -67,7 +67,7 @@ export const logView = {
     const c = this.changesPane, log = this.log;
     if (!c.cur) return this.logNone(t);
     if (!log?.data) {
-      if (log?.error && !log.loading) return this.quiet(t, log.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
+      if (log?.error && !log.loading) return this.quiet(t, shown(log.error),this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
       return this.quiet(t, "Loading the log…");
     }
     const states = agentStates(log.data.worktrees ?? [], c.cur.id.machine);
@@ -83,7 +83,7 @@ export const logView = {
   // No worktree yet: why, as Changes says it.
   logNone(t) {
     const { home, lanes } = this.changesPane;
-    if (home?.error) return this.quiet(t, home.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshChanges(cx)));
+    if (home?.error) return this.quiet(t, shown(home.error),this.button(t, "log-retry", "Try again", (cx) => this.refreshChanges(cx)));
     return this.quiet(t, home?.none ?? (lanes.folder.busy ? "Loading the log…" : "Focus a terminal in a git repository to see its log."));
   },
 
@@ -98,7 +98,7 @@ export const logView = {
     const note = (id, text, color, more) => h_flex().id(id).flex_none().px(16).py(6).gap(12).items_center().border_b(1).border_color(t.border)
       .child(div().flex_1().min_w(0).text_size(12).text_color(color).child(text)).children(more ?? []);
     const unknown = (data.worktrees ?? []).filter(({ files }) => files === null);
-    if (homeError) notes.push(note("log-home-error", homeError, t.blocked));
+    if (homeError) notes.push(note("log-home-error", shown(homeError), t.blocked));
     if (log.error) notes.push(note("log-error", shown(log.error), t.blocked, [this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx))]));
     if (lu.error) notes.push(note("log-search-error", shown(lu.error), t.blocked));
     if (log.lookError) notes.push(note("log-unknown", "Couldn't check worktrees", t.muted).tooltip(tip(log.lookError)));
