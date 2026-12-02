@@ -52,3 +52,23 @@ test("a search that's waiting when the pane moves never runs", async () => {
   await show(); await show();
   expect([logRuns().filter(({ args }) => args.at(-1) === "abcd^{commit}").length, view.logUi.find, note()]).toEqual([0, null, null]);
 });
+
+test("Go to's commit is scrolled to once it's listed and picked, after the read, never by a draw", async () => {
+  await goLog();
+  const at = ID(2).slice(0, 7);
+  w.logGit = { resolve: ({ args }) => (args.at(-1) === `${at}^{commit}` ? { code: 0, stdout: `${ID(2)}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "" }) };
+  await pick("log");
+  const scrolled = [], changed = [], list = view.logList;
+  let drawing = false;
+  view.logUi.scroll = { scroll_to_item: (i) => scrolled.push([i, drawing]) };
+  view.logList = function (...args) {
+    const was = JSON.stringify(this.logUi);
+    drawing = true;
+    try { return list.apply(this, args); } finally { drawing = false; if (JSON.stringify(this.logUi) !== was) changed.push(was); }
+  };
+  view.setLog({ filter: { ...view.log.filter, text: "c" } }, cx);
+  await show();
+  view.logUi.query.set_value(at);
+  await press("log-goto");
+  expect([view.log.picked, scrolled, changed, view.logUi.reveal, view.log.filter.text]).toEqual([ID(2), [[1, false]], [], null, ""]);
+});

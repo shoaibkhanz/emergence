@@ -129,7 +129,6 @@ export const logView = {
     const stateOf = (path) => Object.keys(URGENT).find((k) => agentsIn(path, machine, all, where, tops).some((a) => a.status === k)) ?? null;
     const at = { colors: laneColors(t), width: treeWidth(lanes), now: Date.now() }, merged = this.logMerged();
     const picked = rows.findIndex(({ oid }) => oid === log.picked);
-    if (lu.reveal === log.picked && picked >= 0) { lu.scroll.scroll_to_item(picked); lu.reveal = null; }
     const draw = ({ start, end }) => {
       const shown = new Set(rows.slice(start, end).flatMap((r) => (r.uncommitted ? [r.path]
         : [r.oid, ...r.refs.filter(({ kind }) => kind === "branch").map(({ name }) => `refs/heads/${name}`)])));
@@ -236,5 +235,20 @@ export const logView = {
     this.logDetails.opened = oid;
     if (filter.text) this.setLog({ filter: { ...filter, text: "" }, picked: oid }, cx); // the read keeps it only if it's listed
     else if (data?.rows.some((row) => row.oid === oid)) this.setLog({ picked: oid }, cx);
+    this.logReveal();
+  },
+
+  // A read (log-live.js), then Go to's commit is scrolled to if it's now listed and picked.
+  async logRead(run, cx) {
+    await logLive.logRead.call(this, run, cx);
+    this.logReveal();
+  },
+
+  logReveal() {
+    const lu = this.logUi, log = this.log;
+    const i = lu.reveal && log?.picked === lu.reveal ? log.data?.rows.findIndex(({ oid }) => oid === lu.reveal) ?? -1 : -1;
+    if (i < 0) return;
+    lu.scroll.scroll_to_item(i);
+    lu.reveal = null;
   },
 };
