@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, Scrollbar } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { ago, parseBranches, pickerRows, agentOnPR } from "./lib.js";
-import { icon, tint, field, STATES, git, PICKER_ROWS, thousands, mark, URGENT } from "./ui.js";
+import { icon, tint, field, STATES, git, PICKER_ROWS, thousands, mark, URGENT, shown } from "./ui.js";
 import { parseWorktrees } from "./git-read.js";
 import { complete } from "./changes-lib.js";
 import { agentStates } from "./log-nav.js";
@@ -194,10 +194,10 @@ export const railView = {
         .child(div().flex_1().min_w(0).truncate().child(p.title))
         .child(this.stateChip(t, p)))
       .child(h_flex().id(`pr-pair-${p.number}`).gap(4).items_center().text_size(11).text_color(t.dim)
-        .tooltip(`${p.headRefName ?? "?"} → ${p.baseRefName ?? "?"}${p.author?.login ? ` · by ${p.author.login}` : ""}${state ? ` · ${URGENT[state]}` : ""}`)
+        .tooltip(`${shown(p.headRefName ?? "?")} → ${shown(p.baseRefName ?? "?")}${p.author?.login ? ` · by ${p.author.login}` : ""}${state ? ` · ${URGENT[state]}` : ""}`)
         .child(div().flex_none().child(`#${p.number} ·`))
-        .child(div().min_w(0).truncate().child(p.headRefName ?? "?"))
-        .child(div().flex_none().child(`→ ${p.baseRefName ?? "?"}`))
+        .child(div().min_w(0).truncate().child(shown(p.headRefName ?? "?")))
+        .child(div().flex_none().child(`→ ${shown(p.baseRefName ?? "?")}`))
         .child(div().flex_1())
         .when(Boolean(state), (el) => el.child(mark(t, state)))
         .child(div().flex_none().text_size(11).child(ago(p.updatedAt))));

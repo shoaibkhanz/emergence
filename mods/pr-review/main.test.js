@@ -472,4 +472,14 @@ describe("agents on PRs, and Show in Git log", () => {
     await live.press("rail-1");
     expect(val(byId(live.draw(), "pr-log"), "tooltip")).toBe("Show feat\\u202e\\nx in the Git log, at the PR's head commit");
   });
+
+  test("every branch name drawn in the PR row and the header has its unseen characters written out", async () => {
+    await live.go({ gh: { ...listing(ours(7, { headRefName: "feat\u202ex", baseRefName: "ma\u2066in" })), "for-each-ref": "" } });
+    const drawn = () => { const d = live.draw(); return [...live.says(), ...all(d).flatMap((e) => callsOf(e, "tooltip").map(([, t]) => t))]; };
+    const row = drawn();
+    await live.press("rail-1");
+    const page = drawn(), raw = [...row, ...page].filter((x) => /[\u202e\u2066]/.test(x));
+    expect([raw, row.filter((x) => x.includes("feat\\u202ex")).length > 1, page.includes("feat\\u202ex → ma\\u2066in")]).toEqual([[], true, true]);
+    expect(page).toContain("Open feat\\u202ex against ma\\u2066in in Compare branches, to swap them or pick another base");
+  });
 });

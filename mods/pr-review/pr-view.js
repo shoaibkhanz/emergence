@@ -53,7 +53,7 @@ export const prView = {
       d, local, pr, files: d.files ?? [],
       title: pr?.title ?? (local ? `Changes on ${head ?? s.branch ?? "this branch"}` : "Pull request"),
       // what the compare holds: only what the head adds since the two split (the merge-base); the base's own changes since don't show
-      sub: pr ? `${pr.headRefName} → ${base}` : head ? `What it adds to ${base}, since they split` : local ? `What it adds to ${base}, since they split · includes uncommitted` : "",
+      sub: pr ? `${shown(pr.headRefName)} → ${shown(base)}` : head ? `What it adds to ${base}, since they split` : local ? `What it adds to ${base}, since they split · includes uncommitted` : "",
       quiet: d.loading && !d.files ? "Loading diff…" : d.error ?? (d.files?.length ? null : "No changes."),
     };
   },
@@ -137,7 +137,7 @@ export const prView = {
             .child(h_flex().min_w(0).flex_wrap().gap_x(8).gap_y(4).items_center()
               .child(h_flex().id("pr-compare").h(22).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
                 .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
-                .tooltip(`Open ${pr.headRefName} against ${pr.baseRefName} in Compare branches, to swap them or pick another base`)
+                .tooltip(`Open ${shown(pr.headRefName)} against ${shown(pr.baseRefName)} in Compare branches, to swap them or pick another base`)
                 .on_click((_e, cx) => this.comparePR(s, pr, cx))
                 .child(icon("git-compare").size(13)).when(!compact, (x) => x.child("Compare branches")))
               .when(this.logShows(s, pr), (x) => x.child(this.logBtn(t, s, pr, compact)))))));
