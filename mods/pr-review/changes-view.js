@@ -9,7 +9,7 @@ import { v_flex, h_flex, ScrollHandle, Scrollbar, v_virtual_list } from "gpui-ba
 import { agents, panes } from "herdr";
 import { agentsIn, firstWith } from "./changes-lib.js";
 import { ENTRY, baseName, oneLine, picked, newLane, changesReads } from "./changes-read.js";
-import { icon, mark, URGENT, NARROW, PICKER_ROWS, thousands } from "./ui.js";
+import { icon, mark, shown, URGENT, NARROW, PICKER_ROWS, thousands } from "./ui.js";
 import { diffPane } from "./diff-view.js";
 
 const CHECK_MS = 1000;
@@ -151,7 +151,7 @@ export const changesView = {
       .child(this.changesHead(t, s))
       .when(c.picking, (el) => el.child(this.worktreePicker(t, s)))
       .when(Boolean(error), (el) => el.child(h_flex().flex_none().px(16).py(8).gap(12).items_center().border_b(1).border_color(t.border)
-        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(error)).child(this.tryAgain(t))))
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(shown(error))).child(this.tryAgain(t))))
       .child(this.changesBody(t, s));
   },
 
@@ -159,7 +159,7 @@ export const changesView = {
 
   noWorktree(t) {
     const { home, lanes } = this.changesPane;
-    if (home?.error) return this.quiet(t, home.error, this.tryAgain(t));
+    if (home?.error) return this.quiet(t, shown(home.error), this.tryAgain(t));
     return this.quiet(t, home?.none ?? (lanes.folder.busy ? "Loading changes…" : "Focus a terminal in a git repository to see its changes."));
   },
 
@@ -177,7 +177,7 @@ export const changesView = {
           .child(this.treeIcon(t, s, repo))
           .child(div().min_w(0).truncate().font_medium().child(oneLine(s.name)))
           .child(icon("chevron-down").size(12).flex_none().text_color(t.dim)))
-        .when(s.read, (el) => el.child(quiet(s.oid ? s.branch ?? "detached HEAD" : "No commits yet"))))
+        .when(s.read, (el) => el.child(quiet(s.oid ? shown(s.branch ?? "detached HEAD") : "No commits yet"))))
       .when(s.read || working.length > 0, (el) => el.child(h_flex().min_w(0).px(8).gap(12).items_center()
         .when(s.read, (x) => x.child(quiet(s.limited ? "Showing the first 1,000 files" : `${n} file${n === 1 ? "" : "s"}`)))
         .when(working.length > 0, (x) => x.child(h_flex().min_w(0).gap(6).items_center().child(mark(t, "working")).child(quiet(`${who} still working here`))))));
@@ -188,7 +188,7 @@ export const changesView = {
 
   worktreePicker(t, s) {
     const c = this.changesPane, all = agents(), where = panes(), tops = s.worktrees.map((w) => w.path);
-    const shown = pickerRows(s.worktrees, s.id.repo), more = s.treesTotal - shown.length, lit = pickIndex(shown, c.pickPath, s.id.repo);
+    const listed = pickerRows(s.worktrees, s.id.repo), more = s.treesTotal - listed.length, lit = pickIndex(listed, c.pickPath, s.id.repo);
     const row = (w, i) => {
       const here = agentsIn(w.path, s.id.machine, all, where, tops), state = Object.keys(URGENT).find((k) => here.some((a) => a.status === k));
       return h_flex().id(`changes-worktree-${i}`).h(ROW_H).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().tooltip(oneLine(w.path))
@@ -197,13 +197,13 @@ export const changesView = {
         .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(w.path === s.id.repo ? "✓" : ""))
         .child(this.treeIcon(t, s, w.path))
         .child(div().min_w(0).truncate().child(oneLine(baseName(w.path))))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(w.branch ?? "detached HEAD"))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(shown(w.branch ?? "detached HEAD")))
         .when(Boolean(state), (el) => el.child(mark(t, state)).child(div().flex_none().text_size(12).text_color(t.muted).child(URGENT[state])));
     };
-    const none = s.treesError ?? (tops.length ? null : "Loading worktrees…");
+    const none = s.treesError ? shown(s.treesError) : tops.length ? null : "Loading worktrees…";
     const quiet = (text) => div().px(14).pb(8).text_size(12).text_color(t.muted).child(text);
     return v_flex().flex_none().mx(8).mt(8).max_w(480).rounded(8).overflow_hidden().bg(t.surface).border_1().border_color(t.border).shadow_lg()
-      .child(v_flex().id("changes-worktrees").max_h(264).py(6).overflow_y_scrollbar().track_scroll(c.pickScroll).children(shown.map(row))
+      .child(v_flex().id("changes-worktrees").max_h(264).py(6).overflow_y_scrollbar().track_scroll(c.pickScroll).children(listed.map(row))
         .when(more > 0, (el) => el.child(div().px(14).py(6).text_size(12).text_color(t.muted).child(`${thousands(more)} more`))))
       .when(s.treesTotal > s.worktrees.length, (el) => el.child(quiet("Showing the first 1,000 worktrees")))
       .when(Boolean(none), (el) => el.child(quiet(none)));
@@ -212,7 +212,7 @@ export const changesView = {
   // Wide: the files beside the picked one. Narrow: the files, or the picked one with a way back.
   changesBody(t, s) {
     const c = this.changesPane, d = s.diffs.get(ENTRY), f = picked(c, s);
-    if (!s.read) return s.error ? this.quiet(t, s.error, this.tryAgain(t)) : this.quiet(t, "Loading changes…");
+    if (!s.read) return s.error ? this.quiet(t, shown(s.error), this.tryAgain(t)) : this.quiet(t, "Loading changes…");
     if (!d.files.length) return this.quiet(t, "No changes");
     if (c.narrow && !f) return this.changesList(t, s, d);
     const file = f ? this.changesFile(t, s, d, f) : this.quiet(t, "Pick a file to see its changes.");
@@ -243,7 +243,7 @@ export const changesView = {
   // The picked file: PR review's header, find and lines, drawn with Changes' own state (c), or what's said instead.
   changesFile(t, s, d, f) {
     const c = this.changesPane;
-    const say = f.say ?? (f.text != null ? null : f.error ?? "Loading diff…");
+    const say = f.say ?? (f.text != null ? null : f.error == null ? "Loading diff…" : shown(f.error));
     return v_flex().flex_1().min_w(0).min_h(0).h_full().child(c.fileHead(t, s, d))
       .when(c.finding, (el) => el.child(c.findBar(t, d)))
       .child(say ? this.quiet(t, say, f.error && !f.say ? this.tryAgain(t) : null) : c.diff(t, s, d, c.layout(s, d)));

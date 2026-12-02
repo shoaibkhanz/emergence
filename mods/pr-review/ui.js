@@ -28,7 +28,9 @@ const CUT = 300; // characters drawn of a subject, name or path; the rest is cut
 const ch = (...codes) => String.fromCharCode(...codes);
 const UNSEEN = new RegExp(`[\\x00-\\x1f\\x7f-\\x9f${ch(0x2028, 0x2029, 0x200e, 0x200f)}${ch(0x202a)}-${ch(0x202e)}${ch(0x2066)}-${ch(0x2069)}]`, "g");
 const escape = (ch) => { const json = JSON.stringify(ch).slice(1, -1); return json !== ch ? json : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`; };
-export const writtenOut = (text) => String(text ?? "").replace(UNSEEN, escape); // the same, with nothing cut
+// Each escape, worked out once, as a list of files can have a lot of them.
+const ESCAPES = Object.fromEntries(Array.from({ length: 0x206a }, (_, code) => ch(code)).filter((c) => c.match(UNSEEN)).map((c) => [c, escape(c)]));
+export const writtenOut = (text) => String(text ?? "").replace(UNSEEN, (c) => ESCAPES[c]); // the same, with nothing cut
 export function shown(text) {
   const s = String(text ?? "");
   if (s.length <= CUT) return writtenOut(s);

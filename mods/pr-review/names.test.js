@@ -49,6 +49,40 @@ test("Changes' diff: the picked file's header writes its name out", async () => 
   expect([said.includes(`c${out(0x2028)}line.js`), said.filter((text) => RAW.test(text))]).toEqual([true, []]);
 });
 
+// Changes' own drawing, with NEL (a C1 control) too.
+const NEL = C(0x85), HOSTILE = new RegExp(`[${ESC}${RLO}${LS}${NEL}]`);
+const rawIn = (el) => [...words(el), ...tips(el)].filter((text) => typeof text === "string" && HOSTILE.test(text));
+
+test("Changes' own list writes names out: each file's name, folder and tooltip", async () => {
+  await changes.open({ git: { status: () => ok(listed(["?", `readme${RLO}exe.txt`], ["?", `c${LS}line.js`], [".M", `d${NEL}ir/x.js`])) } });
+  const list = byId(changes.draw(), "changes-files");
+  expect(rawIn(list)).toEqual([]);
+  expect([`readme${out(0x202e)}exe.txt`, `c${out(0x2028)}line.js`, `d${out(0x85)}ir`].filter((name) => !words(list).includes(name))).toEqual([]);
+  expect(tips(list)).toEqual(expect.arrayContaining([`d${out(0x85)}ir/x.js\nModified`]));
+});
+
+test("Changes' head and worktree picker write branch names out", async () => {
+  const status = () => ok(listed([".M", "a.js"]).replace("# branch.head main", `# branch.head fe${RLO}at`));
+  const worktree = () => ok(`worktree /r/shop\nbranch refs/heads/fe${RLO}at\n\nworktree /r/shop-2\nbranch refs/heads/x${NEL}y`);
+  await changes.open({ git: { status, worktree } });
+  await changes.click("changes-worktree");
+  const el = changes.draw();
+  expect([rawIn(el), words(el).filter((text) => [`fe${out(0x202e)}at`, `x${out(0x85)}y`].includes(text))]).toEqual([[], [`fe${out(0x202e)}at`, `fe${out(0x202e)}at`, `x${out(0x85)}y`]]);
+});
+
+const BAD = `fatal: bad ref refs/heads/x${RLO}y${LS}z${NEL}`, BAD_OUT = `fatal: bad ref refs/heads/x${out(0x202e)}y${out(0x2028)}z${out(0x85)}`;
+test.each([
+  ["a status that fails", { status: () => changes.failed(BAD) }, async () => {}],
+  ["a folder check that fails", { "rev-parse": () => changes.failed(BAD) }, async () => {}],
+  ["a worktree list that fails", { worktree: () => changes.failed(BAD) }, () => changes.click("changes-worktree")],
+  ["a file's diff that fails", { status: () => ok(listed([".M", "a.js"])), diff: () => changes.failed(BAD) }, () => changes.pick("a.js")],
+])("Changes writes Git's error out: %s", async (_, git, then) => {
+  await changes.open({ git });
+  await then();
+  const el = changes.draw();
+  expect([rawIn(el), words(el).includes(BAD_OUT)]).toEqual([[], true]);
+});
+
 test("a pull request's file tree writes its folders' and files' names out, and its tooltips", async () => {
   await go({ gh: { "pr diff": PATCH } });
   await press("rail-1");
