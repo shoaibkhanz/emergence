@@ -7,9 +7,12 @@ import { selectRange, anchorThreads, firstVisible, fileTree, shown, findAll, fin
 import { MONO, icon, tint, H, GUTTER, CH, field, holds, git } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
 
-// A working tree file, read only if it's still a regular file: a link or a pipe may have been put there since the diff
-// was read. Else it ends with NOT_REGULAR.
-const NOT_REGULAR = 3, REGULAR_CAT = `test -f "$1" && ! test -L "$1" || exit ${NOT_REGULAR}; exec cat -- "$1"`;
+// A working tree file, read only if it's still a regular file in a folder inside the repo: a link or a pipe may have been
+// put there since the diff was read, or one of its folders made a link (even by git switch). Else it ends with
+// NOT_REGULAR. The folder is ${1%/*}, not $(dirname …), and compared as $PWD, not $(pwd -P): $(…) drops a final newline.
+const NOT_REGULAR = 3;
+const REGULAR_CAT = '(cd -P . && top=$PWD && cd -P -- "${1%/*}" && case "$PWD/" in "$top"/*) ;; *) exit 1;; esac)'
+  + ` && test -f "$1" && ! test -L "$1" || exit ${NOT_REGULAR}; exec cat -- "$1"`;
 
 // A diff drawn by these methods outside PR review: an object that inherits from the view, with its own copy of each
 // field they write on `this` (heights and expanded are only for comments), its own find box and file list's scroll.

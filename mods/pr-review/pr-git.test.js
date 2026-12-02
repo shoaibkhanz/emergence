@@ -18,7 +18,12 @@ const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.b
 // The same command as it was before its options, whatever they are now: else, if they changed, it could be compared with itself.
 const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG && a !== END && !SAFE_DIFF.includes(a));
 const NONE = "This folder isn't a git repository.";
-const REGULAR_CAT = 'test -f "$1" && ! test -L "$1" || exit 3; exec cat -- "$1"';
+const REGULAR_CAT = '(cd -P . && top=$PWD && cd -P -- "${1%/*}" && case "$PWD/" in "$top"/*) ;; *) exit 1;; esac) && test -f "$1" && ! test -L "$1" || exit 3; exec cat -- "$1"';
+// Controls: round 2's command, which checks only the file; the folder check as first proposed, with dirname in $(…),
+// which drops a final newline from the folder's name; and round 2's with $1 unquoted.
+const ROUND2_CAT = 'test -f "$1" && ! test -L "$1" || exit 3; exec cat -- "$1"';
+const DIRNAME_CAT = 'top=$(pwd -P) && dir=$(cd -P -- "$(dirname -- "$1")" && pwd -P) || exit 3; case "$dir/" in "$top"/*) ;; *) exit 3;; esac; ' + ROUND2_CAT;
+const UNQUOTED_CAT = 'test -f "$1" && ! test -L "$1" || exit 3; exec cat -- $1';
 
 // What Herdr's exec does here: real Git as `who`, with each command changed by `as`; the real cat and sh, with no standard
 // input; and the forge's stand-in, which doesn't know the default branch. Each Git command is kept in `used`, as PR review
@@ -388,4 +393,60 @@ test("hidden lines from a file swapped for a link, or a pipe, after the diff was
   // Control: plain cat follows the link to the outside file, and waits on the pipe until it's stopped.
   const plain = (path, timeout) => Bun.spawnSync(["cat", "--", path], { cwd: dir, stdin: "ignore", timeout });
   expect([plain("./link", 5000).stdout.toString().split("\n")[4], plain("./pipe", 300).exitedDueToTimeout]).toEqual(["SECRET 4", true]);
+}, 30000);
+
+// Opens this branch's compare in dir, runs change(), then asks for each file's hidden lines after its last row. → each
+// file's [lines read, line 4, error, rows changed, still offers more], the names sh was given, and any SECRET drawn.
+async function hiddenAfter(dir, change) {
+  cats = [];
+  await go({ cwd: dir, gh: { "repo view": { nameWithOwner: "a/b", url: "https://github.com/a/b" } }, exec: exec(home) });
+  const s = view.cur;
+  view.open(s, "local", cx);
+  await settle();
+  const d = s.diffs.get("local"), got = {};
+  change();
+  for (const f of d.files) {
+    const rows = JSON.stringify(f.rows);
+    view.expand(s, d, f, [f.rows.length], cx);
+    await settle();
+    got[f.path] = [f.lines?.length ?? null, f.lines?.[4] ?? null, f.expandError ?? null, JSON.stringify(f.rows) !== rows, view.canExpand(f)];
+  }
+  return [got, cats.map((c) => c.at(-1)), says().filter((x) => x.includes("SECRET"))];
+}
+const SECRETS = Array.from({ length: 60 }, (_, i) => `SECRET ${i}\n`).join("");
+// A control: what another script, run as PR review runs its own, gives as the file's line 4.
+const line4 = (script, path, dir) => Bun.spawnSync(["sh", "-c", script, "_", path], { cwd: dir, stdin: "ignore", timeout: 5000 }).stdout.toString().split("\n")[4] ?? null;
+const READ = [30, "changed", null, true, true], NOT_READ = [null, null, null, false, false];
+
+test("hidden lines from a file whose folder a plain git switch made a link to outside the repo: none are read or shown", async () => {
+  const from = repo("switch origin"), dir = join(home, "switch"), outside = join(home, "switch-outside"); // the repo's path starts it
+  put(outside, { f: SECRETS });
+  put(from, { "sub/f": LINES(30, "base"), "in/g": LINES(30, "base") });
+  commit(from);
+  git(home, "clone", "-q", `file://${from}`, dir);
+  git(dir, "switch", "-qc", "a");
+  put(dir, { "sub/f": LINES(30, "changed"), "in/g": LINES(30, "changed") });
+  commit(dir, "a");
+  git(dir, "switch", "-qc", "b");
+  rmSync(join(dir, "sub"), { recursive: true });
+  symlinkSync(outside, join(dir, "sub"));
+  commit(dir, "b");
+  git(dir, "switch", "-q", "a");
+  expect(await hiddenAfter(dir, () => git(dir, "switch", "-q", "b"))).toEqual([{ "in/g": READ, "sub/f": NOT_READ }, ["./in/g", "./sub/f"], []]);
+  // Control: round 2's command reads the outside file through the folder.
+  expect(line4(ROUND2_CAT, "./sub/f", dir)).toBe("SECRET 4");
+}, 30000);
+
+test("hidden lines from folders named with a space or a final newline: each is that folder, and one swapped for a link to outside the repo isn't read", async () => {
+  const from = repo("names origin"), dir = join(home, "names"), outside = join(home, "names-outside"), files = ["a b/c d", "d/f", "d\n/f"];
+  put(outside, { f: SECRETS });
+  put(from, Object.fromEntries(files.map((name) => [name, LINES(30, "base")])));
+  commit(from);
+  git(home, "clone", "-q", `file://${from}`, dir);
+  put(dir, Object.fromEntries(files.map((name) => [name, LINES(30, "changed")])));
+  const swap = () => { rmSync(join(dir, "d\n"), { recursive: true }); symlinkSync(outside, join(dir, "d\n")); };
+  expect(await hiddenAfter(dir, swap)).toEqual([{ "a b/c d": READ, "d/f": READ, "d\n/f": NOT_READ }, ["./a b/c d", "./d\n/f", "./d/f"], []]);
+  // Controls: with $1 unquoted, the name with a space isn't read; with dirname in $(…), "d\n" is checked as the folder
+  // "d", and the outside file is read.
+  expect([line4(UNQUOTED_CAT, "./a b/c d", dir), line4(DIRNAME_CAT, "./d\n/f", dir)]).toEqual([null, "SECRET 4"]);
 }, 30000);
