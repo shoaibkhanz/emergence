@@ -270,7 +270,7 @@ export function pairRows(rows) {
 }
 
 // The Git panel's tabs, in order: [key, label].
-export const TABS = [["changes", "Changes"], ["prs", "Pull requests"]];
+export const TABS = [["changes", "Changes"], ["log", "Git log"], ["prs", "Pull requests"]];
 export const isTab = (tab) => TABS.some(([key]) => key === tab);
 
 // ← / → walk the PR list's Open · Closed · All only while ↑ / ↓ walk that list: once a PR's files are open (the rail

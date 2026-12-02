@@ -259,8 +259,8 @@ test("commentPayload: each end's place on both sides, as GitLab names a line (th
 });
 
 test("the Git panel's tabs, and what isn't one", () => {
-  expect(TABS).toEqual([["changes", "Changes"], ["prs", "Pull requests"]]);
-  expect(["changes", "prs", "log", "toString", null, undefined, {}].map(isTab)).toEqual([true, true, false, false, false, false, false]);
+  expect(TABS).toEqual([["changes", "Changes"], ["log", "Git log"], ["prs", "Pull requests"]]);
+  expect(["changes", "log", "prs", "graph", "toString", null, undefined, {}].map(isTab)).toEqual([true, true, true, false, false, false, false, false]);
 });
 
 test("tabArrows: ← / → walk Open · Closed · All only while ↑ / ↓ walk the PR list, never while they walk a PR's files", () => {

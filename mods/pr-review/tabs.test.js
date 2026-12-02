@@ -24,7 +24,7 @@ describe("which tab shows", () => {
     expect([reloaded.tab, w.saved["git.last"], (await copy({ panel: true })).tab]).toEqual(["prs", "prs", "prs"]);
   });
 
-  test.each(["log", 5, null, {}, "toString"])("a saved tab that isn't one (%p) is Pull requests, and picking it puts that right", async (last) => {
+  test.each(["graph", 5, null, {}, "toString"])("a saved tab that isn't one (%p) is Pull requests, and picking it puts that right", async (last) => {
     await go({ saved: { "git.last": last } });
     expect([view.tab, w.saved["git.last"]]).toEqual(["prs", last]);
     ask("prs");
@@ -60,7 +60,7 @@ describe("which tab shows", () => {
     ask("changes", { at });
     await show();
     expect(view.tab).toBe("prs");
-    for (const tab of ["log", undefined, "toString"]) { setSystemTime(Date.now() + 1); ask(tab); await show(); expect([view.tab, w.saved["git.last"]]).toEqual(["prs", "prs"]); }
+    for (const tab of ["graph", undefined, "toString"]) { setSystemTime(Date.now() + 1); ask(tab); await show(); expect([view.tab, w.saved["git.last"]]).toEqual(["prs", "prs"]); }
   });
 
   test.each([["the link", 1, 2, "prs"], ["the tab", 2, 1, "changes"], ["neither: the link wins", 1, 1, "prs"]])("a link and a tab, both waiting, %s later", async (_which, tabAt, linkAt, tab) => {

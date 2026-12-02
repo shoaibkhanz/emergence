@@ -33,7 +33,7 @@ afterEach(() => {
   end();
 });
 
-const LABELS = ["Changes", "Pull requests", "Extra", "Bare"], TWO = { root: "/r/shop-2", machine: null };
+const LABELS = ["Changes", "Git log", "Pull requests", "Extra", "Bare"], TWO = { root: "/r/shop-2", machine: null };
 const KEYS = [["enter"], ["enter", { platform: true }], ["up"], ["down"], ["left"], ["right"], ["a"], ["f"], ["/"], ["["], ["]"],
   ["f", { platform: true }], ["\\", { platform: true }], ["escape"], ["escape"], ["escape"], ["escape"]];
 const live = () => w.watches.filter((x) => x.live).length;
@@ -118,7 +118,7 @@ describe("no key on another tab reaches Pull requests, so nothing half-written i
     await isBack(kept, was, "reply-t1");
   });
 
-  test.each(["log", "toString", "constructor", "__proto__", "", null, undefined])("nor does a tab that isn't one (%p)", async (tab) => {
+  test.each(["graph", "toString", "constructor", "__proto__", "", null, undefined])("nor does a tab that isn't one (%p)", async (tab) => {
     const [kept, was] = await writing("reply-t1");
     view.tab = tab;
     const stopped = [], e = (k, modifiers = {}) => ({ key: k, keystroke: k, modifiers });
