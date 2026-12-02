@@ -1,8 +1,9 @@
 // Reading the Git log, and knowing when it changed, with no Herdr import. It only ever reads. Every function takes
-// `git(args) -> Promise<{ code, stdout, stderr }>`: the caller picks the folder (a worktree's top folder, as a filter's
-// path starts there) and the machine, and puts READ (git-read.js) in front of the arguments.
+// `git(args) -> Promise<{ code, stdout, stderr }>`: the caller picks the folder (a work tree's top, as a filter's path
+// starts there, and never a bare repo's folder) and the machine, and puts READ (git-read.js) in front of the arguments
+// of every read, including the one that finds that top.
 import { defaultBase, parseStatus } from "./git-read.js";
-import { FIELDS, FULL_ID, LOG_FORMAT, lanes, overLimit, parseLog, refOf } from "./log-lib.js";
+import { FIELDS, FULL_ID, LOG_FORMAT, lanes, overLimit, parseLog, refOf, withUncommitted } from "./log-lib.js";
 
 const OUTPUT_LIMIT = 8388608; // bytes. Herdr's exec drops the rest, keeps the program's exit code, and never says so
 const UNPUSHED = 10000; // commits listed as on no remote
@@ -47,17 +48,30 @@ async function askLines(git, args) {
   return lines;
 }
 
-// The results of `work` on each item, in the items' order, with AT_ONCE running at a time.
+// Promise.all, except that an error waits for the others to end. So no command is still running once a read is over,
+// and the next read can't make more than AT_ONCE run together.
+async function allEnded(promises) {
+  const ended = await Promise.allSettled(promises);
+  const failed = ended.find(({ status }) => status === "rejected");
+  if (failed) throw failed.reason;
+  return ended.map(({ value }) => value);
+}
+
+// The results of `work` on each item, in the items' order, with AT_ONCE running at a time. After an error, no other
+// item starts.
 async function fewAtATime(items, work) {
   const results = [];
   let next = 0;
   const worker = async () => {
     while (next < items.length) {
       const i = next++;
-      results[i] = await work(items[i]);
+      results[i] = await work(items[i]).catch((error) => {
+        next = items.length;
+        throw error;
+      });
     }
   };
-  await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  await allEnded(Array.from({ length: AT_ONCE }, worker));
   return results;
 }
 
@@ -70,6 +84,7 @@ const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line 
 export function logArgs({ refs, author, agent, since, path, text }, limit, head = true, heads = []) {
   if (!Number.isInteger(limit) || limit < 1 || limit >= COMMITS) throw new RangeError(`limit must be a whole number from 1 to ${COMMITS - 1}`);
   checkRefs(refs);
+  if ([author, since, path, text].some((typed) => typed != null && typeof typed !== "string")) throw new TypeError("A filter must be text");
   if ([author, since, path, text].some((typed) => (typed ?? "").length > TYPED)) throw new Error("That filter is too long");
   if (!heads.every((id) => typeof id === "string" && FULL_ID.test(id))) throw new Error("A worktree's HEAD isn't a full commit ID");
   const grep = oneLine(text).trim() ? oneLine(text) : "";
@@ -190,21 +205,26 @@ async function findCommits(git, argsFor, limit, agent, pause) {
 // `unpushed` is empty, and `mainTip`, the default branch's newest commit, is null (as it is when it's not in the rows).
 // - `plain`: why there are too many commits for lines, "rows" or "parents". Null if they're drawn, or a filter drops them.
 // - `more`: there are more commits than `limit`. `stopped`: the agent filter stopped at 10,000 commits, with more to look at.
-// Uncommitted changes aren't rows here: adding them (withUncommitted) means working out overLimit and lanes again.
 // The refs can change while it reads. The default branch and `unpushed` are read after the log, so a branch that has
-// moved on since gives no tip, not an old one. Take the fingerprint BEFORE this read, or that change is never noticed.
-// `heads` are the worktrees' HEAD commits, as full IDs (leave out a worktree with no commit yet: `worktree list` gives
-// it an ID of only zeros). They're in the log unless there's a Branch filter, and always count for `unpushed`. One that's
-// missing makes the log an error.
-export async function readLog(given, filter, limit, pause, heads = []) {
+// moved on since gives no tip, not an old one. Run look BEFORE this read, or that change is never noticed.
+// `worktrees` are look's. Each one's HEAD commit is in the log unless there's a Branch filter, and always counts for
+// `unpushed`; one that's missing makes the log an error, which is why look never gives a HEAD it couldn't check. The log's
+// own HEAD is always read, whatever the list says. Each worktree with changes has a row (withUncommitted): with no filter,
+// all of them; with only a Branch filter, those whose HEAD is in the rows; with any other filter, none. The rows don't
+// count towards `limit`, but do for `plain`.
+export async function readLog(given, filter, limit, pause, worktrees = []) {
   const git = asStored(given);
+  const heads = worktrees.filter(({ head }) => head !== null).map(({ head }) => head);
   const { lines } = logArgs(filter, limit, true, heads); // anything wrong with these is an error before Git runs
-  const [head, before, refs] = await Promise.all([headExists(git), remoteState(git), currentIds(git, filter.refs)]);
+  const [head, before, refs] = await allEnded([headExists(git), remoteState(git), currentIds(git, filter.refs)]);
   const argsFor = (size) => logArgs({ ...filter, refs }, size, head, heads).args;
   const { found, stopped } = await findCommits(git, argsFor, limit, filter.agent, pause);
-  const rows = found.slice(0, limit);
-  const [unpushed, base] = await Promise.all([readUnpushed(git, head, heads, before), defaultBase(git)]);
-  const mainTip = rows.some(({ oid }) => oid === base?.oid) ? base.oid : null;
+  const commits = found.slice(0, limit);
+  const [unpushed, base] = await allEnded([readUnpushed(git, head, heads, before), defaultBase(git)]);
+  const mainTip = commits.some(({ oid }) => oid === base?.oid) ? base.oid : null;
+  const listed = new Set(commits.map(({ oid }) => oid));
+  const changed = !lines ? [] : refs.length ? worktrees.filter(({ head: oid }) => listed.has(oid)) : worktrees;
+  const rows = withUncommitted(commits, changed);
   const plain = lines ? overLimit(rows) : null;
   await pause();
   const drawn = lanes(rows, mainTip, { lines: lines && plain === null });
@@ -322,9 +342,10 @@ async function worktreeState(git, path, repo, ownTurn) {
   if (typeof answer?.stdout !== "string") return [path, null, null, null]; // unknown: there's nothing to parse
   await ownTurn();
   const { code, stdout, stderr } = answer;
-  const whole = isWhole(stdout);
-  const end = stdout.lastIndexOf("\0", whole ? stdout.length : STATUS_START - 1) + 1; // each row ends with a NUL
-  const { oid, branch, changed, fresh, conflicts } = parseStatus(stdout.slice(0, end));
+  const whole = isWhole(stdout) && stdout.endsWith("\0");
+  const rows = stdout.slice(0, stdout.lastIndexOf("\0", whole ? stdout.length : STATUS_START - 1) + 1); // each row ends with a NUL
+  if (!rows.startsWith("# branch.oid ")) return [path, null, null, null]; // unknown: Git always puts this first
+  const { oid, branch, changed, fresh, conflicts } = parseStatus(rows);
   return [path, oid, branch, code === 0 && stderr === "" && whole ? changed + fresh + conflicts : null];
 }
 
@@ -336,21 +357,63 @@ async function ownRepo(git) {
 }
 
 // Text that changes when the log would: the refs, whether the repo is shallow (so when its other commits arrive, but not
-// when only some of them do), and each worktree's HEAD and number of changed files. `worktrees` comes from
-// parseWorktrees. A worktree that isn't this repo's is unknown (nulls), and a submodule is a repo of its own. Every one
-// is unknown if this repo's own common Git folder can't be read: no worktree is read then. It rejects when the refs, or
-// whether it's shallow, can't be read: that's unknown, not a change. It never looks at the objects in .git, so a
-// conflict check can't change it. `pause` is the same as readLog's. There's one for each status, and only one at a
-// time, so two are never parsed in the same turn.
-export async function fingerprint(given, worktrees, pause) {
+// when only some of them do), and each worktree's HEAD, branch and number of changed files, as worktreeState gives
+// them. Each of `worktrees` is `{ path, bare, prunable, unsure }`: bare and prunable ones are left out, and an unsure one
+// is unknown without being read. A worktree that isn't this repo's is unknown (nulls), and a submodule is a repo of its
+// own. Every one is unknown if this repo's own common Git folder can't be read: no worktree is read then, and it isn't
+// asked for if there's none to read. It rejects when the refs, or whether it's shallow, can't be read: that's unknown,
+// not a change. It never looks at the objects in .git, so a conflict check can't change it. `pause` is the same as
+// readLog's. There's one for each status, and only one at a time, so two are never parsed in the same turn.
+async function readStates(given, worktrees, pause) {
   const git = asStored(given);
   let turn = Promise.resolve();
   const ownTurn = () => (turn = turn.then(() => pause()));
   const listed = worktrees.filter(({ bare, prunable }) => !bare && !prunable);
-  const [refs, shallow, states] = await Promise.all([
+  const [refs, shallow, repo] = await allEnded([ // all three before any worktree, so at most AT_ONCE commands run at once
     askLines(git, ["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes", "refs/tags"]),
     askLines(git, ["rev-parse", "--is-shallow-repository"]),
-    ownRepo(git).then((repo) => fewAtATime(listed, ({ path }) => worktreeState(git, path, repo, ownTurn))),
+    listed.some(({ unsure }) => !unsure) ? ownRepo(git) : null,
   ]);
-  return JSON.stringify([[refs, shallow], ...states]);
+  const states = await fewAtATime(listed, ({ path, unsure }) => worktreeState(git, path, unsure ? null : repo, ownTurn));
+  return { print: JSON.stringify([[refs, shallow], ...states]), states };
+}
+export const fingerprint = async (given, worktrees, pause) => (await readStates(given, worktrees, pause)).print;
+
+// `git worktree list --porcelain -z` -> each record's path, and whether it's bare or prunable. Each field ends in a NUL,
+// and each record in an empty field. A field is never empty, and only a record's first is its path, so nothing in a path
+// or a lock reason can make a field or a record. It throws unless each record is a path, then `bare` or a full HEAD.
+function parseList(out) {
+  if (!out.endsWith("\0\0")) throw new Error("Git's list of worktrees stopped early");
+  return out.slice(0, -2).split("\0\0").map((record) => {
+    const [first, second = "", ...rest] = record.split("\0");
+    const head = second === "bare" || (second.startsWith("HEAD ") && FULL_ID.test(second.slice(5)));
+    if (!first.startsWith("worktree ") || !head || rest.some((field) => field === "" || field.startsWith("worktree "))) throw new Error("Git's list of worktrees didn't make sense");
+    return { path: first.slice(9), bare: second === "bare", prunable: rest.some((field) => field.startsWith("prunable ")) };
+  });
+}
+
+const NO_BRANCH = new Set(["(unknown)", "(null)"]); // what status says when HEAD isn't a branch it can name
+
+// A worktree as worktreeState left it. It's known only if its status was whole and had a full ID or none: else every
+// field but its path is null, so it has no label, uncommitted row or count, and its HEAD never goes to readLog.
+function asWorktree([path, oid, branch, files]) {
+  if (files === null || (oid !== null && !FULL_ID.test(oid))) return { path, ref: null, head: null, files: null };
+  return { path, ref: branch === null || NO_BRANCH.has(branch) ? null : `refs/heads/${branch}`, head: oid, files };
+}
+
+// The repo's worktrees, from its own list, each read through its own folder. `print` is fingerprint's text for them:
+// compare it with an older one to know if the log would change, and never parse it. Each worktree is
+// `{ path, ref, head, files }`, in the list's order. `ref` is the full branch name, or null when detached; `head` is
+// null when there's no commit yet; `files` is how many changed. All three come from the worktree's own status, never
+// from the list, which can describe another repo. A worktree that fails a check has all three null. So does one whose
+// path is empty or relative (Git would read the log's own folder), or listed twice. `path` is Git's listed path: for a
+// submodule, or with core.worktree, it isn't where the files are. Bare and prunable worktrees are left out. It rejects
+// if the list isn't whole, or a record is broken. `pause` is readLog's. Never run it at the same time as readLog.
+export async function look(given, pause) {
+  const records = parseList(await ask(asStored(given), ["worktree", "list", "--porcelain", "-z"]));
+  const counts = new Map();
+  for (const { path, bare, prunable } of records) if (!bare && !prunable) counts.set(path, (counts.get(path) ?? 0) + 1);
+  const worktrees = [...counts].map(([path, count]) => ({ path, unsure: count > 1 || !path.startsWith("/") }));
+  const { print, states } = await readStates(given, worktrees, pause);
+  return { print, worktrees: states.map(asWorktree) };
 }

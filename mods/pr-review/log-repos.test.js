@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { defaultBase } from "./git-read.js";
-import { findCommit, fingerprint, readBranches, readLog } from "./log-read.js";
+import { findCommit, fingerprint, logArgs, look, readBranches, readLog } from "./log-read.js";
 import { allowed, asks, gitFolder } from "./log-setup.js";
 
 // What a repo, or its settings, could make the Git log get wrong.
@@ -136,25 +136,29 @@ test("every worktree's commit: in the log and in \"Not pushed\", but not with a 
   const heads = g("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("HEAD ")).map((line) => line.slice(5));
   expect(heads).toEqual([one, lost]); // the first is already in the list
   const ids = ({ rows }) => rows.map(({ oid }) => oid);
+  const clean = (list) => list.map((head, i) => ({ path: `/w${i}`, ref: null, head, files: 0 })); // as look gives them, with nothing to commit
 
   expect(ids(await read(dir))).toEqual([one]);
   for (const list of [heads, [...heads, ...heads]]) {
-    const all = await read(dir, {}, 1000, list);
+    const all = await read(dir, {}, 1000, clean(list));
     expect([ids(all), all.unpushed, all.lanes.map(({ pieces }) => pieces.length)]).toEqual([[lost, one], new Set([lost]), [1, 1]]);
   }
-  expect(ids(await read(dir, { text: "detached" }, 1000, heads))).toEqual([lost]);
-  const filtered = await read(dir, { refs: ["refs/heads/main"] }, 1000, heads);
+  expect(ids(await read(dir, { text: "detached" }, 1000, clean(heads)))).toEqual([lost]);
+  const filtered = await read(dir, { refs: ["refs/heads/main"] }, 1000, clean(heads));
   expect([ids(filtered), filtered.unpushed]).toEqual([[one], new Set([lost])]);
   g("switch", "-q", "--orphan", "new"); // HEAD has no commit
-  expect(ids(await read(dir, {}, 1000, [lost]))).toEqual([lost, one]);
+  expect(ids(await read(dir, {}, 1000, clean([lost])))).toEqual([lost, one]);
+  expect(ids(await read(dir, {}, 1000, clean([null, lost, null])))).toEqual([lost, one]); // no commit: nothing to add
 
-  await expect(read(dir, {}, 1000, ["1".repeat(40)])).rejects.toThrow("bad object");
-  expect(ids(await read(dir, { refs: ["refs/heads/main"] }, 1000, ["1".repeat(40)]))).toEqual([one]);
+  await expect(read(dir, {}, 1000, clean(["1".repeat(40)]))).rejects.toThrow("bad object");
+  expect(ids(await read(dir, { refs: ["refs/heads/main"] }, 1000, clean(["1".repeat(40)])))).toEqual([one]);
   const before = calls.length;
-  const bad = [lost.slice(0, 39), `${lost}\n`, lost.toUpperCase(), "HEAD", "main", "refs/heads/main", "--all", `^${one}`, `${one}..${lost}`, "", null, undefined, [lost]];
+  const bad = [lost.slice(0, 39), `${lost}\n`, lost.toUpperCase(), "HEAD", "main", "refs/heads/main", "--all", `^${one}`, `${one}..${lost}`, "", undefined, [lost]];
   for (const wrong of bad) {
-    for (const refs of [[], ["refs/heads/main"]]) await expect(read(dir, { refs }, 1000, [lost, wrong])).rejects.toThrow("isn't a full commit ID");
+    for (const refs of [[], ["refs/heads/main"]]) await expect(read(dir, { refs }, 1000, clean([lost, wrong]))).rejects.toThrow("isn't a full commit ID");
   }
+  expect(() => logArgs(none, 10, true, [lost, null])).toThrow("isn't a full commit ID"); // only readLog leaves out a worktree with no commit
+  for (const worktrees of [[null], [5], ["x"], null]) await expect(read(dir, {}, 1000, worktrees)).rejects.toThrow();
   await expect(read(dir, { refs: ["--all"] })).rejects.toThrow("isn't a branch or tag");
   await expect(read(dir, {}, 0)).rejects.toThrow(RangeError);
   expect(calls.length).toBe(before); // Git isn't asked
@@ -291,10 +295,11 @@ async function everyRead(git, paths) {
     { path: "a.t", since: "2000-01-01", author: "x", text: "x" },
   ];
   const work = [
-    ...filters.map((filter) => () => readLog(git, { ...none, ...filter }, 10, still, [head])),
+    ...filters.map((filter) => () => readLog(git, { ...none, ...filter }, 10, still, [{ path: paths[0], ref: null, head, files: 0 }])),
     () => readLog(git, none, 1, still), () => findCommit(git, head), () => findCommit(git, head.slice(0, 7)), () => findCommit(git, "deadbeef"), () => defaultBase(git),
     () => readBranches(git, { oid: head }), () => readBranches(git, null),
     () => readBranches(async (args) => (args.some((arg) => arg.includes("ahead-behind")) ? { code: 128, stdout: "", stderr: "" } : git(args)), { oid: head }),
+    () => look(git, still),
     () => fingerprint(git, paths.map((path) => ({ path })), still),
   ];
   const answers = [];
@@ -314,6 +319,8 @@ test("a hostile repo: in a new clone and a linked worktree, no read runs or writ
     // Git warns about a tag called HEAD and a submodule's odd name, so how many files have changed isn't known.
     const states = JSON.parse(answers.at(-1)).slice(1).map(([, oid, , files]) => [oid !== null, files]);
     expect(states).toEqual(dir === update ? [[false, null]] : [[true, null], [true, null]]);
+    // So look can't check either one: neither has a label, an uncommitted row or a count.
+    expect(answers.at(-2).worktrees).toEqual(list.map((path) => ({ path, ref: null, head: null, files: null })));
   }
   expect(existsSync(ran())).toBe(false);
   expect(snapshot(top)).toEqual(before);

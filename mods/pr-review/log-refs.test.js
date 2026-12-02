@@ -419,8 +419,8 @@ test("fingerprint: a status with no text makes only its own worktree unknown, an
   for (const odd of [...texts.map(ok), ...texts.map((stdout) => ({ ...ok(stdout), code: 128 })), { code: 1, stderr: "x" }, {}, undefined, null, 5, ""]) {
     expect([odd, await read(odd)]).toEqual([odd, expected]);
   }
-  expect((await read(ok("")))[2]).toEqual(["/odd", null, null, 0]); // empty text is still text, as before
-  await expect(read(ok("# branch.ab nonsense\0"))).rejects.toThrow(TypeError); // a bug in the parsing is never hidden as unknown
+  for (const text of ["", "\0", "? new\0", "# branch.head main\0"]) expect((await read(ok(text)))[2]).toEqual(["/odd", null, null, null]); // no branch.oid row: not a status
+  await expect(read(ok("# branch.oid x\0# branch.ab nonsense\0"))).rejects.toThrow(TypeError); // a bug in the parsing is never hidden as unknown
 });
 
 test("fingerprint: each status is parsed in its own turn, and only the first 10,000 characters of one that was cut off", async () => {

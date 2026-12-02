@@ -131,9 +131,12 @@ const ALLOWED = {
 // No other rev-parse can have -C.
 const PLACE = ["rev-parse", "--is-inside-work-tree", "--git-dir", "--show-prefix"];
 const COMMON = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+const LIST = ["worktree", "list", "--porcelain", "-z"]; // only this, and only in the log's own folder: no other worktree command reads
 export function allowed(args) {
   const { before, command } = parts(args);
-  if ([PLACE, COMMON].some((whole) => JSON.stringify(command) === JSON.stringify(whole))) return before.every((option) => option === "--no-replace-objects" || option === "-C");
+  const is = (whole) => JSON.stringify(command) === JSON.stringify(whole);
+  if (is(LIST)) return before.every((option) => option === "--no-replace-objects");
+  if ([PLACE, COMMON].some(is)) return before.every((option) => option === "--no-replace-objects" || option === "-C");
   const [name, ...rest] = command;
   if (!Object.hasOwn(ALLOWED, name)) return false;
   const { before: first = [], options, names = Infinity } = ALLOWED[name];

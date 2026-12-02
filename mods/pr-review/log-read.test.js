@@ -74,6 +74,14 @@ test("a typed filter of 10,000 characters is read, and 10,001 is refused before 
   }
   expect(() => logArgs({ ...none, author: null, since: null, path: null, text: null }, 10)).not.toThrow();
   expect(() => logArgs({ ...none, author: "Ana", since: "7 days ago", path: "src", text: "fix" }, 10)).not.toThrow();
+  // Only text: anything else could pass the length check and reach Git.
+  for (const name of ["author", "since", "path", "text"]) {
+    for (const value of [5, ["a".repeat(20000)], new String("a"), { length: 1, replace: () => "--all" }, true]) {
+      const sent = [];
+      await expect(readLog(async (args) => { sent.push(args); return { code: 0, stdout: "", stderr: "" }; }, { ...none, [name]: value }, 10, still)).rejects.toThrow("A filter must be text");
+      expect([name, value, sent]).toEqual([name, value, []]);
+    }
+  }
 });
 
 // ---- readLog: what it reads ----
