@@ -1,10 +1,26 @@
 // The changed files and their lines: the file tree, one file's diff (with the lines it leaves out) and find. They're
 // methods of PrReview, which main.js adds.
 import { div } from "gpui-kit";
-import { v_flex, h_flex, Input } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, VirtualListScrollHandle } from "gpui-base";
 import { exec, shared, setShared } from "herdr";
 import { selectRange, anchorThreads, firstVisible, fileTree, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows } from "./lib.js";
 import { MONO, icon, tint, H, GUTTER, CH, field, holds, git } from "./ui.js";
+
+// A diff drawn by these methods outside PR review: an object that inherits from the view, with its own copy of each
+// field they write on `this` (heights and expanded are only for comments), its own find box and file list's scroll.
+// more: the caller's own fields and methods, which win.
+export function diffPane(view, more) {
+  const pane = Object.assign(Object.create(view), {
+    cur: null, finding: false, findQ: InputState.new({ placeholder: "Find in this file" }), findHit: null, findMemo: null, findEvery: false, inFind: false, typing: false,
+    marks: null, hx: 0, codeW: undefined, diffW: undefined, diffH: undefined, bar: null, reveal: false, dragging: false,
+    narrow: false, railOpen: false, treeScroll: VirtualListScrollHandle.new(),
+  }, more);
+  pane.findQ.on("focus", () => { pane.typing = pane.inFind = true; });
+  pane.findQ.on("blur", () => { pane.typing = pane.inFind = false; });
+  pane.findQ.on("change", (_e, cx) => { pane.jump(0); cx.notify(); });
+  pane.findQ.on("submit", (e, cx) => { pane.jump(e?.shift ? -1 : 1); cx.notify(); });
+  return pane;
+}
 
 export const diffView = {
   // ---- files ----

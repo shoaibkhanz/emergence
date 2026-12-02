@@ -3,13 +3,14 @@
 //
 // The diff is drawn by diff-view.js, whose methods, and the handlers they leave in what they draw, keep find, the
 // scrollbars, sizes and more on `this`. Here they're called on this.changesPane instead: an object that inherits from
-// the view, with its own copy of everything they write, so PR review's never changes (initChanges).
+// the view, with its own copy of everything they write, so PR review's never changes (diffPane).
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, ScrollHandle, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
 import { ENTRY, baseName, oneLine, picked, newLane, changesReads } from "./changes-read.js";
 import { icon, NARROW } from "./ui.js";
+import { diffPane } from "./diff-view.js";
 
 const CHECK_MS = 1000;
 const LIST_W = 330, ROW_H = 30;
@@ -39,14 +40,10 @@ function listRow(t, f, on) {
 export const changesView = {
   ...changesReads,
 
-  // Once, in init(). Each field diff-view.js's methods write on `this` has a copy here (heights and expanded are only for
-  // comments, which Changes never has). In a list with no PR list beside it, 760 px has room for the diff too (side).
+  // Once, in init(). In a list with no PR list beside it, 760 px has room for the diff too (side).
   initChanges(cx) {
-    const view = this, findQ = InputState.new({ placeholder: "Find in this file" });
-    const c = (this.changesPane = Object.assign(Object.create(view), {
-      cur: null, finding: false, findQ, findHit: null, findMemo: null, findEvery: false, inFind: false, typing: false,
-      marks: null, hx: 0, codeW: undefined, diffW: undefined, diffH: undefined, bar: null, reveal: false, dragging: false,
-      narrow: false, railOpen: false, treeScroll: VirtualListScrollHandle.new(),
+    const view = this;
+    this.changesPane = diffPane(view, {
       // Changes' own. folder: the focused pane's, once it's asked about (null: ask again). asked: the last one checked, in
       // lanes.folder. home: what was found (topOf) in the folder homeOf, with any error since. pin: a chosen worktree.
       // visit: the shown worktree while it's kept up to date. picking: the worktree picker is open.
@@ -65,11 +62,7 @@ export const changesView = {
         if (!this.narrow) s.level = "diff"; // made narrow, it still shows
         this.treeScroll.scroll_to_item(fi);
       },
-    }));
-    findQ.on("focus", () => { c.typing = c.inFind = true; });
-    findQ.on("blur", () => { c.typing = c.inFind = false; });
-    findQ.on("change", (_e, cx) => { c.jump(0); cx.notify(); });
-    findQ.on("submit", (e, cx) => { c.jump(e?.shift ? -1 : 1); cx.notify(); });
+    });
     cx.timer.every(CHECK_MS, (cx) => { this.endLostReads(cx); this.syncChanges(cx); });
   },
 
