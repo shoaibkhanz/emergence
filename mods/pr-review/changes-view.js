@@ -7,7 +7,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, panes } from "herdr";
-import { agentsIn } from "./changes-lib.js";
+import { agentsIn, firstWith } from "./changes-lib.js";
 import { ENTRY, baseName, oneLine, picked, newLane, changesReads } from "./changes-read.js";
 import { icon, NARROW, PICKER_ROWS, thousands } from "./ui.js";
 import { diffPane } from "./diff-view.js";
@@ -18,11 +18,7 @@ const WORD = { A: "Added", D: "Deleted", M: "Modified", U: "Conflict" };
 const INK = { A: "done", D: "idle", M: "working", U: "blocked" }; // the theme's status colours
 const URGENT = { blocked: "Needs you", working: "Working", done: "Done" }; // the most urgent first
 
-// The picker's rows: the first PICKER_ROWS worktrees, with the open one in place of the last if it's past them.
-function pickerRows(worktrees, open) {
-  const shown = worktrees.slice(0, PICKER_ROWS), here = worktrees.find((w, i) => i >= PICKER_ROWS && w.path === open);
-  return here ? [...shown.slice(0, PICKER_ROWS - 1), here] : shown;
-}
+const pickerRows = (worktrees, open) => firstWith(worktrees, open, PICKER_ROWS);
 
 // ---- drawing ----
 
@@ -187,7 +183,7 @@ export const changesView = {
 
   worktreePicker(t, s) {
     const c = this.changesPane, all = agents(), where = panes(), tops = s.worktrees.map((w) => w.path);
-    const shown = pickerRows(s.worktrees, s.id.repo), more = s.worktrees.length - shown.length;
+    const shown = pickerRows(s.worktrees, s.id.repo), more = s.treesTotal - shown.length;
     const row = (w, i) => {
       const here = agentsIn(w.path, s.id.machine, all, where, tops), state = Object.keys(URGENT).find((k) => here.some((a) => a.status === k));
       return h_flex().id(`changes-worktree-${i}`).h(ROW_H).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().tooltip(oneLine(w.path))
@@ -204,7 +200,7 @@ export const changesView = {
     return v_flex().flex_none().mx(8).mt(8).max_w(480).rounded(8).overflow_hidden().bg(t.surface).border_1().border_color(t.border).shadow_lg()
       .child(v_flex().id("changes-worktrees").max_h(264).py(6).overflow_y_scrollbar().track_scroll(c.pickScroll).children(shown.map(row))
         .when(more > 0, (el) => el.child(div().px(14).py(6).text_size(12).text_color(t.muted).child(`${thousands(more)} more`))))
-      .when(s.treesLimited, (el) => el.child(quiet("Showing the first 1,000 worktrees")))
+      .when(s.treesTotal > s.worktrees.length, (el) => el.child(quiet("Showing the first 1,000 worktrees")))
       .when(Boolean(none), (el) => el.child(quiet(none)));
   },
 

@@ -74,6 +74,12 @@ export function agentsIn(root, machine, agents, panes, worktrees = []) {
   });
 }
 
+// The first `max` worktrees, with the open one in place of the last if it's past them.
+export function firstWith(worktrees, open, max) {
+  const shown = worktrees.slice(0, max), here = worktrees.find((w, i) => i >= max && w.path === open);
+  return here ? [...shown.slice(0, max - 1), here] : shown;
+}
+
 // The first line that says something in what Git or Herdr answered, or else `other`. It doesn't go through the rest.
 export const firstLine = (text, other) => String(text ?? "").trimStart().split("\n", 1)[0].trim() || other;
 

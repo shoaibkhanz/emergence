@@ -326,8 +326,21 @@ describe("the worktree picker", () => {
     expect([await key("up"), c().pickAt, await key("enter"), c().cur.name]).toEqual([true, 199, true, "shop-199"]);
     w.git.worktree = () => ok(trees(1284));
     await click("changes-worktree");
-    expect([c().cur.worktrees.length, rows().length, rows()[200], says().includes("Showing the first 1,000 worktrees")]).toEqual([1000, 201, ["800 more"], true]);
+    expect([c().cur.worktrees.length, rows().length, rows()[200], says().includes("Showing the first 1,000 worktrees")]).toEqual([1000, 201, ["1,084 more"], true]);
   });
+
+  test.each([[1001, 1000, "801 more"], [80001, 80000, "79,801 more"]])("with %p worktrees and the open one at %p, past the 1,000 kept, it's kept, drawn with ✓ and kept by Enter; \"more\" counts them all", async (n, at, more) => {
+    const trees = Array.from({ length: n }, (_, i) => (i ? `worktree /w${i}\ndetached` : "worktree /r/shop\nbranch refs/heads/main")).join("\n\n");
+    await open({ git: { worktree: () => ok(trees) } });
+    view.openChanges(null, { root: `/w${at}`, machine: null }, cx);
+    await settle();
+    draw();
+    await click("changes-worktree");
+    const kept = c().cur.worktrees.map((x) => x.path);
+    expect([kept.length, kept[998], kept[999], rows()[199], rows()[200], says().includes("Showing the first 1,000 worktrees")])
+      .toEqual([1000, "/w998", `/w${at}`, ["✓", `w${at}`, "detached HEAD"], [more], true]);
+    expect([await key("enter"), c().cur.name]).toEqual([true, `w${at}`]);
+  }, 60000);
 
   test("with the open worktree past row 200, it's still drawn and highlighted, and Enter picks it, or the next drawn row after ↓", async () => {
     const trees = Array.from({ length: 1000 }, (_, i) => (i ? `worktree /r/shop-${i}\ndetached` : "worktree /r/shop\nbranch refs/heads/main")).join("\n\n");

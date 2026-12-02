@@ -7,7 +7,7 @@
 // clone, or from a submodule that is one.
 import { exec, focused, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
-import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
+import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine, firstWith } from "./changes-lib.js";
 
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
 const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
@@ -65,7 +65,7 @@ const worktreeState = ({ root, machine }) => ({
   id: { repo: root, machine }, name: baseName(root), info: {}, entry: ENTRY, level: "list", scroll: {},
   get sel() { return null; }, set sel(_lines) {},
   diffs: new Map([[ENTRY, { files: [], order: [], fi: -1 }]]),
-  read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], treesLimited: false, mainTree: null, treesError: null,
+  read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], treesTotal: 0, mainTree: null, treesError: null,
   showing: null, // { file }: the pick whose diff is kept; each pick is its own
   lanes: { list: newLane(), file: newLane() },
 });
@@ -319,7 +319,7 @@ export const changesReads = {
     Object.assign(s, { error, treesError });
     if (!treesError) {
       const found = parseWorktrees(trees.stdout), kept = found.filter((w) => !w.bare && !w.prunable);
-      Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: kept.slice(0, MAX_TREES), treesLimited: kept.length > MAX_TREES });
+      Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: firstWith(kept, s.id.repo, MAX_TREES), treesTotal: kept.length });
     }
     if (error) return;
     const list = parseChanges(status.stdout);
