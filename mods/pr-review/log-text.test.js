@@ -64,6 +64,15 @@ test("error text: a gone ref with U+2028, a look error and a branch error", asyn
   expect([...drawn, ...lines(tips), ...menu].filter((s) => BAD.test(s))).toEqual([]);
 });
 
+test("the Branch menu's hint writes out the branch read's error", async () => {
+  await goLog();
+  w.logGit = { branches: failed(`fatal: bad ref refs/heads/x${RLO}y${LS}z${ESC}[2J`) };
+  await pick("log");
+  await press("log-filter-branch");
+  const menu = words(byId(draw(), "log-menu"));
+  expect([menu.filter((s) => typeof s === "string" && BAD.test(s)), menu.includes("fatal: bad ref refs/heads/x\\u202ey\\u2028z\\u001b[2J")]).toEqual([[], true]);
+});
+
 // Before any rows: the first read's error, and the worktree's own (Changes'), each in place of the log.
 test("the first read's error from Git is written out", async () => {
   await goLog();
