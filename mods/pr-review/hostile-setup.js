@@ -1,8 +1,9 @@
 // A repo someone else made, for the tests with real Git. Its committed files try everything they can. The person who
-// clones it has no Git config at all. Not a test.
+// clones it has no Git config but NO_MAINTENANCE. Not a test.
 import { expect } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { NO_MAINTENANCE } from "./changes-setup.js";
 
 const FOLDERS = [[false, "."], [false, ".."], [true, "."], [true, null]].flatMap(([bare, worktree]) => [false, true].map((index) => ({ bare, worktree, index })));
 const ATTRIBUTES = "*.t filter=x merge=m\n*.p filter=p\n*.x diff=up\n*.run diff=run\n*.lfs filter=lfs diff=lfs merge=lfs -text\n*.s export-subst ident\n*.wide working-tree-encoding=UTF-16\n";
@@ -58,6 +59,7 @@ function makeRepos(real, author, inner) {
 export function hostile(real) {
   const { home, run, put, ran } = real, person = join(home, "person"), author = join(home, "author"), inner = join(home, "inner");
   mkdirSync(person);
+  put(person, { ".gitconfig": NO_MAINTENANCE });
   const asPerson = (cwd, ...args) => { const r = run(cwd, args, person); if (r.code) throw new Error(`git ${args.join(" ")}: ${r.stderr}`); return r.stdout; };
   const change = (dir, files) => {
     put(dir, Object.fromEntries(files.map((name) => [name, "changed\n"])));

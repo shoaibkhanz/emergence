@@ -81,6 +81,8 @@ export const hold = () => { let answer; const p = new Promise((r) => { answer = 
 
 // Real Git, in throwaway repos only. They're all in one temporary folder, which is also HOME: its .gitconfig is the
 // global config. There's no system config, and no other GIT_* variable. Call remove() once the tests are done.
+// Every HOME's config has NO_MAINTENANCE: on a Mac, background maintenance can crash in a folder the test has deleted.
+export const NO_MAINTENANCE = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n";
 export function realGit() {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "changes-git-")));
   // Who runs it: their own HOME in there, if not this one.
@@ -91,7 +93,7 @@ export function realGit() {
   };
   const git = (cwd, ...args) => { const r = run(cwd, args); if (r.code) throw new Error(`git ${args.join(" ")}: ${r.stderr}`); return r.stdout; };
   const put = (dir, files) => { for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), text); } };
-  const config = (more = "") => put(home, { ".gitconfig": `[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n[maintenance]\n\tauto = false\n${more}` });
+  const config = (more = "") => put(home, { ".gitconfig": `[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n${NO_MAINTENANCE}${more}` });
   config();
   // Each program a test's config names only adds its own name to this file. Git runs it in a shell.
   const log = join(home, "ran"), program = (name) => `echo ${name} >> '${log}'; cat`;
