@@ -4,7 +4,7 @@
 // reply, the MR number for edits, deletes and resolves) are ignored by github.js.
 import { exec } from "herdr";
 import { mapMR, glStates, mapThreads, commitDiffText, position, versionFor } from "./gitlab-map.js";
-import { webHost } from "./lib.js";
+import { webHost, webUrl } from "./lib.js";
 
 async function run(id, args, timeout) {
   const r = await exec("glab", args, { cwd: id.repo, on: id.machine, timeout });
@@ -44,6 +44,9 @@ export async function listPRs(id, info, state, search) {
   return lists.flat().map(mapMR).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 export const viewPR = async (id, info, number) => mapMR(await one(id, info, mr(number)));
+// None: no GitLab project has been tried with it yet, so nothing is asked.
+export const mergedPRs = async () => [];
+export const commitUrl = (info, oid) => webUrl(info, ["-", "commit", oid]);
 
 // The endpoint `glab mr diff --raw` reads (glab 1.132's source; its help doesn't name it), by the project's number like every other call.
 export const prDiff = (id, info, number) => call(id, info, mr(number, "/raw_diffs"), [], 120000);

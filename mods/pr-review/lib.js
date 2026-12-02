@@ -307,6 +307,13 @@ export function webHost(url, path) {
   return host && HOST.test(host) && rest === path && names.length > 1 && names.every((name) => NAME.test(name)) ? host : null;
 }
 
+// The loaded project's web address with `more` after it, each part encoded: null unless that address is exactly
+// https://host/path (webHost, which also takes http).
+export function webUrl(info, more) {
+  const host = typeof info?.url === "string" && info.url.startsWith("https://") ? webHost(info.url, info.nwo) : null;
+  return host && `https://${host}/${[...info.nwo.split("/"), ...more].map(encodeURIComponent).join("/")}`;
+}
+
 // The sidebar for full size, by tabs-plus' rules (its lib sidebarState and openWidth: mods can't import each other, so
 // lib.test.js holds them together). Open: there, showing, and at least OPEN_MIN wide. Anything else counts as hidden,
 // a folded one too (tabs-plus is about to hide it). sidebar: its open width, or the one it opens at (saved, or OPEN_W).
