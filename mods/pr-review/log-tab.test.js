@@ -98,6 +98,15 @@ test.each([["a listed commit", FEAT, ID(2), ID(2)], ["a commit that isn't listed
     await isBack(kept, was, "reply-t1");
   });
 
+test.each([["the log", "log"], ["Pull requests", "prs"]])("openLog from %s, with the filter the repo already has and a commit that isn't listed, picks the first commit", async (_from, tab) => {
+  await goLog();
+  await pick("log");
+  await pick(tab);
+  view.openLog({ id: view.changesPane.cur.id }, { ref: null, oid: ID(9) }, cx);
+  await show();
+  expect([view.tab, view.log.filter, view.log.picked]).toEqual(["log", BLANK, ID(1)]);
+});
+
 test("openLog replaces the filter a repo already has, at once", async () => {
   await goLog();
   await pick("log");
