@@ -1,12 +1,12 @@
 // The Git log's keys, clicks, filters and search, and what's half-written in Pull requests staying as it is. Through
 // the real init() and render(), with stand-in Git (log-live-setup.js).
-import { test, expect, beforeEach, afterEach } from "bun:test";
+import { test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
 import { w, view, cx, failed, hold, begin, end } from "./changes-setup.js";
 import { booking } from "../stand-ins.js";
 import { byId, calls, val, words } from "../sidebar-setup.js";
 import { did, draw, key } from "./tabs-setup.js";
-import { KEYS, ID, commits, record, status, writing, isBack, goLog, logRan, logRuns, show, press, pick } from "./log-live-setup.js";
-const { sinceOf } = await import("./log-menus.js"); // after the stand-ins
+import { KEYS, ID, commits, record, status, writing, isBack, goLog, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
+import { sinceOf } from "./log-lib.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -135,6 +135,7 @@ test("the Author menu: the listed authors and With an agent, how it matches, and
   expect(view.log.filter.author).toBe("Bo@X");
 });
 
+const sinceArg = () => lastLog().find((arg) => arg.startsWith("--since-as-filter="))?.slice(18);
 test("the Date menu gives only fixed times, as ISO with the time zone: local midnight for Today, then 7, 30 and 365 days before now", async () => {
   await open();
   await press("log-filter-date");
@@ -142,11 +143,34 @@ test("the Date menu gives only fixed times, as ISO with the time zone: local mid
   const now = Date.now();
   for (const [text, days] of [["Last 7 days", 7], ["Last 30 days", 30], ["Last year", 365]]) {
     await choose(text);
-    expect([Date.parse(view.log.filter.since), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/.test(view.log.filter.since)]).toEqual([now - days * 86400000, true]);
+    const since = sinceArg();
+    expect([view.log.filter.since, Date.parse(since), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/.test(since)]).toEqual([text, now - days * 86400000, true]);
     await press("log-filter-date");
   }
   await choose("Today");
-  expect([view.log.filter.since, new Date(Date.parse(view.log.filter.since)).getHours(), lastLog().includes(`--since-as-filter=${sinceOf(0)}`)]).toEqual([sinceOf(0, now), 0, true]);
+  expect([view.log.filter.since, new Date(Date.parse(sinceArg())).getHours(), sinceArg()]).toEqual(["Today", 0, sinceOf(0, now)]);
+});
+
+test("the Date filter's time is worked out at each read: past midnight, the next read asks for the new day, and no read runs for it", async () => {
+  const midnight = new Date(2026, 11, 2).getTime(); // this computer's
+  setSystemTime(midnight - 60000);
+  await open();
+  await press("log-filter-date");
+  await choose("Today");
+  const before = sinceArg(), reads = logRan().filter((name) => name === "log").length;
+  await later(120000);
+  const after = logRan().filter((name) => name === "log").length;
+  await press("pr-refresh");
+  expect([before, after, sinceArg()]).toEqual([sinceOf(0, midnight - 60000), reads, sinceOf(0, midnight + 60000)]);
+  expect(sinceArg()).not.toBe(before);
+});
+
+test("a Date choice that isn't one of the menu's is an error, before Git runs", async () => {
+  await open();
+  const n = w.runs.length;
+  view.setLog({ filter: { ...BLANK, since: "1 day ago" } }, cx);
+  await show();
+  expect([words(byId(draw(), "log-error"))[0], logRan(n).includes("log")]).toEqual(["\"1 day ago\" isn't a date the Date menu gives", false]);
 });
 
 test("Path is literal, from the worktree's top; Any path clears it; only Branch keeps lines", async () => {

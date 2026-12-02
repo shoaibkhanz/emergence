@@ -1,4 +1,5 @@
-// The Git log's data: `git log` output becomes commits, uncommitted work becomes rows, and rows become lanes.
+// The Git log's data: `git log` output becomes commits, uncommitted work becomes rows, and rows become lanes. And the
+// Date filter's times.
 // It never runs Git, imports nothing, and never changes what it's given.
 
 // The fields of one commit, joined by NUL. Always used with `git log -z`, which ends each commit with a NUL too, so the
@@ -233,4 +234,28 @@ export function lanes(rows, mainTip, { lines = true, shown = 8 } = {}) {
     ended.forEach(free.give);
     return { at: place(at), pieces: [...pieces, ...[...out].map((to) => ["bottom", place(at), to])], more: at > last };
   });
+}
+
+// ---- the Date filter ----
+
+const DAY = 86400000;
+const pad = (n) => String(Math.abs(n)).padStart(2, "0");
+// The Date menu's choices, and how many days back each goes (Today: from local midnight).
+export const DATES = [["Today", 0], ["Last 7 days", 7], ["Last 30 days", 30], ["Last year", 365]];
+
+// A time as ISO with this computer's time zone: local midnight for Today, else that many days before now.
+export function sinceOf(days, now = Date.now()) {
+  const d = new Date(days ? now - days * DAY : now);
+  if (!days) d.setHours(0, 0, 0, 0);
+  const off = -d.getTimezoneOffset();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    + `${off < 0 ? "-" : "+"}${pad(Math.trunc(off / 60))}:${pad(off % 60)}`;
+}
+
+// The filter's Date choice (one of DATES' names, or null) as the time to read from now. It throws for anything else.
+export function sinceFor(choice, now = Date.now()) {
+  if (choice === null) return null;
+  const days = new Map(DATES).get(choice);
+  if (days === undefined) throw new Error(`${JSON.stringify(choice)} isn't a date the Date menu gives`);
+  return sinceOf(days, now);
 }

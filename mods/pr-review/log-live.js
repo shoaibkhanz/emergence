@@ -20,6 +20,7 @@
 //   A read still in its 16 ms wait is never lost, so a wait that never ends leaves one task, not one every 35 s.
 import { exec } from "herdr";
 import { READ } from "./git-read.js";
+import { sinceFor } from "./log-lib.js";
 import { COMMITS, look, readBranches, readLog } from "./log-read.js";
 import { reason } from "./ui.js";
 
@@ -222,7 +223,8 @@ export const logLive = {
     const { git, pause } = this.logGit(run, at, cx);
     let got;
     try {
-      got = { ...(await readLog(git, filter, limitOf(limit), pause, worktrees ?? [])), worktrees };
+      const dated = { ...filter, since: sinceFor(filter.since) }; // the filter keeps the Date menu's choice, read from now
+      got = { ...(await readLog(git, dated, limitOf(limit), pause, worktrees ?? [])), worktrees };
       // The Branch menu's refs, in the same read and with the same checks. Without them the rows still show.
       Object.assign(got, await readBranches(git, null).then((branches) => ({ branches, branchError: null }), (e) => ({ branches: null, branchError: reason(e) })));
     } catch (e) { got = { error: reason(e) }; }

@@ -4,24 +4,13 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { BLANK } from "./log-live.js";
+import { DATES } from "./log-lib.js";
 import { shown } from "./log-draw.js";
 import { field, icon } from "./ui.js";
 
 const MOST = 200; // items listed in a menu: typing narrows it
-const DAY = 86400000;
-const DATES = [["Today", 0], ["Last 7 days", 7], ["Last 30 days", 30], ["Last year", 365]];
 const short = (ref) => ref.replace(/^refs\/(heads|remotes|tags)\//, "");
 const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
-const pad = (n) => String(Math.abs(n)).padStart(2, "0");
-
-// A time as ISO with this computer's time zone: local midnight for Today, else that many days before now.
-export function sinceOf(days, now = Date.now()) {
-  const d = new Date(days ? now - days * DAY : now);
-  if (!days) d.setHours(0, 0, 0, 0);
-  const off = -d.getTimezoneOffset();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-    + `${off < 0 ? "-" : "+"}${pad(Math.trunc(off / 60))}:${pad(off % 60)}`;
-}
 
 export const logMenus = {
   // Changes some of the filter, and closes the menu.
@@ -58,7 +47,7 @@ export const logMenus = {
     return h_flex().flex_none().px(12).py(8).gap(6).items_center().flex_wrap().border_b(1).border_color(t.border)
       .child(btn("branch", "git-branch", branch, f.refs.length > 0))
       .child(btn("author", "user-round", author, Boolean(f.author || f.agent)))
-      .child(btn("date", "calendar", f.since ? `Since ${f.since.slice(0, 10)}` : "Date", Boolean(f.since)))
+      .child(btn("date", "calendar", f.since ? shown(f.since) : "Date", Boolean(f.since)))
       .child(btn("path", "file", f.path ? shown(f.path) : "Path", Boolean(f.path)))
       .child(h_flex().id("log-search").flex_1().min_w(120).h(26).px(8).gap(6).items_center().rounded(6).bg(t.background).border_1()
         .border_color(lu.searching ? t.accent : t.input).on_mouse_down("left", field)
@@ -84,7 +73,7 @@ export const logMenus = {
       ...[...new Set(data.rows.filter((r) => !r.uncommitted).map((r) => r.author))]
         .map((a) => ({ group: "", text: a, on: f.author === a, pick: (cx) => this.logFilter({ author: f.author === a ? null : a }, cx) })),
     ] : name === "date" ? [{ text: "Any time", days: null }, ...DATES.map(([text, days]) => ({ text, days }))]
-      .map(({ text, days }) => ({ group: "", text, on: false, pick: (cx) => this.logFilter({ since: days === null ? null : sinceOf(days) }, cx) }))
+      .map(({ text, days }) => ({ group: "", text, on: false, pick: (cx) => this.logFilter({ since: days === null ? null : text }, cx) })) // its time is worked out at each read
       : f.path ? [{ group: "", text: "Any path", on: false, pick: (cx) => this.logFilter({ path: null }, cx) }] : [];
     return (name === "date" || name === "path" ? items : items.filter(({ text }) => text.toLowerCase().includes(typed))).slice(0, MOST);
   },
