@@ -366,6 +366,11 @@ describe("agents on PRs, and Show in Git log", () => {
     expect([7, 8, 9, 10, 11].map((n) => line(n).filter((x) => x === "dot" || x.endsWith(".svg")))).toEqual([[], [], [], ["mods/workspace-chrome/spinner.svg"], []]);
   });
 
+  test("an agent in a worktree inside isn't the outer one's, when no listed PR is on the inner one's branch", async () => {
+    await live.go({ gh: listing(ours(11, { headRefName: "main" })), ...working(["working", TAX]) });
+    expect(line(11)).toEqual(["#11 ·", "main", "→ main", "", "1h"]);
+  });
+
   test("Show in Git log opens that tab with only the PR's branch here in the Branch filter, and picks its head commit; nothing is fetched", async () => {
     await lg.goLog({ gh: { ...listing(ours(7, { headRefOid: lg.ID(2) })), "for-each-ref": `${lg.ID(2)} ${REMOTE}\n${lg.ID(3)} refs/heads/feat/tax\n` } });
     await lg.press("rail-1");
