@@ -36,6 +36,10 @@ with tempfile.TemporaryDirectory() as tmp:
               ["commit", "-q", "--allow-empty", "-m", "basket"], ["switch", "-q", "main"], ["merge", "-q", "--no-ff", "-m", "Merge", "feat/basket"]):
         subprocess.run(["git", *a], cwd=repo, env=env, check=True, capture_output=True)
     oid = lambda ref: subprocess.run(["git", "rev-parse", ref], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+    basket_merge = oid("main")
+    for a in (["switch", "-q", "-c", "feat/coupons"], ["commit", "-q", "--allow-empty", "-m", "coupons"], ["switch", "-q", "main"],
+              ["merge", "-q", "--no-ff", "-m", "Merge coupons", "feat/coupons"]):  # a later merge, which isn't PR 39's
+        subprocess.run(["git", *a], cwd=repo, env=env, check=True, capture_output=True)
 
     r = run(GH, ["repo", "view", "--json", "nameWithOwner,url,defaultBranchRef"], repo, env)
     info = json.loads(r.stdout) if r.returncode == 0 else {}
@@ -51,7 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("each open PR's head is its branch's commit", heads == {42: oid("feat/checkout"), 41: oid("fix/tax-rounding")}, heads)
     r = run(GH, ["pr", "list", *host_repo, "--state", "merged", "--limit", "100", "--json", "number,title,mergeCommit"], repo, env)
     merged = json.loads(r.stdout) if r.returncode == 0 else []
-    check("the merged PR names the merge on main", [(p["number"], p.get("mergeCommit", {}).get("oid")) for p in merged] == [(39, oid("main"))], merged)
+    check("the merged PR names its own branch's merge on main, not a later one", [(p["number"], p.get("mergeCommit", {}).get("oid")) for p in merged] == [(39, basket_merge)], merged)
     r = run(GH, ["pr", "view", "42", *host_repo, "--json", "number"], repo, env)
     check("pr view 42 -R", r.returncode == 0 and json.loads(r.stdout)["number"] == 42, r.stderr or r.stdout)
     r = run(GH, ["pr", "view", "42", *host_repo, "--json", "commits"], repo, env)
