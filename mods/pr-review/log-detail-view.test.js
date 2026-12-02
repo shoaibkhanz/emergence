@@ -172,6 +172,18 @@ test("the forge's lookup runs once per Refresh while the log shows, with nothing
   expect({ first, after, refreshed: [repoView(), prList()] }).toEqual({ first: [2, 1], after: [2, 1], refreshed: [3, 2] }); // the first repo view is Pull requests' own
 });
 
+test("one lookup at a time: one whose answer comes after a Refresh is dropped, and then the lookup runs again", async () => {
+  const late = hold();
+  await open({}, { gh: { "pr list --state merged": late } });
+  view.refreshLog(cx);
+  await show();
+  const during = prList();
+  w.gh["pr list --state merged"] = merged([13, ID(2)]);
+  late.answer(JSON.stringify(merged([12, ID(2)])));
+  await show();
+  expect([during, words(draw()).includes("#13"), words(draw()).includes("#12"), prList()]).toEqual([1, true, false, 2]);
+});
+
 test("a slow gh holds nothing else: with its merged list held, a click's details load and the log keeps looking", async () => {
   const slow = hold();
   await open({}, { gh: { "pr list --state merged": slow } });
