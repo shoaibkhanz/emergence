@@ -1,5 +1,4 @@
-// What changed in a worktree, how each file's diff is read, its agents, what's ticked, and whether Git is in the middle
-// of something. Pure: nothing here runs Git.
+// What changed in a worktree, how each file's diff is read, and its agents. Pure: nothing here runs Git.
 import { parseDiff } from "./lib.js";
 
 const MAX_FILES = 1000;

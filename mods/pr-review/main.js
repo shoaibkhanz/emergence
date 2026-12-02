@@ -159,7 +159,7 @@ export default class PrReview extends View {
 
   // Panel → the window, carrying over the tab (with worktreeToSend, if it has a worktree) and the open PR, which may be
   // behind it (stay: it picks no tab, as a link would). focus: the window doesn't open it if the pane has moved since it
-  // was chosen ("": no pane was focused, so any pane is a move). (Not `expand`: that's the hidden lines' below.)
+  // was chosen ("": no pane was focused, so any pane is a move). (Not `expand`: that's the hidden lines', in diff-view.js.)
   popOut() {
     const s = this.cur, shows = this.tabEntry(this.tab).worktree ? this.worktreeToSend() : null;
     this.handledAt = Date.now();
