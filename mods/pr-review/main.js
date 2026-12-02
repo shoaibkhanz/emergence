@@ -9,9 +9,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { focused, panes, spaces, theme, settings, props, shared, setShared, openOverlay, closeOverlay, run, layout, nextCommand } from "herdr";
 import { holder } from "./keyboard.js";
-import * as github from "./github.js";
-import * as gitlab from "./gitlab.js";
-import { forgeOrder } from "./gitlab-map.js";
+import { findForge } from "./find-forge.js";
 import { parseDiff, fileTree, TABS, isTab, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
 import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason } from "./ui.js";
 import { sameShows, dropParked } from "./places.js";
@@ -375,16 +373,11 @@ export default class PrReview extends View {
       const branch = (await git(s.id, ["branch", "--show-current"]).catch(() => "")).trim() || "detached HEAD";
       if (!s.info) s.branch = branch; // shown while it loads
       try {
-        // The repo's forge: GitHub (gh) or GitLab (glab), the likelier first by its origin remote, else the other;
-        // the rest of the panel calls s.api. Refresh can start a second lookup while the first is slow: the first
-        // that works decides the forge, with its branch, and a later one changes neither. Else what's written on an
-        // open PR would go to the same number on another forge.
-        const order = forgeOrder((await git(s.id, ["remote", "get-url", "origin"]).catch(() => "")).trim()), apis = { github, gitlab };
-        let why; // the likelier forge's error: the other's only says this isn't its kind of remote
-        for (const name of order) {
-          try { const info = await apis[name].repoInfo(s.id); if (!s.info) Object.assign(s, { info, api: apis[name], branch }); break; } catch (e) { why ??= e; }
-        }
-        if (!s.info) throw why;
+        // The repo's forge (findForge); the rest of the panel calls s.api. Refresh can start a second lookup while the
+        // first is slow: the first that works decides the forge, with its branch, and a later one changes neither, nor
+        // sets an error. Else what's written on an open PR would go to the same number on another forge.
+        const found = await findForge(s.id).catch((e) => { if (!s.info) throw e; });
+        if (!s.info) Object.assign(s, { info: found.info, api: found.api, branch });
         const named = s.info.defaultBranch ?? (await git(s.id, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "main")).trim().replace(/^origin\//, "");
         s.info.defaultBranch ??= named; // two lookups can both have asked: the first answer stays
       } catch (e) {
