@@ -222,7 +222,8 @@ export default class PrReview extends View {
     const req = shared("pr-review.open");
     if (req?.at && req.at !== this.handledAt && Date.now() - req.at < 30000) {
       this.handledAt = req.at;
-      this.pin = { dir: req.repo, machine: req.machine ?? null, number: req.number, at: req.at, focus: fk };
+      // Any mod can write a link: a number that isn't a whole number of 1 or more (gh reads text as a URL or a branch) opens no PR, but still shows its repo.
+      this.pin = { dir: req.repo, machine: req.machine ?? null, number: Number.isSafeInteger(req.number) && req.number > 0 ? req.number : null, at: req.at, focus: fk };
       // The panel clears the link at once, with no wait: while it's there, any other copy that's drawn opens its PR too,
       // over what's half-written on another PR of that repo. It doesn't look at what it clears, so a newer link, or what
       // Open in window sends, that comes before this starts goes with it.
