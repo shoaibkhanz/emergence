@@ -1,15 +1,17 @@
 // Host-free logic for pr-review: unified diff parsing, line selection → GitHub
 // review comment payload, review threads → diff rows. Tested by lib.test.js.
 
-// A name as git prints it: a tab ends one holding a space (on ---/+++), and one with special bytes comes quoted,
-// C-style: "caf\303\251.md" (octal UTF-8), \t, \", \\.
-const ESC = { t: "\t", n: "\n", r: "\r" };
-function unquote(p) {
-  p = p.replace(/\t$/, "");
-  if (!p.startsWith('"')) return p;
-  const s = p.slice(1, -1).replace(/%/g, "%25").replace(/\\(?:([0-7]{3})|(.))/g, (_, oct, c) => (oct ? `%${parseInt(oct, 8).toString(16).padStart(2, "0")}` : ESC[c] ?? c));
-  try { return decodeURIComponent(s); } catch { return s; } // bytes that aren't UTF-8: the name with them as %XX
+// A name with Git's quoting (as in C) undone exactly, or null if it can't be: "caf\303\251.md" (octal UTF-8), \t, \", \\.
+const ESCAPED = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+export function unquoted(name) {
+  if (!name.startsWith('"')) return name;
+  if (!/^"(?:[^"\\]|\\[0-3][0-7]{2}|\\[abtnvfr"\\])*"$/.test(name)) return null;
+  const bytes = (text, code) => (!code ? encodeURIComponent(text) : code.length === 1 ? encodeURIComponent(ESCAPED[code])
+    : `%${Number.parseInt(code, 8).toString(16).padStart(2, "0")}`);
+  try { return decodeURIComponent(name.slice(1, -1).replace(/\\(\d{3}|.)|[^\\]+/g, bytes)); } catch { return null; } // it isn't UTF-8
 }
+// A name as git prints it: a tab ends one holding a space (on ---/+++). One that can't be decoded stays as Git printed it.
+const unquote = (p) => { const name = p.replace(/\t$/, ""); return unquoted(name) ?? name; };
 const strip = (p) => (p === "/dev/null" ? null : unquote(p).replace(/^[ab]\//, ""));
 const BREAKS = new RegExp(`[\\r${String.fromCharCode(0x2028, 0x2029)}]`); // what "." doesn't match, besides a line feed
 

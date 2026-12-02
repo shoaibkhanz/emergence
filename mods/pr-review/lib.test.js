@@ -235,6 +235,11 @@ test("parseDiff: git's quoted names (octal UTF-8) and the tab after a name with 
     ["added", null, "docs/new file é.md"], ["renamed", "CLAUDE.md", "docs/CLAUDE guide.md"], ["modified", "my notes.md", "my notes.md"], ["modified", 'q"t\\ab.md', 'q"t\\ab.md']]);
 });
 
+test("parseDiff: \\a, \\b, \\v and \\f in a quoted name are their control characters, not letters", () => {
+  const [f] = parseDiff(['diff --git "a/x\\a\\b\\v\\f.md" "b/x\\a\\b\\v\\f.md"', '--- "a/x\\a\\b\\v\\f.md"', '+++ "b/x\\a\\b\\v\\f.md"', "@@ -1 +1 @@", "-a", "+b"].join("\n"));
+  expect([f.oldPath, f.path]).toEqual(["x\x07\b\v\f.md", "x\x07\b\v\f.md"]);
+});
+
 test("parseDiff: the new side's mode, only when it isn't a file's (a link's 120000, a submodule's 160000)", () => {
   const files = parseDiff([
     "diff --git a/link b/link", "index 1111111..2222222 120000", "--- a/link", "+++ b/link", "@@ -1 +1 @@", "-old", "\\ No newline at end of file", "+new", "\\ No newline at end of file",

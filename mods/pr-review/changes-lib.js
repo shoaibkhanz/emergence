@@ -1,5 +1,5 @@
 // What changed in a worktree, how each file's diff is read, and its agents. Pure: nothing here runs Git.
-import { parseDiff } from "./lib.js";
+import { parseDiff, unquoted } from "./lib.js";
 
 const MAX_FILES = 1000;
 // In what `git status -z --no-renames` prints: more take too long. Each row has one, the few header rows too: so about
@@ -132,16 +132,6 @@ function longHeaders(stdout) {
     length += end - at - 1;
   }
   return length > MAX_HEADERS;
-}
-
-// A name with Git's quoting (as in C) undone exactly, or null if it can't be. lib.js's unquote gets some escapes wrong.
-const ESCAPED = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
-function unquoted(name) {
-  if (!name.startsWith('"')) return name;
-  if (!/^"(?:[^"\\]|\\[0-3][0-7]{2}|\\[abtnvfr"\\])*"$/.test(name)) return null;
-  const bytes = (text, code) => (!code ? encodeURIComponent(text) : code.length === 1 ? encodeURIComponent(ESCAPED[code])
-    : `%${Number.parseInt(code, 8).toString(16).padStart(2, "0")}`);
-  try { return decodeURIComponent(name.slice(1, -1).replace(/\\(\d{3}|.)|[^\\]+/g, bytes)); } catch { return null; } // it isn't UTF-8
 }
 
 // The path in a patch's header, or null if that isn't certain. Without renames, its two names are the same after a/ and
