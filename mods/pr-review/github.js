@@ -13,7 +13,7 @@ async function run(id, args, timeout) {
 // http(s)://host/owner/name (lib webHost). Only repoInfo runs gh without it.
 function named(info) {
   const host = webHost(info?.url, info?.nwo), [owner, name, more] = host ? info.nwo.split("/") : [];
-  if (!host || more !== undefined) throw new Error(`Nothing was read or sent: gh can only be pointed at an address like https://host/owner/name, and this repository's is ${info?.url ?? "missing"}.`);
+  if (!host || more !== undefined) throw new Error(`Nothing was read or sent: PR review needs an address like https://host/owner/name, with no port or subfolder. This repository's is ${info?.url ?? "missing"}.`);
   return { host, owner, name, repo: `repos/${owner}/${name}` };
 }
 // `gh pr <verb> -R host/owner/name …`

@@ -13,12 +13,12 @@ async function run(id, args, timeout) {
 }
 // The host and project a lookup loaded, for a command. It throws unless the project has a number and its address is
 // exactly http(s)://host/group/project (lib webHost): a number alone is another project on another host, and
-// `glab api --hostname` takes no port, nor any subfolder but one in glab's own settings. Only repoInfo runs glab
-// without it.
+// `glab api --hostname` takes a host alone, no port or subfolder (glab 1.132's source; its help doesn't say). Only
+// repoInfo runs glab without it.
 function named(info) {
   const host = webHost(info?.url, info?.nwo);
   if (!host || !Number.isSafeInteger(info.id) || info.id < 1) {
-    throw new Error(`Nothing was read or sent: PR review can't be used with a GitLab address that has a port or a subfolder, and it needs a numbered project at an address like https://host/group/project. This one is number ${info?.id ?? "missing"} at ${info?.url ?? "missing"}.`);
+    throw new Error(`Nothing was read or sent: PR review needs a numbered GitLab project at an address like https://host/group/project, with no port or subfolder. This one is number ${info?.id ?? "missing"} at ${info?.url ?? "missing"}.`);
   }
   return { host, project: `projects/${info.id}` };
 }
@@ -45,7 +45,7 @@ export async function listPRs(id, info, state, search) {
 }
 export const viewPR = async (id, info, number) => mapMR(await one(id, info, mr(number)));
 
-// What `glab mr diff --raw` reads, by the project's number like every other call.
+// The endpoint `glab mr diff --raw` reads (glab 1.132's source; its help doesn't name it), by the project's number like every other call.
 export const prDiff = (id, info, number) => call(id, info, mr(number, "/raw_diffs"), [], 120000);
 // Oldest first, as github.js.
 export const prCommits = async (id, info, number) => (await api(id, info, mr(number, "/commits"))).reverse()

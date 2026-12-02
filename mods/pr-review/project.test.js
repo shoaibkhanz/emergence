@@ -367,7 +367,8 @@ for (const [name, write] of Object.entries(WRITES)) test(`${name}, pressed, then
 
 // ---- a host or project that can't be named: nothing starts ----
 
-const REFUSED = { github: "Nothing was read or sent: gh can only be pointed at an address like https://host/owner/name", gitlab: "Nothing was read or sent: PR review can't be used with a GitLab address that has a port or a subfolder" };
+const REFUSED = { github: "Nothing was read or sent: PR review needs an address like https://host/owner/name, with no port or subfolder. This repository's is ",
+  gitlab: "Nothing was read or sent: PR review needs a numbered GitLab project at an address like https://host/group/project, with no port or subfolder. This one is number " };
 // A field of what the lookup gave, and values no command may be built from.
 const HOSTILE = {
   nwo: [undefined, null, 7, "", "it", "/it", "own/", "own//it", "-R/it", "own/-it", "../it", "own/..", "own/.", "own/it?x", "own/it#x", "own/%69t", "own:it/it", "own@it/it", "own /it", "own/it\n", "own/i\tt", "{owner}/{repo}", ":fullpath/it"],
@@ -418,7 +419,7 @@ for (const forge of Object.keys(SITES)) {
     expect([got.slice(0, 5), got.length, infos.length > 60]).toEqual([[], 0, true]);
   });
 
-  test(`${forge}: an address with http, a numbered or capital host, dots, "_" or nested groups is named just as it is`, async () => {
+  test(`${forge}: an address with http, a numbered or capital host, dots, "_" or nested groups is named just as it is on GitHub, and on GitLab only its host and number reach the command`, async () => {
     const got = [];
     for (const [host, path] of PLAIN[forge]) {
       const info = { nwo: path, url: `http://${host}/${path}`, id: 5 };
@@ -452,8 +453,10 @@ for (const forge of Object.keys(SITES)) {
       await go();
       await link(7);
       draw();
-      const why = said.filter((x) => x.includes(REFUSED[forge])); // under the list, and where the PR's changes would be
-      expect({ loaded: Boolean(view.cur.info), at: view.cur.entry, started: after(world.calls).length, why: why.length > 1, thrown }).toEqual({ loaded: true, at: 7, started: 0, why: true, thrown: [] });
+      const why = said.filter((x) => x.includes(REFUSED[forge])); // under the list (prsError), and where the PR's changes would be (the diff's error)
+      expect({ loaded: Boolean(view.cur.info), at: view.cur.entry, started: after(world.calls).length, thrown, shown: why.length,
+        underList: view.cur.prsError?.startsWith(REFUSED[forge]), inChanges: view.cur.diffs.get(7)?.error?.startsWith(REFUSED[forge]) })
+        .toEqual({ loaded: true, at: 7, started: 0, thrown: [], shown: 2, underList: true, inChanges: true });
     });
   }
 }
@@ -535,10 +538,29 @@ test("gitlab: the project moves and another takes its old address: the diff and 
     .toEqual({ read: [it.host, 11, 120000], write: [it.host, 11, true], diff: true });
 });
 
-test("gitlab: an address with a port or a subfolder: it says plainly that PR review can't be used there, with the address, and starts nothing", async () => {
+test("gitlab: an address with a port or a subfolder: it says what PR review needs first, then the address, and starts nothing", async () => {
   const urls = ["https://gitlab.example.com:8443/grp/sub/it", "https://gitlab.example.com/gitlab/grp/sub/it"], got = [];
   for (const url of urls) got.push(await tried(() => FORGE.gitlab.prDiff(ID, { nwo: "grp/sub/it", url, id: 11 }, 7)));
-  expect([got, world.seen]).toEqual([urls.map((url) => `${REFUSED.gitlab}, and it needs a numbered project at an address like https://host/group/project. This one is number 11 at ${url}.`), 0]);
+  expect([got, world.seen]).toEqual([urls.map((url) => `${REFUSED.gitlab}11 at ${url}.`), 0]);
+});
+
+test("github: an address with a port or a subfolder: it says what PR review needs first, then the address, and starts nothing", async () => {
+  const urls = ["https://ghe.example.com:8443/own/it", "https://ghe.example.com/ghe/own/it"], got = [];
+  for (const url of urls) got.push(await tried(() => FORGE.github.prDiff(ID, { nwo: "own/it", url }, 7)));
+  expect([got, world.seen]).toEqual([urls.map((url) => `${REFUSED.github}${url}.`), 0]);
+});
+
+// A host with no dot is a host too (a name on a local network): a port on it is refused just the same, by every export.
+for (const forge of Object.keys(SITES)) test(`${forge}: a host without a dot, with a port: every export is refused before a command starts`, async () => {
+  const got = [];
+  for (const [host, path] of [["gitlab", "g/p"], ["localhost", "g/p"]]) {
+    const info = { nwo: path, url: `https://${host}:${forge === "github" ? 8443 : 3000}/${path}`, ...(forge === "gitlab" && { id: 11 }) };
+    for (const name of exportsOf(forge)) {
+      const said = await tried(() => use(forge, name, info));
+      if (!said?.startsWith(REFUSED[forge]) || world.seen) got.push(`${name} at ${info.url}: ${said}, and ${world.seen} commands started`);
+    }
+  }
+  expect(got).toEqual([]);
 });
 
 // ---- a link's number: only a whole number of 1 or more opens a PR ----
@@ -561,17 +583,18 @@ for (const forge of Object.keys(SITES)) test(`${forge}: a link whose number isn'
     sendTo(folder, fields);
     await go();
     const here = { at: view.cur.entry, kept: [view.composer.value(), view.talkBox.value()], started: world.calls.length - from, cleared: shared["pr-review.open"] };
+    const panelView = view, parked = () => { const p = [...panelView.repos.values()].find((s) => s.id.repo === folder)?.parked; return [p?.composer, p?.talk]; };
     const there = `/w/${serial++}`; // another folder: the panel moves to it, and only its lookup and list run
     world.folders.set(there, SITES[forge][1]);
     from = world.calls.length;
     sendTo(there, fields);
     await go();
-    const moved = { shows: view.cur.id.repo === there, at: view.cur.entry, started: world.calls.slice(from).filter((c) => !listing(c)).length, cleared: shared["pr-review.open"] };
+    const moved = { shows: view.cur.id.repo === there, at: view.cur.entry, started: world.calls.slice(from).filter((c) => !listing(c)).length, cleared: shared["pr-review.open"], parked: parked() };
     copy({ placed: true, overlay: "w1" }); // the window, which reads a link where the panel does
     from = world.calls.length;
     sendTo(folder, fields);
     await go();
-    const win = { shows: view.cur?.id.repo === folder, at: view.cur?.entry, started: world.calls.slice(from).filter((c) => !listing(c)).length };
+    const win = { shows: view.cur?.id.repo === folder, at: view.cur?.entry, started: world.calls.slice(from).filter((c) => !listing(c)).length, parked: parked() };
     got.push({ link: label(fields), here, moved, win, notes: notes.length, thrown });
   }
   reset(); // and a whole number still opens its PR
@@ -579,5 +602,5 @@ for (const forge of Object.keys(SITES)) test(`${forge}: a link whose number isn'
   await go();
   await link(7);
   expect([got, view.cur.entry]).toEqual([ODD_LINKS.map((fields) => ({ link: label(fields), here: { at: 8, kept: ["on these lines", "on all of it"], started: 0, cleared: null },
-    moved: { shows: true, at: null, started: 0, cleared: null }, win: { shows: true, at: null, started: 0 }, notes: 0, thrown: [] })), 7]);
+    moved: { shows: true, at: null, started: 0, cleared: null, parked: ["on these lines", "on all of it"] }, win: { shows: true, at: null, started: 0, parked: ["on these lines", "on all of it"] }, notes: 0, thrown: [] })), 7]);
 });
