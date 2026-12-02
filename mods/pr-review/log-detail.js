@@ -24,6 +24,7 @@ const checked = (oid) => {
   if (typeof oid !== "string" || !FULL_ID.test(oid)) throw new Error(`${JSON.stringify(oid)} isn't a commit's full ID`);
   return oid;
 };
+const fits = (text) => complete(text) && text.length <= MAX_TEXT;
 const failure = ({ code, stderr }) => new Error(firstLine(stderr, `Git stopped with code ${code}`));
 async function ask(git, args) {
   const answer = await git(args);
@@ -65,20 +66,24 @@ export async function views(git, { oid, parents }) {
   const args = showArgs(["--remerge-diff"], oid, [`--attr-source=${empty}`]), answer = await git(args);
   if (answer.code === 128 || answer.code === 129) return own;
   if (answer.code !== 0) throw failure(answer);
-  return answer.stdout.trim() ? [{ id: "conflicts", name: "Conflicts", args }, ...own] : own;
+  return answer.stdout.trim() ? [{ id: "conflicts", name: "Conflicts", args, text: fits(answer.stdout) ? answer.stdout : null }, ...own] : own;
 }
 
 // The working tree against the commit. It's read only when the person asks for it.
 export const compare = (oid) => ({ id: "work", name: "Working tree", args: diffArgs(checked(oid)) });
 
 // A view's files, as parseDiff gives them ({ files, note }), or what to say instead ({ say }). note: what the working
-// tree's view leaves out.
-export async function loadView(git, { id, args }) {
+// tree's view leaves out. Conflicts' text was read by views (null: too large).
+export async function loadView(git, { id, args, text }) {
   const note = id === "work" && parseStatus(await ask(git, [...STORED, "status", "--porcelain=v2", "-z", "--untracked-files=normal"])).fresh ? "New files aren't compared" : null;
-  const answer = await git(args);
-  if (answer.code !== 0) throw failure(answer);
-  if (!complete(answer.stdout) || answer.stdout.length > MAX_TEXT) return { say: "Too large to preview" };
-  const files = parseDiff(answer.stdout);
+  let out = text;
+  if (out === undefined) {
+    const answer = await git(args);
+    if (answer.code !== 0) throw failure(answer);
+    out = fits(answer.stdout) ? answer.stdout : null;
+  }
+  if (out === null) return { say: "Too large to preview" };
+  const files = parseDiff(out);
   if (files.length) return { files, note };
   return { say: id !== "work" ? "No changes" : note ? "Only new files differ, and they aren't compared" : "The working tree is the same as this commit" };
 }
@@ -99,6 +104,11 @@ function diffState(id, files) {
   const order = fileTree(files).filter((r) => !r.dir).map((r) => r.fi);
   return { id, info: {}, entry: "log", level: "diff", scroll: {}, get sel() { return null; }, set sel(_lines) {},
     diffs: new Map([["log", { files, order, fi: order[0] ?? 0, view: "diff", commit: true }]]) };
+}
+// A view as it's kept: { s, note } or { say }.
+async function shownView(git, at, view) {
+  const got = await loadView(git, view);
+  return got.files ? { s: diffState(at, got.files), note: got.note } : got;
 }
 
 export const detailView = {
@@ -157,15 +167,14 @@ export const detailView = {
     let got;
     try { got = await this.detailWork(step, { git, pause, at, want, info, view }); } catch (e) { got = { error: reason(e) }; }
     if (lp.run !== run || !this.logOk(run)) return;
-    remember(map, key, { ...stamp, ...got });
+    const { first, ...rest } = got;
+    remember(map, key, { ...stamp, ...rest });
+    if (first) remember(d.views, first.key, first.got);
     cx.notify();
   },
 
   async detailWork(step, { git, pause, at, want, info, view }) {
-    if (step === "view") {
-      const got = await loadView(git, view);
-      return got.files ? { s: diffState(at, got.files), note: got.note } : got;
-    }
+    if (step === "view") return shownView(git, at, view);
     if (step === "forge") { // gh and glab name the project they loaded (find-forge.js)
       await pause();
       const found = await findForge(at);
@@ -173,7 +182,11 @@ export const detailView = {
       return { ...found, merged: await found.api.mergedPRs(at, found.info) };
     }
     const { oid, parents } = want.row, kept = info?.views ? info : null; // only the branches change
-    return { message: kept?.message ?? await commitMessage(git, oid), ...(await holding(git, oid)), views: kept?.views ?? await views(git, { oid, parents }) };
+    const message = kept?.message ?? await commitMessage(git, oid), held = await holding(git, oid);
+    if (kept) return { message, ...held, views: kept.views };
+    const listed = await views(git, { oid, parents }), [top] = listed; // Conflicts' text is shown, not kept
+    const first = top.text === undefined ? null : { key: keyOf(want.repo, ...top.args, 0), got: await shownView(git, at, top) };
+    return { message, ...held, views: listed.map(({ text, ...each }) => each), first };
   },
 
   // Forgets that, and reads it again.

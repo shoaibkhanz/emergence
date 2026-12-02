@@ -50,10 +50,12 @@ test("Copy writes the full ID, and Open on the web opens the loaded project's pa
   expect([Boolean(byId(draw(), "log-copy")), byId(draw(), "log-open")]).toEqual([true, undefined]);
 });
 
-test("a merge resolved by hand shows Conflicts first, then each parent; another view loads when it's picked", async () => {
+test("a merge resolved by hand shows Conflicts first, then each parent, from one --remerge-diff; another view loads when it's picked", async () => {
   await open({ log: MERGE, show: ({ args }) => (args.includes("-s") ? "Merge side\n" : patch("by hand")) });
+  const was = w.runs.length;
   await click(ID(1));
   expect(detail()).toEqual(expect.arrayContaining(["Conflicts", `Parent 1 · ${ID(2).slice(0, 7)}`, `Parent 2 · ${ID(3).slice(0, 7)}`, "by hand"]));
+  expect(logRuns(was).filter(({ args }) => args.includes("--remerge-diff")).length).toBe(1);
   const n = w.runs.length;
   await press("log-view-2");
   expect([details(n), detail()]).toEqual([["diff"], expect.arrayContaining(["diff 03 01"])]);
