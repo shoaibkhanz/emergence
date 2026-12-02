@@ -559,6 +559,15 @@ test("Spaces does only what a button sent: it never removes a worktree that Dele
   expect(await swept()).toEqual({ ran: [], notices: [] }); // once: what was sent is gone
 });
 
+test("Spaces ignores a plan older than 10 s, and does one that's a little younger", async () => {
+  const plan = (age) => ({ at: Date.now() - age, remove: [{ key: "k", on: null, path: "/nowhere/old", label: "old", force: false }], skip: [] });
+  sent = plan(11000);
+  expect(await swept()).toEqual({ ran: [], notices: [] });
+  expect(sent).not.toBeNull(); // not even taken
+  sent = plan(9000);
+  expect((await swept()).ran).toEqual([removal("/nowhere/old")]);
+});
+
 test("real Git: Delete removes only the worktrees with nothing to lose, and the others keep their commits and files; then the red button removes them, with --force only for the changed one", async () => {
   await inClone(async (exec, git, add) => {
     const paths = { kept: await add("kept", "-b", "kept"), loose: await add("loose", "--detach"), lost: await add("lost", "--detach"), changed: await add("changed", "-b", "changed"), orphan: await add("orphan", "--detach") };
