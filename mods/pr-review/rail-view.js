@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, Scrollbar } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { ago, parseBranches, pickerRows } from "./lib.js";
-import { icon, tint, field, STATES, git } from "./ui.js";
+import { icon, tint, field, STATES, git, PICKER_ROWS, thousands } from "./ui.js";
 
 export const railView = {
   // The two sides "This branch" compares, picked per repo: the base (else the default branch) and the head (else
@@ -59,8 +59,8 @@ export const railView = {
   },
 
   basePicker(t, s) {
-    const cur = this.basePick === "head" ? this.headOf(s) : this.baseOf(s), rows = this.bases(s);
-    this.baseCursor = Math.min(this.baseCursor, Math.max(0, rows.length - 1));
+    const cur = this.basePick === "head" ? this.headOf(s) : this.baseOf(s), rows = this.bases(s), shown = rows.slice(0, PICKER_ROWS), more = rows.length - shown.length;
+    this.baseCursor = Math.min(this.baseCursor, Math.max(0, shown.length - 1));
     const empty = s.branches ? "No branch matches." : "Loading branches…";
     return v_flex().flex_none().bg(t.surface)
       .child(h_flex().h(44).px(12).gap(8).items_center().border_b(1).border_color(t.border)
@@ -71,7 +71,8 @@ export const railView = {
       // The list scrolls under a bar that always shows (the default one shows only while scrolling).
       .child(v_flex().relative().max_h(264)
         .child(v_flex().id("base-list").max_h(264).py(6).overflow_y_scroll().track_scroll(this.baseList)
-          .children(rows.map((r, i) => this.baseRow(t, s, r, i, cur)))
+          .children(shown.map((r, i) => this.baseRow(t, s, r, i, cur)))
+          .when(more > 0, (el) => el.child(div().px(16).py(6).text_size(12).text_color(t.muted).child(`${thousands(more)} more: type to narrow`)))
           .when(!rows.length, (el) => el.child(div().px(16).py(6).text_size(12).text_color(t.muted).child(empty))))
         .child(Scrollbar.vertical("base-list").mode("always").absolute().inset_0()))
       .child(h_flex().h(28).px(12).gap(6).items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
@@ -98,7 +99,7 @@ export const railView = {
   comparePR(s, pr, cx) {
     this.pickTab("prs", cx); // now, not once Git answers: you may have left for Changes by then
     cx.spawn(async (cx) => {
-      const ref = async (b) => (await git(s.id, ["rev-parse", "--verify", "--quiet", `origin/${b}`]).then(() => true, () => false)) ? `origin/${b}` : b;
+      const ref = async (b) => (await git(s.id, ["rev-parse", "--verify", "--quiet", "--end-of-options", `origin/${b}`]).then(() => true, () => false)) ? `origin/${b}` : b;
       const [h, b] = await Promise.all([ref(pr.headRefName), ref(pr.baseRefName)]);
       if (this.cur !== s || s.entry !== pr.number) return; // not shows(): Changes may show by now, and it still opens behind it
       setShared("pr-review.heads", { ...shared("pr-review.heads"), [s.id.repo]: h });

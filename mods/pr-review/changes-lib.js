@@ -1,6 +1,5 @@
-// What changed in a worktree, how each file's diff is read, its agents, what's ticked, and whether Git is in the middle
-// of something. Pure: nothing here runs Git.
-import { parseDiff } from "./lib.js";
+// What changed in a worktree, how each file's diff is read, and its agents. Pure: nothing here runs Git.
+import { parseDiff, unquoted } from "./lib.js";
 
 const MAX_FILES = 1000;
 // In what `git status -z --no-renames` prints: more take too long. Each row has one, the few header rows too: so about
@@ -58,18 +57,6 @@ export function parseChanges(out) {
   return { oid, branch, files: all.slice(0, MAX_FILES), limited: all.length > MAX_FILES };
 }
 
-// A new Set of the ticked paths that are still listed.
-export function keepTicks(ticked, files) {
-  const listed = new Set(Array.isArray(files) ? files.map((f) => f?.path) : []);
-  return new Set([...(ticked ?? [])].filter((p) => listed.has(p)));
-}
-
-// A rebase comes first: `rebase -r` can stop at a merge, and a rebase also runs cherry-picks.
-export function gitState(state) {
-  const { merge, rebase, pick, revert } = state ?? {};
-  return rebase ? "rebase" : merge ? "merge" : pick ? "cherry-pick" : revert ? "revert" : null;
-}
-
 const holds = (top, folder) => `${folder}/`.startsWith(`${top.replace(/\/+$/, "")}/`);
 const machineOf = ({ address }) => { const [machine, ...rest] = String(address ?? "").split("/"); return rest.length ? machine : null; };
 
@@ -85,6 +72,12 @@ export function agentsIn(root, machine, agents, panes, worktrees = []) {
     inner ??= worktrees.filter((top) => holds(root, top) && !holds(top, root));
     return !inner.some((top) => holds(top, cwd));
   });
+}
+
+// The first `max` worktrees, with the open one in place of the last if it's past them.
+export function firstWith(worktrees, open, max) {
+  const shown = worktrees.slice(0, max), here = worktrees.find((w, i) => i >= max && w.path === open);
+  return here ? [...shown.slice(0, max - 1), here] : shown;
 }
 
 // The first line that says something in what Git or Herdr answered, or else `other`. It doesn't go through the rest.
@@ -145,16 +138,6 @@ function longHeaders(stdout) {
     length += end - at - 1;
   }
   return length > MAX_HEADERS;
-}
-
-// A name with Git's quoting (as in C) undone exactly, or null if it can't be. lib.js's unquote gets some escapes wrong.
-const ESCAPED = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
-function unquoted(name) {
-  if (!name.startsWith('"')) return name;
-  if (!/^"(?:[^"\\]|\\[0-3][0-7]{2}|\\[abtnvfr"\\])*"$/.test(name)) return null;
-  const bytes = (text, code) => (!code ? encodeURIComponent(text) : code.length === 1 ? encodeURIComponent(ESCAPED[code])
-    : `%${Number.parseInt(code, 8).toString(16).padStart(2, "0")}`);
-  try { return decodeURIComponent(name.slice(1, -1).replace(/\\(\d{3}|.)|[^\\]+/g, bytes)); } catch { return null; } // it isn't UTF-8
 }
 
 // The path in a patch's header, or null if that isn't certain. Without renames, its two names are the same after a/ and

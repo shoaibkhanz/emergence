@@ -11,8 +11,9 @@ import { focused, panes, spaces, theme, settings, props, shared, setShared, open
 import { holder } from "./keyboard.js";
 import { findForge } from "./find-forge.js";
 import { parseDiff, fileTree, TABS, isTab, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
-import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason } from "./ui.js";
+import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason, PICKER_ROWS } from "./ui.js";
 import { sameShows, dropParked } from "./places.js";
+import { SAFE_DIFF } from "./changes-lib.js";
 import { diffView } from "./diff-view.js";
 import { commentsView } from "./comments-view.js";
 import { railView } from "./rail-view.js";
@@ -160,7 +161,7 @@ export default class PrReview extends View {
 
   // Panel → the window, carrying over the tab (with worktreeToSend, if it has a worktree) and the open PR, which may be
   // behind it (stay: it picks no tab, as a link would). focus: the window doesn't open it if the pane has moved since it
-  // was chosen ("": no pane was focused, so any pane is a move). (Not `expand`: that's the hidden lines' below.)
+  // was chosen ("": no pane was focused, so any pane is a move). (Not `expand`: that's the hidden lines', in diff-view.js.)
   popOut() {
     const s = this.cur, shows = this.tabEntry(this.tab).worktree ? this.worktreeToSend() : null;
     this.handledAt = Date.now();
@@ -255,6 +256,7 @@ export default class PrReview extends View {
     if (tab === this.tab) return;
     const left = this.tabEntry(this.tab);
     Object.assign(this, { tab, typing: false, inFind: false, inSearch: false, dragging: false, bar: null });
+    Object.assign(this.changesPane, { typing: false, inFind: false });
     left.show?.(false, cx);
     this.tabEntry(tab).show?.(true, cx);
   }
@@ -453,10 +455,11 @@ export default class PrReview extends View {
   async diffText(s, entry, got) {
     if (entry !== "local") { got.head = (await s.api.viewPR(s.id, s.info, entry)).headRefOid; return s.api.prDiff(s.id, s.info, entry); }
     const base = this.baseOf(s), head = this.headOf(s), to = head ?? "HEAD", picked = base !== s.info.defaultBranch;
-    const mb = (await (picked ? git(s.id, ["merge-base", base, to]) : git(s.id, ["merge-base", `origin/${base}`, to]).catch(() => git(s.id, ["merge-base", base, to])))).trim();
-    got.commits = (await git(s.id, ["log", "--no-show-signature", "--reverse", "--format=%H%x09%an%x09%cI%x09%s", `${mb}..${to}`])).split("\n").filter(Boolean)
+    const mergeBase = (from) => git(s.id, ["merge-base", "--end-of-options", from, to]); // names come from Git and the forge: after --end-of-options
+    const mb = (await (picked ? mergeBase(base) : mergeBase(`origin/${base}`).catch(() => mergeBase(base)))).trim();
+    got.commits = (await git(s.id, ["log", "--no-show-signature", "--reverse", "--format=%H%x09%an%x09%cI%x09%s", "--end-of-options", `${mb}..${to}`])).split("\n").filter(Boolean)
       .map((l) => { const [oid, author, at, ...h] = l.split("\t"); return { oid, author, at, headline: h.join("\t") }; });
-    return git(s.id, ["diff", "--no-color", "--no-ext-diff", mb, ...(head ? [head] : [])]);
+    return git(s.id, ["diff", ...SAFE_DIFF, "--end-of-options", mb, ...(head ? [head] : [])]);
   }
 
   // A diff in place, taken at head `at` (null for this branch): it stays on the same file, wherever that now sits.
@@ -553,7 +556,7 @@ export default class PrReview extends View {
     else if (k === "escape") {
       if (!this.prEscape(s)) return;
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret
-      const n = this.bases(this.cur).length;
+      const n = Math.min(this.bases(this.cur).length, PICKER_ROWS);
       if (n) { this.baseCursor = (this.baseCursor + (k === "down" ? 1 : n - 1)) % n; this.baseList.scroll_to_item(this.baseCursor); }
     } else if (this.typing) return;
     // The PR list's search, and ← / → over its Open / Closed / All only while ↑ / ↓ walk the list too (lib tabArrows).

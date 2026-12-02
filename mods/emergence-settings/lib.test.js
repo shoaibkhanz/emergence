@@ -6,8 +6,9 @@ const OFFER = { names: { claude: "Claude Code", opencode: "OpenCode", codex: "Co
 const of = (store) => (k) => store[k];
 const row = (secs, id) => secs.flatMap((s) => s.rows).find((r) => r.id === id);
 
-test("PRs and Library: each switch reads its shared key and writes the flip", () => {
+test("Git and Library: each switch reads its shared key and writes the flip", () => {
   const off = sections(of({}), null);
+  expect(off.find((s) => s.rows.some((r) => r.id === "prs.split")).title).toBe("Git");
   expect(row(off, "prs.split")).toMatchObject({ on: false, writes: [["pr-review.split", true]] });
   expect(row(off, "skills.big")).toMatchObject({ on: false, writes: [["skills.big", true], ["skills.wsize", null]] });
   const on = sections(of({ "pr-review.split": true, "skills.big": true }), null);

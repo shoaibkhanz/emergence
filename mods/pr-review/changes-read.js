@@ -2,11 +2,12 @@
 // changes-view.js adds with its own.
 //
 // It never asks Git to change anything, and does nothing that `git status` and `git diff` wouldn't do in a terminal
-// there. READ and SAFE_DIFF say what's turned off. Git may still run filters the person has set up (Git LFS is one), and
-// download what's missing from a partial clone, or from a submodule that is one.
+// there. READ and SAFE_DIFF say what's turned off. Git may still run filters the person has set up (Git LFS is one),
+// new files' clean filter included, which a plain `git status` doesn't run, and download what's missing from a partial
+// clone, or from a submodule that is one.
 import { exec, focused, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
-import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
+import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine, firstWith } from "./changes-lib.js";
 import { AT_ONCE } from "./log-live.js";
 
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
@@ -15,6 +16,7 @@ const WORKTREES = ["worktree", "list", "--porcelain"];
 const LIMIT_MS = 10000, LOST_MS = LIMIT_MS + 5000, EVERY_MS = 10000, SOON_MS = 150;
 const FRAME_MS = 16; // host calls started before a copy's first frame never answer
 const LOST = "Git didn't answer. Try again.";
+const MAX_TREES = 1000; // worktrees kept: each draw asks which agents are in each
 
 // ---- reading ----
 
@@ -64,7 +66,7 @@ const worktreeState = ({ root, machine }) => ({
   id: { repo: root, machine }, name: baseName(root), info: {}, entry: ENTRY, level: "list", scroll: {},
   get sel() { return null; }, set sel(_lines) {},
   diffs: new Map([[ENTRY, { files: [], order: [], fi: -1 }]]),
-  read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], mainTree: null, treesError: null,
+  read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], treesTotal: 0, mainTree: null, treesError: null,
   showing: null, // { file }: the pick whose diff is kept; each pick is its own
   lanes: { list: newLane(), file: newLane() },
 });
@@ -322,8 +324,8 @@ export const changesReads = {
     const treesError = trees.error ?? (complete(trees.stdout) ? null : "Too many worktrees to show here.");
     Object.assign(s, { error, treesError });
     if (!treesError) {
-      const found = parseWorktrees(trees.stdout);
-      Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: found.filter((w) => !w.bare && !w.prunable) });
+      const found = parseWorktrees(trees.stdout), kept = found.filter((w) => !w.bare && !w.prunable);
+      Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: firstWith(kept, s.id.repo, MAX_TREES), treesTotal: kept.length });
     }
     if (error) return;
     const list = parseChanges(status.stdout);

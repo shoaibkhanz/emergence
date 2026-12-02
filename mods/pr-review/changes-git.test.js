@@ -128,6 +128,24 @@ describe("a picked file's diff, read by real Git", () => {
     await click("changes-retry");
     expect([picked().file, says().includes("error: Could not access './f'")]).toEqual(["g", false]); // the list moved on
   });
+
+  test("an fsmonitor program in an ordinary repo's own config never runs; without READ's core.fsmonitor=false, it does", async () => {
+    const watched = (name) => {
+      const dir = repo(name);
+      put(dir, { f: "1\n" });
+      commit(dir);
+      git(dir, "config", "core.fsmonitor", program("fsmonitor"));
+      put(dir, { f: "2\n", g: "new\n" });
+      forget();
+      return dir;
+    };
+    const dir = watched("fsmonitor");
+    await openReal(dir);
+    expect([await reads(dir, "f"), await reads(dir, "g"), ran()]).toEqual(["-1|+2", "+new", []]);
+    const at = READ.indexOf("core.fsmonitor=false"), without = READ.filter((_, i) => i !== at && i !== at - 1), other = watched("fsmonitor without the option");
+    await open({ cwd: other, exec: async (args, { cwd }) => run(cwd, [...without, ...args.slice(READ.length)]) });
+    expect([d().files.length, ran()]).toEqual([2, ["fsmonitor"]]);
+  });
 });
 
 describe("a name that isn't UTF-8: Latin-1's caf\u00e9.txt", () => {

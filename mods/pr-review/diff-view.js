@@ -5,6 +5,14 @@ import { v_flex, h_flex, Input, InputState, VirtualListScrollHandle } from "gpui
 import { exec, shared, setShared } from "herdr";
 import { selectRange, anchorThreads, firstVisible, fileTree, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows } from "./lib.js";
 import { MONO, icon, tint, H, GUTTER, CH, field, holds, git } from "./ui.js";
+import { SAFE_DIFF } from "./changes-lib.js";
+
+// A working tree file, read only if it's still a regular file in a folder inside the repo: a link or a pipe may have been
+// put there since the diff was read, or one of its folders made a link (even by git switch). Else it ends with
+// NOT_REGULAR. The folder is ${1%/*}, not $(dirname …), and compared as $PWD, not $(pwd -P): $(…) drops a final newline.
+const NOT_REGULAR = 3;
+const REGULAR_CAT = '(cd -P . && top=$PWD && cd -P -- "${1%/*}" && case "$PWD/" in "$top"/*) ;; *) exit 1;; esac)'
+  + ` && test -f "$1" && ! test -L "$1" || exit ${NOT_REGULAR}; exec cat -- "$1"`;
 
 // A diff drawn by these methods outside PR review: an object that inherits from the view, with its own copy of each
 // field they write on `this` (heights and expanded are only for comments), its own find box and file list's scroll.
@@ -178,31 +186,37 @@ export const diffView = {
 
   // ---- the unchanged lines a diff leaves out ----
 
-  // The new side has them: added files are whole already, deleted ones have none.
-  canExpand(f) { return !f.binary && f.rows.length > 0 && f.status !== "added" && f.status !== "deleted"; },
+  // The new side has them: added files are whole already, deleted ones have none. A link or a submodule (mode) isn't
+  // a file: its one line shows already, and reading it would follow the link. Nor is what's found there once the diff
+  // was read, if it isn't a regular file, or isn't in a folder inside the repo's top (notFile).
+  canExpand(f) { return !f.binary && !f.mode && !f.notFile && f.rows.length > 0 && f.status !== "added" && f.status !== "deleted"; },
   gapAt(f, at) { const g = gapBefore(f.rows, at); return g.to == null ? (f.lines ? f.lines.length - g.from + 1 : Infinity) : g.to - g.from + 1; },
   tailLeft(f) { return this.canExpand(f) && this.gapAt(f, f.rows.length) > 0; },
 
   // Splices them in as context rows above hunks (ats: their row indices) and/or after the last (f.rows.length), from
   // the new side's file: the PR's head, the commit shown, or this branch's working tree. Fetched once per file.
   expand(s, d, f, ats, cx) {
-    if (f.expanding) return; // one at a time: a second splice at the same index would land on the first's rows
+    if (f.expanding || !this.canExpand(f)) return; // one at a time: a second splice at the same index would land on the first's rows
     f.expanding = true;
     cx.spawn(async (cx) => {
       try {
         if (!f.lines) {
           let text;
           if (s.entry !== "local") text = await s.api.fileAt(s.id, s.info, f.path, d.commit ?? d.at ?? d.headOid ?? d.pr?.headRefName);
-          else if (d.commit || this.headOf(s)) text = await git(s.id, ["show", `${d.commit ?? this.headOf(s)}:${f.path}`]);
-          else { const r = await exec("cat", [f.path], { cwd: s.id.repo, on: s.id.machine }); if (r.code !== 0) throw new Error(r.stderr.trim() || "can't read it"); text = r.stdout; }
+          else if (d.commit || this.headOf(s)) text = await git(s.id, ["show", ...SAFE_DIFF, "--end-of-options", `${d.commit ?? this.headOf(s)}:${f.path}`]);
+          else { // ./: a file named "-" isn't standard input
+            const r = await exec("sh", ["-c", REGULAR_CAT, "_", `./${f.path}`], { cwd: s.id.repo, on: s.id.machine });
+            if (r.code === NOT_REGULAR) return void (f.notFile = true);
+            if (r.code !== 0) throw new Error(r.stderr.trim() || "can't read it");
+            text = r.stdout;
+          }
           f.lines = text.replace(/\n$/, "").split("\n");
         }
         for (const at of [...ats].sort((a, b) => b - a)) f.rows.splice(at, 0, ...hiddenRows(f.rows, f.lines, at));
         f.expandError = null;
         s.sel = null; this.findMemo = this.findHit = null; // row indices moved
       } catch (e) { f.expandError = e.message; }
-      f.expanding = false;
-      cx.notify();
+      finally { f.expanding = false; cx.notify(); }
     });
   },
 
