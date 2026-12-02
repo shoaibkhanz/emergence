@@ -767,6 +767,8 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   folder is the worktree's own files, and not in one named `.git` or under `.git/modules` or `.git/worktrees`. `status`
   runs Git in submodules, as `git status` does. A swap between commands isn't caught, and a log opened where Git reads
   another repo (inside a committed Git folder, say) shows that repo's answers.
+- The diff's mono font can draw ligatures ("=======" as ≡≡=): Herdr's `font_ligatures` setting is for terminals, and
+  its text API (`gpui-kit.d.ts`) has no way to turn them off.
 - GitLab shows no merged pull request labels. Only GitHub's newest 100 merged ones, and 100 open ones, are labelled.
 - A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
   be lost at 35 s while the second still runs, and a Refresh then starts another beside it.
