@@ -79,7 +79,7 @@ export function logRow(t, row, lane, { colors, width, now, picked, above, labels
     .tooltip(row.uncommitted ? tip([subject, row.path]) : tip([row.subject, `${row.author} · ${row.at}`, row.oid]))
     .child(tree(row, lane, above, colors, width))
     .child(div().flex_1().min_w(48).truncate().text_color(merge || row.uncommitted ? t.muted : t.foreground).child(subject))
-    .child(h_flex().flex_shrink().min_w(0).gap(4).overflow_hidden().children(labels.map((l) => chip(t, l))))
+    .child(h_flex().flex_shrink(1).min_w(0).gap(4).overflow_hidden().children(labels.map((l) => chip(t, l))))
     .child(h_flex().w(62).flex_none().gap(4).items_center().text_size(12).text_color(t.muted)
       .when(Boolean(row.agents?.length), (el) => el.child(icon("bot").size(12).flex_none().text_color(t.dim)))
       .child(div().min_w(0).truncate().child(row.uncommitted ? "" : shown(row.author))))
