@@ -317,12 +317,11 @@ included); the rest is side requests Claude Code doesn't write to the transcript
 
 ## Usage's scripts
 
-- `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one record per session (tokens by
-  kind, cost, effort, tool calls by kind, errors, aborts, commits) and caches them in `data/usage/cache.json`. A
-  session's commits are the `git commit` calls its agent and its sub-agents ran, counted from the transcript (so a
-  removed worktree keeps them, and another session's commits never count). New or
-  changed logs are parsed across processes once there are 32 or more (a first scan: about 8 s for 8 GB of logs, was
-  27 s on one).
+- `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one record per session (tokens by kind,
+  cost, effort, tool calls by kind, errors, aborts, commits) and caches them in `data/usage/cache.json`. A session's
+  commits are the `git commit` calls its agent and its sub-agents ran, counted from the transcript (so a removed
+  worktree keeps them, and another session's commits never count). New or changed logs are parsed across processes once
+  there are 32 or more (a first scan: about 8 s for 8 GB of logs, was 27 s on one).
 - `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
   --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
@@ -763,9 +762,10 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - The worktree checks compare Git's own paths: a worktree is unknown if its repo's folder was renamed only in case or
   Unicode form, if its `.git` or `commondir` spells the folder another way, or with its own `core.worktree`. A `.git`,
   link or `commondir` leading to another of the repo's worktrees or Git folders gives that one's state, and with
-  `extensions.worktreeConfig` its `config.worktree` programs run (`safe.bareRepository` stops some). `status` runs Git
-  in submodules, as `git status` does. A swap between commands isn't caught, and a log opened where Git reads another
-  repo (inside a committed Git folder, say) shows that repo's answers.
+  `extensions.worktreeConfig` its `config.worktree` programs run: `safe.bareRepository` stops them only when that Git
+  folder is the worktree's own files, and not in one named `.git` or under `.git/modules` or `.git/worktrees`. `status`
+  runs Git in submodules, as `git status` does. A swap between commands isn't caught, and a log opened where Git reads
+  another repo (inside a committed Git folder, say) shows that repo's answers.
 - GitLab shows no merged pull request labels. Only GitHub's newest 100 merged ones, and 100 open ones, are labelled.
 - A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
   be lost at 35 s while the second still runs, and a Refresh then starts another beside it.
