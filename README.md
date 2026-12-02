@@ -145,7 +145,12 @@ your uncommitted changes included when the first is the branch you're on. **Pull
 or GitLab merge requests (search, Open · Closed · All), each comparing its own branch with the one it merges into
 (`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. Comments carry a
 tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Find (⌘F) across code and comments, step
-through commits with [ ], reply, edit, resolve. Refreshes every 5 s. Full size hides the sidebar and keeps the
+through commits with [ ], reply, edit, resolve. Refreshes every 5 s. On GitHub, a PR's header shows whether its checks
+passed, failed or are running, and "Conflicts with main" (its base) when it conflicts. Tick a file's **Viewed** box to set it
+aside until its changes change; ticks stay on this computer, and the header counts them ("1 of 3 files viewed"). A PR's
+row shows the state of the agents working on its branch on this computer (never for a fork's PR). **Show in Git log**
+opens the Git log at the PR's head commit, or says "This branch isn't on this computer." or "This branch here is
+behind the pull request. Fetch it to see the newest commit." Full size hides the sidebar and keeps the
 agent's terminal beside the review. Press it again to go back, with the sidebar too if full size hid it. Showing the
 sidebar yourself also ends full size. A review also opens in its own window.
 
@@ -332,7 +337,8 @@ model provider, and agents use the network as they normally do.
   (file paths, short labels and counts only, cached in Herdr's `data/agent-graph/`), and a sub-agent's whole
   transcript only while its details are open (never cached).
 - **Git**: Pull requests runs `git` and `gh` (or `glab`, by the repo's remote) in the focused repo; comments go through
-  that forge's API. Changes runs only `git rev-parse` (in the focused terminal's folder), and `git status`, `git diff`
+  that forge's API. Each load of the PR list also runs `git worktree list` and `for-each-ref` (for agents on PRs and
+  Show in Git log), and the open PR's checks are a `gh pr view` at most every 30 s. Changes runs only `git rev-parse` (in the focused terminal's folder), and `git status`, `git diff`
   and `git worktree list` (in the worktree it shows), none of which asks Git to change anything. Git log runs
   `git worktree list`, `rev-parse`, `status`, `remote`, `log`, `rev-list`, `for-each-ref`, `symbolic-ref`, `show`, `diff`
   and `hash-object` in that worktree's repo, and `gh` (or `glab`) for merged and open pull requests. Its window also

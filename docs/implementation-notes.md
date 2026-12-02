@@ -11,8 +11,7 @@ over 64 KB. The recipe says what each part does. Some of the details of what it 
 - **A show leaves a message.** A hidden section hears no commands, so `tabs-plus` writes shared values before its first
   `layout.show`: `sidebar.shown` (the time), then `emergence.opened` (`{id, at}`, as for the panels), if a section is
   to take the keyboard. The section reads them when it's drawn (`shared/keyboard-lib.js` `decide`). It takes the
-  keyboard 50 ms later if the message is under 3 s old and none of our dialogs is open by then. Without that check, ⌘B
-  took the keyboard from the shortcuts list.
+  keyboard 50 ms later if the message is under 3 s old and none of our dialogs is open by then. Without that check, ⌘B took the keyboard from the shortcuts list.
 - **`sidebar.shown` makes a list forget what it missed.** A list isn't drawn while it's hidden, so it misses dialogs
   that open and close. When it was drawn again, an old change could look new, and it could take the keyboard back for
   no reason. On its first draw after a new `sidebar.shown`, it starts again from what's true now. It keeps only which
@@ -22,8 +21,7 @@ over 64 KB. The recipe says what each part does. Some of the details of what it 
   would take the keyboard when shown until another of our dialogs had closed. A restart or layout switch closes our dialogs, so `tabs-plus` closes the
   signal as it starts, as "moved on", so nothing takes the keyboard back.
 - **Hiding never runs `pane.focus`.** You may be typing in a panel, and Herdr already gives a hidden section's keyboard
-  to the terminal. A hidden list can't clear its own cursor, so `tabs-plus` clears both. Otherwise the Agents graph
-  would keep ringing their rows.
+  to the terminal. A hidden list can't clear its own cursor, so `tabs-plus` clears both. Otherwise the Agents graph would keep ringing their rows.
 - **The 250 ms checks don't keep asking for redraws while hidden.** A section's 250 ms check asks for a redraw when its
   ring is out of date. Only a draw brings it up to date, so a hidden section would have kept asking. `sidebarHidden`
   stops that. A layout with no sidebar counts as showing.
@@ -34,8 +32,7 @@ over 64 KB. The recipe says what each part does. Some of the details of what it 
   draw would repeat the hide. A width under 200 is never saved, or used if it was saved before.
 - **The top row and footer.** The old narrow sizes hid both. A sidebar saved like that, then dragged wide, opened without
   them, and the Mac's window buttons could cover Spaces' heading. Now each is shown if it's hidden in an open sidebar.
-  One flag for both wasn't enough. If the footer was hidden before `layout()` had the top row back, the footer's show
-  was never sent. Each is tracked by itself.
+  One flag for both wasn't enough. If the footer was hidden before `layout()` had the top row back, the footer's show was never sent. Each is tracked by itself.
 - **Why `sidebar.folds` and never `sidebar.folded`.** `sidebar.folded` was the old choice of rail or dots. It can still
   be in people's saved values as text, so nothing reads, writes or clears it. `fold.js` counts only `true` in a plain
   object as a fold, so any other saved value folds nothing.
@@ -54,8 +51,7 @@ over 64 KB. The recipe says what each part does. Some of the details of what it 
   check for being too wide brings it in. `tabs-plus.show` doesn't resize: going back has already put the width back, and `shared()` may still say full size. PR review counts full size
   as over once `sidebar.shown` changes. It doesn't go by `pr-review.wide`, because `shared()` can be behind just after a
   press. A longer version waited for `layout()` to show the sidebar before it resized the panel. It was dropped because
-  it left the terminal no width from when the sidebar landed until the resize did (worked out, not seen live), and had
-  to keep state.
+  it left the terminal no width from when the sidebar landed until the resize did (worked out, not seen live), and had to keep state.
 
 ## Sidebar sizes and folds
 
@@ -78,8 +74,7 @@ switched off. The others share the height they want and the height they were las
   wrong: folds changed back before a resize landed could look at rest. If the sidebar was then hidden, and shown over a
   second later, that resize was saved as a drag. Nothing else may draw as a turn runs out, so the Inbox books one look
   to end it, never two at once. A clock set back still ends it. In a demo Herdr, with the window being drawn, the
-  slowest of 102 resizes, in two runs, took 37 ms. A resize asked for just before the window is covered hasn't been
-  measured.
+  slowest of 102 resizes, in two runs, took 37 ms. A resize asked for just before the window is covered hasn't been measured.
 - **Heights that wait.** A folded section's dragged height isn't used or changed until the section opens. Ports'
   also waits while the Inbox is folded: with Ports dragged, a folded Inbox used to keep more than its heading. Now its
   space goes to Ports. A switched-off Inbox's fold doesn't count.
@@ -134,37 +129,30 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   the keyboard only once it's been drawn, from one timer. Later, `takeKeys` can give it back. Closing the box any other way calls `blur()` first, which
   does nothing unless the box has the keyboard.
 - **Late folds.** `shared()` can be a few draws behind, so a folded draw just after the box opens isn't taken for a
-  fold. If Spaces is still folded 1 s after the click, one timer closes the box. After the box has been drawn, a
-  late fold closes it at once.
-- `mods/sidebar-filter.test.js` tries every key that acts on rows, new and held, on every row, wherever the keyboard is,
-  after many orders of events.
+  fold. If Spaces is still folded 1 s after the click, one timer closes the box. After the box has been drawn, a late fold closes it at once.
+- `mods/sidebar-filter.test.js` tries every key that acts on rows, new and held, on every row, wherever the keyboard is, after many orders of events.
 
 ## The Git card
 
 - **A departure may never be reported.** In real Herdr, pointing opened an early version of the card. On two occasions,
   `on_hover` reported one fewer departure than arrivals. The cause isn't known. A card that waits for a departure could
-  stay open for good. So each of these ends a hover (the wait for a card, then the card) on its own, even if none of the
-  others happens:
+  stay open for good. So each of these ends a hover (the wait for a card, then the card) on its own, even if none of the others happens:
   - the row's departure, or another row's arrival
   - the pointer moving off the row. A plain element covers the row and follows the pointer across the window
   - a press anywhere outside a 1 px element beside the row: on any row, a fold arrow or the terminal. Herdr's types say
-    it's reported before anything can stop the press (in the capture phase). Whether real Herdr sends it hasn't been
-    tried with a real mouse
+    it's reported before anything can stop the press (in the capture phase). Whether real Herdr sends it hasn't been tried with a real mouse
   - the row going (folded, its worktree archived or deleted, or its space closed), or its space moving to a folder that
     isn't known to be in the same worktree. A draw finds these
   - the filter box opening (at once)
-  - a drag, our row menu or one of our dialogs opening, Spaces folding, or too little room (below). A draw or Spaces'
-    250 ms check notices these
-  - the list scrolling, or the sidebar hiding. The 250 ms check notices both, and a draw also notices the sidebar, if
-    there is one
+  - a drag, our row menu or one of our dialogs opening, Spaces folding, or too little room (below). A draw or Spaces' 250 ms check notices these
+  - the list scrolling, or the sidebar hiding. The 250 ms check notices both, and a draw also notices the sidebar, if there is one
   - 12 s without opening after the pointer arrived, or 12 s after the card opened, as Herdr may report nothing once the
     pointer leaves the window. Only a new arrival opens it again
 - **What a hover adds:** the cover, the 1 px element and the card's place are only drawn during a hover. The first two
   have no click or hover handling, and stop no events. A hover has one timer. That timer, its answers and a repeated
   arrival check the same things as the 250 ms check. A draw that has to leave the card out can book one more, at 0 ms,
   to end that hover. With no hover, the card has no timers, reads or redraws of its own, except that a read already
-  running finishes and its answer is kept. Ending a hover asks for one redraw, even with the sidebar hidden, as
-  `layout()` can be behind.
+  running finishes and its answer is kept. Ending a hover asks for one redraw, even with the sidebar hidden, as `layout()` can be behind.
 - **What isn't noticed:** Herdr's own menu (a right-click on a main checkout) doesn't say when it's open. The press that
   opens it closes a card, if Herdr sends it, but pointing at another row while it's up can open one. Dragging a row out
   of the list and letting go there leaves Spaces thinking a row is still pressed, so no card opens until the next left
@@ -192,8 +180,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   unless it's 128, so cutting it short would only repeat it. Two slow ones can hold one side for about 60 s.
 - **Answers** are used for 10 s (failed ones too), and the newest 50 are kept. One only opens or changes a card for its
   own folder and machine, so two rows in one worktree share it. When an open card's facts are 10 s old, or once a read
-  in its way ends, they're read once more. If that fails, they stay. The agent and its task are looked up at each draw,
-  with no read.
+  in its way ends, they're read once more. If that fails, they stay. The agent and its task are looked up at each draw, with no read.
 - **Tooltips:** if a read fails before the card opens, there's no card. Only worktrees' rows, open or greyed, can have a
   tooltip (their name, and how to archive or delete them). They have one only if their kept answer is a failed read, and
   never with their card open. So in a window with too little room, they have none unless their read failed.
@@ -236,14 +223,12 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   (a plain robot if it has none). Otherwise, it's the last commit and its age.
 - **Colour:** red is only for a conflict or a possible one, and only the small ↑ is green (`ansi2`). An agent's logo can
   have its own colours. The branch, changes and commits to push use the main text colour, and the rest is quieter. Every
-  line has an icon and words. "1 to push" is never cut short, but the branch's name can be. The card doesn't use the
-  colours for an agent working or done.
+  line has an icon and words. "1 to push" is never cut short, but the branch's name can be. The card doesn't use the colours for an agent working or done.
 - **Place:** it's a `Popup` on a 1 px trigger at the row's top right, with 24 px before the card, so it starts past the
   sidebar's edge. At 16 px, the card's edge was just outside the terminal's border, and looked like a mistake. The
   distance changes with the zoom, so it can't line up at every zoom. At 24 px, measured from pictures of a demo Herdr
   0.1.18 on one Mac, it's 6 px inside at zoom 1.0 and 6.7 px at 1.2. Near the bottom of the window, Herdr moves it up to
-  stay inside. `card.js` draws it 300 px wide on `raised`, with a 1 px `border`, radius 10, a shadow, 12 px text, 22 px
-  lines and 14 px icons (the ↑ is 12 px).
+  stay inside. `card.js` draws it 300 px wide on `raised`, with a 1 px `border`, radius 10, a shadow, 12 px text, 22 px lines and 14 px icons (the ↑ is 12 px).
 
 ## Previewing a worktree
 
@@ -252,8 +237,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
 - **How it works:** `on` saves each link's exact text in `<home>/backups/preview/links.json`, puts a layout copy in the
   main checkout's `.git/preview` if it changes the layout link, then changes links and adds links for new mods. If it
   fails or is stopped, it puts back what it can. After a crash, run `off`. `off` changes only links that still have the
-  text `on` gave them, so it doesn't need the worktree. The record is never shortened, and gets a new name only once
-  everything is back.
+  text `on` gave them, so it doesn't need the worktree. The record is never shortened, and gets a new name only once everything is back.
 - **Needs:** Python 3, Git 2.36 or newer (without it, `off` can't restore the layout copy), and a home on a disk with
   `flock` and hard links. Use one home at a time per clone, always spelled the same way. `off` replaces or removes the
   layout copy, so changes to it are lost. Nothing stops a link changing between a command's check and its change.
@@ -268,11 +252,9 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   ```
 
   If that doesn't list what you moved, stop. Keep every `kept` folder. Never put a `/` after a path, as `mv` could then
-  move the folder a link leads to. If a path, or its text in the record, has a `\` or a `'` in it, don't paste it into a
-  command.
+  move the folder a link leads to. If a path, or its text in the record, has a `\` or a `'` in it, don't paste it into a command.
   - **A path in `links`:** if anything's there, even a broken link, move it as above. Then run
-    `ln -sn -- '<orig>' '<path>'` with that path's `orig`, check that `readlink '<path>'` prints exactly that text, and
-    run `off`.
+    `ln -sn -- '<orig>' '<path>'` with that path's `orig`, check that `readlink '<path>'` prints exactly that text, and run `off`.
   - **A path in `added` (a new mod):** if anything's there, move it, then run `off`.
   - **"File exists":** if `tmp` in `backups/preview` is a file or a link, not a real folder, move it, then run `off`.
 - **Not covered:** anything else, such as a link you want to keep, a layout copy that can't be put back, a clone that
@@ -351,8 +333,7 @@ The other commands don't have it, because they ran nothing:
   on a Mac it crashed in a folder that a test had already deleted.
 - **Checked separately, by hand:** more layouts, folders and programs, and the commands those tests never run there:
   `worktree remove`, and the reads in Disk, Ports, Skills, tab names and drawings. Also the Git commands that `gh` and
-  `glab` start before they connect. **Nothing after they connect was tested,** and in the committed tests they aren't
-  installed.
+  `glab` start before they connect. **Nothing after they connect was tested,** and in the committed tests they aren't installed.
 
 The sidebar's Git card has the option too, with its own tests ("Its facts" above, and `hover-git.test.js`), and PR
 review (#48) is protected in its own pull request: none of the three is enough by itself, and none covers the Git
@@ -370,8 +351,7 @@ safe.**
   name, also in errors and notices. A greyed row keeps its label. If two are asked for at once, an older one that
   finishes later doesn't replace a newer one's dialog.
 - **A "commits only here" check that fails never counts as 0.** Git must exit with 0 and print only digits, then at
-  most one newline (`onlyHereCount` in each mod's lib.js). Anything else, such as a `\r\n` ending, is "Couldn't check
-  for commits that are only here.".
+  most one newline (`onlyHereCount` in each mod's lib.js). Anything else, such as a `\r\n` ending, is "Couldn't check for commits that are only here.".
 - **A branch "stays" only if it was just read and its commits check gave a number.** HEAD can name a branch that
   doesn't exist: after `git switch --orphan`, or when the branch was deleted. Its commits can then be on no branch,
   even if it looks like a worktree with no commits. The check fails there, so the dialog says that it couldn't check,
@@ -382,8 +362,7 @@ safe.**
   commits count as not checked, and nothing says that branches stay.
 - **A row in the bulk delete** shows its changes, its commits, or both, such as "1 change · 1 on no branch". Its
   commits are "1 not merged" when its branch has them, "1 on no branch" when none has, or "commits not checked". When
-  neither check worked, it says only "couldn't check", in red, and its tooltip says "Couldn't check for changes, or
-  for commits that are only here." With
+  neither check worked, it says only "couldn't check", in red, and its tooltip says "Couldn't check for changes, or for commits that are only here." With
   no changes, it says "…" until its commits check ends, and "clean" only if that finds none. With changes (or
   "couldn't check"), it shows them, then "·" and "…" until then, as in "1 change · …": the commits take the place of
   the "…", or the "·" and the "…" both go if there are none. So no row looks finished before both its checks have
@@ -416,20 +395,17 @@ safe.**
   one part, so they can add up to more than the number skipped. When all could lose work, it's "Delete 2? All could
   lose work: …", and for one worktree there's a sentence for each reason, such as "It has commits on no branch." Then,
   in every case, it says which have commits that a branch keeps. With none at risk, it's as it was: that the
-  folders go, and that their branches stay only when that's known for every ticked worktree (above), in the singular
-  for one.
+  folders go, and that their branches stay only when that's known for every ticked worktree (above), in the singular for one.
 - **The line under the list hasn't changed.** It starts with what matters most too: commits on no branch, changes
   ("changed or unchecked" if any `status` failed), failed commits checks, then commits that a branch keeps. It and
   the line of instructions at the top never say that branches stay, and nor does the notice afterwards, which says
   "Skipped N that could lose work: a, b." (with nothing skipped or refused, it's only its title).
-- **The question is red** if any ticked worktree is at risk, by the same rule. Otherwise, it's muted, as the line
-  always is.
+- **The question is red** if any ticked worktree is at risk, by the same rule. Otherwise, it's muted, as the line always is.
 - **Both are at least two lines tall, and grow if they need to,** so no words are cut off: the list gives up the room.
   The dialog is 70% of the window, so a line is `0.7 × window ÷ zoom − 48` px wide. The question's words have changed
   since they were measured (in macOS's own font at 12 px, not in Geist). Then, with up to 99 worktrees, 125 characters
   fitted two lines in a window 800 px wide at zoom 1.2 (419 px a line), with 8% to spare. Up to its reasons, the
-  question is now 114 characters at most, so it should still fit two lines there, but it wasn't measured again. The
-  commits that a branch keeps can add a line.
+  question is now 114 characters at most, so it should still fit two lines there, but it wasn't measured again. The commits that a branch keeps can add a line.
 - **The buttons wrap when they don't fit in one row:** the red button stays at the left of the first line, and
   Back and Delete go together at the right of the next. The list gives up that room (40 px) too, so then it moves.
   The red button is never at the right, at any width: the other group's own left margin takes the spare room, and
@@ -451,8 +427,7 @@ safe.**
   words), the first selection and the skipped worktrees are as they were, by `status` alone.
 - **Commits that no branch keeps can usually be found for a while:** `git fsck --no-reflogs --unreachable` lists them
   until Git cleans them up (by default, that can be any written over two weeks ago, even right after the delete),
-  `git show <id>` shows a commit's message, to find yours by, and `git branch <name> <id>` keeps it; this isn't
-  guaranteed. Packed commits weren't tested.
+  `git show <id>` shows a commit's message, to find yours by, and `git branch <name> <id>` keeps it; this isn't guaranteed. Packed commits weren't tested.
 
 ### Limits
 
@@ -460,8 +435,7 @@ safe.**
   its worktrees, but without dates, so not newest first. Those worktrees, opened themselves, aren't affected.
 - **Your own `core.worktree` repo, opened from inside its Git folder:** Git can't tell it from this attack. It loses
   Spaces' worktree list (the bulk delete's too), ahead/behind in Spaces and the graph, Jump's dates, the graph's
-  uncommitted marks and Usage's commits. Delete says "Couldn't check", and archive can't count its changes or the
-  commits that are only there, and says so.
+  uncommitted marks and Usage's commits. Delete says "Couldn't check", and archive can't count its changes or the commits that are only there, and says so.
 - **Git older than 2.38** doesn't have the option, so it isn't protected. From 2.38 to about 2.44, Git might also
   refuse inside `.git` or `.git/modules` (not tested).
 - **A linked worktree made from such a folder** is found through its `.git` file, so the option doesn't help there. In
@@ -469,8 +443,7 @@ safe.**
 - **Made-up worktrees:** such a folder can commit a `worktrees/` folder that lists paths its author chose. Spaces no
   longer lists them, but Jump and Disk still do, and Disk runs `du` on them.
 - **Ordinary partial clones:** Git can still download what's missing from their remote.
-- **Programs you set up** yourself (filters, hooks, fsmonitor, and diff, merge and other drivers, in your own or the
-  clone's own config) still run.
+- **Programs you set up** yourself (filters, hooks, fsmonitor, and diff, merge and other drivers, in your own or the clone's own config) still run.
 
 What the delete dialogs can't promise. There may be other limits. `main` also removes the kinds of work listed first,
 and has the limits about remotes, symbolic refs, submodules and inner worktrees:
@@ -479,8 +452,7 @@ and has the limits about remotes, symbolic refs, submodules and inner worktrees:
   - **Git-ignored files, such as `.env` or private notes.**
   - **Commits made while detached, before switching back to a branch, or kept only by `refs/worktree/…`.** If nothing
     else keeps them, no ref or log has them afterwards.
-  - **Files that `git status` can't see:** new ones with `status.showUntrackedFiles=no`, or edits to one marked with
-    `git update-index --assume-unchanged`.
+  - **Files that `git status` can't see:** new ones with `status.showUntrackedFiles=no`, or edits to one marked with `git update-index --assume-unchanged`.
 - **When every ticked worktree is at risk, there's no plain Delete,** so Tab goes from Back to the red button: ↵, Tab,
   ↵ then asks Git to delete them all, with `--force` for those with changes or a failed `status`. On `main`, that
   happens only when every one has changes or a failed `status`. Otherwise, Tab goes to plain Delete there.
@@ -490,12 +462,10 @@ and has the limits about remotes, symbolic refs, submodules and inner worktrees:
 - **Submodules:** a red button that uses `--force` (the archive's Delete permanently always does, and the bulk
   delete's does for those with changes or a failed `status`) also removes a submodule's own commits, even if the main
   repo's branch names them. The dialog says nothing about them.
-- **A worktree inside another's ignored folder:** deleting the outer one also deletes the inner one, with its unsaved
-  files.
+- **A worktree inside another's ignored folder:** deleting the outer one also deletes the inner one, with its unsaved files.
 - **Recovering commits isn't guaranteed** (above).
 - **A commit made between the checks and the delete isn't counted.** A worktree that wasn't at risk when it was
-  checked is still removed by Delete if it's detached by then and has since been given a commit: Git's own check, on
-  a plain remove, doesn't look for commits.
+  checked is still removed by Delete if it's detached by then and has since been given a commit: Git's own check, on a plain remove, doesn't look for commits.
 - **In a short window, Back and Delete can be off the bottom while the red button still shows:** when they wrap, they
   go under it, and the dialog doesn't scroll. These heights are only estimates: at zoom 1.2, whole buttons need a
   window about 248 px tall in one row, 305 wrapped and 350 with a four-line question; at zoom 1.3, about 269, 330 and
@@ -505,11 +475,9 @@ and has the limits about remotes, symbolic refs, submodules and inner worktrees:
   350 had room for only about one row. At both, Herdr's own "herdr-core 0.1.23 is ready" message covered the bottoms
   of Back and Delete: close it, or use a taller window. Real clicks weren't tried.
 - **The bulk delete starts one task for each worktree as it opens, and Herdr allows 1,024 at once** (`main` starts one
-  for each too). In the demo (Herdr 0.1.18), it didn't open with 707 worktrees, so nothing could be deleted there. It
-  isn't known how many it takes.
+  for each too). In the demo (Herdr 0.1.18), it didn't open with 707 worktrees, so nothing could be deleted there. It isn't known how many it takes.
 - **A row still takes every click,** so the second click of a double-click that opens the bulk delete (Clean up…, or
-  the menu's Delete worktrees…) could tick or untick a row under the pointer. That wasn't seen; the line under the
-  list counts what's ticked.
+  the menu's Delete worktrees…) could tick or untick a row under the pointer. That wasn't seen; the line under the list counts what's ticked.
 
 ## GitLab in Pull requests
 
@@ -569,13 +537,52 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   (it catches up after). The diff's head (`d.at`, the `commit_id` a new comment is posted at) is read with `viewPR`
   (`headRefOid`; GitLab's MR `sha`) just before the diff, so a push in between only makes the diff newer and the next poll refetches it.
   Threads fetched at a head wait (`d.next`) until the diff shown is that head's (`lib.js` `settle`), so a newer
-  head's line numbers never land on an older diff's rows; the conversation shows at once. The PR list refreshes every 30 s. A hidden panel doesn't poll, nor does the panel while the
+  head's line numbers never land on an older diff's rows; the conversation shows at once. The PR list refreshes every 30 s, each load with two local reads (Show in Git log, below). A hidden panel doesn't poll, nor does the panel while the
   window is open (one set of GitHub calls: about 840 GraphQL points an hour of the 5,000).
 - Find (⌘F, or the search button on the file's header): a bar over the diff, All files (the default) or This file,
   smart case (an upper-case letter makes it exact); ⌘F again selects the query. It matches diff lines (each hit
   marked) and review comments by author or text (the comment tinted; a resolved thread opens), in drawn order.
   ↵ / ⇧↵ step through matches, opening each one's file with it a third of the way down; All files puts each file's
   match count in the tree and dims the rest. Esc closes it.
+- Checks and conflicts (`health.js`; GitLab asks nothing): the open PR's `gh pr view <n> --json
+  headRefOid,mergeable,statusCheckRollup` (30 s limit), at most every 30 s (Refresh asks at once), one at a time in each
+  window copy. `githubChecks`: failed if any failed, else running, else passed. Shown after the state chip only for the
+  head the diff shows (`d.at`): a 12 px check, x or spinner, and git-merge "Conflicts with <base>" (only `CONFLICTING`);
+  under `TIGHT` the icon alone, its words in its tooltip.
+- Viewed (`viewed.js`): a box in a PR file's header, a tick in the tree, "1 of 3 files viewed" in the PR header (under
+  `TIGHT` + 160 px, a tick and "1/3"). Kept only on this computer, in shared `pr-review.viewed`: `{ [key]: { at, files:
+  { [path]: mark } } }`, the key the machine, host (else repo path), owner/name and number; the 50 newest PRs. A mark is
+  a 64-bit FNV-1a hash of the file's shown rows, made by `markFiles` 20,000 characters a turn after each diff loads; a
+  tick holds while the mark does. Binary files and those with no rows of their own (an empty new file, a mode change, a
+  pure rename, one too large) can't be ticked; Compare branches, a commit, Changes and the Git log have none. A click
+  saves on top of `shared()`; this copy's own changes show until `shared()` holds them (at most 1 s, tied to the saved
+  text they were written on), and a draw changes nothing.
+- Agents on PR rows (`lib.js` `agentOnPR`): an open PR's second line ends, before its age, with the most urgent state
+  (blocked, working, done) of the agents in this computer's worktrees on its branch, unless it may be from a fork
+  (GitHub's `isCrossRepository` must be false; GitLab compares `source_project_id` with `target_project_id`).
+- Show in Git log, beside Compare branches (under `TIGHT` an icon): the Git log at the PR's head commit, its Branch
+  filter on the PR's branch here (`logRef`: origin's copy, else the local branch; the one at the head first). Each
+  PR-list load reads `git worktree list --porcelain` and `for-each-ref` of the listed PRs' branches (`rail-view.js`
+  `readHere`, `SAFE`, after `--end-of-options`; nothing fetched; an older read never replaces a newer). A fork's PR, or a
+  branch not here: "This branch isn't on this computer." (no Git, no fetch). A branch here not at the head: one
+  `for-each-ref --contains=<head>` asks which ref holds it; with none, "This branch here is behind the pull request.
+  Fetch it to see the newest commit." Every branch name drawn goes through `shown`.
+- Requests (`requests.test.js`, with the tests' stand-in `gh`): a PR open for 10 minutes made 160 `gh` calls (20 `pr
+  list`, 120 GraphQL, 20 `pr view` for checks), 140 before checks. Counts of calls, not GitHub's rate-limit numbers.
+- Limits. Checks: none on GitLab; 100 or more, or any of a kind or state not known, show nothing (gh's manual doesn't say
+  whether `pr view` reads past 100); a push's show within about 30 s, once its diff has loaded, and hide while a diff
+  waits on a selection, draft or picked commit; a PR opened while another's request is out waits for the next poll (up
+  to 5 s), and a Refresh then is dropped. Viewed: no key; every push or Refresh hashes again; the tally waits for every
+  mark; ticks on paths that left the PR stay until it leaves the 50; a mode or final newline alone isn't in a mark; two
+  copies that each click before their `shared()` shows the other's save lose the earlier change (shown for up to 1 s);
+  an untick back to a text this copy already knew holds only once `shared()` shows it; a failed marking run retries at
+  the next 5 s sync, a stopped one waits for a push or Refresh; escaped text builds up to about 6 steps in one turn.
+  Agents and the log: unknown fork status counts as a fork; they match by name, so a same-named local branch that isn't
+  the PR's gets the mark, and when origin is a fork and the forge its parent, origin's branch counts (as for Compare
+  branches); marks and refs can be 30 s old, and a failed read shows no button and no marks until one works; a row's
+  agent lookup took 65–97 ms a draw in Bun at 1,000 worktrees; a commit here on neither branch, or a failed `--contains`
+  read, says behind; a head over 1,000 commits below the branch's tip opens at the first row; the note stays until the
+  PR's view is rebuilt; the local compare header's branch names aren't escaped.
 
 ## Excalidraw details
 
@@ -583,8 +590,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   pastes between drawings and with excalidraw.com; a paste gets fresh ids, joins text, arrow ends and groups among
   the copies, lands under the pointer; plain text pastes as a text element. The canvas stops these keys so Herdr's
   terminal copy/paste doesn't act on the agent's prompt too. Double-clicking an arrow or its label edits the label.
-- Connecting (`connect.js`): four dots on a hovered or selected box, ellipse or diamond; a press on one draws an
-  arrow bound there. ⌘+arrow is Excalidraw's
+- Connecting (`connect.js`): four dots on a hovered or selected box, ellipse or diamond; a press on one draws an arrow bound there. ⌘+arrow is Excalidraw's
   flowchart: faded previews of copies 100 away, one more per press (a new direction starts over), stacked, centred
   and slid clear of other shapes as Excalidraw places them, each on a right-angle arrow; letting go of ⌘, ↵, a click
   or any other key adds them (one undo), Esc drops them, and they're never saved while showing. ⌥+arrow selects the
@@ -634,8 +640,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   ([below](#the-git-log)) and Pull requests. The panel starts on Pull requests the first time, then on the last tab picked (`shared("git.last")`); a window
   starts on the tab it was opened from, with Changes' worktree unless the pane has left it. ⌘⇧R (tabs-plus
   `gitKey`) opens the panel on Pull requests, switches to it (`shared("git.tab")`), or closes the panel if Pull
-  requests already shows. A tab keeps what it has while the other shows; only what a text box or a drag was doing
-  ends. Keys go only to the tab that shows.
+  requests already shows. A tab keeps what it has while the other shows; only what a text box or a drag was doing ends. Keys go only to the tab that shows.
 - **Read-only.** Changes never asks Git to change anything. Herdr's own Changes (⌘⇧G, the layout's `changes` block)
   is still how you commit, and it commits every file (`git add -A`). Changes needs no forge: it works in a repo with
   no GitHub or GitLab remote, and never waits for one.
@@ -661,16 +666,14 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 
 ### Limits
 
-- Filters people set up (Git LFS is one) run, a new file's clean filter included, which a plain `git status` doesn't
-  run.
+- Filters people set up (Git LFS is one) run, a new file's clean filter included, which a plain `git status` doesn't run.
 - In a partial clone, or a submodule that is one, Git may download what's missing.
 - `safe.bareRepository` needs Git 2.38, on other machines too. Older Git ignores it, and nothing checks the version.
 - A repo whose separate Git folder sets its own `core.worktree` loses Pull requests.
 - More than about 10,000 rows says "Too many changes to show here."
 - A link to a pipe is read, and bidi marks in a name show raw.
 - `gh` and `glab` run Git without `SAFE`.
-- While the Herdr window is out of sight, Changes reads nothing and says "Focus a terminal…" for up to 1 s, and Pull
-  requests keeps polling.
+- While the Herdr window is out of sight, Changes reads nothing and says "Focus a terminal…" for up to 1 s, and Pull requests keeps polling.
 - After a tab change, old buttons still work: Compare branches, the branch picker, ⇄ and tags.
 
 ## The Git log
@@ -725,8 +728,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
     commit's first 64 different parents get lines. Only 8 places are drawn: the last, dimmed, stands for every lane past
     it, so a row's work never depends on how many lanes are open.
   - Lane colours are `#d6d6da`, then `#92b4ff`, `#c3a5cc` and `#8dc0b6` in turn on a dark background, else the theme's
-    `foreground`, `ansi4`, `ansi5` and `ansi6`. A merge is a ring with a muted subject. An uncommitted row's ring and
-    lines are dashed.
+    `foreground`, `ansi4`, `ansi5` and `ansi6`. A merge is a ring with a muted subject. An uncommitted row's ring and lines are dashed.
   - Labels: a worktree's (its branch, or its folder when detached, with its agent's state), branches, merged then open
     pull requests, remote branches, tags, then Not pushed. At most three, then "+N" with the rest in its tooltip.
   - Text is cut at 300 characters, and control characters, bidi controls and line separators are written out as
@@ -771,8 +773,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
   be lost at 35 s while the second still runs, and a Refresh then starts another beside it.
 - A menu lists 200 items; typing narrows it. A diff over 2,000,000 characters says "Too large to preview". Without a
-  commit-graph, Load more takes about 1 s in a large repo; `git commit-graph write --reachable` made it 3 to 7 times
-  faster on a 60,423-commit test repo.
+  commit-graph, Load more takes about 1 s in a large repo; `git commit-graph write --reachable` made it 3 to 7 times faster on a 60,423-commit test repo.
 
 ## Usage's Overview and Compare tabs
 
@@ -788,8 +789,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   interval line, each price under its own point); a model comparison table; the cost anatomy. "Strengths by kind
   of work" (`strengthsOf`): pairs with 10+ sessions, the six busiest. A grid of pairs by kind, each cell tinted by
   its clean-run rate, the best per column outlined; then a radar per pair with each kind's numbers beside it, two
-  to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and best and weakest go by
-  the low end of the rate's interval.
+  to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and best and weakest go by the low end of the rate's interval.
 
 ## The System popup
 
