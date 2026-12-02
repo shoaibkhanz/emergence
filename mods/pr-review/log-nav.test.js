@@ -1,0 +1,328 @@
+// The Git log's window: its list of worktrees, branches, pull requests, remotes and tags (navRows), its conflict checks,
+// and its columns. Through the real init() and render(), with stand-in Git and gh (log-live-setup.js, tabs-setup.js),
+// and real Git for what a check leaves in .git.
+import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test";
+import { readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { w, view, cx, hold, begin, end } from "./changes-setup.js";
+import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
+import { draw, forge } from "./tabs-setup.js";
+import { ID, commits, record, status, logRuns, goLog, show, press, pick, later } from "./log-live-setup.js";
+import { READ, conflictsWith } from "./git-read.js";
+import { fingerprint } from "./log-read.js";
+import { gitFolder } from "./log-setup.js";
+const { navRows } = await import("./log-nav.js"); // after the stand-ins
+
+setDefaultTimeout(60000); // real Git is slow on a busy machine
+beforeEach(begin);
+afterEach(end);
+
+// ---- navRows ----
+
+const tree = (path, ref, head, more = {}) => ({ path, ref, head, files: 0, ...more });
+const branch = (kind, name, oid, behind = null) => ({ kind, name, oid, behind, ahead: behind === null ? null : 0,
+  ref: { branch: `refs/heads/${name}`, remote: `refs/remotes/${name}`, tag: `refs/tags/${name}` }[kind] });
+const BRANCHES = [branch("branch", "main", ID(1), 0), branch("branch", "feat", ID(2), 3), branch("remote", "origin/main", ID(9), 0), branch("tag", "v1", ID(1))];
+const WORKTREES = [tree("/r/shop", "refs/heads/main", ID(1)), tree("/r/shop-a", "refs/heads/feat", ID(2), { state: "working" }),
+  tree("/r/shop-b", null, ID(3)), tree("/r/odd", null, null, { files: null })];
+const PRS = [{ number: 9, title: "Feat", headRefOid: ID(2) }, { number: 10, title: "Elsewhere", headRefOid: "head" }];
+
+test("navRows: Worktrees, Branches, Open pull requests, Remote and Tags, in that order; each row's name, behind, mark, state and filter", () => {
+  const rows = navRows({ worktrees: WORKTREES, branches: BRANCHES, prs: PRS, conflicts: new Map([[ID(2), { files: 2 }]]) });
+  expect(rows).toEqual([
+    { group: "Worktrees", name: "shop", behind: null, conflict: null, state: null, filter: "refs/heads/main" },
+    { group: "Worktrees", name: "shop-a", behind: 3, conflict: { files: 2 }, state: "working", filter: "refs/heads/feat" },
+    { group: "Worktrees", name: "shop-b", behind: null, conflict: null, state: null, filter: ID(3) }, // detached: its commit; unknown ones are left out
+    { group: "Branches", name: "main", behind: null, conflict: null, state: null, filter: "refs/heads/main" },
+    { group: "Branches", name: "feat", behind: 3, conflict: null, state: null, filter: "refs/heads/feat" },
+    { group: "Open pull requests", name: "#9 Feat", behind: 3, conflict: null, state: null, filter: "refs/heads/feat" }, // a branch at its head
+    { group: "Open pull requests", name: "#10 Elsewhere", behind: null, conflict: null, state: null, filter: null }, // none here: not clickable
+    { group: "Remote", name: "origin/main", behind: null, conflict: null, state: null, filter: "refs/remotes/origin/main" },
+    { group: "Tags", name: "v1", behind: null, conflict: null, state: null, filter: "refs/tags/v1" },
+  ]);
+});
+
+test("navRows leaves out empty groups, and takes no list at all", () => {
+  const rows = navRows({ worktrees: WORKTREES.slice(0, 1), branches: BRANCHES.slice(2, 3), prs: null, conflicts: new Map() });
+  expect(rows.map(({ group }) => group)).toEqual(["Worktrees", "Remote"]);
+  expect(navRows({ worktrees: null, branches: null, prs: null, conflicts: new Map() })).toEqual([]);
+});
+
+// ---- the window ----
+
+const BASE = ID(9);
+const LIST = ({ cwd }) => record(cwd, `HEAD ${ID(1)}`, "branch refs/heads/main") + record("/r/shop-a", `HEAD ${ID(2)}`, "branch refs/heads/feat")
+  + record("/r/shop-b", `HEAD ${ID(3)}`, "detached");
+let heads;
+const STATUS = ({ path }) => (path === "/r/shop-a" ? `# branch.oid ${heads.a}\0# branch.head feat\0` : path === "/r/shop-b" ? `# branch.oid ${ID(3)}\0# branch.head (detached)\0` : status());
+const REFS = `refs/heads/main\0commit\0${ID(1)}\0\0\nrefs/heads/feat\0commit\0${ID(2)}\0\0\nrefs/remotes/origin/main\0commit\0${BASE}\0\0\nrefs/tags/v1\0commit\0${ID(1)}\0\0\n`;
+const COUNTS = `${ID(1)} refs/heads/main 0 2\n${ID(2)} refs/heads/feat 1 3\n${BASE} refs/remotes/origin/main 0 0\n`;
+// merge-tree: a conflict in two files for /r/shop-a's HEAD, clean for the rest. now and most: checks running at once.
+let checks;
+const merge = ({ args }) => {
+  const head = args.at(-1);
+  checks.heads.push(head);
+  if (args.includes("--quiet")) return checks.verdict(head);
+  return { code: 1, stdout: `${ID(99)}\0a.js\0b.js\0`, stderr: "" };
+};
+const GIT = { list: LIST, status: STATUS, branches: REFS, "symbolic-ref": "refs/remotes/origin/main\n", resolve: `${BASE}\n`,
+  remotes: ({ args }) => (args.some((arg) => arg.includes("ahead-behind")) ? COUNTS : ""), log: () => commits(5), "merge-tree": merge };
+const quiet = (heads) => logRuns().filter(({ args }) => args.includes("merge-tree") && args.includes("--quiet") && heads.includes(args.at(-1))).length;
+
+async function win(width = 1300, more = {}) {
+  heads = { a: ID(2) };
+  checks = { heads: [], verdict: (head) => (head === heads.a ? { code: 1, stdout: "", stderr: "" } : { code: 0, stdout: `${ID(99)}\n`, stderr: "" }), now: 0, most: 0 };
+  await goLog({ window: true, saved: { "pr-review.wsize": [width, 800] }, ...more });
+  w.logGit = { ...GIT };
+  before = w.runs.length; // Pull requests lists its own first
+  await pick("log");
+}
+let before;
+const openAsked = () => forge(before).filter((line) => line.startsWith("pr list --state open")).length;
+const nav = () => byId(draw(), "log-nav");
+const navKeys = () => byId(draw(), "log-nav-rows").calls[0][3];
+const navClick = async (ref) => { val(byId(draw(), "log-nav-rows"), "on_item_click")(navKeys().find((key) => key.endsWith(`\0${ref}`)), cx); await show(); };
+const tips = (el) => all(el).flatMap((e) => calls(e, "tooltip").map(([, tip]) => tip));
+const frame = () => inside(inside(byId(draw(), "pr-review"))[1])[0];
+const parts = (el = frame()) => inside(el).map((e) => val(e, "id"));
+
+test("the window's list: its groups and rows, N behind only when it's more than 0, and an open pull request from the forge", async () => {
+  await win(1300, { gh: { "pr list --state open": [{ number: 9, title: "Feat", headRefOid: ID(2), headRefName: "feat", state: "OPEN" }] } });
+  const said = words(nav());
+  expect(said.filter((text) => ["Worktrees", "Branches", "Open pull requests", "Remote", "Tags"].includes(text))).toEqual(["Worktrees", "Branches", "Open pull requests", "Remote", "Tags"]);
+  expect(said).toEqual(expect.arrayContaining(["shop", "shop-a", "shop-b", "main", "feat", "#9 Feat", "origin/main", "v1", "3 behind", "2 behind"]));
+  expect(said.filter((text) => /behind/.test(text))).toEqual(["2 behind", "3 behind", "2 behind", "3 behind", "3 behind"]); // never "0 behind"
+  expect(openAsked()).toBe(1);
+});
+
+test("if the forge can't list open pull requests, the list says why and still has the rest", async () => {
+  await win(1300, { gh: { "pr list --state open": new Error("HTTP 502") } });
+  const said = words(nav());
+  expect(["Couldn't list open pull requests", "Open pull requests", "feat"].map((text) => said.includes(text))).toEqual([true, false, true]);
+  expect(tips(nav())).toContain("HTTP 502");
+});
+
+test("a click on a row sets the Branch filter to its ref, as the Branch menu would; a second click clears it", async () => {
+  await win();
+  await navClick("refs/remotes/origin/main");
+  expect(view.log.filter.refs).toEqual(["refs/remotes/origin/main"]);
+  expect(words(byId(draw(), "log-filter-branch"))).toContain("origin/main");
+  await navClick("refs/remotes/origin/main");
+  expect(view.log.filter.refs).toEqual([]);
+});
+
+test("a worktree that would conflict with main has a mark whose title says how many files, and that uncommitted changes aren't included", async () => {
+  await win();
+  expect(tips(nav())).toEqual(["Would conflict with main: 2 files. Uncommitted changes aren't included."]);
+  expect(new Set(checks.heads)).toEqual(new Set([ID(1), ID(2), ID(3)])); // the worktrees' HEADs, never a branch or tag that isn't checked out
+});
+
+test("a conflict that lists no files has no count; an older Git without merge-tree --write-tree shows no mark and nothing else changes", async () => {
+  await win();
+  const said = words(nav());
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  w.logGit["merge-tree"] = ({ args }) => (args.includes("--quiet") ? merge({ args }) : { code: 1, stdout: `${ID(99)}\0`, stderr: "" });
+  await later(5000);
+  expect(tips(nav())).toEqual(["Would conflict with main. Uncommitted changes aren't included."]);
+  checks.verdict = () => ({ code: 129, stdout: "", stderr: "usage" });
+  heads.a = ID(5);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(5)}`);
+  await later(5000);
+  expect([tips(nav()), words(nav())]).toEqual([[], said]);
+});
+
+test("checks run at most two at a time, once per pair of commits: none in a minute with nothing changed, and one after a new commit", async () => {
+  const held = hold();
+  await goLog({ window: true, saved: { "pr-review.wsize": [1300, 800] } });
+  heads = { a: ID(2) };
+  checks = { heads: [], verdict: () => ({ code: 0, stdout: `${ID(99)}\n`, stderr: "" }), now: 0, most: 0 };
+  w.logGit = { ...GIT, "merge-tree": async (given) => { checks.now++; checks.most = Math.max(checks.most, checks.now); await held; checks.now--; return merge(given); } };
+  await pick("log");
+  const first = checks.heads.length;
+  held.answer();
+  await show();
+  expect([first, checks.most, quiet([ID(1), ID(2), ID(3)])]).toEqual([0, 2, 3]);
+  await later(60000);
+  expect(quiet([ID(1), ID(2), ID(3)])).toBe(3);
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  await later(5000);
+  expect([quiet([ID(1), ID(2), ID(3)]), quiet([ID(4)])]).toEqual([3, 1]);
+  await later(60000);
+  expect(quiet([ID(4)])).toBe(1);
+});
+
+test("each check's commands: READ, --no-replace-objects, --no-lazy-fetch, in the worktree's repo with a 30 s limit", async () => {
+  await win();
+  const runs = logRuns().filter(({ args }) => args.includes("merge-tree"));
+  expect(runs.length).toBe(4); // three pairs, and the files of the one that conflicts
+  const at = READ.length;
+  expect(runs.filter(({ args, cwd, timeout }) => !READ.every((option, i) => args[i] === option) || args[at] !== "--no-replace-objects"
+    || args[at + 1] !== "--no-lazy-fetch" || args[at + 2] !== "merge-tree"
+    || args.at(-2) !== BASE || cwd !== "/r/shop" || timeout !== 30000)).toEqual([]);
+});
+
+test("no check runs in the panel, on another tab, or while a narrow window shows a commit; a new commit there waits for Back", async () => {
+  await goLog({ saved: {} });
+  heads = { a: ID(2) };
+  checks = { heads: [], verdict: () => ({ code: 0, stdout: "", stderr: "" }) };
+  w.logGit = { ...GIT };
+  before = w.runs.length;
+  await pick("log");
+  await later(5000);
+  expect([byId(draw(), "log-nav"), checks.heads, openAsked()]).toEqual([undefined, [], 0]);
+  await win(700);
+  await pick("changes");
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  await later(5000);
+  expect(checks.heads).not.toContain(ID(4));
+  await pick("log");
+  expect(checks.heads).toContain(ID(4));
+  val(byId(draw(), "log-rows"), "on_item_click")(ID(3), cx);
+  await show();
+  const at = checks.heads.length;
+  heads.a = ID(5);
+  w.logGit.list = (here) => LIST(here).replace(`HEAD ${ID(2)}`, `HEAD ${ID(5)}`);
+  await later(5000);
+  expect([parts().includes("log-nav"), checks.heads.slice(at).includes(ID(5))]).toEqual([false, false]);
+  await press("log-back");
+  expect(checks.heads.slice(at)).toContain(ID(5));
+});
+
+test("an answer is dropped after a Refresh, and the pair isn't checked again: its kept answer shows", async () => {
+  const held = hold();
+  await win(1300);
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  w.logGit["merge-tree"] = async (given) => { if (given.args.at(-1) === ID(4)) await held; return merge(given); };
+  await later(5000);
+  await press("pr-refresh");
+  held.answer();
+  await show();
+  expect(quiet([ID(4)])).toBe(1);
+  await later(2000);
+  expect([quiet([ID(4)]), tips(nav())]).toEqual([1, ["Would conflict with main: 2 files. Uncommitted changes aren't included."]]);
+});
+
+test("a check Git couldn't finish (128) runs again only after a Refresh; one that never ends is lost after 35 s and frees its place", async () => {
+  await win(1300);
+  checks.verdict = (head) => (head === heads.a ? { code: 128, stdout: "", stderr: "fatal: missing" } : { code: 0, stdout: "", stderr: "" });
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  await later(5000);
+  await later(30000);
+  expect([quiet([ID(4)]), tips(nav())]).toEqual([1, []]);
+  await press("pr-refresh");
+  expect(quiet([ID(4)])).toBe(2);
+  // The main worktree's and /r/shop-a's checks never end, and hold both places; /r/shop-b's waits.
+  const never = new Promise(() => {});
+  w.logGit["merge-tree"] = async (given) => { if ([ID(7), ID(5)].includes(given.args.at(-1))) await never; return merge(given); };
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(5)}`).replace(`HEAD ${ID(3)}`, `HEAD ${ID(6)}`).replace(`HEAD ${ID(1)}`, `HEAD ${ID(7)}`);
+  heads.a = ID(5);
+  w.logGit.status = ({ path }) => (path === "/r/shop-a" ? `# branch.oid ${ID(5)}\0# branch.head feat\0` : path === "/r/shop-b" ? `# branch.oid ${ID(6)}\0# branch.head (detached)\0` : status(0, ID(7)));
+  w.logGit.log = () => commits(7);
+  await later(5000);
+  expect([quiet([ID(7)]), quiet([ID(5)]), quiet([ID(6)])]).toEqual([1, 1, 0]);
+  await later(36000);
+  expect(quiet([ID(6)])).toBe(1);
+});
+
+test("the checks' commands count toward the copy's four: with two held, a Refresh's three statuses wait for room", async () => {
+  await win(1300);
+  const held = hold(), statuses = hold();
+  let now = 0, most = 0;
+  const counted = (f) => async (given) => { now++; most = Math.max(most, now); try { return await f(given); } finally { now--; } };
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`).replace(`HEAD ${ID(3)}`, `HEAD ${ID(5)}`);
+  const plain = ({ path }) => (path === "/r/shop-b" ? `# branch.oid ${ID(5)}\0# branch.head (detached)\0` : STATUS({ path }));
+  w.logGit.status = plain;
+  w.logGit["merge-tree"] = counted(async (given) => { await held; return merge(given); });
+  await later(5000); // two checks start, and wait
+  w.logGit.status = counted(async (given) => { await statuses; return plain(given); });
+  await press("pr-refresh");
+  const at = most;
+  held.answer();
+  statuses.answer();
+  await show();
+  expect([at, most, quiet([ID(4), ID(5)])]).toEqual([4, 4, 2]);
+});
+
+// ---- the columns ----
+
+const click = async (oid) => { val(byId(draw(), "log-rows"), "on_item_click")(oid, cx); await show(); };
+
+test("at 1,300 there are three columns: the list (224), the log over a 290 px diff, and the details (320)", async () => {
+  await win(1300);
+  await click(ID(2));
+  expect(parts()).toEqual(["log-nav", "log", "log-detail"]);
+  expect([val(nav(), "w"), val(byId(draw(), "log-detail"), "w"), val(byId(draw(), "log-detail-diff"), "h")]).toEqual([224, 320, 290]);
+  expect(Boolean(byId(byId(draw(), "log"), "log-detail-diff"))).toBe(true);
+  expect(words(byId(draw(), "log-detail"))).toEqual(expect.arrayContaining(["Subject line", "On main"]));
+  expect(words(byId(draw(), "log-detail-diff"))).toEqual(expect.arrayContaining(["Changes", "a.js"]));
+});
+
+test.each([[1183, false], [1184, true]])("at %i there are three columns: %p", async (width, three) => {
+  await win(width);
+  await click(ID(2));
+  expect(parts().includes("log-detail")).toBe(three);
+});
+
+test("at 1,000 the details move under the log, beside the list", async () => {
+  await win(1000);
+  await click(ID(2));
+  expect(parts()).toEqual(["log-nav", "log"]);
+  expect(words(byId(byId(draw(), "log"), "log-detail"))).toEqual(expect.arrayContaining(["Subject line", "Changes", "a.js"]));
+});
+
+test("under 760 it drills down: the list over the log, then a commit with its files, then a file; Back and Esc step out", async () => {
+  await win(700);
+  expect(parts()).toEqual(["log-nav", "log"]);
+  await click(ID(2));
+  expect([Boolean(byId(frame(), "log-back")), words(frame())]).toEqual([true, expect.arrayContaining(["Subject line", "a.js"])]);
+  expect([Boolean(byId(frame(), "files")), byId(frame(), "diff")]).toEqual([true, undefined]);
+  await press("tree-0");
+  expect([byId(frame(), "files"), Boolean(byId(frame(), "diff"))]).toEqual([undefined, true]);
+  await press("log-back");
+  expect(Boolean(byId(frame(), "files"))).toBe(true);
+  view.key({ key: "escape", modifiers: {} }, cx);
+  await show();
+  expect(parts()).toEqual(["log-nav", "log"]);
+  view.key({ key: "enter", modifiers: {} }, cx); // the picked commit's details again
+  await show();
+  expect(Boolean(byId(frame(), "log-back"))).toBe(true);
+});
+
+test("the window keeps the details' loading and error states, and Try again, in its own column", async () => {
+  await win(1300);
+  w.logGit.show = { code: 128, stdout: "", stderr: "fatal: bad object" };
+  await click(ID(2));
+  expect([words(byId(draw(), "log-detail")), Boolean(byId(draw(), "log-detail-retry")), byId(draw(), "log-detail-diff")])
+    .toEqual([["fatal: bad object", "Try again"], true, undefined]);
+});
+
+// ---- real Git ----
+
+const { gitIn, newRepo } = gitFolder("log-nav-");
+const objects = (dir) => readdirSync(join(dir, ".git", "objects"), { recursive: true }).length;
+
+test("a check that writes loose objects doesn't change the fingerprint", async () => {
+  const { dir, g } = newRepo("conflict");
+  writeFileSync(join(dir, "f"), "base\n");
+  g("add", "f");
+  g("commit", "-q", "-m", "base");
+  g("switch", "-q", "-c", "side");
+  writeFileSync(join(dir, "f"), "side\n");
+  g("commit", "-q", "-am", "side");
+  const side = g("rev-parse", "HEAD");
+  g("switch", "-q", "main");
+  writeFileSync(join(dir, "f"), "main\n");
+  g("commit", "-q", "-am", "main");
+  const main = g("rev-parse", "HEAD"), git = gitIn(dir), pause = async () => {}, trees = [{ path: dir, bare: false, prunable: false, unsure: false }];
+  const before = [await fingerprint(git, trees, pause), objects(dir)];
+  const got = await conflictsWith((args) => git(["--no-replace-objects", "--no-lazy-fetch", ...args]), main, side, new Map());
+  expect(got).toEqual({ files: 1 });
+  expect(objects(dir)).toBeGreaterThan(before[1]);
+  expect(await fingerprint(git, trees, pause)).toBe(before[0]);
+});

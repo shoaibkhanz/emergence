@@ -205,6 +205,7 @@ async function findCommits(git, argsFor, limit, agent, pause) {
 // `unpushed` is empty, and `mainTip`, the default branch's newest commit, is null (as it is when it's not in the rows).
 // - `plain`: why there are too many commits for lines, "rows" or "parents". Null if they're drawn, or a filter drops them.
 // - `more`: there are more commits than `limit`. `stopped`: the agent filter stopped at 10,000 commits, with more to look at.
+// - `base`: the default branch, as defaultBase gives it (null if it's unknown), listed or not.
 // The refs can change while it reads. The default branch and `unpushed` are read after the log, so a branch that has
 // moved on since gives no tip, not an old one. Run look BEFORE this read, or that change is never noticed.
 // `worktrees` are look's. Each one's HEAD commit is in the log unless there's a Branch filter, and always counts for
@@ -228,7 +229,7 @@ export async function readLog(given, filter, limit, pause, worktrees = []) {
   const plain = lines ? overLimit(rows) : null;
   await pause();
   const drawn = lanes(rows, mainTip, { lines: lines && plain === null });
-  return { rows, lanes: drawn, plain, more: found.length > limit, stopped, unpushed, mainTip };
+  return { rows, lanes: drawn, plain, more: found.length > limit, stopped, unpushed, mainTip, base };
 }
 
 // Numbers the reads for one log on screen, so make one for each. `newest(read)` starts `read` and gives its answer. If a

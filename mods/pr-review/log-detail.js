@@ -121,7 +121,8 @@ async function shownView(git, at, view) {
 export const detailView = {
   // Once, from initLog. infos: each commit's { print, message, names, more, views }, or { print, error }, by repo and ID
   // (print: the look it was read after). views: each view's { s, note }, { say } or { error }. forges: each repo's
-  // { asks, api, info, merged }, or { asks, error } (asks: the Refresh it was read after). forging: the forge lookup
+  // { asks, api, info, merged }, with a window's open pull requests (open, or openError), or { asks, error } (asks: the
+  // Refresh it was read after). forging: the forge lookup
   // that's running ({ since, lost }), or null. forgeGit: how many of the lookups' Git commands are running. opened: the
   // commit a person picked. chosen: { oid, at }, its view's number, or "work". compares: how many times Compare was pressed.
   // logDiff: the diff's own state (diffPane), for the view that shows. Its expand would run Git without READ.
@@ -213,6 +214,9 @@ export const detailView = {
       const found = await findForge(at, turn); // gh and glab name the project they loaded (find-forge.js)
       step();
       got = { ...found, merged: await found.api.mergedPRs(at, found.info) };
+      step();
+      // The window's list has the open ones. Without them, the rest still shows.
+      if (!this.panel) Object.assign(got, await found.api.listPRs(at, found.info, "open").then((open) => ({ open }), (e) => ({ openError: reason(e) })));
     } catch (e) { got = { error: reason(e) }; }
     if (d.forging !== task) return; // lost
     d.forging = null;
@@ -244,18 +248,24 @@ export const detailView = {
 
   // ---- drawing ----
 
-  // Beside the list (under it when narrow), for a commit a person picked: what's read so far.
-  detailPane(t) {
+  // Beside the list (under it when narrow), for a commit a person picked: what's read so far. A window draws a part of it
+  // (log-nav.js): "head" (its message and branches), "diff" (the views and the diff), "tree" (all but the file, its
+  // files standing alone) or "file". Only those with the head say that the commit is loading or failed.
+  detailPane(t, part = "all") {
     const want = this.detailWanted();
     if (!want) return null;
-    const d = this.logDetails, key = keyOf(want.repo, want.row.oid), info = d.infos.get(key), pane = this.logDiff;
-    const box = v_flex().id("log-detail").flex_1().min_w(0).min_h(0).border_color(t.border).when(this.narrow, (el) => el.border_t(1)).when(!this.narrow, (el) => el.border_l(1))
+    const d = this.logDetails, key = keyOf(want.repo, want.row.oid), info = d.infos.get(key), pane = this.logDiff, head = !["diff", "file"].includes(part);
+    if (!info?.views && !head) return null;
+    const under = this.narrow || part === "diff" || this.logLayout() === "two";
+    const box = v_flex().id(head ? "log-detail" : "log-detail-diff").flex_1().min_w(0).min_h(0).border_color(t.border).when(under, (el) => el.border_t(1)).when(!under, (el) => el.border_l(1))
       .on_window_mouse_move((e, cx) => { if (pane.bar && e.pressed_button === "left") pane.barMove(e, cx); else pane.bar = null; })
       .on_window_mouse_up("left", () => { pane.bar = null; });
     if (!info) return box.child(this.quiet(t, "Loading the commit…"));
     if (!info.views) return box.child(this.quiet(t, shown(info.error), this.button(t, "log-detail-retry", "Try again", (cx) => this.detailAgain(d.infos, key, cx))));
     const view = this.detailView(want, info);
-    return box.child(this.detailHead(t, want, info)).child(this.detailTabs(t, want, info, view)).child(this.detailDiff(t, view, d.views.get(view.key)));
+    return box.when(head, (el) => el.child(this.detailHead(t, want, info)))
+      .when(part !== "head" && part !== "file", (el) => el.child(this.detailTabs(t, want, info, view)))
+      .when(part !== "head", (el) => el.child(this.detailDiff(t, view, d.views.get(view.key), part)));
   },
 
   // Its message, ID and branches, and what can be done with it. Copy and Open call Herdr only when they're pressed.
@@ -288,16 +298,19 @@ export const detailView = {
       .when(view.at === "work", (el) => el.child(tab("log-view-work", "Working tree", "work")));
   },
 
-  // The view's files (wide: with their tree), drawn by diff-view.js with the log's own state.
-  detailDiff(t, view, got) {
+  // The view's files (wide: with their tree), drawn by diff-view.js with the log's own state. part: "tree" or "file"
+  // draws only that.
+  detailDiff(t, view, got, part) {
     const pane = this.logDiff;
     if (!got) return this.quiet(t, "Loading the changes…");
     if (got.error) return this.quiet(t, shown(got.error), this.button(t, "log-view-retry", "Try again", (cx) => this.detailAgain(this.logDetails.views, view.key, cx)));
     if (got.say) return this.quiet(t, got.say);
     const { s } = got, d = s.diffs.get("log");
-    const file = v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
+    const file = part === "tree" ? pane.treeColumn(t, s, d, true)
+      : v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
+    const tree = !["tree", "file"].includes(part) && !this.narrow && d.files.length > 1;
     return v_flex().flex_1().min_h(0)
       .when(Boolean(got.note), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
-      .child(h_flex().flex_1().min_h(0).when(!this.narrow && d.files.length > 1, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
+      .child(h_flex().flex_1().min_h(0).when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
   },
 };

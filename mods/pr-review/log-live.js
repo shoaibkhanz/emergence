@@ -232,8 +232,9 @@ export const logLive = {
     try {
       const dated = { ...filter, since: sinceFor(filter.since) }; // the filter keeps the Date menu's choice, read from now
       got = { ...(await readLog(git, dated, limitOf(limit), pause, worktrees ?? [])), worktrees };
-      // The Branch menu's refs, in the same read and with the same checks. Without them the rows still show.
-      Object.assign(got, await readBranches(git, null).then((branches) => ({ branches, branchError: null }), (e) => ({ branches: null, branchError: reason(e) })));
+      // The Branch menu's refs, in the same read and with the same checks. Without them the rows still show. A window's
+      // list says how far each is behind the default branch.
+      Object.assign(got, await readBranches(git, this.panel ? null : got.base).then((branches) => ({ branches, branchError: null }), (e) => ({ branches: null, branchError: reason(e) })));
     } catch (e) { got = { error: reason(e) }; }
     if (lp.run !== run) return; // lost: the timer has said so
     if (!this.logOk(run)) return void this.logPut(repo, { loading: false });

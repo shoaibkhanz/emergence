@@ -1,13 +1,15 @@
 // The Git log's methods, which main.js adds to PrReview: its reading, following and state (log-live.js), its filters and
-// menus (log-menus.js), and here its list, states, search and keys. A row's drawing is in log-draw.js.
+// menus (log-menus.js), the window's list, columns and conflict checks (log-nav.js), and here its list, states, search
+// and keys. A row's drawing is in log-draw.js.
 //
 // Its own boxes and choices are in this.logUi, never on the view (PR review's typing, dragging and boxes stay its own):
 // menu: the open filter menu; searching: the search box has the keyboard, as its focus and blur say. While either is so,
 // its box keeps every key but Esc. A menu that opens takes the keyboard from the search box. Esc closes the menu (the
-// view takes the keyboard), then leaves the search, then closes the details' find, then isn't the log's.
+// view takes the keyboard), then leaves the search, then closes the details' find, then steps back in a window under
+// 760 px (level: "list", "commit" or "file"), then isn't the log's.
 // ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed. Only a click or Enter on
 // an uncommitted row opens Changes, and only on a worktree's top. A click, an arrow or Go to opens a commit's details
-// (log-detail.js).
+// (log-detail.js); under 760 px, a click or Enter shows them.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { agents, panes } from "herdr";
@@ -17,6 +19,7 @@ import { findCommit } from "./log-read.js";
 import { BLANK, LOST, logLive } from "./log-live.js";
 import { logMenus } from "./log-menus.js";
 import { detailView } from "./log-detail.js";
+import { logNav } from "./log-nav.js";
 import { ROW_H, laneColors, logRow, shown, tip, treeWidth } from "./log-draw.js";
 import { URGENT, reason } from "./ui.js";
 
@@ -28,13 +31,15 @@ export const logView = {
   ...logLive,
   ...logMenus,
   ...detailView,
+  ...logNav,
 
   // Once, in init(): the reading's state, then the log's own boxes and list, and a picked commit's details.
   initLog(cx) {
     logLive.initLog.call(this, cx);
     this.initDetail();
-    const lu = (this.logUi = { menu: null, searching: false, seq: 0, find: null, goto: null, error: null, reveal: null,
+    const lu = (this.logUi = { menu: null, searching: false, seq: 0, find: null, goto: null, error: null, reveal: null, level: "list",
       query: InputState.new({ placeholder: "Text or commit ID" }), menuQ: InputState.new({ placeholder: "Filter" }), scroll: VirtualListScrollHandle.new() });
+    this.initNav();
     lu.query.on("change", (_e, cx) => { const seq = ++lu.seq; lu.find = null; cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx)); });
     lu.query.on("submit", (_e, cx) => { lu.seq++; this.logSearch(cx); cx.notify(); });
     lu.query.on("focus", () => Object.assign(lu, { searching: true, menu: null })); // as main.js's boxes do
@@ -53,7 +58,7 @@ export const logView = {
   // shows this one's text filter.
   logLeave() {
     const lu = this.logUi, text = this.log?.filter.text ?? "";
-    Object.assign(lu, { find: null, goto: null, error: null, reveal: null });
+    Object.assign(lu, { find: null, goto: null, error: null, reveal: null, level: "list" });
     if (lu.query.value() !== text) lu.query.set_value(text);
   },
 
@@ -67,12 +72,13 @@ export const logView = {
       if (log?.error && !log.loading) return this.quiet(t, log.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
       return this.quiet(t, "Loading the log…");
     }
-    return v_flex().id("log").flex_1().min_w(0).h_full()
+    const body = v_flex().id("log").flex_1().min_w(0).min_h(0).h_full()
       .child(this.logBar(t, log))
       .when(Boolean(this.logUi.menu), (el) => el.child(this.logMenu(t, log)))
       .children(this.logNotes(t, log, c.home?.error))
       .child(log.data.rows.length ? this.logSplit(t, log) : this.logEmpty(t, log))
       .when(log.data.more, (el) => el.child(this.logMore(t, log)));
+    return this.panel ? body : this.navFrame(t, log, body);
   },
 
   // No worktree yet: why, as Changes says it.
@@ -112,10 +118,11 @@ export const logView = {
     return notes;
   },
 
-  // The list, and beside it (under it when narrow) the details of a commit a person picked.
+  // The list, and beside it (under it when narrow) the details of a commit a person picked. A window's are under it
+  // (log-nav.js).
   logSplit(t, log) {
-    const detail = this.detailPane(t);
-    return (this.narrow ? v_flex() : h_flex()).flex_1().min_w(0).min_h(0).child(this.logList(t, log)).when(Boolean(detail), (el) => el.child(detail));
+    const layout = this.logLayout(), detail = layout ? this.navUnder(t, layout) : this.detailPane(t);
+    return (this.narrow || layout ? v_flex() : h_flex()).flex_1().min_w(0).min_h(0).child(this.logList(t, log)).when(Boolean(detail), (el) => el.child(detail));
   },
 
   logMore(t, log) {
@@ -156,7 +163,7 @@ export const logView = {
   logClick(oid, cx) {
     const row = this.log?.data?.rows.find((r) => r.oid === oid);
     if (row?.uncommitted) { if (!row.elsewhere) this.openChanges(null, { root: row.path, machine: this.changesPane.cur?.id.machine ?? null }, cx); }
-    else if (row) this.logOpened(oid, cx);
+    else if (row) { this.logOpened(oid, cx); this.logUi.level = "commit"; }
   },
 
   logPick(i, cx) {
@@ -185,7 +192,7 @@ export const logView = {
       if (lu.menu) { lu.menu = null; this.handle.focus(); }
       else if (lu.searching) { lu.searching = false; this.handle.focus(); }
       else if (diff.finding) diff.closeFind();
-      else return false;
+      else if (!this.navBack()) return false;
       return true;
     }
     if (lu.menu || lu.searching || diff.typing || !rows.length) return false; // its box's keys
@@ -197,6 +204,7 @@ export const logView = {
     else if (key === "left" && row) to = rows.findIndex(({ oid }) => oid === row.parents[0]);
     else if (key === "right" && row) to = rows.findIndex(({ parents }) => parents.includes(row.oid));
     else if (key === "enter" && row?.uncommitted && !row.elsewhere) { this.logClick(row.oid, cx); return true; }
+    else if (key === "enter" && row && !row.uncommitted && this.logLayout() === "list") { this.logClick(row.oid, cx); return true; }
     if (to < 0 || to >= rows.length || to === i) return false;
     this.logPick(to, cx);
     return true;
@@ -242,10 +250,12 @@ export const logView = {
     this.logReveal();
   },
 
-  // A read (log-live.js), then Go to's commit is scrolled to if it's now listed and picked.
+  // A read (log-live.js), then Go to's commit is scrolled to if it's now listed and picked, and a window's conflict checks
+  // start for what it found (log-nav.js).
   async logRead(run, cx) {
     await logLive.logRead.call(this, run, cx);
     this.logReveal();
+    this.navWake(cx);
   },
 
   logReveal() {

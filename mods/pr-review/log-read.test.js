@@ -177,13 +177,15 @@ test("readLog: a branch in the filter that has gone is an error, never every bra
 
 test("readLog: an empty repo, an unborn HEAD beside other branches, and a detached HEAD", async () => {
   const { dir, g, commit } = newRepo("empty");
-  expect(await read(dir)).toEqual({ rows: [], lanes: [], plain: null, more: false, stopped: false, unpushed: new Set(), mainTip: null });
+  expect(await read(dir)).toEqual({ rows: [], lanes: [], plain: null, more: false, stopped: false, unpushed: new Set(), mainTip: null, base: null });
   const one = commit("one");
   g("remote", "add", "origin", "/nowhere"); g("update-ref", "refs/remotes/origin/main", one);
   const two = commit("two");
   g("switch", "-q", "--orphan", "new");
   const orphan = await read(dir); // toMatchObject takes any set for `unpushed`, so it's compared with toEqual
   expect([orphan.rows.map(({ oid }) => oid), orphan.unpushed, orphan.mainTip]).toEqual([[two, one], new Set([two]), one]);
+  expect(orphan.base).toEqual({ ref: "refs/remotes/origin/main", name: "main", oid: one }); // the default branch, for a window's list
+
   g("switch", "-q", "--detach", "main");
   const three = commit("three");
   const detached = await read(dir);

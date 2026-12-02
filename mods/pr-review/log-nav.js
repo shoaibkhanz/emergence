@@ -1,0 +1,225 @@
+// The Git log's window: methods of PrReview, which log-view.js adds. Beside the log, a list of worktrees, branches, open
+// pull requests, remotes and tags, each with how far it's behind the default branch, and a mark on a worktree whose
+// commits would conflict with it. A click on a row sets the Branch filter, as the Branch menu does. Then the columns:
+// the list, the log over the diff, and the details; the details under the log when there's less room; and under 760
+// px one at a time (logLayout).
+//
+// The conflict checks are a task of their own beside the log's read, as the forge lookup is (log-detail.js): only for
+// worktrees, only while the window's list shows, at most two at a time, and once per pair of commits. Each command
+// waits its turn and counts in gitBusy, with a 30 s limit. An answer is dropped if the repo or the Refresh count has
+// changed. A check Git couldn't finish is asked again only after a Refresh or a look that saw a change, and one with no
+// step for 35 s is lost.
+import { div } from "gpui-kit";
+import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
+import { agents, exec, panes } from "herdr";
+import { agentsIn } from "./changes-lib.js";
+import { READ, conflictsWith } from "./git-read.js";
+import { FULL_ID } from "./log-lib.js";
+import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive } from "./log-live.js";
+import { ROW_H, shown, tip } from "./log-draw.js";
+import { NARROW, URGENT, mark, thousands } from "./ui.js";
+
+const LIST_W = 224, DETAILS_W = 320, DIFF_H = 290, LIST_H = 200; // LIST_H: the list's height over the log, under 760 px
+const THREE = LIST_W + DETAILS_W + 640; // the window's width from which the log keeps 640 px between the other two
+const CHECKS = 2; // at once
+const KEPT = 200; // pairs' answers kept, and those Git couldn't give
+// What's really stored, as the log reads it, and no download in a partial clone: Git then exits with 128.
+const ARGS = ["--no-replace-objects", "--no-lazy-fetch"];
+const pairOf = (base, head) => `${base} ${head}`; // conflictsWith's own key, so a lost check is forgotten there too
+const keep = (map, key, value) => {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > KEPT) map.delete(map.keys().next().value);
+};
+const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
+const title = (base, { files }) => `Would conflict with ${shown(base?.name)}${files ? `: ${files} file${files === 1 ? "" : "s"}` : ""}. Uncommitted changes aren't included.`;
+const lists = new WeakMap(); // each read's list, and what else it was made from
+
+// The window's list, in groups: Worktrees, Branches, Open pull requests, Remote and Tags, each only if it has rows.
+// worktrees: look's, each with its agent's `state` (unknown ones are left out); branches: readBranches'; prs: the forge's
+// open pull requests ({ number, title, headRefOid }); conflicts: the answer for each worktree's HEAD ({ files } or
+// null), by its commit. Each row is { group, name, behind, conflict, state, filter }: behind is null unless it's more
+// than 0; filter is the ref a click puts in the Branch filter (a detached worktree's commit; for a pull request, a branch
+// here at its head commit), or null if there's none. Names aren't written out: the drawing does that.
+export function navRows({ worktrees, branches, prs, conflicts }) {
+  const refs = branches ?? [], behindOf = new Map(refs.map((b) => [b.ref, b.behind]));
+  const row = (group, name, filter, behind, more) => ({ group, name, behind: behind > 0 ? behind : null, conflict: null, state: null, filter, ...more });
+  const kind = (k, group) => refs.filter((b) => b.kind === k).map((b) => row(group, b.name, b.ref, b.behind));
+  return [
+    ...(worktrees ?? []).filter(({ files, ref, head }) => files !== null && (ref || head)).map(({ path, ref, head, state }) =>
+      row("Worktrees", folderName(path), ref ?? head, ref ? behindOf.get(ref) : null, { conflict: conflicts.get(head) ?? null, state: state ?? null })),
+    ...kind("branch", "Branches"),
+    ...(prs ?? []).map(({ number, title: name, headRefOid }) => {
+      const at = refs.find((b) => b.kind !== "tag" && b.oid === headRefOid);
+      return row("Open pull requests", `#${number} ${name}`, at?.ref ?? null, at?.behind);
+    }),
+    ...kind("remote", "Remote"),
+    ...kind("tag", "Tags"),
+  ];
+}
+
+export const logNav = {
+  // Once, from initLog, after logUi. cache: conflictsWith's. marks: each pair's answer ({ files } or null). tried: when
+  // each pair Git couldn't answer was asked ({ asks, print }). running: each pair's check ({ since, tried }). git: how
+  // many of their commands are running. seq: how many answers were kept.
+  initNav() {
+    this.logNav = { cache: new Map(), marks: new Map(), tried: new Map(), running: new Map(), git: 0, seq: 0 };
+    const pane = this.logDiff, pickFile = pane.pickFile;
+    pane.pickFile = (...args) => { pickFile.apply(pane, args); this.logUi.level = "file"; }; // under 760 px, the file shows
+  },
+
+  gitBusy() { return logLive.gitBusy.call(this) + this.logNav.git; },
+
+  logWake(cx) {
+    logLive.logWake.call(this, cx);
+    this.navWake(cx);
+  },
+
+  // What the window shows: "three" (the list, the log over the diff, the details), "two" (the list, then the log over the
+  // details), or under 760 px one of "list" (the list over the log), "commit" (its details and files) and "file". The
+  // panel: null.
+  logLayout() {
+    if (this.panel) return null;
+    if (this.W >= THREE) return "three";
+    if (this.W >= NARROW) return "two";
+    const { level } = this.logUi;
+    return level !== "list" && this.detailWanted() ? level : "list";
+  },
+
+  navShows() { return ["three", "two", "list"].includes(this.logLayout()) && this.logWanted(); },
+
+  // Back from a file to its commit, and from a commit to the list. Whether there was one.
+  navBack() {
+    const layout = this.logLayout();
+    if (layout !== "commit" && layout !== "file") return false;
+    this.logUi.level = layout === "file" ? "commit" : "list";
+    return true;
+  },
+
+  // ---- conflict checks ----
+
+  // Each known worktree's HEAD with the default branch, once the log's read has ended: not that commit, nor one that
+  // isn't behind it.
+  navPairs() {
+    const log = this.log, base = log?.data?.base;
+    if (!log || log.loading || !FULL_ID.test(base?.oid ?? "")) return [];
+    const behind = new Map((log.data.branches ?? []).map((b) => [b.ref, b.behind]));
+    return (log.data.worktrees ?? []).filter(({ files, ref, head }) => files !== null && FULL_ID.test(head ?? "") && head !== base.oid && behind.get(ref) !== 0)
+      .map(({ head }) => ({ base: base.oid, head, pair: pairOf(base.oid, head) }));
+  },
+
+  // Lets a lost check go, then starts what's wanted while the list shows. It runs in draws too, so it only sets and spawns.
+  navWake(cx) {
+    const ln = this.logNav, lp = this.logPane, now = Date.now();
+    for (const [pair, task] of ln.running) {
+      if (Math.abs(now - task.since) <= LOST_MS) continue; // abs: the clock can be set back
+      ln.running.delete(pair);
+      ln.cache.delete(pair);
+      keep(ln.tried, pair, task.tried);
+    }
+    if (!this.navShows()) return;
+    const repo = this.logRepo(), tried = { asks: lp.asks, print: lp.looks.get(repo)?.print };
+    for (const { base, head, pair } of this.navPairs()) {
+      if (ln.running.size >= CHECKS) return;
+      const was = ln.tried.get(pair);
+      if (ln.marks.has(pair) || ln.running.has(pair) || (was?.asks === tried.asks && was.print === tried.print)) continue;
+      const task = { since: now, tried };
+      ln.running.set(pair, task);
+      cx.spawn((cx) => this.navCheck(task, { base, head, pair, repo, asks: lp.asks, at: this.changesPane.cur.id }, cx));
+    }
+  },
+
+  async navCheck(task, { base, head, pair, repo, asks, at }, cx) {
+    const ln = this.logNav;
+    let failed = false; // Git didn't answer 0 or 1: an older Git, a partial clone, a time limit
+    const git = async (args) => {
+      while (this.gitBusy() >= AT_ONCE) await cx.sleep(FRAME_MS);
+      ln.git++;
+      try {
+        const answer = await exec("git", [...READ, ...ARGS, ...args], { cwd: at.repo, on: at.machine, timeout: LIMIT_MS });
+        if (answer.code !== 0 && answer.code !== 1) failed = true;
+        return answer;
+      } catch (e) { failed = true; throw e; } finally { ln.git--; task.since = Date.now(); }
+    };
+    await cx.sleep(FRAME_MS);
+    const got = await conflictsWith(git, base, head, ln.cache); // it never rejects
+    if (ln.running.get(pair) !== task) return; // lost
+    ln.running.delete(pair);
+    if (failed) ln.cache.delete(pair);
+    if (this.logRepo() === repo && this.logPane.asks === asks) {
+      if (failed) keep(ln.tried, pair, task.tried);
+      else { keep(ln.marks, pair, got); ln.seq++; }
+      cx.notify();
+    }
+    this.navWake(cx);
+  },
+
+  // ---- drawing ----
+
+  // The window's log, around logBody's own (`body`: the bar, notes, list and Load more).
+  navFrame(t, log, body) {
+    const layout = this.logLayout();
+    if (layout === "commit" || layout === "file") {
+      return v_flex().flex_1().min_w(0).min_h(0)
+        .child(h_flex().id("log-drill").flex_none().h(36).px(8).items_center().border_b(1).border_color(t.border)
+          .child(this.iconBtn("log-back", "chevron-left", "Back", () => this.navBack())))
+        .child(this.detailPane(t, layout === "commit" ? "tree" : "file"));
+    }
+    const list = this.navList(t, log);
+    if (layout === "list") return v_flex().flex_1().min_w(0).min_h(0).child(list.h(LIST_H).border_b(1)).child(body);
+    const details = layout === "three" ? this.detailPane(t, "head") : null;
+    return h_flex().flex_1().min_w(0).min_h(0).child(list.w(LIST_W).border_r(1)).child(body)
+      .when(Boolean(details), (el) => el.child(details.w(DETAILS_W).flex_none()));
+  },
+
+  // What's under the log: the diff (three columns), the details (two), or nothing.
+  navUnder(t, layout) {
+    if (layout === "three") return this.detailPane(t, "diff")?.h(DIFF_H).flex_none() ?? null;
+    return layout === "two" ? this.detailPane(t) : null;
+  },
+
+  // The list, drawn only where it's on screen, and why there are no pull requests in it if the forge couldn't list them.
+  navList(t, log) {
+    const items = this.navItems(log), { refs } = log.filter, { base } = log.data, why = this.logDetails.forges.get(this.logRepo())?.openError;
+    const draw = ({ start, end }) => items.slice(start, end).map((it, k) => {
+      if (it.header) return div().h(ROW_H).px(12).pt(10).text_size(11).text_color(t.dim).child(it.header);
+      return h_flex().h(ROW_H).px(12).gap(8).items_center().text_size(12)
+        .when(it.filter !== null && refs.includes(it.filter), (el) => el.bg(t.selected))
+        .when(it.filter !== null, (el) => el.cursor_pointer()).when(it.filter === null, (el) => el.text_color(t.muted))
+        .when(Boolean(it.state), (el) => el.child(mark(t, it.state)))
+        .child(div().flex_1().min_w(0).truncate().child(shown(it.name)))
+        .when(it.behind !== null, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${thousands(it.behind)} behind`)))
+        .when(Boolean(it.conflict), (el) => el.child(div().id(`log-nav-conflict-${start + k}`).flex_none().size(7).rounded(4).bg(t.blocked)
+          .tooltip(title(base, it.conflict))));
+    });
+    return v_flex().id("log-nav").flex_none().min_h(0).border_color(t.border)
+      .child(div().relative().flex_1().min_h(0)
+        .child(v_virtual_list("log-nav-rows", items.length, ROW_H, (i) => items[i].key, draw).size_full()
+          .on_item_click((key, cx) => { this.navPick(key, cx); cx.notify(); }))
+        .child(Scrollbar.vertical("log-nav-rows").absolute().inset_0()))
+      .when(Boolean(why), (el) => el.child(div().id("log-nav-prs-error").flex_none().px(12).py(6).border_t(1).border_color(t.border)
+        .text_size(11).text_color(t.muted).tooltip(tip(why)).child("Couldn't list open pull requests")));
+  },
+
+  // navRows' rows with their groups' headers, made again only when the read, the forge, an answer or an agent's state changes.
+  navItems(log) {
+    const ln = this.logNav, { data } = log, trees = data.worktrees ?? [], machine = this.changesPane.cur.id.machine;
+    const all = agents(), where = panes(), tops = trees.map(({ path }) => path);
+    const states = trees.map(({ path }) => Object.keys(URGENT).find((k) => agentsIn(path, machine, all, where, tops).some((a) => a.status === k)) ?? null);
+    const forge = this.logDetails.forges.get(this.logRepo()), made = lists.get(data), key = states.join(" ");
+    if (made?.forge === forge && made.seq === ln.seq && made.key === key) return made.items;
+    const base = data.base?.oid, conflicts = new Map(trees.map(({ head }) => [head, (base && ln.marks.get(pairOf(base, head))) ?? null]));
+    const rows = navRows({ worktrees: trees.map((w, i) => ({ ...w, state: states[i] })), branches: data.branches, prs: forge?.open, conflicts });
+    const items = rows.flatMap((row, i) => [...(row.group === rows[i - 1]?.group ? [] : [{ header: row.group, key: `h\0${row.group}` }]),
+      { ...row, key: `${i}\0${row.filter ?? ""}` }]);
+    lists.set(data, { forge, seq: ln.seq, key, items });
+    return items;
+  },
+
+  // A row's click: its ref becomes the Branch filter, or the filter is cleared if that's all it has.
+  navPick(key, cx) {
+    const ref = key.slice(key.indexOf("\0") + 1), filter = this.log?.filter;
+    if (key.startsWith("h\0") || !ref || !filter) return;
+    this.logFilter({ refs: filter.refs.length === 1 && filter.refs[0] === ref ? [] : [ref] }, cx);
+  },
+};
