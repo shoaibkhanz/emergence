@@ -244,6 +244,8 @@ test("parseDiff: a quoted name that isn't UTF-8 has its octal bytes as %XX, with
   const names = (name) => parseDiff([`diff --git "a/${name}" "b/${name}"`, `--- "a/${name}"`, `+++ "b/${name}"`, "@@ -1 +1 @@", "-a", "+b"].join("\n")).map((f) => [f.oldPath, f.path]);
   expect(names("caf\\377.md")).toEqual([["caf%ff.md", "caf%ff.md"]]);
   expect(names("x\\a\\b\\v\\f\\377.md")).toEqual([["x\x07\b\v\f%ff.md", "x\x07\b\v\f%ff.md"]]);
+  // A % of its own is %25, so a name holding the text "%ff" isn't shown as the byte \377.
+  expect(names("%ff\\377 100%.md")).toEqual([["%25ff%ff 100%25.md", "%25ff%ff 100%25.md"]]);
 });
 
 test("parseDiff: the new side's mode, only when it isn't a file's (a link's 120000, a submodule's 160000)", () => {
