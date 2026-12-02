@@ -247,6 +247,13 @@ test("parseDiff: the new side's mode, only when it isn't a file's (a link's 1200
   expect(files.map((f) => [f.path, "mode" in f ? f.mode : "none"])).toEqual([["link", "120000"], ["sub", "160000"], ["was", "120000"], ["run", "none"], ["f", "none"], ["back", "none"]]);
 });
 
+test.each([["U+2028", 0x2028], ["U+2029", 0x2029], ["a CR", 0x0d]])("parseDiff: a header whose names have %s gives its text as the path, as before, and quickly", (_what, code) => {
+  const ch = String.fromCharCode(code), header = (k) => { const name = `${"x b/".repeat(k)}${ch}y`; return `diff --git a/${name} b/${name}`; };
+  expect(/^diff --git ("?a\/.*?"?) ("?b\/.*"?)$/.test(header(2))).toBe(false); // the header pattern can't match it: "." stops at the character
+  const t = performance.now(), [f] = parseDiff(header(8000)), ms = performance.now() - t;
+  expect([f.path === header(8000).slice(11), f.oldPath === f.path, ms < 50]).toEqual([true, true, true]); // trying each " b/" took 440 ms here
+});
+
 test.each([["U+2028", "\u{2028}"], ["U+2029", "\u{2029}"], ["a lone CR", "\r"], ["U+0085", "\u{85}"], ["U+FEFF", "\u{feff}"]])(
   "parseDiff: %s is like any other character, in a hunk header or a line, and at its start or end", (_what, ch) => {
     for (const text of [`a${ch}b`, `${ch}a`, `a${ch}`, ch]) {

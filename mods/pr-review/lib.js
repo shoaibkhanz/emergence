@@ -11,6 +11,7 @@ function unquote(p) {
   try { return decodeURIComponent(s); } catch { return s; } // bytes that aren't UTF-8: the name with them as %XX
 }
 const strip = (p) => (p === "/dev/null" ? null : unquote(p).replace(/^[ab]\//, ""));
+const BREAKS = new RegExp(`[\\r${String.fromCharCode(0x2028, 0x2029)}]`); // what "." doesn't match, besides a line feed
 
 // Unified diff (git / gh pr diff) → files with flat rows:
 // { kind: "hunk" | "context" | "add" | "del", old, new, text, hunk }. mode: only when the new side isn't a file.
@@ -19,7 +20,8 @@ export function parseDiff(text) {
   let f = null, oldNo = 0, newNo = 0, hunk = -1;
   for (const line of text.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      const m = line.match(/^diff --git ("?a\/.*?"?) ("?b\/.*"?)$/);
+      // "." stops at a CR, U+2028 or U+2029, so with one the pattern can't match: but it tries every " b/" first, which is slow.
+      const m = BREAKS.test(line) ? null : line.match(/^diff --git ("?a\/.*?"?) ("?b\/.*"?)$/);
       f = { path: m ? strip(m[2]) : line.slice(11), oldPath: m ? strip(m[1]) : null, status: "modified", binary: false, additions: 0, deletions: 0, rows: [] };
       files.push(f); hunk = -1;
     } else if (!f) continue;
