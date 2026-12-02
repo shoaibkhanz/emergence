@@ -49,10 +49,19 @@ with tempfile.TemporaryDirectory() as tmp:
 
     host_repo = ["-R", "github.example/acme/acme-shop"]
     r = run(GH, ["pr", "list", *host_repo, "--state", "open", "--json", "number"], repo, env)
-    check("pr list -R reads --state after it", r.returncode == 0 and [p["number"] for p in json.loads(r.stdout)] == [42, 41], r.stderr or r.stdout)
-    r = run(GH, ["pr", "list", *host_repo, "--state", "open", "--json", "number,headRefOid"], repo, env)
-    heads = {p["number"]: p["headRefOid"] for p in json.loads(r.stdout)} if r.returncode == 0 else {}
+    check("pr list -R reads --state after it", r.returncode == 0 and [p["number"] for p in json.loads(r.stdout)] == [42, 41, 40], r.stderr or r.stdout)
+    r = run(GH, ["pr", "list", *host_repo, "--state", "open", "--json", "number,headRefOid,headRefName,isCrossRepository"], repo, env)
+    listed = {p["number"]: p for p in json.loads(r.stdout)} if r.returncode == 0 else {}
+    heads = {n: p["headRefOid"] for n, p in listed.items() if not p.get("isCrossRepository")}
     check("each open PR's head is its branch's commit", heads == {42: oid("feat/checkout"), 41: oid("fix/tax-rounding")}, heads)
+    check("each PR says whether it's from a fork: only 40 is", {n: p.get("isCrossRepository") for n, p in listed.items()} == {42: False, 41: False, 40: True}, listed)
+    fork_head = listed.get(40, {}).get("headRefOid", "")
+    in_repo = subprocess.run(["git", "cat-file", "-e", f"{fork_head}^{{commit}}"], cwd=repo, env=env, capture_output=True).returncode == 0
+    check("the fork's PR has a local worktree's branch name, but its head isn't a commit here",
+          listed.get(40, {}).get("headRefName") == "feat/checkout" and re.fullmatch(r"[0-9a-f]{40}", fork_head) is not None and not in_repo, listed.get(40))
+    r = run(GH, ["api", "--hostname", "github.example", "graphql", "-f", "query=x", "-f", "owner=acme", "-f", "name=acme-shop", "-F", "number=40"], repo, env)
+    got = json.loads(r.stdout)["data"]["repository"]["pullRequest"] if r.returncode == 0 else {}
+    check("the fork's threads are at its own head, with none written", got.get("headRefOid") == fork_head and got.get("reviewThreads") == {"nodes": []}, r.stderr or got)
     r = run(GH, ["pr", "list", *host_repo, "--state", "merged", "--limit", "100", "--json", "number,title,mergeCommit"], repo, env)
     merged = json.loads(r.stdout) if r.returncode == 0 else []
     check("the merged PR names its own branch's merge on main, not a later one", [(p["number"], p.get("mergeCommit", {}).get("oid")) for p in merged] == [(39, basket_merge)], merged)
@@ -61,11 +70,13 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run(GH, ["pr", "view", "42", *host_repo, "--json", "commits"], repo, env)
     check("pr view commits -R", r.returncode == 0 and "commits" in json.loads(r.stdout), r.stderr or r.stdout)
     health = {}
-    for n in ("42", "41"):
+    for n in ("40", "42", "41"):
         r = run(GH, ["pr", "view", *host_repo, n, "--json", "headRefOid,mergeable,statusCheckRollup"], repo, env)
         health[n] = json.loads(r.stdout) if r.returncode == 0 else r.stderr
-    check("pr view checks: 42's passed; 41's failed, and it conflicts", [(h.get("mergeable"), [c.get("conclusion") for c in h.get("statusCheckRollup", [])], bool(h.get("headRefOid")))
-          for h in health.values() if isinstance(h, dict)] == [("MERGEABLE", ["SUCCESS"], True), ("CONFLICTING", ["FAILURE"], True)], health)
+    check("pr view checks: 40's running; 42's passed; 41's failed, and it conflicts",
+          [(h.get("mergeable"), [(c.get("status"), c.get("conclusion")) for c in h.get("statusCheckRollup", [])], h.get("headRefOid") == listed.get(int(n), {}).get("headRefOid"))
+           for n, h in health.items() if isinstance(h, dict)]
+          == [("MERGEABLE", [("IN_PROGRESS", None)], True), ("MERGEABLE", [("COMPLETED", "SUCCESS")], True), ("CONFLICTING", [("COMPLETED", "FAILURE")], True)], health)
     r = run(GH, ["api", "--hostname", "github.example", "graphql", "-f", "query=x"], repo, env)
     check("api --hostname graphql", r.returncode == 0 and "reviewThreads" in r.stdout, r.stderr or r.stdout)
     r = run(GH, ["api", "--hostname", "github.example", "repos/acme/acme-shop/contents/x?ref=main"], repo, env)
