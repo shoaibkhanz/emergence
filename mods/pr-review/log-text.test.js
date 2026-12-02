@@ -126,6 +126,14 @@ test("the details write out the subject, each branch and the body, and never cut
     "body \\u202ey\\u2029\\u200e\\u0085\\u2066", `${"b".repeat(400)}\\u202e`]));
 });
 
+test("the details show the author and the co-authors' names, written out: an agent and a hostile name, six then how many more", async () => {
+  const co = ["Claude Opus 5.5 <noreply@anthropic.com>", `Bo${ESC}[2J${RLO}b <bo@x.org>`, "<only@mail.org>", "c4 <c4@x>", "c5", "c6 <c6@x>", "c7", "c8"].join("\x1d");
+  const one = (oid, parents, author, coAuthors) => `${[oid, parents, author, AT, AT, "", coAuthors, "s"].join("\0")}\0`;
+  const drawn = await detail({ log: () => one(ID(1), ID(2), "ann", "") + one(ID(2), "", `Ann${RLO}${LS}`, co) });
+  expect(drawn.filter((s) => BAD.test(s))).toEqual([]);
+  expect(drawn).toContain("Ann\\u202e\\u2028 with Claude Opus 5.5, Bo\\u001b[2J\\u202eb, <only@mail.org>, c4, c5, c6 and 2 more");
+});
+
 const span = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const UNSEEN = [...span(0, 0x1f), ...span(0x7f, 0x9f), 0x2028, 0x2029, 0x200e, 0x200f, ...span(0x202a, 0x202e), ...span(0x2066, 0x2069)];
 test("each control character, separator and bidi control is written out, cut or not", () => {

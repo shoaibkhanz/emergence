@@ -70,10 +70,11 @@ test("LOG_FORMAT: 8 fields joined by NUL, in the order parseLog reads them", () 
 
 test("parseLog: every field exactly as it is, including a subject with spaces, newlines and old separators", () => {
   const subject = "  two \x1e one \x1f, \x1d and spaces \\0 %x00 \n";
-  const out = record({ parents: `${id("b")} ${id("c")}`, author: " A | B\n", subject }) + record({ oid: id("d"), subject: "" });
+  const out = record({ parents: `${id("b")} ${id("c")}`, author: " A | B\n", trailers: " Bo <b@x> \x1dCodex", subject }) + record({ oid: id("d"), subject: "" });
   expect(parseLog(out)).toEqual([
-    { oid: id("a"), parents: [id("b"), id("c")], author: " A | B\n", at: "2026-01-01T00:00:00Z", committed: "2026-01-02T00:00:00Z", refs: [], agents: [], subject },
-    { oid: id("d"), parents: [], author: "Ana", at: "2026-01-01T00:00:00Z", committed: "2026-01-02T00:00:00Z", refs: [], agents: [], subject: "" },
+    { oid: id("a"), parents: [id("b"), id("c")], author: " A | B\n", at: "2026-01-01T00:00:00Z", committed: "2026-01-02T00:00:00Z", refs: [], agents: ["Codex"],
+      coAuthors: [" Bo <b@x> ", "Codex"], subject },
+    { oid: id("d"), parents: [], author: "Ana", at: "2026-01-01T00:00:00Z", committed: "2026-01-02T00:00:00Z", refs: [], agents: [], coAuthors: [], subject: "" },
   ]);
   expect(parseLog(record({ oid: "a".repeat(64), parents: "b".repeat(64) }))[0]).toMatchObject({ oid: "a".repeat(64), parents: ["b".repeat(64)] });
 });
@@ -159,7 +160,8 @@ test("parseLog: real Git output, and lanes drawn from it", () => {
   const of = (oid) => rows.find((r) => r.oid === oid);
   const names = (row) => row.refs.map(({ kind, name }) => `${kind} ${name}`).sort();
   expect(rows.length).toBe(5);
-  expect(of(root)).toEqual({ oid: root, parents: [], author: "A | B", at: expect.stringMatching(/^2026-01-01T00:00:00/), committed: expect.stringMatching(/^2026-01-02T00:00:00/), refs: [], agents: ["Claude", "Codex"], subject: "🎉\tfirst \x1f one" });
+  expect(of(root)).toEqual({ oid: root, parents: [], author: "A | B", at: expect.stringMatching(/^2026-01-01T00:00:00/), committed: expect.stringMatching(/^2026-01-02T00:00:00/), refs: [], agents: ["Claude", "Codex"],
+    coAuthors: ["Claude Opus 5.5 <noreply@anthropic.com>", "Codex <codex@openai.com>"], subject: "🎉\tfirst \x1f one" });
   expect(of(second)).toMatchObject({ parents: [root], author: "Test", agents: [], subject: "second" });
   expect(of(merge).parents).toEqual([tagged, side]);
   expect(names(of(merge))).toEqual(["branch main", "remote origin/main"]);

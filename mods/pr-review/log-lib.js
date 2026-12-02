@@ -45,7 +45,8 @@ export function refOf(text) {
 // (the subject isn't trimmed). The text after the last NUL isn't a commit, and nor is a group cut short. If a commit's
 // ID or one of its parents isn't a full commit ID, the output isn't what we asked for: it stops there, and only the
 // commits before it are returned. It also stops after the commit whose co-author values go over CO_AUTHORS for the whole
-// log. That commit's `agents` is null (unknown), and no other's ever is. It never throws.
+// log. That commit's `agents` and `coAuthors` (each value, "Name <email>") are null (unknown), and no other's ever are.
+// It never throws.
 export function parseLog(out) {
   const fields = (typeof out === "string" ? out : "").split("\0");
   fields.pop(); // what follows the last NUL: nothing, or a commit that never finished
@@ -66,6 +67,7 @@ export function parseLog(out) {
       committed,
       refs: refs.split(", ").map(refOf).filter(Boolean),
       agents: left < 0 ? null : [...new Set(names.map(agentOf).filter(Boolean))],
+      coAuthors: left < 0 ? null : names,
       subject,
     });
   }

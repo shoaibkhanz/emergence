@@ -19,7 +19,7 @@ import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS } from "./log-live.js";
 import { git as runGit, reason } from "./ui.js";
 
 const STORED = ["--no-replace-objects"]; // what's really in the repo, as the log's rows show
-const NAMES = 6; // branches named
+const NAMES = 6; // branches named, and co-authors
 const NO_LIST = "GitHub or GitLab didn't answer. Refresh to ask again."; // the open pull requests
 const MAX_TEXT = 2000000; // characters of a diff that are drawn
 
@@ -279,6 +279,8 @@ export const detailView = {
     const [subject, ...rest] = info.message.slice(0, SHOWN).split("\n"), body = rest.join("\n").trim();
     const forge = this.logDetails.forges.get(repo), url = forge?.api?.commitUrl(forge.info, row.oid) ?? null;
     const on = info.names.length ? `On ${info.names.map(shown).join(", ")}${info.more ? ` and ${info.more} more` : ""}` : "On no branch";
+    const co = row.coAuthors ?? [], named = co.slice(0, NAMES).map((value) => shown(value.split("<", 1)[0].trim() || value)); // a name, else its email
+    const by = `${shown(row.author)}${co.length ? ` with ${named.join(", ")}${co.length > NAMES ? ` and ${co.length - NAMES} more` : ""}` : ""}`;
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().font_medium().child(shown(subject) || "No message"))
@@ -288,6 +290,7 @@ export const detailView = {
         .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx))))
       .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
+      .child(div().id("log-by").min_w(0).truncate().text_size(12).text_color(t.dim).child(by))
       .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(on));
   },
 
