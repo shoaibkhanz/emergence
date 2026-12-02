@@ -1,7 +1,7 @@
 # Emergence: implementation notes
 
-Details of how parts of [`RECIPE.md`](../RECIPE.md) are built. They're here because herdr.dev's gallery skips a recipe
-over 64 KB. The recipe says what each part does. Some of the details of what it shows, runs and reads are only here.
+Details of how parts of [`RECIPE.md`](../RECIPE.md) are built, kept here because herdr.dev's gallery skips a recipe
+over 64 KB. The recipe says what each part does; some details of what it shows, runs and reads are only here.
 
 ## Showing and hiding the sidebar
 
@@ -190,8 +190,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   branch can't be read, nothing is compared with it. They also set `safe.bareRepository=explicit`, so Git never uses a
   folder that a repo's own committed files (`HEAD`, `config`, `objects/`, `refs/`) made a Git repo, which would run the
   programs in its committed config. Spaces' other checks that could run one have it too ("A repo's committed Git
-  folder", below). A Git older than 2.38
-  ignores it, so it isn't protected. Such a folder's programs can still run if the person sets that up: with a `.git`
+  folder", below). A Git older than 2.38 ignores it, so it isn't protected. Such a folder's programs can still run if the person sets that up: with a `.git`
   file they point at it, a worktree they make from it, or a clone they keep inside another repo's `.git/worktrees/` or
   `.git/modules/`. Filters people set up themselves still run too, and so does a merge driver of theirs that their own
   `.git/info/attributes` names (the conflict check ignores the repo's `.gitattributes`, below). `status` and `log` can still
@@ -555,8 +554,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   a 64-bit FNV-1a hash of the file's shown rows, made by `markFiles` 20,000 characters a turn after each diff loads; a
   tick holds while the mark does. Binary files and those with no rows of their own (an empty new file, a mode change, a
   pure rename, one too large) can't be ticked; Compare branches, a commit, Changes and the Git log have none. A click
-  saves on top of `shared()`; this copy's own changes show until `shared()` holds them (at most 1 s, tied to the saved
-  text they were written on), and a draw changes nothing.
+  saves on top of `shared()`; this copy's own changes show until it holds them (at most 1 s, tied to the saved text they were written on); a draw changes nothing.
 - Agents on PR rows (`lib.js` `agentOnPR`): an open PR's second line ends, before its age, with the most urgent state
   (blocked, working, done) of the agents in this computer's worktrees on its branch, unless it may be from a fork
   (GitHub's `isCrossRepository` must be false; GitLab compares `source_project_id` with `target_project_id`).
@@ -581,8 +579,11 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   the PR's gets the mark, and when origin is a fork and the forge its parent, origin's branch counts (as for Compare
   branches); marks and refs can be 30 s old, and a failed read shows no button and no marks until one works; a row's
   agent lookup took 65–97 ms a draw in Bun at 1,000 worktrees; a commit here on neither branch, or a failed `--contains`
-  read, says behind; a head over 1,000 commits below the branch's tip opens at the first row; the note stays until the
-  PR's view is rebuilt; the local compare header's branch names aren't escaped.
+  read, says behind; a head over 1,000 commits below the branch's tip opens at the first row; the local compare
+  header's branch names aren't escaped. Show in Git log uses the list's head until the diff or comments are read;
+  "Conflicts with <base>" doesn't cut a long base name; the "isn't on this computer" or "behind" note stays until the
+  button is clicked again; the narrow page has no Compare branches or Show in Git log; the header grows to three
+  lines when the counts don't fit beside the buttons; the branches text shrinks to nothing on a full row.
 
 ## Excalidraw details
 
@@ -750,17 +751,16 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 ### Limits
 
 - Load more stops at 10,000 commits ("The log stops at 10,000 commits."), and With an agent searches the newest 10,000.
-  Lines aren't drawn for more than 5,000 rows or 10,000 parents.
+  Lines aren't drawn for more than 5,000 rows or 10,000 parents. A typed filter is at most 10,000 characters. Over
+  20,000 co-author values says "This log has too many co-authors to show."
 - Not pushed lists at most 10,000 commits. It's left out in a shallow clone, with no remote, or if the remote branches
   changed while it read. A commit can be on the remote and still say Not pushed, if pushing it didn't update a remote
   branch here (a `--single-branch` clone, a push to a URL), or if many commits' dates are out of order.
-- A typed filter is at most 10,000 characters. Over 20,000 co-author values says "This log has too many co-authors to show."
 - `git worktree list -z` needs Git 2.36 and `--since-as-filter` 2.37. Without `%(ahead-behind:)` (Git 2.41), only 50
   branches are counted. Conflicts needs `--attr-source` (2.40): older Git shows only the parents.
-- The conflict mark needs Git 2.50 (`merge-tree --quiet`); `--no-lazy-fetch` needs 2.45, `--attr-source` 2.40. The
-  person's own `.git/info/attributes` still applies to the check, and a check writes loose objects to `.git`. At most
-  200 worktrees are checked, and pull request rows have no mark.
-- A union merge driver can still show a Conflicts tab, as its attribute is ignored.
+- The conflict mark needs Git 2.50 (`merge-tree --quiet`). The person's own `.git/info/attributes` still applies to
+  the check, and a check writes loose objects to `.git`. At most 200 worktrees are checked, and pull request rows have
+  no mark. A union merge driver can still show a Conflicts tab (its attribute is ignored).
 - The worktree checks compare Git's own paths: a worktree is unknown if its repo's folder was renamed only in case or
   Unicode form, if its `.git` or `commondir` spells the folder another way, or with its own `core.worktree`. A `.git`,
   link or `commondir` leading to another of the repo's worktrees or Git folders gives that one's state, and with
@@ -770,7 +770,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   another repo (inside a committed Git folder, say) shows that repo's answers.
 - The diff's font can draw ligatures ("=======" as ≡≡=): `font_ligatures` is for terminals; no text API turns them off.
 - GitLab shows no merged pull request labels. Only GitHub's newest 100 merged ones, and 100 open ones, are labelled.
-- A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
+- A lost `glab` can overlap a `gh`: the lookup has no step between the two forges' `repo view` (30 s each), so it can
   be lost at 35 s while the second still runs, and a Refresh then starts another beside it.
 - A menu lists 200 items; typing narrows it. A diff over 2,000,000 characters says "Too large to preview". Without a
   commit-graph, Load more takes about 1 s in a large repo; `git commit-graph write --reachable` made it 3 to 7 times faster on a 60,423-commit test repo.
