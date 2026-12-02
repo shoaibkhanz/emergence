@@ -71,6 +71,45 @@ export function parseLog(out) {
   return commits;
 }
 
+const SHOWN_LABELS = 3; // then "+N"
+const PREFIX = { branch: "refs/heads/", remote: "refs/remotes/", tag: "refs/tags/" };
+const ICON = { branch: "git-branch", remote: "cloud", tag: "tag" };
+const label = (icon, text, title, more) => ({ icon, text, strong: false, state: null, title, ...more });
+const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
+// A worktree's own label: its branch, or its folder's name when it's detached. `state` is its agent's, or none.
+const treeLabel = ({ path, ref, state }) => (ref
+  ? label("folder-git-2", ref.slice(PREFIX.branch.length), `${ref.slice(PREFIX.branch.length)}\nChecked out in ${path}`, { strong: true, state: state ?? null })
+  : label("folder-git-2", folderName(path), `${path}\nDetached HEAD`, { strong: true, state: state ?? null }));
+
+// A row's labels, the most important first, and at most three, then "+N" with the rest in its tooltip. Names are exactly
+// as Git gave them: whoever draws them cuts them. Everything is matched by whole names and whole commit IDs.
+// - worktrees: look's `{ path, ref, head }`, with `state`, its agent's state, or none. A branch that's checked out (by its
+//   full ref) and a detached worktree on this commit have the worktree's label. An unknown one (all null) has none.
+// - prs: open pull requests at their head commit, and merged: the commit each was merged as, both `{ number, oid }`. A
+//   number is shown once. unpushed: the IDs no remote branch known here has.
+// An uncommitted row has only its worktree's label.
+export function labelsOf(row, { worktrees = [], prs = [], unpushed = new Set(), merged = [] } = {}) {
+  if (row.uncommitted) return worktrees.filter(({ path }) => path === row.path).slice(0, 1).map(treeLabel);
+  const refs = row.refs.filter(({ kind }) => PREFIX[kind]).map(({ kind, name }) => ({ kind, name, full: PREFIX[kind] + name }));
+  const out = refs.flatMap(({ full }) => worktrees.filter(({ ref }) => ref === full).map(treeLabel));
+  out.push(...worktrees.filter(({ ref, head }) => ref === null && head === row.oid).map(treeLabel));
+  const own = new Set(worktrees.map(({ ref }) => ref));
+  out.push(...refs.filter(({ kind, full }) => kind === "branch" && !own.has(full)).map(({ name, full }) => label(ICON.branch, name, full)));
+  const numbers = new Set();
+  for (const [list, icon, says] of [[merged, "git-merge", "Merged as pull request"], [prs, "git-pull-request", "Pull request"]]) {
+    for (const { number, oid } of list) {
+      if (oid !== row.oid || numbers.has(number)) continue;
+      numbers.add(number);
+      out.push(label(icon, `#${number}`, `${says} #${number}`));
+    }
+  }
+  out.push(...refs.filter(({ kind }) => kind !== "branch").map(({ kind, name, full }) => label(ICON[kind], name, full)));
+  if (unpushed.has(row.oid)) out.push(label("arrow-up", "Not pushed", "No remote branch known here has this commit."));
+  if (out.length <= SHOWN_LABELS) return out;
+  const rest = out.slice(SHOWN_LABELS);
+  return [...out.slice(0, SHOWN_LABELS), label(null, `+${rest.length}`, rest.map(({ text }) => text).join("\n"))];
+}
+
 // Adds a row for each worktree with changes, just before its HEAD commit, or first if that isn't loaded.
 export function withUncommitted(commits, worktrees) {
   const loaded = new Set(commits.map(({ oid }) => oid));
