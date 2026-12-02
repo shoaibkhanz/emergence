@@ -309,6 +309,6 @@ export const detailView = {
     const tree = !["tree", "file"].includes(part) && !this.narrow && d.files.length > 1;
     return v_flex().flex_1().min_h(0)
       .when(Boolean(got.note), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
-      .child(h_flex().flex_1().min_h(0).when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
+      .child(h_flex().flex_1().min_h(0).items_stretch().when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
   },
 };

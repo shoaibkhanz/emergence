@@ -536,6 +536,13 @@ test.each([[1300, "three"], [1000, "two"], [700, "list"], [700, "commit"]])("at 
   expect([view.logLayout(), calls(frame(), "h_full").length, stretches(frame())]).toEqual([layout, 1, true]);
 });
 
+test.each([[1300, "log-detail-diff"], [1000, "log-detail"]])("at %i the diff's row of the file tree and the file stretches them", async (width, id) => {
+  await win(width);
+  await click(ID(2));
+  const rows = all(byId(draw(), id)).filter((e) => e?.calls?.[0][0] === "h_flex" && calls(e, "flex_1").length && val(e, "min_h") === 0);
+  expect([rows.length, rows.every(stretches)]).toEqual([1, true]);
+});
+
 // ---- the panel ----
 
 async function panel(width) {
