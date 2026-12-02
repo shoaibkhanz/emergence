@@ -19,7 +19,7 @@ const PATHS = { github: ["own/it", "new/it"], gitlab: ["grp/sub/it", "new/it"] }
 const site = (forge, h, p) => ({ forge, host: HOSTS[forge][h], path: PATHS[forge][p], key: `${HOSTS[forge][h]}/${PATHS[forge][p]}`, id: 11 + ((h + p) % 2), tag: `${h}${p}` });
 const SITES = Object.fromEntries(Object.keys(HOSTS).map((forge) => [forge, [0, 1].flatMap((h) => [0, 1].map((p) => site(forge, h, p)))]));
 const KEYS = Object.values(SITES).flat().map((s) => s.key);
-const on = (forge, host, is) => SITES[forge].find((s) => s.host === host && is(s));
+const on = (forge, host, is) => (world.sites?.[forge] ?? SITES[forge]).find((s) => s.host === host && is(s)); // world.sites: projects that have moved
 const CHANGES = { "its project": 1, "its host": 2, "its host and its project": 3 }; // which of SITES the folder changes to, from the first
 // What a lookup gives the panel for a project.
 const INFO = (s) => ({ nwo: s.path, url: `https://${s.host}/${s.path}`, ...(s.forge === "gitlab" && { id: s.id }), defaultBranch: "main" });
@@ -77,6 +77,7 @@ const glNote = (s, id, more) => ({ id, body: `${s.key} comment ${id}`, author: {
 const READS = [
   [/^merge_requests\?/, (s) => [7, 8].map((n) => mrOf(s, n))],
   [/^merge_requests\/(\d+)$/, mrOf],
+  [/^merge_requests\/(\d+)\/raw_diffs$/, diffOf],
   [/^merge_requests\/\d+\/commits$/, (s) => [{ id: "c1", title: `${s.key} c1`, author_name: "ann", committed_date: WHEN }]],
   [/^merge_requests\/(\d+)\/discussions$/, (s, n) => [{ id: `d${n}-N`, notes: [glNote(s, n * 100 + 5)] },
     ...[1, 2].map((i) => ({ id: `d${n}-T${i}`, notes: [glNote(s, n * 100 + i, { type: "DiffNote", resolved: i === 2, position: { head_sha: head(n), new_path: "x.js", new_line: i + 1 } })] }))]],
@@ -111,7 +112,7 @@ async function exec(cmd, args, how) {
   if (world.seen++ === world.flip?.at) world.folders.set(how.cwd, world.flip.to);
   const here = world.folders.get(how.cwd), mine = here?.forge === (cmd === "gh" ? "github" : "gitlab") ? here : null;
   if (args[0] === "repo" && (!mine || world.refuse-- > 0)) return refusal("this folder isn't one of mine");
-  const reached = (cmd === "gh" ? gh : glab)(args, mine), call = { ...reached, tool: cmd, args, text: `${cmd} ${args.join(" ")}`.replace(/\s+/g, " ") };
+  const reached = (cmd === "gh" ? gh : glab)(args, mine), call = { ...reached, tool: cmd, args, timeout: how.timeout, text: `${cmd} ${args.join(" ")}`.replace(/\s+/g, " ") };
   world.calls.push(call);
   if (call.lookup && world.hold) await new Promise((ok) => world.hold.push(ok));
   if (call.lookup) world.lookups.push(mine);
@@ -370,7 +371,7 @@ for (const [name, write] of Object.entries(WRITES)) test(`${name}, pressed, then
 
 // ---- a host or project that can't be named: nothing starts ----
 
-const REFUSED = { github: "Nothing was read or sent: gh can only be pointed at an address like https://host/owner/name", gitlab: "Nothing was read or sent: glab can only be pointed at a numbered project with an address like https://host/group/project" };
+const REFUSED = { github: "Nothing was read or sent: gh can only be pointed at an address like https://host/owner/name", gitlab: "Nothing was read or sent: PR review can't be used with a GitLab address that has a port or a subfolder" };
 // A field of what the lookup gave, and values no command may be built from.
 const HOSTILE = {
   nwo: [undefined, null, 7, "", "it", "/it", "own/", "own//it", "-R/it", "own/-it", "../it", "own/..", "own/.", "own/it?x", "own/it#x", "own/%69t", "own:it/it", "own@it/it", "own /it", "own/it\n", "own/i\tt", "{owner}/{repo}", ":fullpath/it"],
@@ -426,9 +427,9 @@ for (const forge of Object.keys(SITES)) {
     for (const [host, path] of PLAIN[forge]) {
       const info = { nwo: path, url: `http://${host}/${path}`, id: 5 };
       for (const name of ["prDiff", "commitDiff"]) await tried(() => use(forge, name, info));
-      got.push(world.calls.slice(-2).map((c) => flag(c.args, "-R") ?? [flag(c.args, "--hostname"), c.args.at(-1).split("/commits/")[0].split("/repository")[0]]));
+      got.push(world.calls.slice(-2).map((c) => flag(c.args, "-R") ?? [flag(c.args, "--hostname"), c.args.at(-1).split("/commits/")[0].split("/repository")[0].split("/merge_requests")[0]]));
     }
-    expect(got).toEqual(PLAIN[forge].map(([host, path]) => (forge === "github" ? [`${host}/${path}`, [host, `repos/${path}`]] : [`http://${host}/${path}`, [host, "projects/5"]])));
+    expect(got).toEqual(PLAIN[forge].map(([host, path]) => (forge === "github" ? [`${host}/${path}`, [host, `repos/${path}`]] : [[host, "projects/5"], [host, "projects/5"]])));
   });
 
   for (const [field, value] of OF[forge].map((f) => [f, bads(f).find((v) => typeof v === "string" && v)])) {
@@ -486,10 +487,10 @@ const RUNS = {
     resolveThread: [[...api, "graphql", "-f", expect.stringMatching(/^query=mutation\(\$id:ID!\)\{resolveReviewThread/), "-f", `id=T${tag}-7-1`]],
     unresolveThread: [[...api, "graphql", "-f", expect.stringMatching(/^query=mutation\(\$id:ID!\)\{unresolveReviewThread/), "-f", `id=T${tag}-7-1`]],
   }),
-  gitlab: (H, U, _tag, P = "projects/11", api = ["api", "--hostname", H], pages = ["--paginate", "--output", "ndjson"], MR = `${P}/merge_requests/7`) => ({
+  gitlab: (H, _U, _tag, P = "projects/11", api = ["api", "--hostname", H], pages = ["--paginate", "--output", "ndjson"], MR = `${P}/merge_requests/7`) => ({
     listPRs: ["closed", "merged"].map((state) => [...api, `${P}/merge_requests?state=${state}&per_page=100&order_by=updated_at&search=fix%20it`]),
     viewPR: [[...api, ...pages, MR]],
-    prDiff: [["mr", "diff", "7", "--raw", "-R", U]],
+    prDiff: [[...api, `${MR}/raw_diffs`]],
     prCommits: [[...api, ...pages, `${MR}/commits`]],
     commitDiff: [[...api, ...pages, `${P}/repository/commits/c1/diff`]],
     fileAt: [[...api, `${P}/repository/files/src%2Fa%20b.js/raw?ref=to%2Fpic`]],
@@ -522,4 +523,65 @@ test("gitlab: who's signed in is asked once for each machine, folder and host, s
   const asked = world.calls.filter((c) => c.args.includes("user")).map((c) => c.host);
   expect([got, asked, await FORGE.gitlab.threads({ repo: "/w/me", machine: "box" }, INFO(SITES.gitlab[0]), 7).then(() => world.calls.filter((c) => c.args.includes("user")).length)])
     .toEqual([[true, true, true, true], HOSTS.gitlab, 3]);
+});
+
+// ---- GitLab: the project moves, and another takes its address ----
+
+test("gitlab: the project moves and another takes its old address: the diff and a comment reach the loaded host and number, and the diff still has 120 s", async () => {
+  const [it, other] = SITES.gitlab, id = { repo: "/w/moved", machine: null };
+  world.folders.set(id.repo, it);
+  const info = await FORGE.gitlab.repoInfo(id);
+  world.sites = { gitlab: [{ ...it, path: other.path, key: other.key }, { ...other, path: it.path, key: it.key }, ...SITES.gitlab.slice(2)] }; // 11 is at new/it now, and 12 at grp/sub/it
+  const diff = await FORGE.gitlab.prDiff(id, info, 7);
+  await FORGE.gitlab.postComment(id, info, 7, "hello");
+  const number = (c) => on("gitlab", c.host, (s) => s.path === c.path)?.id, [read, write] = after(world.calls);
+  expect({ read: [read.host, number(read), read.timeout], write: [write.host, number(write), write.write], diff: diff.includes(`${other.key} 7`) })
+    .toEqual({ read: [it.host, 11, 120000], write: [it.host, 11, true], diff: true });
+});
+
+test("gitlab: an address with a port or a subfolder: it says plainly that PR review can't be used there, with the address, and starts nothing", async () => {
+  const urls = ["https://gitlab.example.com:8443/grp/sub/it", "https://gitlab.example.com/gitlab/grp/sub/it"], got = [];
+  for (const url of urls) got.push(await tried(() => FORGE.gitlab.prDiff(ID, { nwo: "grp/sub/it", url, id: 11 }, 7)));
+  expect([got, world.seen]).toEqual([urls.map((url) => `${REFUSED.gitlab}, and it needs a numbered project at an address like https://host/group/project. This one is number 11 at ${url}.`), 0]);
+});
+
+// ---- a link's number: only a whole number of 1 or more opens a PR ----
+
+// What a link carries besides its folder: none of these may open a PR, or go into a command.
+const ODD_LINKS = [..."7|https://github.com/own/it/pull/7|7/../8|-R".split("|"), 0, -1, 1.5, NaN, Infinity, null].map((number) => ({ number })).concat([{}]);
+const sendTo = (repo, fields) => { shared["pr-review.open"] = { repo, machine: null, ...fields, at: Date.now() + serial++ }; };
+const listing = (c) => c.lookup || /^gh pr list |\/merge_requests\?state=/.test(c.text);
+const label = (fields) => ("number" in fields ? (typeof fields.number === "string" ? JSON.stringify(fields.number) : String(fields.number)) : "missing");
+
+for (const forge of Object.keys(SITES)) test(`${forge}: a link whose number isn't a whole number of 1 or more opens no PR and starts no command with it: its repo still shows, the panel still clears it, and half-written text stays`, async () => {
+  const got = [];
+  for (const fields of ODD_LINKS) {
+    reset(); // its own folder, with PR 8 open and comments half-written
+    panel(SITES[forge][0]);
+    await go();
+    await pick(2);
+    half();
+    let from = world.calls.length;
+    sendTo(folder, fields);
+    await go();
+    const here = { at: view.cur.entry, kept: [view.composer.value(), view.talkBox.value()], started: world.calls.length - from, cleared: shared["pr-review.open"] };
+    const there = `/w/${serial++}`; // another folder: the panel moves to it, and only its lookup and list run
+    world.folders.set(there, SITES[forge][1]);
+    from = world.calls.length;
+    sendTo(there, fields);
+    await go();
+    const moved = { shows: view.cur.id.repo === there, at: view.cur.entry, started: world.calls.slice(from).filter((c) => !listing(c)).length, cleared: shared["pr-review.open"] };
+    copy({ placed: true, overlay: "w1" }); // the window, which reads a link where the panel does
+    from = world.calls.length;
+    sendTo(folder, fields);
+    await go();
+    const win = { shows: view.cur?.id.repo === folder, at: view.cur?.entry, started: world.calls.slice(from).filter((c) => !listing(c)).length };
+    got.push({ link: label(fields), here, moved, win, notes: notes.length, thrown });
+  }
+  reset(); // and a whole number still opens its PR
+  panel(SITES[forge][0]);
+  await go();
+  await link(7);
+  expect([got, view.cur.entry]).toEqual([ODD_LINKS.map((fields) => ({ link: label(fields), here: { at: 8, kept: ["on these lines", "on all of it"], started: 0, cleared: null },
+    moved: { shows: true, at: null, started: 0, cleared: null }, win: { shows: true, at: null, started: 0 }, notes: 0, thrown: [] })), 7]);
 });

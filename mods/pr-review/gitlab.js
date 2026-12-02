@@ -1,6 +1,6 @@
 // GitLab through `glab` (REST v4 via `glab api`): the same functions and shapes as github.js, so the panel has one
-// code path. All but repoInfo take what repoInfo gave (info), and put its host and its project's number or address in
-// their command, so glab takes neither from the folder; extra trailing args some calls take here (the thread id for a
+// code path. All but repoInfo take what repoInfo gave (info), and put its host and its project's number in their
+// command, so glab takes neither from the folder; extra trailing args some calls take here (the thread id for a
 // reply, the MR number for edits, deletes and resolves) are ignored by github.js.
 import { exec } from "herdr";
 import { mapMR, glStates, mapThreads, commitDiffText, position, versionFor } from "./gitlab-map.js";
@@ -11,15 +11,16 @@ async function run(id, args, timeout) {
   if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || `glab exited ${r.code}`);
   return r.stdout;
 }
-// The host, address and project a lookup loaded, for a command. It throws unless the project has a number and its
-// address is exactly http(s)://host/group/project (lib webHost): a number alone is another project on another host.
-// Only repoInfo runs glab without it.
+// The host and project a lookup loaded, for a command. It throws unless the project has a number and its address is
+// exactly http(s)://host/group/project (lib webHost): a number alone is another project on another host, and
+// `glab api --hostname` takes no port, nor any subfolder but one in glab's own settings. Only repoInfo runs glab
+// without it.
 function named(info) {
   const host = webHost(info?.url, info?.nwo);
   if (!host || !Number.isSafeInteger(info.id) || info.id < 1) {
-    throw new Error(`Nothing was read or sent: glab can only be pointed at a numbered project with an address like https://host/group/project, and this one is number ${info?.id ?? "missing"} at ${info?.url ?? "missing"}.`);
+    throw new Error(`Nothing was read or sent: PR review can't be used with a GitLab address that has a port or a subfolder, and it needs a numbered project at an address like https://host/group/project. This one is number ${info?.id ?? "missing"} at ${info?.url ?? "missing"}.`);
   }
-  return { host, url: info.url, project: `projects/${info.id}` };
+  return { host, project: `projects/${info.id}` };
 }
 // `glab api --hostname host … <endpoint>`: endpoint(project) gives it, under "projects/<number>" unless it's the user's.
 const call = async (id, info, endpoint, more = [], timeout) => { const p = named(info); return run(id, ["api", "--hostname", p.host, ...more, endpoint(p.project)], timeout); };
@@ -44,7 +45,8 @@ export async function listPRs(id, info, state, search) {
 }
 export const viewPR = async (id, info, number) => mapMR(await one(id, info, mr(number)));
 
-export const prDiff = async (id, info, number) => run(id, ["mr", "diff", String(number), "--raw", "-R", named(info).url], 120000);
+// What `glab mr diff --raw` reads, by the project's number like every other call.
+export const prDiff = (id, info, number) => call(id, info, mr(number, "/raw_diffs"), [], 120000);
 // Oldest first, as github.js.
 export const prCommits = async (id, info, number) => (await api(id, info, mr(number, "/commits"))).reverse()
   .map((c) => ({ oid: c.id, headline: c.title, author: c.author_name || "", at: c.committed_date }));

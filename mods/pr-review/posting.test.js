@@ -872,7 +872,7 @@ const GL = [
   [/merge_requests\/(\d+)\/versions$/, (repo, n) => ({ head_commit_sha: headOf(`${repo}${n}`), base_commit_sha: "base", start_commit_sha: "base" })],
   [/merge_requests\/\d+\/commits$/, () => ""],
   [/merge_requests\/(\d+)$/, mr],
-  [/^mr diff/, () => diffOf()],
+  [/merge_requests\/\d+\/raw_diffs$/, () => diffOf()],
   [/ user$/, () => ({ username: "ann" })],
 ];
 function glab(args, repo) {

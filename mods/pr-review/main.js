@@ -282,7 +282,8 @@ export default class PrReview extends View {
       if (this.panel) cx.spawn(async () => setShared("pr-review.open", null));
       const f = this.focusInfo();
       this.handledAt = link.at;
-      this.pin = { dir: link.repo, machine: link.machine ?? null, number: link.number, at: link.at, focus: link.focus ?? (f && `${f.machine}|${f.dir}`) };
+      // Any mod can write a link: a number that isn't a whole number of 1 or more (gh reads text as a URL or a branch) opens no PR, but still shows its repo.
+      this.pin = { dir: link.repo, machine: link.machine ?? null, number: Number.isSafeInteger(link.number) && link.number > 0 ? link.number : null, at: link.at, focus: link.focus ?? (f && `${f.machine}|${f.dir}`) };
     }
     const [to] = [link && !link.stay && { tab: "prs", at: link.at }, asked].filter((r) => isTab(r?.tab)).sort((a, b) => b.at - a.at);
     if (!to) return;
