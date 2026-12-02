@@ -342,6 +342,7 @@ describe("agents on PRs, and Show in Git log", () => {
   beforeEach(ch.begin);
   afterEach(ch.end);
   const TAX = "/r/shop/.claude/worktrees/tax", REMOTE = "refs/remotes/origin/feat/tax", NOT_HERE = "This branch isn't on this computer.";
+  const BEHIND = "This branch here is behind the pull request. Fetch it to see the newest commit.";
   const ours = (number, more) => ({ ...live.pr(number, `PR ${number}`), headRefName: "feat/tax", isCrossRepository: false, ...more });
   const listing = (...prs) => ({ "pr list": prs, ...Object.fromEntries(prs.map((p) => [`pr view ${p.number}`, p])) });
   const working = (...list) => ({ agents: list.map(([status, , address = "t1"], i) => ({ address, pane: `p${i}`, status })), panes: list.map(([, cwd], i) => ({ pane: `p${i}`, cwd })) });
@@ -379,6 +380,44 @@ describe("agents on PRs, and Show in Git log", () => {
     await lg.press("pr-log");
     expect([ch.view.tab, ch.view.log.filter.refs, ch.view.log.picked]).toEqual(["log", [REMOTE], lg.ID(2)]);
     expect(ch.w.runs.filter(({ args }) => args.includes("fetch"))).toEqual([]);
+  });
+
+  // The branch here isn't at the PR's head: one Git read asks which of its refs hold the head commit.
+  const behind = (answer, more) => lg.goLog({ gh: { ...listing(ours(7, { headRefOid: lg.ID(3), ...more })), "for-each-ref": `${lg.ID(2)} ${REMOTE}\n${lg.ID(1)} refs/heads/feat/tax\n`, "for-each-ref --contains": answer } });
+  test("with the branch here past the PR's head, it opens the log at the head, filtered by origin's copy if that holds it", async () => {
+    await behind(`${REMOTE}\nrefs/heads/feat/tax\n`);
+    await lg.press("rail-1");
+    const n = ch.w.runs.length;
+    await lg.press("pr-log");
+    const asked = ch.w.runs.slice(n).filter(({ args }) => live.isPr(args) && args.includes("for-each-ref")).map(({ args }) => args.slice(args.indexOf("for-each-ref")));
+    expect(asked).toEqual([["for-each-ref", `--contains=${lg.ID(3)}`, "--format=%(refname)", "--end-of-options", "refs/heads/feat/tax", REMOTE]]);
+    expect([ch.view.tab, ch.view.log.filter.refs, ch.view.log.picked]).toEqual(["log", [REMOTE], lg.ID(3)]);
+    Object.assign(ch.w.gh, { "for-each-ref --contains": "refs/heads/feat/tax\n" });
+    await lg.pick("prs");
+    await lg.press("pr-log");
+    expect([ch.view.tab, ch.view.log.filter.refs, ch.view.log.picked]).toEqual(["log", ["refs/heads/feat/tax"], lg.ID(3)]);
+  });
+
+  test.each([["isn't in this repo", new Error("error: malformed object name"), {}], ["is held by neither", "", {}], ["isn't a commit ID", "", { headRefOid: "--all" }]])(
+    "when the PR's head commit %s, it says the branch here is behind, and runs no further Git or fetch", async (_what, answer, more) => {
+      await behind(answer, more);
+      await lg.press("rail-1");
+      const n = ch.w.runs.length;
+      await lg.press("pr-log");
+      expect([ch.view.tab, live.says().includes(BEHIND), live.says().includes(NOT_HERE)]).toEqual(["prs", true, false]);
+      expect(git(n).map(({ args }) => args.find((a) => a.startsWith("--contains")))).toEqual(more.headRefOid ? [] : [`--contains=${lg.ID(3)}`]);
+      expect(ch.w.runs.filter(({ args }) => args.includes("fetch"))).toEqual([]);
+    });
+
+  test("an answer that lands after the person has left the PR doesn't take them to the log", async () => {
+    const slow = ch.hold();
+    await behind(slow);
+    await lg.press("rail-1");
+    await lg.press("pr-log");
+    await lg.pick("changes");
+    slow.answer(`${REMOTE}\n`);
+    await lg.calm();
+    expect(ch.view.tab).toBe("changes");
   });
 
   test.each([["a fork's PR", ours(7, { isCrossRepository: true }), ""], ["a PR whose branch isn't here", ours(7), "deadbeef refs/heads/feat/taxes\n"]])(

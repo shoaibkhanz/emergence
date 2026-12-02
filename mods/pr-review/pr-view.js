@@ -2,14 +2,16 @@
 // main.js adds.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { parseDiff, ago, fileTree, logRef } from "./lib.js";
+import { parseDiff, ago, fileTree, logRef, branchesHere } from "./lib.js";
 import { icon, field, git, TIGHT, shown } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
 import { healthItems } from "./health.js";
 import { writtenOut } from "./log-draw.js";
+import { FULL_ID } from "./log-lib.js";
 import { viewedCount } from "./viewed.js";
 
 const TALLY_WORDS = 160; // the room "1 of 3 files viewed" takes beyond TIGHT: below it, a tick and "1/3"
+const NOT_HERE = "This branch isn't on this computer.", BEHIND = "This branch here is behind the pull request. Fetch it to see the newest commit.";
 
 export const prView = {
   // Narrow the entry to one commit's own changes (oid), or back to all of them (null). Comments stay on all changes:
@@ -103,8 +105,8 @@ export const prView = {
             .child(stats)))
       : this.prTop(t, s, { d, pr, title, sub, compact, railBtn }).child(stats);
     const top = v_flex().flex_1().min_w(0).h_full().when(!bare, (el) => el.child(head))
-      .when(!bare && Boolean(pr) && d.notHere === true, (el) => el.child(div().id("pr-log-note").px(16).py(8).text_size(12).text_color(t.muted)
-        .border_b(1).border_color(t.border).child("This branch isn't on this computer.")))
+      .when(!bare && Boolean(pr) && Boolean(d.logNote), (el) => el.child(div().id("pr-log-note").px(16).py(8).text_size(12).text_color(t.muted)
+        .border_b(1).border_color(t.border).child(d.logNote)))
       .when(!bare && local && Boolean(this.basePick), (el) => el.child(div().mx(12).mt(8).w(480).flex_none().rounded(8).overflow_hidden()
         .border_1().border_color(t.border).shadow_lg().child(this.basePicker(t, s)))) // under the header's pickers
       .when(Boolean(d.commit), (el) => el.child(this.commitBar(t, s, d)));
@@ -154,11 +156,21 @@ export const prView = {
   },
 
   // The Git log with only the PR's branch here (lib logRef) in its Branch filter, at the PR's head commit. With none, a
-  // note under the header instead: nothing is run or fetched.
+  // note under the header instead: nothing is run or fetched. If that branch isn't at the head, one read asks which of
+  // its refs hold the head, as the log would otherwise pick another commit; with none, a note says to fetch.
   showInLog(s, pr, cx) {
-    const ref = logRef(pr, s.here?.refs ?? []), d = s.diffs.get(pr.number);
-    if (d) d.notHere = !ref;
-    if (ref) this.openLog(s, { ref, oid: pr.headRefOid ?? null }, cx);
+    const refs = s.here?.refs ?? [], ref = logRef(pr, refs), d = s.diffs.get(pr.number) ?? {}, oid = pr.headRefOid;
+    d.logNote = ref ? null : NOT_HERE;
+    if (!ref) return;
+    if (refs.some((r) => r.ref === ref && r.oid === oid)) return void this.openLog(s, { ref, oid }, cx);
+    if (!FULL_ID.test(oid ?? "")) return void (d.logNote = BEHIND);
+    cx.spawn(async (cx) => {
+      const out = await git(s.id, ["for-each-ref", `--contains=${oid}`, "--format=%(refname)", "--end-of-options", ...branchesHere(pr, refs).map((r) => r.ref)]).catch(() => "");
+      const held = logRef(pr, out.split("\n").filter(Boolean).map((name) => ({ ref: name })));
+      if (!held) d.logNote = BEHIND;
+      else if (this.cur === s && s.entry === pr.number && this.tab === "prs") this.openLog(s, { ref: held, oid }, cx); // still on this PR
+      cx.notify();
+    });
   },
 
   // A PR's checks and conflicts, for the head its diff shows (health.js): a 12 px icon of its own for each, then its words,

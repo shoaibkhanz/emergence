@@ -318,12 +318,16 @@ export function agentOnPR(pr, worktrees, agents) {
   return URGENCY.find((state) => here.has(state)) ?? null;
 }
 
+// The PR's branch here, of refs ([{ ref, oid }] read here): its local branch, then origin's copy; only whole names count.
+export function branchesHere(pr, refs) {
+  if (!ownBranch(pr)) return [];
+  return [`refs/heads/${pr.headRefName}`, `refs/remotes/origin/${pr.headRefName}`].flatMap((name) => refs.filter((r) => r.ref === name));
+}
+
 // The full ref Show in Git log filters by, or null: origin's copy of the PR's branch, else the local branch, and of the
 // two the one at the PR's head if there is one, as the Git log's Pull requests group picks it (headsOf, in refname order).
-// refs: [{ ref, oid }] read here; only whole names count.
 export function logRef(pr, refs) {
-  if (!ownBranch(pr)) return null;
-  const here = [`refs/heads/${pr.headRefName}`, `refs/remotes/origin/${pr.headRefName}`].flatMap((name) => refs.filter((r) => r.ref === name));
+  const here = branchesHere(pr, refs);
   return (headsOf(here).get(pr.headRefOid) ?? here.at(-1))?.ref ?? null;
 }
 
