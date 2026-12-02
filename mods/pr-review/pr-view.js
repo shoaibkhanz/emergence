@@ -2,8 +2,8 @@
 // main.js adds.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { parseDiff, ago, fileTree } from "./lib.js";
-import { icon, field, git, TIGHT } from "./ui.js";
+import { parseDiff, ago, fileTree, logRef } from "./lib.js";
+import { icon, field, git, TIGHT, shown } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
 import { healthItems } from "./health.js";
 import { writtenOut } from "./log-draw.js";
@@ -101,23 +101,10 @@ export const prView = {
           .child(h_flex().min_w(0).h(28).gap(12).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(sub))
             .child(stats)))
-      : h_flex().h(56).flex_none().pl(8).pr(16).gap(12).items_center().border_b(1).border_color(t.border)
-        .child(railBtn)
-        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
-          .child(h_flex().gap(8).items_center()
-            .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${s.entry}`))
-            .child(div().min_w(0).truncate().text_size(15).font_semibold().child(title))
-            .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, compact))))
-          .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
-            .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub))
-            .when(Boolean(pr), (el) => el.child(div().flex_none().child(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`))
-              .child(h_flex().id("pr-compare").h(22).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
-                .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
-                .tooltip(`Open ${pr.headRefName} against ${pr.baseRefName} in Compare branches, to swap them or pick another base`)
-                .on_click((_e, cx) => this.comparePR(s, pr, cx))
-                .child(icon("git-compare").size(13)).when(!compact, (x) => x.child("Compare branches"))))))
-        .child(stats);
+      : this.prTop(t, s, { d, pr, title, sub, compact, railBtn }).child(stats);
     const top = v_flex().flex_1().min_w(0).h_full().when(!bare, (el) => el.child(head))
+      .when(!bare && Boolean(pr) && d.notHere === true, (el) => el.child(div().id("pr-log-note").px(16).py(8).text_size(12).text_color(t.muted)
+        .border_b(1).border_color(t.border).child("This branch isn't on this computer.")))
       .when(!bare && local && Boolean(this.basePick), (el) => el.child(div().mx(12).mt(8).w(480).flex_none().rounded(8).overflow_hidden()
         .border_1().border_color(t.border).shadow_lg().child(this.basePicker(t, s)))) // under the header's pickers
       .when(Boolean(d.commit), (el) => el.child(this.commitBar(t, s, d)));
@@ -130,6 +117,48 @@ export const prView = {
         .when(side && treeOn, (el) => el.child(this.treeColumn(t, s, d, false)))
         .child(v_flex().flex_1().min_w(0).h_full().child(this.fileHead(t, s, d)).when(Boolean(this.finding), (el) => el.child(this.findBar(t, d))).child(this.diff(t, s, d, L))
           .when(Boolean(L.range) && !this.dragging && !d.commit, (el) => el.child(this.composerCard(t, s, d, L.range)))));
+  },
+
+  // A PR's header, but its counts and toggles: the title and state, then its branches and author, Compare branches and
+  // Show in Git log. The branches shrink first; then the two buttons go under each other, and the header grows.
+  prTop(t, s, { d, pr, title, sub, compact, railBtn }) {
+    return h_flex().min_h(56).py(4).flex_none().pl(8).pr(16).gap(12).items_center().border_b(1).border_color(t.border)
+      .child(railBtn)
+      .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
+        .child(h_flex().gap(8).items_center()
+          .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${s.entry}`))
+          .child(div().min_w(0).truncate().text_size(15).font_semibold().child(title))
+          .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, compact))))
+        .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
+          .child(div().min_w(0).flex_shrink(10000).truncate().text_size(11).text_color(t.dim).child(sub))
+          .when(Boolean(pr), (el) => el.child(div().flex_none().child(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`))
+            .child(h_flex().min_w(0).flex_wrap().gap_x(8).gap_y(4).items_center()
+              .child(h_flex().id("pr-compare").h(22).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
+                .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
+                .tooltip(`Open ${pr.headRefName} against ${pr.baseRefName} in Compare branches, to swap them or pick another base`)
+                .on_click((_e, cx) => this.comparePR(s, pr, cx))
+                .child(icon("git-compare").size(13)).when(!compact, (x) => x.child("Compare branches")))
+              .when(this.logShows(s, pr), (x) => x.child(this.logBtn(t, s, pr, compact)))))));
+  },
+
+  // Show in Git log, beside Compare branches. A PR not from a fork has it once its branches here are read (rail-view.js
+  // readHere); a fork's at once, as its branch here isn't its own.
+  logShows(s, pr) { return pr.isCrossRepository !== false || Boolean(s.here?.names.has(pr.headRefName)); },
+
+  logBtn(t, s, pr, compact) {
+    return h_flex().id("pr-log").h(22).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
+      .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
+      .tooltip(`Show ${shown(pr.headRefName)} in the Git log, at the PR's head commit`)
+      .on_click((_e, cx) => { this.showInLog(s, pr, cx); cx.notify(); })
+      .child(icon("git-commit").size(13)).when(!compact, (x) => x.child("Show in Git log"));
+  },
+
+  // The Git log with only the PR's branch here (lib logRef) in its Branch filter, at the PR's head commit. With none, a
+  // note under the header instead: nothing is run or fetched.
+  showInLog(s, pr, cx) {
+    const ref = logRef(pr, s.here?.refs ?? []), d = s.diffs.get(pr.number);
+    if (d) d.notHere = !ref;
+    if (ref) this.openLog(s, { ref, oid: pr.headRefOid ?? null }, cx);
   },
 
   // A PR's checks and conflicts, for the head its diff shows (health.js): a 12 px icon of its own for each, then its words,

@@ -1,5 +1,6 @@
 // Host-free logic for pr-review: unified diff parsing, line selection → GitHub
 // review comment payload, review threads → diff rows. Tested by lib.test.js.
+import { headsOf } from "./log-lib.js";
 
 // A name with Git's quoting (as in C) undone exactly, or null if it can't be: "caf\303\251.md" (octal UTF-8), \t, \", \\.
 const ESCAPED = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
@@ -301,6 +302,29 @@ export function pickerRows(branches, q, { other, here, head }) {
   const rows = branches.filter((b) => b.ref !== other && !(head && b.ref === here) && b.ref.toLowerCase().includes(k))
     .map((b) => ({ ...b, hit: at(b.name) >= 0 ? [at(b.name), at(b.name) + k.length] : null }));
   return head && here.toLowerCase().includes(k) ? [null, ...rows] : rows;
+}
+
+// A PR's branch here is only its own if the PR isn't from a fork. Unknown counts as a fork: the branch here could be
+// someone else's of the same name.
+const ownBranch = (pr) => pr?.isCrossRepository === false && Boolean(pr.headRefName);
+const URGENCY = ["blocked", "working", "done"]; // ui.js URGENT's order
+
+// The most urgent state of the agents in this computer's worktrees on an open PR's branch, or null. worktrees: the repo's
+// { path, branch } (git-read parseWorktrees). agents: each worktree's agents' most urgent state, by its path (log-nav
+// agentStates): only those on the repo's machine, and not those in a worktree inside it.
+export function agentOnPR(pr, worktrees, agents) {
+  if (pr?.state !== "OPEN" || !ownBranch(pr)) return null;
+  const here = new Set(worktrees.filter((w) => w.branch === pr.headRefName).map((w) => agents.get(w.path)));
+  return URGENCY.find((state) => here.has(state)) ?? null;
+}
+
+// The full ref Show in Git log filters by, or null: origin's copy of the PR's branch, else the local branch, and of the
+// two the one at the PR's head if there is one, as the Git log's Pull requests group picks it (headsOf, in refname order).
+// refs: [{ ref, oid }] read here; only whole names count.
+export function logRef(pr, refs) {
+  if (!ownBranch(pr)) return null;
+  const here = [`refs/heads/${pr.headRefName}`, `refs/remotes/origin/${pr.headRefName}`].flatMap((name) => refs.filter((r) => r.ref === name));
+  return (headsOf(here).get(pr.headRefOid) ?? here.at(-1))?.ref ?? null;
 }
 
 // The host in a project's web address (url), or null unless that's exactly http(s)://host/path and gh or glab can

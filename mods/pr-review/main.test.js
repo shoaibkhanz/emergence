@@ -5,6 +5,8 @@ import { stand } from "../stand-ins.js";
 import { all, byId, calls as callsOf, inside, val, words } from "../sidebar-setup.js";
 import * as ch from "./changes-setup.js";
 import * as live from "./tabs-setup.js";
+import * as lg from "./log-live-setup.js";
+import { colors } from "../stand-ins.js";
 const { default: PrReview } = await import("./main.js");
 
 const START = Date.now(), LATER = 5000; // LATER: long after layout() has caught up
@@ -331,5 +333,99 @@ describe("checks and conflicts on the open PR", () => {
   test("narrow, the PR's page shows them with their words", async () => {
     await opened({ [HEALTH]: health("head", "CONFLICTING") }, { width: 700 });
     expect(shows()).toEqual(["Checks passed", "Conflicts with main"]);
+  });
+});
+
+// Agents on PRs, and Show in Git log, through the real init() and render(). The repo's worktrees and the PRs' branches here
+// are read with the PR list; nothing is fetched. changes-setup.js's worktrees have /r/shop on main and TAX on feat/tax.
+describe("agents on PRs, and Show in Git log", () => {
+  beforeEach(ch.begin);
+  afterEach(ch.end);
+  const TAX = "/r/shop/.claude/worktrees/tax", REMOTE = "refs/remotes/origin/feat/tax", NOT_HERE = "This branch isn't on this computer.";
+  const ours = (number, more) => ({ ...live.pr(number, `PR ${number}`), headRefName: "feat/tax", isCrossRepository: false, ...more });
+  const listing = (...prs) => ({ "pr list": prs, ...Object.fromEntries(prs.map((p) => [`pr view ${p.number}`, p])) });
+  const working = (...list) => ({ agents: list.map(([status, , address = "t1"], i) => ({ address, pane: `p${i}`, status })), panes: list.map(([, cwd], i) => ({ pane: `p${i}`, cwd })) });
+  // A PR row's second line: its words, and its agent's mark (a spinner's or check's picture, or the blocked dot).
+  const line = (n) => inside(byId(live.draw(), `pr-pair-${n}`)).map((el) => val(el, "svg") ?? (val(el, "bg") === colors.blocked ? "dot" : words(el).join(" ")));
+  const tip = (n) => val(byId(live.draw(), `pr-pair-${n}`), "tooltip");
+  const git = (n) => ch.w.runs.slice(n).filter(({ args }) => live.isPr(args) || live.isOurs(args));
+
+  test("a worktree's agents show at the end of their PR's second line, before its age: the most urgent, its words in the tooltip", async () => {
+    await live.go({ gh: listing(ours(7), live.pr(8, "Other")), ...working(["working", TAX], ["blocked", `${TAX}/src`]) });
+    expect([line(7), line(8)]).toEqual([["#7 ·", "feat/tax", "→ main", "", "dot", "1h"], ["#8 ·", "feat/8", "→ main", "", "1h"]]);
+    expect(tip(7)).toBe("feat/tax → main · by ann · Needs you");
+    ch.w.agents[1].status = "done";
+    expect([line(7)[4], tip(7)]).toEqual(["mods/workspace-chrome/spinner.svg", "feat/tax → main · by ann · Working"]);
+    ch.w.agents[0].status = "done";
+    expect(line(7)[4]).toBe("mods/workspace-chrome/check.svg");
+  });
+
+  test("none on a fork's PR, a closed one, one not known to be from a fork, for an agent on another machine, or for one in a worktree inside", async () => {
+    const prs = [ours(7, { isCrossRepository: true }), ours(8, { state: "CLOSED" }), ours(9, { isCrossRepository: undefined }), ours(10), ours(11, { headRefName: "main" })];
+    await live.go({ gh: listing(...prs), ...working(["blocked", TAX, "box/t1"], ["working", TAX]) });
+    expect([7, 8, 9, 10, 11].map((n) => line(n).filter((x) => x === "dot" || x.endsWith(".svg")))).toEqual([[], [], [], ["mods/workspace-chrome/spinner.svg"], []]);
+  });
+
+  test("Show in Git log opens that tab with only the PR's branch here in the Branch filter, and picks its head commit; nothing is fetched", async () => {
+    await lg.goLog({ gh: { ...listing(ours(7, { headRefOid: lg.ID(2) })), "for-each-ref": `${lg.ID(2)} ${REMOTE}\n${lg.ID(3)} refs/heads/feat/tax\n` } });
+    await lg.press("rail-1");
+    const asked = ch.w.runs.find(({ args }) => args.includes("for-each-ref"));
+    expect(asked.args.slice(asked.args.indexOf("for-each-ref"))).toEqual(["for-each-ref", "--format=%(objectname) %(refname)", "--end-of-options", "refs/heads/feat/tax", REMOTE]);
+    await lg.press("pr-log");
+    expect([ch.view.tab, ch.view.log.filter.refs, ch.view.log.picked]).toEqual(["log", [REMOTE], lg.ID(2)]);
+    expect(ch.w.runs.filter(({ args }) => args.includes("fetch"))).toEqual([]);
+  });
+
+  test.each([["a fork's PR", ours(7, { isCrossRepository: true }), ""], ["a PR whose branch isn't here", ours(7), "deadbeef refs/heads/feat/taxes\n"]])(
+    "Show in Git log on %s says it isn't on this computer, and runs no Git", async (_what, pr, refs) => {
+      await live.go({ gh: { ...listing(pr), "for-each-ref": refs } });
+      await live.press("rail-1");
+      const n = ch.w.runs.length;
+      await live.press("pr-log");
+      expect([ch.view.tab, live.says().includes(NOT_HERE), git(n)]).toEqual(["prs", true, []]);
+    });
+
+  test("for a PR not from a fork, it shows once the branches here are read, which the list's Refresh reads again", async () => {
+    const slow = ch.hold();
+    await live.go({ gh: { ...listing(ours(7)), "for-each-ref": slow } });
+    await live.press("rail-1");
+    expect(byId(live.draw(), "pr-log")).toBeUndefined();
+    slow.answer("");
+    await live.show();
+    expect(byId(live.draw(), "pr-log")).toBeDefined();
+    const n = ch.w.runs.length;
+    await live.press("pr-refresh");
+    expect(git(n).filter(({ args }) => args.includes("for-each-ref") || args.includes("worktree")).length).toBe(2);
+  });
+
+  test("a half-written comment is still there on coming back from the log", async () => {
+    const [kept, was] = await lg.writing("reply-t1");
+    Object.assign(ch.w.gh, listing(ours(7)), { "for-each-ref": `head ${REMOTE}\n` });
+    await lg.later(30000);
+    await lg.press("pr-log");
+    expect([ch.view.tab, ch.view.log.filter.refs]).toEqual(["log", [REMOTE]]);
+    await lg.isBack(kept, was, "reply-t1");
+  });
+
+  // The header's room is the panel less the 281 px list. At 921 (TIGHT) Compare branches and Show in Git log draw their
+  // words, beside checks, conflicts and the Viewed tally; at 920 their icons, the words in the tooltips. They wrap under
+  // each other, never over the counts: the branches shrink first, and the header grows.
+  test.each([[920, false], [921, true]])("at a panel of %i, the header draws Show in Git log's words: %p", async (width, words) => {
+    await live.go({ gh: { ...listing(ours(7, { isCrossRepository: true })), "pr view 7 --json headRefOid": { headRefOid: "head", mergeable: "CONFLICTING", statusCheckRollup: [{ __typename: "CheckRun", status: "IN_PROGRESS" }] } }, width });
+    await live.press("rail-1");
+    const drawn = live.draw(), tips = all(drawn).flatMap((e) => callsOf(e, "tooltip").map(([, t]) => t));
+    expect([live.says().includes("Show in Git log"), tips.includes("Show feat/tax in the Git log, at the PR's head commit")]).toEqual([words, true]);
+    expect(["pr-checks", "pr-conflicts", "files-viewed"].filter((id) => !byId(drawn, id))).toEqual([]);
+    const group = all(drawn).find((e) => inside(e).some((c) => val(c, "id") === "pr-log"));
+    expect([callsOf(group, "flex_wrap").length, inside(group).map((c) => val(c, "id")), ["pr-compare", "pr-log"].map((id) => callsOf(byId(drawn, id), "flex_none").length)])
+      .toEqual([1, ["pr-compare", "pr-log"], [1, 1]]);
+    const header = all(drawn).find((e) => inside(e).some((c) => val(c, "id") === "rail-toggle"));
+    expect([callsOf(header, "h").length, val(header, "min_h")]).toEqual([0, 56]);
+  });
+
+  test("a branch name's unseen characters are written out in the tooltip", async () => {
+    await live.go({ gh: { ...listing(ours(7, { headRefName: "feat‮\nx" })), "for-each-ref": "" } });
+    await live.press("rail-1");
+    expect(val(byId(live.draw(), "pr-log"), "tooltip")).toBe("Show feat\\u202e\\nx in the Git log, at the PR's head commit");
   });
 });

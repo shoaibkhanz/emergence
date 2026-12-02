@@ -422,6 +422,7 @@ export default class PrReview extends View {
         const rank = (p) => (p.state === "OPEN" ? 0 : 1);
         s.prs = prs.sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt));
         s.prsError = null;
+        this.readHere(s, cx); // their worktrees and branches on this computer (rail-view.js)
       } catch (e) { s.prsError = e.message; }
       s.prsLoading = false;
       cx.notify();

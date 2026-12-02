@@ -71,6 +71,8 @@ async function useAll(dir, { who = home, as } = {}) {
   await settle();
   view.comparePR(s, { ...pr(7, "Two"), headRefName: s.branch }, cx);
   await show();
+  view.readHere({ ...s, prs: [{ ...pr(8, "Here"), headRefName: "main", isCrossRepository: false }] }, cx); // the worktrees and a PR's branches here
+  await settle();
   return { ...got, branches, two: [view.compareTitle(s), files(), d().commits?.map((c) => c.headline), await lines()] };
 }
 
@@ -125,7 +127,8 @@ const COMMANDS = [["rev-parse", "--show-toplevel"], ["branch", "--show-current"]
   ["show", NO_GPG, "--format=", ...SAFE_DIFF, "--diff-merges=first-parent", END, "ID"], ["show", ...SAFE_DIFF, END, "ID:long"],
   ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:iso-strict)", "refs/heads", "refs/remotes"],
   ["rev-parse", "--verify", "--quiet", END, "origin/work-0"], ["rev-parse", "--verify", "--quiet", END, "origin/main"],
-  ["merge-base", END, "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, END, "ID..work-0"], ["diff", ...SAFE_DIFF, END, "ID", "work-0"], ["show", ...SAFE_DIFF, END, "work-0:long"]];
+  ["merge-base", END, "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, END, "ID..work-0"], ["diff", ...SAFE_DIFF, END, "ID", "work-0"], ["show", ...SAFE_DIFF, END, "work-0:long"],
+  ["worktree", "list", "--porcelain"], ["for-each-ref", "--format=%(objectname) %(refname)", END, "refs/heads/main", "refs/remotes/origin/main"]];
 async function allCommands() {
   makePlaces();
   touch(top);

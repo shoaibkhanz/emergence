@@ -179,7 +179,7 @@ const NARROW = { width: 500 }, SPLIT = { "pr-review.split": true };
 // What many states say: the PR list, a PR's header and tree, its files' headers and lines, and so on.
 const LIST = ["[Changes on feat/7 against main]", "Compare branches", "feat/7 → main", "Pull requests", "Open", "Closed", "All"];
 const PR = ["[Hide pull requests  ⌘\\]", "#7", "Fix the tax", "Open", "feat/7 → main", "ann · 7h",
-  "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches"];
+  "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches", "[Show feat/7 in the Git log, at the PR's head commit]", "Show in Git log"];
 const PANES = ["[The conversation: the description, comments on the PR and reviews]", "2 comments", "[Commit history: review one commit at a time]", "2 commits"];
 const TREE = ["api/v1", "[api/v1/tax.js]", "tax.js", "+3", "−1", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", "+0", "−1", "web",
   "[web/new.js]", "new.js", "+1", "−0", "[logo.png]", "logo.png", "[rows.json]", "rows.json"];
@@ -227,7 +227,7 @@ const STATES = {
     ids: "" },
   "a PR's files and the first one's diff": { go: () => press(...OPEN),
     says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", SEEN, ...PANES, ...TREE, ...TAX_HEAD, ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST],
-    ids: "rail-toggle pr-compare files-toggle files-viewed talk-toggle commits-toggle files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8 file-viewed expand-all " +
+    ids: "rail-toggle pr-compare pr-log files-toggle files-viewed talk-toggle commits-toggle files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8 file-viewed expand-all " +
       "find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
   "side by side": { of: under, shares: SPLIT, go: () => press(...OPEN, "files-toggle"),
     says: ["api/v1/tax.js", "+3", "−1", ...BOX, "[Show the whole file]", "[Find  ⌘F]", "[Unified diff]", "[Previous file  ↑]", "[Next file  ↓]", "[Show 2 unchanged lines]",
@@ -239,10 +239,10 @@ const STATES = {
       "p-0-5-5-r p-0-6-6 p-0-6-6-l p-0-6-6-r r-0-7 p-0-8-8 p-0-8-8-l p-0-8-8-r p-0-null-9 p-0-null-9-r p-0-10-10 p-0-10-10-l p-0-10-10-r tail-0" },
   "loading a PR": { answers: { "gh pr diff 7": never }, go: () => press(...OPEN),
     says: [...PR, ...PANES, "Loading diff…"],
-    ids: "rail-toggle pr-compare talk-toggle commits-toggle" },
+    ids: "rail-toggle pr-compare pr-log talk-toggle commits-toggle" },
   "a PR too large to show": { answers: { "gh pr diff 7": new Error("the diff exceeded 20000 lines") }, go: () => press(...OPEN),
     says: [...PR, ...PANES, "the diff exceeded 20000 lines"],
-    ids: "rail-toggle pr-compare talk-toggle commits-toggle" },
+    ids: "rail-toggle pr-compare pr-log talk-toggle commits-toggle" },
   "hidden lines, shown": { of: under, go: () => press(...OPEN, "files-toggle", "r-0-7", "expand-all"),
     says: ["api/v1/tax.js", "+3", "−1", ...BOX, "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "1", "1", "line 1", "2", "2", "line 2",
       "@@ -3,4 +3,5 @@ import round", "3", "3", "const RATE = 0.2;", "4", "−", "const tax = (n) => n * RATE;", "4", "+", "const tax = (n) =>", "5", "+",
@@ -285,7 +285,7 @@ const STATES = {
   "comments that can't be loaded": { answers: { "gh api graphql": new Error("no scope") }, go: () => press(...OPEN, "tree-6", "files-toggle"),
     says: [...PR, "+4", "−2", "[Show the file tree]", "6 files", SEEN, "[Commit history: review one commit at a time]", "2 commits", "Comments unavailable: no scope",
       ...NEW_HEAD, ...NEW_LINES],
-    ids: "rail-toggle pr-compare files-toggle files-viewed commits-toggle file-viewed find-open split file--1 file-1 diff r-1-0 r-1-1" },
+    ids: "rail-toggle pr-compare pr-log files-toggle files-viewed commits-toggle file-viewed find-open split file--1 file-1 diff r-1-0 r-1-1" },
   "the comment box and its tags": { of: under, go: async () => { await press(...OPEN, "tree-6", "files-toggle"); await select("r-1-1", "r-1-1"); await press("compose-tag-major"); },
     says: [...NEW_HEAD, ...NEW_LINES, "Comment on line 1", "⌘↵ post · Esc cancel", ...LABELS, "Cancel", "Comment"],
     ids: "file-viewed find-open split file--1 file-1 diff r-1-0 r-1-1 compose-tag-statement compose-tag-question compose-tag-nit compose-tag-minor compose-tag-major " +
@@ -309,7 +309,7 @@ const STATES = {
     says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", SEEN, "[Back to the changes]", "2 comments", "[Commit history: review one commit at a time]",
       "2 commits", "ann", "opened this", "2d", "Rounds it.", "bob", "Question", "5h", "Edit", "Delete", "Which rate?", "cy", "Approved", "1h", "No note.",
       ...LABELS, "Comment  ⌘↵"],
-    ids: "rail-toggle pr-compare files-toggle files-viewed talk-toggle commits-toggle talk talk-body edit-5 del-5 talk-c5 talk-tag-statement talk-tag-question talk-tag-nit " +
+    ids: "rail-toggle pr-compare pr-log files-toggle files-viewed talk-toggle commits-toggle talk talk-body edit-5 del-5 talk-c5 talk-tag-statement talk-tag-question talk-tag-nit " +
       "talk-tag-minor talk-tag-major talk-box talk-post" },
   "the Conversation, editing a comment, with an error": { of: under, answers: { "gh api -X": new Error("refused") }, go: async () => {
     await press(...OPEN, "talk-toggle", "edit-5"); view.talkBox.set_value("Hm"); await press("talk-post"); },
@@ -320,17 +320,17 @@ const STATES = {
   "the Commits list": { go: () => press(...OPEN, "commits-toggle"),
     says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", SEEN, "[The conversation: the description, comments on the PR and reviews]", "2 comments",
       "[Back to the changes]", "2 commits", "All changes", "2 commits, with comments", "1", "1111111", "Round it", "ann · 1d", "2", "2222222", "Add b", "bob · 3h"],
-    ids: "rail-toggle pr-compare files-toggle files-viewed talk-toggle commits-toggle commits commit-all commit-1111111aaa commit-2222222bbb" },
+    ids: "rail-toggle pr-compare pr-log files-toggle files-viewed talk-toggle commits-toggle commits commit-all commit-1111111aaa commit-2222222bbb" },
   "one commit": { go: () => press(...OPEN, "commits-toggle", "commit-1111111aaa"),
     says: [...PR, "+1", "−0", "[Hide the file tree]", "1 file", ...PANES, "Commit 1 of 2", "1111111", "Round it", "[Next commit  ]]",
       "[The whole PR, with its comments]", "All changes", "web", "[web/new.js]", "new.js", "+1", "−0", "web/new.js", "Added", "+1", "−0", "[Find  ⌘F]",
       "[Side by side]", ...NEW_LINES],
-    ids: "rail-toggle pr-compare files-toggle talk-toggle commits-toggle commit-next commit-all files tree-0 tree-1 find-open split diff r-0-0 r-0-1" },
+    ids: "rail-toggle pr-compare pr-log files-toggle talk-toggle commits-toggle commit-next commit-all files tree-0 tree-1 find-open split diff r-0-0 r-0-1" },
   "a commit that can't be loaded": { answers: { "gh api -H Accept: application/vnd.github.diff": new Error("gone") },
     go: () => press(...OPEN, "files-toggle", "commits-toggle", "commit-2222222bbb"),
     says: [...PR, "+4", "−2", "[Show the file tree]", "6 files", ...PANES, "Commit 2 of 2", "2222222", "Couldn't load it: gone", "[Previous commit  []",
       "[The whole PR, with its comments]", "All changes", ...TAX_HEAD.filter((x) => !BOX.includes(x)), ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST],
-    ids: "rail-toggle pr-compare files-toggle talk-toggle commits-toggle commit-prev commit-all expand-all find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 " +
+    ids: "rail-toggle pr-compare pr-log files-toggle talk-toggle commits-toggle commit-prev commit-all expand-all find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 " +
       "r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
   "a binary file": { of: under, go: () => press(...OPEN, "tree-7", "files-toggle"),
     says: ["logo.png", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "Binary file not shown."],
@@ -438,9 +438,10 @@ const STATES = {
     ids: "" },
   "a window": { panel: false, of: (root) => root, go: () => press(...OPEN, "tree-7", "files-toggle", "rail-toggle"),
     says: ["shop", "feat/7", "Changes", "Git log", "Pull requests", "[Refresh]", "[Close · Esc]", "[Show pull requests  ⌘\\]", "#7", "Fix the tax", "Open",
-      "feat/7 → main", "ann · 7h", "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches", "+4", "−2",
+      "feat/7 → main", "ann · 7h", "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches",
+      "[Show feat/7 in the Git log, at the PR's head commit]", "Show in Git log", "+4", "−2",
       "[Show the file tree]", "6 files", SEEN, ...PANES, "logo.png", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "Binary file not shown."],
-    ids: "pr-review git-tabs git-tab-changes git-tab-log git-tab-prs pr-refresh pr-close rail-toggle pr-compare files-toggle files-viewed talk-toggle commits-toggle find-open split file--1 file-1 diff grip-r grip-b grip-rb" },
+    ids: "pr-review git-tabs git-tab-changes git-tab-log git-tab-prs pr-refresh pr-close rail-toggle pr-compare pr-log files-toggle files-viewed talk-toggle commits-toggle find-open split file--1 file-1 diff grip-r grip-b grip-rb" },
 };
 
 const drawn = (el) => ({

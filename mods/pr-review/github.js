@@ -31,7 +31,7 @@ export async function repoInfo(id) {
   return { nwo: r.nameWithOwner, url: r.url, defaultBranch: r.defaultBranchRef?.name || null };
 }
 
-const PR_FIELDS = "number,title,state,isDraft,author,additions,deletions,updatedAt,headRefName,baseRefName,headRefOid";
+const PR_FIELDS = "number,title,state,isDraft,author,additions,deletions,updatedAt,headRefName,baseRefName,headRefOid,isCrossRepository";
 // timeout: Herdr's limit in ms, if any.
 export function listPRs(id, info, state, search, timeout) {
   return json(pulls(id, info, "list", ["--state", state, "--limit", "100", ...(search ? ["--search", search] : []), "--json", PR_FIELDS], timeout));

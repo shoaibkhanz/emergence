@@ -470,7 +470,7 @@ for (const forge of Object.keys(SITES)) {
 
 const POSITION = JSON.stringify({ base_sha: "base", start_sha: "base", head_sha: "head0-7", position_type: "text", new_path: "x.js", old_path: "x.js", new_line: 3,
   line_range: { start: { line_code: `${"a".repeat(40)}_2_2`, type: "new", old_line: null, new_line: 2 }, end: { line_code: `${"a".repeat(40)}_2_3`, type: "new", old_line: null, new_line: 3 } } });
-const PR_FIELDS = "number,title,state,isDraft,author,additions,deletions,updatedAt,headRefName,baseRefName,headRefOid";
+const PR_FIELDS = "number,title,state,isDraft,author,additions,deletions,updatedAt,headRefName,baseRefName,headRefOid,isCrossRepository";
 const body = ["-f", "body=hello"];
 // What each export runs, for a project at host H. R: gh's -R. P: GitLab's projects/<number>. U: its address.
 const RUNS = {

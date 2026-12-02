@@ -2,10 +2,30 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, Scrollbar } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { ago, parseBranches, pickerRows } from "./lib.js";
-import { icon, tint, field, STATES, git, PICKER_ROWS, thousands } from "./ui.js";
+import { ago, parseBranches, pickerRows, agentOnPR } from "./lib.js";
+import { icon, tint, field, STATES, git, PICKER_ROWS, thousands, mark, URGENT } from "./ui.js";
+import { parseWorktrees } from "./git-read.js";
+import { complete } from "./changes-lib.js";
+import { agentStates } from "./log-nav.js";
+
+const MAX_TREES = 1000; // worktrees kept: each draw asks which agents are in each (as Changes keeps)
 
 export const railView = {
+  // What this computer has for the PR list, read with it: the repo's worktrees, whose agents show on their PRs, and each
+  // listed or open PR's branch that isn't a fork's, as a local branch and as origin's copy, with its commit (logRef).
+  // Nothing is fetched. A read that fails keeps what the last one found, so a PR's Show in Git log waits for one that works.
+  readHere(s, cx) {
+    const names = [...new Set([...(s.prs ?? []), s.diffs.get(s.entry)?.pr].filter((p) => p?.isCrossRepository === false && p.headRefName).map((p) => p.headRefName))];
+    const refs = names.flatMap((name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
+    cx.spawn(async (cx) => {
+      const [trees, found] = await Promise.all([git(s.id, ["worktree", "list", "--porcelain"]).catch(() => null),
+        refs.length ? git(s.id, ["for-each-ref", "--format=%(objectname) %(refname)", "--end-of-options", ...refs]).catch(() => null) : ""]);
+      if (trees !== null && complete(trees)) s.trees = parseWorktrees(trees).filter((w) => !w.bare && !w.prunable).slice(0, MAX_TREES);
+      if (found !== null && complete(found)) s.here = { names: new Set(names), refs: found.split("\n").filter(Boolean).map((l) => { const [oid, ref] = l.split(" "); return { oid, ref }; }) };
+      cx.notify();
+    });
+  },
+
   // The two sides "This branch" compares, picked per repo: the base (else the default branch) and the head (else
   // null: the checked-out branch with its uncommitted work).
   baseOf(s) { return shared("pr-review.bases")?.[s.id.repo] ?? s.info.defaultBranch; },
@@ -125,7 +145,9 @@ export const railView = {
 
   // full: the whole panel (drill-down list) instead of the 280px rail.
   rail(t, s, full) {
-    const prs = s.prs ?? [];
+    // The agents of the worktrees on a listed PR's branch: Herdr's agents read once a draw, every worktree counted.
+    const prs = s.prs ?? [], named = new Set(prs.map((p) => p.headRefName)), on = (s.trees ?? []).filter((w) => named.has(w.branch));
+    const states = on.length ? agentStates(s.trees, s.id.machine, on) : null;
     const row = (i, active, entry, content) => h_flex().id(`rail-${i}`).h(52).flex_none().mx(8).px(12).gap(10).items_center().rounded(8).cursor_pointer()
       .when(active, (el) => el.bg(t.selected)).when(!active && s.cursor === i, (el) => el.bg(t.hover))
       .hover((x) => x.bg(active ? t.selected : t.hover))
@@ -159,19 +181,25 @@ export const railView = {
             .on_click((_e, cx) => { if (s.state !== k) { s.state = k; this.loadPRs(s, cx); } cx.notify(); })
             .child(label)))))
       .child(v_flex().id("pr-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.listScroll).pb(8)
-        // Each PR says what it compares: its branch → the one it merges into (set by the PR, not by the picks above).
-        // Line 2 keeps "→ base" whole: the PR's own branch shortens first. Counts are in the PR's header once open.
-        .children(prs.map((p, i) => row(i + 1, s.entry === p.number, p.number, v_flex().flex_1().min_w(0).gap(4)
-          .child(h_flex().gap(8).items_center()
-            .child(div().flex_1().min_w(0).truncate().child(p.title))
-            .child(this.stateChip(t, p)))
-          .child(h_flex().id(`pr-pair-${p.number}`).gap(4).items_center().text_size(11).text_color(t.dim)
-            .tooltip(`${p.headRefName ?? "?"} → ${p.baseRefName ?? "?"}${p.author?.login ? ` · by ${p.author.login}` : ""}`)
-            .child(div().flex_none().child(`#${p.number} ·`))
-            .child(div().min_w(0).truncate().child(p.headRefName ?? "?"))
-            .child(div().flex_none().child(`→ ${p.baseRefName ?? "?"}`))
-            .child(div().flex_1())
-            .child(div().flex_none().text_size(11).child(ago(p.updatedAt)))))))
+        .children(prs.map((p, i) => row(i + 1, s.entry === p.number, p.number, this.prRow(t, p, states ? agentOnPR(p, s.trees, states) : null))))
         .when(Boolean(empty), (el) => el.child(div().px(20).py(8).text_center().text_size(13).text_color(t.muted).child(empty))));
+  },
+
+  // A PR in the list says what it compares: its branch → the one it merges into (set by the PR, not by the picks above).
+  // Line 2 keeps "→ base" whole: the PR's own branch shortens first. Counts are in the PR's header once open. Before its
+  // age, the mark of the most urgent agent on its branch here (state), in words in the tooltip.
+  prRow(t, p, state) {
+    return v_flex().flex_1().min_w(0).gap(4)
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().child(p.title))
+        .child(this.stateChip(t, p)))
+      .child(h_flex().id(`pr-pair-${p.number}`).gap(4).items_center().text_size(11).text_color(t.dim)
+        .tooltip(`${p.headRefName ?? "?"} → ${p.baseRefName ?? "?"}${p.author?.login ? ` · by ${p.author.login}` : ""}${state ? ` · ${URGENT[state]}` : ""}`)
+        .child(div().flex_none().child(`#${p.number} ·`))
+        .child(div().min_w(0).truncate().child(p.headRefName ?? "?"))
+        .child(div().flex_none().child(`→ ${p.baseRefName ?? "?"}`))
+        .child(div().flex_1())
+        .when(Boolean(state), (el) => el.child(mark(t, state)))
+        .child(div().flex_none().text_size(11).child(ago(p.updatedAt))));
   },
 };
