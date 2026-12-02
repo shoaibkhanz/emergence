@@ -498,7 +498,8 @@ describe("agents on PRs, and Show in Git log", () => {
     const gh = { ...listing(ours(7, { title: `fix ${odd}`, author: who })), "for-each-ref": "", "api -H": ch.patch("a.js", "x"),
       "pr view 7 --json commits": { commits: [{ oid: "1234567", messageHeadline: `one ${odd}`, authors: [who], committedDate: at }] },
       "api graphql": { data: { repository: { pullRequest: { headRefOid: "head", body: "", createdAt: at, author: who, comments: { nodes: [note(1)] }, reviews: { nodes: [] },
-        reviewThreads: { nodes: [{ id: "t1", path: "a.js", diffSide: "RIGHT", line: 2, isResolved: true, comments: { nodes: [note(2)] } }] } } } } } };
+        reviewThreads: { nodes: [{ id: "t1", path: "a.js", diffSide: "RIGHT", line: 2, isResolved: true, comments: { nodes: [note(2)] } },
+          { id: "t2", path: "a.js", diffSide: "RIGHT", line: 3, comments: { nodes: [note(3)] } }] } } } } } };
     const drawn = () => { const d = live.draw(); return [...live.says(), ...all(d).flatMap((e) => callsOf(e, "tooltip").map(([, t]) => t))]; };
     await live.go({ gh });
     const row = drawn();
@@ -515,7 +516,7 @@ describe("agents on PRs, and Show in Git log", () => {
     const narrow = drawn(), every = [row, page, talk, commits, commit, narrow];
     expect(every.flat().filter((x) => /[\u202e\u001b\u2028]/.test(x))).toEqual([]);
     expect([row.includes(`fix ${out}`), row.some((x) => x.endsWith(` · by bo${out}`)), page.includes(`fix ${out}`), page.some((x) => x.startsWith(`bo${out} · `)),
-      page.includes(`bo${out}`), talk.includes(`bo${out}`), commits.includes(`one ${out}`), commits.some((x) => x.startsWith(`bo${out} · `)), commit.includes(`one ${out}`),
+      page.filter((x) => x === `bo${out}`).length === 2, talk.includes(`bo${out}`), commits.includes(`one ${out}`), commits.some((x) => x.startsWith(`bo${out} · `)), commit.includes(`one ${out}`),
       narrow.filter((x) => x === `fix ${out}`).length, narrow.some((x) => x.startsWith(`bo${out} · `))]).toEqual([true, true, true, true, true, true, true, true, true, 2, true]);
   });
 
