@@ -179,15 +179,16 @@ export const diffView = {
 
   // ---- the unchanged lines a diff leaves out ----
 
-  // The new side has them: added files are whole already, deleted ones have none.
-  canExpand(f) { return !f.binary && f.rows.length > 0 && f.status !== "added" && f.status !== "deleted"; },
+  // The new side has them: added files are whole already, deleted ones have none. A link or a submodule (mode) isn't
+  // a file: its one line shows already, and reading it would follow the link.
+  canExpand(f) { return !f.binary && !f.mode && f.rows.length > 0 && f.status !== "added" && f.status !== "deleted"; },
   gapAt(f, at) { const g = gapBefore(f.rows, at); return g.to == null ? (f.lines ? f.lines.length - g.from + 1 : Infinity) : g.to - g.from + 1; },
   tailLeft(f) { return this.canExpand(f) && this.gapAt(f, f.rows.length) > 0; },
 
   // Splices them in as context rows above hunks (ats: their row indices) and/or after the last (f.rows.length), from
   // the new side's file: the PR's head, the commit shown, or this branch's working tree. Fetched once per file.
   expand(s, d, f, ats, cx) {
-    if (f.expanding) return; // one at a time: a second splice at the same index would land on the first's rows
+    if (f.expanding || !this.canExpand(f)) return; // one at a time: a second splice at the same index would land on the first's rows
     f.expanding = true;
     cx.spawn(async (cx) => {
       try {
@@ -195,7 +196,11 @@ export const diffView = {
           let text;
           if (s.entry !== "local") text = await s.api.fileAt(s.id, s.info, f.path, d.commit ?? d.at ?? d.headOid ?? d.pr?.headRefName);
           else if (d.commit || this.headOf(s)) text = await git(s.id, ["show", ...SAFE_DIFF, "--end-of-options", `${d.commit ?? this.headOf(s)}:${f.path}`]);
-          else { const r = await exec("cat", [f.path], { cwd: s.id.repo, on: s.id.machine }); if (r.code !== 0) throw new Error(r.stderr.trim() || "can't read it"); text = r.stdout; }
+          else { // ./: a file named "-" isn't standard input
+            const r = await exec("cat", ["--", `./${f.path}`], { cwd: s.id.repo, on: s.id.machine });
+            if (r.code !== 0) throw new Error(r.stderr.trim() || "can't read it");
+            text = r.stdout;
+          }
           f.lines = text.replace(/\n$/, "").split("\n");
         }
         for (const at of [...ats].sort((a, b) => b - a)) f.rows.splice(at, 0, ...hiddenRows(f.rows, f.lines, at));

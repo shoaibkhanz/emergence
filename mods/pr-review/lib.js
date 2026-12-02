@@ -13,7 +13,7 @@ function unquote(p) {
 const strip = (p) => (p === "/dev/null" ? null : unquote(p).replace(/^[ab]\//, ""));
 
 // Unified diff (git / gh pr diff) → files with flat rows:
-// { kind: "hunk" | "context" | "add" | "del", old, new, text, hunk }.
+// { kind: "hunk" | "context" | "add" | "del", old, new, text, hunk }. mode: only when the new side isn't a file.
 export function parseDiff(text) {
   const files = [];
   let f = null, oldNo = 0, newNo = 0, hunk = -1;
@@ -34,6 +34,7 @@ export function parseDiff(text) {
     else if (hunk >= 0) continue; // "\ No newline at end of file", trailing blank
     else if (line.startsWith("new file mode")) f.status = "added";
     else if (line.startsWith("deleted file mode")) f.status = "deleted";
+    else if (/^(index \S+|new mode) 1[26]0000$/.test(line)) f.mode = line.slice(-6); // a link's or a submodule's: no file to read
     else if (line.startsWith("rename from ")) { f.status = "renamed"; f.oldPath = unquote(line.slice(12)); }
     else if (line.startsWith("rename to ")) f.path = unquote(line.slice(10));
     else if (line.startsWith("Binary files") || line.startsWith("GIT binary patch")) f.binary = true;

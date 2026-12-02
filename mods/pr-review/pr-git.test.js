@@ -1,7 +1,7 @@
 // Pull requests' own Git commands (ui.js git), each as PR review really runs it, with real Git in throwaway repos
 // (changes-setup.js). They answer as they would without their options, and run nothing that came with a clone.
 import { describe, test, expect, beforeEach, afterEach, afterAll } from "bun:test";
-import { chmodSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
+import { chmodSync, readdirSync, rmSync, symlinkSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { view, cx, w, settle, realGit, everything, begin, end, NO_MAINTENANCE } from "./changes-setup.js";
 import { hostile } from "./hostile-setup.js";
@@ -19,11 +19,16 @@ const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.b
 const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG && a !== END && !SAFE_DIFF.includes(a));
 const NONE = "This folder isn't a git repository.";
 
-// What Herdr's exec does here: real Git as `who`, with each command changed by `as`; cat; and the forge's stand-in, which
-// doesn't know the default branch. Each Git command is kept in `used`, as PR review runs it.
-let used = [];
+// What Herdr's exec does here: real Git as `who`, with each command changed by `as`; the real cat, with no standard input;
+// and the forge's stand-in, which doesn't know the default branch. Each Git command is kept in `used`, as PR review runs
+// it, and each cat in `cats`.
+let used = [], cats = [];
 const exec = (who, as = (args) => args) => async (args, options, name) => {
-  if (name === "cat") return { code: 0, stdout: readFileSync(join(options.cwd, ...args), "utf8"), stderr: "" };
+  if (name === "cat") {
+    cats = [...cats, args];
+    const r = Bun.spawnSync(["cat", ...args], { cwd: options.cwd, stdin: "ignore", timeout: 5000 });
+    return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+  }
   if (name !== "git") return answer(args, options, name);
   used = [...used, { cwd: options.cwd, args }];
   return run(options.cwd, as(args), who);
@@ -322,4 +327,30 @@ test("branch names that look like options, from a PR or the forge, are read as n
     run(dir, args.filter((a) => a !== "--end-of-options"));
   }
   expect(files().filter((name) => !before.includes(name))).toEqual(["pwned", "pwned:long"]);
+}, 30000);
+
+test("hidden lines from this branch's own files: a name starting with - is that file, and a changed link is never read", async () => {
+  const from = repo("cat origin"), dir = join(home, "cat"), outside = join(home, "outside cat");
+  put(outside, { secret: Array.from({ length: 30 }, (_, i) => `SECRET ${i}\n`).join("") });
+  put(from, { "-n": LINES(30, "base"), "-": LINES(30, "base") });
+  symlinkSync("old-target", join(from, "link"));
+  commit(from);
+  git(home, "clone", "-q", `file://${from}`, dir);
+  put(dir, { "-n": LINES(30, "dash n"), "-": LINES(30, "dash") });
+  rmSync(join(dir, "link"));
+  symlinkSync(join(outside, "secret"), join(dir, "link"));
+  cats = [];
+  await go({ cwd: dir, gh: { "repo view": { nameWithOwner: "a/b", url: "https://github.com/a/b" } }, exec: exec(home) });
+  const s = view.cur;
+  view.open(s, "local", cx);
+  await settle();
+  const d = s.diffs.get("local"), got = {};
+  for (const f of d.files) {
+    const rows = JSON.stringify(f.rows);
+    view.expand(s, d, f, [f.rows.length], cx);
+    await settle();
+    got[f.path] = [f.lines?.length ?? null, f.lines?.[4] ?? null, f.expandError ?? null, JSON.stringify(f.rows) !== rows];
+  }
+  expect([got, cats, says().filter((x) => x.includes("SECRET"))]).toEqual([{ "-": [30, "dash", null, true], "-n": [30, "dash n", null, true], link: [null, null, null, false] },
+    [["--", "./-"], ["--", "./-n"]], []]);
 }, 30000);
