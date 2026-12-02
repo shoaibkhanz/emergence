@@ -3,7 +3,7 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, hold, begin, end } from "./changes-setup.js";
 import { booking } from "../stand-ins.js";
-import { goLog, logExec, logRuns, record, ID, press, pick, show } from "./log-live-setup.js";
+import { goLog, logExec, logRuns, record, ID, press, pick, show, later } from "./log-live-setup.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -66,6 +66,26 @@ test("the log's statuses asked while the forge lookup's Git command runs leave i
   const at = most;
   url.answer();
   await s.release();
+  expect([at, most, now]).toEqual([4, 4, 0]);
+});
+
+test("a lost forge lookup's Git command still counts until it ends: the log's four statuses after it leave it room", async () => {
+  await goLog({ exec: counted });
+  w.logGit = { list: FOUR };
+  await pick("log");
+  const url = hold(), statuses = hold();
+  w.urlHold = url;
+  view.refreshLog(cx);
+  await show();
+  await later(36000); // the lookup is lost
+  w.logHold = (name) => (name.startsWith("status") ? statuses : undefined);
+  most = 0;
+  view.refreshLog(cx);
+  await show();
+  const at = most;
+  url.answer();
+  statuses.answer();
+  await show();
   expect([at, most, now]).toEqual([4, 4, 0]);
 });
 

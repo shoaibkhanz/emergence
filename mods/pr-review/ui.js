@@ -36,8 +36,9 @@ export function find(node, id) {
 //   clone. Git 2.38 and later won't use it. Nothing here checks the version.
 export const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
 
-export async function git(id, args) {
-  const r = await exec("git", [...SAFE, ...args], { cwd: id.repo, on: id.machine });
+// timeout: Herdr's limit in ms, if any.
+export async function git(id, args, timeout) {
+  const r = await exec("git", [...SAFE, ...args], { cwd: id.repo, on: id.machine, ...(timeout && { timeout }) });
   if (r.code !== 0) throw new Error(r.stderr.trim() || `git ${args[0]} failed`);
   return r.stdout;
 }

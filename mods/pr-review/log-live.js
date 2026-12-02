@@ -24,7 +24,7 @@ import { sinceFor } from "./log-lib.js";
 import { COMMITS, look, readBranches, readLog } from "./log-read.js";
 import { reason } from "./ui.js";
 
-const LIMIT_MS = 30000; // each command's
+export const LIMIT_MS = 30000; // each command's
 export const LOST_MS = LIMIT_MS + 5000;
 const CHECK_MS = 1000;
 export const FRAME_MS = 16; // host calls started before a copy's first frame never answer
@@ -187,7 +187,7 @@ export const logLive = {
   // So were the folder check's when its lane loses its token.
   gitBusy() {
     const folder = this.changesPane.lanes.folder.token;
-    return (this.logPane.run?.busy ?? 0) + (this.logDetails.forging?.busy ?? 0) + (folder?.busy ?? 0) + (folder?.wants ?? 0);
+    return (this.logPane.run?.busy ?? 0) + this.logDetails.forgeGit +(folder?.busy ?? 0) + (folder?.wants ?? 0);
   },
 
   async logLook(run, cx) {

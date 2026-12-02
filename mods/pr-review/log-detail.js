@@ -14,7 +14,7 @@ import { findForge } from "./find-forge.js";
 import { parseStatus } from "./git-read.js";
 import { fileTree, parseDiff } from "./lib.js";
 import { FULL_ID } from "./log-lib.js";
-import { AT_ONCE, FRAME_MS, LOST, LOST_MS } from "./log-live.js";
+import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS } from "./log-live.js";
 import { git as runGit, reason } from "./ui.js";
 
 const STORED = ["--no-replace-objects"]; // what's really in the repo, as the log's rows show
@@ -121,11 +121,11 @@ export const detailView = {
   // Once, from initLog. infos: each commit's { print, message, names, more, views }, or { print, error }, by repo and ID
   // (print: the look it was read after). views: each view's { s, note }, { say } or { error }. forges: each repo's
   // { asks, api, info, merged }, or { asks, error } (asks: the Refresh it was read after). forging: the forge lookup
-  // that's running ({ since, busy, lost }), or null. opened: the commit a person picked. chosen: { oid, at }, its view's
-  // number, or "work". compares: how many times Compare was pressed.
+  // that's running ({ since, lost }), or null. forgeGit: how many of the lookups' Git commands are running. opened: the
+  // commit a person picked. chosen: { oid, at }, its view's number, or "work". compares: how many times Compare was pressed.
   // logDiff: the diff's own state (diffPane), for the view that shows. Its expand would run Git without READ.
   initDetail() {
-    this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), forging: null, opened: null, chosen: null, compares: 0 };
+    this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), forging: null, forgeGit: 0, opened: null, chosen: null, compares: 0 };
     const view = this, pane = (this.logDiff = diffPane(this, { canExpand: () => false, line(...args) { return view.line.apply(this, args).cursor_default(); } }));
     Object.defineProperties(pane, { cur: { get: () => this.detailShown()?.got?.s ?? null }, narrow: { get: () => this.narrow } });
   },
@@ -190,20 +190,21 @@ export const detailView = {
 
   // The forge's lookup and its merged pull requests, as a task of its own beside the log's read, so a slow gh or glab
   // holds up nothing else. One at a time, only while the log shows, once per repo and Refresh. Its answer is dropped if
-  // the repo or the Refresh count has changed. Its one Git command waits its turn, as the log's do (gitBusy).
+  // the repo or the Refresh count has changed. Its one Git command waits its turn, as the log's do, and counts until it
+  // ends, even once the lookup is lost (gitBusy).
   forgeWake(cx) {
     const d = this.logDetails, lp = this.logPane, repo = this.logRepo();
     if (d.forging || !repo || !this.logWanted() || d.forges.get(repo)?.asks === lp.asks) return;
-    const asks = lp.asks, task = (d.forging = { since: Date.now(), busy: 0, lost: () => remember(d.forges, repo, { asks, error: LOST }) });
-    cx.spawn((cx) => this.forgeRead(task, { repo, asks, at: this.changesPane.cur.id }, cx));
+    const asks = lp.asks, at = this.changesPane.cur.id, task = (d.forging = { since: Date.now(), lost: () => remember(d.forges, repo, { asks, error: LOST }) });
+    cx.spawn((cx) => this.forgeRead(task, { repo, asks, at }, cx));
   },
 
   async forgeRead(task, { repo, asks, at }, cx) {
     const d = this.logDetails, step = () => { task.since = Date.now(); };
     const turn = async (id, args) => {
       while (this.gitBusy() >= AT_ONCE) await cx.sleep(FRAME_MS);
-      task.busy++;
-      try { return await runGit(id, args); } finally { task.busy--; step(); }
+      d.forgeGit++;
+      try { return await runGit(id, args, LIMIT_MS); } finally { d.forgeGit--; step(); }
     };
     let got;
     try {

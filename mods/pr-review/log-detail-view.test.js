@@ -184,6 +184,20 @@ test("one lookup at a time: one whose answer comes after a Refresh is dropped, a
   expect([during, words(draw()).includes("#13"), words(draw()).includes("#12"), prList()]).toEqual([1, true, false, 2]);
 });
 
+test("the forge lookup is for the worktree it was asked for, even if its task starts later", async () => {
+  await open();
+  w.late = [];
+  view.refreshLog(cx);
+  const [forge, ...rest] = w.late, cur = view.changesPane.cur;
+  w.late = null;
+  view.changesPane.cur = null; // the pane has moved by the time the task starts
+  forge();
+  view.changesPane.cur = cur;
+  rest.forEach((task) => task());
+  await show();
+  expect(prList()).toBe(2);
+});
+
 test("a slow gh holds nothing else: with its merged list held, a click's details load and the log keeps looking", async () => {
   const slow = hold();
   await open({}, { gh: { "pr list --state merged": slow } });
