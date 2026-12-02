@@ -102,7 +102,7 @@ function hostileCases() {
       arm(theirs.dir); make(theirs.dir, ["branch", "shared"]);
       make(own.dir, ["worktree", "add", "-q", "-b", "shared", path]); make(path, ["commit", "-q", "--allow-empty", "-m", "its own"]);
       writeFileSync(join(make(path, ["rev-parse", "--absolute-git-dir"]), "commondir"), `${theirs.dir}/.git\n`);
-      return { log: own.dir, path, wrong: theirs.head, missing: true, theirs: true };
+      return { log: own.dir, path, wrong: theirs.head, missing: true };
     };
   }
   cases["a linked HEAD file is another repo's"] = (n) => {
@@ -115,7 +115,7 @@ function hostileCases() {
   cases["its HEAD is an ID the repo doesn't have"] = (n) => {
     const own = filtered(`c${n}-own`), path = add(own.dir, join(ROOT, `c${n}-w`));
     writeFileSync(join(make(path, ["rev-parse", "--absolute-git-dir"]), "HEAD"), `${"1".repeat(40)}\n`);
-    return { log: own.dir, path, wrong: "1".repeat(40), missing: true };
+    return { log: own.dir, path, wrong: "1".repeat(40), missing: true, statusRuns: true };
   };
   cases["the log is a copy of the repo"] = (n) => {
     const own = filtered(`c${n}-own`), path = join(ROOT, `c${n}-w`), copy = join(ROOT, `c${n}-copy`);
@@ -123,7 +123,7 @@ function hostileCases() {
     const before = make(path, ["rev-parse", "HEAD"]);
     cpSync(own.dir, copy, { recursive: true });
     arm(own.dir); make(path, ["commit", "-q", "--allow-empty", "-m", "after the copy"]);
-    return { log: copy, path, wrong: before, missing: false, theirs: true, real: make(path, ["rev-parse", "HEAD"]) };
+    return { log: copy, path, wrong: before, missing: false, real: make(path, ["rev-parse", "HEAD"]) };
   };
   cases["commondir names a clone with the same commits"] = (n) => {
     const own = filtered(`c${n}-own`), path = join(ROOT, `c${n}-w`), clone = join(ROOT, `c${n}-clone`);
@@ -131,7 +131,7 @@ function hostileCases() {
     const real = make(path, ["rev-parse", "HEAD"]);
     make(HERE, ["clone", "-q", `file://${own.dir}`, clone]); make(clone, ["branch", "other", "main"]); arm(clone);
     writeFileSync(join(make(path, ["rev-parse", "--absolute-git-dir"]), "commondir"), `${clone}/.git\n`);
-    return { log: own.dir, path, wrong: own.head, missing: false, theirs: true, real };
+    return { log: own.dir, path, wrong: own.head, missing: false, real };
   };
   return cases;
 }
@@ -140,7 +140,7 @@ test("look: a worktree whose list entry describes another repo is all nulls, the
   const cases = hostileCases();
   let n = 0;
   for (const [name, setUp] of Object.entries(cases)) {
-    const { log, path, wrong, missing, theirs = false, real } = setUp(n++);
+    const { log, path, wrong, missing, statusRuns = false, real } = setUp(n++);
     writeFileSync(join(path, "f.t"), "2\n"); // the same size, so Git must run the filter to tell
     const listed = listOf(log).find((entry) => entry.path === path);
     expect([name, listed?.head]).toEqual([name, wrong]); // the list describes something else
@@ -148,8 +148,9 @@ test("look: a worktree whose list entry describes another repo is all nulls, the
     const since = calls.length;
     const { worktrees } = await look(gitIn(log), still);
     expect([name, worktrees.find((worktree) => worktree.path === path), ran()]).toEqual([name, unknown(path), false]);
-    // Where it leads to another repo, `status` never runs there. (Where the folder is the log's own, `status` fails.)
-    if (theirs) expect([name, calls.slice(since).some((args) => subcommand(args)[0] === "status" && args.includes(path))]).toEqual([name, false]);
+    // `status` never runs there: both checks pass only where its HEAD is an ID the repo doesn't have, and there the folder
+    // is the log's own, and `status` fails. (With a linked HEAD, the place check already fails.)
+    if (!statusRuns) expect([name, calls.slice(since).some((args) => subcommand(args)[0] === "status" && args.includes(path))]).toEqual([name, false]);
     const read = await readLog(gitIn(log), none, 100, still, worktrees);
     expect([name, ids(read).includes(wrong) === !missing && ids(read).length > 0, ran()]).toEqual([name, true, false]);
     // So this can fail: with the listed ID the whole log is an error, or it shows the wrong commit for the worktree.

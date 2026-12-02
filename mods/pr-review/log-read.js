@@ -403,12 +403,15 @@ function asWorktree([path, oid, branch, files]) {
 
 // The repo's worktrees, from its own list, each read through its own folder. `print` is fingerprint's text for them:
 // compare it with an older one to know if the log would change, and never parse it. Each worktree is
-// `{ path, ref, head, files }`, in the list's order. `ref` is the full branch name, or null when detached; `head` is
-// null when there's no commit yet; `files` is how many changed. All three come from the worktree's own status, never
-// from the list, which can describe another repo. A worktree that fails a check has all three null. So does one whose
-// path is empty or relative (Git would read the log's own folder), or listed twice. `path` is Git's listed path: for a
-// submodule, or with core.worktree, it isn't where the files are. Bare and prunable worktrees are left out. It rejects
-// if the list isn't whole, or a record is broken. `pause` is readLog's. Never run it at the same time as readLog.
+// `{ path, ref, head, files }`, in the list's order. `ref` is the full branch name, or null when detached or when status
+// can't name the branch ("(unknown)" or "(null)"); `head` is null when there's no commit yet; `files` is how many
+// changed. All three come from the worktree's own status, never from the list, which can describe another repo. A
+// worktree that fails a check has all three null. So does one whose path is empty or relative (Git would read the log's
+// own folder), or listed twice. `path` is Git's listed path: for a submodule, or with core.worktree, it isn't where the
+// files are. Bare and prunable worktrees are left out. It rejects if Git can't list the worktrees (one linked worktree
+// with a missing or empty commondir is enough, and -z needs Git 2.36), if the list isn't whole or a record is broken, if
+// the refs or whether the repo is shallow can't be read, or if a pause rejects. `pause` is readLog's. Never run it at
+// the same time as readLog.
 export async function look(given, pause) {
   const records = parseList(await ask(asStored(given), ["worktree", "list", "--porcelain", "-z"]));
   const counts = new Map();
