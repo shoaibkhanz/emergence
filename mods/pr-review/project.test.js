@@ -267,7 +267,7 @@ function tally(loaded, calls = world.calls) {
 }
 // In one panel's session below: the texts drawn that name their project (titles, lines of code, comments, commits), and
 // the commands run. A read that's dropped, or refused and hidden, changes these.
-const SHOWN = { github: 16, gitlab: 14 }, COUNT = { github: 45, gitlab: 54 }; // GitHub: each of its 3 PRs opened asks for its checks too
+const SHOWN = { github: 16, gitlab: 14 }, COUNT = { github: 45, gitlab: 54 }; // GitHub: 3 checks asks too, PR 8 opened, PR 7 by link, and PR 7 again on Refresh
 const sent = (calls = world.calls) => calls.filter((c) => c.write).length;
 const shows = (s) => [...world.text].filter((x) => x.includes(s.key)).length;
 
