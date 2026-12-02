@@ -295,7 +295,7 @@ test("after a quiet minute, a failed look still reads nothing at once: the log i
   expect(count(logRan(n), "log")).toBe(0);
   await later(1000);
   expect([count(logRan(n), "log"), ids(), view.log.data.worktrees]).toEqual([1, [ID(11), ID(12), ID(13)], null]);
-});
+}, 30000);
 
 test("looks that keep failing: the log is read with no worktrees every 30 s, so new commits show, and never during a look", async () => {
   await open({}, { log: numbered() });

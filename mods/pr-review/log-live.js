@@ -4,8 +4,8 @@
 // Each copy has one read at a time (logPane.run), started by the 1 s timer, a draw that's seen, setLog or refreshLog.
 // It waits 16 ms, then runs look (log-read.js), and readLog with look's worktrees, and repeats until nothing has changed:
 // - look runs on Refresh, when it's never looked from this worktree, and when the log shows again if the repo's last
-//   look ended 5 s ago or more. Then after the longer of 5 s and 19 times its last time (5 s for a lost one), so it
-//   takes at most a twentieth of the time. Worktrees of one repo share its newest look.
+//   look ended 5 s ago or more. Then after the longer of 5 s and 19 times its last time (5 s for a lost one), so while
+//   the log stays shown, looks that end take at most a twentieth of the time. Worktrees of one repo share its newest look.
 // - readLog runs when look's print, the filter or the limit has changed, on Refresh, and when a look works after one
 //   that failed. A read that ends, even with an error, isn't run again by itself for the same ones, unless looks keep
 //   failing: then it runs every 30 s, counted from the later of its end and the first failed look. One that's dropped
