@@ -7,7 +7,7 @@ import { realGit, everything } from "./changes-setup.js";
 import { hostile } from "./hostile-setup.js";
 import { READ } from "./git-read.js";
 import { allowed, readerOf } from "./log-setup.js";
-import { commitMessage, compare, holding, loadView, views } from "./log-detail.js";
+const { commitMessage, compare, holding, loadView, views } = await import("./log-detail.js"); // after the stand-ins
 
 setDefaultTimeout(60000); // real Git is slow on a busy machine
 const real = realGit(), { home, run, git, put, config, repo, commit, program, ran, forget } = real;

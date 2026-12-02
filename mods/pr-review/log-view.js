@@ -3,8 +3,9 @@
 //
 // Its own boxes and choices are in this.logUi, never on the view (PR review's typing, dragging and boxes stay its own):
 // menu: the open filter menu; searching: the search box has been given the keyboard. While either is so, its box keeps
-// every key but Esc. Esc closes the menu, then leaves the search, then isn't the log's. ↑ ↓ move between rows, and ← → to
-// the first parent and the newest child, when they're listed. Only a click or Enter on an uncommitted row opens Changes.
+// every key but Esc. Esc closes the menu, then leaves the search, then closes the details' find, then isn't the log's.
+// ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed. Only a click or Enter on
+// an uncommitted row opens Changes. A click, an arrow or Go to opens a commit's details (log-detail.js).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { agents, exec, panes } from "herdr";
@@ -14,6 +15,7 @@ import { labelsOf } from "./log-lib.js";
 import { findCommit } from "./log-read.js";
 import { BLANK, logLive } from "./log-live.js";
 import { logMenus } from "./log-menus.js";
+import { detailView } from "./log-detail.js";
 import { ROW_H, laneColors, logRow, treeWidth } from "./log-draw.js";
 import { URGENT, reason } from "./ui.js";
 
@@ -25,10 +27,12 @@ const STEP = { up: -1, down: 1 };
 export const logView = {
   ...logLive,
   ...logMenus,
+  ...detailView,
 
-  // Once, in init(): the reading's state, then the log's own boxes and list.
+  // Once, in init(): the reading's state, then the log's own boxes and list, and a picked commit's details.
   initLog(cx) {
     logLive.initLog.call(this, cx);
+    this.initDetail();
     const lu = (this.logUi = { menu: null, searching: false, seq: 0, goto: null, error: null, reveal: null,
       query: InputState.new({ placeholder: "Text or commit ID" }), menuQ: InputState.new({ placeholder: "Filter" }), scroll: VirtualListScrollHandle.new() });
     lu.query.on("change", (_e, cx) => { const seq = ++lu.seq; cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx, seq)); });
@@ -57,7 +61,7 @@ export const logView = {
       .child(this.logBar(t, log))
       .when(Boolean(this.logUi.menu), (el) => el.child(this.logMenu(t, log)))
       .children(this.logNotes(t, log, c.home?.error))
-      .child(log.data.rows.length ? this.logList(t, log) : this.logEmpty(t, log))
+      .child(log.data.rows.length ? this.logSplit(t, log) : this.logEmpty(t, log))
       .when(log.data.more, (el) => el.child(this.logMore(t, log)));
   },
 
@@ -97,6 +101,12 @@ export const logView = {
     return notes;
   },
 
+  // The list, and beside it (under it when narrow) the details of a commit a person picked.
+  logSplit(t, log) {
+    const detail = this.detailPane(t);
+    return (this.narrow ? v_flex() : h_flex()).flex_1().min_w(0).min_h(0).child(this.logList(t, log)).when(Boolean(detail), (el) => el.child(detail));
+  },
+
   logMore(t, log) {
     return h_flex().flex_none().h(36).px(16).items_center().border_t(1).border_color(t.border)
       .child(log.limit < 10000 ? this.link(t, "log-load-more", "Load 1,000 more", (cx) => this.setLog({ limit: log.limit + 1000 }, cx))
@@ -110,7 +120,7 @@ export const logView = {
     const all = agents(), where = panes(), tops = (worktrees ?? []).map(({ path }) => path);
     const known = (worktrees ?? []).filter(({ files }) => files !== null);
     const stateOf = (path) => Object.keys(URGENT).find((k) => agentsIn(path, machine, all, where, tops).some((a) => a.status === k)) ?? null;
-    const at = { colors: laneColors(t), width: treeWidth(lanes), now: Date.now() };
+    const at = { colors: laneColors(t), width: treeWidth(lanes), now: Date.now() }, merged = this.logMerged();
     const picked = rows.findIndex(({ oid }) => oid === log.picked);
     if (lu.reveal === log.picked && picked >= 0) { lu.scroll.scroll_to_item(picked); lu.reveal = null; }
     const draw = ({ start, end }) => {
@@ -120,10 +130,10 @@ export const logView = {
       return rows.slice(start, end).map((row, k) => {
         const i = start + k;
         return logRow(t, row, lanes[i], { ...at, picked: i === picked, above: i > 0 ? { row: rows[i - 1], lane: lanes[i - 1] } : null,
-          labels: labelsOf(row, { worktrees: trees, prs: [], unpushed, merged: [] }) });
+          labels: labelsOf(row, { worktrees: trees, prs: [], unpushed, merged }) });
       });
     };
-    return div().relative().flex_1().min_h(0)
+    return div().relative().flex_1().min_w(0).min_h(0)
       .child(v_virtual_list("log-rows", rows.length, ROW_H, (i) => rows[i].oid, draw).size_full().track_scroll(lu.scroll)
         .on_item_click((oid, cx) => { this.logClick(oid, cx); cx.notify(); }))
       .child(Scrollbar.vertical("log-rows").absolute().inset_0());
@@ -131,16 +141,22 @@ export const logView = {
 
   // ---- picking ----
 
-  // A click: an uncommitted row opens Changes on its worktree, a commit is picked.
+  // A click: an uncommitted row opens Changes on its worktree, a commit is picked, with its details.
   logClick(oid, cx) {
     const row = this.log?.data?.rows.find((r) => r.oid === oid);
     if (row?.uncommitted) this.openChanges(null, { root: row.path, machine: this.changesPane.cur?.id.machine ?? null }, cx);
-    else if (row) this.setLog({ picked: oid }, cx);
+    else if (row) this.logOpened(oid, cx);
   },
 
   logPick(i, cx) {
-    this.setLog({ picked: this.log.data.rows[i].oid }, cx);
+    this.logOpened(this.log.data.rows[i].oid, cx);
     this.logUi.scroll.scroll_to_item(i);
+  },
+
+  // A person's pick, whose details are read (log-detail.js).
+  logOpened(oid, cx) {
+    this.logDetails.opened = oid;
+    this.setLog({ picked: oid }, cx);
   },
 
   // ---- keys ----
@@ -153,14 +169,15 @@ export const logView = {
   },
 
   logKeyUsed({ key, modifiers }, cx) {
-    const lu = this.logUi, rows = this.log?.data?.rows ?? [];
+    const lu = this.logUi, rows = this.log?.data?.rows ?? [], diff = this.logDiff;
     if (key === "escape") {
       if (lu.menu) lu.menu = null;
       else if (lu.searching) { lu.searching = false; this.handle.focus(); }
+      else if (diff.finding) diff.closeFind();
       else return false;
       return true;
     }
-    if (lu.menu || lu.searching || !rows.length) return false; // its box's keys
+    if (lu.menu || lu.searching || diff.typing || !rows.length) return false; // its box's keys
     if (key === "/" || (key === "f" && modifiers?.platform)) { lu.searching = true; lu.query.focus(); return true; }
     if (modifiers?.platform) return false;
     const i = rows.findIndex(({ oid }) => oid === this.log.picked), row = rows[i];
@@ -197,6 +214,7 @@ export const logView = {
       if (!oid) this.setLog({ filter: { ...filter, text } }, cx);
       else {
         Object.assign(lu, { goto: oid, reveal: oid });
+        this.logDetails.opened = oid;
         if (filter.text) this.setLog({ filter: { ...filter, text: "" }, picked: oid }, cx); // the read keeps it only if it's listed
         else if (data?.rows.some((row) => row.oid === oid)) this.setLog({ picked: oid }, cx);
       }

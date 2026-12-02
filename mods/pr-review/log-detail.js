@@ -2,10 +2,19 @@
 // (against each parent, Git's own view of a merge's conflicts, or the working tree). The reads take
 // `git(args) -> Promise<{ code, stdout, stderr }>`, with READ put in front by the caller, and only ever read.
 // What a commit is, its message and its diffs never change; the branches that have it do.
+//
+// detailView's methods, which log-view.js adds to PrReview, read them in the log's own read (log-live.js), after its
+// look and readLog, and draw them. Only a commit a person picked is read, not the one the log picks by itself.
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
 import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete, firstLine } from "./changes-lib.js";
+import { diffPane } from "./diff-view.js";
+import { findForge } from "./find-forge.js";
 import { parseStatus } from "./git-read.js";
-import { parseDiff } from "./lib.js";
+import { fileTree, parseDiff } from "./lib.js";
 import { FULL_ID } from "./log-lib.js";
+import { LOST } from "./log-live.js";
+import { reason } from "./ui.js";
 
 const STORED = ["--no-replace-objects"]; // what's really in the repo, as the log's rows show
 const NAMES = 6; // branches named
@@ -68,5 +77,171 @@ export async function loadView(git, { id, args }) {
   if (answer.code !== 0) throw failure(answer);
   if (!complete(answer.stdout) || answer.stdout.length > MAX_TEXT) return { say: "Too large to preview" };
   const files = parseDiff(answer.stdout);
-  return files.length ? { files, note } : { say: id === "work" ? "The working tree is the same as this commit" : "No changes" };
+  if (files.length) return { files, note };
+  return { say: id !== "work" ? "No changes" : note ? "Only new files differ, and they aren't compared" : "The working tree is the same as this commit" };
 }
+
+// ---- in the log ----
+
+const KEEP = 20; // views kept, and commits' details: the oldest loaded goes first
+const SHOWN = 20000; // characters of a message that are drawn
+const keyOf = (...parts) => JSON.stringify(parts);
+const remember = (map, key, value) => {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > KEEP) map.delete(map.keys().next().value);
+};
+
+// The fields diff-view.js reads (as Changes' worktree state has them): one view's files, and its picked file and scroll.
+function diffState(id, files) {
+  const order = fileTree(files).filter((r) => !r.dir).map((r) => r.fi);
+  return { id, info: {}, entry: "log", level: "diff", scroll: {}, get sel() { return null; }, set sel(_lines) {},
+    diffs: new Map([["log", { files, order, fi: order[0] ?? 0, view: "diff", commit: true }]]) };
+}
+
+export const detailView = {
+  // Once, from initLog. infos: each commit's { print, message, names, more, views }, or { print, error }, by repo and ID
+  // (print: the look it was read after). views: each view's { s, note }, { say } or { error }. forges: each repo's
+  // { asks, api, info, merged }, or { asks, error } (asks: the Refresh it was read after). opened: the commit a person
+  // picked. chosen: { oid, at }, its view's number, or "work". compares: how many times Compare was pressed.
+  // logDiff: the diff's own state (diffPane), for the view that shows. Its expand would run Git without READ.
+  initDetail() {
+    this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), opened: null, chosen: null, compares: 0 };
+    const view = this, pane = (this.logDiff = diffPane(this, { canExpand: () => false, line(...args) { return view.line.apply(this, args).cursor_default(); } }));
+    Object.defineProperties(pane, { cur: { get: () => this.detailShown()?.got?.s ?? null }, narrow: { get: () => this.narrow } });
+  },
+
+  // The commit a person picked, while it's picked and listed: { repo, row, print }. Else null.
+  detailWanted() {
+    const log = this.log, repo = this.logRepo(), { opened } = this.logDetails;
+    const row = log?.data && opened === log.picked ? log.data.rows.find((r) => r.oid === opened && !r.uncommitted) : null;
+    return row ? { repo, row, print: this.logPane.looks.get(repo)?.print } : null;
+  },
+
+  // Its chosen view, with the key it's kept by. Compare's is new each time it's pressed.
+  detailView(want, info) {
+    const { chosen, compares } = this.logDetails, at = chosen?.oid === want.row.oid ? chosen.at : 0;
+    const view = at === "work" ? compare(want.row.oid) : info?.views?.[at];
+    return view && { ...view, at, key: keyOf(want.repo, ...view.args, at === "work" ? compares : 0) };
+  },
+
+  detailShown() {
+    const want = this.detailWanted(), info = want && this.logDetails.infos.get(keyOf(want.repo, want.row.oid)), view = info && this.detailView(want, info);
+    return view ? { want, info, view, got: this.logDetails.views.get(view.key) } : null;
+  },
+
+  // "info", "view", "forge" or null: what's read next, once the log's own reads are done. The branches that have the
+  // commit are read again after each new look.
+  detailNext() {
+    const d = this.logDetails, want = this.detailWanted();
+    if (want) {
+      const info = d.infos.get(keyOf(want.repo, want.row.oid)), view = info && this.detailView(want, info);
+      if (!info || info.print !== want.print) return "info";
+      if (view && !d.views.has(view.key)) return "view";
+    }
+    return d.forges.get(this.logRepo())?.asks === this.logPane.asks ? null : "forge";
+  },
+
+  // One step, as logRead is one: it's dropped once it isn't wanted, and a lost one ends with an error.
+  async detailRead(step, run, cx) {
+    const lp = this.logPane, d = this.logDetails, at = this.changesPane.cur.id, repo = this.logRepo(), asks = lp.asks;
+    const want = this.detailWanted(), info = want && d.infos.get(keyOf(repo, want.row.oid)), view = step === "view" ? this.detailView(want, info) : null;
+    const [map, key, stamp] = step === "forge" ? [d.forges, repo, { asks }] : step === "info" ? [d.infos, keyOf(repo, want.row.oid), { print: want.print }] : [d.views, view.key, {}];
+    const same = { forge: () => lp.asks === asks, view: () => this.detailShown()?.view.key === key,
+      info: () => { const now = this.detailWanted(); return now?.row.oid === want.row.oid && now.print === want.print; } }[step];
+    run.still = () => this.logRepo() === repo && same();
+    run.lost = () => remember(map, key, { ...stamp, error: LOST });
+    const { git, pause } = this.logGit(run, at, cx);
+    let got;
+    try { got = await this.detailWork(step, { git, pause, at, want, info, view }); } catch (e) { got = { error: reason(e) }; }
+    if (lp.run !== run || !this.logOk(run)) return;
+    remember(map, key, { ...stamp, ...got });
+    cx.notify();
+  },
+
+  async detailWork(step, { git, pause, at, want, info, view }) {
+    if (step === "view") {
+      const got = await loadView(git, view);
+      return got.files ? { s: diffState(at, got.files), note: got.note } : got;
+    }
+    if (step === "forge") { // gh and glab name the project they loaded (find-forge.js)
+      await pause();
+      const found = await findForge(at);
+      await pause();
+      return { ...found, merged: await found.api.mergedPRs(at, found.info) };
+    }
+    const { oid, parents } = want.row, kept = info?.views ? info : null; // only the branches change
+    return { message: kept?.message ?? await commitMessage(git, oid), ...(await holding(git, oid)), views: kept?.views ?? await views(git, { oid, parents }) };
+  },
+
+  // Forgets that, and reads it again.
+  detailAgain(map, key, cx) { map.delete(key); this.logWake(cx); },
+
+  detailCompare(oid, cx) {
+    const d = this.logDetails;
+    Object.assign(d, { chosen: { oid, at: "work" }, compares: d.compares + 1 });
+    this.logWake(cx);
+  },
+
+  // The merged pull requests' { number, oid }, for the rows' labels.
+  logMerged() { return this.logDetails.forges.get(this.logRepo())?.merged ?? []; },
+
+  // ---- drawing ----
+
+  // Beside the list (under it when narrow), for a commit a person picked: what's read so far.
+  detailPane(t) {
+    const want = this.detailWanted();
+    if (!want) return null;
+    const d = this.logDetails, key = keyOf(want.repo, want.row.oid), info = d.infos.get(key), pane = this.logDiff;
+    const box = v_flex().id("log-detail").flex_1().min_w(0).min_h(0).border_color(t.border).when(this.narrow, (el) => el.border_t(1)).when(!this.narrow, (el) => el.border_l(1))
+      .on_window_mouse_move((e, cx) => { if (pane.bar && e.pressed_button === "left") pane.barMove(e, cx); else pane.bar = null; })
+      .on_window_mouse_up("left", () => { pane.bar = null; });
+    if (!info) return box.child(this.quiet(t, "Loading the commit…"));
+    if (!info.views) return box.child(this.quiet(t, info.error, this.button(t, "log-detail-retry", "Try again", (cx) => this.detailAgain(d.infos, key, cx))));
+    const view = this.detailView(want, info);
+    return box.child(this.detailHead(t, want, info)).child(this.detailTabs(t, want, info, view)).child(this.detailDiff(t, view, d.views.get(view.key)));
+  },
+
+  // Its message, ID and branches, and what can be done with it. Copy and Open call Herdr only when they're pressed.
+  detailHead(t, { repo, row }, info) {
+    const [subject, ...rest] = info.message.slice(0, SHOWN).split("\n"), body = rest.join("\n").trim();
+    const forge = this.logDetails.forges.get(repo), url = forge?.api?.commitUrl(forge.info, row.oid) ?? null;
+    const on = info.names.length ? `On ${info.names.join(", ")}${info.more ? ` and ${info.more} more` : ""}` : "On no branch";
+    return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().font_medium().child(subject || "No message"))
+        .child(div().flex_none().text_size(12).text_color(t.dim).child(row.oid.slice(0, 7)))
+        .child(this.iconBtn("log-copy", "copy", "Copy the commit's ID", (cx) => cx.write_to_clipboard(row.oid)))
+        .when(Boolean(url), (el) => el.child(this.iconBtn("log-open", "external-link", "Open on the web", (cx) => cx.open_url(url))))
+        .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx))))
+      .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
+        .children(body.split("\n").map((line) => div().min_h(16).child(line)))))
+      .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).tooltip(on).child(on));
+  },
+
+  detailTabs(t, want, info, view) {
+    const tab = (id, label, at) => {
+      const on = view.at === at;
+      return h_flex().id(id).h(26).px(10).flex_none().items_center().rounded(6).text_size(12).cursor_pointer()
+        .when(on, (el) => el.bg(t.selected).font_medium()).when(!on, (el) => el.text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground)))
+        .on_click((_e, cx) => { if (!on) { this.logDetails.chosen = { oid: want.row.oid, at }; this.logWake(cx); } cx.notify(); })
+        .child(label);
+    };
+    return h_flex().flex_none().px(12).py(6).gap(4).border_b(1).border_color(t.border)
+      .children(info.views.map((each, i) => tab(`log-view-${i}`, each.name, i)))
+      .when(view.at === "work", (el) => el.child(tab("log-view-work", "Working tree", "work")));
+  },
+
+  // The view's files (wide: with their tree), drawn by diff-view.js with the log's own state.
+  detailDiff(t, view, got) {
+    const pane = this.logDiff;
+    if (!got) return this.quiet(t, "Loading the changes…");
+    if (got.error) return this.quiet(t, got.error, this.button(t, "log-view-retry", "Try again", (cx) => this.detailAgain(this.logDetails.views, view.key, cx)));
+    if (got.say) return this.quiet(t, got.say);
+    const { s } = got, d = s.diffs.get("log");
+    const file = v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
+    return v_flex().flex_1().min_h(0)
+      .when(Boolean(got.note), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
+      .child(h_flex().flex_1().min_h(0).when(!this.narrow && d.files.length > 1, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
+  },
+};

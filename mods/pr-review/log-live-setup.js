@@ -22,10 +22,12 @@ const isLog = (args) => READ.every((option, i) => args[i] === option) && args[RE
 
 // Each read's name: "list", "refs", "shallow", "repo", "place" and "status" are look's (the last three with " <path>"
 // when they're asked in a worktree's own folder); "head", "remote", "remotes", "ids", "log", "rev-list", "symbolic-ref"
-// and "resolve" are readLog's, then "branches" is readBranches' for the Branch menu.
+// and "resolve" are readLog's, then "branches" is readBranches' for the Branch menu. A commit's details are "show",
+// "holding", "diff", and "status" for the working tree's.
 export function nameOf(args) {
   const [first] = subcommand(args), at = args.indexOf("-C"), format = args.find((arg) => arg.startsWith("--format=")) ?? "";
-  const name = asks(args, "--show-prefix") ? "place" : asks(args, "--git-common-dir") ? "repo" : asks(args, "--is-shallow-repository") ? "shallow"
+  const name = args.some((arg) => arg.startsWith("--contains=")) ? "holding"
+    : asks(args, "--show-prefix") ? "place" : asks(args, "--git-common-dir") ? "repo" : asks(args, "--is-shallow-repository") ? "shallow"
     : first === "worktree" ? "list" : first === "status" ? "status"
     : first === "for-each-ref" ? (format.includes("%(symref)") ? "refs" : format.includes("%(objecttype)") ? "branches" : format.startsWith("--format=%(refname)") ? "ids" : "remotes")
     : first === "rev-parse" ? (args.at(-1) === "HEAD" ? "head" : "resolve") : first;
@@ -41,7 +43,12 @@ const ANSWERS = {
   ids: ({ args }) => args.slice(args.indexOf("--end-of-options") + 1).map((name) => `${name} ${ID(1)}\n`).join(""),
   log: ({ args }) => commits(Math.min(3, Number(args.find((arg) => arg.startsWith("--max-count=")).slice(12)))),
   branches: `refs/heads/main\0commit\0${ID(1)}\0\0\n`,
+  // A message for `show -s`, no conflicts for --remerge-diff, else a diff that says what it was asked for.
+  show: ({ args }) => (args.includes("-s") ? "Subject line\n\nThe body.\n" : args.includes("--remerge-diff") ? "" : patch(`shown ${args.at(-1).slice(-2)}`)),
+  diff: ({ args }) => patch(`diff ${args.slice(args.indexOf("diff") + 1, -1).filter((arg) => !arg.startsWith("-")).map((rev) => rev.slice(-2)).join(" ")}`),
+  holding: "refs/heads/main\0\n",
 };
+export const patch = (line) => `diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-old\n+${line}\n`;
 
 // The exec of tabs-setup.js's go(), with the log's own reads answered here: w.logGit changes what they answer, and
 // w.logHold(name) can give a promise to wait for first. Each must be READ, then --no-replace-objects, then a read

@@ -1,0 +1,157 @@
+// A picked commit's details in the Git log, through the real init() and render(), with stand-in Git and gh
+// (log-live-setup.js, tabs-setup.js): what's read and when, what's drawn, and its actions.
+import { test, expect, beforeEach, afterEach } from "bun:test";
+import { w, view, cx, hold, begin, end } from "./changes-setup.js";
+import { byId, val, words } from "../sidebar-setup.js";
+import { draw, key } from "./tabs-setup.js";
+import { ID, commits, status, patch, goLog, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
+import { READ } from "./git-read.js";
+
+beforeEach(begin);
+afterEach(end);
+
+const AT = "2026-12-01T10:00:00Z";
+// One row of `git log -z`: its number, its parents' numbers, and its subject.
+const row = (n, parents, subject = `c${n}`) => `${[ID(n), parents.map(ID).join(" "), "ann", AT, AT, n === 1 ? "HEAD -> refs/heads/main" : "", "", subject].join("\0")}\0`;
+const MERGE = row(1, [2, 3], "Merge side") + row(2, [4]) + row(3, [4]) + row(4, []);
+const DETAIL = ["show", "holding", "diff", "status"];
+let copied, opened;
+async function open(git = {}, more = {}) {
+  await goLog(more);
+  w.logGit = git;
+  await pick("log");
+  copied = []; opened = [];
+  Object.assign(cx, { write_to_clipboard: (text) => copied.push(text), open_url: (url) => opened.push(url) });
+}
+const click = async (oid) => { val(byId(draw(), "log-rows"), "on_item_click")(oid, cx); await show(); };
+const detail = () => words(byId(draw(), "log-detail"));
+const details = (n = 0) => logRan(n).filter((name) => DETAIL.includes(name));
+const merged = (...prs) => prs.map(([number, oid]) => ({ number, title: `PR ${number}`, mergeCommit: oid && { oid } }));
+
+test("nothing is read for the commit the log picks by itself; a person's pick shows its whole message, its branches and its changes", async () => {
+  await open({ holding: "refs/heads/b\0\nrefs/heads/main\0\nrefs/remotes/origin/HEAD\0refs/remotes/origin/main\nrefs/remotes/origin/main\0\n" });
+  expect([view.log.picked, details(), byId(draw(), "log-detail")]).toEqual([ID(1), [], undefined]);
+  const n = w.runs.length;
+  await click(ID(2));
+  expect(details(n)).toEqual(["show", "holding", "diff"]);
+  expect(detail()).toEqual(expect.arrayContaining(["Subject line", "The body.", "On b, main, origin/main", "diff 03 02", "a.js"]));
+  const diff = logRuns(n).find(({ args }) => args.includes("diff")).args;
+  expect([READ.every((option, i) => diff[i] === option), diff.slice(-3)]).toEqual([true, [ID(3), ID(2), "--"]]);
+});
+
+test("Copy writes the full ID, and Open on the web opens the loaded project's page for it; with no forge there's no Open", async () => {
+  await open();
+  await click(ID(2));
+  await press("log-copy");
+  await press("log-open");
+  expect([copied, opened]).toEqual([[ID(2)], [`https://github.com/a/b/commit/${ID(2)}`]]);
+  await open({}, { gh: { "repo view": new Error("not a GitHub repository") } });
+  await click(ID(2));
+  expect([Boolean(byId(draw(), "log-copy")), byId(draw(), "log-open")]).toEqual([true, undefined]);
+});
+
+test("a merge resolved by hand shows Conflicts first, then each parent; another view loads when it's picked", async () => {
+  await open({ log: MERGE, show: ({ args }) => (args.includes("-s") ? "Merge side\n" : patch("by hand")) });
+  await click(ID(1));
+  expect(detail()).toEqual(expect.arrayContaining(["Conflicts", `Parent 1 · ${ID(2).slice(0, 7)}`, `Parent 2 · ${ID(3).slice(0, 7)}`, "by hand"]));
+  const n = w.runs.length;
+  await press("log-view-2");
+  expect([details(n), detail()]).toEqual([["diff"], expect.arrayContaining(["diff 03 01"])]);
+});
+
+test("compare runs only when it's pressed: diff <ID> against the working tree, with READ, each time; new files aren't compared, and it says so", async () => {
+  await open({ status: status(1) });
+  await click(ID(2));
+  const before = w.runs.length, compared = (n) => logRuns(n).filter(({ args }) => args.includes("diff") && args.at(-2) === ID(2) && args.at(-3).startsWith("--"));
+  expect(compared(0)).toEqual([]);
+  await press("log-compare");
+  const [run] = compared(before);
+  expect([READ.every((option, i) => run.args[i] === option), detail()]).toEqual([true, expect.arrayContaining(["Working tree", "New files aren't compared", "diff 02"])]);
+  await press("log-compare");
+  expect(compared(before).length).toBe(2);
+});
+
+test("a draw never reads: picking by key starts nothing until after the draw", async () => {
+  await open();
+  await click(ID(2));
+  key("down");
+  const n = w.runs.length;
+  draw(); draw();
+  expect(w.runs.length).toBe(n);
+  await show();
+  expect([view.log.picked, details(n)]).toEqual([ID(3), ["show", "holding", "show"]]); // the first commit's view is a show
+});
+
+test("details wait for the log's own read, one command at a time, never more than four with it", async () => {
+  await open();
+  const gate = hold();
+  w.logHold = (name) => (name === "log" ? gate : undefined);
+  view.refreshLog(cx);
+  await show();
+  const n = w.runs.length;
+  await click(ID(2));
+  expect(details(n)).toEqual([]);
+  w.logHold = null;
+  gate.answer();
+  await show();
+  expect([details(n), w.most <= 4, view.log.picked]).toEqual([["show", "holding", "diff"], true, ID(2)]);
+});
+
+test("an old answer never replaces a newer one: a read that's lost is ignored when it ends", async () => {
+  await open({ show: "Old message\n" });
+  const gate = hold();
+  w.logHold = (name) => (name === "show" ? gate : undefined);
+  await click(ID(2));
+  await later(36000);
+  expect(detail()).toContain("Git didn't answer. Try again.");
+  w.logHold = null;
+  w.logGit.show = ({ args }) => (args.includes("-s") ? "New message\n" : patch("x"));
+  await press("log-detail-retry");
+  expect(detail()).toContain("New message");
+  w.logGit.show = "Old message\n";
+  gate.answer();
+  await show();
+  expect([detail().includes("New message"), detail().includes("Old message")]).toEqual([true, false]);
+});
+
+test("the last 20 views are kept, across commits: an older one is read again", async () => {
+  await open({ log: commits(25) });
+  for (let n = 1; n <= 21; n++) await click(ID(n));
+  const n = w.runs.length;
+  await click(ID(21));
+  await click(ID(2));
+  expect(details(n).filter((name) => name === "diff").length).toBe(0);
+  await click(ID(1));
+  expect(details(n).filter((name) => name === "diff").length).toBe(1);
+});
+
+test("nothing is read while the log is hidden or on another tab; it's read once the log shows", async () => {
+  await open();
+  val(byId(draw(), "log-rows"), "on_item_click")(ID(2), cx);
+  await pick("changes");
+  const n = w.runs.length;
+  await later(10000);
+  expect(details(n)).toEqual([]);
+  await pick("log");
+  expect(details(n)).toEqual(["show", "holding", "diff"]);
+});
+
+test("merged pull requests label the commit they were merged as; of two replies that arrive out of order, the newer is kept", async () => {
+  const late = hold();
+  await open({}, { gh: { "pr list --state merged": late } });
+  await later(36000); // the first reply never came
+  w.gh["pr list --state merged"] = merged([13, ID(2)], [14, null]);
+  view.refreshLog(cx);
+  await show();
+  expect(words(draw())).toContain("#13");
+  late.answer(JSON.stringify(merged([12, ID(2)])));
+  await show();
+  expect([words(draw()).includes("#13"), words(draw()).includes("#12")]).toEqual([true, false]);
+});
+
+test("Esc closes the diff's find box before anything else", async () => {
+  await open();
+  await click(ID(2));
+  await press("find-open");
+  expect([view.logDiff.finding, key("escape"), view.logDiff.finding, view.tab]).toEqual([true, true, false, "log"]);
+});

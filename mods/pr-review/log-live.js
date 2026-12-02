@@ -10,6 +10,7 @@
 //   that failed. A read that ends, even with an error, isn't run again by itself for the same ones, unless looks keep
 //   failing: then it runs every 30 s, counted from the later of its end and the first failed look. One that's dropped
 //   doesn't count.
+// - When neither is due, the same read does what a picked commit's details need (log-detail.js), one at a time.
 // - Before each command and after each pause, the read must still be wanted: the log drawn, the same worktree, and for
 //   readLog the same print, filter, limit and Refresh. Once it isn't, it never is again: none of its commands start,
 //   and nothing it found is kept, since a read that's refused a command can still end with what's left unknown.
@@ -29,7 +30,7 @@ const EVERY_MS = 5000; // between looks
 const SHARE = 19; // look waits at least this many times as long as the last one took
 const AGAIN_MS = 30000; // between reads while looks keep failing
 export const LIMIT = 1000; // commits read at first, and at least: the agent filter runs one git log for each `limit` commits
-const LOST = "Git didn't answer. Try again.";
+export const LOST = "Git didn't answer. Try again.";
 const OLD = "This read isn't wanted any more";
 export const BLANK = Object.freeze({ refs: Object.freeze([]), author: null, agent: false, since: null, path: null, text: "" });
 
@@ -55,8 +56,14 @@ export const logLive = {
   },
 
   logState() {
-    const at = this.changesPane.cur?.id, repo = at && this.logPane.repoOf.get(keyOf(at));
+    const repo = this.logRepo();
     return repo ? this.logPane.states.get(repo) : null;
+  },
+
+  // The current repo's key in logPane, or null until look has found it.
+  logRepo() {
+    const at = this.changesPane.cur?.id;
+    return (at && this.logPane.repoOf.get(keyOf(at))) ?? null;
   },
 
   // Changes the current repo's filter, limit or picked row, which is read if it needs to be. Before look has found the
@@ -105,14 +112,16 @@ export const logLive = {
     cx.spawn((cx) => this.logPass(run, cx));
   },
 
-  // "look", "read" or null, for the worktree shown now. (abs: the clock can be set back.)
+  // "look", "read", then what a commit's details need (log-detail.js detailNext), or null, for the worktree shown now.
+  // (abs: the clock can be set back.)
   logNext() {
     const lp = this.logPane, repo = lp.repoOf.get(keyOf(this.changesPane.cur.id)), was = repo && lp.looks.get(repo);
     const gap = lp.away ? EVERY_MS : Math.max(EVERY_MS, SHARE * (was?.took ?? 0));
     if (!was || was.asks !== lp.asks || Math.abs(Date.now() - was.end) >= gap) return "look";
     const read = lp.read.get(repo), now = this.logFor(repo);
     if (read?.print !== now.print || read.rest !== now.rest) return "read";
-    return was.failing !== null && Math.abs(Date.now() - Math.max(read.end, was.failing)) >= AGAIN_MS ? "read" : null;
+    if (was.failing !== null && Math.abs(Date.now() - Math.max(read.end, was.failing)) >= AGAIN_MS) return "read";
+    return this.detailNext();
   },
 
   // What a read of that repo is for: look's print (compared as it is, as it holds every ref), and the rest.
@@ -133,7 +142,7 @@ export const logLive = {
         if (!this.logWanted()) return void (lp.away = true);
         const next = this.logNext();
         if (!next) return;
-        await (next === "look" ? this.logLook(run, cx) : this.logRead(run, cx));
+        await (next === "look" ? this.logLook(run, cx) : next === "read" ? this.logRead(run, cx) : this.detailRead(next, run, cx));
       }
     } finally {
       if (lp.run === run) lp.run = null;
