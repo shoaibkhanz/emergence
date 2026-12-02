@@ -21,6 +21,7 @@ import { prView } from "./pr-view.js";
 import { changesView } from "./changes-view.js";
 import { logView } from "./log-view.js";
 import { askHealth } from "./health.js";
+import { markFiles } from "./viewed.js";
 
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
@@ -142,6 +143,7 @@ export default class PrReview extends View {
             if (text === d.text) { d.at = got.head ?? null; Object.assign(d, settle(d)); } // a new head with the same changes (base merged in, message amended)
             if (entry !== "local") d.commits = await s.api.prCommits(s.id, s.info, entry).catch(() => d.commits);
             if (text !== d.text && !d.loading && !d.commit && !s.sel) this.applyDiff(d, text, got.head); // a selection made meanwhile keeps its lines
+            if (entry !== "local") markFiles(d, cx); // for Viewed (viewed.js)
           }
         }
       } catch { /* the next poll tries again */ }
@@ -441,6 +443,7 @@ export default class PrReview extends View {
         const got = {}, text = await this.diffText(s, entry, got);
         if (got.commits) d.commits = got.commits;
         this.applyDiff(d, text, got.head);
+        if (entry !== "local") markFiles(d, cx);
       } catch (e) { d.error = e.message; }
       d.loading = false;
       cx.notify();

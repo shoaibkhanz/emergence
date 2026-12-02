@@ -7,6 +7,7 @@ import { icon, field, git, TIGHT } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
 import { healthItems } from "./health.js";
 import { writtenOut } from "./log-draw.js";
+import { viewedCount } from "./viewed.js";
 
 export const prView = {
   // Narrow the entry to one commit's own changes (oid), or back to all of them (null). Comments stay on all changes:
@@ -68,7 +69,7 @@ export const prView = {
     const railBtn = this.iconBtn("rail-toggle", this.railOpen ? "panel-left-close" : "panel-left-open", this.railOpen ? "Hide pull requests  ⌘\\" : "Show pull requests  ⌘\\", () => (this.railOpen = !this.railOpen));
     // the room the header has: the panel less the 281px list beside it
     const compact = !this.narrow && (this.width ?? Infinity) - (this.railOpen && !bare ? 281 : 0) < TIGHT;
-    const nFiles = `${files.length} file${files.length === 1 ? "" : "s"}`;
+    const nFiles = `${files.length} file${files.length === 1 ? "" : "s"}`, seen = this.viewedOf(s, d);
     const stats = h_flex().flex_none().gap(12).items_center()
       .when(files.length > 0, (el) => el
         .child(this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0)))
@@ -77,6 +78,7 @@ export const prView = {
           .on_click((_e, cx) => { if (side) this.filesOpen = !treeOn; else d.view = treeOn ? "diff" : "files"; cx.notify(); })
           .child(icon(treeOn ? "chevron-down" : "chevron-right").size(14))
           .child(compact ? String(files.length) : nFiles)))
+      .when(Boolean(seen), (el) => el.child(this.viewedTally(t, seen, compact)))
       .when(Boolean(d.talk), (el) => el.child(this.paneToggle(t, d, "talk", compact)))
       .when(d.commits?.length > 0, (el) => el.child(this.paneToggle(t, d, "commits", compact)));
     const label = (text) => div().flex_none().text_size(13).text_color(t.muted).child(text);
@@ -137,6 +139,18 @@ export const prView = {
       .when(!compact, (el) => el.child(div().min_w(0).truncate().child(h.words))));
   },
 
+  // How many of the PR's own files that can be ticked are ticked (viewed.js), or null: none yet, or not a PR's own changes.
+  viewedOf(s, d) { const key = this.viewedKeyOf(s, d); return key && viewedCount(this.viewedAll(), key, d.files); },
+
+  // "1 of 3 files viewed", or under TIGHT (compact) a tick and "1/3", the words in its tooltip.
+  viewedTally(t, n, compact) {
+    const words = `${n.viewed} of ${n.of} file${n.of === 1 ? "" : "s"} viewed`;
+    return h_flex().id("files-viewed").h(28).px(8).gap(4).flex_none().items_center().text_size(12).text_color(t.muted)
+      .when(compact, (el) => el.tooltip(words))
+      .child(icon("check").size(14).text_color(n.viewed === n.of ? t.done : t.dim))
+      .child(compact ? `${n.viewed}/${n.of}` : words);
+  },
+
   // The header's Conversation and Commits buttons: each swaps the changes for its list, and back.
   paneToggle(t, d, pane, compact) {
     const talk = pane === "talk", n = talk ? d.talk.length - 1 : d.commits.length, on = d.pane === pane;
@@ -191,7 +205,7 @@ export const prView = {
 
   // Drill-down level 2: the entry's title and meta, then its file tree; a file opens its diff there.
   detail(t, s) {
-    const { d, local, pr, files, title, sub, quiet } = this.entryInfo(s);
+    const { d, local, pr, files, title, sub, quiet } = this.entryInfo(s), seen = this.viewedOf(s, d);
     return v_flex().flex_1().min_w(0).h_full()
       .child(v_flex().flex_none().px(16).py(12).gap(8).border_b(1).border_color(t.border)
         .child(div().text_size(15).font_semibold().child(title))
@@ -200,6 +214,7 @@ export const prView = {
           .when(!local, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`#${s.entry}`)))
           .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`)))
           .when(files.length > 0, (el) => el.child(this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0))))
+          .when(Boolean(seen), (el) => el.child(this.viewedTally(t, seen, false)))
           .when(Boolean(d.talk), (el) => el.child(this.paneToggle(t, d, "talk")))
           .when(d.commits?.length > 0, (el) => el.child(this.paneToggle(t, d, "commits"))))
         .child(div().text_size(11).text_color(t.dim).child(sub)))

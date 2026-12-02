@@ -6,6 +6,10 @@ import { exec, shared, setShared } from "herdr";
 import { selectRange, anchorThreads, firstVisible, fileTree, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows } from "./lib.js";
 import { MONO, icon, tint, H, GUTTER, CH, field, holds, git } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
+import { isViewed, setViewed, prKey } from "./viewed.js";
+
+const VIEWED = "pr-review.viewed";
+const WROTE_MS = 1000; // how long this copy's own last Viewed write wins over shared(), which can be a few draws behind
 
 // A working tree file, read only if it's still a regular file in a folder inside the repo: a link or a pipe may have been
 // put there since the diff was read, or one of its folders made a link (even by git switch). Else it ends with
@@ -136,6 +140,7 @@ export const diffView = {
   treeColumn(t, s, d, full) {
     // Finding in all files: each file's match count, the rest dimmed.
     const hs = this.findEvery ? this.hits(d) : [], fc = hs.length ? hs.reduce((m, h) => m.set(h.fi, (m.get(h.fi) ?? 0) + 1), new Map()) : null;
+    const key = this.viewedKeyOf(s, d), all = key && this.viewedAll();
     return v_flex().id("files").h_full().py(8).overflow_y_scrollbar().track_scroll(this.treeScroll)
       .when(full, (el) => el.flex_1().min_w(0).min_h(0)).when(!full, (el) => el.w(260).flex_none().border_r(1).border_color(t.border))
       .children(fileTree(d.files).map((r, i) => {
@@ -147,6 +152,7 @@ export const diffView = {
           .on_click((_e, cx) => { this.pickFile(s, d, r.fi); cx.notify(); })
           .child(icon("file").size(13).flex_none().text_color({ added: t.done, deleted: t.blocked }[f.status] ?? t.dim))
           .child(div().flex_1().min_w(0).truncate().when(f.status === "deleted", (el) => el.text_color(t.muted)).child(r.name))
+          .when(Boolean(key) && isViewed(all, key, f.path, f.mark), (el) => el.child(icon("check").size(12).flex_none().text_color(t.done)))
           .when(n > 0, (el) => el.child(h_flex().gap(4).items_center().flex_none().text_size(11).text_color(t.muted).child(icon("message").size(12)).child(String(n))))
           .when(f.additions + f.deletions > 0, (el) => el.child(this.counts(t, f.additions, f.deletions)))
           .when(Boolean(fc), (el) => (fc.has(r.fi) ? el.child(div().flex_none().px(5).rounded(4).bg(tint(t.accent, "26")).text_size(11).text_color(t.accent).child(String(fc.get(r.fi)))) : el.opacity(0.4)));
@@ -298,6 +304,7 @@ export const diffView = {
   // The shown file's header above its diff, with previous / next file.
   fileHead(t, s, d) {
     const f = d.files[d.fi], label = { added: "Added", deleted: "Deleted", renamed: "Renamed" }[f.status];
+    const key = typeof f.mark === "string" ? this.viewedKeyOf(s, d) : null;
     const nav = (by, name, tip) => h_flex().id(`file-${by}`).size(24).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
       .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_click((_e, cx) => { this.stepFile(s, d, by); cx.notify(); })
@@ -309,11 +316,38 @@ export const diffView = {
       .when(Boolean(f.expandError), (el) => el.child(div().flex_none().max_w(260).truncate().text_size(11).text_color(t.blocked).child(`Couldn't show more: ${f.expandError}`)))
       .when(Boolean(label), (el) => el.child(this.chip(t, label, { deleted: t.blocked, added: t.done }[f.status] ?? t.idle)))
       .when(f.additions + f.deletions > 0, (el) => el.child(this.counts(t, f.additions, f.deletions)))
+      .when(Boolean(key), (el) => el.child(this.viewedBox(t, key, f)))
       .when(this.canExpand(f) && (this.tailLeft(f) || f.rows.some((r, i) => r.kind === "hunk" && this.gapAt(f, i) > 0)), (el) => el.child(this.iconBtn("expand-all", "unfold-vertical", "Show the whole file", (cx) => this.expandAll(s, d, f, cx))))
       .child(this.iconBtn("find-open", "search", "Find  ⌘F", () => this.openFind(s)))
       .when(!this.narrow, (el) => el.child(this.iconBtn("split", this.splitOn() ? "rows-2" : "columns-2", this.splitOn() ? "Unified diff" : "Side by side",
         () => setShared("pr-review.split", !this.splitOn()))))
       .when(d.files.length > 1, (el) => el.child(nav(-1, "chevron-up", "Previous file  ↑")).child(nav(1, "chevron-down", "Next file  ↓")));
+  },
+
+  // ---- Viewed: a PR's files ticked on this computer, until their text changes (viewed.js) ----
+
+  // The key of the PR whose own changes show, or null: Compare branches, one commit, Changes and the Git log have none.
+  viewedKeyOf(s, d) { return d.commit ? null : prKey(s); },
+
+  // The saved ticks: this copy's own last write for a second after it, so a second tick soon after keeps the first.
+  viewedAll() { const w = this.viewedWrote; return w && Math.abs(Date.now() - w.at) < WROTE_MS ? w.all : shared(VIEWED); },
+
+  // The file header's Viewed box, for a file that can be ticked; its word only where there's room.
+  viewedBox(t, key, f) {
+    const on = isViewed(this.viewedAll(), key, f.path, f.mark);
+    return h_flex().id("file-viewed").h(24).px(6).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
+      .text_color(on ? t.foreground : t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
+      .tooltip(on ? "Viewed: untick to mark it not viewed" : "Mark as viewed, on this computer, until the file changes")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        const all = setViewed(this.viewedAll(), key, f.path, f.mark, !on, Date.now());
+        this.viewedWrote = { all, at: Date.now() };
+        setShared(VIEWED, all);
+        cx.notify();
+      })
+      .child(h_flex().size(14).flex_none().items_center().justify_center().rounded(3).border_1().border_color(on ? t.accent : t.dim)
+        .when(on, (el) => el.bg(t.accent).child(icon("check").size(10).text_color(t.accent_foreground))))
+      .when(!this.narrow, (el) => el.child("Viewed"));
   },
 
   // Side by side needs room: a narrow panel stays unified.
