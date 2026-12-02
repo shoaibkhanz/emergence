@@ -677,9 +677,8 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 
 ## The Git log
 
-- **What it is.** The Git panel's middle tab, read-only, with no key. It shows the repo of the worktree Changes shows
-  (the focused pane's, or one picked there), and needs no forge. It lists the newest 1,000 commits of every branch,
-  remote branch, tag, HEAD and worktree HEAD, in `--topo-order`, and "Load 1,000 more" goes up to 10,000.
+- **What it is.** The Git panel's middle tab, read-only, with no key or forge: the repo of the worktree Changes shows.
+  The newest 1,000 commits of every branch, remote branch, tag and worktree HEAD, in `--topo-order`, to 10,000.
 - **How it reads Git** (`log-read.js`). Every command starts with `READ`, as Changes' do, then `--no-replace-objects`, so
   it shows what's stored, not what `git replace` puts in its place. (A grafts file still counts: no option turns it off.)
   - The log is `git log -z --topo-order --decorate=full` with one format (`LOG_FORMAT`: ID, parents, author, dates,
@@ -720,15 +719,14 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
     conflict checks', and Changes' folder check, which the log's tab starts too. Each has 30 s (`LIMIT_MS`; the folder
     check 10 s). Changes' status, worktree list and diff take no turn, so on its tab up to five Git commands can run at
     once, 10 s each.
-- **First rows.** On a repo's first read, the rows show as soon as the log is read, before the Branch menu's refs, as
-  counting how far each branch is behind can take as long again in a large repo. Until they arrive, the Branch menu
-  says "Loading the branches…" and no conflict check starts. Only a window counts how far behind; the panel doesn't.
+- **First rows.** On a repo's first read, the rows show before the Branch menu's refs, as counting how far each branch
+  is behind can take as long again. Until then the Branch menu says "Loading the branches…" and no conflict check
+  starts. Only a window counts how far behind.
 - **The forge.** A task of its own beside the read, so a slow `gh` or `glab` holds up nothing else: one at a time,
   once per repo and Refresh, while the log shows. `findForge` (its one Git command waits its turn), then GitHub's newest
-  100 merged pull requests (`gh pr list --state merged`) for the merged labels, and in a window the open ones (30 s).
-  It gives Open on the web too. With no step for 35 s, it's lost.
-- **Drawing** (`log-draw.js`, `lanes` in `log-lib.js`). Rows are drawn only where they're on screen
-  (`v_virtual_list`), 28 px each.
+  100 merged pull requests (`gh pr list --state merged`) for the merged labels, and in a window the open ones (30 s),
+  and it gives Open on the web. With no step for 35 s, it's lost.
+- **Drawing** (`log-draw.js`, `lanes` in `log-lib.js`). Rows are 28 px, drawn only on screen (`v_virtual_list`).
   - Lane 0 is only for the default branch while its newest commit is listed. A branch keeps its lane down to the
     commit it joins, and only a commit's first 64 different parents get lines. Only 8 places are drawn: the last, dimmed,
     stands for every lane past it, so a row's work never depends on how many lanes are open.
@@ -739,15 +737,13 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
     requests, remote branches, tags, then Not pushed. At most three, then "+N" with the rest in its tooltip.
   - Text is cut at 300 characters, and control characters, bidi controls and line separators are written out as
     escapes, in rows, tooltips, details and errors.
-  - Lines show with no filter or only the Branch filter. Any other filter, or text, leaves out parents, so rows show a
-    dot and no lines.
+  - Lines show with no filter or only the Branch filter. Any other filter, or text, leaves out parents: a dot, no lines.
 - **Details** (`log-detail.js`), read only for a commit a person picked. `git show -s --format=%B` for the message,
   `for-each-ref --contains` for the branches that have it (six, then "N more"), and for each view
   `git diff <parent> <commit>` (`git show --root` for a first commit), with `SAFE_DIFF`. A merge of two parents is also
   read with `git show --remerge-diff` and `--attr-source=<the empty tree>`, so no merge driver or filter the repo's
   `.gitattributes` names runs. It shows as "Conflicts" first, only when it says something. Compare is
-  `git diff <commit>`, and `status` to say new files aren't compared. The last 20 views and 20 commits' details are
-  kept.
+  `git diff <commit>`, and `status` to say new files aren't compared. The last 20 views and 20 details are kept.
 - **Conflict marks** (`log-nav.js`, the window's list only). For each known worktree behind the default branch, and
   not at its commit: `hash-object` for the empty tree's ID, then `merge-tree --write-tree --quiet` with
   `--attr-source` (the repo's `.gitattributes` are ignored) and `--no-lazy-fetch` (it never downloads), then
@@ -758,26 +754,24 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 ### Limits
 
 - Load more stops at 10,000 commits ("The log stops at 10,000 commits."), and With an agent searches the newest 10,000.
-- Lines aren't drawn for more than 5,000 rows or 10,000 parents.
+  Lines aren't drawn for more than 5,000 rows or 10,000 parents.
 - Not pushed lists at most 10,000 commits. It's left out in a shallow clone, with no remote, or if the remote branches
   changed while it read. A commit can be on the remote and still say Not pushed, if pushing it didn't update a remote
   branch here (a `--single-branch` clone, a push to a URL), or if many commits' dates are out of order.
-- A typed filter is at most 10,000 characters. More than 20,000 co-author values in one log says "This log has too
-  many co-authors to show."
+- A typed filter is at most 10,000 characters. Over 20,000 co-author values says "This log has too many co-authors to show."
 - `git worktree list -z` needs Git 2.36 and `--since-as-filter` 2.37. Without `%(ahead-behind:)` (Git 2.41), only 50
   branches are counted. Conflicts needs `--attr-source` (2.40): older Git shows only the parents.
 - The conflict mark needs Git 2.50 (`merge-tree --quiet`); `--no-lazy-fetch` needs 2.45, `--attr-source` 2.40. The
   person's own `.git/info/attributes` still applies to the check, and a check writes loose objects to `.git`. At most
   200 worktrees are checked, and pull request rows have no mark.
 - A union merge driver can still show a Conflicts tab, as its attribute is ignored.
-- GitLab shows no merged pull request labels. Only GitHub's newest 100 merged ones are labelled.
-- Open pull requests have no label on the rows, and the Branch menu has no pull requests: only a window's list shows
-  them.
+- GitLab shows no merged pull request labels; only GitHub's newest 100 merged ones are labelled. Open pull requests
+  have no label on the rows, and the Branch menu has no pull requests: only a window's list shows them.
 - A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
   be lost at 35 s while the second still runs, and a Refresh then starts another beside it.
-- A menu lists 200 items; typing narrows it. A diff over 2,000,000 characters says "Too large to preview".
-- In a large repo with no commit-graph, Load more takes about 1 s. `git commit-graph write --reachable` makes it 3 to 7
-  times faster (measured on a 60,423-commit repo made for the test).
+- A menu lists 200 items; typing narrows it. A diff over 2,000,000 characters says "Too large to preview". In a large repo
+  with no commit-graph, Load more takes about 1 s. `git commit-graph write --reachable` makes it 3 to 7 times faster
+  (measured on a 60,423-commit repo made for the test).
 
 ## Usage's Overview and Compare tabs
 
