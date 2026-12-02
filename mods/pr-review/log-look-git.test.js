@@ -91,8 +91,9 @@ test("look: in an ordinary repo, print is exactly what fingerprint gave for Git'
   expect(g("worktree", "list", "--porcelain")).toContain("plain-b");
 });
 
-test("look: a worktree whose list entry describes another repo is all nulls, the log still reads, and no program runs", async () => {
-  // The log's repo has the filtered file, but no filter of its own; each other repo has one.
+// Each case makes a worktree whose list entry describes another repo. The log's repo has the filtered file, but no
+// filter of its own; each other repo has one.
+function hostileCases() {
   const cases = {};
   const reftable = run(HERE, ["init", "-q", "--ref-format=reftable", join(ROOT, "has-reftable")]).code === 0; // Git 2.45 and later
   for (const [name, init] of [["commondir names another repo", []], ...(reftable ? [["the same, with reftable", ["--ref-format=reftable"]]] : [])]) {
@@ -132,6 +133,11 @@ test("look: a worktree whose list entry describes another repo is all nulls, the
     writeFileSync(join(make(path, ["rev-parse", "--absolute-git-dir"]), "commondir"), `${clone}/.git\n`);
     return { log: own.dir, path, wrong: own.head, missing: false, theirs: true, real };
   };
+  return cases;
+}
+
+test("look: a worktree whose list entry describes another repo is all nulls, the log still reads, and no program runs", async () => {
+  const cases = hostileCases();
   let n = 0;
   for (const [name, setUp] of Object.entries(cases)) {
     const { log, path, wrong, missing, theirs = false, real } = setUp(n++);
@@ -188,6 +194,30 @@ test("readLog: the log's own HEAD always stays, when its worktree is unknown or 
     const subHead = one(sub, "in the submodule");
     const [subShown, subUnpushed, subList] = await check(sub, subHead);
     expect([holder, subShown, subUnpushed, subList.length, subList[0].files !== null, subList[0].path.includes("modules")]).toEqual([holder, true, true, 1, known, true]);
+  }
+});
+
+test("look: with core.worktree, each worktree is as Git sees it or unknown, and the log's own HEAD stays", async () => {
+  const { dir, g, commit } = newRepo("cw");
+  commit("c1");
+  const linked = add(dir, join(ROOT, "cw-linked"), "-b", "linked");
+  const files = join(ROOT, "cw-files"); mkdirSync(files); writeFileSync(join(files, "new"), "x");
+  g("config", "core.worktree", files); // the main worktree's files are elsewhere; Git lists it at its Git folder's place
+  const own = commit("c2");
+  // A linked worktree with a core.worktree of its own, elsewhere: it can't be told from a broken one, so it's unknown.
+  const moved = add(dir, join(ROOT, "cw-moved"));
+  const away = join(ROOT, "cw-away"); mkdirSync(away);
+  // With worktreeConfig, the shared core.worktree would apply to every worktree (linked would read cw-files: unknown).
+  g("config", "extensions.worktreeConfig", "true");
+  expect((await look(gitIn(dir), still)).worktrees.slice(1)).toEqual([unknown(linked), unknown(moved)]);
+  g("config", "--unset", "core.worktree"); g("config", "--worktree", "core.worktree", files); // where Git's docs say to put it
+  make(moved, ["config", "--worktree", "core.worktree", away]);
+  for (const log of [dir, linked]) {
+    const { worktrees } = await look(gitIn(log), still);
+    expect([log, worktrees]).toEqual([log, [asGitSees(dir), asGitSees(linked), unknown(moved)]]);
+    expect([log, worktrees[0].head, worktrees[0].files]).toEqual([log, own, 1]); // its files are cw-files's
+    const read = await readLog(gitIn(log), none, 100, still, worktrees);
+    expect([log, ids(read).includes(own), ids(read).includes(make(linked, ["rev-parse", "HEAD"]))]).toEqual([log, true, true]);
   }
 });
 
