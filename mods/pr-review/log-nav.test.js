@@ -528,6 +528,14 @@ test("under 760, Back from a file closes its find, so the next Esc steps out to 
   expect(parts()).toEqual(["log-nav", "log"]);
 });
 
+// Herdr's h_flex centres its children, and a root without h_full has no height of its own: each column must fill it.
+const stretches = (el) => el.calls[0][0] !== "h_flex" || calls(el, "items_stretch").length > 0;
+test.each([[1300, "three"], [1000, "two"], [700, "list"], [700, "commit"]])("at %i (%s) the frame is full height, and a row of columns stretches them", async (width, layout) => {
+  await win(width);
+  if (layout !== "list") await click(ID(2));
+  expect([view.logLayout(), calls(frame(), "h_full").length, stretches(frame())]).toEqual([layout, 1, true]);
+});
+
 // ---- the panel ----
 
 async function panel(width) {
