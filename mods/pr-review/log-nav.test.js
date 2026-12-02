@@ -10,8 +10,10 @@ import { draw, forge, key } from "./tabs-setup.js";
 import { ID, commits, record, status, logRuns, goLog, show, press, pick, later } from "./log-live-setup.js";
 import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { fingerprint } from "./log-read.js";
+import { colors } from "../stand-ins.js";
 import { allowed, gitFolder } from "./log-setup.js";
 const { navArgs, navRows } = await import("./log-nav.js"); // after the stand-ins
+const { mark } = await import("./ui.js");
 
 setDefaultTimeout(60000); // real Git is slow on a busy machine
 beforeEach(begin);
@@ -141,6 +143,18 @@ test("a worktree that would conflict with main has a mark whose title says how m
   await win();
   expect(tips(nav())).toEqual(["Would conflict with main: 2 files. Uncommitted changes aren't included."]);
   expect(new Set(checks.heads)).toEqual(new Set([ID(1), ID(2), ID(3)])); // the worktrees' HEADs, never a branch or tag that isn't checked out
+});
+
+test("the conflict mark is the sidebar's problem icon (triangle-alert) in the muted colour, never an agent's Needs you dot", async () => {
+  await win();
+  Object.assign(w, { agents: [{ address: "a1", pane: "p1", status: "blocked" }], panes: [{ pane: "p1", cwd: "/r/shop-a" }] });
+  const els = all(nav()), at = els.find((e) => /^log-nav-conflict-/.test(val(e, "id") ?? ""));
+  // What an element was made with, but its id, tooltip and what JSON.stringify asked of it (the stand-in keeps any call)
+  const own = (el) => JSON.stringify((el?.calls ?? []).filter(([name]) => !["id", "tooltip", "toJSON"].includes(name)));
+  expect([at.calls[0], val(at, "text_color"), val(at, "bg"), calls(at, "tooltip").map(([, text]) => text)])
+    .toEqual([["svg", "mods/pr-review/triangle-alert.svg"], colors.muted, undefined, ["Would conflict with main: 2 files. Uncommitted changes aren't included."]]);
+  const dot = own(mark(colors, "blocked"));
+  expect([own(at) === dot, els.filter((e) => own(e) === dot).length]).toEqual([false, 1]); // the one there is the agent's, beside it
 });
 
 test("a conflict that lists no files has no count; an older Git without merge-tree --write-tree shows no mark and nothing else changes", async () => {

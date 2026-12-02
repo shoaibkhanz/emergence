@@ -16,7 +16,7 @@ import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { FULL_ID, filterable, folderName } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive } from "./log-live.js";
 import { ROW_H, shown, tip } from "./log-draw.js";
-import { NARROW, URGENT, mark, thousands } from "./ui.js";
+import { NARROW, URGENT, icon, mark, thousands } from "./ui.js";
 
 const LIST_W = 224, DETAILS_W = 320, DIFF_H = 290, LIST_H = 200; // LIST_H: the list's height over the log, under 760 px
 const THREE = LIST_W + DETAILS_W + 640; // the window's width from which the log keeps 640 px between the other two
@@ -198,7 +198,7 @@ export const logNav = {
         .when(Boolean(it.state), (el) => el.child(mark(t, it.state)))
         .child(div().flex_1().min_w(0).truncate().child(shown(it.name)))
         .when(it.behind !== null, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${thousands(it.behind)} behind`)))
-        .when(Boolean(it.conflict), (el) => el.child(div().id(`log-nav-conflict-${start + k}`).flex_none().size(7).rounded(4).bg(t.blocked)
+        .when(Boolean(it.conflict), (el) => el.child(icon("triangle-alert").id(`log-nav-conflict-${start + k}`).size(12).flex_none().text_color(t.muted)
           .tooltip(title(base, it.conflict))));
     });
     return v_flex().id("log-nav").flex_none().min_h(0).border_color(t.border)
