@@ -6,10 +6,11 @@ import { exec, shared, setShared } from "herdr";
 import { selectRange, anchorThreads, firstVisible, fileTree, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows } from "./lib.js";
 import { MONO, icon, tint, H, GUTTER, CH, field, holds, git } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
-import { isViewed, setViewed, prKey, pending, withOwn } from "./viewed.js";
+import { isViewed, setViewed, prKey, pending, withOwn, nextLine } from "./viewed.js";
 
 const VIEWED = "pr-review.viewed";
 const WROTE_MS = 1000; // the longest this copy shows its own Viewed change that shared(), a few draws behind, has yet to show
+const LINE_KEEP = 20; // the saved texts this copy remembers, to tell an older one shared() says again from another copy's
 
 // A working tree file, read only if it's still a regular file in a folder inside the repo: a link or a pipe may have been
 // put there since the diff was read, or one of its folders made a link (even by git switch). Else it ends with
@@ -329,11 +330,21 @@ export const diffView = {
   // The key of the PR whose own changes show, or null: Compare branches, one commit, Changes and the Git log have none.
   viewedKeyOf(s, d) { return d.commit ? null : prKey(s); },
 
-  // The saved ticks, read fresh, with this copy's own changes that shared() doesn't show yet.
+  // The saved ticks, read fresh, with this copy's own changes that shared() doesn't show yet. Changes no field: it's drawn.
   viewedAll() {
     const all = shared(VIEWED);
-    this.viewedOwn = pending(this.viewedOwn, all, Date.now(), WROTE_MS);
-    return withOwn(all, this.viewedOwn);
+    return withOwn(all, pending(this.viewedOwn, this.viewedLine, all, Date.now(), WROTE_MS));
+  },
+
+  // Saves the box's click on top of what shared() shows and this copy's own changes it doesn't hold yet.
+  viewedClick(key, f, on) {
+    const seen = shared(VIEWED), text = JSON.stringify(seen ?? null), now = Date.now();
+    const own = (this.viewedOwn ?? []).filter((c) => Math.abs(now - c.at) < WROTE_MS), line = own.length ? this.viewedLine : [];
+    const all = setViewed(withOwn(seen, pending(own, line, seen, now, WROTE_MS)), key, f.path, f.mark, !on, now), wrote = JSON.stringify(all);
+    this.viewedLine = nextLine(line, text, wrote, LINE_KEEP);
+    this.viewedOwn = [...own.filter((c) => c.key !== key || c.path !== f.path), { key, path: f.path, mark: f.mark, on: !on, at: now, wrote }];
+    // Limit: two copies that each click before seeing the other's save lose the earlier change (fix: per-path times, a 2nd save).
+    setShared(VIEWED, all);
   },
 
   // The file header's Viewed box, for a file that can be ticked; its word only where there's room.
@@ -343,12 +354,7 @@ export const diffView = {
       .text_color(on ? t.foreground : t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
       .tooltip(on ? "Viewed: untick to mark it not viewed" : "Mark as viewed, on this computer, until the file changes")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => {
-        const all = setViewed(this.viewedAll(), key, f.path, f.mark, !on, Date.now());
-        this.viewedOwn = [...this.viewedOwn.filter((c) => c.key !== key || c.path !== f.path), { key, path: f.path, mark: f.mark, on: !on, at: Date.now() }];
-        setShared(VIEWED, all);
-        cx.notify();
-      })
+      .on_click((_e, cx) => { this.viewedClick(key, f, on); cx.notify(); })
       .child(h_flex().size(14).flex_none().items_center().justify_center().rounded(3).border_1().border_color(on ? t.accent : t.dim)
         .when(on, (el) => el.bg(t.accent).child(icon("check").size(10).text_color(t.accent_foreground))))
       .when(!this.narrow, (el) => el.child("Viewed"));

@@ -128,10 +128,19 @@ export function setViewed(all, key, path, mark, on, now) {
   return Object.fromEntries(next.sort(([, x], [, y]) => y.at - x.at).slice(0, KEEP));
 }
 
-// A copy's own recent changes ({ key, path, mark, on, at }) that saved ticks `all` don't show yet: shared() can be a few
-// draws behind. One leaves once `all` shows it, or after `ms`, so a later change from another copy is never undone.
-export const pending = (changes, all, now, ms) =>
-  (changes ?? []).filter((c) => Math.abs(now - c.at) < ms && isViewed(all, c.key, c.path, c.mark) !== c.on);
+// A copy's own recent changes ({ key, path, mark, on, at, wrote }) that saved ticks `all` don't hold yet: shared() can be
+// a few draws behind, and can say an older value again. line: the JSON texts this copy saw at a click or saved (wrote),
+// oldest first. A change holds while `all` is a text from before its own save, and for at most `ms`; any other text, as
+// another copy's save, holds none of them.
+export function pending(changes, line, all, now, ms) {
+  const live = (changes ?? []).filter((c) => Math.abs(now - c.at) < ms);
+  const i = live.length ? (line ?? []).indexOf(JSON.stringify(all ?? null)) : -1;
+  return i < 0 ? [] : live.filter((c) => i < line.indexOf(c.wrote));
+}
+// The line after a click saved the text `wrote` on top of `text`: each joins its end if it's new. One already there keeps
+// its place, so a change whose save matches an older text (an untick back to it) holds only for texts before that one:
+// a later text can be another copy's save that matches exactly, made in the same millisecond. Only the last `keep` stay.
+export const nextLine = (line, text, wrote, keep) => [...new Set([...line, text, wrote])].slice(-keep);
 export const withOwn = (all, changes) => changes.reduce((acc, c) => setViewed(acc, c.key, c.path, c.mark, c.on, c.at), all);
 
 // "viewed of of": among the files that can be ticked. null until every mark is worked out, or when none can be ticked.

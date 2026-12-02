@@ -2,6 +2,7 @@
 // the tree's tick, the header's count, and where none shows. Marks are worked out after the diff loads, never in a draw.
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { all, byId, calls as callsOf, inside, val, words } from "../sidebar-setup.js";
+import { stand } from "../stand-ins.js";
 import * as ch from "./changes-setup.js";
 import * as live from "./tabs-setup.js";
 import * as lg from "./log-live-setup.js";
@@ -157,6 +158,78 @@ describe("Viewed on a PR's files", () => {
     expect([files(), ticked(), ticked(b)]).toEqual([["b.js", "c.js"], ["b.js", "c.js"], ["b.js", "c.js"]]);
     await live.later(2000);
     expect([files(), ticked(), ticked(b)]).toEqual([["b.js", "c.js"], ["b.js", "c.js"], ["b.js", "c.js"]]);
+  });
+
+  // shared() can show this copy's save, then the value before it again.
+  test("one copy: shared() shows a tick, then the value before it; the next tick keeps both", async () => {
+    await opened({ behind: true });
+    const before = { ...live.did.seen };
+    await live.press("file-viewed"); // a.js
+    live.frame();
+    await live.show();
+    live.did.seen = before;
+    await live.press("file-1");
+    await live.press("file-viewed"); // b.js
+    live.frame();
+    await live.later(2000);
+    expect(files()).toEqual(["a.js", "b.js"]);
+  });
+
+  test("one copy: shared() shows the first of two ticks, then falls back two saves; a third tick keeps all three", async () => {
+    await opened({ behind: true, gh: { "pr diff": THREE } });
+    const before = { ...live.did.seen };
+    await live.press("file-viewed"); // a.js
+    live.frame();
+    await live.show();
+    await live.press("file-1");
+    await live.press("file-viewed"); // b.js, on top of a.js
+    live.did.seen = before;
+    expect(ticked()).toEqual(["a.js", "b.js"]);
+    await live.press("file-1");
+    await live.press("file-viewed"); // c.js
+    expect(files()).toEqual(["a.js", "b.js", "c.js"]);
+  });
+
+  test("one copy: two ticks while behind, then shared() shows only the first; both still show, and a third keeps all", async () => {
+    await opened({ behind: true, gh: { "pr diff": THREE } });
+    await live.press("file-viewed"); // a.js
+    const first = { ...ch.w.saved };
+    await live.press("file-1");
+    await live.press("file-viewed"); // b.js
+    live.did.seen = first;
+    expect(ticked()).toEqual(["a.js", "b.js"]);
+    await live.press("file-1");
+    await live.press("file-viewed"); // c.js
+    expect(files()).toEqual(["a.js", "b.js", "c.js"]);
+  });
+
+  test("own saves can lag: A ticks a.js, B sees it and unticks it, A shows B's save and ticks c.js; a.js stays unticked", async () => {
+    const b = await twoCopies();
+    const A = ch.view, seen = new Map([[A, { ...ch.w.saved }], [b, { ...ch.w.saved }]]);
+    let cur = A;
+    stand.herdr.shared = (k) => seen.get(cur)[k];
+    stand.herdr.setShared = (k, v) => { ch.w.saved[k] = v; };
+    const press = async (id, v) => { cur = v; await live.press(id, v); };
+    const deliver = (v) => { seen.set(v, { ...ch.w.saved }); };
+    await press("file-viewed", A); // A's shared() doesn't show it yet
+    deliver(b);
+    await press("file-viewed", b); // B unticks a.js
+    deliver(A);
+    await press("file-1", A);
+    await press("file-1", A);
+    await press("file-viewed", A); // c.js
+    expect(files()).toEqual(["c.js"]);
+  });
+
+  test("a draw changes none of the view's Viewed fields, also once shared() shows the tick", async () => {
+    await opened({ behind: true });
+    await live.press("file-viewed");
+    for (const step of [() => {}, live.frame]) {
+      step();
+      const before = { ...ch.view };
+      live.draw();
+      expect(Object.keys(ch.view).filter((k) => k.startsWith("viewed") && !Object.is(ch.view[k], before[k]))).toEqual([]);
+    }
   });
 
   test("saved ticks show in a new copy; the same number in another repo, or on another host, isn't ticked", async () => {
