@@ -252,11 +252,14 @@ describe("Viewed on a PR's files", () => {
     }
   });
 
-  // The header's room is the panel less the 281 px list. Its words need 160 px more than TIGHT (640) gives the rest, so
-  // the title keeps its room: below that a tick and "1/2", the words in its tooltip.
-  test.each([[920, false, false], [921, true, false], [1080, true, false], [1081, true, true]])("at a panel of %i, the header has words: %p, and the tally: %p", async (width, others, inWords) => {
-    await opened({ width, saved: ticks(TWO, "a.js") });
-    expect(live.says().includes("2 files")).toBe(others);
+  // The header's room is the panel less the 281 px list. The tally sits in the header's second line with the other
+  // counts, which keep their words while each fits beside the author: at a panel of 920 or 1080 alike. In the smallest
+  // window (640 px) with a long login, a tick and "1/2", the words in its tooltip.
+  const LONG = { ...live.pr(7, "Fix the tax"), author: { login: "samantha-reyes-okonkwo" } };
+  test.each([["a panel of 920", { width: 920 }, true], ["a panel of 1080", { width: 1080 }, true],
+    ["the smallest window, with a long login", { window: true, gh: { "pr diff": TWO, "pr list": [LONG], "pr view 7": LONG } }, false]])("in %s, the counts and the tally have words: %p", async (_name, size, inWords) => {
+    await opened({ ...size, saved: { ...ticks(TWO, "a.js"), ...(size.window && { "pr-review.wsize": [640, 800] }) } });
+    expect(live.says().includes("2 files")).toBe(inWords);
     expect([counted(), tips().includes("1 of 2 files viewed")]).toEqual([inWords ? ["1 of 2 files viewed"] : ["1/2"], !inWords]);
     expect(callsOf(byId(live.draw(), "files-viewed"), "child")[0][1].calls[0]).toEqual(["svg", "mods/pr-review/check.svg"]);
   });

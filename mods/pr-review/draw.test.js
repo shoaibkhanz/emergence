@@ -466,10 +466,14 @@ test("a PR's header: Compare branches is in the second row, and the left column 
   expect(calls(column, "overflow_hidden").length).toBe(1);
 });
 
-// The PR header's room is the panel less the 281 px list beside it. Under TIGHT the toggles and Compare branches draw
-// icons and numbers, their words moving into the tooltips.
-test.each([[920, 639, false], [921, 640, true]])("a PR's header at a panel of %i (room %i) draws words: %s", async (width, _room, words) => {
-  await start({ width });
+// The PR header's room is the panel less the 281 px list beside it. The toggles and Compare branches keep their words
+// while each fits beside the author, at a panel of 920 or 921 alike. In the smallest window (640 px, 359 px of room)
+// with a long login they draw icons and numbers, their words moving into the tooltips.
+const LONG = { ...PRS[0], author: { login: "samantha-reyes-okonkwo" } };
+test.each([["a panel of 920", { width: 920 }, true], ["a panel of 921", { width: 921 }, true],
+  ["the smallest window, with a long login", { panel: false, answers: { "gh pr list": [LONG, ...PRS.slice(1)], "gh pr view 7": LONG } }, false]])("a PR's header in %s draws words: %p", async (_name, size, words) => {
+  await start(size);
+  if (!size.width) view.W = 640;
   await press(...OPEN);
   const { says } = drawn(inside(rest(view.render(cx)))[0]);
   expect(["6 files", "2 comments", "2 commits", "Compare branches"].map((w) => says.includes(w))).toEqual([words, words, words, words]);

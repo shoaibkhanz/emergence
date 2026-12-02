@@ -10,7 +10,21 @@ import { writtenOut } from "./log-draw.js";
 import { FULL_ID } from "./log-lib.js";
 import { viewedCount } from "./viewed.js";
 
-const TALLY_WORDS = 160; // the room "1 of 3 files viewed" takes beyond TIGHT: below it, a tick and "1/3"
+// Widths as the header guesses them, 0.6 em a character as log-draw.js does. TITLE_FLOOR: what the top line keeps for the
+// title before the checks and conflicts give up their words. A state chip is its padding and its longest word; a
+// button or toggle its padding, a 14 px icon and a gap; the PR header's column is its room less its padding, the list
+// toggle and a gap.
+const textW = (text, size) => Math.ceil(String(text).length * size * 0.6);
+const TITLE_FLOOR = 120, CHIP = 16 + textW("Merged", 11), pillW = (text) => 35 + textW(text, 12), COLUMN = 8 + 16 + 28 + 12;
+
+// Which parts of a PR's header keep their words, given its room: the checks and conflicts while the top line keeps the
+// title its floor; the buttons and counts while each fits beside the author and the branches' gap, as they wrap.
+function headerFit(s, d, pr, room, texts) {
+  const col = room - COLUMN, author = pr ? textW(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`, 12) : 0;
+  const health = pr ? healthItems(d.health, d.at, writtenOut(pr.baseRefName)) : [];
+  const top = textW(`#${s.entry}`, 13) + 8 + TITLE_FLOOR + 8 + CHIP + health.reduce((n, h) => n + 8 + 16 + textW(h.words, 12), 0);
+  return { health: top <= col, line: Math.max(...texts.filter(Boolean).map(pillW)) <= col - 16 - author };
+}
 const NOT_HERE = "This branch isn't on this computer.", BEHIND = "This branch here is behind the pull request. Fetch it to see the newest commit.";
 
 export const prView = {
@@ -74,20 +88,23 @@ export const prView = {
     // the room the header has: the panel less the 281px list beside it
     const room = (this.width ?? Infinity) - (this.railOpen && !bare ? 281 : 0), compact = !this.narrow && room < TIGHT;
     const nFiles = `${files.length} file${files.length === 1 ? "" : "s"}`, seen = this.viewedOf(s, d);
-    const stats = h_flex().flex_none().gap(12).items_center()
-      .when(files.length > 0, (el) => el
-        .child(this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0)))
-        .child(h_flex().id("files-toggle").h(28).px(8).gap(4).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.muted)
-          .hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip(`${compact ? `${nFiles}: ` : ""}${treeOn ? (compact ? "hide" : "Hide") : (compact ? "show" : "Show")} the file tree`)
-          .on_click((_e, cx) => { if (side) this.filesOpen = !treeOn; else d.view = treeOn ? "diff" : "files"; cx.notify(); })
-          .child(icon(treeOn ? "chevron-down" : "chevron-right").size(14))
-          .child(compact ? String(files.length) : nFiles)))
-      .when(Boolean(seen), (el) => el.child(this.viewedTally(t, seen, !this.narrow && room < TIGHT + TALLY_WORDS)))
-      .when(Boolean(d.talk), (el) => el.child(this.paneToggle(t, d, "talk", compact)))
-      .when(d.commits?.length > 0, (el) => el.child(this.paneToggle(t, d, "commits", compact)));
+    const fit = local ? null : headerFit(s, d, pr, room, ["Compare branches", nFiles, seen && `${seen.viewed} of ${seen.of} files viewed`,
+      d.talk && `${d.talk.length - 1} comments`, d.commits?.length && `${d.commits.length} commits`]);
+    const short = fit ? !fit.line : compact;
+    const stats = [
+      files.length > 0 && this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0)),
+      files.length > 0 && h_flex().id("files-toggle").h(28).px(8).gap(4).flex_none().items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.muted)
+        .hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip(`${short ? `${nFiles}: ` : ""}${treeOn ? (short ? "hide" : "Hide") : (short ? "show" : "Show")} the file tree`)
+        .on_click((_e, cx) => { if (side) this.filesOpen = !treeOn; else d.view = treeOn ? "diff" : "files"; cx.notify(); })
+        .child(icon(treeOn ? "chevron-down" : "chevron-right").size(14))
+        .child(short ? String(files.length) : nFiles),
+      seen && this.viewedTally(t, seen, short),
+      d.talk && this.paneToggle(t, d, "talk", short),
+      d.commits?.length > 0 && this.paneToggle(t, d, "commits", short),
+    ].filter(Boolean);
     const label = (text) => div().flex_none().text_size(13).text_color(t.muted).child(text);
     // The compare: its two branches get the whole top line (long names stay whole), what it holds and the counts the
-    // line under. A PR: its title and state, then its branches and author, the counts beside.
+    // line under. A PR: prTop, the counts in its second line.
     const head = bare ? null : local
       ? h_flex().flex_none().pt(10).pb(8).pl(8).pr(16).gap(12).items_start().border_b(1).border_color(t.border)
         .child(railBtn)
@@ -102,8 +119,8 @@ export const prView = {
             .child(this.sideChip(t, s, "base")))
           .child(h_flex().min_w(0).h(28).gap(12).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(sub))
-            .child(stats)))
-      : this.prTop(t, s, { d, pr, title, sub, compact, railBtn }).child(stats);
+            .child(h_flex().flex_none().gap(12).items_center().children(stats))))
+      : this.prTop(t, s, { d, pr, title, sub, fit, railBtn, stats });
     const top = v_flex().flex_1().min_w(0).h_full().when(!bare, (el) => el.child(head))
       .when(!bare && Boolean(pr) && Boolean(d.logNote), (el) => el.child(div().id("pr-log-note").px(16).py(8).text_size(12).text_color(t.muted)
         .border_b(1).border_color(t.border).child(d.logNote)))
@@ -121,16 +138,18 @@ export const prView = {
           .when(Boolean(L.range) && !this.dragging && !d.commit, (el) => el.child(this.composerCard(t, s, d, L.range)))));
   },
 
-  // A PR's header, but its counts and toggles: the title and state, then its branches and author, Compare branches and
-  // Show in Git log. The branches shrink first; then the two buttons go under each other, and the header grows.
-  prTop(t, s, { d, pr, title, sub, compact, railBtn }) {
+  // A PR's header. Its top line, across the whole header: the number, title, state, checks and conflicts, where only the
+  // title shrinks. Then its branches, author, Compare branches, Show in Git log and the counts (stats): the branches
+  // shrink first, then the buttons and counts go under each other, whole, and the header grows. fit (headerFit) says
+  // which keep their words; the others draw icons, their words in their tooltips.
+  prTop(t, s, { d, pr, title, sub, fit, railBtn, stats }) {
     return h_flex().min_h(56).py(4).flex_none().pl(8).pr(16).gap(12).items_center().border_b(1).border_color(t.border)
       .child(railBtn)
       .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
         .child(h_flex().gap(8).items_center()
           .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${s.entry}`))
           .child(div().min_w(0).truncate().text_size(15).font_semibold().child(title))
-          .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, compact))))
+          .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, !fit.health).map((h) => h.flex_none()))))
         .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
           .child(div().min_w(0).flex_shrink(10000).truncate().text_size(11).text_color(t.dim).child(sub))
           .when(Boolean(pr), (el) => el.child(div().flex_none().child(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`))
@@ -139,8 +158,10 @@ export const prView = {
                 .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
                 .tooltip(`Open ${shown(pr.headRefName)} against ${shown(pr.baseRefName)} in Compare branches, to swap them or pick another base`)
                 .on_click((_e, cx) => this.comparePR(s, pr, cx))
-                .child(icon("git-compare").size(13)).when(!compact, (x) => x.child("Compare branches")))
-              .when(this.logShows(s, pr), (x) => x.child(this.logBtn(t, s, pr, compact)))))));
+                .child(icon("git-compare").size(13)).when(fit.line, (x) => x.child("Compare branches")))
+              .when(this.logShows(s, pr), (x) => x.child(this.logBtn(t, s, pr, !fit.line)))
+              .children(stats)))
+          .when(!pr, (el) => el.children(stats))));
   },
 
   // Show in Git log, beside Compare branches. A PR not from a fork has it once its branches here are read (rail-view.js
@@ -199,7 +220,7 @@ export const prView = {
     const talk = pane === "talk", n = talk ? d.talk.length - 1 : d.commits.length, on = d.pane === pane;
     const word = `${n} ${talk ? "comment" : "commit"}${n === 1 ? "" : "s"}`;
     const tip = on ? "Back to the changes" : talk ? "The conversation: the description, comments on the PR and reviews" : "Commit history: review one commit at a time";
-    return h_flex().id(`${pane}-toggle`).h(28).px(8).gap(5).items_center().rounded(6).cursor_pointer().text_size(12)
+    return h_flex().id(`${pane}-toggle`).h(28).px(8).gap(5).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
       .when(on, (x) => x.bg(t.selected)).text_color(on || (!talk && d.commit) ? t.foreground : t.muted)
       .hover((x) => x.bg(t.hover).text_color(t.foreground))
       .tooltip(compact ? `${word}: ${tip[0].toLowerCase()}${tip.slice(1)}` : tip)

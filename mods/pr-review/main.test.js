@@ -172,6 +172,7 @@ describe("checks and conflicts on the open PR", () => {
   const shows = () => said().filter((x) => /Checks|Conflicts/.test(x));
   const iconOf = (id) => callsOf(byId(live.draw(), id), "child")[0][1].calls.slice(0, 2);
   const opened = async (gh = {}, more = {}) => { await live.go({ gh: { [HEALTH]: health(), ...gh }, ...more }); await live.press("rail-1"); };
+  const SMALLEST = { window: true, saved: { "pr-review.wsize": [640, 800] } };
   const withBase = (base) => { const p = { ...live.pr(7, "Fix the tax"), baseRefName: base }; return { "pr list": [p, live.pr(8, "Add a search")], "pr view 7": p }; };
   const headAt = (oid, file) => {
     ch.w.gh["pr view 7"] = { ...live.pr(7, "Fix the tax"), headRefOid: oid };
@@ -311,13 +312,14 @@ describe("checks and conflicts on the open PR", () => {
     const odd = { ...withBase("dev‮\nelop"), [HEALTH]: health("head", "CONFLICTING", []) };
     await opened(odd);
     expect(shows()).toEqual(["Conflicts with dev\\u202e\\nelop"]);
-    await opened(odd, { width: 900 });
+    await opened(odd, SMALLEST);
     expect(tips()).toContain("Conflicts with dev\\u202e\\nelop");
   });
 
-  // The header's room is the panel less the 281 px list: under TIGHT (640) the icon alone, its words in its tooltip.
-  test.each([[920, false], [921, true]])("at a panel of %i, the header draws the words: %p", async (width, words) => {
-    await opened({ [HEALTH]: health("head", "CONFLICTING", [run("IN_PROGRESS")]) }, { width });
+  // The header's room is the panel less the 281 px list. The words show while the top line keeps the title 120 px
+  // beside them; the smallest window (640 px) has 359 px of room, too little: the icon alone, its words in its tooltip.
+  test.each([["a panel of 920", { width: 920 }, true], ["a panel of 900", { width: 900 }, true], ["the smallest window", SMALLEST, false]])("in %s, the header draws the words: %p", async (_name, size, words) => {
+    await opened({ [HEALTH]: health("head", "CONFLICTING", [run("IN_PROGRESS")]) }, size);
     const both = ["Checks running", "Conflicts with main"];
     expect([both.map((x) => said().includes(x)), both.map((x) => tips().includes(x))]).toEqual([[words, words], [!words, !words]]);
     expect(iconOf("pr-checks")[0]).toEqual(["svg", "mods/pr-review/spinner.svg"]);
@@ -451,18 +453,21 @@ describe("agents on PRs, and Show in Git log", () => {
     await lg.isBack(kept, was, "reply-t1");
   });
 
-  // The header's room is the panel less the 281 px list. At 921 (TIGHT) Compare branches and Show in Git log draw their
-  // words, beside checks, conflicts and the Viewed tally; at 920 their icons, the words in the tooltips. They wrap under
-  // each other, never over the counts: the branches shrink first, and the header grows.
-  test.each([[920, false], [921, true]])("at a panel of %i, the header draws Show in Git log's words: %p", async (width, words) => {
-    await live.go({ gh: { ...listing(ours(7, { isCrossRepository: true })), "pr view 7 --json headRefOid": { headRefOid: "head", mergeable: "CONFLICTING", statusCheckRollup: [{ __typename: "CheckRun", status: "IN_PROGRESS" }] } }, width });
+  // The header's room is the panel less the 281 px list. Compare branches and Show in Git log draw their words while
+  // each fits beside the author, at a panel of 920 or 921 alike; in the smallest window (640 px) with a long login,
+  // their icons, the words in the tooltips. They and the counts wrap under each other, whole: the branches shrink
+  // first, and the header grows.
+  test.each([["a panel of 920", { width: 920 }, true], ["a panel of 921", { width: 921 }, true],
+    ["the smallest window, with a long login", { window: true, saved: { "pr-review.wsize": [640, 800] } }, false]])("in %s, the header draws Show in Git log's words: %p", async (_name, size, words) => {
+    const author = { login: words ? "ann" : "samantha-reyes-okonkwo" };
+    await live.go({ gh: { ...listing(ours(7, { isCrossRepository: true, author })), "pr view 7 --json headRefOid": { headRefOid: "head", mergeable: "CONFLICTING", statusCheckRollup: [{ __typename: "CheckRun", status: "IN_PROGRESS" }] } }, ...size });
     await live.press("rail-1");
     const drawn = live.draw(), tips = all(drawn).flatMap((e) => callsOf(e, "tooltip").map(([, t]) => t));
     expect([live.says().includes("Show in Git log"), tips.includes("Show feat/tax in the Git log, at the PR's head commit")]).toEqual([words, true]);
     expect(["pr-checks", "pr-conflicts", "files-viewed"].filter((id) => !byId(drawn, id))).toEqual([]);
     const group = all(drawn).find((e) => inside(e).some((c) => val(c, "id") === "pr-log"));
     expect([callsOf(group, "flex_wrap").length, inside(group).map((c) => val(c, "id")), ["pr-compare", "pr-log"].map((id) => callsOf(byId(drawn, id), "flex_none").length)])
-      .toEqual([1, ["pr-compare", "pr-log"], [1, 1]]);
+      .toEqual([1, ["pr-compare", "pr-log", undefined, "files-toggle", "files-viewed", "talk-toggle"], [1, 1]]);
     const header = all(drawn).find((e) => inside(e).some((c) => val(c, "id") === "rail-toggle"));
     expect([callsOf(header, "h").length, val(header, "min_h")]).toEqual([0, 56]);
   });
