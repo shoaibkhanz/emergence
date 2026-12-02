@@ -221,6 +221,41 @@ test("markFiles: while one commit's files show, the PR's own (kept in d.full) ar
   expect([own[0].mark, commit[0].mark]).toEqual([fileMark(own[0]), undefined]);
 });
 
+// FNV-1a 64 of the whole text fileMark stands for, worked out at once.
+function wholeMark(f) {
+  const text = JSON.stringify([f.path, f.oldPath, f.status, Boolean(f.binary), f.rows.filter((r) => !r?.extra).map((r) => [r?.kind, r?.old, r?.new, r?.text])]);
+  let h = 0xcbf29ce484222325n;
+  for (let i = 0; i < text.length; i++) h = ((h ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n) & 0xffffffffffffffffn;
+  return h.toString(16).padStart(16, "0");
+}
+
+test("markFiles and fileMark: the text a row at a time and a long row in slices give the whole text's mark", async () => {
+  const odd = `"\\\u0001\u2028😀x\ud800y\udc00😀`; // escapes, a pair, and lone halves of one
+  const long = { ...a, rows: [{ kind: "add", old: null, new: 1, text: Array.from({ length: 12 }, () => odd).join("é") }, { kind: "context" }, null, { kind: "del", old: 2, text: 5 }] };
+  for (const step of [1, 2, 3, 7, 1000]) {
+    const d = { files: [structuredClone(long)] };
+    const t = turns();
+    markFiles(d, t.cx, step);
+    await t.finish();
+    expect([step, d.files[0].mark, fileMark(long)]).toEqual([step, wholeMark(long), wholeMark(long)]);
+  }
+});
+
+test("markFiles: no turn builds much more than a step of the text it hashes, even for one long row", async () => {
+  const real = JSON.stringify;
+  for (const f of [big("a.js", 4000), { ...a, rows: [{ kind: "add", old: null, new: 1, text: "y".repeat(150000) }] }]) {
+    const d = { files: [f] };
+    const t = turns();
+    let built = 0, most = 0;
+    JSON.stringify = (...args) => { const out = real(...args); built += out?.length ?? 0; return out; };
+    try {
+      markFiles(d, t.cx, 1000);
+      while (t.waits.length) { most = Math.max(most, built); built = 0; await t.next(); }
+    } finally { JSON.stringify = real; }
+    expect([Math.max(most, built) <= 2000 + 100, d.files[0].mark]).toEqual([true, wholeMark(f)]);
+  }
+});
+
 test("markFiles: a run that never ends holds up only its own files; one left behind ends without marking or notifying", async () => {
   const d = { files: [big("a.js", 300)] };
   const t = turns();

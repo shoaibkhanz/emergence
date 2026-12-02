@@ -19,11 +19,30 @@ const tickable = (path, mark) => typeof path === "string" && typeof mark === "st
 // A binary file, or one with no text of its own, shows no change, so it can't be ticked.
 const canTick = (f) => isObj(f) && typeof f.path === "string" && !f.binary && rowsOf(f).some((r) => !r?.extra);
 
-// What's hashed: the file's paths, status, binary flag and every shown row (opened hidden `extra` rows left out).
-// JSON keeps the fields apart: no two different field lists give the same text.
-function markText(file) {
-  const rows = rowsOf(file).filter((r) => !r?.extra).map((r) => [r?.kind, r?.old, r?.new, r?.text]);
-  return JSON.stringify([file?.path, file?.oldPath, file?.status, Boolean(file?.binary), rows]);
+// What's hashed: the JSON of [path, oldPath, status, binary, [[kind, old, new, text] for each shown row]] (opened hidden
+// `extra` rows left out). JSON keeps the fields apart: no two different field lists give the same text. It's made in
+// pieces, a row at a time and a long row's text `step` characters at a time, so it's never built whole.
+const json = (v) => JSON.stringify(v) ?? "null"; // as inside an array: undefined is null
+const isHigh = (c) => c >= 0xd800 && c <= 0xdbff;
+function* markPieces(file, step) {
+  yield `${JSON.stringify([file?.path, file?.oldPath, file?.status, Boolean(file?.binary)]).slice(0, -1)},[`;
+  let first = true;
+  for (const r of rowsOf(file)) {
+    if (r?.extra) continue;
+    yield `${first ? "" : ","}[${json(r?.kind)},${json(r?.old)},${json(r?.new)},`;
+    first = false;
+    const text = r?.text;
+    if (typeof text !== "string") { yield `${json(text)}]`; continue; }
+    yield '"';
+    for (let i = 0; i < text.length;) {
+      let to = Math.min(text.length, i + step);
+      if (to < text.length && isHigh(text.charCodeAt(to - 1))) to += to - 1 > i ? -1 : 1; // never between a pair's halves
+      yield JSON.stringify(text.slice(i, to)).slice(1, -1);
+      i = to;
+    }
+    yield '"]';
+  }
+  yield "]]";
 }
 // 64-bit FNV-1a, carried on from h over text[from, to). UTF-16 units, not bytes: QuickJS here has no TextEncoder.
 function hashOn(h, text, from, to) {
@@ -33,8 +52,9 @@ function hashOn(h, text, from, to) {
 const hex = (h) => h.toString(16).padStart(16, "0");
 
 export function fileMark(file) {
-  const text = markText(file);
-  return hex(hashOn(FNV_OFFSET, text, 0, text.length));
+  let h = FNV_OFFSET;
+  for (const piece of markPieces(file, STEP)) h = hashOn(h, piece, 0, piece.length);
+  return hex(h);
 }
 export const markOf = (file) => (canTick(file) ? fileMark(file) : null);
 
@@ -54,21 +74,22 @@ export function markFiles(d, cx, step = STEP) {
   cx.spawn(async (cx) => {
     try {
       let left = 0; // characters this turn has left
-      const pause = async () => { if (left <= 0) { await cx.sleep(0); left = step; } };
+      const pause = () => cx.sleep(0).then(() => { left = step; }); // awaited only when the turn has none left
       for (const f of files) {
-        await pause();
+        if (left <= 0) await pause();
         if (!current()) return;
         if (f.mark !== undefined) continue;
         if (!canTick(f)) { f.mark = null; continue; }
-        const text = markText(f);
-        let h = FNV_OFFSET, i = 0;
-        while (i < text.length) {
-          await pause();
-          if (!current()) return;
-          const to = Math.min(text.length, i + left);
-          h = hashOn(h, text, i, to);
-          left -= to - i;
-          i = to;
+        let h = FNV_OFFSET;
+        for (const piece of markPieces(f, step)) {
+          for (let i = 0; i < piece.length;) {
+            if (left <= 0) await pause();
+            if (!current()) return;
+            const to = Math.min(piece.length, i + left);
+            h = hashOn(h, piece, i, to);
+            left -= to - i;
+            i = to;
+          }
         }
         f.mark = hex(h);
       }
