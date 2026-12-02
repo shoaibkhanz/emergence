@@ -18,7 +18,7 @@ beforeEach(() => {
 function spacesIn(exec) {
   const said = [], asked = [], view = Object.create(Spaces.prototype);
   Object.assign(stand.herdr, { exec, notify: (n) => said.push(n.title), openOverlay: (o) => asked.push({ ...o.props, height: o.height }) });
-  Object.assign(view, { git: {}, checked: {}, unsure: new Set(), trees: {}, kb: {}, asks: 0, opened: 0, pending: new Set(), refreshing: true, watch() {} });
+  Object.assign(view, { git: {}, checked: {}, unsure: new Set(), trees: {}, kb: {}, asks: 0, askShown: 0, pending: new Set(), refreshing: true, watch() {} });
   return { view, said, asked };
 }
 
@@ -179,6 +179,14 @@ test("two asked at once: each opens when its checks finish, but an older one nev
     expect([command, await outcome("/newer", command)]).toEqual([command, ["/older", "/newer", "waits: /newer"]]);
     expect([command, await outcome("/older", command)]).toEqual([command, ["/newer", "waits: /newer"]]);
   }
+});
+
+test("with the filter box open, asking still opens its dialog: the box's `opened` (a time) is not the count of dialogs shown", async () => {
+  const { view, asked } = spacesIn(async (_cmd, args) => (args.includes("symbolic-ref") ? ON : args.includes("status") ? { code: 0, stdout: "" } : count(0)));
+  view.opened = Date.now(); // what opening the box sets
+  await view.ask("delete", { on: null, path: "/w", label: "w", space: null, branch: null }, {});
+  await view.ask("archive", { on: null, path: "/w", label: "w", space: null, branch: null }, {});
+  expect(asked.map((p) => p.title)).toEqual(["Delete worktree?", "Archive worktree?"]);
 });
 
 test("the bulk delete's notice never says that branches stay, and still says what was skipped or refused", async () => {
