@@ -13,7 +13,7 @@ import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, exec, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
 import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
-import { FULL_ID, filterable, folderName } from "./log-lib.js";
+import { FULL_ID, filterable, folderName, prBranch } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive } from "./log-live.js";
 import { ROW_H, shown, tip } from "./log-draw.js";
 import { NARROW, URGENT, icon, mark, thousands } from "./ui.js";
@@ -59,7 +59,7 @@ export function navRows({ worktrees, branches, prs, conflicts }) {
       row("Worktrees", folderName(path), ref ?? head, ref ? behindOf.get(ref) : null, { conflict: conflicts.get(head) ?? null, state: state ?? null })),
     ...kind("branch", "Branches"),
     ...(prs ?? []).map(({ number, title: name, headRefOid }) => {
-      const at = refs.find((b) => b.kind !== "tag" && b.oid === headRefOid);
+      const at = prBranch(refs, headRefOid);
       return row("Open pull requests", `#${number} ${name}`, at?.ref ?? null, at?.behind);
     }),
     ...kind("remote", "Remotes"),

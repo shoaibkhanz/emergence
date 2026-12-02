@@ -164,7 +164,8 @@ test("unknown worktrees are counted, with their paths; one of them is never show
   const note = byId(draw(), "log-unknown");
   expect([words(note), val(note, "tooltip")]).toEqual([["Couldn't check 1 worktree"], "/r/odd\nCommits only on their detached HEADs may be missing."]);
   await press("log-filter-branch");
-  expect(words(byId(draw(), "log-menu")).filter((x) => x !== "")).toEqual(["Worktrees", "shop", "main · No changes", "Branches", "main"]);
+  expect(words(byId(draw(), "log-menu")).filter((x) => x !== "")).toEqual(["Worktrees", "shop", "main · No changes", "Branches", "main",
+    "Pull requests", "#7 Fix the tax", "No branch here is at its head commit", "#8 Add a search", "No branch here is at its head commit"]); // the stand-in forge's two, at no commit here
 });
 
 test("a look that fails says the worktrees couldn't be checked, and the log still reads", async () => {

@@ -115,7 +115,8 @@ const BRANCHES = [["refs/heads/main", "commit", ID(1)], ["refs/heads/feat", "com
 test("the Branch menu: its groups, a detached worktree's whole commit ID, refs kept by their full names, and typing narrows it", async () => {
   await open({ list: TREES, status: STATUS, branches: BRANCHES });
   await press("log-filter-branch");
-  expect(menu()).toEqual(["Worktrees", "shop", "main · No changes", "shop-2", "detached · 1 file", "Branches", "main", "feat", "Remotes", "origin/main", "Tags", "v1"]);
+  expect(menu()).toEqual(["Worktrees", "shop", "main · No changes", "shop-2", "detached · 1 file", "Branches", "main", "feat",
+    "Pull requests", "#7 Fix the tax", "No branch here is at its head commit", "#8 Add a search", "No branch here is at its head commit", "Remotes", "origin/main", "Tags", "v1"]);
   await choose("shop-2");
   expect([view.log.filter.refs, view.logUi.menu, lastLog().slice(-3)]).toEqual([[ID(2)], null, ["--end-of-options", ID(2), "--"]]);
   await press("log-filter-branch");

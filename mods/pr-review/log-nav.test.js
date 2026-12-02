@@ -126,6 +126,53 @@ test("the open list has a 30 s limit; one that never answers leaves the merged p
     .toEqual([undefined, [{ number: 5, oid: ID(2), title: "M" }], true, true, ["GitHub or GitLab didn't answer. Refresh to ask again."]]);
 });
 
+// ---- open pull requests, in the window and the panel ----
+
+const OPEN = { "pr list --state open": [{ number: 9, title: "Feat", headRefOid: ID(2), headRefName: "feat", state: "OPEN" },
+  { number: 10, title: "Elsewhere", headRefOid: "head", headRefName: "far", state: "OPEN" }] };
+async function inPanel(gh = OPEN) {
+  await goLog({ saved: {}, gh });
+  w.logGit = { ...GIT };
+  before = w.runs.length;
+  await pick("log");
+}
+const rowWords = () => words(byId(draw(), "log-rows"));
+const logOpenAsked = () => w.runs.slice(before).filter(({ args, timeout }) => args[0] === "pr" && args.includes("open") && timeout === 30000).length; // not Pull requests' own
+
+test("an open pull request labels its head commit's row, in the window and in the panel", async () => {
+  await win(1300, { gh: OPEN });
+  const inWindow = rowWords().includes("#9");
+  await inPanel();
+  expect([inWindow, rowWords().includes("#9"), rowWords().includes("#10")]).toEqual([true, true, false]);
+});
+
+test("the Branch menu's Pull requests group: one with a branch here at its head commit picks it; one without isn't clickable, and says why", async () => {
+  await inPanel();
+  await press("log-filter-branch");
+  const menu = () => byId(draw(), "log-menu"), item = (text) => all(menu()).find((e) => /^log-menu-\d+$/.test(val(e, "id") ?? "") && words(e).includes(text));
+  const said = words(menu());
+  expect(said.slice(said.indexOf("Pull requests"), said.indexOf("Pull requests") + 6)).toEqual(["Pull requests", "", "#9 Feat", "feat", "", "#10 Elsewhere"]);
+  expect([calls(item("#10 Elsewhere"), "on_click").length, words(item("#10 Elsewhere")).includes("No branch here is at its head commit")]).toEqual([0, true]);
+  val(item("#9 Feat"), "on_click")({}, cx);
+  await show();
+  expect(view.log.filter.refs).toEqual(["refs/heads/feat"]);
+});
+
+test("the panel asks for the open list once per read or Refresh: one gh call over 60 s of showing the log, and one more for a Refresh", async () => {
+  await inPanel();
+  await later(60000);
+  const shown = logOpenAsked();
+  await press("pr-refresh");
+  await later(10000);
+  expect([shown, logOpenAsked()]).toEqual([1, 2]);
+});
+
+test("if the forge can't list open pull requests, the panel's Branch menu says so", async () => {
+  await inPanel({ "pr list --state open": new Error("HTTP 502") });
+  await press("log-filter-branch");
+  expect(words(byId(draw(), "log-menu"))).toContain("Couldn't list open pull requests");
+});
+
 test("at most 200 pairs are checked, so none is pushed out and asked again", async () => {
   const many = Array.from({ length: 202 }, (_, i) => `/r/w${i}`);
   await win(1300);
@@ -233,7 +280,7 @@ test("no check runs in the panel, on another tab, or while a narrow window shows
   before = w.runs.length;
   await pick("log");
   await later(5000);
-  expect([byId(draw(), "log-nav"), checks.heads, openAsked()]).toEqual([undefined, [], 0]);
+  expect([byId(draw(), "log-nav"), checks.heads, openAsked()]).toEqual([undefined, [], 1]); // the open list labels the panel's rows too
   await win(700);
   await pick("changes");
   heads.a = ID(4);

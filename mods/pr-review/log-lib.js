@@ -81,6 +81,9 @@ export const folderName = (path) => path.split("/").filter(Boolean).pop() ?? pat
 // The worktrees a Branch filter can name: not unknown ones (their HEAD could be another repo's), and only with a branch
 // or a commit. A detached one is its whole commit ID.
 export const filterable = (worktrees) => (worktrees ?? []).filter(({ files, ref, head }) => files !== null && (ref || head));
+// The branch an open pull request's row in a Branch list picks: readBranches' branch or remote branch here at its head
+// commit, or null if there's none.
+export const prBranch = (branches, headRefOid) => (branches ?? []).find((b) => b.kind !== "tag" && b.oid === headRefOid) ?? null;
 // A worktree's own label: its branch, or its folder's name when it's detached. `state` is its agent's, or none.
 const treeLabel = ({ path, ref, state }) => (ref
   ? label("folder-git-2", ref.slice(PREFIX.branch.length), [ref.slice(PREFIX.branch.length), `Checked out in ${path}`], { strong: true, state: state ?? null })

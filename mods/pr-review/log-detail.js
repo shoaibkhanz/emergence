@@ -5,7 +5,7 @@
 //
 // detailView's methods, which log-view.js adds to PrReview, read them in the log's own read (log-live.js), after its
 // look and readLog, and draw them. Only a commit a person picked is read, not the one the log picks by itself. The
-// forge's lookup, for Open and the merged labels, is a task of its own (forgeWake).
+// forge's lookup, for Open and the pull requests' labels, is a task of its own (forgeWake).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete, firstLine } from "./changes-lib.js";
@@ -20,7 +20,7 @@ import { git as runGit, reason } from "./ui.js";
 
 const STORED = ["--no-replace-objects"]; // what's really in the repo, as the log's rows show
 const NAMES = 6; // branches named
-const NO_LIST = "GitHub or GitLab didn't answer. Refresh to ask again."; // the window's open pull requests
+const NO_LIST = "GitHub or GitLab didn't answer. Refresh to ask again."; // the open pull requests
 const MAX_TEXT = 2000000; // characters of a diff that are drawn
 
 const checked = (oid) => {
@@ -122,7 +122,7 @@ async function shownView(git, at, view) {
 export const detailView = {
   // Once, from initLog. infos: each commit's { print, message, names, more, views }, or { print, error }, by repo and ID
   // (print: the look it was read after). views: each view's { s, note }, { say } or { error }. forges: each repo's
-  // { asks, api, info, merged }, with a window's open pull requests (open, or openError), or { asks, error } (asks: the
+  // { asks, api, info, merged }, with the open pull requests (open, or openError), or { asks, error } (asks: the
   // Refresh it was read after). forging: the forge lookup
   // that's running ({ since, lost }), or null. forgeGit: how many of the lookups' Git commands are running. opened: the
   // commit a person picked. chosen: { oid, at }, its view's number, or "work". compares: how many times Compare was pressed.
@@ -198,7 +198,7 @@ export const detailView = {
   forgeWake(cx) {
     const d = this.logDetails, lp = this.logPane, repo = this.logRepo();
     if (d.forging || !repo || !this.logWanted() || d.forges.get(repo)?.asks === lp.asks) return;
-    // Lost while the window's open list was asked for, it keeps what was read before that (task.got).
+    // Lost while the open list was asked for, it keeps what was read before that (task.got).
     const asks = lp.asks, at = this.changesPane.cur.id, task = (d.forging = { since: Date.now(), got: null,
       lost: () => remember(d.forges, repo, task.got ? { asks, ...task.got, openError: NO_LIST } : { asks, error: LOST }) });
     cx.spawn((cx) => this.forgeRead(task, { repo, asks, at }, cx));
@@ -218,12 +218,10 @@ export const detailView = {
       step();
       got = { ...found, merged: await found.api.mergedPRs(at, found.info) };
       step();
-      // The window's list has the open ones. Without them, the rest still shows.
-      if (!this.panel) {
-        task.got = { ...got };
-        Object.assign(got, await found.api.listPRs(at, found.info, "open", "", LIMIT_MS).then((list) => list.map(({ number, title, headRefOid }) => ({ number, title, headRefOid })))
-          .then((open) => ({ open }), (e) => ({ openError: reason(e) })));
-      }
+      // The open ones label their rows, and are in the Branch menu and the window's list. Without them, the rest still shows.
+      task.got = { ...got };
+      Object.assign(got, await found.api.listPRs(at, found.info, "open", "", LIMIT_MS).then((list) => list.map(({ number, title, headRefOid }) => ({ number, title, headRefOid })))
+        .then((open) => ({ open }), (e) => ({ openError: reason(e) })));
     } catch (e) { got = { error: reason(e) }; }
     if (d.forging !== task) return; // lost
     d.forging = null;
