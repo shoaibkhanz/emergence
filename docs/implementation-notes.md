@@ -202,7 +202,8 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   is left out. It's never guessed or shown as loading. If the branch can't be read, there's no card. If the default
   branch can't be read, nothing is compared with it. They also set `safe.bareRepository=explicit`, so Git never uses a
   folder that a repo's own committed files (`HEAD`, `config`, `objects/`, `refs/`) made a Git repo, which would run the
-  programs in its committed config. That protects only the card's reads, not Spaces' other checks. A Git older than 2.38
+  programs in its committed config. Spaces' other checks that could run one have it too ("A repo's committed Git
+  folder", below). A Git older than 2.38
   ignores it, so it isn't protected. Such a folder's programs can still run if the person sets that up: with a `.git`
   file they point at it, a worktree they make from it, or a clone they keep inside another repo's `.git/worktrees/` or
   `.git/modules/`. Filters and merge drivers people set up themselves still run too, and `status` and `log` can still
@@ -332,8 +333,8 @@ A repo can commit ordinary files (`HEAD`, `config`, `objects/`, `refs/`) that al
 folder. Git run there uses the author's committed config, so some commands run the author's programs (filters, hooks,
 fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
 ahead/behind and branch reads, Jump's branch dates, `status` and the "commits only here" check before a delete or
-archive (Spaces and the bulk delete), the branch that both read before them, the graph's ahead/behind and
-`subagents.py`'s `status`, and `output.py`'s `log` and `show`.
+archive (Spaces and the bulk delete), the branch that both read before them, the Git card's reads, the graph's
+ahead/behind and `subagents.py`'s `status`, and `output.py`'s `log` and `show`.
 
 The other commands don't have it, because they ran nothing:
 - **The committed tests** (`shared/hostile_repo.py`) run the protected commands, and the `rev-parse`,
