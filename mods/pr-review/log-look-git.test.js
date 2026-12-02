@@ -215,7 +215,7 @@ test("look: with core.worktree, each worktree is as Git sees it or unknown, and 
   make(moved, ["config", "--worktree", "core.worktree", away]);
   for (const log of [dir, linked]) {
     const { worktrees } = await look(gitIn(log), still);
-    expect([log, worktrees]).toEqual([log, [asGitSees(dir), asGitSees(linked), unknown(moved)]]);
+    expect([log, worktrees]).toEqual([log, [{ ...asGitSees(dir), elsewhere: true }, asGitSees(linked), unknown(moved)]]); // dir is its Git folder's place
     expect([log, worktrees[0].head, worktrees[0].files]).toEqual([log, own, 1]); // its files are cw-files's
     const read = await readLog(gitIn(log), none, 100, still, worktrees);
     expect([log, ids(read).includes(own), ids(read).includes(make(linked, ["rev-parse", "HEAD"]))]).toEqual([log, true, true]);

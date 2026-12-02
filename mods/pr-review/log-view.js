@@ -5,7 +5,8 @@
 // menu: the open filter menu; searching: the search box has been given the keyboard. While either is so, its box keeps
 // every key but Esc. Esc closes the menu, then leaves the search, then closes the details' find, then isn't the log's.
 // ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed. Only a click or Enter on
-// an uncommitted row opens Changes. A click, an arrow or Go to opens a commit's details (log-detail.js).
+// an uncommitted row opens Changes, and only on a worktree's top. A click, an arrow or Go to opens a commit's details
+// (log-detail.js).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { agents, exec, panes } from "herdr";
@@ -141,10 +142,11 @@ export const logView = {
 
   // ---- picking ----
 
-  // A click: an uncommitted row opens Changes on its worktree, a commit is picked, with its details.
+  // A click: an uncommitted row opens Changes on its worktree, unless its files aren't there (a submodule's Git folder,
+  // or a .git with core.worktree elsewhere); a commit is picked, with its details.
   logClick(oid, cx) {
     const row = this.log?.data?.rows.find((r) => r.oid === oid);
-    if (row?.uncommitted) this.openChanges(null, { root: row.path, machine: this.changesPane.cur?.id.machine ?? null }, cx);
+    if (row?.uncommitted) { if (!row.elsewhere) this.openChanges(null, { root: row.path, machine: this.changesPane.cur?.id.machine ?? null }, cx); }
     else if (row) this.logOpened(oid, cx);
   },
 
@@ -185,7 +187,7 @@ export const logView = {
     if (STEP[key]) to = i < 0 ? 0 : i + STEP[key];
     else if (key === "left" && row) to = rows.findIndex(({ oid }) => oid === row.parents[0]);
     else if (key === "right" && row) to = rows.findIndex(({ parents }) => parents.includes(row.oid));
-    else if (key === "enter" && row?.uncommitted) { this.logClick(row.oid, cx); return true; }
+    else if (key === "enter" && row?.uncommitted && !row.elsewhere) { this.logClick(row.oid, cx); return true; }
     if (to < 0 || to >= rows.length || to === i) return false;
     this.logPick(to, cx);
     return true;

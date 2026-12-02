@@ -296,6 +296,7 @@ const commonFolder = ({ code, stdout, stderr }) => (code === 0 && stderr === "" 
 // were an error, one broken worktree would hide every other change. HEAD comes first, so it's right even when the list
 // of files was cut off. Git can leave files out and still exit with 0, with only a warning (such as a folder it can't
 // open), so the number is known only if it printed nothing to stderr. `ownTurn` waits for a turn that parses no other.
+// Last, whether its place check found the top of a work tree (`path` is where its files are).
 // `repo` is the log's own common Git folder (from commonFolder), or null.
 // `status` describes whatever repo Git finds from this folder, and runs the programs in that repo's config (a filter,
 // for one). So two checks come first, here, where no caller can skip them. Neither runs a program: they print paths.
@@ -328,13 +329,14 @@ const commonFolder = ({ code, stdout, stderr }) => (code === 0 && stderr === "" 
 // extensions.worktreeConfig its filter could run there: safe.bareRepository refuses that folder.
 async function worktreeState(git, path, repo, ownTurn) {
   if (repo === null) return [path, null, null, null]; // unknown: there's nothing to compare it with
-  let answer;
+  let answer, top;
   try {
     const { code, stdout, stderr } = await git(["-C", path, "rev-parse", "--is-inside-work-tree", "--git-dir", "--show-prefix"]);
-    const top = (stdout.startsWith("true\n") && stdout.endsWith("\n\n")) // the top of a work tree, wherever its Git folder is
+    top = stdout.startsWith("true\n") && stdout.endsWith("\n\n"); // the top of a work tree, wherever its Git folder is
+    const known = top
       || stdout === "false\n.\n\n" // a Git folder whose files are elsewhere: Git lists a submodule's main checkout as one
       || stdout === "false\n.git\n\n"; // .git is here, but core.worktree says its files are elsewhere
-    if (code !== 0 || stderr !== "" || !top) return [path, null, null, null]; // unknown
+    if (code !== 0 || stderr !== "" || !known) return [path, null, null, null]; // unknown
     const common = commonFolder(await git(["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]));
     if (common !== repo) return [path, null, null, null]; // unknown, or another repo's
     answer = await git(["-C", path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
@@ -346,7 +348,7 @@ async function worktreeState(git, path, repo, ownTurn) {
   const rows = stdout.slice(0, stdout.lastIndexOf("\0", whole ? stdout.length : STATUS_START - 1) + 1); // each row ends with a NUL
   if (!rows.startsWith("# branch.oid ")) return [path, null, null, null]; // unknown: Git always puts this first
   const { oid, branch, changed, fresh, conflicts } = parseStatus(rows);
-  return [path, oid, branch, code === 0 && stderr === "" && whole ? changed + fresh + conflicts : null];
+  return [path, oid, branch, code === 0 && stderr === "" && whole ? changed + fresh + conflicts : null, top];
 }
 
 // The common Git folder of the repo the log is open in, or null if it's unknown (a read that's rejected is unknown too).
@@ -375,7 +377,7 @@ async function readStates(given, worktrees, pause) {
     listed.some(({ unsure }) => !unsure) ? ownRepo(git) : null,
   ]);
   const states = await fewAtATime(listed, ({ path, unsure }) => worktreeState(git, path, unsure ? null : repo, ownTurn));
-  return { print: JSON.stringify([[refs, shallow], ...states]), states };
+  return { print: JSON.stringify([[refs, shallow], ...states.map((state) => state.slice(0, 4))]), states }; // top changes only with the layout or config
 }
 export const fingerprint = async (given, worktrees, pause) => (await readStates(given, worktrees, pause)).print;
 
@@ -396,9 +398,9 @@ const NO_BRANCH = new Set(["(unknown)", "(null)"]); // what status says when HEA
 
 // A worktree as worktreeState left it. It's known only if its status was whole and had a full ID or none: else every
 // field but its path is null, so it has no label, uncommitted row or count, and its HEAD never goes to readLog.
-function asWorktree([path, oid, branch, files]) {
+function asWorktree([path, oid, branch, files, top]) {
   if (files === null || (oid !== null && !FULL_ID.test(oid))) return { path, ref: null, head: null, files: null };
-  return { path, ref: branch === null || NO_BRANCH.has(branch) ? null : `refs/heads/${branch}`, head: oid, files };
+  return { path, ref: branch === null || NO_BRANCH.has(branch) ? null : `refs/heads/${branch}`, head: oid, files, ...(top ? {} : { elsewhere: true }) };
 }
 
 // The repo's worktrees, from its own list, each read through its own folder. `print` is fingerprint's text for them:
@@ -408,10 +410,10 @@ function asWorktree([path, oid, branch, files]) {
 // changed. All three come from the worktree's own status, never from the list, which can describe another repo. A
 // worktree that fails a check has all three null. So does one whose path is empty or relative (Git would read the log's
 // own folder), or listed twice. `path` is Git's listed path: for a submodule, or with core.worktree, it isn't where the
-// files are. Bare and prunable worktrees are left out. It rejects if Git can't list the worktrees (one linked worktree
-// with a missing or empty commondir is enough, and -z needs Git 2.36), if the list isn't whole or a record is broken, if
-// the refs or whether the repo is shallow can't be read, or if a pause rejects. `pause` is readLog's. Never run it at
-// the same time as readLog.
+// files are, and a known one then has `elsewhere: true`. Bare and prunable worktrees are left out. It rejects if Git
+// can't list the worktrees (one linked worktree with a missing or empty commondir is enough, and -z needs Git 2.36), if
+// the list isn't whole or a record is broken, if the refs or whether the repo is shallow can't be read, or if a pause
+// rejects. `pause` is readLog's. Never run it at the same time as readLog.
 export async function look(given, pause) {
   const records = parseList(await ask(asStored(given), ["worktree", "list", "--porcelain", "-z"]));
   const counts = new Map();

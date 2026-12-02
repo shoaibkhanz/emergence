@@ -110,14 +110,15 @@ export function labelsOf(row, { worktrees = [], prs = [], unpushed = new Set(), 
   return [...out.slice(0, SHOWN_LABELS), label(null, `+${rest.length}`, rest.map(({ text }) => text).join("\n"))];
 }
 
-// Adds a row for each worktree with changes, just before its HEAD commit, or first if that isn't loaded.
+// Adds a row for each worktree with changes, just before its HEAD commit, or first if that isn't loaded. A worktree
+// whose files aren't at its path keeps `elsewhere`.
 export function withUncommitted(commits, worktrees) {
   const loaded = new Set(commits.map(({ oid }) => oid));
   const first = [];
   const before = new Map(); // a loaded commit -> the rows that go just before it
-  for (const { path, head, files } of worktrees) {
+  for (const { path, head, files, elsewhere } of worktrees) {
     if (!files) continue;
-    const row = { uncommitted: true, oid: `wip:${path}`, parents: head ? [head] : [], path, files };
+    const row = { uncommitted: true, oid: `wip:${path}`, parents: head ? [head] : [], path, files, ...(elsewhere ? { elsewhere } : {}) };
     if (loaded.has(head)) before.set(head, [...(before.get(head) ?? []), row]);
     else first.push(row);
   }

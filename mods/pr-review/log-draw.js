@@ -84,7 +84,7 @@ const chip = (t, { icon: name, text, strong, state, title }) => h_flex().h(20).p
 export function logRow(t, row, lane, { colors, width, now, picked, above, labels }) {
   const merge = !row.uncommitted && row.parents.length > 1;
   const subject = row.uncommitted ? `Uncommitted changes, ${row.files} file${row.files === 1 ? "" : "s"}` : shown(row.subject);
-  return h_flex().w_full().h(ROW_H).flex_none().pr(12).gap(8).items_center().cursor_pointer()
+  return h_flex().w_full().h(ROW_H).flex_none().pr(12).gap(8).items_center().when(!row.elsewhere, (el) => el.cursor_pointer())
     .when(picked, (el) => el.bg(t.selected)).hover((el) => el.bg(picked ? t.selected : t.hover))
     .tooltip(row.uncommitted ? tip(`${subject}\n${row.path}`) : tip(`${row.subject}\n${row.author} · ${row.at}\n${row.oid}`))
     .child(tree(row, lane, above, colors, width))
