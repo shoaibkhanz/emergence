@@ -600,6 +600,17 @@ test("5: a PR in the list, drawn before another PR showed: its click still opens
   expect([view.cur.entry, thrown]).toEqual([7, []]);
 });
 
+for (const [id, what] of [["rail-2", "PR 8"], ["rail-0", "Compare branches"]]) test(`5: ${what} in the list, drawn before Changes showed: its click does nothing, so PR 7's text stays`, async () => {
+  busyWith("a7");
+  const old = drawn(id);
+  await toChanges();
+  const was = snap();
+  pressOld(old);
+  await settle();
+  expect({ tab: view.tab, entry: view.cur.entry, changed: changed(was, snap()), thrown }).toEqual({ tab: "changes", entry: 7, changed: {}, thrown: [] });
+  expect([was.text, was.tag, was.talk, was.talkTag, was.draft]).toEqual([`${LINE}\n`, "nit", TALK, "question", "reply a7-T1, no tag: theirs"]);
+});
+
 // ---- 6, and decision 4: opening something never clears another repo's or PR's text ----
 
 // Presses PR 7's Compare branches, and makes the change before git answers.
