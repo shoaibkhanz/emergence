@@ -10,8 +10,8 @@
 //   that failed. A read that ends, even with an error, isn't run again by itself for the same ones, unless looks keep
 //   failing: then it runs every 30 s, counted from the later of its end and the first failed look. One that's dropped
 //   doesn't count.
-// - When neither is due, the same read runs Go to's search (log-view.js), then does what a picked commit's details need
-//   (log-detail.js), one at a time.
+// - When neither is due, the same read runs Go to's search (log-view.js), then reads what a picked commit's details
+//   need (log-detail.js), one at a time.
 // - Before each command and after each pause, the read must still be wanted: the log drawn, the same worktree, and for
 //   readLog the same print, filter, limit and Refresh. Once it isn't, it never is again: none of its commands start,
 //   and nothing it found is kept, since a read that's refused a command can still end with what's left unknown.
@@ -25,9 +25,9 @@ import { COMMITS, look, readBranches, readLog } from "./log-read.js";
 import { reason } from "./ui.js";
 
 const LIMIT_MS = 30000; // each command's
-const LOST_MS = LIMIT_MS + 5000;
+export const LOST_MS = LIMIT_MS + 5000;
 const CHECK_MS = 1000;
-const FRAME_MS = 16; // host calls started before a copy's first frame never answer
+export const FRAME_MS = 16; // host calls started before a copy's first frame never answer
 const EVERY_MS = 5000; // between looks
 const SHARE = 19; // look waits at least this many times as long as the last one took
 const AGAIN_MS = 30000; // between reads while looks keep failing
@@ -57,7 +57,7 @@ export const logLive = {
     // The current repo's { filter, limit, picked, data, loading, error, lookError }, or null until look has found it.
     // data is readLog's answer with look's worktrees (null if look failed); lookError: why the last look failed.
     Object.defineProperty(this, "log", { get: () => this.logState(), configurable: true });
-    cx.timer.every(CHECK_MS, (cx) => { this.endLostLog(cx); this.logWake(cx); });
+    cx.timer.every(CHECK_MS, (cx) => { this.endLostLog(cx); this.endLostForge(cx); this.logWake(cx); });
   },
 
   logState() {
@@ -108,9 +108,11 @@ export const logLive = {
 
   logWanted() { return this.tab === "log" && Boolean(this.changesPane.cur) && this.followLive(); },
 
-  // Starts a read if the log is drawn, none is running, and there's something to do.
+  // Starts a read if the log is drawn, none is running, and there's something to do. The forge's lookup isn't part of
+  // it (log-detail.js forgeWake).
   logWake(cx) {
     const lp = this.logPane;
+    this.forgeWake(cx);
     if (lp.run) return;
     if (!this.logWanted()) return void (lp.away = true);
     if (!this.logNext()) return;
@@ -178,12 +180,12 @@ export const logLive = {
     };
   },
 
-  // This copy's Git commands that are running, and those Changes' folder check is waiting to run. A dropped read's have
-  // all ended before the next read starts, and a lost one's were ended by Herdr's limit. So were the folder check's when
-  // its lane loses its token.
+  // This copy's Git commands that are running (the forge lookup's one too), and those Changes' folder check is waiting
+  // to run. A dropped read's have all ended before the next read starts, and a lost one's were ended by Herdr's limit.
+  // So were the folder check's when its lane loses its token.
   gitBusy() {
     const folder = this.changesPane.lanes.folder.token;
-    return (this.logPane.run?.busy ?? 0) + (folder?.busy ?? 0) + (folder?.wants ?? 0);
+    return (this.logPane.run?.busy ?? 0) + (this.logDetails.forging?.busy ?? 0) + (folder?.busy ?? 0) + (folder?.wants ?? 0);
   },
 
   async logLook(run, cx) {
@@ -211,6 +213,7 @@ export const logLive = {
     this.logPut(repo, { lookError: error });
     this.logOpen();
     cx.notify();
+    this.forgeWake(cx); // the repo may be new
   },
 
   async logRead(run, cx) {

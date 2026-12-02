@@ -159,6 +159,30 @@ test("merged pull requests label the commit they were merged as; of two replies 
   expect([words(draw()).includes("#13"), words(draw()).includes("#12")]).toEqual([true, false]);
 });
 
+const prList = () => w.runs.filter(({ args }) => args.join(" ").includes("--state merged")).length;
+const repoView = () => w.runs.filter(({ args }) => args.join(" ").startsWith("repo view")).length;
+
+test("the forge's lookup runs once per Refresh while the log shows, with nothing picked, and no more over 2 minutes", async () => {
+  await open();
+  const first = [repoView(), prList()];
+  await later(120000);
+  const after = [repoView(), prList()];
+  view.refreshLog(cx);
+  await show();
+  expect({ first, after, refreshed: [repoView(), prList()] }).toEqual({ first: [2, 1], after: [2, 1], refreshed: [3, 2] }); // the first repo view is Pull requests' own
+});
+
+test("a slow gh holds nothing else: with its merged list held, a click's details load and the log keeps looking", async () => {
+  const slow = hold();
+  await open({}, { gh: { "pr list --state merged": slow } });
+  const n = w.runs.length;
+  await click(ID(2));
+  await later(20000);
+  expect([details(n), logRan(n).includes("list"), detail()]).toEqual([["show", "holding", "diff"], true, expect.arrayContaining(["Subject line", "On main"])]);
+  slow.answer("[]");
+  await show();
+});
+
 test("Esc closes the diff's find box before anything else", async () => {
   await open();
   await click(ID(2));

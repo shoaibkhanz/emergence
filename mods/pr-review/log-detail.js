@@ -4,7 +4,8 @@
 // What a commit is, its message and its diffs never change; the branches that have it do.
 //
 // detailView's methods, which log-view.js adds to PrReview, read them in the log's own read (log-live.js), after its
-// look and readLog, and draw them. Only a commit a person picked is read, not the one the log picks by itself.
+// look and readLog, and draw them. Only a commit a person picked is read, not the one the log picks by itself. The
+// forge's lookup, for Open and the merged labels, is a task of its own (forgeWake).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete, firstLine } from "./changes-lib.js";
@@ -13,8 +14,8 @@ import { findForge } from "./find-forge.js";
 import { parseStatus } from "./git-read.js";
 import { fileTree, parseDiff } from "./lib.js";
 import { FULL_ID } from "./log-lib.js";
-import { LOST } from "./log-live.js";
-import { reason } from "./ui.js";
+import { AT_ONCE, FRAME_MS, LOST, LOST_MS } from "./log-live.js";
+import { git as runGit, reason } from "./ui.js";
 
 const STORED = ["--no-replace-objects"]; // what's really in the repo, as the log's rows show
 const NAMES = 6; // branches named
@@ -119,11 +120,12 @@ async function shownView(git, at, view) {
 export const detailView = {
   // Once, from initLog. infos: each commit's { print, message, names, more, views }, or { print, error }, by repo and ID
   // (print: the look it was read after). views: each view's { s, note }, { say } or { error }. forges: each repo's
-  // { asks, api, info, merged }, or { asks, error } (asks: the Refresh it was read after). opened: the commit a person
-  // picked. chosen: { oid, at }, its view's number, or "work". compares: how many times Compare was pressed.
+  // { asks, api, info, merged }, or { asks, error } (asks: the Refresh it was read after). forging: the forge lookup
+  // that's running ({ since, busy, lost }), or null. opened: the commit a person picked. chosen: { oid, at }, its view's
+  // number, or "work". compares: how many times Compare was pressed.
   // logDiff: the diff's own state (diffPane), for the view that shows. Its expand would run Git without READ.
   initDetail() {
-    this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), opened: null, chosen: null, compares: 0 };
+    this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), forging: null, opened: null, chosen: null, compares: 0 };
     const view = this, pane = (this.logDiff = diffPane(this, { canExpand: () => false, line(...args) { return view.line.apply(this, args).cursor_default(); } }));
     Object.defineProperties(pane, { cur: { get: () => this.detailShown()?.got?.s ?? null }, narrow: { get: () => this.narrow } });
   },
@@ -147,51 +149,83 @@ export const detailView = {
     return view ? { want, info, view, got: this.logDetails.views.get(view.key) } : null;
   },
 
-  // "info", "view", "forge" or null: what's read next, once the log's own reads are done. The branches that have the
-  // commit are read again after each new look.
+  // "info", "view" or null: what's read next, once the log's own reads are done. The branches that have the commit are
+  // read again after each new look.
   detailNext() {
     const d = this.logDetails, want = this.detailWanted();
-    if (want) {
-      const info = d.infos.get(keyOf(want.repo, want.row.oid)), view = info && this.detailView(want, info);
-      if (!info || info.print !== want.print) return "info";
-      if (view && !d.views.has(view.key)) return "view";
-    }
-    return d.forges.get(this.logRepo())?.asks === this.logPane.asks ? null : "forge";
+    if (!want) return null;
+    const info = d.infos.get(keyOf(want.repo, want.row.oid)), view = info && this.detailView(want, info);
+    if (!info || info.print !== want.print) return "info";
+    return view && !d.views.has(view.key) ? "view" : null;
   },
 
   // One step, as logRead is one: it's dropped once it isn't wanted, and a lost one ends with an error.
   async detailRead(step, run, cx) {
-    const lp = this.logPane, d = this.logDetails, at = this.changesPane.cur.id, repo = this.logRepo(), asks = lp.asks;
-    const want = this.detailWanted(), info = want && d.infos.get(keyOf(repo, want.row.oid)), view = step === "view" ? this.detailView(want, info) : null;
-    const [map, key, stamp] = step === "forge" ? [d.forges, repo, { asks }] : step === "info" ? [d.infos, keyOf(repo, want.row.oid), { print: want.print }] : [d.views, view.key, {}];
-    const same = { forge: () => lp.asks === asks, view: () => this.detailShown()?.view.key === key,
+    const d = this.logDetails, at = this.changesPane.cur.id, repo = this.logRepo();
+    const want = this.detailWanted(), info = d.infos.get(keyOf(repo, want.row.oid)), view = step === "view" ? this.detailView(want, info) : null;
+    const [map, key, stamp] = step === "info" ? [d.infos, keyOf(repo, want.row.oid), { print: want.print }] : [d.views, view.key, {}];
+    const same = { view: () => this.detailShown()?.view.key === key,
       info: () => { const now = this.detailWanted(); return now?.row.oid === want.row.oid && now.print === want.print; } }[step];
     run.still = () => this.logRepo() === repo && same();
     run.lost = () => remember(map, key, { ...stamp, error: LOST });
-    const { git, pause } = this.logGit(run, at, cx);
+    const { git } = this.logGit(run, at, cx);
     let got;
-    try { got = await this.detailWork(step, { git, pause, at, want, info, view }); } catch (e) { got = { error: reason(e) }; }
-    if (lp.run !== run || !this.logOk(run)) return;
+    try { got = await this.detailWork(step, { git, at, want, info, view }); } catch (e) { got = { error: reason(e) }; }
+    if (this.logPane.run !== run || !this.logOk(run)) return;
     const { first, ...rest } = got;
     remember(map, key, { ...stamp, ...rest });
     if (first) remember(d.views, first.key, first.got);
     cx.notify();
   },
 
-  async detailWork(step, { git, pause, at, want, info, view }) {
+  async detailWork(step, { git, at, want, info, view }) {
     if (step === "view") return shownView(git, at, view);
-    if (step === "forge") { // gh and glab name the project they loaded (find-forge.js)
-      await pause();
-      const found = await findForge(at);
-      await pause();
-      return { ...found, merged: await found.api.mergedPRs(at, found.info) };
-    }
     const { oid, parents } = want.row, kept = info?.views ? info : null; // only the branches change
     const message = kept?.message ?? await commitMessage(git, oid), held = await holding(git, oid);
     if (kept) return { message, ...held, views: kept.views };
     const listed = await views(git, { oid, parents }), [top] = listed; // Conflicts' text is shown, not kept
     const first = top.text === undefined ? null : { key: keyOf(want.repo, ...top.args, 0), got: await shownView(git, at, top) };
     return { message, ...held, views: listed.map(({ text, ...each }) => each), first };
+  },
+
+  // The forge's lookup and its merged pull requests, as a task of its own beside the log's read, so a slow gh or glab
+  // holds up nothing else. One at a time, only while the log shows, once per repo and Refresh. Its answer is dropped if
+  // the repo or the Refresh count has changed. Its one Git command waits its turn, as the log's do (gitBusy).
+  forgeWake(cx) {
+    const d = this.logDetails, lp = this.logPane, repo = this.logRepo();
+    if (d.forging || !repo || !this.logWanted() || d.forges.get(repo)?.asks === lp.asks) return;
+    const asks = lp.asks, task = (d.forging = { since: Date.now(), busy: 0, lost: () => remember(d.forges, repo, { asks, error: LOST }) });
+    cx.spawn((cx) => this.forgeRead(task, { repo, asks, at: this.changesPane.cur.id }, cx));
+  },
+
+  async forgeRead(task, { repo, asks, at }, cx) {
+    const d = this.logDetails, step = () => { task.since = Date.now(); };
+    const turn = async (id, args) => {
+      while (this.gitBusy() >= AT_ONCE) await cx.sleep(FRAME_MS);
+      task.busy++;
+      try { return await runGit(id, args); } finally { task.busy--; step(); }
+    };
+    let got;
+    try {
+      await cx.sleep(FRAME_MS);
+      const found = await findForge(at, turn); // gh and glab name the project they loaded (find-forge.js)
+      step();
+      got = { ...found, merged: await found.api.mergedPRs(at, found.info) };
+    } catch (e) { got = { error: reason(e) }; }
+    if (d.forging !== task) return; // lost
+    d.forging = null;
+    if (this.logRepo() === repo && this.logPane.asks === asks) remember(d.forges, repo, { asks, ...got });
+    cx.notify();
+    this.forgeWake(cx);
+  },
+
+  // Every second: with no step for 35 s, the lookup is lost. It ends with an error, and its answer is ignored.
+  endLostForge(cx) {
+    const d = this.logDetails, task = d.forging;
+    if (!task || Math.abs(Date.now() - task.since) <= LOST_MS) return;
+    d.forging = null;
+    task.lost();
+    cx.notify();
   },
 
   // Forgets that, and reads it again.
