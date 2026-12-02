@@ -202,7 +202,8 @@ export default class PrReview extends View {
   // What that tab does its own way, so nothing else has to ask which tab it is. A tab that isn't here has an empty entry:
   // it draws nothing, reads nothing and has no keys. (__proto__: null, so that's true of "toString" too.)
   // - show(on, cx): it's been picked, or another has. follow(cx): each draw while it shows, the first one too.
-  // - body(t, cx), refresh(cx), and key(e, cx): whether it used the key. If not, Esc steps out.
+  // - body(t, cx), refresh(cx), and key(e, cx): whether it used the key, never a promise. A key it uses, it stops and
+  //   redraws. If not, Esc steps out.
   // - head(), once the body is drawn: name (else the tab's label), branch, machine, and busy, which turns Refresh.
   //   ownBack: the body has Back, so there are no tabs. back: { title, press }, a panel's Back, instead of all but busy.
   // - worktree: the one Changes shows goes with it to a window, and one that comes with it is shown.
@@ -262,8 +263,8 @@ export default class PrReview extends View {
 
   // A link to a PR (pr-review.open), and, for the panel only, a tab that a key or a link asks for (git.tab): a window
   // gets its tab as it opens (startTab). The later one picks the tab: a link picks Pull requests, but what Open in window
-  // sends (stay) picks none, so its PR opens once Pull requests shows. The panel clears the git.tab it took, and
-  // whatever link is there when that clearing starts.
+  // sends (stay) picks none, so its PR opens once Pull requests shows. The panel clears the git.tab it took a second
+  // later, and the link at once (see below).
   takeRequests(cx) {
     const link = this.request("pr-review.open", this.handledAt), asked = this.panel ? this.request("git.tab", this.tabAt) : null;
     if (asked) {

@@ -63,8 +63,8 @@ export const commentsView = {
     cx.notify();
   },
 
-  // PR n of repo s still shows, on Pull requests: nothing's read or scrolled for it behind another tab. What a write
-  // clears or keeps goes by its repo and PR alone, whatever tab shows.
+  // PR n of repo s still shows, on Pull requests: behind another tab, no newer diff is read, and nothing scrolls. What
+  // a write clears or keeps goes by its repo and PR alone, whatever tab shows.
   shows(s, n) { return this.tab === "prs" && this.cur === s && s.entry === n; },
 
   // Once posted to PR n of repo s: its text is cleared if it hasn't changed, in its box or parked with its repo (as
