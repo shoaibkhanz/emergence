@@ -18,6 +18,7 @@ import { commentsView } from "./comments-view.js";
 import { railView } from "./rail-view.js";
 import { prView } from "./pr-view.js";
 import { changesView } from "./changes-view.js";
+import { logView } from "./log-view.js";
 
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
@@ -83,6 +84,7 @@ export default class PrReview extends View {
     this.listScroll = ScrollHandle.new(); // these two lists keep their scroll while Changes shows
     this.commitScroll = ScrollHandle.new();
     this.initChanges(cx); // Changes' own state and timer (changes-view.js)
+    this.initLog(cx); // the Git log's (log-live.js)
     this.startTab(props(), cx);
     // A hidden panel skips polling and catches up when shown again.
     this.ticks = 0;
@@ -220,9 +222,10 @@ export default class PrReview extends View {
       },
       log: { // the worktree Changes shows or has pinned. It uses no key
         show: (on, cx) => this.followWorktree(on, cx),
-        follow: (cx) => { if (!this.followOn) this.followWorktree(true, cx); }, // a copy that started on it
+        follow: (cx) => { if (!this.followOn) this.followWorktree(true, cx); this.logWake(cx); }, // followOn: a copy that started on it
         body: (t, cx) => { this.syncChanges(cx); return this.quiet(t, "Git log"); }, // a pane that moves is noticed at once
-        refresh: (cx) => this.refreshChanges(cx),
+        refresh: (cx) => { this.refreshChanges(cx); this.refreshLog(cx); },
+        head: () => ({ busy: this.log?.loading }),
         worktree: true,
       },
       prs: {
@@ -779,4 +782,4 @@ export default class PrReview extends View {
   }
 }
 
-Object.assign(PrReview.prototype, diffView, commentsView, railView, prView, changesView);
+Object.assign(PrReview.prototype, diffView, commentsView, railView, prView, changesView, logView);
