@@ -353,4 +353,7 @@ test("hidden lines from this branch's own files: a name starting with - is that 
   }
   expect([got, cats, says().filter((x) => x.includes("SECRET"))]).toEqual([{ "-": [30, "dash", null, true], "-n": [30, "dash n", null, true], link: [null, null, null, false] },
     [["--", "./-"], ["--", "./-n"]], []]);
+  // Control: cat as it was run before, with the bare name, reads the link's target, and neither file named like an option.
+  const before = (path) => Bun.spawnSync(["cat", path], { cwd: dir, stdin: "ignore", timeout: 5000 }).stdout.toString();
+  expect([before("link").split("\n")[4], before("-n"), before("-")]).toEqual(["SECRET 4", "", ""]);
 }, 30000);
