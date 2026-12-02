@@ -117,10 +117,12 @@ for name, text in SCREENS.items():
     write(os.path.join(ROOT, "screens", name), text)
 shutil.copy(os.path.join(HERE, "agent.py"), os.path.join(ROOT, "bin", "demo-agent"))
 shutil.copy(os.path.join(HERE, "gh.py"), os.path.join(ROOT, "bin", "gh"))
+shutil.copy(os.path.join(HERE, "glab.py"), os.path.join(ROOT, "bin", "glab"))
+write(os.path.join(HOME, ".zshrc"), "PS1='%~ %# '\n")  # zsh's own prompt shows user@computer
 MAC = ("lsof", "ps", "df", "du", "sysctl")
 for b in MAC:
     shutil.copy(os.path.join(HERE, "mac.py"), os.path.join(ROOT, "bin", b))
-for b in ("demo-agent", "gh", *MAC):
+for b in ("demo-agent", "gh", "glab", *MAC):
     os.chmod(os.path.join(ROOT, "bin", b), 0o755)
 
 # The checkout agent's conversation (its cost and calls) and its sub-agents.
