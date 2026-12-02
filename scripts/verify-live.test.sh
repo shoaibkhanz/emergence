@@ -10,11 +10,13 @@ t="$(cd "$t" && pwd -P)"
 fail() { echo "FAIL: $*" >&2; [ -f "$t/log" ] && cat "$t/log" >&2; exit 1; }
 
 repo="$t/my repo"; export HERDR_APP_HOME="$t/app home" SCALE=1 T="$t"
+# Git here reads only this config: none of the machine's, and no background maintenance.
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$t/gitconfig"; printf '[maintenance]\n auto = false\n[gc]\n auto = 0\n' > "$t/gitconfig"
 mkdir -p "$t/bin" "$repo/scripts" "$repo/dev/verify" "$repo/mods/agent-graph" "$HERDR_APP_HOME/mods" "$HERDR_APP_HOME/data"
 cp "$here/verify-live.sh" "$repo/scripts/"
 ln -s "$repo/mods/agent-graph" "$HERDR_APP_HOME/mods/agent-graph"
 git -C "$repo" init -q
-git -C "$repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q --allow-empty -m base
+git -C "$repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false -c maintenance.auto=false -c gc.auto=0 commit -q --allow-empty -m base
 live="$repo/.git/verify/live"
 
 # The stub: a dialog takes the keyboard while it's open, and the window is drawn in $T/color at $T/window's size.

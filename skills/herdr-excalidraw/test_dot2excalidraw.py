@@ -1,6 +1,13 @@
 """dot2excalidraw: DOT laid out by Graphviz -> Excalidraw elements that fit their text and stay bound. Needs Graphviz."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
+# Git started here, by a test or by the converter, reads only this config: none of the machine's, and no background
+# maintenance (on a Mac it can crash in a folder a test has already deleted).
+GITCONFIG = os.path.join(tempfile.mkdtemp(), "gitconfig")
+with open(GITCONFIG, "w") as f: f.write("[maintenance]\n auto = false\n[gc]\n auto = 0\n[init]\n defaultBranch = main\n")
+for k in [k for k in os.environ if k.startswith("GIT_")]: del os.environ[k]
+os.environ.update(GIT_CONFIG_GLOBAL=GITCONFIG, GIT_CONFIG_NOSYSTEM="1")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import dot2excalidraw as d2e  # noqa: E402
@@ -136,6 +143,14 @@ class RepoTag(unittest.TestCase):
             subprocess.run([sys.executable, os.path.join(HERE, "dot2excalidraw.py"), "--into", out], input=DOT, text=True, check=True, cwd=repo)
             with open(out) as f:
                 self.assertEqual(json.load(f)["appState"]["herdr_repos"], tag)  # once, not twice
+
+
+class GitSettingsTest(unittest.TestCase):
+    def test_git_here_starts_no_background_maintenance_and_reads_no_outside_config(self):
+        get = lambda key: subprocess.run(["git", "config", "--get", key], cwd=tempfile.gettempdir(), capture_output=True, text=True).stdout.strip()
+        self.assertEqual([get("maintenance.auto"), get("gc.auto")], ["false", "0"])
+        self.assertEqual(sorted(k for k in os.environ if k.startswith("GIT_")), ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"])
+        self.assertEqual(os.environ["GIT_CONFIG_NOSYSTEM"], "1")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,13 @@ import unittest
 from unittest import mock
 from datetime import datetime, timezone
 
+# Git started here, by a test or by the code it tests, reads only this config: none of the machine's, and no
+# background maintenance (a commit can start it, and on a Mac it can crash in a folder a test has already deleted).
+GITCONFIG = os.path.join(tempfile.mkdtemp(), "gitconfig")
+with open(GITCONFIG, "w") as f: f.write("[maintenance]\n auto = false\n[gc]\n auto = 0\n[init]\n defaultBranch = main\n")
+for k in [k for k in os.environ if k.startswith("GIT_")]: del os.environ[k]
+os.environ.update(GIT_CONFIG_GLOBAL=GITCONFIG, GIT_CONFIG_NOSYSTEM="1")
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan  # noqa: E402
 
@@ -364,6 +371,7 @@ class OutputTest(unittest.TestCase):
         self.repo = tempfile.mkdtemp()
         g = lambda *a: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True)
         g("init", "-q"); g("config", "user.email", "me@example.com"); g("config", "user.name", "me")
+        g("config", "maintenance.auto", "false"); g("config", "gc.auto", "0")  # a commit starts nothing in the background
         with open(os.path.join(self.repo, "a.txt"), "w") as f: f.write("1\n2\n3\n")
         g("add", "."); g("commit", "-qm", "one")
         with open(os.path.join(self.repo, "b.txt"), "w") as f: f.write("x\ny\n")
@@ -379,6 +387,14 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(sorted((c["add"], c["del"]) for c in again), [(2, 0), (3, 0)])
         self.assertEqual(kept2, kept)
         self.assertFalse(any("show" in call.args[0] for call in run.call_args_list))  # nothing diffed the second time
+
+
+class GitSettingsTest(unittest.TestCase):
+    def test_git_here_starts_no_background_maintenance_and_reads_no_outside_config(self):
+        get = lambda key: subprocess.run(["git", "config", "--get", key], cwd=tempfile.gettempdir(), capture_output=True, text=True).stdout.strip()
+        self.assertEqual([get("maintenance.auto"), get("gc.auto")], ["false", "0"])
+        self.assertEqual(sorted(k for k in os.environ if k.startswith("GIT_")), ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"])
+        self.assertEqual(os.environ["GIT_CONFIG_NOSYSTEM"], "1")
 
 
 if __name__ == "__main__":
