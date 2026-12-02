@@ -7,7 +7,7 @@ import { hostile } from "./hostile-setup.js";
 import { words } from "../sidebar-setup.js";
 import { readHover } from "../spaces-plus/git-hover.js";
 import { SAFE_DIFF, diffOf } from "./changes-lib.js";
-import { READ } from "./git-read.js";
+import { READ, isMergeCheck } from "./git-read.js";
 
 const real = realGit(), { home, run, git, put, config, repo, commit, program, ran, forget } = real;
 const { person, asPerson, clone } = hostile(real);
@@ -320,12 +320,13 @@ describe("READ's safe.bareRepository=explicit, on every read that Changes and th
     const facts = await readHover(async (args) => { asked.push(args); return run(dir, [...READ, ...args]); }, { cache: new Map(), sleep: () => new Promise(() => {}) }).catch((e) => e.message);
     return { asked, facts };
   };
-  const CARD = ["status", "symbolic-ref", "rev-parse", "rev-list", "log", "merge-tree"];
+  const name = (args) => (isMergeCheck(args) ? "merge-tree" : args[0]);
+  const CARD = ["status", "symbolic-ref", "rev-parse", "rev-list", "log", "hash-object", "merge-tree"];
 
   test.each([...Object.entries(PLACES), ["a repo with no commits", unborn]])("in %s, each gives the same code and output without it", async (place, dir) => {
     makePlaces();
     const { asked, facts } = await card(dir);
-    expect([...new Set(asked.map(([command]) => command))]).toEqual(dir === unborn ? CARD.slice(0, -1) : CARD);
+    expect([...new Set(asked.map(name))]).toEqual(dir === unborn ? CARD.slice(0, -2) : CARD);
     if (dir !== unborn) expect(facts).toMatchObject({ push: expect.any(Number), behind: 1, conflict: { files: 1 }, status: { changed: expect.any(Number), fresh: 1 } });
     await openReal(dir);
     for (const { file } of d().files) await reads(dir, file);
@@ -336,8 +337,15 @@ describe("READ's safe.bareRepository=explicit, on every read that Changes and th
   test("in a bare repo, Git refuses each of them in its own words: Changes shows them, and the card has no facts", async () => {
     makePlaces();
     const words = `fatal: cannot use bare repository '${bare}' (safe.bareRepository is 'explicit')`;
-    for (const args of [["rev-parse", "--show-toplevel"], ["status"], ["worktree", "list", "--porcelain"], ...(await card(top)).asked])
+    const asked = (await card(top)).asked, merges = asked.filter(isMergeCheck), before = everything(bare);
+    expect(merges.length).toBe(2);
+    // hash-object needs no repository, so Git runs it in a bare one, and it writes nothing.
+    const others = asked.filter((args) => args[0] !== "hash-object");
+    for (const args of [["rev-parse", "--show-toplevel"], ["status"], ["worktree", "list", "--porcelain"], ...others])
       expect([args, run(bare, [...READ, ...args])]).toEqual([args, { code: 128, stdout: "", stderr: `${words}\n` }]);
+    const hash = asked.find((args) => args[0] === "hash-object");
+    expect(run(bare, [...READ, ...hash])).toEqual({ code: 0, stdout: "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n", stderr: "" });
+    expect(everything(bare)).toEqual(before);
     expect((await card(bare)).facts).toBe("git symbolic-ref exited 128");
     await open({ cwd: bare, exec: async (args, { cwd }) => run(cwd, args) });
     expect(says()).toEqual([words, "Try again"]);

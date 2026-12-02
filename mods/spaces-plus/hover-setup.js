@@ -4,7 +4,8 @@
 // does happen only when a test says so. So a test that sends one signal has every other one turned off.
 import { expect, setSystemTime } from "bun:test";
 import { stand, initCx, textBox } from "../stand-ins.js";
-import { READ } from "./git-read.js";
+import { READ, isMergeCheck } from "./git-read.js";
+export const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // the empty tree's ID that hash-object gives here
 const { default: Spaces } = await import("./main.js");
 
 // shop is a repo with a worktree in a space (checkout) and one in none (/w/tax). hotfix is a worktree, and twin a second
@@ -63,7 +64,8 @@ export function reply(args, cwd, on) {
   if (what.startsWith("rev-list --count")) return ok(`${f.behind}\n`);
   if (said[0] === "log") return ok(`${Math.floor(now / 1000) - 3600} ${f.subject}\n`);
   if (said[0] === "status") return ok(f.status);
-  if (said[0] === "merge-tree") return ok(f.merge === 1 && said.includes("--name-only") ? "tree\0a\0b\0" : "", f.merge);
+  if (what === "hash-object -t tree --no-filters /dev/null") return ok(`${EMPTY}\n`);
+  if (said[0] === `--attr-source=${EMPTY}` && isMergeCheck(said)) return ok(f.merge === 1 && said.includes("--name-only") ? "tree\0a\0b\0" : "", f.merge);
   throw new Error(`unexpected: git ${what}`);
 }
 
@@ -82,11 +84,11 @@ export async function start() {
     panes: () => [...SPACES.map(([id]) => ({ pane: `first-${id}`, tab: `t-${id}`, cwd: `/r/${id}` })), ...world.extra],
     exec: (command, args, { cwd, on, timeout }) => {
       if (drawing) throw new Error("read in a draw");
-      // Any --no-lazy-fetch is recorded, wherever it is, but only merge-tree's, just after READ, is taken off. reply()
-      // checks READ, but not every argument after it: log and status only by name, and merge-tree by that and
-      // --name-only. git-hover.test.js checks each command's exact arguments, without READ and --no-lazy-fetch.
+      // Any --no-lazy-fetch is recorded, wherever it is, but only a conflict check's, just after READ, is taken off.
+      // reply() checks READ, but not every argument after it: log and status only by name, and merge-tree by its
+      // --attr-source and --name-only. git-hover.test.js checks each command's exact arguments, without READ and --no-lazy-fetch.
       const lazy = args.includes("--no-lazy-fetch");
-      const taken = args[READ.length] === "--no-lazy-fetch" && args[READ.length + 1] === "merge-tree";
+      const taken = args[READ.length] === "--no-lazy-fetch" && isMergeCheck(args.slice(READ.length + 1));
       const rest = taken ? [...args.slice(0, READ.length), ...args.slice(READ.length + 1)] : args;
       world.execs.push({ command, args: rest.slice(READ.length), cwd, on, timeout, lazy });
       return Promise.all([gates[`${cwd} ${rest[READ.length]}`], gates[cwd]]).then(() => reply(rest, cwd, on));

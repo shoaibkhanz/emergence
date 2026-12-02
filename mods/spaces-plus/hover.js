@@ -8,6 +8,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, Popup } from "gpui-base";
 import { agents, exec, layout, panes, settings, shared, spaces } from "herdr";
 import { cardParts, readHover, readArgs } from "./git-hover.js";
+import { isMergeCheck } from "./git-read.js";
 import { sidebarHidden } from "./keyboard.js";
 import { OVER } from "./keyboard-lib.js";
 import { card } from "./card.js";
@@ -213,8 +214,8 @@ export const hover = {
   // between them, so a slow one never holds this one up and no place is read twice at once. If that's busy, the hover
   // there is when it's free reads then: there's only ever one, so nothing is queued. A read isn't over until all its
   // commands are, whatever fails: status and the conflict check can outlast its answer. A failed read starts no new
-  // commands, except the second part of a conflict check already running (merge-tree: only a check that began before the
-  // failure can ask for one), so the cache gets its number of files.
+  // commands, except the merge-tree calls of a conflict check already running (only a check that began before the
+  // failure can ask for them), so the cache gets its answer and number of files.
   // Conflict checks are kept for each repo on each machine. One set isn't safe for them all: a Git too old to check
   // counts as no conflict, and a slow machine's check would keep the others waiting.
   startRead(cx) {
@@ -224,8 +225,9 @@ export const hover = {
     const cache = keep(this.conflicts, repo, this.conflicts.get(repo) ?? new Map()), commands = [];
     let failed = false;
     const git = (args) => {
-      if (failed && args[0] !== "merge-tree") throw new Error("this read has failed");
-      const command = exec("git", readArgs(args), { cwd, on, ...(args[0] !== "merge-tree" && { timeout: COMMAND_LIMIT }) });
+      const merge = isMergeCheck(args);
+      if (failed && !merge) throw new Error("this read has failed");
+      const command = exec("git", readArgs(args), { cwd, on, ...(!merge && { timeout: COMMAND_LIMIT }) });
       commands.push(command.catch(() => {})); // only to know it's over: readHover deals with its failure
       return command;
     };
