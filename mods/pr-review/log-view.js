@@ -67,7 +67,7 @@ export const logView = {
     const c = this.changesPane, log = this.log;
     if (!c.cur) return this.logNone(t);
     if (!log?.data) {
-      if (log?.error && !log.loading) return this.quiet(t, shown(log.error),this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
+      if (log?.error && !log.loading) return this.quiet(t, shown(log.error), this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
       return this.quiet(t, "Loading the log…");
     }
     const states = agentStates(log.data.worktrees ?? [], c.cur.id.machine);
@@ -83,7 +83,7 @@ export const logView = {
   // No worktree yet: why, as Changes says it.
   logNone(t) {
     const { home, lanes } = this.changesPane;
-    if (home?.error) return this.quiet(t, shown(home.error),this.button(t, "log-retry", "Try again", (cx) => this.refreshChanges(cx)));
+    if (home?.error) return this.quiet(t, shown(home.error), this.button(t, "log-retry", "Try again", (cx) => this.refreshChanges(cx)));
     return this.quiet(t, home?.none ?? (lanes.folder.busy ? "Loading the log…" : "Focus a terminal in a git repository to see its log."));
   },
 
