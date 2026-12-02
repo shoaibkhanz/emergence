@@ -53,6 +53,23 @@ test("a search that's waiting when the pane moves never runs", async () => {
   expect([logRuns().filter(({ args }) => args.at(-1) === "abcd^{commit}").length, view.logUi.find, note()]).toEqual([0, null, null]);
 });
 
+test("a search's answer that comes after the pane moves is dropped", async () => {
+  await goLog();
+  const slow = hold();
+  w.logGit = { resolve };
+  await pick("log");
+  w.logHold = (name) => (name === "resolve" ? slow : undefined);
+  view.logUi.query.set_value("abcd");
+  await press("log-goto");
+  expect(logRuns().filter(({ args }) => args.at(-1) === "abcd^{commit}").length).toBe(1);
+  w.cwd = "/r/other";
+  await show();
+  w.logHold = null;
+  slow.answer();
+  await show(); await show();
+  expect([view.logUi.goto, view.log.picked === FOUND, view.logUi.error, view.log.filter.text, note()]).toEqual([null, false, null, "", null]);
+});
+
 const many = (n) => Array.from({ length: n }, (_, i) => `${[ID(i + 1), i + 1 < n ? ID(i + 2) : "", "ann", "2026-12-01T10:00:00Z", "2026-12-01T10:00:00Z", i ? "" : "HEAD -> refs/heads/main", "", `c${i}`].join("\0")}\0`).join("");
 test.each([[1500, [1499], null], [2500, [], "That commit isn't in this list."]])("Load more from the note: commit %i is picked and scrolled to once it's listed, else the note stays", async (n, scrolls, after) => {
   await goLog();
