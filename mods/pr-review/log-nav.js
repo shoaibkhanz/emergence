@@ -166,16 +166,16 @@ export const logNav = {
   navFrame(t, log, body, states) {
     const layout = this.logLayout();
     if (layout === "commit" || layout === "file") {
-      return v_flex().flex_1().min_w(0).min_h(0)
+      return v_flex().flex_1().min_w(0).min_h(0).h_full()
         .child(h_flex().id("log-drill").flex_none().h(36).px(8).items_center().border_b(1).border_color(t.border)
           .child(this.iconBtn("log-back", "chevron-left", "Back", () => this.navBack())))
         .child(this.detailPane(t, layout === "commit" ? "tree" : "file"));
     }
     if (this.panel) return body;
     const list = this.navList(t, log, states);
-    if (layout === "list") return v_flex().flex_1().min_w(0).min_h(0).child(list.h(LIST_H).border_b(1)).child(body);
+    if (layout === "list") return v_flex().flex_1().min_w(0).min_h(0).h_full().child(list.h(LIST_H).border_b(1)).child(body);
     const details = layout === "three" ? this.detailPane(t, "head") : null;
-    return h_flex().flex_1().min_w(0).min_h(0).child(list.w(LIST_W).border_r(1)).child(body)
+    return h_flex().flex_1().min_w(0).min_h(0).h_full().items_stretch().child(list.w(LIST_W).border_r(1)).child(body)
       .when(Boolean(details), (el) => el.child(details.w(DETAILS_W).flex_none()));
   },
 

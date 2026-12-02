@@ -35,11 +35,19 @@ def out(v):
 name = git("remote", "get-url", "origin").strip().rstrip("/").split("/")[-1].removesuffix(".git")
 head = git("rev-parse", BRANCH).strip()
 who = lambda n: {"login": n}
+
+
+def merge_of(oid):
+    """The merge on main that brought in this commit: the one with it as a later parent."""
+    return next((l.split()[0] for l in git("log", "--merges", "--format=%H %P", "main").splitlines() if oid in l.split()[2:]), "")
+
+
 rows = [(42, "Validate the delivery address", "OPEN", BRANCH, "maya", 18, 2, "2026-11-29T00:50:00Z"),
         (41, "Round tax once, on the basket", "OPEN", "fix/tax-rounding", "sam", 24, 9, "2026-11-28T17:20:00Z"),
         (39, "Remember the basket for 30 days", "MERGED", "feat/basket", "maya", 61, 12, "2026-11-27T11:05:00Z")] if name == "acme-shop" else []
 prs = [{"number": n, "title": t, "state": s, "isDraft": False, "author": who(a), "additions": add, "deletions": rm, "updatedAt": at,
-        "headRefName": b, "baseRefName": "main", "headRefOid": head if b == BRANCH else "0" * 40, "url": "", "reviewDecision": ""}
+        "headRefName": b, "baseRefName": "main", "headRefOid": git("rev-parse", "--verify", "-q", b).strip() or "0" * 40, "url": "", "reviewDecision": "",
+        **({"mergeCommit": {"oid": merge_of(git("rev-parse", "--verify", "-q", b).strip())}} if s == "MERGED" else {})}
        for n, t, s, b, a, add, rm, at in rows]
 
 

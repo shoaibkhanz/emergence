@@ -183,7 +183,7 @@ test("readLog: an empty repo, an unborn HEAD beside other branches, and a detach
   const two = commit("two");
   g("switch", "-q", "--orphan", "new");
   const orphan = await read(dir); // toMatchObject takes any set for `unpushed`, so it's compared with toEqual
-  expect([orphan.rows.map(({ oid }) => oid), orphan.unpushed, orphan.mainTip]).toEqual([[two, one], new Set([two]), one]);
+  expect([orphan.rows.map(({ oid }) => oid), orphan.unpushed, orphan.mainTip]).toEqual([[two, one], new Set([two]), two]); // local main
   expect(orphan.base).toEqual({ ref: "refs/remotes/origin/main", name: "main", oid: one }); // the default branch, for a window's list
 
   g("switch", "-q", "--detach", "main");

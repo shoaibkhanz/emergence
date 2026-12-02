@@ -201,6 +201,14 @@ async function findCommits(git, argsFor, limit, agent, pause) {
   }
 }
 
+// Where lane 0 starts: the local default branch, as this log's labels have it, if it's listed; else `base` if it's
+// listed; else null. `base` stays the remote's, for how far each branch is behind.
+function mainTipOf(commits, base) {
+  if (!base) return null;
+  const local = base.ref.startsWith("refs/remotes/") && commits.find(({ refs }) => refs.some(({ kind, name }) => kind === "branch" && name === base.name));
+  return local ? local.oid : commits.some(({ oid }) => oid === base.oid) ? base.oid : null;
+}
+
 // The log's rows and their lanes. `pause` must start a new turn of JavaScript (in Herdr, `() => cx.sleep(0)`), as Herdr
 // stops a turn at 500 ms. It rejects unless the whole list came back. Whatever else it can't be sure of is left out:
 // `unpushed` is empty, and `mainTip`, the default branch's newest commit, is null (as it is when it's not in the rows).
@@ -223,7 +231,7 @@ export async function readLog(given, filter, limit, pause, worktrees = []) {
   const { found, stopped } = await findCommits(git, argsFor, limit, filter.agent, pause);
   const commits = found.slice(0, limit);
   const [unpushed, base] = await allEnded([readUnpushed(git, head, heads, before), defaultBase(git)]);
-  const mainTip = commits.some(({ oid }) => oid === base?.oid) ? base.oid : null;
+  const mainTip = mainTipOf(commits, base);
   const listed = new Set(commits.map(({ oid }) => oid));
   const changed = !lines ? [] : refs.length ? worktrees.filter(({ head: oid }) => listed.has(oid)) : worktrees;
   const rows = withUncommitted(commits, changed);

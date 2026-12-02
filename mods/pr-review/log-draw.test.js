@@ -72,6 +72,14 @@ test("main is the first lane, a merge is a ring with a muted subject, and uncomm
   expect(layers(wip).flatMap(([, path]) => path.ops).filter(([op]) => op === "line_to")).toContainEqual(["line_to", 25, 28]);
 });
 
+// Local main has a commit origin/main doesn't: lane 0 starts from it. With no local main listed, from origin/main.
+test.each([["HEAD -> refs/heads/main", ID(1), 0], ["HEAD", ID(2), 1]])("lane 0 starts from local main, else origin/main; the base for behind stays origin/main (%s)", async (refs, tip, first) => {
+  const log = [[ID(1), [ID(2)], refs, "Not pushed yet"], [ID(2), [ID(3)], "refs/remotes/origin/main", "Pushed"], [ID(3), [], "", "First"]];
+  await open({ log: () => log.map(commit).join(""), "symbolic-ref": "refs/remotes/origin/main\n",
+    resolve: ({ args }) => ({ code: 0, stdout: `${args.at(-1) === "refs/remotes/origin/main^{commit}" ? ID(2) : ""}\n`, stderr: "" }) });
+  expect([view.log.data.mainTip, view.log.data.base.oid, view.log.data.lanes.map(({ at }) => at)]).toEqual([tip, ID(2), [first, 0, 0]]);
+});
+
 test("the eighth place is dimmed, and stands for every lane after it", async () => {
   const tips = Array.from({ length: 10 }, (_, i) => [ID(100 + i), [ID(1)], `refs/heads/b${i}`, `b${i}`]);
   await open({ log: () => [...tips, [ID(1), [], "HEAD -> refs/heads/main"]].map(commit).join("") });

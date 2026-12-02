@@ -513,8 +513,7 @@ and has the limits about remotes, symbolic refs, submodules and inner worktrees:
 
 ## GitLab in Pull requests
 
-GitLab:
-`glab api --paginate --output ndjson` for reads (plain `--paginate` glues pages as `][`), no `--paginate` on writes;
+GitLab: `glab api --paginate --output ndjson` for reads (plain `--paginate` glues pages as `][`), no `--paginate` on writes;
 a line comment POSTs `position` as one JSON value with `old_line` and/or `new_line` (both on an unchanged line),
 base/start SHAs from the MR version its head belongs to (`versions`), and a range as `line_range` whose ends carry
 `old_line`/`new_line`, the line's type and its line code (`sha1(path)_<old>_<new>`, each number the line's place on
@@ -721,9 +720,10 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   requests for their labels, then the open ones (30 s) for labels, the Branch menu's Pull requests group (picked by a
   branch here at the head; else not clickable) and a window's list. It gives Open on the web; no step for 35 s is lost.
 - **Drawing** (`log-draw.js`, `lanes` in `log-lib.js`). Rows are 28 px, drawn only on screen (`v_virtual_list`).
-  - Lane 0 is only for the default branch while its newest commit is listed. A branch keeps its lane down to the
-    commit it joins, and only a commit's first 64 different parents get lines. Only 8 places are drawn: the last, dimmed,
-    stands for every lane past it, so a row's work never depends on how many lanes are open.
+  - Lane 0 is only for the default branch while its newest commit is listed: the local branch's, else the remote's.
+    "N behind" is still counted from the remote's. A branch keeps its lane down to the commit it joins, and only a
+    commit's first 64 different parents get lines. Only 8 places are drawn: the last, dimmed, stands for every lane past
+    it, so a row's work never depends on how many lanes are open.
   - Lane colours are `#d6d6da`, then `#92b4ff`, `#c3a5cc` and `#8dc0b6` in turn on a dark background, else the theme's
     `foreground`, `ansi4`, `ansi5` and `ansi6`. A merge is a ring with a muted subject. An uncommitted row's ring and
     lines are dashed.
@@ -766,6 +766,7 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   folder is the worktree's own files, and not in one named `.git` or under `.git/modules` or `.git/worktrees`. `status`
   runs Git in submodules, as `git status` does. A swap between commands isn't caught, and a log opened where Git reads
   another repo (inside a committed Git folder, say) shows that repo's answers.
+- The diff's font can draw ligatures ("=======" as ≡≡=): `font_ligatures` is for terminals; no text API turns them off.
 - GitLab shows no merged pull request labels. Only GitHub's newest 100 merged ones, and 100 open ones, are labelled.
 - A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
   be lost at 35 s while the second still runs, and a Refresh then starts another beside it.

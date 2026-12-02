@@ -2,7 +2,7 @@
 // (log-live-setup.js, tabs-setup.js): what's read and when, what's drawn, and its actions.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, failed, hold, begin, end } from "./changes-setup.js";
-import { byId, val, words } from "../sidebar-setup.js";
+import { byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { draw, key } from "./tabs-setup.js";
 import { ID, commits, status, patch, goLog, logExec, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
 import { READ } from "./git-read.js";
@@ -37,6 +37,16 @@ test("nothing is read for the commit the log picks by itself; a person's pick sh
   expect(detail()).toEqual(expect.arrayContaining(["Subject line", "The body.", "On b, main, origin/main", "diff 03 02", "a.js"]));
   const diff = logRuns(n).find(({ args }) => args.includes("diff")).args;
   expect([READ.every((option, i) => diff[i] === option), diff.slice(-3)]).toEqual([true, [ID(3), ID(2), "--"]]);
+});
+
+// Only the message's body may give way: its subject, author and branches keep their height.
+test("with a message body, the head's other lines never shrink, and the body scrolls under 160 px", async () => {
+  await open();
+  await click(ID(2));
+  const lines = inside(inside(byId(draw(), "log-detail"))[0]), message = lines.find((el) => val(el, "id") === "log-message");
+  expect(lines.map((el) => val(el, "id") ?? words(el)[0])).toEqual(["Subject line", "log-message", "log-by", "On main"]);
+  expect(lines.filter((el) => el !== message).map((el) => calls(el, "flex_none").length)).toEqual([1, 1, 1]);
+  expect([val(message, "max_h"), calls(message, "overflow_y_scrollbar").length, calls(message, "flex_none").length]).toEqual([160, 1, 0]);
 });
 
 test("Copy writes the full ID, and Open on the web opens the loaded project's page for it; with no forge there's no Open", async () => {

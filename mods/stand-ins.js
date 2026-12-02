@@ -6,11 +6,14 @@ import { mock } from "bun:test";
 
 // An element takes any call and is itself; its calls are kept in el.calls, after what made it (["svg", path]). The text
 // given to a child() is kept in stand.said too, and when() draws what it adds if its condition holds, as Herdr's does.
+// A size or style call given no value throws, as Herdr's does ("expected a number, got nil").
 let lastId, inRows = false;
+const SIZED = /^(flex_(grow|shrink)|opacity|[wh]|size|gap(_[xy])?|[pm][xytblr]?|rounded(_[tblr]{1,2})?|text_size|(min|max)_[wh]|border(_[tblrxy])?|left|top|right|bottom|line_height)$/;
 const make = (...made) => {
   const calls = [made];
   const el = new Proxy(() => el, { get: (_t, k) => k === "calls" ? calls : (...a) => {
     if (inRows && /^on_/.test(k)) throw new Error(`${k}() in a virtual list's row: use on_item_click on the list`);
+    if (SIZED.test(k) && a[0] == null) throw new Error(`${k}() expected a number, got nil`);
     calls.push([k, ...a]);
     if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
     if (k === "id") lastId = a[0];

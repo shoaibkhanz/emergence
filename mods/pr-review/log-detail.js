@@ -271,7 +271,7 @@ export const detailView = {
     const co = row.coAuthors ?? [], named = co.slice(0, NAMES).map((value) => shown(value.split("<", 1)[0].trim() || value)); // a name, else its email
     const by = `${shown(row.author)}${co.length ? ` with ${named.join(", ")}${co.length > NAMES ? ` and ${co.length - NAMES} more` : ""}` : ""}`;
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
-      .child(h_flex().gap(8).items_center()
+      .child(h_flex().flex_none().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().font_medium().child(shown(subject) || "No message"))
         .child(div().flex_none().text_size(12).text_color(t.dim).child(row.oid.slice(0, 7)))
         .child(this.iconBtn("log-copy", "copy", "Copy the commit's ID", (cx) => cx.write_to_clipboard(row.oid)))
@@ -279,8 +279,8 @@ export const detailView = {
         .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx))))
       .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
-      .child(div().id("log-by").min_w(0).truncate().text_size(12).text_color(t.dim).child(by))
-      .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(on));
+      .child(div().id("log-by").flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(by))
+      .child(div().flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(on));
   },
 
   detailTabs(t, want, info, view) {
@@ -309,6 +309,6 @@ export const detailView = {
     const tree = !["tree", "file"].includes(part) && !this.narrow && d.files.length > 1;
     return v_flex().flex_1().min_h(0)
       .when(Boolean(got.note), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
-      .child(h_flex().flex_1().min_h(0).when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
+      .child(h_flex().flex_1().min_h(0).items_stretch().when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
   },
 };
