@@ -53,6 +53,21 @@ test("a search that's waiting when the pane moves never runs", async () => {
   expect([logRuns().filter(({ args }) => args.at(-1) === "abcd^{commit}").length, view.logUi.find, note()]).toEqual([0, null, null]);
 });
 
+const many = (n) => Array.from({ length: n }, (_, i) => `${[ID(i + 1), i + 1 < n ? ID(i + 2) : "", "ann", "2026-12-01T10:00:00Z", "2026-12-01T10:00:00Z", i ? "" : "HEAD -> refs/heads/main", "", `c${i}`].join("\0")}\0`).join("");
+test.each([[1500, [1499], null], [2500, [], "That commit isn't in this list."]])("Load more from the note: commit %i is picked and scrolled to once it's listed, else the note stays", async (n, scrolls, after) => {
+  await goLog();
+  const far = ID(n), scrolled = [];
+  w.logGit = { log: ({ args }) => many(Math.min(3000, Number(args.find((a) => a.startsWith("--max-count=")).slice(12)))),
+    resolve: ({ args }) => (args.at(-1) === `${far.slice(0, 8)}^{commit}` ? { code: 0, stdout: `${far}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "" }) };
+  await pick("log");
+  view.logUi.scroll = { scroll_to_item: (i) => scrolled.push(i) };
+  view.logUi.query.set_value(far.slice(0, 8));
+  await press("log-goto");
+  expect([view.log.picked === far, note()]).toEqual([false, "That commit isn't in this list."]);
+  await press("log-missing-more");
+  expect([view.log.data.rows.length, view.log.picked === far, note(), scrolled]).toEqual([2000, after === null, after, scrolls]);
+});
+
 test("Go to's commit is scrolled to once it's listed and picked, after the read, never by a draw", async () => {
   await goLog();
   const at = ID(2).slice(0, 7);

@@ -102,7 +102,8 @@ export const logView = {
     if (data.stopped) notes.push(note("log-stopped", "Searched the newest 10,000 commits. There are more.", t.muted));
     if (lu.goto && !log.loading && !data.rows.some(({ oid }) => oid === lu.goto)) {
       notes.push(note("log-missing", "That commit isn't in this list.", t.muted, [
-        ...(data.more && log.limit < 10000 ? [this.link(t, "log-missing-more", "Load more", (cx) => this.setLog({ limit: log.limit + 1000 }, cx))] : []),
+        // the read keeps the pick only if it's listed, and then it's scrolled to (logReveal)
+        ...(data.more && log.limit < 10000 ? [this.link(t, "log-missing-more", "Load more", (cx) => this.setLog({ limit: log.limit + 1000, picked: lu.goto }, cx))] : []),
         this.link(t, "log-missing-clear", "Clear filters", (cx) => this.logClear(cx))]));
     }
     return notes;
