@@ -353,6 +353,22 @@ test("under 760 it drills down: the list over the log, then a commit with its fi
   expect(Boolean(byId(frame(), "log-back"))).toBe(true);
 });
 
+test("under 760, an arrow at the file level shows Loading… until the next commit is read, then its file; never an empty pane", async () => {
+  await win(700);
+  await click(ID(2));
+  await press("tree-0");
+  const held = hold();
+  w.logHold = (name) => (name === "show" ? held : undefined);
+  view.key({ key: "down", modifiers: {} }, cx);
+  await show();
+  expect([view.log.picked, view.logUi.level, inside(frame()).filter((child) => !child).length, words(frame())])
+    .toEqual([ID(3), "file", 0, ["Loading the commit…"]]);
+  w.logHold = undefined;
+  held.answer();
+  await show();
+  expect([inside(frame()).filter((child) => !child).length, Boolean(byId(frame(), "diff")), byId(frame(), "files")]).toEqual([0, true, undefined]);
+});
+
 test("the window keeps the details' loading and error states, and Try again, in its own column", async () => {
   await win(1300);
   w.logGit.show = { code: 128, stdout: "", stderr: "fatal: bad object" };
