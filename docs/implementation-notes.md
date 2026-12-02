@@ -721,7 +721,8 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   requests for their labels, then the open ones (30 s) for labels, the Branch menu's Pull requests group (picked by a
   branch here at the head; else not clickable) and a window's list. It gives Open on the web; no step for 35 s is lost.
 - **Drawing** (`log-draw.js`, `lanes` in `log-lib.js`). Rows are 28 px, drawn only on screen (`v_virtual_list`).
-  - Lane 0 is only for the default branch while its newest commit is listed. A branch keeps its lane down to the
+  - Lane 0 is only for the default branch while its newest commit is listed: the local branch's, else the remote's.
+    "N behind" is still counted from the remote's default branch. A branch keeps its lane down to the
     commit it joins, and only a commit's first 64 different parents get lines. Only 8 places are drawn: the last, dimmed,
     stands for every lane past it, so a row's work never depends on how many lanes are open.
   - Lane colours are `#d6d6da`, then `#92b4ff`, `#c3a5cc` and `#8dc0b6` in turn on a dark background, else the theme's
