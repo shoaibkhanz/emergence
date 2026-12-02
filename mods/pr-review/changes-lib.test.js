@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { agentIn } from "../spaces-plus/lib.js";
-import { parseChanges, keepTicks, gitState, agentsIn, firstLine, complete, tooMany, diffOf, drawnDiff } from "./changes-lib.js";
+import { parseChanges, agentsIn, firstLine, complete, tooMany, diffOf, drawnDiff } from "./changes-lib.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 const flat = (out) => parseChanges(out).files.map((f) => [f.letter, f.path, f.untracked]);
@@ -16,16 +16,6 @@ test("parseChanges: letters, conflicts first, and names kept exactly", () => {
 test("parseChanges: stops at 1,000 files and says so", () => {
   const many = parseChanges(Z(...Array.from({ length: 1001 }, (_, i) => `? f${i}`)));
   expect([many.files.length, many.limited]).toEqual([1000, true]);
-});
-test("ticks: none at first, kept while listed, and new files stay unticked", () => {
-  const files = (...paths) => paths.map((path) => ({ path }));
-  expect([...keepTicks(new Set(), files("a"))]).toEqual([]);
-  expect([...keepTicks(new Set(["a", "gone"]), files("a", "new"))]).toEqual(["a"]);
-});
-test("gitState: a rebase comes before the cherry-pick it runs", () => {
-  expect(gitState({ merge: true, rebase: true })).toBe("rebase");
-  expect([gitState({}), gitState({ merge: true }), gitState({ rebase: true, pick: true }), gitState({ pick: true }), gitState({ revert: true })])
-    .toEqual([null, "merge", "rebase", "cherry-pick", "revert"]);
 });
 
 test("parseChanges: paths are kept exactly, whatever is in them", () => {
@@ -109,27 +99,6 @@ test("parseChanges: gives fresh objects and leaves its input alone", () => {
   expect(out).toBe(copy);
   expect(a.files).not.toBe(b.files);
   expect(a.files[0]).not.toBe(b.files[0]);
-});
-
-test("keepTicks: only paths still listed, a new Set, input untouched, odd files count as empty", () => {
-  const ticked = new Set(["a", "gone", "b"]);
-  const kept = keepTicks(ticked, [{ path: "a" }, { path: "b" }, { path: "new" }]);
-  expect([...kept]).toEqual(["a", "b"]);
-  expect(kept).not.toBe(ticked);
-  expect([...ticked]).toEqual(["a", "gone", "b"]);
-  for (const files of [undefined, null, "a", 5, {}, []]) expect([...keepTicks(new Set(["a"]), files)]).toEqual([]);
-  expect([...keepTicks(new Set(["a"]), [null, undefined, {}, { path: "a" }])]).toEqual(["a"]);
-  expect(keepTicks(ticked, [{ path: "a" }])).not.toBe(ticked);
-});
-
-test("gitState: rebase, merge, cherry-pick, revert, in that order, truthy only", () => {
-  expect(gitState({ merge: true, rebase: true, pick: true, revert: true })).toBe("rebase");
-  expect(gitState({ merge: true, pick: true, revert: true })).toBe("merge");
-  expect(gitState({ pick: true, revert: true })).toBe("cherry-pick");
-  expect(gitState({ revert: true })).toBe("revert");
-  expect([gitState(), gitState(null), gitState(undefined), gitState({ rebase: 0, merge: "", pick: null, revert: false })]).toEqual([null, null, null, null]);
-  expect(gitState({ rebase: 1 })).toBe("rebase");
-  expect(gitState({ merge: "x" })).toBe("merge");
 });
 
 test("parseChanges: files called __proto__ and constructor are files like any other", () => {

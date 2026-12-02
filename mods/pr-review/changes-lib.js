@@ -58,18 +58,6 @@ export function parseChanges(out) {
   return { oid, branch, files: all.slice(0, MAX_FILES), limited: all.length > MAX_FILES };
 }
 
-// A new Set of the ticked paths that are still listed.
-export function keepTicks(ticked, files) {
-  const listed = new Set(Array.isArray(files) ? files.map((f) => f?.path) : []);
-  return new Set([...(ticked ?? [])].filter((p) => listed.has(p)));
-}
-
-// A rebase comes first: `rebase -r` can stop at a merge, and a rebase also runs cherry-picks.
-export function gitState(state) {
-  const { merge, rebase, pick, revert } = state ?? {};
-  return rebase ? "rebase" : merge ? "merge" : pick ? "cherry-pick" : revert ? "revert" : null;
-}
-
 const holds = (top, folder) => `${folder}/`.startsWith(`${top.replace(/\/+$/, "")}/`);
 const machineOf = ({ address }) => { const [machine, ...rest] = String(address ?? "").split("/"); return rest.length ? machine : null; };
 
