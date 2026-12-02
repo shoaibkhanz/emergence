@@ -462,3 +462,16 @@ test("a PR's header: Compare branches is in the second row, and the left column 
   expect([byId(first, "pr-compare") !== undefined, byId(second, "pr-compare") !== undefined]).toEqual([false, true]);
   expect(calls(column, "overflow_hidden").length).toBe(1);
 });
+
+// The PR header's room is the panel less the 281 px list beside it. Under TIGHT the toggles and Compare branches draw
+// icons and numbers, their words moving into the tooltips.
+test.each([[920, 639, false], [921, 640, true]])("a PR's header at a panel of %i (room %i) draws words: %s", async (width, _room, words) => {
+  await start({ width });
+  await press(...OPEN);
+  const { says } = drawn(inside(rest(view.render(cx)))[0]);
+  expect(["6 files", "2 comments", "2 commits", "Compare branches"].map((w) => says.includes(w))).toEqual([words, words, words, words]);
+  if (words) return;
+  expect(says).toEqual(expect.arrayContaining(["6", "2", "[6 files: hide the file tree]", "[2 comments: the conversation: the description, comments on the PR and reviews]",
+    "[2 commits: commit history: review one commit at a time]", "[Open feat/7 against main in Compare branches, to swap them or pick another base]"]));
+  expect(drawn(inside(rest(view.render(cx)))[0]).ids).toContain("pr-compare");
+});

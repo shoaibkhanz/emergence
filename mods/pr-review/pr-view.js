@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { parseDiff, ago, fileTree } from "./lib.js";
-import { icon, field, git } from "./ui.js";
+import { icon, field, git, TIGHT } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
 
 export const prView = {
@@ -64,16 +64,19 @@ export const prView = {
     const side = !bare && this.side();
     const treeOn = side ? this.filesOpen : !bare && d.view !== "diff";
     const railBtn = this.iconBtn("rail-toggle", this.railOpen ? "panel-left-close" : "panel-left-open", this.railOpen ? "Hide pull requests  ⌘\\" : "Show pull requests  ⌘\\", () => (this.railOpen = !this.railOpen));
+    // the room the header has: the panel less the 281px list beside it
+    const compact = !this.narrow && (this.width ?? Infinity) - (this.railOpen && !bare ? 281 : 0) < TIGHT;
+    const nFiles = `${files.length} file${files.length === 1 ? "" : "s"}`;
     const stats = h_flex().flex_none().gap(12).items_center()
       .when(files.length > 0, (el) => el
         .child(this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0)))
         .child(h_flex().id("files-toggle").h(28).px(8).gap(4).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.muted)
-          .hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip(treeOn ? "Hide the file tree" : "Show the file tree")
+          .hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip(`${compact ? `${nFiles}: ` : ""}${treeOn ? (compact ? "hide" : "Hide") : (compact ? "show" : "Show")} the file tree`)
           .on_click((_e, cx) => { if (side) this.filesOpen = !treeOn; else d.view = treeOn ? "diff" : "files"; cx.notify(); })
           .child(icon(treeOn ? "chevron-down" : "chevron-right").size(14))
-          .child(`${files.length} file${files.length === 1 ? "" : "s"}`)))
-      .when(Boolean(d.talk), (el) => el.child(this.paneToggle(t, d, "talk")))
-      .when(d.commits?.length > 0, (el) => el.child(this.paneToggle(t, d, "commits")));
+          .child(compact ? String(files.length) : nFiles)))
+      .when(Boolean(d.talk), (el) => el.child(this.paneToggle(t, d, "talk", compact)))
+      .when(d.commits?.length > 0, (el) => el.child(this.paneToggle(t, d, "commits", compact)));
     const label = (text) => div().flex_none().text_size(13).text_color(t.muted).child(text);
     // The compare: its two branches get the whole top line (long names stay whole), what it holds and the counts the
     // line under. A PR: its title and state, then its branches and author, the counts beside.
@@ -106,7 +109,7 @@ export const prView = {
                 .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
                 .tooltip(`Open ${pr.headRefName} against ${pr.baseRefName} in Compare branches, to swap them or pick another base`)
                 .on_click((_e, cx) => this.comparePR(s, pr, cx))
-                .child(icon("git-compare").size(13)).child("Compare branches")))))
+                .child(icon("git-compare").size(13)).when(!compact, (x) => x.child("Compare branches"))))))
         .child(stats);
     const top = v_flex().flex_1().min_w(0).h_full().when(!bare, (el) => el.child(head))
       .when(!bare && local && Boolean(this.basePick), (el) => el.child(div().mx(12).mt(8).w(480).flex_none().rounded(8).overflow_hidden()
@@ -124,12 +127,14 @@ export const prView = {
   },
 
   // The header's Conversation and Commits buttons: each swaps the changes for its list, and back.
-  paneToggle(t, d, pane) {
+  paneToggle(t, d, pane, compact) {
     const talk = pane === "talk", n = talk ? d.talk.length - 1 : d.commits.length, on = d.pane === pane;
+    const word = `${n} ${talk ? "comment" : "commit"}${n === 1 ? "" : "s"}`;
+    const tip = on ? "Back to the changes" : talk ? "The conversation: the description, comments on the PR and reviews" : "Commit history: review one commit at a time";
     return h_flex().id(`${pane}-toggle`).h(28).px(8).gap(5).items_center().rounded(6).cursor_pointer().text_size(12)
       .when(on, (x) => x.bg(t.selected)).text_color(on || (!talk && d.commit) ? t.foreground : t.muted)
       .hover((x) => x.bg(t.hover).text_color(t.foreground))
-      .tooltip(on ? "Back to the changes" : talk ? "The conversation: the description, comments on the PR and reviews" : "Commit history: review one commit at a time")
+      .tooltip(compact ? `${word}: ${tip[0].toLowerCase()}${tip.slice(1)}` : tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         d.pane = on ? null : pane;
@@ -137,7 +142,7 @@ export const prView = {
         else if (!on) this.commitScroll.scroll_to_item(0); // opened, it starts at the top
         cx.notify();
       })
-      .child(icon(talk ? "message" : "git-commit").size(14)).child(`${n} ${talk ? "comment" : "commit"}${n === 1 ? "" : "s"}`);
+      .child(icon(talk ? "message" : "git-commit").size(14)).child(compact ? String(n) : word);
   },
 
   paneView(t, s, d) { return d.pane === "talk" ? this.talkView(t, s, d) : this.commitList(t, s, d); },
