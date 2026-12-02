@@ -233,6 +233,17 @@ describe("checks and conflicts on the open PR", () => {
     expect(numbers(n)).toEqual(["7"]);
   });
 
+  test("one at a time: while one is asked for, neither Refresh nor the 30 s asks for another", async () => {
+    const slow = ch.hold();
+    await opened({ [HEALTH]: slow });
+    await live.press("pr-refresh");
+    await live.later(35000);
+    expect(numbers(0)).toEqual(["7"]);
+    slow.answer(health());
+    await live.show();
+    expect(shows()).toEqual(["Checks passed"]);
+  });
+
   test("a failed request shows nothing, clears what showed, and breaks nothing else", async () => {
     await opened({ [HEALTH]: new Error("gh: HTTP 502") });
     expect([shows(), said().includes("Fix the tax"), said().includes("Compare branches"), ch.view.cur.diffs.get(7).files.length]).toEqual([[], true, true, 2]);
