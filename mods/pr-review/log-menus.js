@@ -4,13 +4,12 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { BLANK } from "./log-live.js";
-import { DATES } from "./log-lib.js";
+import { DATES, filterable, folderName } from "./log-lib.js";
 import { shown } from "./log-draw.js";
 import { field, icon } from "./ui.js";
 
 const MOST = 200; // items listed in a menu: typing narrows it
 const short = (ref) => ref.replace(/^refs\/(heads|remotes|tags)\//, "");
-const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
 
 export const logMenus = {
   // Changes some of the filter, and closes the menu.
@@ -63,9 +62,7 @@ export const logMenus = {
     const refItem = (group, ref, text, detail) => ({ group, text, detail, on: f.refs.includes(ref),
       pick: (cx) => this.logFilter({ refs: f.refs.includes(ref) ? f.refs.filter((r) => r !== ref) : [...f.refs, ref] }, cx) });
     const items = name === "branch" ? [
-      // Unknown worktrees are left out: their HEAD could be another repo's. A detached one is its whole commit ID.
-      ...(data.worktrees ?? []).filter(({ files, ref, head }) => files !== null && (ref || head))
-        .map(({ path, ref, head, files }) => refItem("Worktrees", ref ?? head, folderName(path), `${ref ? short(ref) : "detached"} · ${files ? `${files} file${files === 1 ? "" : "s"}` : "No changes"}`)),
+      ...filterable(data.worktrees).map(({ path, ref, head, files }) => refItem("Worktrees", ref ?? head, folderName(path), `${ref ? short(ref) : "detached"} · ${files ? `${files} file${files === 1 ? "" : "s"}` : "No changes"}`)),
       ...[["branch", "Branches"], ["remote", "Remotes"], ["tag", "Tags"]].flatMap(([kind, group]) => (data.branches ?? [])
         .filter((b) => b.kind === kind).map((b) => refItem(group, b.ref, b.name))),
     ] : name === "author" ? [

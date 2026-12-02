@@ -13,7 +13,7 @@ import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, exec, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
 import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
-import { FULL_ID } from "./log-lib.js";
+import { FULL_ID, filterable, folderName } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive } from "./log-live.js";
 import { ROW_H, shown, tip } from "./log-draw.js";
 import { NARROW, URGENT, mark, thousands } from "./ui.js";
@@ -31,7 +31,6 @@ const keep = (map, key, value) => {
   map.set(key, value);
   if (map.size > KEPT) map.delete(map.keys().next().value);
 };
-const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
 const title = (base, { files }) => `Would conflict with ${shown(base?.name)}${files ? `: ${files} file${files === 1 ? "" : "s"}` : ""}. Uncommitted changes aren't included.`;
 const lists = new WeakMap(); // each read's list, and what else it was made from
 
@@ -46,7 +45,7 @@ export function navRows({ worktrees, branches, prs, conflicts }) {
   const row = (group, name, filter, behind, more) => ({ group, name, behind: behind > 0 ? behind : null, conflict: null, state: null, filter, ...more });
   const kind = (k, group) => refs.filter((b) => b.kind === k).map((b) => row(group, b.name, b.ref, b.behind));
   return [
-    ...(worktrees ?? []).filter(({ files, ref, head }) => files !== null && (ref || head)).map(({ path, ref, head, state }) =>
+    ...filterable(worktrees).map(({ path, ref, head, state }) =>
       row("Worktrees", folderName(path), ref ?? head, ref ? behindOf.get(ref) : null, { conflict: conflicts.get(head) ?? null, state: state ?? null })),
     ...kind("branch", "Branches"),
     ...(prs ?? []).map(({ number, title: name, headRefOid }) => {

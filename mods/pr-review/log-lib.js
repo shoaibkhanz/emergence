@@ -77,7 +77,10 @@ const PREFIX = { branch: "refs/heads/", remote: "refs/remotes/", tag: "refs/tags
 const ICON = { branch: "git-branch", remote: "cloud", tag: "tag" };
 // title: its tooltip, one line or a list of them.
 const label = (icon, text, title, more) => ({ icon, text, strong: false, state: null, title, ...more });
-const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
+export const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
+// The worktrees a Branch filter can name: not unknown ones (their HEAD could be another repo's), and only with a branch
+// or a commit. A detached one is its whole commit ID.
+export const filterable = (worktrees) => (worktrees ?? []).filter(({ files, ref, head }) => files !== null && (ref || head));
 // A worktree's own label: its branch, or its folder's name when it's detached. `state` is its agent's, or none.
 const treeLabel = ({ path, ref, state }) => (ref
   ? label("folder-git-2", ref.slice(PREFIX.branch.length), [ref.slice(PREFIX.branch.length), `Checked out in ${path}`], { strong: true, state: state ?? null })
