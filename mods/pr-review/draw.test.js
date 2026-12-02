@@ -93,7 +93,7 @@ const ANSWERS = {
   "git log": `1111111aaa\tann\t${ago(30)}\tRound it\n2222222bbb\tbob\t${ago(3)}\tAdd b\n`,
   "git for-each-ref": [["heads/feat/7", 1], ["heads/main", 2], ["remotes/origin/HEAD", 2], ["remotes/origin/main", 26], ["heads/spike", 99]]
     .map(([ref, hours]) => `refs/${ref}\t${ago(hours)}\n`).join(""),
-  "gh repo view": { nameWithOwner: "acme/shop", defaultBranchRef: { name: "main" } },
+  "gh repo view": { nameWithOwner: "acme/shop", url: "https://github.com/acme/shop", defaultBranchRef: { name: "main" } },
   "gh pr list": PRS, "gh pr list --state all --limit 100 --search tax": [PRS[0]], "gh pr view 7": PRS[0], "gh pr diff 7": DIFF,
   "gh pr view 7 --json commits": { commits: [{ oid: "1111111aaa", messageHeadline: "Round it", authors: [{ login: "ann" }], committedDate: ago(30) },
     { oid: "2222222bbb", messageHeadline: "Add b", authors: [{ login: "bob" }], committedDate: ago(3) }] },
@@ -102,6 +102,14 @@ const ANSWERS = {
   "gh api -H Accept: application/vnd.github.raw": Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\n"),
 };
 const never = new Promise(() => {});
+// gh's own arguments: every command after the lookup names the repository it loaded (gh pr's -R, gh api's --hostname),
+// and that's left out here. One that names another, or none, matches no answer.
+const LOADED = { pr: [2, "-R", "github.com/acme/shop"], api: [1, "--hostname", "github.com"] };
+function named(args) {
+  const [at, flag, value] = LOADED[args[0]] ?? [];
+  if (!flag) return args;
+  return args[at] === flag && args[at + 1] === value ? args.toSpliced(at, 2) : ["unnamed", ...args];
+}
 
 let view, cx, saved, afters, real;
 // A view, drawn once it has loaded. width: the panel's. over: what Herdr answers instead.
@@ -118,7 +126,7 @@ async function start({ panel = true, width = 1400, shares = {}, answers = {}, ov
     nextCommand: () => never, run() {}, openOverlay: () => "o2", closeOverlay() {},
     exec: async (program, all) => {
       if (program === "git") expect(all.slice(0, SAFE.length)).toEqual(SAFE);
-      const args = program === "git" ? all.slice(SAFE.length) : all;
+      const args = program === "git" ? all.slice(SAFE.length) : program === "gh" ? named(all) : all;
       const line = [program, ...args].join(" "), key = Object.keys(says).filter((k) => line.startsWith(k)).sort((a, b) => b.length - a.length)[0];
       const answer = await says[key];
       if (answer === undefined || answer instanceof Error) return { code: 1, stdout: "", stderr: answer?.message ?? `no answer for ${line}` };
@@ -206,7 +214,7 @@ const STATES = {
     says: [...LIST, "No pull requests match “tax”."],
     ids: "rail-0 compare-pair pr-search st-open st-closed st-all pr-list" },
   "the PR list, empty, with no default branch from the forge: Git's is used": { of: rail,
-    answers: { "gh repo view": { nameWithOwner: "acme/shop" }, "git symbolic-ref": "origin/trunk\n", "gh pr list": [] },
+    answers: { "gh repo view": { nameWithOwner: "acme/shop", url: "https://github.com/acme/shop" }, "git symbolic-ref": "origin/trunk\n", "gh pr list": [] },
     says: [...LIST.map((x) => x.replace("main", "trunk")), "No open pull requests."],
     ids: "rail-0 compare-pair pr-search st-open st-closed st-all pr-list" },
   "the PR list, with an error": { of: rail, answers: { "gh pr list": new Error("gh: not signed in") },

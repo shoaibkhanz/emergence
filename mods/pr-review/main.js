@@ -137,7 +137,7 @@ export default class PrReview extends View {
           if (pair === (entry === "local" && this.compareTitle(s))) {
             if (got.commits) d.commits = got.commits;
             if (text === d.text) { d.at = got.head ?? null; Object.assign(d, settle(d)); } // a new head with the same changes (base merged in, message amended)
-            if (entry !== "local") d.commits = await s.api.prCommits(s.id, entry).catch(() => d.commits);
+            if (entry !== "local") d.commits = await s.api.prCommits(s.id, s.info, entry).catch(() => d.commits);
             if (text !== d.text && !d.loading && !d.commit && !s.sel) this.applyDiff(d, text, got.head); // a selection made meanwhile keeps its lines
           }
         }
@@ -405,7 +405,7 @@ export default class PrReview extends View {
     const ask = `${s.state}|${s.search}`;
     cx.spawn(async (cx) => {
       try {
-        const prs = await s.api.listPRs(s.id, s.state, s.search.trim());
+        const prs = await s.api.listPRs(s.id, s.info, s.state, s.search.trim());
         if (ask !== `${s.state}|${s.search}`) return;
         const rank = (p) => (p.state === "OPEN" ? 0 : 1);
         s.prs = prs.sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt));
@@ -436,8 +436,8 @@ export default class PrReview extends View {
     });
     if (entry === "local") return;
     this.loadThreads(s, entry, cx);
-    if (!d.pr) cx.spawn(async (cx) => { d.pr = await s.api.viewPR(s.id, entry).catch(() => null); cx.notify(); });
-    cx.spawn(async (cx) => { d.commits = await s.api.prCommits(s.id, entry).catch(() => d.commits); cx.notify(); });
+    if (!d.pr) cx.spawn(async (cx) => { d.pr = await s.api.viewPR(s.id, s.info, entry).catch(() => null); cx.notify(); });
+    cx.spawn(async (cx) => { d.commits = await s.api.prCommits(s.id, s.info, entry).catch(() => d.commits); cx.notify(); });
   }
 
   // The entry's diff; for the compare, since the merge-base of its two sides (uncommitted work included when the head
@@ -445,7 +445,7 @@ export default class PrReview extends View {
   // would add others' work); a picked one, as is. A PR's head is read just before its diff (got.head): a push in
   // between only makes the diff newer than the head it's marked with, which the next poll refetches.
   async diffText(s, entry, got) {
-    if (entry !== "local") { got.head = (await s.api.viewPR(s.id, entry)).headRefOid; return s.api.prDiff(s.id, entry); }
+    if (entry !== "local") { got.head = (await s.api.viewPR(s.id, s.info, entry)).headRefOid; return s.api.prDiff(s.id, s.info, entry); }
     const base = this.baseOf(s), head = this.headOf(s), to = head ?? "HEAD", picked = base !== s.info.defaultBranch;
     const mb = (await (picked ? git(s.id, ["merge-base", base, to]) : git(s.id, ["merge-base", `origin/${base}`, to]).catch(() => git(s.id, ["merge-base", base, to])))).trim();
     got.commits = (await git(s.id, ["log", "--no-show-signature", "--reverse", "--format=%H%x09%an%x09%cI%x09%s", `${mb}..${to}`])).split("\n").filter(Boolean)

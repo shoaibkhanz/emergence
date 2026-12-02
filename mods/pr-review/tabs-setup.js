@@ -14,7 +14,7 @@ export const pr = (number, title) => ({ number, title, state: "OPEN", isDraft: f
 // Long and wide, so it scrolls both ways.
 const file = (path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1,60 @@\n${`+${"long ".repeat(60)}\n`.repeat(60)}`;
 const GH = {
-  "repo view": { nameWithOwner: "a/b", defaultBranchRef: { name: "main" } }, "pr list": [pr(7, "Fix the tax"), pr(8, "Add a search")],
+  "repo view": { nameWithOwner: "a/b", url: "https://github.com/a/b", defaultBranchRef: { name: "main" } }, "pr list": [pr(7, "Fix the tax"), pr(8, "Add a search")],
   "pr view 7": pr(7, "Fix the tax"), "pr view 8": pr(8, "Add a search"), "pr view 7 --json commits": { commits: [] }, "pr view 8 --json commits": { commits: [] },
   "pr diff": file("a.js") + file("b.js"),
   "api graphql": { data: { repository: { pullRequest: { headRefOid: "head", body: "", createdAt: "2026-12-01T10:00:00Z", author: { login: "ann" },
@@ -25,11 +25,19 @@ export const ONE_COMMIT = { "pr view 7 --json commits": { commits: [{ oid: "1234
 // Whose Git command it is: Pull requests' (their options start the same way), or Changes'.
 const has = (args, options) => options.every((a, i) => args[i] === a);
 export const isOurs = (args) => has(args, READ), isPr = (args) => has(args, SAFE);
+// gh's own arguments: every command after the lookup names the repository it loaded (gh pr's -R, gh api's --hostname),
+// and that's left out here. One that names another, or none, matches no answer.
+const LOADED = { pr: [2, "-R", "github.com/a/b"], api: [1, "--hostname", "github.com"] };
+function named(args) {
+  const [at, flag, value] = LOADED[args[0]] ?? [];
+  if (!flag) return args;
+  return args[at] === flag && args[at + 1] === value ? args.toSpliced(at, 2) : ["unnamed", ...args];
+}
 
 // What each forge command answers (the longest start counts), then Git, with Pull requests' options left out. An Error fails it.
 export async function answer(all, options, program) {
   if (program === "git" && !isOurs(all) && !isPr(all)) throw new Error(`no options: git ${all.join(" ")}`);
-  const args = isPr(all) ? all.slice(SAFE.length) : all;
+  const args = isPr(all) ? all.slice(SAFE.length) : program === "gh" ? named(all) : all;
   const line = args.join(" "), key = Object.keys(w.gh).filter((k) => line.startsWith(k)).sort((a, b) => b.length - a.length)[0];
   if (key) { const a = await w.gh[key]; return a instanceof Error ? failed(a.message, 1) : ok(typeof a === "string" ? a : JSON.stringify(a)); }
   if (line.startsWith("branch ")) return ok("main\n");
@@ -95,5 +103,5 @@ export function key(k, modifiers = {}) {
 export const says = (v = view) => words(draw(v));
 export const header = (v = view) => inside(byId(draw(v), "pr-review"))[0];
 // What's been asked since the nth command: of the forge, and by Changes.
-export const forge = (n = 0) => w.runs.slice(n).map((r) => r.args.join(" ")).filter((line) => Object.keys(GH).some((k) => line.startsWith(k)));
+export const forge = (n = 0) => w.runs.slice(n).map((r) => named(r.args).join(" ")).filter((line) => Object.keys(GH).some((k) => line.startsWith(k)));
 export const ours = (n = 0) => w.runs.slice(n).filter((r) => isOurs(r.args));

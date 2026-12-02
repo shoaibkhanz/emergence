@@ -12,13 +12,13 @@ export const commentsView = {
     if (!d) return;
     const seq = (d.tseq = (d.tseq ?? 0) + 1);
     try {
-      const r = await s.api.threads(s.id, s.info.nwo, n);
+      const r = await s.api.threads(s.id, s.info, n);
       if (seq !== d.tseq) return; // a later fetch (after a reply or resolve) got there first
       // Outdated threads carry to this head through a compare from the commit each was written on, once per commit.
       // ponytail: a failed compare stays null until the head moves; retry it if that bites.
       if (d.comparedTo !== r.headOid) Object.assign(d, { compares: new Map(), comparedTo: r.headOid });
       const cmp = d.compares, oids = [...new Set(r.threads.map(toCarry).filter((o) => o && !cmp.has(o)))];
-      await Promise.all(oids.map(async (o) => cmp.set(o, await s.api.compare(s.id, s.info.nwo, o, r.headOid).catch(() => null))));
+      await Promise.all(oids.map(async (o) => cmp.set(o, await s.api.compare(s.id, s.info, o, r.headOid).catch(() => null))));
       if (seq !== d.tseq) return;
       // The comments wait for a diff taken at their head before they go on it (settle); the conversation needn't.
       Object.assign(d, { headOid: r.headOid, talk: r.talk, threadsError: null, next: { at: r.headOid, threads: carryThreads(r.threads, (o) => cmp.get(o)) } });
@@ -40,14 +40,14 @@ export const commentsView = {
     const s = this.cur, n = s?.entry, sel = s?.sel, d = s?.diffs.get(n), f = sel && d?.files[sel.fi];
     const text = this.composer.value().trim();
     if (!f || !text || this.posting || d.loading || !d.headOid) return; // loading: its lines may not be the new head's
-    const { api, info: { nwo } } = s, { tag } = this, { focus } = sel, where = commentPayload(f.path, selectRange(f.rows, sel.anchor, focus), f.rows, f.oldPath);
+    const { api, info } = s, { tag } = this, { focus } = sel, where = commentPayload(f.path, selectRange(f.rows, sel.anchor, focus), f.rows, f.oldPath);
     const comment = { body: tagBody(tag, text), commit_id: d.at ?? d.headOid, ...where }; // the lines are the shown diff's
     this.posting = true;
     this.composeError = null;
     cx.spawn(async (cx) => {
       let sent = false;
       try {
-        await api.createComment(s.id, nwo, n, comment);
+        await api.createComment(s.id, info, n, comment);
         sent = true;
         if (this.clearPosted(s, n, text, tag, this.composer, "composer", "tag") && (!s.sel || (s.sel === sel && sel.focus === focus))) { // not other lines since
           s.sel = null;
@@ -89,13 +89,13 @@ export const commentsView = {
 
   // One thread write (what: its kind; fn), to the PR open now: busy while it runs, then its error or the fresh threads.
   act(what, th, fn, cx, after) {
-    const s = this.cur, n = s.entry, { api, info: { nwo } } = s;
+    const s = this.cur, n = s.entry, { api, info } = s;
     if (this.busy) return;
     this.busy = th.id;
     this.actError = null;
     cx.spawn(async (cx) => {
       let sent = false;
-      try { await fn(api, nwo, n); sent = true; after?.(); await this.fetchThreads(s, n); this.catchUp(s, n, cx); }
+      try { await fn(api, info, n); sent = true; after?.(); await this.fetchThreads(s, n); this.catchUp(s, n, cx); }
       catch (e) {
         if (sent) throw e;
         this.failed(s, n, what, "actError", { thread: th.id, msg: reason(e) });
@@ -121,7 +121,7 @@ export const commentsView = {
     const th = body && (dr.thread === TALK.id ? TALK : s.diffs.get(s.entry)?.threads?.find((x) => x.id === dr.thread));
     if (!th) return;
     this.act(dr.kind === "reply" ? "Reply" : "Edit", th,
-      (api, nwo, n) => (dr.kind === "reply" ? api.reply(s.id, nwo, n, th.comments[0].databaseId, body, th.id) : api.editComment(s.id, nwo, dr.comment, body, th.where, n)), cx,
+      (api, info, n) => (dr.kind === "reply" ? api.reply(s.id, info, n, th.comments[0].databaseId, body, th.id) : api.editComment(s.id, info, dr.comment, body, th.where, n)), cx,
       () => this.closeSent(s, dr, body));
   },
 
@@ -170,13 +170,13 @@ export const commentsView = {
   postTalk(cx) {
     const s = this.cur, n = s?.entry, text = this.talkBox.value().trim();
     if (!text || this.talkPosting || typeof n !== "number") return;
-    const { api, info: { nwo } } = s, tag = this.talkTag, body = tagBody(tag, text);
+    const { api, info } = s, tag = this.talkTag, body = tagBody(tag, text);
     this.talkPosting = true;
     this.talkError = null;
     cx.spawn(async (cx) => {
       let sent = false;
       try {
-        await api.postComment(s.id, nwo, n, body);
+        await api.postComment(s.id, info, n, body);
         sent = true;
         this.clearPosted(s, n, text, tag, this.talkBox, "talk", "talkTag");
         await this.fetchThreads(s, n);
@@ -250,7 +250,7 @@ export const commentsView = {
         .child(div().flex_1())
         .when(busy, (el) => el.child(icon("spinner").size(13).text_color(t.dim).spin(900)))
         .when(!busy, (el) => el.child(this.link(t, `res-${th.id}`, th.isResolved ? "Unresolve" : "Resolve",
-          (cx) => this.act(th.isResolved ? "Unresolve" : "Resolve", th, (api, nwo, n) => (th.isResolved ? api.unresolveThread : api.resolveThread)(s.id, th.id, nwo, n), cx)))))
+          (cx) => this.act(th.isResolved ? "Unresolve" : "Resolve", th, (api, info, n) => (th.isResolved ? api.unresolveThread : api.resolveThread)(s.id, th.id, info, n), cx)))))
       .when(code.length > 0, (el) => el.child(v_flex().py(4).bg(t.background).border_b(1).border_color(t.border)
         .children(code.map((l, i) => h_flex().id(`hunk-${th.id}-${i}`).h(H.row).px(12).gap(8).items_center().font_family(MONO).text_size(12)
           .when(l.kind === "add", (x) => x.bg(tint(t.done, "1a"))).when(l.kind === "del", (x) => x.bg(tint(t.blocked, "1a")))
@@ -288,7 +288,7 @@ export const commentsView = {
     return row
       .when(confirming, (el) => el
         .child(div().text_size(12).text_color(t.muted).child("Delete this comment?"))
-        .child(this.link(t, `del-yes-${id}`, "Delete", (cx) => { this.confirm = null; this.act("Delete", th, (api, nwo, n) => api.deleteComment(s.id, nwo, id, th.where, n), cx); }, t.blocked))
+        .child(this.link(t, `del-yes-${id}`, "Delete", (cx) => { this.confirm = null; this.act("Delete", th, (api, info, n) => api.deleteComment(s.id, info, id, th.where, n), cx); }, t.blocked))
         .child(this.link(t, `del-no-${id}`, "Keep", () => (this.confirm = null))))
       .when(idle && c.viewerCanUpdate, (el) => el.child(this.link(t, `edit-${id}`, "Edit", () => this.startDraft("edit", th, c))))
       .when(idle && c.viewerCanDelete, (el) => el.child(this.link(t, `del-${id}`, "Delete", () => (this.confirm = id))));

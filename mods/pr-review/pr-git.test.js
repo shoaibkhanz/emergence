@@ -23,7 +23,7 @@ const NONE = "This folder isn't a git repository.";
 let used = [];
 const exec = (who, as = (args) => args) => async (args, options, name) => {
   if (name === "cat") return { code: 0, stdout: readFileSync(join(options.cwd, ...args), "utf8"), stderr: "" };
-  if (name !== "git") return answer(args, options);
+  if (name !== "git") return answer(args, options, name);
   used = [...used, { cwd: options.cwd, args }];
   return run(options.cwd, as(args), who);
 };
@@ -33,7 +33,7 @@ const exec = (who, as = (args) => args) => async (args, options, name) => {
 // lines. → what each shows.
 async function useAll(dir, { who = home, as } = {}) {
   used = [];
-  await go({ cwd: dir, gh: { "repo view": { nameWithOwner: "a/b" } }, exec: exec(who, as) });
+  await go({ cwd: dir, gh: { "repo view": { nameWithOwner: "a/b", url: "https://github.com/a/b" } }, exec: exec(who, as) });
   const s = view.cur;
   if (!s.info) return { none: s.none };
   const d = () => s.diffs.get("local"), files = () => d().files?.map((f) => f.path) ?? d().error;
