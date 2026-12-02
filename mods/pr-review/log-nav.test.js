@@ -296,6 +296,39 @@ test("a check Git couldn't finish (128) runs again only after a Refresh; one tha
   expect(quiet([ID(6)])).toBe(1);
 });
 
+test("a check that waits over 35 s for its turn isn't lost: it runs once there's room, and its mark shows", async () => {
+  await win(1300);
+  let full = false;
+  w.logGit["hash-object"] = () => { // the check's first command: then four others hold every place
+    if (!full) { full = true; view.logDetails.forgeGit += 4; }
+    return "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n";
+  };
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  await later(5000);
+  await later(40000);
+  expect([full, quiet([ID(4)]), tips(nav())]).toEqual([true, 0, []]);
+  view.logDetails.forgeGit -= 4;
+  await later(2000);
+  expect([quiet([ID(4)]), tips(nav())]).toEqual([1, ["Would conflict with main: 2 files. Uncommitted changes aren't included."]]);
+});
+
+test("an answer is dropped when the pane moves to another repo while its check runs", async () => {
+  const held = hold();
+  await win(1300);
+  heads.a = ID(4);
+  w.logGit.list = (at) => (at.cwd === "/r/other" ? record(at.cwd, `HEAD ${ID(1)}`, "branch refs/heads/main") : LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`));
+  w.logGit["merge-tree"] = async (given) => { if (given.args.at(-1) === ID(4)) await held; return merge(given); };
+  await later(5000);
+  const asked = quiet([ID(4)]), seq = view.logNav.seq;
+  w.cwd = "/r/other";
+  await show();
+  await show();
+  held.answer();
+  await show();
+  expect([asked, view.changesPane.cur.id.repo, view.logNav.seq, [...view.logNav.marks.keys()].filter((pair) => pair.endsWith(ID(4)))]).toEqual([1, "/r/other", seq, []]);
+});
+
 test("the checks' commands count toward the copy's four: with two held, a Refresh's three statuses wait for room", async () => {
   await win(1300);
   const held = hold(), statuses = hold();
