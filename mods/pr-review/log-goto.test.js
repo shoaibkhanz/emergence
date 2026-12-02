@@ -4,7 +4,8 @@ import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, hold, begin, end } from "./changes-setup.js";
 import { byId, words } from "../sidebar-setup.js";
 import { draw } from "./tabs-setup.js";
-import { goLog, logRuns, pick, press, show, ID, commits } from "./log-live-setup.js";
+import { booking } from "../stand-ins.js";
+import { goLog, logRuns, pick, press, show, ID, commits, record } from "./log-live-setup.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -27,6 +28,21 @@ test("the pane moves to another repo: Go to's note ends and the box shows that r
   w.cwd = "/r/other";
   await show(); await show();
   expect([view.changesPane.cur.id.repo, note(), view.logUi.query.value(), view.logUi.goto]).toEqual(["/r/other", null, "", null]);
+});
+
+test("the pane moves to a worktree of the same repo that hasn't been looked from: the box shows the repo's text filter", async () => {
+  await goLog();
+  w.logGit = { list: () => record("/r/shop", `HEAD ${ID(1)}`, "branch refs/heads/main") + record("/r/shop-b", `HEAD ${ID(1)}`, "detached") };
+  await pick("log");
+  const afters = [];
+  cx.timer.after = booking(() => afters);
+  view.logUi.query.type("foo");
+  afters.splice(0).forEach((t) => t.fn(cx));
+  await show();
+  w.cwd = "/r/shop-b";
+  await show(); await show();
+  const read = logRuns().filter(({ args }) => args.includes("log")).at(-1).args;
+  expect([view.changesPane.cur.id.repo, view.logUi.query.value(), view.log.filter.text, read.some((arg) => arg.includes("foo"))]).toEqual(["/r/shop-b", "foo", "foo", true]);
 });
 
 test("openLog ends Go to's note and empties the box", async () => {

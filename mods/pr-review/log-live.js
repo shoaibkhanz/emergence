@@ -214,6 +214,8 @@ export const logLive = {
     lp.repoOf.set(root, repo);
     this.logPut(repo, { lookError: error });
     this.logOpen();
+    const at = this.changesPane.cur?.id;
+    if (!was && at && keyOf(at) === root) this.logLeave(); // the box was emptied before the repo was known
     cx.notify();
     this.forgeWake(cx); // the repo may be new
   },
