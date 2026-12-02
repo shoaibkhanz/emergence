@@ -76,6 +76,21 @@ export function gitFolder(prefix) {
   return { ROOT, calls, gitIn: reader(READ), oldGitIn: reader(OLD_READ), make, manyCommits, newRepo, run };
 }
 
+// Git as Herdr runs it, in a folder outside the tests' own (this project's repo), with gitFolder's env and quiet config
+// in a temporary folder of its own. It runs only what `allowed` lets through. → { git(args) (a promise), sync(args) }.
+export function readerOf(dir) {
+  const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "log-reader-")));
+  quietGit(ROOT);
+  afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
+  const sync = (args) => {
+    if (!allowed(args)) throw new Error(`not read-only: ${JSON.stringify(args)}`);
+    const r = spawnSync("git", [...READ, ...args], { cwd: dir, env: gitEnv(ROOT), encoding: "utf8", maxBuffer: 1 << 28, timeout: 30000 });
+    if (r.error) throw r.error;
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  return { sync, git: async (args) => sync(args) };
+}
+
 // Runs `work`, and calls `seen(name, text, arg, result)` for each text.split(arg) and text.indexOf(arg) in it. It
 // shows how much work was done, which doesn't depend on how fast this computer is.
 export async function watchText(seen, work) {
@@ -110,8 +125,12 @@ export const asks = (args, ...words) => words.every((word) => args.includes(word
 // Each command the Git log may use, and every option it may have, so a new one has to be added here on purpose. "--x="
 // takes any value, `before` goes before the name (as --no-replace-objects can in all of them), and `names` is how many arguments that aren't options it may have.
 // Nothing is an option after "--end-of-options" or "--". (Only git-read.js uses merge-tree.)
+const DIFF = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=", "--dst-prefix="]; // a commit's details' diffs
+const LINES = ["-c diff.suppressBlankEmpty=false"];
 const ALLOWED = {
-  "for-each-ref": { options: ["--format="] },
+  "for-each-ref": { options: ["--format=", "--contains="] },
+  diff: { before: LINES, options: DIFF, names: 2 },
+  show: { before: LINES, options: [...DIFF, "-s", "--no-show-signature", "--encoding=UTF-8", "--format=", "--root", "--remerge-diff"], names: 1 },
   log: {
     before: ["--literal-pathspecs", "-c trailer.separators=:", "-c core.commentChar=#"],
     options: [
@@ -124,7 +143,7 @@ const ALLOWED = {
   remote: { options: [], names: 0 }, // a name could be `remote add`
   "rev-list": { options: ["--branches", "--not", "--remotes", "--max-count=", "--left-right", "--count"] },
   "rev-parse": { options: ["--verify", "--quiet", "--is-shallow-repository"] }, // and PLACE and COMMON
-  status: { before: ["-C"], options: ["--porcelain=v2", "--branch", "-z", "--untracked-files=all"] },
+  status: { before: ["-C"], options: ["--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--untracked-files=normal"] },
   "symbolic-ref": { options: ["--short", "-q"], names: 1 }, // a second name would be written
 };
 // The checks of a worktree's place, and of whose it is: each one's options are allowed only together, in this command.
