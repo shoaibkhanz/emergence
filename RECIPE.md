@@ -260,7 +260,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - ⌘⌥, (`mod.open:emergence-settings`, also a sliders button after the keyboard one) opens Emergence settings, a
     560×600 dialog of switches grouped by mod, each written at once to the shared value its mod already reads
     (`emergence-settings/lib.js` `sections`): Sidebar's sections (`sidebar.off`) and "Dragged sizes" (off clears
-    `sidebar.sized`, not folds), PRs "Side by side
+    `sidebar.sized`, not folds), Git "Side by side
     diffs" (`pr-review.split`), Library "Large skill window" (`skills.big`, clearing `skills.wsize` as the window's
     own toggle does), and Side chats a switch per harness (`side.harnesses`, only flipped supported ones saved; the
     names and the supported list come from side's resident copy in `shared("side.supported")`, since mods can't import

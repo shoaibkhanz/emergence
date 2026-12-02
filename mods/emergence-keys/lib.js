@@ -34,7 +34,7 @@ export const GROUPS = [
     [{ keys: "↵" }, "On a side chat: open it in the panel"],
     [{ action: "spaces-plus.back", keys: "Esc" }, "Back to the terminal you came from"],
   ]],
-  ["PRs", [
+  ["Git", [
     [{ keys: "⌘F" }, "Find across the PR"],
     [{ keys: "[ ]" }, "Previous · next commit"],
     [{ keys: "⌘\\" }, "Hide · show the pull requests beside the diff"],
