@@ -207,7 +207,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   ignores it, so it isn't protected. Such a folder's programs can still run if the person sets that up: with a `.git`
   file they point at it, a worktree they make from it, or a clone they keep inside another repo's `.git/worktrees/` or
   `.git/modules/`. Filters people set up themselves still run too, and so does a merge driver of theirs that their own
-  `.git/info/attributes` or attributes file names (the conflict check ignores the repo's `.gitattributes`, below). `status` and `log` can still
+  `.git/info/attributes` names (the conflict check ignores the repo's `.gitattributes`, below). `status` and `log` can still
   download in a partial clone. The cost: a Git folder opened directly has no card any more if its own `core.worktree` is
   that folder or one inside it. A real bare repo has no work tree, so it never had a card, and the card never reads it.
 - **Conflicts:** it runs `git merge-tree --write-tree`, on committed work only, and only when the branch is behind the
@@ -224,7 +224,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   row with those commits runs the check once more, until one gives an answer that's kept. A row in another folder can
   do that at once. The same row can after 10 s, or sooner if 50 newer answers push its answer out or the clock moves.
   It never repeats without a read. Branches with no shared history also give 128, and so can a merge driver that the
-  person's own attributes file names, so the check can run again at each of those reads. A read keeps its place until all its commands end, so a
+  person's own `.git/info/attributes` names, so the check can run again at each of those reads. A read keeps its place until all its commands end, so a
   slow check that ends in 128 can delay other rows' cards on its side (this computer, or all other machines together)
   at each of those reads. With no conflict to show, the line can still say how far behind the branch is.
   Conflicts that need fixing hide the possible ones. `merge-tree` alone gets `--no-lazy-fetch`, so the check never
