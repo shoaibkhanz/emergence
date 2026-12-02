@@ -87,6 +87,7 @@ export const logLive = {
     this.logPane.opening = { root: keyOf({ repo, machine }), filter: { ...BLANK, refs: ref == null ? [] : [ref] }, picked: oid ?? null };
     this.logPane.asks++;
     this.logOpen();
+    this.logLeave();
     this.pinWorktree({ root: repo, machine }, cx);
     this.pickTab("log", cx);
   },

@@ -247,6 +247,7 @@ export const changesReads = {
     if (cur !== c.cur) {
       this.dropFind();
       Object.assign(c, { cur, bar: null, picking: false });
+      this.logLeave(); // the log's Go to (log-view.js)
     }
     this.syncChanges(cx);
     if (this.followLive()) cx.notify();

@@ -46,6 +46,14 @@ export const logView = {
     if (!on) Object.assign(this.logUi, { menu: null, searching: false, find: null });
   },
 
+  // The pane moved to another worktree, or openLog: Go to's search, note and error were for the last one, and the box
+  // shows this one's text filter.
+  logLeave() {
+    const lu = this.logUi, text = this.log?.filter.text ?? "";
+    Object.assign(lu, { find: null, goto: null, error: null, reveal: null });
+    if (lu.query.value() !== text) lu.query.set_value(text);
+  },
+
   // ---- drawing ----
 
   logBody(t, cx) {
@@ -205,8 +213,8 @@ export const logView = {
   },
 
   // A search for a commit's ID, as a step of the log's own read (log-live.js), so it never runs beside the log's other
-  // commands. One at a time: a newer search, typing or a tab switch replaces one that hasn't started, and drops the
-  // answer of one that has. Once found, it's picked if it's listed.
+  // commands. One at a time: a newer search, typing, a tab switch, another worktree or openLog (logLeave) replaces one
+  // that hasn't started, and drops the answer of one that has. Once found, it's picked if it's listed.
   async logFind(run, cx) {
     const lu = this.logUi, find = lu.find;
     run.still = () => lu.find === find;
