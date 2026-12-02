@@ -6,7 +6,7 @@ import { w, view, cx, failed, begin, end } from "./changes-setup.js";
 import { all, byId, calls, val, words } from "../sidebar-setup.js";
 import { draw } from "./tabs-setup.js";
 import { ID, record, status, goLog, pick, press, show } from "./log-live-setup.js";
-import { shown, writtenOut } from "./log-draw.js";
+const { shown, writtenOut } = await import("./log-draw.js"); // after the stand-ins
 
 beforeEach(begin);
 afterEach(end);
