@@ -116,6 +116,18 @@ test("at most 200 pairs are checked, so none is pushed out and asked again", asy
   expect([runs >= 3 + 199, logRuns().filter(({ args }) => args.includes("--quiet")).length]).toEqual([true, runs]); // and then no more
 });
 
+test("each draw works out every worktree's agents once, for the list and the log alike", async () => {
+  await win(1300);
+  let looks = 0;
+  const list = [{ address: "a1", pane: "p1", status: "working" }];
+  list.filter = function (...args) { looks++; return Array.prototype.filter.apply(this, args); }; // once for each agentsIn
+  Object.assign(w, { agents: list, panes: [{ pane: "p1", cwd: "/r/shop-a" }] });
+  draw();
+  const first = looks;
+  draw();
+  expect([first, looks - first]).toEqual([3, 3]); // three worktrees
+});
+
 test("a click on a row sets the Branch filter to its ref, as the Branch menu would; a second click clears it", async () => {
   await win();
   await navClick("refs/remotes/origin/main");

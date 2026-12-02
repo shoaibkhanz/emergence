@@ -34,6 +34,16 @@ const keep = (map, key, value) => {
 const title = (base, { files }) => `Would conflict with ${shown(base?.name)}${files ? `: ${files} file${files === 1 ? "" : "s"}` : ""}. Uncommitted changes aren't included.`;
 const lists = new WeakMap(); // each read's list, and what else it was made from
 
+// Each worktree's agents' most urgent state (URGENT), or null, by its path. Herdr's agents and panes are read once, and
+// each worktree's agents are found once: the log's draw asks this once, for its list and the window's alike.
+export function agentStates(trees, machine) {
+  const all = agents(), where = panes(), tops = trees.map(({ path }) => path);
+  return new Map(trees.map(({ path }) => {
+    const here = agentsIn(path, machine, all, where, tops);
+    return [path, Object.keys(URGENT).find((k) => here.some((a) => a.status === k)) ?? null];
+  }));
+}
+
 // The window's list, in groups: Worktrees, Branches, Open pull requests, Remotes and Tags, each only if it has rows.
 // worktrees: look's, each with its agent's `state` (unknown ones are left out); branches: readBranches'; prs: the forge's
 // open pull requests ({ number, title, headRefOid }); conflicts: the answer for each worktree's HEAD ({ files } or
@@ -155,8 +165,8 @@ export const logNav = {
 
   // ---- drawing ----
 
-  // The window's log, around logBody's own (`body`: the bar, notes, list and Load more).
-  navFrame(t, log, body) {
+  // The window's log, around logBody's own (`body`: the bar, notes, list and Load more). states: agentStates'.
+  navFrame(t, log, body, states) {
     const layout = this.logLayout();
     if (layout === "commit" || layout === "file") {
       return v_flex().flex_1().min_w(0).min_h(0)
@@ -164,7 +174,7 @@ export const logNav = {
           .child(this.iconBtn("log-back", "chevron-left", "Back", () => this.navBack())))
         .child(this.detailPane(t, layout === "commit" ? "tree" : "file"));
     }
-    const list = this.navList(t, log);
+    const list = this.navList(t, log, states);
     if (layout === "list") return v_flex().flex_1().min_w(0).min_h(0).child(list.h(LIST_H).border_b(1)).child(body);
     const details = layout === "three" ? this.detailPane(t, "head") : null;
     return h_flex().flex_1().min_w(0).min_h(0).child(list.w(LIST_W).border_r(1)).child(body)
@@ -178,8 +188,8 @@ export const logNav = {
   },
 
   // The list, drawn only where it's on screen, and why there are no pull requests in it if the forge couldn't list them.
-  navList(t, log) {
-    const items = this.navItems(log), { refs } = log.filter, { base } = log.data, why = this.logDetails.forges.get(this.logRepo())?.openError;
+  navList(t, log, states) {
+    const items = this.navItems(log, states), { refs } = log.filter, { base } = log.data, why = this.logDetails.forges.get(this.logRepo())?.openError;
     const draw = ({ start, end }) => items.slice(start, end).map((it, k) => {
       if (it.header) return div().h(ROW_H).px(12).pt(10).text_size(11).text_color(t.dim).child(it.header);
       return h_flex().h(ROW_H).px(12).gap(8).items_center().text_size(12)
@@ -201,10 +211,8 @@ export const logNav = {
   },
 
   // navRows' rows with their groups' headers, made again only when the read, the forge, an answer or an agent's state changes.
-  navItems(log) {
-    const ln = this.logNav, { data } = log, trees = data.worktrees ?? [], machine = this.changesPane.cur.id.machine;
-    const all = agents(), where = panes(), tops = trees.map(({ path }) => path);
-    const states = trees.map(({ path }) => Object.keys(URGENT).find((k) => agentsIn(path, machine, all, where, tops).some((a) => a.status === k)) ?? null);
+  navItems(log, stateOf) {
+    const ln = this.logNav, { data } = log, trees = data.worktrees ?? [], states = trees.map(({ path }) => stateOf.get(path) ?? null);
     const forge = this.logDetails.forges.get(this.logRepo()), made = lists.get(data), key = states.join(" ");
     if (made?.forge === forge && made.seq === ln.seq && made.key === key) return made.items;
     const base = data.base?.oid, conflicts = new Map(trees.map(({ head }) => [head, (base && ln.marks.get(pairOf(base, head))) ?? null]));

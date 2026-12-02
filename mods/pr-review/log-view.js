@@ -12,16 +12,14 @@
 // (log-detail.js); under 760 px, a click or Enter shows them.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { agents, panes } from "herdr";
-import { agentsIn } from "./changes-lib.js";
 import { labelsOf } from "./log-lib.js";
 import { findCommit } from "./log-read.js";
 import { BLANK, LOST, logLive } from "./log-live.js";
 import { logMenus } from "./log-menus.js";
 import { detailView } from "./log-detail.js";
-import { logNav } from "./log-nav.js";
+import { agentStates, logNav } from "./log-nav.js";
 import { ROW_H, laneColors, logRow, shown, tip, treeWidth } from "./log-draw.js";
-import { URGENT, reason } from "./ui.js";
+import { reason } from "./ui.js";
 
 const TYPING_MS = 350; // typed text filters once typing pauses this long
 const ID_TEXT = /^[0-9a-f]{4,64}$/i; // text that could be a commit ID, which findCommit checks
@@ -72,13 +70,14 @@ export const logView = {
       if (log?.error && !log.loading) return this.quiet(t, log.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
       return this.quiet(t, "Loading the log…");
     }
+    const states = agentStates(log.data.worktrees ?? [], c.cur.id.machine);
     const body = v_flex().id("log").flex_1().min_w(0).min_h(0).h_full()
       .child(this.logBar(t, log))
       .when(Boolean(this.logUi.menu), (el) => el.child(this.logMenu(t, log)))
       .children(this.logNotes(t, log, c.home?.error))
-      .child(log.data.rows.length ? this.logSplit(t, log) : this.logEmpty(t, log))
+      .child(log.data.rows.length ? this.logSplit(t, log, states) : this.logEmpty(t, log))
       .when(log.data.more, (el) => el.child(this.logMore(t, log)));
-    return this.panel ? body : this.navFrame(t, log, body);
+    return this.panel ? body : this.navFrame(t, log, body, states);
   },
 
   // No worktree yet: why, as Changes says it.
@@ -120,9 +119,9 @@ export const logView = {
 
   // The list, and beside it (under it when narrow) the details of a commit a person picked. A window's are under it
   // (log-nav.js).
-  logSplit(t, log) {
+  logSplit(t, log, states) {
     const layout = this.logLayout(), detail = layout ? this.navUnder(t, layout) : this.detailPane(t);
-    return (this.narrow || layout ? v_flex() : h_flex()).flex_1().min_w(0).min_h(0).child(this.logList(t, log)).when(Boolean(detail), (el) => el.child(detail));
+    return (this.narrow || layout ? v_flex() : h_flex()).flex_1().min_w(0).min_h(0).child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail));
   },
 
   logMore(t, log) {
@@ -131,19 +130,16 @@ export const logView = {
         : div().text_size(12).text_color(t.muted).child("The log stops at 10,000 commits."));
   },
 
-  // The rows, drawn only where they're on screen. Agents and panes are read once, here; only the worktrees on screen
-  // are worked out.
-  logList(t, log) {
-    const { rows, lanes, unpushed, worktrees } = log.data, lu = this.logUi, machine = this.changesPane.cur.id.machine;
-    const all = agents(), where = panes(), tops = (worktrees ?? []).map(({ path }) => path);
+  // The rows, drawn only where they're on screen. states: each worktree's agents' state (agentStates).
+  logList(t, log, states) {
+    const { rows, lanes, unpushed, worktrees } = log.data, lu = this.logUi;
     const known = (worktrees ?? []).filter(({ files }) => files !== null);
-    const stateOf = (path) => Object.keys(URGENT).find((k) => agentsIn(path, machine, all, where, tops).some((a) => a.status === k)) ?? null;
     const at = { colors: laneColors(t), width: treeWidth(lanes), now: Date.now() }, merged = this.logMerged();
     const picked = rows.findIndex(({ oid }) => oid === log.picked);
     const draw = ({ start, end }) => {
       const shown = new Set(rows.slice(start, end).flatMap((r) => (r.uncommitted ? [r.path]
         : [r.oid, ...r.refs.filter(({ kind }) => kind === "branch").map(({ name }) => `refs/heads/${name}`)])));
-      const trees = known.map((w) => (shown.has(w.path) || shown.has(w.head) || shown.has(w.ref) ? { ...w, state: stateOf(w.path) } : w));
+      const trees = known.map((w) => (shown.has(w.path) || shown.has(w.head) || shown.has(w.ref) ? { ...w, state: states.get(w.path) ?? null } : w));
       return rows.slice(start, end).map((row, k) => {
         const i = start + k;
         return logRow(t, row, lanes[i], { ...at, picked: i === picked, above: i > 0 ? { row: rows[i - 1], lane: lanes[i - 1] } : null,
