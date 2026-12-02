@@ -297,6 +297,26 @@ test("a check Git couldn't finish (128) runs again only after a Refresh; one tha
   expect(quiet([ID(6)])).toBe(1);
 });
 
+test("a lost check is forgotten by conflictsWith too: after a Refresh, Git checks that pair again", async () => {
+  await win(1300);
+  const never = new Promise(() => {});
+  w.logGit["merge-tree"] = async (given) => { if (given.args.at(-1) === ID(4)) await never; return merge(given); };
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  await later(5000);
+  const first = quiet([ID(4)]);
+  await later(36000);
+  await press("pr-refresh");
+  expect([first, quiet([ID(4)])]).toEqual([1, 2]);
+});
+
+test("the default branch's name, from origin/HEAD, is written out in the conflict mark's tooltip", async () => {
+  await win(1300);
+  w.logGit["symbolic-ref"] = `refs/remotes/origin/ma\u001bin${String.fromCharCode(0x202e)}\n`;
+  await press("pr-refresh");
+  expect(tips(nav())).toEqual(["Would conflict with ma\\u001bin\\u202e: 2 files. Uncommitted changes aren't included."]);
+});
+
 test("a check that waits over 35 s for its turn isn't lost: it runs once there's room, and its mark shows", async () => {
   await win(1300);
   let full = false;
