@@ -9,6 +9,8 @@ import { healthItems } from "./health.js";
 import { writtenOut } from "./log-draw.js";
 import { viewedCount } from "./viewed.js";
 
+const TALLY_WORDS = 160; // the room "1 of 3 files viewed" takes beyond TIGHT: below it, a tick and "1/3"
+
 export const prView = {
   // Narrow the entry to one commit's own changes (oid), or back to all of them (null). Comments stay on all changes:
   // their lines are the whole PR's. A file shown stays shown when the commit touches it.
@@ -68,7 +70,7 @@ export const prView = {
     const treeOn = side ? this.filesOpen : !bare && d.view !== "diff";
     const railBtn = this.iconBtn("rail-toggle", this.railOpen ? "panel-left-close" : "panel-left-open", this.railOpen ? "Hide pull requests  ⌘\\" : "Show pull requests  ⌘\\", () => (this.railOpen = !this.railOpen));
     // the room the header has: the panel less the 281px list beside it
-    const compact = !this.narrow && (this.width ?? Infinity) - (this.railOpen && !bare ? 281 : 0) < TIGHT;
+    const room = (this.width ?? Infinity) - (this.railOpen && !bare ? 281 : 0), compact = !this.narrow && room < TIGHT;
     const nFiles = `${files.length} file${files.length === 1 ? "" : "s"}`, seen = this.viewedOf(s, d);
     const stats = h_flex().flex_none().gap(12).items_center()
       .when(files.length > 0, (el) => el
@@ -78,7 +80,7 @@ export const prView = {
           .on_click((_e, cx) => { if (side) this.filesOpen = !treeOn; else d.view = treeOn ? "diff" : "files"; cx.notify(); })
           .child(icon(treeOn ? "chevron-down" : "chevron-right").size(14))
           .child(compact ? String(files.length) : nFiles)))
-      .when(Boolean(seen), (el) => el.child(this.viewedTally(t, seen, compact)))
+      .when(Boolean(seen), (el) => el.child(this.viewedTally(t, seen, !this.narrow && room < TIGHT + TALLY_WORDS)))
       .when(Boolean(d.talk), (el) => el.child(this.paneToggle(t, d, "talk", compact)))
       .when(d.commits?.length > 0, (el) => el.child(this.paneToggle(t, d, "commits", compact)));
     const label = (text) => div().flex_none().text_size(13).text_color(t.muted).child(text);

@@ -179,9 +179,11 @@ describe("Viewed on a PR's files", () => {
     }
   });
 
-  // The header's room is the panel less the 281 px list: under TIGHT (640) a tick and "1/2", the words in its tooltip.
-  test.each([[920, false], [921, true]])("at a panel of %i, the header says it in words: %p", async (width, inWords) => {
+  // The header's room is the panel less the 281 px list. Its words need 160 px more than TIGHT (640) gives the rest, so
+  // the title keeps its room: below that a tick and "1/2", the words in its tooltip.
+  test.each([[920, false, false], [921, true, false], [1080, true, false], [1081, true, true]])("at a panel of %i, the header has words: %p, and the tally: %p", async (width, others, inWords) => {
     await opened({ width, saved: ticks(TWO, "a.js") });
+    expect(live.says().includes("2 files")).toBe(others);
     expect([counted(), tips().includes("1 of 2 files viewed")]).toEqual([inWords ? ["1 of 2 files viewed"] : ["1/2"], !inWords]);
     expect(callsOf(byId(live.draw(), "files-viewed"), "child")[0][1].calls[0]).toEqual(["svg", "mods/pr-review/check.svg"]);
   });
