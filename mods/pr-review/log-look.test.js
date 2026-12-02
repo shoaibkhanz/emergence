@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { fingerprint, look } from "./log-read.js";
+import { lanes, overLimit } from "./log-lib.js";
+import { fingerprint, look, readLog } from "./log-read.js";
 import { allowed, asks, subcommand } from "./log-setup.js";
 
 // look() with stand-in Git: what it makes of each answer, and how many commands it runs at once.
@@ -203,6 +204,94 @@ test("look: a held read keeps only its own place; the others go on, and look wai
   release();
   await reading;
   expect(result.worktrees).toEqual(Array.from({ length: 8 }, (_, i) => known(`/w${i}`)));
+});
+
+// ---- Random cases (3,000 in all), from a fixed seed so a failure can be repeated ----
+
+function random(seed) { // mulberry32
+  let a = seed;
+  const next = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (items) => items[Math.floor(next() * items.length)];
+  return { next, pick, count: (most) => Math.floor(next() * (most + 1)) };
+}
+const fast = { wait: () => Promise.resolve() }; // no sleep: thousands of reads
+const PIECES = ["a", "-", " ", "\n", "\n\n", "worktree /x", "HEAD ", ID("c"), "bare", "branch refs/heads/x", "detached", "locked", "prunable y", " ", "�", "é", "é"];
+
+test("random: a list of any worktrees gives exactly their paths, and a list cut anywhere rejects unless it was cut between two records", async () => {
+  const r = random(1);
+  for (let i = 0; i < 1000; i++) {
+    const records = Array.from({ length: 1 + r.count(4) }, () => {
+      const path = `/${Array.from({ length: r.count(4) }, () => r.pick(PIECES)).join("")}`;
+      const kind = r.pick(["bare", "branch", "detached", "neither", "prunable"]);
+      const fields = kind === "bare" ? ["bare"] : [`HEAD ${r.pick([ID("b"), ID("0"), "d".repeat(64)])}`, ...({ branch: ["branch refs/heads/x\ny"], detached: ["detached"], neither: [], prunable: ["detached"] }[kind])];
+      if (r.next() < 0.3) fields.push(r.pick(["locked", `locked ${r.pick(PIECES)}${r.pick(PIECES)}`]));
+      if (kind === "prunable") fields.push(`prunable ${r.pick(PIECES)}`);
+      return { path, read: kind !== "bare" && kind !== "prunable", text: record(path, ...fields) };
+    });
+    const list = records.map(({ text }) => text).join("");
+    const paths = [...new Set(records.filter(({ read }) => read).map(({ path }) => path))];
+    const { worktrees } = await standIn({ ...fast, list: ok(list) }).look();
+    expect([list, worktrees.map(({ path }) => path)]).toEqual([list, paths]);
+    const cut = r.count(list.length - 1);
+    const ends = records.map((_, k) => records.slice(0, k + 1).map(({ text }) => text).join("").length);
+    const answer = await standIn({ ...fast, list: ok(list.slice(0, cut)) }).look().then(({ worktrees: some }) => some.length, () => "rejected");
+    expect([list, cut, answer === "rejected" || ends.includes(cut)]).toEqual([list, cut, true]);
+  }
+});
+
+test("random: a status is known only when it's whole and has a branch.oid row, and then everything comes from it", async () => {
+  const r = random(2);
+  for (let i = 0; i < 1000; i++) {
+    const oid = r.pick([ID("a"), "e".repeat(64), "(initial)", "a", ID("A"), ""]);
+    const branch = r.pick(["main", "feat/x", "(detached)", "(unknown)", "(null)", "a b"]);
+    const rows = Array.from({ length: r.count(4) }, () => r.pick(["? new", "1 .M N... 100644 100644 100644 x x a", "u UU N... 1 1 1 1 x x x b", "# stash 2", "! ignored"]));
+    const head = r.next() < 0.9 ? `# branch.oid ${oid}\0` : "";
+    const text = `${head}# branch.head ${branch}\0${rows.map((row) => `${row}\0`).join("")}`.slice(0, r.next() < 0.9 ? undefined : -1);
+    const answer = { code: r.pick([0, 0, 0, 1, 128]), stdout: text, stderr: r.pick(["", "", "", "warning: x\n"]) };
+    const sure = head !== "" && (oid === "(initial)" || /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(oid)) && text.endsWith("\0") && answer.code === 0 && answer.stderr === "";
+    const expected = sure ? {
+      path: "/r", ref: ["(detached)", "(unknown)", "(null)"].includes(branch) ? null : `refs/heads/${branch}`, head: oid === "(initial)" ? null : oid,
+      files: rows.filter((row) => /^[?1u] /.test(row)).length,
+    } : unknown("/r");
+    const { worktrees } = await standIn({ ...fast, status: answer }).look();
+    expect([answer, worktrees]).toEqual([answer, [expected]]);
+  }
+});
+
+// A stand-in Git for readLog: `out` is the log, and there's no remote or default branch.
+const logGit = (out) => async (args) => {
+  const [first] = subcommand(args);
+  if (first === "log") return ok(out);
+  if (first === "rev-parse") return args.includes("HEAD") ? ok(`${ID("a")}\n`) : args.includes("--is-shallow-repository") ? ok("false\n") : { code: 1, stdout: "", stderr: "" };
+  return ["remote", "for-each-ref", "rev-list"].includes(first) ? ok("") : { code: 1, stdout: "", stderr: "" };
+};
+const none = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
+
+test("random: readLog's uncommitted rows follow [Q4], and the lines and limits are worked out from the final rows", async () => {
+  const r = random(3);
+  const id = (i) => String(i).padStart(40, "0");
+  for (let i = 0; i < 1000; i++) {
+    const count = r.count(8);
+    const commits = Array.from({ length: count }, (_, k) => ({ oid: id(k + 1), parents: Array.from({ length: r.count(2) }, () => id(k + 2 + r.count(count))) }));
+    const out = commits.map(({ oid, parents }) => `${[oid, parents.join(" "), "A", "", "", "", "", ""].join("\0")}\0`).join("");
+    const worktrees = Array.from({ length: r.count(5) }, (_, k) => {
+      const files = r.pick([null, 0, 1, 3]);
+      return { path: `/w${k}`, ref: null, head: files === null ? null : r.pick([null, id(1 + r.count(count + 2))]), files };
+    });
+    const filter = { ...none, ...r.pick([{}, {}, { refs: [id(1)] }, { text: "x" }, { agent: true }]) };
+    const limit = 1 + r.count(count + 1);
+    const result = await readLog(logGit(out), filter, limit, still, worktrees);
+    // What [Q4] says, worked out here on its own.
+    const shown = filter.agent ? [] : commits.slice(0, limit).map(({ oid }) => oid); // none has an agent as co-author
+    const lines = !filter.text && !filter.agent;
+    const changed = worktrees.filter(({ files }) => files).filter(({ head }) => lines && (!filter.refs.length || shown.includes(head)));
+    const wip = ({ path, head, files }) => ({ uncommitted: true, oid: `wip:${path}`, parents: head ? [head] : [], path, files });
+    const expected = [...changed.filter(({ head }) => !shown.includes(head)).map(wip), ...shown.flatMap((oid) => [...changed.filter(({ head }) => head === oid).map(wip), oid])];
+    const rows = result.rows.map((row) => (row.uncommitted ? row : row.oid));
+    expect([out, worktrees, filter, limit, rows]).toEqual([out, worktrees, filter, limit, expected]);
+    const plain = lines ? overLimit(result.rows) : null;
+    expect([result.plain, result.lanes]).toEqual([plain, lanes(result.rows, null, { lines: lines && plain === null })]);
+  }
 });
 
 test("read-only: the list of worktrees is allowed exactly as look asks for it, and in no other form", () => {

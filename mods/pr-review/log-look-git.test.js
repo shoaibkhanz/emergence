@@ -2,7 +2,7 @@ import { setDefaultTimeout, test, expect } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseWorktrees } from "./git-read.js";
-import { lanes } from "./log-lib.js";
+import { LINE_PARENTS, LINE_ROWS, lanes } from "./log-lib.js";
 import { fingerprint, look, readLog } from "./log-read.js";
 import { allowed, asks, gitFolder, subcommand } from "./log-setup.js";
 
@@ -237,6 +237,34 @@ test("readLog: an uncommitted row for each dirty worktree with no filter, only f
   const clean = worktrees.map((worktree) => ({ ...worktree, files: worktree.files === null ? null : 0 }));
   const plain = await readLog(gitIn(dir), none, 100, still, clean);
   expect(plain).toEqual({ ...all, rows: all.rows.filter((row) => !row.uncommitted), lanes: lanes(plain.rows, plain.mainTip) });
+});
+
+test("readLog: both line limits count the uncommitted rows, lanes run once after the last pause, and 61 worktrees add no command", async () => {
+  const { dir, commit } = newRepo("limits");
+  const one = commit("one");
+  const row = (i, parents) => `${[String(i).padStart(40, "0"), parents, "A", "", "", "", "", ""].join("\0")}\0`;
+  const onLog = (count, parents = () => "") => (args, answer) => (asks(args, "log") ? { ...answer(), stdout: Array.from({ length: count }, (_, i) => row(i, parents(i))).join("") } : answer());
+  const dirty = (count) => Array.from({ length: count }, (_, i) => ({ path: `/w${i}`, ref: null, head: one, files: 1 }));
+  const read = async (change, worktrees) => { const r = await readLog(gitIn(dir, change), none, 6000, still, worktrees); return [r.plain, r.rows.length]; };
+  expect(await read(onLog(LINE_ROWS - 2), dirty(2))).toEqual([null, LINE_ROWS]);
+  expect(await read(onLog(LINE_ROWS - 2), dirty(3))).toEqual(["rows", LINE_ROWS + 1]);
+  const parents = (count) => () => Array.from({ length: count }, (_, i) => `${i}`.padStart(40, "f")).join(" ");
+  expect(await read(onLog(1, parents(LINE_PARENTS - 1)), dirty(1))).toEqual([null, 2]); // each row's line to its HEAD is a parent
+  expect(await read(onLog(1, parents(LINE_PARENTS - 1)), dirty(2))).toEqual(["parents", 3]);
+
+  // lanes() checks its `shown` (8) first, so each call of Number.isInteger with 8 is one run of lanes.
+  const { isInteger } = Number, runs = [];
+  let pauses = 0;
+  Number.isInteger = (value) => { if (value === 8) runs.push(pauses); return isInteger(value); };
+  try { await readLog(gitIn(dir), none, 10, async () => { pauses++; }, dirty(2)); } finally { Number.isInteger = isInteger; }
+  expect([runs, pauses]).toEqual([[3], 3]);
+
+  let now = 0, most = 0, commands = 0;
+  const counting = async (args, answer) => { commands++; most = Math.max(most, ++now); await Bun.sleep(1); now--; return answer(); };
+  const many = await readLog(gitIn(dir, counting), none, 10, still, dirty(61));
+  const withMany = commands;
+  await readLog(gitIn(dir, counting), none, 10, still);
+  expect([many.rows.length, most, withMany]).toEqual([62, 2, commands - withMany]); // HEAD and the remote's state, then one at a time
 });
 
 test("read-only: every Git command these tests ran only reads", () => {
