@@ -31,8 +31,9 @@ export async function repoInfo(id) {
 }
 
 const PR_FIELDS = "number,title,state,isDraft,author,additions,deletions,updatedAt,headRefName,baseRefName,headRefOid";
-export function listPRs(id, info, state, search) {
-  return json(pulls(id, info, "list", ["--state", state, "--limit", "100", ...(search ? ["--search", search] : []), "--json", PR_FIELDS]));
+// timeout: Herdr's limit in ms, if any.
+export function listPRs(id, info, state, search, timeout) {
+  return json(pulls(id, info, "list", ["--state", state, "--limit", "100", ...(search ? ["--search", search] : []), "--json", PR_FIELDS], timeout));
 }
 export const viewPR = (id, info, number) => json(pulls(id, info, "view", [String(number), "--json", PR_FIELDS]));
 // The 100 last merged, each as { number, oid: the commit it was merged as, title }. One without that commit is left out.

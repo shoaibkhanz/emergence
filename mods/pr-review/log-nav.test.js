@@ -105,6 +105,17 @@ test.each([[new Error("HTTP 502"), "HTTP 502"], [{ not: "a list" }, "list.map is
     expect(tips(nav()).some((text) => text.startsWith(why))).toBe(true);
   });
 
+test("the open list has a 30 s limit; one that never answers leaves the merged pull requests and Open on the web, and says the forge didn't answer", async () => {
+  const merged = { "pr list --state merged": [{ number: 5, title: "M", mergeCommit: { oid: ID(2) } }] };
+  await win(1300, { gh: { "pr list --state open": new Promise(() => {}), ...merged } });
+  expect(w.runs.slice(before).filter(({ args }) => args[0] === "pr" && args.includes("open")).map(({ timeout }) => timeout)).toEqual([30000]); // not Pull requests' own
+  await later(40000);
+  await click(ID(2));
+  expect([view.logDetails.forges.get(view.logRepo()).error, view.logMerged(), Boolean(byId(draw(), "log-open")),
+    words(nav()).includes("Couldn't list open pull requests"), tips(nav()).filter((text) => text.includes("answer"))])
+    .toEqual([undefined, [{ number: 5, oid: ID(2), title: "M" }], true, true, ["GitHub or GitLab didn't answer. Refresh to ask again."]]);
+});
+
 test("at most 200 pairs are checked, so none is pushed out and asked again", async () => {
   const many = Array.from({ length: 202 }, (_, i) => `/r/w${i}`);
   await win(1300);

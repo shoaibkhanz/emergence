@@ -37,10 +37,10 @@ export async function repoInfo(id) {
   return { nwo: r.path_with_namespace, url: r.web_url, id: r.id, defaultBranch: r.default_branch || null };
 }
 
-export async function listPRs(id, info, state, search) {
+export async function listPRs(id, info, state, search, timeout) {
   const q = search ? `&search=${encodeURIComponent(search)}` : "";
   // One page a state, the 100 last updated, as gh's --limit 100: --paginate would walk every MR the project ever had.
-  const lists = await Promise.all(glStates(state).map(async (s) => JSON.parse(await call(id, info, (p) => `${p}/merge_requests?state=${s}&per_page=100&order_by=updated_at${q}`))));
+  const lists = await Promise.all(glStates(state).map(async (s) => JSON.parse(await call(id, info, (p) => `${p}/merge_requests?state=${s}&per_page=100&order_by=updated_at${q}`, [], timeout))));
   return lists.flat().map(mapMR).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 export const viewPR = async (id, info, number) => mapMR(await one(id, info, mr(number)));
