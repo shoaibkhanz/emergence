@@ -10,8 +10,10 @@ export function unquoted(name) {
     : `%${Number.parseInt(code, 8).toString(16).padStart(2, "0")}`);
   try { return decodeURIComponent(name.slice(1, -1).replace(/\\(\d{3}|.)|[^\\]+/g, bytes)); } catch { return null; } // it isn't UTF-8
 }
-// A name as git prints it: a tab ends one holding a space (on ---/+++). One that can't be decoded stays as Git printed it.
-const unquote = (p) => { const name = p.replace(/\t$/, ""); return unquoted(name) ?? name; };
+// A name as git prints it: a tab ends one holding a space (on ---/+++). In one that isn't UTF-8, each octal byte is %XX.
+const unquote = (p) => { const name = p.replace(/\t$/, ""); return unquoted(name) ?? asBytes(name); };
+const asBytes = (name) => name.slice(1, -1).replace(/%/g, "%25")
+  .replace(/\\(?:([0-7]{3})|(.))/g, (_, octal, code) => (octal ? `%${Number.parseInt(octal, 8).toString(16).padStart(2, "0")}` : ESCAPED[code] ?? code));
 const strip = (p) => (p === "/dev/null" ? null : unquote(p).replace(/^[ab]\//, ""));
 const BREAKS = new RegExp(`[\\r${String.fromCharCode(0x2028, 0x2029)}]`); // what "." doesn't match, besides a line feed
 

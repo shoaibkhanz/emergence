@@ -240,6 +240,12 @@ test("parseDiff: \\a, \\b, \\v and \\f in a quoted name are their control charac
   expect([f.oldPath, f.path]).toEqual(["x\x07\b\v\f.md", "x\x07\b\v\f.md"]);
 });
 
+test("parseDiff: a quoted name that isn't UTF-8 has its octal bytes as %XX, with \\a, \\b, \\v and \\f still decoded", () => {
+  const names = (name) => parseDiff([`diff --git "a/${name}" "b/${name}"`, `--- "a/${name}"`, `+++ "b/${name}"`, "@@ -1 +1 @@", "-a", "+b"].join("\n")).map((f) => [f.oldPath, f.path]);
+  expect(names("caf\\377.md")).toEqual([["caf%ff.md", "caf%ff.md"]]);
+  expect(names("x\\a\\b\\v\\f\\377.md")).toEqual([["x\x07\b\v\f%ff.md", "x\x07\b\v\f%ff.md"]]);
+});
+
 test("parseDiff: the new side's mode, only when it isn't a file's (a link's 120000, a submodule's 160000)", () => {
   const files = parseDiff([
     "diff --git a/link b/link", "index 1111111..2222222 120000", "--- a/link", "+++ b/link", "@@ -1 +1 @@", "-old", "\\ No newline at end of file", "+new", "\\ No newline at end of file",
