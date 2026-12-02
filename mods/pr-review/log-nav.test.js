@@ -27,7 +27,7 @@ const WORKTREES = [tree("/r/shop", "refs/heads/main", ID(1)), tree("/r/shop-a", 
   tree("/r/shop-b", null, ID(3)), tree("/r/odd", null, null, { files: null })];
 const PRS = [{ number: 9, title: "Feat", headRefOid: ID(2) }, { number: 10, title: "Elsewhere", headRefOid: "head" }];
 
-test("navRows: Worktrees, Branches, Open pull requests, Remote and Tags, in that order; each row's name, behind, mark, state and filter", () => {
+test("navRows: Worktrees, Branches, Open pull requests, Remotes and Tags (as the Branch menu says), in that order; each row's name, behind, mark, state and filter", () => {
   const rows = navRows({ worktrees: WORKTREES, branches: BRANCHES, prs: PRS, conflicts: new Map([[ID(2), { files: 2 }]]) });
   expect(rows).toEqual([
     { group: "Worktrees", name: "shop", behind: null, conflict: null, state: null, filter: "refs/heads/main" },
@@ -37,14 +37,14 @@ test("navRows: Worktrees, Branches, Open pull requests, Remote and Tags, in that
     { group: "Branches", name: "feat", behind: 3, conflict: null, state: null, filter: "refs/heads/feat" },
     { group: "Open pull requests", name: "#9 Feat", behind: 3, conflict: null, state: null, filter: "refs/heads/feat" }, // a branch at its head
     { group: "Open pull requests", name: "#10 Elsewhere", behind: null, conflict: null, state: null, filter: null }, // none here: not clickable
-    { group: "Remote", name: "origin/main", behind: null, conflict: null, state: null, filter: "refs/remotes/origin/main" },
+    { group: "Remotes", name: "origin/main", behind: null, conflict: null, state: null, filter: "refs/remotes/origin/main" },
     { group: "Tags", name: "v1", behind: null, conflict: null, state: null, filter: "refs/tags/v1" },
   ]);
 });
 
 test("navRows leaves out empty groups, and takes no list at all", () => {
   const rows = navRows({ worktrees: WORKTREES.slice(0, 1), branches: BRANCHES.slice(2, 3), prs: null, conflicts: new Map() });
-  expect(rows.map(({ group }) => group)).toEqual(["Worktrees", "Remote"]);
+  expect(rows.map(({ group }) => group)).toEqual(["Worktrees", "Remotes"]);
   expect(navRows({ worktrees: null, branches: null, prs: null, conflicts: new Map() })).toEqual([]);
 });
 
@@ -89,7 +89,7 @@ const parts = (el = frame()) => inside(el).map((e) => val(e, "id"));
 test("the window's list: its groups and rows, N behind only when it's more than 0, and an open pull request from the forge", async () => {
   await win(1300, { gh: { "pr list --state open": [{ number: 9, title: "Feat", headRefOid: ID(2), headRefName: "feat", state: "OPEN" }] } });
   const said = words(nav());
-  expect(said.filter((text) => ["Worktrees", "Branches", "Open pull requests", "Remote", "Tags"].includes(text))).toEqual(["Worktrees", "Branches", "Open pull requests", "Remote", "Tags"]);
+  expect(said.filter((text) => ["Worktrees", "Branches", "Open pull requests", "Remotes", "Tags"].includes(text))).toEqual(["Worktrees", "Branches", "Open pull requests", "Remotes", "Tags"]);
   expect(said).toEqual(expect.arrayContaining(["shop", "shop-a", "shop-b", "main", "feat", "#9 Feat", "origin/main", "v1", "3 behind", "2 behind"]));
   expect(said.filter((text) => /behind/.test(text))).toEqual(["2 behind", "3 behind", "2 behind", "3 behind", "3 behind"]); // never "0 behind"
   expect(openAsked()).toBe(1);

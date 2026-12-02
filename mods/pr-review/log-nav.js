@@ -34,7 +34,7 @@ const keep = (map, key, value) => {
 const title = (base, { files }) => `Would conflict with ${shown(base?.name)}${files ? `: ${files} file${files === 1 ? "" : "s"}` : ""}. Uncommitted changes aren't included.`;
 const lists = new WeakMap(); // each read's list, and what else it was made from
 
-// The window's list, in groups: Worktrees, Branches, Open pull requests, Remote and Tags, each only if it has rows.
+// The window's list, in groups: Worktrees, Branches, Open pull requests, Remotes and Tags, each only if it has rows.
 // worktrees: look's, each with its agent's `state` (unknown ones are left out); branches: readBranches'; prs: the forge's
 // open pull requests ({ number, title, headRefOid }); conflicts: the answer for each worktree's HEAD ({ files } or
 // null), by its commit. Each row is { group, name, behind, conflict, state, filter }: behind is null unless it's more
@@ -52,7 +52,7 @@ export function navRows({ worktrees, branches, prs, conflicts }) {
       const at = refs.find((b) => b.kind !== "tag" && b.oid === headRefOid);
       return row("Open pull requests", `#${number} ${name}`, at?.ref ?? null, at?.behind);
     }),
-    ...kind("remote", "Remote"),
+    ...kind("remote", "Remotes"),
     ...kind("tag", "Tags"),
   ];
 }
