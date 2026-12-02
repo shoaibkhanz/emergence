@@ -6,10 +6,10 @@ import { exec, shared, setShared } from "herdr";
 import { selectRange, anchorThreads, firstVisible, fileTree, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows } from "./lib.js";
 import { MONO, icon, tint, H, GUTTER, CH, field, holds, git } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
-import { isViewed, setViewed, prKey } from "./viewed.js";
+import { isViewed, setViewed, prKey, pending, withOwn } from "./viewed.js";
 
 const VIEWED = "pr-review.viewed";
-const WROTE_MS = 1000; // how long this copy's own last Viewed write wins over shared(), which can be a few draws behind
+const WROTE_MS = 1000; // the longest this copy shows its own Viewed change that shared(), a few draws behind, has yet to show
 
 // A working tree file, read only if it's still a regular file in a folder inside the repo: a link or a pipe may have been
 // put there since the diff was read, or one of its folders made a link (even by git switch). Else it ends with
@@ -329,8 +329,12 @@ export const diffView = {
   // The key of the PR whose own changes show, or null: Compare branches, one commit, Changes and the Git log have none.
   viewedKeyOf(s, d) { return d.commit ? null : prKey(s); },
 
-  // The saved ticks: this copy's own last write for a second after it, so a second tick soon after keeps the first.
-  viewedAll() { const w = this.viewedWrote; return w && Math.abs(Date.now() - w.at) < WROTE_MS ? w.all : shared(VIEWED); },
+  // The saved ticks, read fresh, with this copy's own changes that shared() doesn't show yet.
+  viewedAll() {
+    const all = shared(VIEWED);
+    this.viewedOwn = pending(this.viewedOwn, all, Date.now(), WROTE_MS);
+    return withOwn(all, this.viewedOwn);
+  },
 
   // The file header's Viewed box, for a file that can be ticked; its word only where there's room.
   viewedBox(t, key, f) {
@@ -341,7 +345,7 @@ export const diffView = {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         const all = setViewed(this.viewedAll(), key, f.path, f.mark, !on, Date.now());
-        this.viewedWrote = { all, at: Date.now() };
+        this.viewedOwn = [...this.viewedOwn.filter((c) => c.key !== key || c.path !== f.path), { key, path: f.path, mark: f.mark, on: !on, at: Date.now() }];
         setShared(VIEWED, all);
         cx.notify();
       })

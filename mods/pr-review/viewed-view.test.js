@@ -101,6 +101,44 @@ describe("Viewed on a PR's files", () => {
     expect(ticked()).toEqual(["a.js", "b.js"]);
   });
 
+  // A second copy of the window on PR 7, all within the same second.
+  const THREE = TWO + ch.patch("c.js", "x");
+  const twoCopies = async () => {
+    await opened({ gh: { "pr diff": THREE } });
+    const b = await live.copy({ panel: true });
+    await live.press("rail-1", b);
+    return b;
+  };
+  const files = () => Object.keys(saved()[KEY]?.files ?? {}).sort();
+
+  test("two copies: a tick in each within a second keeps both, and a third tick keeps all three", async () => {
+    const b = await twoCopies();
+    await live.press("file-viewed");
+    await live.press("file-1", b);
+    await live.press("file-viewed", b);
+    await live.press("file-1");
+    await live.press("file-1");
+    await live.press("file-viewed");
+    expect([files(), ticked(), ticked(b)]).toEqual([["a.js", "b.js", "c.js"], ["a.js", "b.js", "c.js"], ["a.js", "b.js", "c.js"]]);
+  });
+
+  test("two copies: a tick and an untick of one file within a second end as the later, whichever it is", async () => {
+    const b = await twoCopies();
+    await live.press("file-viewed"); // A ticks a.js
+    await live.press("file-viewed", b); // B unticks it
+    await live.press("file-1");
+    await live.press("file-viewed"); // A ticks b.js
+    expect([files(), ticked(), ticked(b)]).toEqual([["b.js"], ["b.js"], ["b.js"]]);
+    await live.press("file-viewed"); // A unticks b.js
+    await live.press("file-1", b);
+    await live.press("file-viewed", b); // B ticks it again
+    await live.press("file-1");
+    await live.press("file-viewed"); // A ticks c.js
+    expect([files(), ticked(), ticked(b)]).toEqual([["b.js", "c.js"], ["b.js", "c.js"], ["b.js", "c.js"]]);
+    await live.later(2000);
+    expect([files(), ticked(), ticked(b)]).toEqual([["b.js", "c.js"], ["b.js", "c.js"], ["b.js", "c.js"]]);
+  });
+
   test("saved ticks show in a new copy; the same number in another repo, or on another host, isn't ticked", async () => {
     await opened({ saved: ticks(TWO, "b.js") });
     expect([ticked(), counted()]).toEqual([["b.js"], ["1 of 2 files viewed"]]);

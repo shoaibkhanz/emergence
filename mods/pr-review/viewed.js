@@ -104,6 +104,12 @@ export function setViewed(all, key, path, mark, on, now) {
   return Object.fromEntries(next.sort(([, x], [, y]) => y.at - x.at).slice(0, KEEP));
 }
 
+// A copy's own recent changes ({ key, path, mark, on, at }) that saved ticks `all` don't show yet: shared() can be a few
+// draws behind. One leaves once `all` shows it, or after `ms`, so a later change from another copy is never undone.
+export const pending = (changes, all, now, ms) =>
+  (changes ?? []).filter((c) => Math.abs(now - c.at) < ms && isViewed(all, c.key, c.path, c.mark) !== c.on);
+export const withOwn = (all, changes) => changes.reduce((acc, c) => setViewed(acc, c.key, c.path, c.mark, c.on, c.at), all);
+
 // "viewed of of": among the files that can be ticked. null until every mark is worked out, or when none can be ticked.
 export function viewedCount(all, key, files) {
   if (!key || !files?.length || files.some((f) => f.mark === undefined)) return null;
