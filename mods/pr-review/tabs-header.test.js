@@ -31,6 +31,21 @@ describe("keys on Changes", () => {
     expect([key("escape"), now(), did.sent]).toEqual([false, was, [["tabs-plus.back"]]]);
   });
 
+  test("⌘⇧R while Changes' find box has the keyboard, then back: ↑ and ↓ move between its files at once", async () => {
+    await go({ saved: { "git.last": "changes" } });
+    const fi = () => { const s = view.changesPane.cur; return s.diffs.get(s.entry).fi; };
+    key("down");
+    expect([key("f", { platform: true }), view.changesPane.finding]).toEqual([true, true]);
+    view.changesPane.typing = true;
+    ask("prs"); // ⌘⇧R
+    await show();
+    expect(view.tab).toBe("prs");
+    await pick("changes");
+    const was = fi();
+    expect([key("down"), fi()]).toEqual([true, was + 1]);
+    expect([key("up"), fi()]).toEqual([true, was]);
+  });
+
   test("Esc, narrow: the file, then the terminal; in the window it closes the window", async () => {
     await go({ width: 500, saved: { "git.last": "changes" } });
     key("down");

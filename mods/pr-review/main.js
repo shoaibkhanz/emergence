@@ -245,6 +245,7 @@ export default class PrReview extends View {
     if (tab === this.tab) return;
     const left = this.tabEntry(this.tab);
     Object.assign(this, { tab, typing: false, inFind: false, inSearch: false, dragging: false, bar: null });
+    Object.assign(this.changesPane, { typing: false, inFind: false });
     left.show?.(false, cx);
     this.tabEntry(tab).show?.(true, cx);
   }
