@@ -11,7 +11,7 @@ afterEach(end);
 
 const BLANK = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
 const LOOK = ["list", "refs", "shallow", "repo", "place /r/shop", "repo /r/shop", "status /r/shop"];
-const READS = new Set(["head", "remote", "remotes", "ids", "log", "rev-list", "symbolic-ref", "resolve"]); // readLog's alone
+const READS = new Set(["head", "remote", "remotes", "ids", "log", "rev-list", "symbolic-ref", "resolve", "branches"]); // readLog's alone, and readBranches'
 const LOST = "Git didn't answer. Try again.";
 const ids = () => view.log?.data?.rows.map(({ oid }) => oid);
 const count = (names, name) => names.filter((x) => x === name).length;

@@ -14,7 +14,7 @@
 //   it finds later is ignored. The timer does this, so it works even if a turn was cut short and skipped `finally`.
 import { exec } from "herdr";
 import { READ } from "./git-read.js";
-import { COMMITS, look, readLog } from "./log-read.js";
+import { COMMITS, look, readBranches, readLog } from "./log-read.js";
 import { reason } from "./ui.js";
 
 const LIMIT_MS = 30000; // each command's
@@ -26,7 +26,7 @@ const SHARE = 19; // look waits at least this many times as long as the last one
 export const LIMIT = 1000; // commits read at first, and at least: the agent filter runs one git log for each `limit` commits
 const LOST = "Git didn't answer. Try again.";
 const OLD = "This read isn't wanted any more";
-const BLANK = Object.freeze({ refs: Object.freeze([]), author: null, agent: false, since: null, path: null, text: "" });
+export const BLANK = Object.freeze({ refs: Object.freeze([]), author: null, agent: false, since: null, path: null, text: "" });
 
 const keyOf = ({ repo, machine }) => JSON.stringify([machine ?? null, repo]);
 const limitOf = (limit) => (Number.isInteger(limit) ? Math.min(COMMITS - 1, Math.max(LIMIT, limit)) : LIMIT);
@@ -184,7 +184,11 @@ export const logLive = {
     cx.notify();
     const { git, pause } = this.logGit(run, at, cx);
     let got;
-    try { got = { ...(await readLog(git, filter, limitOf(limit), pause, worktrees ?? [])), worktrees }; } catch (e) { got = { error: reason(e) }; }
+    try {
+      got = { ...(await readLog(git, filter, limitOf(limit), pause, worktrees ?? [])), worktrees };
+      // The Branch menu's refs, in the same read and with the same checks. Without them the rows still show.
+      Object.assign(got, await readBranches(git, null).then((branches) => ({ branches, branchError: null }), (e) => ({ branches: null, branchError: reason(e) })));
+    } catch (e) { got = { error: reason(e) }; }
     if (lp.run !== run) return; // lost: the timer has said so
     if (!this.logOk(run)) return void this.logPut(repo, { loading: false });
     lp.read.set(repo, was);

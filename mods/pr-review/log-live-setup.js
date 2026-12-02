@@ -22,12 +22,12 @@ const isLog = (args) => READ.every((option, i) => args[i] === option) && args[RE
 
 // Each read's name: "list", "refs", "shallow", "repo", "place" and "status" are look's (the last three with " <path>"
 // when they're asked in a worktree's own folder); "head", "remote", "remotes", "ids", "log", "rev-list", "symbolic-ref"
-// and "resolve" are readLog's.
+// and "resolve" are readLog's, then "branches" is readBranches' for the Branch menu.
 export function nameOf(args) {
   const [first] = subcommand(args), at = args.indexOf("-C"), format = args.find((arg) => arg.startsWith("--format=")) ?? "";
   const name = asks(args, "--show-prefix") ? "place" : asks(args, "--git-common-dir") ? "repo" : asks(args, "--is-shallow-repository") ? "shallow"
     : first === "worktree" ? "list" : first === "status" ? "status"
-    : first === "for-each-ref" ? (format.includes("%(symref)") ? "refs" : format.startsWith("--format=%(refname)") ? "ids" : "remotes")
+    : first === "for-each-ref" ? (format.includes("%(symref)") ? "refs" : format.includes("%(objecttype)") ? "branches" : format.startsWith("--format=%(refname)") ? "ids" : "remotes")
     : first === "rev-parse" ? (args.at(-1) === "HEAD" ? "head" : "resolve") : first;
   return at < 0 ? name : `${name} ${args[at + 1]}`;
 }
@@ -40,6 +40,7 @@ const ANSWERS = {
   head: `${ID(1)}\n`, remote: "", remotes: "", "symbolic-ref": no, resolve: no, "rev-list": "",
   ids: ({ args }) => args.slice(args.indexOf("--end-of-options") + 1).map((name) => `${name} ${ID(1)}\n`).join(""),
   log: ({ args }) => commits(Math.min(3, Number(args.find((arg) => arg.startsWith("--max-count=")).slice(12)))),
+  branches: `refs/heads/main\0commit\0${ID(1)}\0\0\n`,
 };
 
 // The exec of tabs-setup.js's go(), with the log's own reads answered here: w.logGit changes what they answer, and
