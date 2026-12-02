@@ -97,6 +97,16 @@ test("the window's list: its groups and rows, N behind only when it's more than 
   expect(openAsked()).toBe(1);
 });
 
+test("the list writes names out: a control character, a bidi control and a long name, in a branch and a pull request's title", async () => {
+  const long = "x".repeat(400);
+  await win(1300, { gh: { "pr list --state open": [{ number: 9, title: "Bad\u001b[31mred\u202etitle", headRefOid: ID(2), headRefName: "feat", state: "OPEN" }] } });
+  w.logGit.branches = `${REFS}refs/heads/ma\u001bin\0commit\0${ID(1)}\0\0\nrefs/heads/${long}\0commit\0${ID(1)}\0\0\n`;
+  await press("pr-refresh");
+  const said = words(nav());
+  expect(["ma\\u001bin", "#9 Bad\\u001b[31mred\\u202etitle", `${"x".repeat(300)}…`].map((name) => said.includes(name))).toEqual([true, true, true]);
+  expect(said.filter((text) => /[\u001b\u202e]/.test(text) || text.includes(long))).toEqual([]);
+});
+
 test.each([[new Error("HTTP 502"), "HTTP 502"], [{ not: "a list" }, "list.map is not a function"]])(
   "if the forge can't list open pull requests (%p), the list says why and still has the rest", async (answer, why) => {
     await win(1300, { gh: { "pr list --state open": answer } });
