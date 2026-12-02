@@ -333,8 +333,8 @@ A repo can commit ordinary files (`HEAD`, `config`, `objects/`, `refs/`) that al
 folder. Git run there uses the author's committed config, so some commands run the author's programs (filters, hooks,
 fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
 ahead/behind and branch reads, Jump's branch dates, `status` and the "commits only here" check before a delete or
-archive (Spaces and the bulk delete), the branch that both read before them, the Git card's reads, the graph's
-ahead/behind and `subagents.py`'s `status`, and `output.py`'s `log` and `show`.
+archive (Spaces and the bulk delete), the branch that both read before them, the graph's ahead/behind and
+`subagents.py`'s `status`, and `output.py`'s `log` and `show`.
 
 The other commands don't have it, because they ran nothing:
 - **The committed tests** (`shared/hostile_repo.py`) run the protected commands, and the `rev-parse`,
@@ -351,8 +351,9 @@ The other commands don't have it, because they ran nothing:
   `glab` start before they connect. **Nothing after they connect was tested,** and in the committed tests they aren't
   installed.
 
-The sidebar's Git card (#46) and PR review (#48) are protected in their own pull requests: none of the three is
-enough by itself, and none covers the Git commands Herdr runs itself. **So none of this makes an untrusted folder
+The sidebar's Git card has the option too, with its own tests ("Its facts" above, and `hover-git.test.js`), and PR
+review (#48) is protected in its own pull request: none of the three is enough by itself, and none covers the Git
+commands Herdr runs itself. **So none of this makes an untrusted folder
 safe.**
 
 ### What delete and archive say about commits
