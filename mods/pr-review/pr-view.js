@@ -20,7 +20,7 @@ const TITLE_FLOOR = 120, CHIP = 16 + textW("Merged", 11), pillW = (text) => 35 +
 // Which parts of a PR's header keep their words, given its room: the checks and conflicts while the top line keeps the
 // title its floor; the buttons and counts while each fits beside the author and the branches' gap, as they wrap.
 function headerFit(s, d, pr, room, texts) {
-  const col = room - COLUMN, author = pr ? textW(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`, 12) : 0;
+  const col = room - COLUMN, author = pr ? textW(`${shown(pr.author?.login)} · ${ago(pr.updatedAt)}`, 12) : 0;
   const health = pr ? healthItems(d.health, d.at, writtenOut(pr.baseRefName)) : [];
   const top = textW(`#${s.entry}`, 13) + 8 + TITLE_FLOOR + 8 + CHIP + health.reduce((n, h) => n + 8 + 16 + textW(h.words, 12), 0);
   return { health: top <= col, line: Math.max(...texts.filter(Boolean).map(pillW)) <= col - 16 - author };
