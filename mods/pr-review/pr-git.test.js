@@ -18,15 +18,16 @@ const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.b
 // The same command as it was before its options, whatever they are now: else, if they changed, it could be compared with itself.
 const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG && a !== END && !SAFE_DIFF.includes(a));
 const NONE = "This folder isn't a git repository.";
+const REGULAR_CAT = 'test -f "$1" && ! test -L "$1" || exit 3; exec cat -- "$1"';
 
-// What Herdr's exec does here: real Git as `who`, with each command changed by `as`; the real cat, with no standard input;
-// and the forge's stand-in, which doesn't know the default branch. Each Git command is kept in `used`, as PR review runs
-// it, and each cat in `cats`.
+// What Herdr's exec does here: real Git as `who`, with each command changed by `as`; the real cat and sh, with no standard
+// input; and the forge's stand-in, which doesn't know the default branch. Each Git command is kept in `used`, as PR review
+// runs it, and each cat or sh in `cats`.
 let used = [], cats = [];
 const exec = (who, as = (args) => args) => async (args, options, name) => {
-  if (name === "cat") {
-    cats = [...cats, args];
-    const r = Bun.spawnSync(["cat", ...args], { cwd: options.cwd, stdin: "ignore", timeout: 5000 });
+  if (name === "cat" || name === "sh") {
+    cats = [...cats, [name, ...args]];
+    const r = Bun.spawnSync([name, ...args], { cwd: options.cwd, stdin: "ignore", timeout: 5000 });
     return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
   }
   if (name !== "git") return answer(args, options, name);
@@ -352,8 +353,39 @@ test("hidden lines from this branch's own files: a name starting with - is that 
     got[f.path] = [f.lines?.length ?? null, f.lines?.[4] ?? null, f.expandError ?? null, JSON.stringify(f.rows) !== rows];
   }
   expect([got, cats, says().filter((x) => x.includes("SECRET"))]).toEqual([{ "-": [30, "dash", null, true], "-n": [30, "dash n", null, true], link: [null, null, null, false] },
-    [["--", "./-"], ["--", "./-n"]], []]);
+    [["sh", "-c", REGULAR_CAT, "_", "./-"], ["sh", "-c", REGULAR_CAT, "_", "./-n"]], []]);
   // Control: cat as it was run before, with the bare name, reads the link's target, and neither file named like an option.
   const before = (path) => Bun.spawnSync(["cat", path], { cwd: dir, stdin: "ignore", timeout: 5000 }).stdout.toString();
   expect([before("link").split("\n")[4], before("-n"), before("-")]).toEqual(["SECRET 4", "", ""]);
+}, 30000);
+
+test("hidden lines from a file swapped for a link, or a pipe, after the diff was read: none are shown, nothing new is said, and the pipe doesn't wait", async () => {
+  const from = repo("swap origin"), dir = join(home, "swap"), outside = join(home, "outside swap");
+  put(outside, { secret: Array.from({ length: 60 }, (_, i) => `SECRET ${i}\n`).join("") });
+  put(from, { link: LINES(30, "base"), pipe: LINES(30, "base") });
+  commit(from);
+  git(home, "clone", "-q", `file://${from}`, dir);
+  put(dir, { link: LINES(30, "changed"), pipe: LINES(30, "changed") });
+  cats = [];
+  await go({ cwd: dir, gh: { "repo view": { nameWithOwner: "a/b", url: "https://github.com/a/b" } }, exec: exec(home) });
+  const s = view.cur;
+  view.open(s, "local", cx);
+  await settle();
+  const d = s.diffs.get("local"), got = {};
+  expect(d.files.map((f) => [f.path, view.canExpand(f)])).toEqual([["link", true], ["pipe", true]]);
+  rmSync(join(dir, "link"));
+  symlinkSync(join(outside, "secret"), join(dir, "link"));
+  rmSync(join(dir, "pipe"));
+  expect(Bun.spawnSync(["mkfifo", join(dir, "pipe")]).exitCode).toBe(0);
+  for (const f of d.files) {
+    const rows = JSON.stringify(f.rows), t = performance.now();
+    view.expand(s, d, f, [f.rows.length], cx);
+    await settle();
+    got[f.path] = [f.lines ?? null, f.expandError ?? null, JSON.stringify(f.rows) !== rows, view.canExpand(f), performance.now() - t < 1000];
+  }
+  expect([got, cats.map((c) => c.at(-1)), says().filter((x) => x.includes("SECRET"))]).toEqual([
+    { link: [null, null, false, false, true], pipe: [null, null, false, false, true] }, ["./link", "./pipe"], []]);
+  // Control: plain cat follows the link to the outside file, and waits on the pipe until it's stopped.
+  const plain = (path, timeout) => Bun.spawnSync(["cat", "--", path], { cwd: dir, stdin: "ignore", timeout });
+  expect([plain("./link", 5000).stdout.toString().split("\n")[4], plain("./pipe", 300).exitedDueToTimeout]).toEqual(["SECRET 4", true]);
 }, 30000);

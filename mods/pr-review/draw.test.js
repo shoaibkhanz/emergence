@@ -89,7 +89,7 @@ const review = (nodes = []) => ({ data: { repository: { pullRequest: { headRefOi
 // What each command answers: text, data (as JSON), an Error (it fails), or a promise of one. The longest start counts.
 const ANSWERS = {
   "git rev-parse --show-toplevel": "/r/shop\n", "git branch --show-current": "feat/7\n", "git remote get-url origin": "git@github.com:acme/shop.git\n",
-  "git rev-parse --verify": "", "git merge-base": "base1\n", "git diff": NEW, "git show --format=": NEW, "git show": "one\ntwo\n", cat: "one\ntwo\n",
+  "git rev-parse --verify": "", "git merge-base": "base1\n", "git diff": NEW, "git show --format=": NEW, "git show": "one\ntwo\n", sh: "one\ntwo\n",
   "git log": `1111111aaa\tann\t${ago(30)}\tRound it\n2222222bbb\tbob\t${ago(3)}\tAdd b\n`,
   "git for-each-ref": [["heads/feat/7", 1], ["heads/main", 2], ["remotes/origin/HEAD", 2], ["remotes/origin/main", 26], ["heads/spike", 99]]
     .map(([ref, hours]) => `refs/${ref}\t${ago(hours)}\n`).join(""),
