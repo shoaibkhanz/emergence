@@ -172,8 +172,9 @@ test("the conflict mark is the sidebar's problem icon (triangle-alert) in the mu
   const els = all(nav()), at = els.find((e) => /^log-nav-conflict-/.test(val(e, "id") ?? ""));
   // What an element was made with, but its id, tooltip and what JSON.stringify asked of it (the stand-in keeps any call)
   const own = (el) => JSON.stringify((el?.calls ?? []).filter(([name]) => !["id", "tooltip", "toJSON"].includes(name)));
-  expect([at.calls[0], val(at, "text_color"), val(at, "bg"), calls(at, "tooltip").map(([, text]) => text)])
-    .toEqual([["svg", "mods/pr-review/triangle-alert.svg"], colors.muted, undefined, ["Would conflict with main: 2 files. Uncommitted changes aren't included."]]);
+  const [glyph, ...more] = inside(at);
+  expect([more.length, glyph.calls[0], val(glyph, "text_color"), val(at, "bg"), val(glyph, "bg"), calls(at, "tooltip").map(([, text]) => text)])
+    .toEqual([0, ["svg", "mods/pr-review/triangle-alert.svg"], colors.muted, undefined, undefined, ["Would conflict with main: 2 files. Uncommitted changes aren't included."]]);
   const dot = own(mark(colors, "blocked"));
   expect([own(at) === dot, els.filter((e) => own(e) === dot).length]).toEqual([false, 1]); // the one there is the agent's, beside it
 });

@@ -200,8 +200,8 @@ export const logNav = {
         .when(Boolean(it.state), (el) => el.child(mark(t, it.state)))
         .child(div().flex_1().min_w(0).truncate().child(shown(it.name)))
         .when(it.behind !== null, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${thousands(it.behind)} behind`)))
-        .when(Boolean(it.conflict), (el) => el.child(icon("triangle-alert").id(`log-nav-conflict-${start + k}`).size(12).flex_none().text_color(t.muted)
-          .tooltip(title(base, it.conflict))));
+        .when(Boolean(it.conflict), (el) => el.child(div().id(`log-nav-conflict-${start + k}`).flex_none().tooltip(title(base, it.conflict))
+          .child(icon("triangle-alert").size(12).text_color(t.muted))));
     });
     return v_flex().id("log-nav").flex_none().min_h(0).border_color(t.border)
       .child(div().relative().flex_1().min_h(0)
