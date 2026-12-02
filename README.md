@@ -32,7 +32,7 @@ It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod, its
 | Several agents are running and one is stuck | **⌘⇧I** goes to the [Inbox](#sidebar): every agent waiting on you, newest first |
 | A sub-agent says it's done, and you want proof | **⌘⇧A**, then open it: [every step, failure and file it edited](#agents-a) |
 | You have a question, but the agent is busy | **⌘⇧S** opens a [side chat](#side-chats-s) that knows its conversation; the agent keeps working |
-| An agent's branch or PR is ready | **⌘⇧R** [reviews it](#prs-r), with inline comments, beside the agent's terminal |
+| An agent's branch or PR is ready | **⌘⇧R** [reviews it](#git-r), with inline comments, beside the agent's terminal |
 | You're choosing a harness, model or skill | **⌘⇧U** compares their [cost, commits and clean runs](#usage-u) on your own work |
 | You're juggling tabs, agents and worktrees | **⌘E** [finds any of them](#jump-e) and shows what each agent is on; type "needs you" to see who's waiting |
 | Merged worktrees are piling up | **Clean up…** in the [sidebar](#sidebar) ticks them for you to delete |
@@ -110,11 +110,19 @@ first one's conversation as background. Nothing you type there reaches the origi
   tools, and omp asks before writing.
 - Up to six at once. Each one keeps running after you close the panel, until you end it with ✕.
 
-### PRs (⌘⇧R)
+### Git (⌘⇧R)
 
-![PRs window](docs/images/prs.png)
+![The Git panel's Pull requests tab, in its own window](docs/images/prs.png)
 
-The sidebar keeps its two kinds of comparison apart. **Compare two branches**: pick both sides (`branch ▾ vs main ▾`),
+The Git button opens a panel with two tabs, **Changes** and **Pull requests**. It starts on Pull requests the first
+time, then on the tab you last used. ⌘⇧R opens it on Pull requests, switches to that tab, or closes the panel if
+that tab is already showing.
+
+**Changes** shows what a worktree hasn't committed: the focused terminal's worktree, or another from the picker at the
+top (which also says who's working in each), its changed files, and the picked file's diff with find (⌘F). It's
+read-only and works without GitHub or GitLab. To commit, use Herdr's own Changes (⌘⇧G), which commits every file.
+
+On **Pull requests**, the sidebar keeps its two kinds of comparison apart. **Compare two branches**: pick both sides (`branch ▾ vs main ▾`),
 your uncommitted changes included when the first is the branch you're on. **Pull requests**: the repo's GitHub PRs
 or GitLab merge requests (search, Open · Closed · All), each comparing its own branch with the one it merges into
 (`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. Comments carry a
@@ -276,7 +284,7 @@ window or popup to the panel), and ctrl-h / ctrl-l move it between the terminal 
 | ⌘E | everywhere | Jump |
 | ⌘⇧/ | layout | every Emergence key (⌘/ is Herdr's) |
 | ⌘⌥, | layout | Emergence settings |
-| ⌘⇧F · ⌘⇧G · ⌘⇧A · ⌘⇧E · ⌘⇧R · ⌘⇧K · ⌘⇧U · ⌘⇧S | layout | the side panel's tabs, open or close: Files · Changes · Agents · Excalidraw · PRs · Library · Usage · Side (⌘⇧S opens it on the chat with the agent you're on, starting one if it has none; ⌘⌥/ always starts another) |
+| ⌘⇧F · ⌘⇧G · ⌘⇧A · ⌘⇧E · ⌘⇧R · ⌘⇧K · ⌘⇧U · ⌘⇧S | layout | the side panel's tabs, open or close: Files · Changes · Agents · Excalidraw · Git · Library · Usage · Side (⌘⇧R opens Git on Pull requests, or switches to it; ⌘⇧S opens it on the chat with the agent you're on, starting one if it has none; ⌘⌥/ always starts another) |
 | ⌘⇧I | layout | keyboard into the Inbox, shown and unfolded first if need be |
 | ⌘⇧O | layout | worktrees of this repo |
 | ⌘B | layout | hide the sidebar, or show it with the keyboard in Spaces (unless Spaces is folded) |
@@ -288,7 +296,7 @@ window or popup to the panel), and ctrl-h / ctrl-l move it between the terminal 
 | ↑ ↓ · ← → · A · ↵ | Agents | select · fold / unfold · Active or All · open (a sub-agent: its details) |
 | ← → · ↑ ↓ · Space · ↵ | sub-agent details | tabs · move · open a step · go to its agent |
 | ↑ ↓ · ← → · ↵ · Esc | panels | list · tabs · open · step back, then back to the terminal |
-| ⌘F · [ ] · ⌘\\ | PRs | find · previous / next commit · hide / show the pull requests |
+| ⌘F · [ ] · ⌘\\ | Git: Pull requests | find · previous / next commit · hide / show the pull requests |
 | ctrl-h · ctrl-l | side panel · terminal | to the terminal · into the side panel |
 | ctrl-h/j/k/l | terminals | between panes ([optional](#optional-ctrl-hjkl-between-panes)) |
 
@@ -304,7 +312,9 @@ model provider, and agents use the network as they normally do.
   `mods/agent-graph/subagents.py` (with an adapter per harness in `adapters/`) reads Claude Code's and omp's session logs for sub-agents, tool calls and cost
   (file paths, short labels and counts only, cached in Herdr's `data/agent-graph/`), and a sub-agent's whole
   transcript only while its details are open (never cached).
-- **PRs**: `git` and `gh` (or `glab`, by the repo's remote) in the focused repo; comments go through that forge's API.
+- **Git**: Pull requests runs `git` and `gh` (or `glab`, by the repo's remote) in the focused repo; comments go through
+  that forge's API. Changes runs only `git rev-parse` (in the focused terminal's folder), and `git status`, `git diff`
+  and `git worktree list` (in the worktree it shows), none of which asks Git to change anything.
 - **Side chats**: `mods/side/side.py` finds the agent's session and starts a second agent from it, in a terminal
   `host.py` keeps ready. For Claude Code, pi and omp it writes the conversation to Herdr's `data/side/chats/` (the last
   20 are kept); for OpenCode it forks the session with `opencode api`.

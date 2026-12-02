@@ -93,11 +93,11 @@ sets no theme. In the sidebar:
 - **Tab bar** (42px, `tabs-plus`, Herdr's tab bar): while the sidebar is hidden, a button to show it (its tooltip names
   the key) and, when any agent is blocked, a `blocked` dot and "1 needs you" / "2 need you" (runs
   `tabs-plus.attention`); the space's tabs (settled ones hidden unless shown), `+`, then
-  buttons for Files, Changes, Agents, PRs, Library and Usage. When the Emergence clone is behind GitHub's `main`, an
+  buttons for Files, Changes, Agents, Git, Library and Usage. When the Emergence clone is behind GitHub's `main`, an
   "Update" chip (`accent` dot and text; "Update failed" in `blocked`) follows; clicking it pulls and reruns
   `install.sh`.
 - **Main**: the active tab's panes.
-- **Side panel** (368px, 280–4000, hidden until a button opens it; each panel keeps its own width: Agents 620, PRs
+- **Side panel** (368px, 280–4000, hidden until a button opens it; each panel keeps its own width: Agents 620, Git
   860, Library 440, Usage 760): a stack of Files, Changes, `agent-graph`, `pr-review`, `skills`, `usage`, each with
   `{panel: true}`, in a 10px-radius bordered card.
 - **Status bar** (28px, `status-plus`, Herdr's `workspace-status` plus this Mac's numbers): left as Herdr's; on the
@@ -204,7 +204,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Hidden, its sections still run but aren't drawn and get no commands: their 250ms checks don't keep asking for redraws
     (`shared/keyboard.js` `sidebarHidden`), Ports stops polling, and `tabs-plus` sets the ⌘] / ⌘[ order when it changes.
     A list drawn after a new `sidebar.shown` forgets what it missed (`decide`).
-  - `tabs-plus.hide` and `tabs-plus.show` each do one half, and never ask to move the keyboard (PRs' full size).
+  - `tabs-plus.hide` and `tabs-plus.show` each do one half, and never ask to move the keyboard (Git's full size).
 - **Sidebar keyboard** (`"focusable": true` in both mod.json files, so `pane.go` reaches them too).
   - Spaces: ↑/↓ move an `accent` 1px ring (it stops at both ends; it stays on its row across refreshes, or moves to
     the nearest row above when its row goes), → unfolds and ← folds the repo under it, ↵ selects the space or opens
@@ -253,7 +253,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     a binding runs before `on_key_down`, so a global ctrl-j/k/l (`pane.go:*`) would otherwise take them.
   - The ring clears when the keyboard leaves: a 250ms timer compares `is_focused()` with what was drawn.
 - **Keys** (`layout:emergence`: only the emergence layout shows tabs-plus; ⌘E is global). ⌘B as above.
-  - ⌘⇧A (Agents), ⌘⇧R (PRs: review), ⌘⇧K (Library) and ⌘⇧U (Usage) toggle the panels.
+  - ⌘⇧A (Agents), ⌘⇧R (Git: on Pull requests, see below), ⌘⇧K (Library) and ⌘⇧U (Usage) toggle the panels.
   - ⌘⇧/ (`mod.open:emergence-keys`, also a keyboard button after the panel buttons) lists every Emergence key: bound
     ones read live from `keys()`, the ones mods handle themselves as written (`emergence-keys/lib.js`). install.sh's
     SHADOWS lets it replace Herdr's global ⌘⇧/ (`app.help`, still on ⌘/).
@@ -290,7 +290,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     `nextCommand()`s. Panels are `focusable` (pane.go sends them `focus`: ctrl-l from the terminal); a panel that
     focused itself isn't where pane.go starts, so keys.json `mod:<panel>` binds ctrl-h to `tabs-plus.back`. Inside every panel the same arrows: ↑/↓ walk the list (PRs and their
     files, skills, agents), ←/→ walk the tabs along the top, only while ↑/↓ walk that list and no text field has the
-    caret (PRs: Open, Closed, All, not while a PR's files are open; Library: Skills, Plugins, with an empty search box;
+    caret (Pull requests: Open, Closed, All, not while a PR's files are open; Library: Skills, Plugins, with an empty search box;
     Usage: Overview to Rhythm, not in its date fields; Agents: Active, All), ↵ opens, Esc steps back and, with nothing
     left to step out of, gives the keyboard back to the terminal (`tabs-plus.back`; the panel stays open). In a
     window or popup Esc closes it.
@@ -318,7 +318,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 - **Agents panel.**
   - Cards for repos (15px semibold), worktrees (branch, ahead/behind, a PR chip) and agents (program
     icon, title without harness marks, state).
-  - Click an agent to jump to it, a PR chip to open it in PRs, a repo to list its worktrees.
+  - Click an agent to jump to it, a PR chip to open it in Pull requests, a repo to list its worktrees.
   - Drag a card to move it; drag empty space to pan; R resets the layout.
   - The wheel zooms, a trackpad scroll pans, ⌘-scroll zooms. The − / % / + control sits bottom-right, and the % fits.
   - A narrow panel shows the same tree as a list (indented rows, the same numbers, ▸/▾ to fold).
@@ -360,11 +360,15 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Behind the graph, a fine film grain gives the canvas depth (`mods/agent-graph/grain.png`, 512px, light and dark
     specks, tiled at 256px at 10% by default (Settings → Grain, Off to 25%), fixed to the viewport); working and blocked cards are an opaque
     blend (`lib.js` `mix`), so nothing shows through them. Header icon buttons have no box, as in every panel.
-- **PRs panel.**
+- **Git panel** (`pr-review`): tabs Changes and Pull requests, on Pull requests at first, then the last picked
+  (`git.last`). ⌘⇧R (tabs-plus `gitKey`) opens it on Pull requests, switches to it, or closes it if that shows.
+  - Changes, read-only and with no forge: the focused pane's worktree or one from its picker, its changed files, and
+    the picked one's diff with find. Herdr's Changes (⌘⇧G) still commits, every file. Reads and limits: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-panels-changes).
+- **Pull requests** (the Git panel's).
   - GitHub or GitLab: the likelier by the origin remote first (`forgeOrder`: a `github` host → GitHub), else the other
     (a GitHub Enterprise host or ssh alias needn't say "github"); main.js calls `s.api`. The Agents graph likewise runs
     `glab mr list` for a non-GitHub remote and falls back to `gh`. How
-    GitLab's reads, line positions and outdated threads work: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#gitlab-in-the-prs-panel).
+    GitLab's reads, line positions and outdated threads work: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#gitlab-in-pull-requests).
   - Shows the focused repo's PRs (Open, Closed, All, search) and, first in the sidebar, the compare: `[head ▾] vs [base ▾]` on
     one line (the head shortens first), with "Includes uncommitted changes" under it (this branch) or "Committed changes
     only" (a picked branch). Click the row to show it; click a side's ▾ to pick that branch in a picker that opens right under the
@@ -383,10 +387,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Select lines by click, shift-click or drag. The comment box then docks under the diff with tag chips: Statement
     (green), Question (blue), Nit (purple), Minor (yellow), Major (red). A tag posts as
     `![tag](https://img.shields.io/badge/<tag>-<color>)` on its own line, then the comment.
-  - Outdated threads (a later push changed their line; GitHub gives `line: null`) are carried to their line at the
-    head, with an "Outdated · was line N" chip, never put on whatever code now has the old number. One with nowhere
-    to go stacks above the file's first row with the end of its old hunk. A resolved one folds to one row:
-    [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#pr-threads-and-live-updates).
+  - Outdated threads (GitHub's `line: null`) are carried to their line at the head, with an "Outdated · was line N"
+    chip: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#pr-threads-and-live-updates).
   - Reply, edit, delete and resolve threads. Esc steps back out. Comment authors are in accent; @mentions (users,
     org/teams, not in code) render as profile links (`mentions` in lib.js).
   - Conversation: "N comments" in the header swaps the changes for the description, the comments on the PR itself and
@@ -397,21 +399,15 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     draft and busy state. ⌘F there searches it (author or text; the card tinted, ↵ scrolls to it). They come with the
     review threads, in one GraphQL query. Commits and Conversation share the header's slot (`d.pane`); Esc closes
     either.
-  - Live: every 5 s while it shows, the threads and conversation refetch, and the diff follows the head unless a
-    commit, a selection or a draft is open; the PR list, every 30 s. Threads wait for their own head's diff (`settle`;
-    the same notes). Neither a hidden panel nor the panel behind its open window polls.
-  - Find (⌘F, or the search button on the file's header): a bar over the diff, All files (the default) or This file,
-    smart case (an upper-case letter makes it exact); ⌘F again selects the query. It matches diff lines (each hit
-    marked) and review comments by author or text (the comment tinted; a resolved thread opens), in drawn order.
-    ↵ / ⇧↵ step through matches, opening each one's file with it a third of the way down; All files puts each file's
-    match count in the tree and dims the rest. Esc closes it.
+  - Live: threads, conversation and diff every 5 s while it shows, the PR list every 30 s (the same notes).
+  - Find (⌘F, or the file header's search button): All files or This file, diff lines and comments, ↵ / ⇧↵ step,
+    Esc closes (the same notes).
   - Commits: "N commits" in the header lists them, oldest first, under "All changes" (`gh pr view --json commits`;
     `git log` for this branch). One opens its own diff (`gh api` with `Accept: application/vnd.github.diff`; `git show`)
     under a bar with Commit i of N, ‹ ›, and All changes; [ / ] step. Comments, their counts and the comment box stay
     on All changes, because their lines are the whole PR's. A refresh goes back to All changes.
-  - Hidden lines: a hunk header reading "N lines", "Rest of the file" and the unfold button show them, read once per
-    file, as rows that can't be commented on (GitHub only takes lines in the diff). Not for added, deleted or binary
-    files (the same notes).
+  - Hidden lines: "N lines", "Rest of the file" and the unfold button show them, as rows that can't be commented on
+    (the same notes).
   - Room: the panel-left button left of the PR title hides the PR list (and brings it back); the header's « goes full
     size: an open sidebar hides (`tabs-plus.hide`), the terminal keeps the sidebar's width on the left and the panel takes
     the rest; » puts the panel's width back, and the sidebar (`tabs-plus.show`) only if « hid it and it's still
@@ -534,8 +530,11 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   stdlib, tested by `test_subagents.py`; runs `ps` and `git status`) takes the local claude and omp agents
   (`{address, pid, harness, top}`) and prints their sub-agents and recent edits, with calls, tokens and cost. Where
   each log is, how it's read, counted and priced, and how to add a harness: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-sub-agent-reader).
-- **`mods/pr-review`**: `github.js` (gh api) and `gitlab.js` (glab api), the same functions and shapes; `gitlab-map.js`
-  maps GitLab's JSON to them (pure, tested); `lib.js` parses diffs, builds the file tree and handles tag bodies.
+- **`mods/pr-review`**: `main.js` (the panel; Pull requests) draws with `rail-view.js`, `pr-view.js`,
+  `comments-view.js` and `diff-view.js` (Changes' diff too); Changes is `changes-view.js`, `changes-read.js` (its Git)
+  and `changes-lib.js` (pure); `github.js` (gh api) and `gitlab.js` (glab api), the same functions and shapes, found by
+  `find-forge.js`; `gitlab-map.js` maps GitLab's JSON to them (pure, tested); `lib.js` parses diffs, builds the file
+  tree and handles tag bodies.
 - **`mods/skills`**: finds skills with `find` and reads `~/.claude/plugins/installed_plugins.json`.
 - **`mods/usage`**:
   - `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one cached record per session;
@@ -577,7 +576,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     closes it; Herdr's `close()` hook (which also runs on Esc or a click outside) calls `closed()`, which writes
     `{at, open: false, went}`. **went**: the dialog moved you on (a Jump row, Go to agent, a menu item that opens
     something of its own), so the keyboard stays there. The signal's shape lives in `keyboard-lib.js` (`OVER`,
-    `overSignal`) beside `decide()`, which reads it. Spaces, the Inbox and the Agents, PRs and Usage panels each use `holder`: had the
+    `overSignal`) beside `decide()`, which reads it. Spaces, the Inbox and the Agents, Git and Usage panels each use `holder`: had the
     keyboard at the last frame when one opened → focus again 80 ms after it closes, unless `went` (a Jump row picked,
     a menu item that opens something of its own) or the next one is already up (menu, then confirm). They notice
     losing the keyboard on a 250 ms timer (no blur event). Started from the terminal, nothing takes it.

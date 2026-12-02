@@ -508,7 +508,7 @@ and has the limits about remotes, symbolic refs, submodules and inner worktrees:
   the menu's Delete worktrees…) could tick or untick a row under the pointer. That wasn't seen; the line under the
   list counts what's ticked.
 
-## GitLab in the PRs panel
+## GitLab in Pull requests
 
 GitLab:
 `glab api --paginate --output ndjson` for reads (plain `--paginate` glues pages as `][`), no `--paginate` on writes;
@@ -564,6 +564,11 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   Threads fetched at a head wait (`d.next`) until the diff shown is that head's (`lib.js` `settle`), so a newer
   head's line numbers never land on an older diff's rows; the conversation shows at once. The PR list refreshes every 30 s. A hidden panel doesn't poll, nor does the panel while the
   window is open (one set of GitHub calls: about 840 GraphQL points an hour of the 5,000).
+- Find (⌘F, or the search button on the file's header): a bar over the diff, All files (the default) or This file,
+  smart case (an upper-case letter makes it exact); ⌘F again selects the query. It matches diff lines (each hit
+  marked) and review comments by author or text (the comment tinted; a resolved thread opens), in drawn order.
+  ↵ / ⇧↵ step through matches, opening each one's file with it a third of the way down; All files puts each file's
+  match count in the tree and dims the rest. Esc closes it.
 
 ## Excalidraw details
 
@@ -615,6 +620,48 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   (Herdr can't place a window, so the left and top stay put), pressing gives it the keyboard so Esc still closes it,
   min 640×420, never past the screen; the size is kept in `shared("pr-review.wsize")`. A window `mod.open` puts up
   (agent-graph's deep link, the CLI) hands over to a centred one at once.
+
+## The Git panel's Changes
+
+- **The tabs.** The tab bar's Git button (`git-graph.svg`) opens `pr-review` with two tabs, Changes and Pull requests.
+  The panel starts on Pull requests the first time, then on the last tab picked (`shared("git.last")`); a window
+  starts on the tab it was opened from, with Changes' worktree unless the pane has left it. ⌘⇧R (tabs-plus
+  `gitKey`) opens the panel on Pull requests, switches to it (`shared("git.tab")`), or closes the panel if Pull
+  requests already shows. A tab keeps what it has while the other shows; only what a text box or a drag was doing
+  ends. Keys go only to the tab that shows.
+- **Read-only.** Changes never asks Git to change anything. Herdr's own Changes (⌘⇧G, the layout's `changes` block)
+  is still how you commit, and it commits every file (`git add -A`). Changes needs no forge: it works in a repo with
+  no GitHub or GitLab remote, and never waits for one.
+- **What it reads.** Every command starts with `READ` (`shared/git-read.js`): no optional locks, no index refresh, no
+  fsmonitor, and `safe.bareRepository=explicit`. `git rev-parse --show-toplevel` in the focused pane's folder finds
+  its worktree. In that worktree (or one picked), `git status --porcelain=v2 --branch -z --untracked-files=all
+  --no-renames` lists the files and `git worktree list --porcelain` the picker's worktrees. Only the picked file's
+  diff is read: `git diff HEAD`, or `--no-index` from `/dev/null` for a new file or a repo with no commits, with
+  `SAFE_LINES`, `SAFE_DIFF` (`--no-color --no-ext-diff --no-textconv --submodule=short`), `a/` and `b/` prefixes
+  and literal paths (`changes-lib.js` `diffOf`). So find has no All files. Each command has 10 s (`LIMIT_MS`); one
+  still running 5 s after that is dropped with "Git didn't answer. Try again."
+- **When.** Only while Changes is drawn: its tab picked, the panel showing with no window over it, and the Herdr
+  window in sight. Otherwise it reads nothing, and a 1 s timer notices, so up to a second late. While it's drawn, a
+  worktree on this computer is watched (`watchFolder`), and the changes within 150 ms of the first make one read.
+  Every worktree is also read every 10 s (another machine's only that way: Herdr can't watch its folders).
+- **Caps.** The worktree picker draws at most 200 rows (`PICKER_ROWS`; the open worktree takes the last if it's past
+  them), then "N more". At most 1,000 worktrees are kept ("Showing the first 1,000 worktrees") and 1,000 files
+  ("Showing the first 1,000 files"). A status of more than about 10,000 rows (`MAX_NULS`) says "Too many changes to
+  show here." A diff over 400,000 characters or 20,000 rows says "Too large to preview".
+
+### Limits
+
+- Filters people set up (Git LFS is one) run, a new file's clean filter included, which a plain `git status` doesn't
+  run.
+- In a partial clone, or a submodule that is one, Git may download what's missing.
+- `safe.bareRepository` needs Git 2.38, on other machines too. Older Git ignores it, and nothing checks the version.
+- A repo whose separate Git folder sets its own `core.worktree` loses Pull requests.
+- More than about 10,000 rows says "Too many changes to show here."
+- A link to a pipe is read, and bidi marks in a name show raw.
+- `gh` and `glab` run Git without `SAFE`.
+- While the Herdr window is out of sight, Changes reads nothing and says "Focus a terminal…" for up to 1 s, and Pull
+  requests keeps polling.
+- After a tab change, old buttons still work: Compare branches, the branch picker, ⇄ and tags.
 
 ## Usage's Overview and Compare tabs
 
