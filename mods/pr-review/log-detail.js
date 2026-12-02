@@ -270,7 +270,7 @@ export const detailView = {
         .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx))))
       .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(line)))))
-      .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).tooltip(on).child(on));
+      .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(on));
   },
 
   detailTabs(t, want, info, view) {

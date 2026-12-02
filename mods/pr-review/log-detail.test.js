@@ -164,6 +164,15 @@ test("a Conflicts check that fails in any way (an old Git's 128 or 129, another 
   expect(shown(await loadView(read, got[2]))).toEqual([["x", "added", ["+x"]], ["y", "added", ["+y"]]]);
 });
 
+test("a diff over 2,000,000 characters, though Git gave all of it, is too large to preview; so is a merge's Conflicts, read once", async () => {
+  const big = `diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-x\n+${"y".repeat(2100000)}\n`, oid = "a".repeat(40), parents = ["b".repeat(40), "c".repeat(40)];
+  calls = [];
+  const fake = async (args) => { calls.push(args); return { code: 0, stdout: args.includes("hash-object") ? `${"d".repeat(40)}\n` : big, stderr: "" }; };
+  const got = await views(fake, { oid, parents });
+  expect([await loadView(fake, got[1]), got[0].id, await loadView(fake, got[0])]).toEqual([{ say: "Too large to preview" }, "conflicts", { say: "Too large to preview" }]);
+  expect(calls.filter((args) => args.includes("--remerge-diff")).length).toBe(1);
+});
+
 const here = readerOf(import.meta.dir);
 for (const short of ["b15bdbd", "ec8b079", "c951ab4"]) {
   const found = here.sync(["rev-parse", "--verify", "--quiet", `${short}^{commit}`]);

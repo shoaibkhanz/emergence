@@ -200,3 +200,22 @@ test("Esc closes the diff's find box before anything else", async () => {
   await press("find-open");
   expect([view.logDiff.finding, key("escape"), view.logDiff.finding, view.tab]).toEqual([true, true, false, "log"]);
 });
+
+test("with a menu and the diff's find open, Esc closes the menu, and only the next closes the find", async () => {
+  await open();
+  await click(ID(2));
+  await press("find-open");
+  await press("log-filter-date");
+  const state = () => [Boolean(view.logUi.menu), view.logDiff.finding];
+  expect([state(), key("escape"), state(), key("escape"), state()]).toEqual([[true, true], true, [false, true], true, [false, false]]);
+});
+
+test("the branches that have the commit are read again after a look that finds new refs", async () => {
+  await open();
+  await click(ID(2));
+  expect(detail()).toContain("On main");
+  w.logGit.refs = `${ID(1)} refs/heads/main \n${ID(2)} refs/heads/new \n`;
+  w.logGit.holding = "refs/heads/main\0\nrefs/heads/new\0\n";
+  await later(6000);
+  expect(detail()).toContain("On main, new");
+});
