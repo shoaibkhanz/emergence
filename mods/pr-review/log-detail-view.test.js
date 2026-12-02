@@ -183,6 +183,17 @@ test("a slow gh holds nothing else: with its merged list held, a click's details
   await show();
 });
 
+test("openLog with a commit's ID opens its details, as a person's pick does; without one, the log picks by itself and nothing is read", async () => {
+  await open();
+  const n = w.runs.length;
+  view.openLog(view.changesPane.cur, { ref: null, oid: ID(2) }, cx);
+  await show();
+  expect([view.log.picked, details(n), detail()]).toEqual([ID(2), ["show", "holding", "diff"], expect.arrayContaining(["Subject line", "diff 03 02"])]);
+  view.openLog(view.changesPane.cur, { ref: null }, cx);
+  await show();
+  expect([view.log.picked, byId(draw(), "log-detail")]).toEqual([ID(1), undefined]);
+});
+
 test("Esc closes the diff's find box before anything else", async () => {
   await open();
   await click(ID(2));

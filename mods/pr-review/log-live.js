@@ -81,11 +81,13 @@ export const logLive = {
   },
 
   // Shows the log of s's worktree (s.id: { repo, machine }), with only `ref` (a full ref name) in its filter, or none, and
-  // `oid` picked, or the first commit if it isn't listed. Call it from an event, or after a task's first real wait: a pin
-  // can ask for a redraw. It looks and reads again, as Refresh does, so the pick is checked against rows read after it.
+  // `oid` picked, with its details as a person's pick has them, or the first commit if it isn't listed. Call it from an
+  // event, or after a task's first real wait: a pin can ask for a redraw. It looks and reads again, as Refresh does, so
+  // the pick is checked against rows read after it.
   openLog(s, { ref, oid }, cx) {
     const { repo, machine = null } = s.id;
     this.logPane.opening = { root: keyOf({ repo, machine }), filter: { ...BLANK, refs: ref == null ? [] : [ref] }, picked: oid ?? null };
+    this.logDetails.opened = oid ?? null;
     this.logPane.asks++;
     this.logOpen();
     this.logLeave();
