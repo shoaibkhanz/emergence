@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { parseDiff } from "./lib.js";
+import { parseDiff, hiddenRows } from "./lib.js";
 import { fileMark, markOf, markFiles, viewedKey, prKey, isViewed, setViewed, viewedCount } from "./viewed.js";
 
 const diff = (...files) => parseDiff(files.join("\n"));
@@ -229,6 +229,22 @@ test("markFiles: while one commit's files show, the PR's own (kept in d.full) ar
   markFiles(d, t.cx);
   await t.finish();
   expect([own[0].mark, commit[0].mark]).toEqual([fileMark(own[0]), undefined]);
+});
+
+test("markFiles: Show the whole file while a mark is worked out still gives the mark of the PR's own changed rows", async () => {
+  const body = (from, n) => Array.from({ length: n }, (_, i) => `+line ${from + i} ${"x".repeat(40)}`);
+  const text = ["diff --git a/a.js b/a.js", "@@ -1,0 +11,200 @@", ...body(11, 200), "@@ -1,0 +300,200 @@", ...body(300, 200)].join("\n");
+  const fresh = fileMark(parseDiff(text)[0]);
+  for (const at of [0, 201, 402]) { // above the first hunk, above the second, and after the last
+    const f = parseDiff(text)[0], d = { files: [f] }, t = turns();
+    f.lines = Array.from({ length: 600 }, (_, i) => `l${i}`);
+    markFiles(d, t.cx, 1000);
+    for (let i = 0; i < 6; i++) await t.next(); // part way through the file
+    expect(f.mark).toBeUndefined();
+    f.rows.splice(at, 0, ...hiddenRows(f.rows, f.lines, at)); // what expand() does
+    await t.finish();
+    expect([at, f.mark, fileMark(f)]).toEqual([at, fresh, fresh]);
+  }
 });
 
 // FNV-1a 64 of the whole text fileMark stands for, worked out at once.

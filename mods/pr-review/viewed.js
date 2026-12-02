@@ -24,10 +24,12 @@ const canTick = (f) => isObj(f) && typeof f.path === "string" && !f.binary && ro
 // pieces, a row at a time and a long row's text `step` characters at a time, so it's never built whole.
 const json = (v) => JSON.stringify(v) ?? "null"; // as inside an array: undefined is null
 const isHigh = (c) => c >= 0xd800 && c <= 0xdbff;
+// The rows are copied before the first piece: Show the whole file can splice rows in while markFiles waits.
 function* markPieces(file, step) {
+  const rows = rowsOf(file).slice();
   yield `${JSON.stringify([file?.path, file?.oldPath, file?.status, Boolean(file?.binary)]).slice(0, -1)},[`;
   let first = true;
-  for (const r of rowsOf(file)) {
+  for (const r of rows) {
     if (r?.extra) continue;
     yield `${first ? "" : ","}[${json(r?.kind)},${json(r?.old)},${json(r?.new)},`;
     first = false;

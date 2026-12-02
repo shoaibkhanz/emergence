@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextView } from "gpui-base";
 import { notify } from "herdr";
 import { selectRange, commentPayload, ago, TAGS, tagBody, splitTag, shown, mentions, carryThreads, toCarry, settle, threadLines, hunkTail } from "./lib.js";
-import { MONO, icon, tint, H, field, TALK, reason } from "./ui.js";
+import { MONO, icon, tint, H, field, TALK, reason, shown as oneLine } from "./ui.js";
 
 export const commentsView = {
   async fetchThreads(s, n) {
@@ -146,7 +146,7 @@ export const commentsView = {
       return v_flex().flex_none().gap(6).px(16).py(12).border_b(1).border_color(t.border)
         .when(hits.has(ti), (el) => el.bg(tint(t.accent, this.findHit?.ti === ti ? "33" : "14")))
         .child(this.commentActs(t, h_flex().gap(8).items_center()
-          .child(div().text_size(13).font_semibold().text_color(t.accent).child(c.author ?? "ghost"))
+          .child(div().text_size(13).font_semibold().text_color(t.accent).child(oneLine(c.author ?? "ghost")))
           .when(c.kind === "body", (el) => el.child(div().text_size(12).text_color(t.muted).child("opened this")))
           .when(c.kind === "review", (el) => el.child(this.chip(t, ...(VERDICT[c.state] ?? [c.state, t.idle]))))
           .when(Boolean(tag) && !editing, (el) => { const [, label, , ink] = TAGS.find(([k]) => k === tag); return el.child(this.chip(t, label, t[ink])); })
@@ -234,7 +234,7 @@ export const commentsView = {
       .child(icon("chevron-right").size(13).flex_none().text_color(t.dim))
       .child(this.chip(t, "Resolved", t.done))
       .when(th.isOutdated, (el) => el.child(this.chip(t, "Outdated", t.idle)))
-      .child(div().flex_none().text_size(12).font_semibold().text_color(t.accent).child(first?.author?.login ?? ""))
+      .child(div().flex_none().text_size(12).font_semibold().text_color(t.accent).child(oneLine(first?.author?.login)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(splitTag(first?.body).text.split("\n")[0]))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(`${th.comments.length} comment${th.comments.length === 1 ? "" : "s"}`)));
     const { at, was } = threadLines(th), side = th.diffSide === "LEFT" ? "old · " : "";
@@ -275,7 +275,7 @@ export const commentsView = {
     return v_flex().px(12).py(10).gap(4).when(ci > 0, (el) => el.border_t(1).border_color(t.border))
       .when(Boolean(hit), (el) => el.bg(tint(t.accent, hit === this.findHit ? "33" : "14")))
       .child(this.commentActs(t, h_flex().gap(8).items_center()
-        .child(div().text_size(13).font_semibold().text_color(t.accent).child(c.author?.login ?? "ghost"))
+        .child(div().text_size(13).font_semibold().text_color(t.accent).child(oneLine(c.author?.login ?? "ghost")))
         .when(Boolean(tag) && !editing, (el) => { const [, label, , ink] = TAGS.find(([k]) => k === tag); return el.child(this.chip(t, label, t[ink])); })
         .child(div().text_size(11).text_color(t.dim).child(ago(c.createdAt)))
         .child(div().flex_1()), s, th, c, editing))

@@ -384,6 +384,28 @@ describe("agents on PRs, and Show in Git log", () => {
     expect(ch.w.runs.filter(({ args }) => args.includes("fetch"))).toEqual([]);
   });
 
+  test("after a push between the PR list and the click, it opens at the head the diff was read at, not the list's", async () => {
+    const refs = `${lg.ID(3)} ${REMOTE}\n${lg.ID(2)} refs/heads/feat/tax\n`;
+    await lg.goLog({ gh: { ...listing(ours(7, { headRefOid: lg.ID(2) })), "pr view 7": ours(7, { headRefOid: lg.ID(3) }), "for-each-ref": refs } });
+    await lg.press("rail-1");
+    expect([ch.view.cur.prs[0].headRefOid, ch.view.cur.diffs.get(7).at]).toEqual([lg.ID(2), lg.ID(3)]);
+    await lg.press("pr-log");
+    expect([ch.view.tab, ch.view.log.filter.refs, ch.view.log.picked]).toEqual(["log", [REMOTE], lg.ID(3)]);
+  });
+
+  test("with lines selected, which holds the diff at its head, it still opens at the PR's newest head", async () => {
+    await lg.goLog({ gh: { ...listing(ours(7, { headRefOid: lg.ID(2) })), "for-each-ref": `${lg.ID(2)} ${REMOTE}\n` } });
+    await lg.press("rail-1");
+    ch.view.cur.sel = { fi: 0, anchor: 1, focus: 1 };
+    const pull = ch.w.gh["api graphql"].data.repository.pullRequest;
+    Object.assign(ch.w.gh, listing(ours(7, { headRefOid: lg.ID(3) })), { "for-each-ref": `${lg.ID(3)} ${REMOTE}\n${lg.ID(2)} refs/heads/feat/tax\n`,
+      "api graphql": { data: { repository: { pullRequest: { ...pull, headRefOid: lg.ID(3) } } } } });
+    await lg.later(30000);
+    expect([ch.view.cur.prs[0].headRefOid, ch.view.cur.diffs.get(7).at]).toEqual([lg.ID(3), lg.ID(2)]);
+    await lg.press("pr-log");
+    expect([ch.view.tab, ch.view.log.filter.refs, ch.view.log.picked]).toEqual(["log", [REMOTE], lg.ID(3)]);
+  });
+
   // The branch here isn't at the PR's head: one Git read asks which of its refs hold the head commit.
   const behind = (answer, more) => lg.goLog({ gh: { ...listing(ours(7, { headRefOid: lg.ID(3), ...more })), "for-each-ref": `${lg.ID(2)} ${REMOTE}\n${lg.ID(1)} refs/heads/feat/tax\n`, "for-each-ref --contains": answer } });
   test("with the branch here past the PR's head, it opens the log at the head, filtered by origin's copy if that holds it", async () => {
@@ -486,6 +508,34 @@ describe("agents on PRs, and Show in Git log", () => {
     const page = drawn(), raw = [...row, ...page].filter((x) => /[\u202e\u2066]/.test(x));
     expect([raw, row.filter((x) => x.includes("feat\\u202ex")).length > 1, page.includes("feat\\u202ex → ma\\u2066in")]).toEqual([[], true, true]);
     expect(page).toContain("Open feat\\u202ex against ma\\u2066in in Compare branches, to swap them or pick another base");
+  });
+
+  test("every PR title and login drawn, and each commit's and comment's, has its unseen characters written out", async () => {
+    const odd = "a\u202eb\u001bc\u2028d", out = "a\\u202eb\\u001bc\\u2028d", who = { login: `bo${odd}` }, at = "2026-12-01T10:00:00Z";
+    const note = (id) => ({ id: `c${id}`, databaseId: id, body: "Why?", author: who, createdAt: at });
+    const gh = { ...listing(ours(7, { title: `fix ${odd}`, author: who })), "for-each-ref": "", "api -H": ch.patch("a.js", "x"),
+      "pr view 7 --json commits": { commits: [{ oid: "1234567", messageHeadline: `one ${odd}`, authors: [who], committedDate: at }] },
+      "api graphql": { data: { repository: { pullRequest: { headRefOid: "head", body: "", createdAt: at, author: who, comments: { nodes: [note(1)] }, reviews: { nodes: [] },
+        reviewThreads: { nodes: [{ id: "t1", path: "a.js", diffSide: "RIGHT", line: 2, isResolved: true, comments: { nodes: [note(2)] } },
+          { id: "t2", path: "a.js", diffSide: "RIGHT", line: 3, comments: { nodes: [note(3)] } }] } } } } } };
+    const drawn = () => { const d = live.draw(); return [...live.says(), ...all(d).flatMap((e) => callsOf(e, "tooltip").map(([, t]) => t))]; };
+    await live.go({ gh });
+    const row = drawn();
+    await live.press("rail-1");
+    const page = drawn();
+    await live.press("talk-toggle");
+    const talk = drawn();
+    await live.press("commits-toggle");
+    const commits = drawn();
+    await live.press("commit-1234567");
+    const commit = drawn();
+    await live.go({ gh, width: 700 });
+    await live.press("rail-1");
+    const narrow = drawn(), every = [row, page, talk, commits, commit, narrow];
+    expect(every.flat().filter((x) => /[\u202e\u001b\u2028]/.test(x))).toEqual([]);
+    expect([row.includes(`fix ${out}`), row.some((x) => x.endsWith(` · by bo${out}`)), page.includes(`fix ${out}`), page.some((x) => x.startsWith(`bo${out} · `)),
+      page.filter((x) => x === `bo${out}`).length === 2, talk.includes(`bo${out}`), commits.includes(`one ${out}`), commits.some((x) => x.startsWith(`bo${out} · `)), commit.includes(`one ${out}`),
+      narrow.filter((x) => x === `fix ${out}`).length, narrow.some((x) => x.startsWith(`bo${out} · `))]).toEqual([true, true, true, true, true, true, true, true, true, 2, true]);
   });
 
   test("a read of the branches here that started earlier never replaces one that started later", async () => {

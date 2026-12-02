@@ -65,7 +65,7 @@ export const prView = {
     const base = local ? this.baseOf(s) : pr?.baseRefName ?? s.info.defaultBranch, head = local && this.headOf(s);
     return {
       d, local, pr, files: d.files ?? [],
-      title: pr?.title ?? (local ? `Changes on ${head ?? s.branch ?? "this branch"}` : "Pull request"),
+      title: shown(pr?.title ?? (local ? `Changes on ${head ?? s.branch ?? "this branch"}` : "Pull request")),
       // what the compare holds: only what the head adds since the two split (the merge-base); the base's own changes since don't show
       sub: pr ? `${shown(pr.headRefName)} → ${shown(base)}` : head ? `What it adds to ${base}, since they split` : local ? `What it adds to ${base}, since they split · includes uncommitted` : "",
       quiet: d.loading && !d.files ? "Loading diff…" : d.error ?? (d.files?.length ? null : "No changes."),
@@ -152,7 +152,7 @@ export const prView = {
           .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, !fit.health).map((h) => h.flex_none()))))
         .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
           .child(div().min_w(0).flex_shrink(10000).truncate().text_size(11).text_color(t.dim).child(sub))
-          .when(Boolean(pr), (el) => el.child(div().flex_none().child(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`))
+          .when(Boolean(pr), (el) => el.child(div().flex_none().child(`${shown(pr.author?.login)} · ${ago(pr.updatedAt)}`))
             .child(h_flex().min_w(0).flex_wrap().gap_x(8).gap_y(4).items_center()
               .child(h_flex().id("pr-compare").h(22).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
                 .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
@@ -178,9 +178,12 @@ export const prView = {
 
   // The Git log with only the PR's branch here (lib logRef) in its Branch filter, at the PR's head commit. With none, a
   // note under the header instead: nothing is run or fetched. If that branch isn't at the head, one read asks which of
-  // its refs hold the head, as the log would otherwise pick another commit; with none, a note says to fetch.
+  // its refs hold the head, as the log would otherwise pick another commit; with none, a note says to fetch. The head is
+  // the comments' (d.headOid, read every 5 s, even while a selection or a draft holds the diff back), else the diff's,
+  // else the PR list's, which can be 30 s old.
   showInLog(s, pr, cx) {
-    const refs = s.here?.refs ?? [], ref = logRef(pr, refs), d = s.diffs.get(pr.number) ?? {}, oid = pr.headRefOid;
+    const d = s.diffs.get(pr.number) ?? {}, oid = [d.headOid, d.at].find((o) => FULL_ID.test(o ?? "")) ?? pr.headRefOid;
+    const refs = s.here?.refs ?? [], ref = logRef({ ...pr, headRefOid: oid }, refs);
     d.logNote = ref ? null : NOT_HERE;
     if (!ref) return;
     if (refs.some((r) => r.ref === ref && r.oid === oid)) return void this.openLog(s, { ref, oid }, cx);
@@ -248,7 +251,7 @@ export const prView = {
       .child(div().flex_none().text_size(12).text_color(t.muted).child(meta));
     return v_flex().id("commits").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.commitScroll)
       .child(row("commit-all", !d.commit, "", "", "All changes", `${cs.length} commit${cs.length === 1 ? "" : "s"}, with comments`, null))
-      .children(cs.map((c, i) => row(`commit-${c.oid}`, d.commit === c.oid, String(i + 1), c.oid.slice(0, 7), c.headline, `${c.author} · ${ago(c.at)}`, c.oid)));
+      .children(cs.map((c, i) => row(`commit-${c.oid}`, d.commit === c.oid, String(i + 1), c.oid.slice(0, 7), shown(c.headline), `${shown(c.author)} · ${ago(c.at)}`, c.oid)));
   },
 
   // Over a commit's diff: which one, the previous and next, and the way back to all changes.
@@ -259,7 +262,7 @@ export const prView = {
       .child(div().flex_none().text_color(t.muted).child(`Commit ${i + 1} of ${cs.length}`))
       .child(div().flex_none().text_size(11).text_color(t.accent).child(d.commit.slice(0, 7)))
       .child(div().flex_1().min_w(0).truncate().text_color(d.commitError ? t.blocked : t.foreground)
-        .child(d.commitError ? `Couldn't load it: ${d.commitError}` : d.commitLoading ? "Loading…" : cs[i]?.headline ?? ""))
+        .child(d.commitError ? `Couldn't load it: ${d.commitError}` : d.commitLoading ? "Loading…" : shown(cs[i]?.headline)))
       .when(i > 0, (el) => el.child(this.iconBtn("commit-prev", "chevron-left", "Previous commit  [", step(-1))))
       .when(i >= 0 && i < cs.length - 1, (el) => el.child(this.iconBtn("commit-next", "chevron-right", "Next commit  ]", step(1))))
       .child(h_flex().id("commit-all").h(26).px(8).items_center().rounded(6).cursor_pointer().text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
@@ -276,7 +279,7 @@ export const prView = {
         .child(h_flex().flex_wrap().gap(8).items_center()
           .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, false)))
           .when(!local, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`#${s.entry}`)))
-          .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`)))
+          .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`${shown(pr.author?.login)} · ${ago(pr.updatedAt)}`)))
           .when(files.length > 0, (el) => el.child(this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0))))
           .when(Boolean(seen), (el) => el.child(this.viewedTally(t, seen, false)))
           .when(Boolean(d.talk), (el) => el.child(this.paneToggle(t, d, "talk")))
