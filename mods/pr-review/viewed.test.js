@@ -116,6 +116,7 @@ test("a binary file, or one with no text (an empty new file, a new mode, a pure 
     expect(isViewed({ [key]: { at: 1, files: { [f.path]: fileMark(f) } } }, key, f.path, null)).toBe(false);
   }
   expect(markOf(a)).toBe(fileMark(a));
+  expect(markOf({ ...a, binary: true })).toBeNull(); // whatever rows it's given
 });
 
 test("viewedCount: only files that can be ticked count; nothing until every mark is worked out, or when none can be ticked", () => {
