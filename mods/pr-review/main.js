@@ -13,6 +13,7 @@ import { findForge } from "./find-forge.js";
 import { parseDiff, fileTree, TABS, isTab, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
 import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason } from "./ui.js";
 import { sameShows, dropParked } from "./places.js";
+import { SAFE_DIFF } from "./changes-lib.js";
 import { diffView } from "./diff-view.js";
 import { commentsView } from "./comments-view.js";
 import { railView } from "./rail-view.js";
@@ -445,7 +446,7 @@ export default class PrReview extends View {
     const mb = (await (picked ? git(s.id, ["merge-base", base, to]) : git(s.id, ["merge-base", `origin/${base}`, to]).catch(() => git(s.id, ["merge-base", base, to])))).trim();
     got.commits = (await git(s.id, ["log", "--no-show-signature", "--reverse", "--format=%H%x09%an%x09%cI%x09%s", `${mb}..${to}`])).split("\n").filter(Boolean)
       .map((l) => { const [oid, author, at, ...h] = l.split("\t"); return { oid, author, at, headline: h.join("\t") }; });
-    return git(s.id, ["diff", "--no-color", "--no-ext-diff", mb, ...(head ? [head] : [])]);
+    return git(s.id, ["diff", ...SAFE_DIFF, mb, ...(head ? [head] : [])]);
   }
 
   // A diff in place, taken at head `at` (null for this branch): it stays on the same file, wherever that now sits.

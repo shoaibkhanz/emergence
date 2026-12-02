@@ -5,6 +5,7 @@ import { v_flex, h_flex, Input, InputState, VirtualListScrollHandle } from "gpui
 import { exec, shared, setShared } from "herdr";
 import { selectRange, anchorThreads, firstVisible, fileTree, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows } from "./lib.js";
 import { MONO, icon, tint, H, GUTTER, CH, field, holds, git } from "./ui.js";
+import { SAFE_DIFF } from "./changes-lib.js";
 
 // A diff drawn by these methods outside PR review: an object that inherits from the view, with its own copy of each
 // field they write on `this` (heights and expanded are only for comments), its own find box and file list's scroll.
@@ -193,7 +194,7 @@ export const diffView = {
         if (!f.lines) {
           let text;
           if (s.entry !== "local") text = await s.api.fileAt(s.id, s.info, f.path, d.commit ?? d.at ?? d.headOid ?? d.pr?.headRefName);
-          else if (d.commit || this.headOf(s)) text = await git(s.id, ["show", `${d.commit ?? this.headOf(s)}:${f.path}`]);
+          else if (d.commit || this.headOf(s)) text = await git(s.id, ["show", ...SAFE_DIFF, `${d.commit ?? this.headOf(s)}:${f.path}`]);
           else { const r = await exec("cat", [f.path], { cwd: s.id.repo, on: s.id.machine }); if (r.code !== 0) throw new Error(r.stderr.trim() || "can't read it"); text = r.stdout; }
           f.lines = text.replace(/\n$/, "").split("\n");
         }

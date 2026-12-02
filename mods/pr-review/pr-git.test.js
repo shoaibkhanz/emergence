@@ -3,19 +3,20 @@
 import { describe, test, expect, beforeEach, afterEach, afterAll } from "bun:test";
 import { chmodSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { view, cx, w, settle, realGit, everything, begin, end } from "./changes-setup.js";
+import { view, cx, w, settle, realGit, everything, begin, end, NO_MAINTENANCE } from "./changes-setup.js";
 import { hostile } from "./hostile-setup.js";
 import { pr, go, show, says, answer } from "./tabs-setup.js";
+import { SAFE_DIFF } from "./changes-lib.js";
 
 const real = realGit(), { home, run, git, put, config, repo, commit, program, ran, forget } = real;
 const { person, asPerson, clone } = hostile(real);
 beforeEach(begin);
-afterEach(() => { config(); forget(); end(); });
+afterEach(() => { config(); forget(); put(person, { ".gitconfig": NO_MAINTENANCE }); end(); });
 afterAll(real.remove);
 
 const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"], NO_GPG = "--no-show-signature";
 // The same command as it was before its options, whatever they are now: else, if they changed, it could be compared with itself.
-const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG);
+const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG && !SAFE_DIFF.includes(a));
 const NONE = "This folder isn't a git repository.";
 
 // What Herdr's exec does here: real Git as `who`, with each command changed by `as`; cat; and the forge's stand-in, which
@@ -109,11 +110,11 @@ function makePlaces() {
 const ID = /[0-9a-f]{40}/g, LOG = "--format=%H%x09%an%x09%cI%x09%s";
 // Every command, in an ordinary repo on work-0, with each commit's ID as ID.
 const COMMANDS = [["rev-parse", "--show-toplevel"], ["branch", "--show-current"], ["remote", "get-url", "origin"], ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-  ["merge-base", "origin/main", "HEAD"], ["log", NO_GPG, "--reverse", LOG, "ID..HEAD"], ["diff", "--no-color", "--no-ext-diff", "ID"],
-  ["show", NO_GPG, "--format=", "--no-color", "--no-ext-diff", "--diff-merges=first-parent", "ID"], ["show", "ID:long"],
+  ["merge-base", "origin/main", "HEAD"], ["log", NO_GPG, "--reverse", LOG, "ID..HEAD"], ["diff", ...SAFE_DIFF, "ID"],
+  ["show", NO_GPG, "--format=", ...SAFE_DIFF, "--diff-merges=first-parent", "ID"], ["show", ...SAFE_DIFF, "ID:long"],
   ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:iso-strict)", "refs/heads", "refs/remotes"],
   ["rev-parse", "--verify", "--quiet", "origin/work-0"], ["rev-parse", "--verify", "--quiet", "origin/main"],
-  ["merge-base", "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, "ID..work-0"], ["diff", "--no-color", "--no-ext-diff", "ID", "work-0"], ["show", "work-0:long"]];
+  ["merge-base", "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, "ID..work-0"], ["diff", ...SAFE_DIFF, "ID", "work-0"], ["show", ...SAFE_DIFF, "work-0:long"]];
 async function allCommands() {
   makePlaces();
   touch(top);
@@ -237,3 +238,43 @@ test("in a real bare repo, inside it, and inside .git, people see the same as be
     expect([dir, seen]).toEqual([dir, Array(2).fill([{ none: NONE }, 1, true, []])]);
   }
 }, 20000);
+
+describe("a clone whose .gitattributes picks the person's own textconv driver for every file", () => {
+  // The clone, on a branch with a commit of its own; the person has set the driver up, with or without cachetextconv.
+  function textconvClone(name, cache) {
+    const from = repo(`${name} origin`), dir = join(home, name);
+    put(from, { long: LINES(40, "base"), ".gitattributes": "* diff=up\n" });
+    commit(from);
+    asPerson(home, "clone", "-q", `file://${from}`, dir);
+    asPerson(dir, "switch", "-qc", "work");
+    put(dir, { long: LINES(40, "work") });
+    asPerson(dir, "-c", "user.name=p", "-c", "user.email=p@example.invalid", "commit", "-qam", "work");
+    put(person, { ".gitconfig": `${NO_MAINTENANCE}[diff "up"]\n\ttextconv = "${program("textconv")}"\n${cache ? "\tcachetextconv = true\n" : ""}` });
+    forget();
+    return dir;
+  }
+  const without = (is) => (args) => (is(args) ? args.filter((a) => !SAFE_DIFF.includes(a)) : args);
+  const names = (dir) => everything(dir).map(([name]) => name);
+  const DIFFS = [["Compare's diff", (args) => args.includes("diff")], ["a commit's diff", (args) => args.includes("show") && args.includes("--format=")]];
+
+  test.each([false, true])("with cachetextconv %p: PR review runs nothing and writes nothing", async (cache) => {
+    const dir = textconvClone(`textconv ${cache}`, cache), before = everything(dir);
+    const shown = await useAll(dir, { who: person });
+    expect([shown.files, shown.each, shown.two[1], shown.two[3], ran(), everything(dir)]).toEqual([["long"], [[["long"], [40, null]]], ["long"], [40, null], [], before]);
+    const diffs = used.filter(({ args }) => args.includes("diff") || args.includes("show")); // two compares, a commit, and two files' hidden lines
+    expect([diffs.length, diffs.filter(({ args }) => !SAFE_DIFF.every((a) => args.includes(a)))]).toEqual([5, []]);
+  }, 30000);
+
+  // Each in its own clone: once one has filled the cache, the other would read it instead of running the driver.
+  test.each([false, true].flatMap((cache) => DIFFS.map(([what], i) => [what, cache, i])))("that test can fail: %s alone, without SAFE_DIFF, runs the driver (cachetextconv %p)", async (_what, cache, i) => {
+    const dir = textconvClone(`textconv control ${i} ${cache}`, cache), before = names(dir);
+    await useAll(dir, { who: person, as: without(DIFFS[i][1]) });
+    expect([ran(), names(dir).some((name) => !before.includes(name))]).toEqual([["textconv"], cache]); // the cache: refs/notes/textconv, or an object
+  }, 30000);
+
+  test("a file's hidden lines (show <commit>:<path>) run nothing either way: Git uses no textconv there unless asked", async () => {
+    const dir = textconvClone("textconv hidden lines", true);
+    await useAll(dir, { who: person, as: without((args) => args.includes("show") && !args.includes("--format=")) });
+    expect([used.filter(({ args }) => args.includes("show") && !args.includes("--format=")).length, ran()]).toEqual([2, []]);
+  }, 30000);
+});
