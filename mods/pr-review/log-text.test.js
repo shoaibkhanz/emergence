@@ -64,6 +64,49 @@ test("error text: a gone ref with U+2028, a look error and a branch error", asyn
   expect([...drawn, ...lines(tips), ...menu].filter((s) => BAD.test(s))).toEqual([]);
 });
 
+test("the Branch menu's hint writes out the branch read's error", async () => {
+  await goLog();
+  w.logGit = { branches: failed(`fatal: bad ref refs/heads/x${RLO}y${LS}z${ESC}[2J`) };
+  await pick("log");
+  await press("log-filter-branch");
+  const menu = words(byId(draw(), "log-menu"));
+  expect([menu.filter((s) => typeof s === "string" && BAD.test(s)), menu.includes("fatal: bad ref refs/heads/x\\u202ey\\u2028z\\u001b[2J")]).toEqual([[], true]);
+});
+
+// Before any rows: the first read's error, and the worktree's own (Changes'), each in place of the log.
+test("the first read's error from Git is written out", async () => {
+  await goLog();
+  w.logGit = { log: failed(`fatal: refs/heads/${RLO}evil${ESC}[2J`) };
+  await pick("log");
+  const drawn = words(draw());
+  expect([drawn.filter((s) => BAD.test(s)), drawn.includes("fatal: refs/heads/\\u202eevil\\u001b[2J")]).toEqual([[], true]);
+});
+
+test("openLog's gone ref, on a first read, is written out", async () => {
+  await goLog();
+  w.logGit = { ids: "" };
+  view.openLog({ id: { repo: "/r/other", machine: null } }, { ref: `refs/heads/${RLO}gone`, oid: null }, cx);
+  await show();
+  const drawn = words(draw());
+  expect([drawn.filter((s) => BAD.test(s)), drawn.includes("refs/heads/\\u202egone isn't in this repo any more")]).toEqual([[], true]);
+});
+
+test("the worktree's own error is written out: with no worktree, and in a note over a pinned one's rows", async () => {
+  const folder = failed(`fatal: not a ${RLO}repo${ESC}[2J`), said = "fatal: not a \\u202erepo\\u001b[2J";
+  await goLog({ git: { "rev-parse": () => folder } });
+  await pick("log");
+  const none = words(draw());
+  w.git["rev-parse"] = ({ cwd }) => ({ code: 0, stdout: `${cwd}\n`, stderr: "" });
+  view.openLog({ id: { repo: "/r/shop", machine: null } }, { ref: null, oid: null }, cx);
+  await show();
+  w.git["rev-parse"] = () => folder;
+  w.cwd = "/r/elsewhere";
+  await show();
+  await show();
+  const note = words(byId(draw(), "log-home-error"));
+  expect([none.filter((s) => BAD.test(s)), none.includes(said), note]).toEqual([[], true, [said]]);
+});
+
 test("Go to's error is written out", async () => {
   await goLog();
   w.logGit = { resolve: () => Promise.reject(new Error(`no${LS}${RLO}git`)) };
@@ -90,6 +133,14 @@ test("the details write out the subject, each branch and the body, and never cut
   expect(drawn.filter((s) => BAD.test(s))).toEqual([]);
   expect(drawn).toEqual(expect.arrayContaining(["fix \\u202etxt.exe\\u001b[2J\\u2028x", "On evil\\u2028\\u202egnp.exe, main",
     "body \\u202ey\\u2029\\u200e\\u0085\\u2066", `${"b".repeat(400)}\\u202e`]));
+});
+
+test("the details show the author and the co-authors' names, written out: an agent and a hostile name, six then how many more", async () => {
+  const co = ["Claude Opus 5.5 <noreply@anthropic.com>", `Bo${ESC}[2J${RLO}b <bo@x.org>`, "<only@mail.org>", "c4 <c4@x>", "c5", "c6 <c6@x>", "c7", "c8"].join("\x1d");
+  const one = (oid, parents, author, coAuthors) => `${[oid, parents, author, AT, AT, "", coAuthors, "s"].join("\0")}\0`;
+  const drawn = await detail({ log: () => one(ID(1), ID(2), "ann", "") + one(ID(2), "", `Ann${RLO}${LS}`, co) });
+  expect(drawn.filter((s) => BAD.test(s))).toEqual([]);
+  expect(drawn).toContain("Ann\\u202e\\u2028 with Claude Opus 5.5, Bo\\u001b[2J\\u202eb, <only@mail.org>, c4, c5, c6 and 2 more");
 });
 
 const span = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);

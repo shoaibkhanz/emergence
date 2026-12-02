@@ -5,23 +5,21 @@
 // Its own boxes and choices are in this.logUi, never on the view (PR review's typing, dragging and boxes stay its own):
 // menu: the open filter menu; searching: the search box has the keyboard, as its focus and blur say. While either is so,
 // its box keeps every key but Esc. A menu that opens takes the keyboard from the search box. Esc closes the menu (the
-// view takes the keyboard), then leaves the search, then closes the details' find, then steps back in a window under
-// 760 px (level: "list", "commit" or "file"), then isn't the log's.
+// view takes the keyboard), then leaves the search, then closes the details' find, then steps back in a window or panel
+// under 760 px (level: "list", "commit" or "file"), then isn't the log's.
 // ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed. Only a click or Enter on
 // an uncommitted row opens Changes, and only on a worktree's top. A click, an arrow or Go to opens a commit's details
 // (log-detail.js); under 760 px, a click or Enter shows them.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { agents, panes } from "herdr";
-import { agentsIn } from "./changes-lib.js";
 import { labelsOf } from "./log-lib.js";
 import { findCommit } from "./log-read.js";
 import { BLANK, LOST, logLive } from "./log-live.js";
 import { logMenus } from "./log-menus.js";
 import { detailView } from "./log-detail.js";
-import { logNav } from "./log-nav.js";
+import { agentStates, logNav } from "./log-nav.js";
 import { ROW_H, laneColors, logRow, shown, tip, treeWidth } from "./log-draw.js";
-import { URGENT, reason } from "./ui.js";
+import { reason } from "./ui.js";
 
 const TYPING_MS = 350; // typed text filters once typing pauses this long
 const ID_TEXT = /^[0-9a-f]{4,64}$/i; // text that could be a commit ID, which findCommit checks
@@ -69,22 +67,23 @@ export const logView = {
     const c = this.changesPane, log = this.log;
     if (!c.cur) return this.logNone(t);
     if (!log?.data) {
-      if (log?.error && !log.loading) return this.quiet(t, log.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
+      if (log?.error && !log.loading) return this.quiet(t, shown(log.error), this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
       return this.quiet(t, "Loading the log…");
     }
+    const states = agentStates(log.data.worktrees ?? [], c.cur.id.machine);
     const body = v_flex().id("log").flex_1().min_w(0).min_h(0).h_full()
       .child(this.logBar(t, log))
       .when(Boolean(this.logUi.menu), (el) => el.child(this.logMenu(t, log)))
       .children(this.logNotes(t, log, c.home?.error))
-      .child(log.data.rows.length ? this.logSplit(t, log) : this.logEmpty(t, log))
+      .child(log.data.rows.length ? this.logSplit(t, log, states) : this.logEmpty(t, log))
       .when(log.data.more, (el) => el.child(this.logMore(t, log)));
-    return this.panel ? body : this.navFrame(t, log, body);
+    return this.navFrame(t, log, body, states);
   },
 
   // No worktree yet: why, as Changes says it.
   logNone(t) {
     const { home, lanes } = this.changesPane;
-    if (home?.error) return this.quiet(t, home.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshChanges(cx)));
+    if (home?.error) return this.quiet(t, shown(home.error), this.button(t, "log-retry", "Try again", (cx) => this.refreshChanges(cx)));
     return this.quiet(t, home?.none ?? (lanes.folder.busy ? "Loading the log…" : "Focus a terminal in a git repository to see its log."));
   },
 
@@ -99,7 +98,7 @@ export const logView = {
     const note = (id, text, color, more) => h_flex().id(id).flex_none().px(16).py(6).gap(12).items_center().border_b(1).border_color(t.border)
       .child(div().flex_1().min_w(0).text_size(12).text_color(color).child(text)).children(more ?? []);
     const unknown = (data.worktrees ?? []).filter(({ files }) => files === null);
-    if (homeError) notes.push(note("log-home-error", homeError, t.blocked));
+    if (homeError) notes.push(note("log-home-error", shown(homeError), t.blocked));
     if (log.error) notes.push(note("log-error", shown(log.error), t.blocked, [this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx))]));
     if (lu.error) notes.push(note("log-search-error", shown(lu.error), t.blocked));
     if (log.lookError) notes.push(note("log-unknown", "Couldn't check worktrees", t.muted).tooltip(tip(log.lookError)));
@@ -118,11 +117,10 @@ export const logView = {
     return notes;
   },
 
-  // The list, and beside it (under it when narrow) the details of a commit a person picked. A window's are under it
-  // (log-nav.js).
-  logSplit(t, log) {
-    const layout = this.logLayout(), detail = layout ? this.navUnder(t, layout) : this.detailPane(t);
-    return (this.narrow || layout ? v_flex() : h_flex()).flex_1().min_w(0).min_h(0).child(this.logList(t, log)).when(Boolean(detail), (el) => el.child(detail));
+  // The list, and under it what of a picked commit's details the layout puts there (log-nav.js).
+  logSplit(t, log, states) {
+    const detail = this.navUnder(t, this.logLayout());
+    return v_flex().flex_1().min_w(0).min_h(0).child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail));
   },
 
   logMore(t, log) {
@@ -131,23 +129,21 @@ export const logView = {
         : div().text_size(12).text_color(t.muted).child("The log stops at 10,000 commits."));
   },
 
-  // The rows, drawn only where they're on screen. Agents and panes are read once, here; only the worktrees on screen
-  // are worked out.
-  logList(t, log) {
-    const { rows, lanes, unpushed, worktrees } = log.data, lu = this.logUi, machine = this.changesPane.cur.id.machine;
-    const all = agents(), where = panes(), tops = (worktrees ?? []).map(({ path }) => path);
+  // The rows, drawn only where they're on screen. states: each worktree's agents' state (agentStates).
+  logList(t, log, states) {
+    const { rows, lanes, unpushed, worktrees } = log.data, lu = this.logUi;
     const known = (worktrees ?? []).filter(({ files }) => files !== null);
-    const stateOf = (path) => Object.keys(URGENT).find((k) => agentsIn(path, machine, all, where, tops).some((a) => a.status === k)) ?? null;
     const at = { colors: laneColors(t), width: treeWidth(lanes), now: Date.now() }, merged = this.logMerged();
+    const prs = (this.logDetails.forges.get(this.logRepo())?.open ?? []).map(({ number, headRefOid }) => ({ number, oid: headRefOid }));
     const picked = rows.findIndex(({ oid }) => oid === log.picked);
     const draw = ({ start, end }) => {
-      const shown = new Set(rows.slice(start, end).flatMap((r) => (r.uncommitted ? [r.path]
+      const onScreen = new Set(rows.slice(start, end).flatMap((r) => (r.uncommitted ? [r.path]
         : [r.oid, ...r.refs.filter(({ kind }) => kind === "branch").map(({ name }) => `refs/heads/${name}`)])));
-      const trees = known.map((w) => (shown.has(w.path) || shown.has(w.head) || shown.has(w.ref) ? { ...w, state: stateOf(w.path) } : w));
+      const trees = known.map((w) => (onScreen.has(w.path) || onScreen.has(w.head) || onScreen.has(w.ref) ? { ...w, state: states.get(w.path) ?? null } : w));
       return rows.slice(start, end).map((row, k) => {
         const i = start + k;
         return logRow(t, row, lanes[i], { ...at, picked: i === picked, above: i > 0 ? { row: rows[i - 1], lane: lanes[i - 1] } : null,
-          labels: labelsOf(row, { worktrees: trees, prs: [], unpushed, merged }) });
+          labels: labelsOf(row, { worktrees: trees, prs, unpushed, merged }) });
       });
     };
     return div().relative().flex_1().min_w(0).min_h(0)

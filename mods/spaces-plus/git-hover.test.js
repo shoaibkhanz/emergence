@@ -1,7 +1,9 @@
 import { test, expect } from "bun:test";
-import { cardParts, readHover } from "./git-hover.js";
+import { cardParts, readHover, readArgs } from "./git-hover.js";
+import { READ, isMergeCheck } from "./git-read.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
+const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // the empty tree, in a SHA-1 repo
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const never = new Promise(() => {});
 
@@ -157,8 +159,9 @@ const fake = (over = []) => {
     [/^rev-list --count hhh\.\.bbb$/, { code: 0, stdout: "4\n" }],
     [/^log -1 /, { code: 0, stdout: "1000 Fix the thing\n" }],
     [/^status /, { code: 0, stdout: Z("# branch.oid hhh", "# branch.head feat/x", "1 .M N... 100644 100644 100644 a a a f.js", "? n.js") }],
-    [/^merge-tree .*--quiet/, { code: 1, stdout: "" }],
-    [/^merge-tree /, { code: 1, stdout: "tree\0a.js\0" }]];
+    [/^hash-object -t tree --no-filters \/dev\/null$/, { code: 0, stdout: `${EMPTY}\n` }],
+    [/^--attr-source=\S+ merge-tree .*--quiet/, { code: 1, stdout: "" }],
+    [/^--attr-source=\S+ merge-tree /, { code: 1, stdout: "tree\0a.js\0" }]];
   const git = async (args) => {
     calls.push(args);
     const hit = rows.find(([re]) => re.test(args.join(" ")))?.[1] ?? { code: 128, stdout: "" };
@@ -168,6 +171,8 @@ const fake = (over = []) => {
 };
 const opts = (extra = {}) => ({ cache: new Map(), timeout: 200, sleep: wait, ...extra });
 const run = (cmd) => (calls) => calls.filter((a) => a[0] === cmd);
+const merges = (calls) => calls.filter(isMergeCheck);
+const checking = (calls) => calls.filter((a) => isMergeCheck(a) || a[0] === "hash-object"); // any part of a conflict check
 
 test("readHover: reads everything, and nothing else", async () => {
   const { git, calls } = fake();
@@ -177,9 +182,10 @@ test("readHover: reads everything, and nothing else", async () => {
     conflict: { files: 1 }, last: { at: 1000000, subject: "Fix the thing" },
   });
   expect(calls.map((a) => a.join(" ")).sort()).toEqual([
+    `--attr-source=${EMPTY} merge-tree --write-tree --name-only --no-messages -z bbb hhh`,
+    `--attr-source=${EMPTY} merge-tree --write-tree --quiet bbb hhh`,
+    "hash-object -t tree --no-filters /dev/null",
     "log -1 --no-show-signature --format=%ct %s",
-    "merge-tree --write-tree --name-only --no-messages -z bbb hhh",
-    "merge-tree --write-tree --quiet bbb hhh",
     "rev-list --count hhh..bbb",
     "rev-list --left-right --count HEAD...@{upstream}",
     "rev-parse --verify --quiet --end-of-options refs/remotes/origin/main^{commit}",
@@ -194,7 +200,7 @@ test("readHover: on the default branch, with no upstream, there is no push, pull
   const { git, calls } = fake([[/^symbolic-ref -q HEAD$/, { code: 0, stdout: "refs/heads/main\n" }], [/^rev-list --left-right/, { code: 128, stdout: "" }]]);
   const facts = await readHover(git, opts());
   expect(facts).toMatchObject({ branch: "main", isBase: true, push: null, pull: null, behind: 0, conflict: null });
-  expect(run("merge-tree")(calls)).toEqual([]);
+  expect(checking(calls)).toEqual([]);
   expect(cardParts({ ...facts }, 5000).branch).toBe("main");
 });
 
@@ -225,7 +231,7 @@ test("readHover: a repo with no commits has no last commit, behind or conflict c
     [/^status /, { code: 0, stdout: Z("# branch.oid (initial)", "# branch.head feat/x", "? n.js") }]]);
   const facts = await readHover(git, opts());
   expect(facts).toMatchObject({ branch: "feat/x", last: null, behind: 0, conflict: null, push: null, pull: null, status: { fresh: 1 } });
-  expect(run("merge-tree")(calls)).toEqual([]);
+  expect(checking(calls)).toEqual([]);
   expect(calls.filter((a) => a[0] === "rev-list").map((a) => a[1])).toEqual(["--left-right"]);
 });
 
@@ -233,7 +239,7 @@ test("readHover: no default branch means behind 0 and no mention of one", async 
   const { git, calls } = fake([[/^rev-parse --verify --quiet --end-of-options/, { code: 1, stdout: "" }]]);
   const facts = await readHover(git, opts());
   expect(facts).toMatchObject({ base: null, isBase: false, behind: 0, conflict: null });
-  expect(run("merge-tree")(calls)).toEqual([]);
+  expect(checking(calls)).toEqual([]);
 });
 
 test("readHover: a status slower than the timeout is null, and the rest is still there", async () => {
@@ -245,36 +251,36 @@ test("readHover: a status slower than the timeout is null, and the rest is still
 
 test("readHover: a slow conflict check is left out now and ready on the next call", async () => {
   let n = 0;
-  const { git, calls } = fake([[/^merge-tree .*--quiet/, async () => { n++; await wait(30); return { code: 1, stdout: "" }; }]]);
+  const { git, calls } = fake([[/^--attr-source=\S+ merge-tree .*--quiet/, async () => { n++; await wait(30); return { code: 1, stdout: "" }; }]]);
   const cache = new Map();
   expect((await readHover(git, opts({ cache, timeout: 5 }))).conflict).toBeNull();
   await wait(60);
   expect((await readHover(git, opts({ cache, timeout: 5 }))).conflict).toEqual({ files: 1 });
   expect(n).toBe(1);
-  expect(run("merge-tree")(calls).length).toBe(2);
+  expect(merges(calls).length).toBe(2);
 });
 
 test("readHover: two hovers at once share one conflict check", async () => {
   const { git, calls } = fake();
   const cache = new Map();
   await Promise.all([readHover(git, opts({ cache })), readHover(git, opts({ cache }))]);
-  expect(run("merge-tree")(calls).length).toBe(2);
+  expect(merges(calls).length).toBe(2);
 });
 
 test("readHover: a conflict check whose Git rejects is tried again on the next hover", async () => {
   let fail = true;
-  const { git, calls } = fake([[/^merge-tree/, () => { if (fail) throw new Error("lost"); return { code: 1, stdout: "t\0a\0" }; }]]);
+  const { git, calls } = fake([[/^--attr-source=\S+ merge-tree/, () => { if (fail) throw new Error("lost"); return { code: 1, stdout: "t\0a\0" }; }]]);
   const cache = new Map();
   expect((await readHover(git, opts({ cache }))).conflict).toBeNull();
   fail = false;
   expect((await readHover(git, opts({ cache }))).conflict).toEqual({ files: 1 });
-  expect(run("merge-tree")(calls).length).toBe(3);
+  expect(merges(calls).length).toBe(3);
 });
 
 test("readHover: a check against a branch that is level with the default branch is skipped", async () => {
   const { git, calls } = fake([[/^rev-list --count/, { code: 0, stdout: "0\n" }]]);
   expect((await readHover(git, opts())).conflict).toBeNull();
-  expect(run("merge-tree")(calls)).toEqual([]);
+  expect(checking(calls)).toEqual([]);
 });
 
 test("readHover: a branch or default branch called -x never becomes an option", async () => {
@@ -286,7 +292,7 @@ test("readHover: a branch or default branch called -x never becomes an option", 
   expect(facts).toMatchObject({ branch: "-x", base: "-y", behind: 4, conflict: { files: 1 } });
   for (const a of calls.filter((c) => c.at(-1).includes("-y"))) expect(a.at(-2)).toBe("--end-of-options"); // only rev-parse sees the name
   expect(calls.flat().filter((a) => a.includes("-x"))).toEqual([]); // the current branch is never passed on
-  for (const a of run("rev-list")(calls).concat(run("merge-tree")(calls))) expect(a.join(" ")).not.toMatch(/-[xy]/);
+  for (const a of run("rev-list")(calls).concat(merges(calls))) expect(a.join(" ")).not.toMatch(/-[xy]/);
 });
 
 test("readHover: the sleep that loses the race can't cause an unhandled rejection", async () => {
@@ -294,4 +300,10 @@ test("readHover: the sleep that loses the race can't cause an unhandled rejectio
   const facts = await readHover(git, opts({ sleep: () => Promise.reject(new Error("no timer")) }));
   expect(facts.branch).toBe("feat/x");
   await wait(5);
+});
+
+test("readArgs: READ first, and --no-lazy-fetch only for a conflict check's merge-tree, before its --attr-source", () => {
+  const check = [`--attr-source=${EMPTY}`, "merge-tree", "--write-tree", "--quiet", "B", "H"], tree = ["hash-object", "-t", "tree", "--no-filters", "/dev/null"];
+  expect(readArgs(check)).toEqual([...READ, "--no-lazy-fetch", ...check]);
+  for (const other of [tree, ["merge-tree", "--write-tree", "B", "H"], ["status"]]) expect(readArgs(other)).toEqual([...READ, ...other]);
 });

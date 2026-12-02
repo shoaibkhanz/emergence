@@ -187,7 +187,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
 - **What it reads:** only the hovered row's folder, on that row's machine. There's one read at a time on this computer,
   and one at a time for all the other machines together. A slow machine never holds up this computer, but can hold up
   the others. Nothing is queued: when a read ends, only the row hovered then can be read. A read keeps its place until
-  all its commands end. A failed read starts no more, except the second part of a conflict check already running.
+  all its commands end. A failed read starts no more, except the `merge-tree` calls of a conflict check already running.
 - **Time limits:** each command gets 5 s, except `merge-tree`, which keeps Herdr's 30 s. Its answer is kept
   unless it's 128, so cutting it short would only repeat it. Two slow ones can hold one side for about 60 s.
 - **Answers** are used for 10 s (failed ones too), and the newest 50 are kept. One only opens or changes a card for its
@@ -206,11 +206,15 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   folder", below). A Git older than 2.38
   ignores it, so it isn't protected. Such a folder's programs can still run if the person sets that up: with a `.git`
   file they point at it, a worktree they make from it, or a clone they keep inside another repo's `.git/worktrees/` or
-  `.git/modules/`. Filters and merge drivers people set up themselves still run too, and `status` and `log` can still
+  `.git/modules/`. Filters people set up themselves still run too, and so does a merge driver of theirs that their own
+  `.git/info/attributes` names (the conflict check ignores the repo's `.gitattributes`, below). `status` and `log` can still
   download in a partial clone. The cost: a Git folder opened directly has no card any more if its own `core.worktree` is
   that folder or one inside it. A real bare repo has no work tree, so it never had a card, and the card never reads it.
 - **Conflicts:** it runs `git merge-tree --write-tree`, on committed work only, and only when the branch is behind the
-  default branch. That can add loose objects to `.git`, so each pair of commits is checked once while its result is
+  default branch. It ignores the repo's own `.gitattributes`, committed or only in the work tree: it first asks
+  `git hash-object` for the empty tree's ID (so it's in the repo's own hash), and gives that tree as `--attr-source`. So
+  a merge driver of the person's that the repo names never runs, and a file marked `merge=union` can still show a
+  warning. If Git gives no such ID, that's kept as no conflict. `merge-tree` can add loose objects to `.git`, so each pair of commits is checked once while its result is
   kept. They're kept in memory, in a set for each repo on each machine: 50 sets at most, with the last 200 pairs in
   each. One set for everything would be wrong. A Git that's too old to check would count as "no conflict" for the same
   commits on every other machine, and a slow machine's unfinished check would make the others wait. A slow check carries
@@ -219,14 +223,14 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   conflict or 128, that's kept as no conflict. 128 means Git couldn't finish, so it isn't kept: each later read of a
   row with those commits runs the check once more, until one gives an answer that's kept. A row in another folder can
   do that at once. The same row can after 10 s, or sooner if 50 newer answers push its answer out or the clock moves.
-  It never repeats without a read. Branches with no shared history also give 128, and so can a person's own merge
-  driver, so the check can run again at each of those reads. A read keeps its place until all its commands end, so a
+  It never repeats without a read. Branches with no shared history also give 128, and so can a merge driver that the
+  person's own `.git/info/attributes` names, so the check can run again at each of those reads. A read keeps its place until all its commands end, so a
   slow check that ends in 128 can delay other rows' cards on its side (this computer, or all other machines together)
   at each of those reads. With no conflict to show, the line can still say how far behind the branch is.
   Conflicts that need fixing hide the possible ones. `merge-tree` alone gets `--no-lazy-fetch`, so the check never
   downloads a partial clone's missing files. If the first part needs one, Git gives 128, so a real conflict shows no
-  warning until they arrive and the row is read again. The option costs an older Git nothing, since
-  `merge-tree --quiet` needs Git 2.50 and `--no-lazy-fetch` 2.45.
+  warning until they arrive and the row is read again. The check needs Git 2.50 (`merge-tree --quiet`), so the
+  options cost an older Git nothing: `--no-lazy-fetch` needs 2.45 and `--attr-source` 2.40.
 - **Whose task:** the first working agent in the agents' order whose folder is in that worktree, on that machine, and
   not in another worktree that Spaces knows of inside it. The task is worded as in the Inbox, with the agent's own logo
   (a plain robot if it has none). Otherwise, it's the last commit and its age.
@@ -313,12 +317,11 @@ included); the rest is side requests Claude Code doesn't write to the transcript
 
 ## Usage's scripts
 
-- `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one record per session (tokens by
-  kind, cost, effort, tool calls by kind, errors, aborts, commits) and caches them in `data/usage/cache.json`. A
-  session's commits are the `git commit` calls its agent and its sub-agents ran, counted from the transcript (so a
-  removed worktree keeps them, and another session's commits never count). New or
-  changed logs are parsed across processes once there are 32 or more (a first scan: about 8 s for 8 GB of logs, was
-  27 s on one).
+- `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one record per session (tokens by kind,
+  cost, effort, tool calls by kind, errors, aborts, commits) and caches them in `data/usage/cache.json`. A session's
+  commits are the `git commit` calls its agent and its sub-agents ran, counted from the transcript (so a removed
+  worktree keeps them, and another session's commits never count). New or changed logs are parsed across processes once
+  there are 32 or more (a first scan: about 8 s for 8 GB of logs, was 27 s on one).
 - `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
   --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
@@ -628,8 +631,8 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 
 ## The Git panel's Changes
 
-- **The tabs.** The tab bar's Git button (`git-graph.svg`) opens `pr-review` with two tabs, Changes and Pull requests.
-  The panel starts on Pull requests the first time, then on the last tab picked (`shared("git.last")`); a window
+- **The tabs.** The tab bar's Git button (`git-graph.svg`) opens `pr-review` with three tabs: Changes, Git log
+  ([below](#the-git-log)) and Pull requests. The panel starts on Pull requests the first time, then on the last tab picked (`shared("git.last")`); a window
   starts on the tab it was opened from, with Changes' worktree unless the pane has left it. ⌘⇧R (tabs-plus
   `gitKey`) opens the panel on Pull requests, switches to it (`shared("git.tab")`), or closes the panel if Pull
   requests already shows. A tab keeps what it has while the other shows; only what a text box or a drag was doing
@@ -670,6 +673,105 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - While the Herdr window is out of sight, Changes reads nothing and says "Focus a terminal…" for up to 1 s, and Pull
   requests keeps polling.
 - After a tab change, old buttons still work: Compare branches, the branch picker, ⇄ and tags.
+
+## The Git log
+
+- **What it is.** The Git panel's middle tab, read-only, with no key or forge: the repo of the worktree Changes shows.
+  The newest 1,000 commits of every branch, remote branch, tag and worktree HEAD, in `--topo-order`, to 10,000.
+- **How it reads Git** (`log-read.js`). Every command starts with `READ`, as Changes' do, then `--no-replace-objects`, so
+  it shows what's stored, not what `git replace` puts in its place. (A grafts file still counts: no option turns it off.)
+  - The log is `git log -z --topo-order --decorate=full` with one format (`LOG_FORMAT`: ID, parents, author, dates,
+    refs, `Co-authored-by` values, subject) whose fields end in NULs, so nothing a commit says can add a field, a row
+    or a parent. `--decorate-refs` for HEAD, branches, remotes and tags, `--no-use-mailmap`, `--no-follow`,
+    `--no-show-signature`, `-c trailer.separators=:` and `-c core.commentChar=#` keep a person's Git settings from
+    hiding labels or co-authors, or changing what a filter matches.
+  - Nothing typed can be read as an option. Text goes in `--grep=` and an author in `--author=` (both
+    `--fixed-strings --regexp-ignore-case`), a date in `--since-as-filter=`, and a path after `--`, with
+    `--literal-pathspecs` and `--full-history`. The Branch filter's refs are full names or full IDs, checked against a
+    pattern, then turned into IDs by one `for-each-ref`; one that's gone is an error.
+  - Then `rev-list --branches HEAD <worktree HEADs> --not --remotes` for Not pushed, `defaultBase` for the default
+    branch, and `for-each-ref` for the Branch menu's refs, with `%(ahead-behind:)` in a window.
+  - An answer is used only whole: one Herdr could have cut (at 8 MB, without saying so) or with the wrong number of
+    NULs is an error. Parsing and counting each get a turn of their own, as Herdr stops a turn at 500 ms.
+- **Worktrees** (`look`). `git worktree list --porcelain -z`, then for each worktree, four at a time: where it is
+  (`rev-parse --is-inside-work-tree --git-dir --show-prefix`), whose it is (its `--git-common-dir` must be the log's
+  own, in exactly the same text), and only then `git status --porcelain=v2 --branch -z --untracked-files=all` in its
+  folder. `status` runs the programs in the config of whatever repo Git finds there, so the checks come first. One that
+  fails a check, or whose status was cut off or printed a warning, is unknown: no label, no uncommitted row, and
+  "Couldn't check N worktrees" over the list. Limits says what the checks can't catch.
+- **The fingerprint.** look's `print`: every ref and its target, whether the repo is shallow, and each worktree's
+  HEAD, branch and number of changed files. The log is read again only when the print, filter or limit changes, on
+  Refresh, and when a look works after one that failed. It never reads `.git`'s objects, which conflict checks write.
+- **The read lane** (`log-live.js`). Each copy has one read at a time. It waits 16 ms, looks, reads the log if the
+  print says so, and repeats until nothing has changed; then Go to's search, then a picked commit's details. Only while
+  the tab is drawn: picked, its panel showing with no window over it, and the Herdr window in sight.
+  - It looks on Refresh, when the log shows again 5 s or more after the last look, and while it stays shown, after the
+    longer of 5 s and 19 times the last look's time. Worktrees of one repo share its newest look.
+  - Before each command, the read must still be wanted: the same worktree, print, filter, limit and Refresh. Once it
+    isn't, nothing more starts, and nothing it found is kept.
+  - With no command starting or ending for 35 s, it's lost: "Git didn't answer. Try again." While looks keep failing,
+    the log is read every 30 s with the last print.
+  - **Turns.** One copy runs at most four Git commands at once (`AT_ONCE`): the log's, the forge lookup's, the conflict
+    checks' and Changes' folder check (the log's tab starts it too), 30 s each (`LIMIT_MS`; the folder check 10 s).
+    Changes' status, worktree list and diff take no turn, so on its tab up to five can run at once, 10 s each.
+- **First rows.** A repo's first read shows its rows before the Branch menu's refs, as a window's count of how far each
+  branch is behind can take as long again. Until then the menu says "Loading the branches…" and no conflict check starts.
+- **The forge.** Its own task beside the read, so a slow `gh` or `glab` holds up nothing: one at a time, once per repo
+  and Refresh, while the log shows. `findForge` (its Git command waits its turn), GitHub's newest 100 merged pull
+  requests for their labels, then the open ones (30 s) for labels, the Branch menu's Pull requests group (picked by a
+  branch here at the head; else not clickable) and a window's list. It gives Open on the web; no step for 35 s is lost.
+- **Drawing** (`log-draw.js`, `lanes` in `log-lib.js`). Rows are 28 px, drawn only on screen (`v_virtual_list`).
+  - Lane 0 is only for the default branch while its newest commit is listed. A branch keeps its lane down to the
+    commit it joins, and only a commit's first 64 different parents get lines. Only 8 places are drawn: the last, dimmed,
+    stands for every lane past it, so a row's work never depends on how many lanes are open.
+  - Lane colours are `#d6d6da`, then `#92b4ff`, `#c3a5cc` and `#8dc0b6` in turn on a dark background, else the theme's
+    `foreground`, `ansi4`, `ansi5` and `ansi6`. A merge is a ring with a muted subject. An uncommitted row's ring and
+    lines are dashed.
+  - Labels: a worktree's (its branch, or its folder when detached, with its agent's state), branches, merged then open
+    pull requests, remote branches, tags, then Not pushed. At most three, then "+N" with the rest in its tooltip.
+  - Text is cut at 300 characters, and control characters, bidi controls and line separators are written out as
+    escapes, in rows, tooltips, details and errors.
+  - Lines show with no filter or only the Branch filter. Any other filter, or text, leaves out parents: a dot, no lines.
+- **Details** (`log-detail.js`), read only for a commit a person picked. `git show -s --format=%B` for the message,
+  the row's author and `Co-authored-by` names (six, then "N more"; a log reads at most 20,000 such values),
+  `for-each-ref --contains` for the branches that have it (six, then "N more"), and for each view
+  `git diff <parent> <commit>` (`git show --root` for a first commit), with `SAFE_DIFF`. A merge of two parents is also
+  read with `git show --remerge-diff` and `--attr-source=<the empty tree>`, so no merge driver or filter the repo's
+  `.gitattributes` names runs. It shows as "Conflicts" first, only when it says something. Compare is
+  `git diff <commit>`, and `status` to say new files aren't compared. The last 20 views and 20 details are kept.
+- **Conflict marks** (`log-nav.js`, the window's list only). For each known worktree behind the default branch, and
+  not at its commit: `hash-object` for the empty tree's ID, then `merge-tree --write-tree --quiet` with
+  `--attr-source` (the repo's `.gitattributes` are ignored) and `--no-lazy-fetch` (it never downloads), then
+  `--name-only` for the files, as the Git card does (`conflictsWith`). Two at a time, once per pair of commits, 200
+  pairs' answers kept; one Git couldn't finish is asked again after Refresh. Uncommitted changes aren't included.
+
+### Limits
+
+- Load more stops at 10,000 commits ("The log stops at 10,000 commits."), and With an agent searches the newest 10,000.
+  Lines aren't drawn for more than 5,000 rows or 10,000 parents.
+- Not pushed lists at most 10,000 commits. It's left out in a shallow clone, with no remote, or if the remote branches
+  changed while it read. A commit can be on the remote and still say Not pushed, if pushing it didn't update a remote
+  branch here (a `--single-branch` clone, a push to a URL), or if many commits' dates are out of order.
+- A typed filter is at most 10,000 characters. Over 20,000 co-author values says "This log has too many co-authors to show."
+- `git worktree list -z` needs Git 2.36 and `--since-as-filter` 2.37. Without `%(ahead-behind:)` (Git 2.41), only 50
+  branches are counted. Conflicts needs `--attr-source` (2.40): older Git shows only the parents.
+- The conflict mark needs Git 2.50 (`merge-tree --quiet`); `--no-lazy-fetch` needs 2.45, `--attr-source` 2.40. The
+  person's own `.git/info/attributes` still applies to the check, and a check writes loose objects to `.git`. At most
+  200 worktrees are checked, and pull request rows have no mark.
+- A union merge driver can still show a Conflicts tab, as its attribute is ignored.
+- The worktree checks compare Git's own paths: a worktree is unknown if its repo's folder was renamed only in case or
+  Unicode form, if its `.git` or `commondir` spells the folder another way, or with its own `core.worktree`. A `.git`,
+  link or `commondir` leading to another of the repo's worktrees or Git folders gives that one's state, and with
+  `extensions.worktreeConfig` its `config.worktree` programs run: `safe.bareRepository` stops them only when that Git
+  folder is the worktree's own files, and not in one named `.git` or under `.git/modules` or `.git/worktrees`. `status`
+  runs Git in submodules, as `git status` does. A swap between commands isn't caught, and a log opened where Git reads
+  another repo (inside a committed Git folder, say) shows that repo's answers.
+- GitLab shows no merged pull request labels. Only GitHub's newest 100 merged ones, and 100 open ones, are labelled.
+- A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
+  be lost at 35 s while the second still runs, and a Refresh then starts another beside it.
+- A menu lists 200 items; typing narrows it. A diff over 2,000,000 characters says "Too large to preview". Without a
+  commit-graph, Load more takes about 1 s in a large repo; `git commit-graph write --reachable` made it 3 to 7 times
+  faster on a 60,423-commit test repo.
 
 ## Usage's Overview and Compare tabs
 

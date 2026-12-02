@@ -3,7 +3,7 @@
 import { test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
 import { w, view, cx, settle, hold, wake, begin, end } from "./changes-setup.js";
 import { stand } from "../stand-ins.js";
-import { draw, copy } from "./tabs-setup.js";
+import { draw, copy, press as tap } from "./tabs-setup.js";
 import { ID, commits, record, status, logRan, logRuns, goLog, show, press, pick, later } from "./log-live-setup.js";
 
 beforeEach(begin);
@@ -154,6 +154,28 @@ test("a read that a check stopped keeps nothing, even when the log shows again b
   expect([[...view.log.data.unpushed], count(logRan(n), "log"), view.log.error]).toEqual([[ID(1)], 2, null]);
 });
 
+test("a first read dropped after its last pause, before its rows show, shows none of them while the newer read runs", async () => {
+  await goLog();
+  w.holds.push(0); // pauses wait, to be woken one by one
+  await tap("git-tab-log"); // without log-live-setup's wait for the reads
+  let dropped = false;
+  for (let i = 0; i < 40 && !dropped; i++) {
+    await settle();
+    const due = w.sleeps.filter(({ ms }) => ms === 0), last = logRan().includes("symbolic-ref"); // readLog's last pause comes after it
+    w.sleeps = w.sleeps.filter(({ ms }) => ms !== 0);
+    for (const { wake: go } of due) {
+      go();
+      // Its pause checks first, then this runs, then readLog ends: so the read is still wanted at its last check.
+      if (last) queueMicrotask(() => { w.logHold = (name) => (name === "log" ? new Promise(() => {}) : undefined); view.setLog({ filter: { ...BLANK, text: "x" } }, cx); });
+      dropped ||= last;
+    }
+  }
+  w.holds.length = 0;
+  await wake(0);
+  await show();
+  expect([dropped, view.log.data, view.log.loading, view.log.filter.text]).toEqual([true, null, true, "x"]);
+});
+
 const CHANGES = {
   "a new filter": [() => view.setLog({ filter: { ...BLANK, author: "bo" } }, cx), (args) => args.includes("--author=bo")],
   "a new limit": [() => view.setLog({ limit: 2000 }, cx), (args) => args.includes("--max-count=2001")],
@@ -235,7 +257,7 @@ test("pauses count as progress: a read whose steps are each 30 s apart isn't los
   await open({}, { log: numbered() });
   w.holds.push(0);
   await press("pr-refresh"); // look's own pause waits
-  for (let i = 0; i < 4; i++) { await later(30000); await wake(0); }
+  for (let i = 0; i < 5; i++) { await later(30000); await wake(0); }
   expect([view.log.error, ids()]).toEqual([null, [ID(11), ID(12), ID(13)]]);
 });
 

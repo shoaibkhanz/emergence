@@ -14,13 +14,14 @@
 //   need (log-detail.js), one at a time.
 // - Before each command and after each pause, the read must still be wanted: the log drawn, the same worktree, and for
 //   readLog the same print, filter, limit and Refresh. Once it isn't, it never is again: none of its commands start,
-//   and nothing it found is kept, since a read that's refused a command can still end with what's left unknown.
+//   and nothing it found is kept, since a read that's refused a command can still end with what's left unknown. (The
+//   rows a first read showed while still wanted, before its branches, stay.)
 // - With no command starting or ending, and no pause, for 35 s, the read is lost: it ends with an error, and anything
 //   it finds later is ignored. The timer does this, so it works even if a turn was cut short and skipped `finally`.
 //   A read still in its 16 ms wait is never lost, so a wait that never ends leaves one task, not one every 35 s.
 import { exec } from "herdr";
 import { READ } from "./git-read.js";
-import { sinceFor } from "./log-lib.js";
+import { headsOf, sinceFor } from "./log-lib.js";
 import { COMMITS, look, readBranches, readLog } from "./log-read.js";
 import { reason } from "./ui.js";
 
@@ -43,6 +44,13 @@ const limitOf = (limit) => (Number.isInteger(limit) ? Math.min(COMMITS - 1, Math
 const newState = () => ({ filter: BLANK, limit: LIMIT, picked: null, data: null, loading: false, error: null, lookError: null });
 // busy: how many of its commands are running.
 const newRun = (waiting = false) => ({ since: Date.now(), dead: false, waiting, busy: 0, still: () => true, lost: () => {} });
+// Puts key's value last in map, then drops the oldest while it holds more than `most`. log-detail.js and log-nav.js keep
+// their answers with it.
+export function remember(map, key, value, most) {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > most) map.delete(map.keys().next().value);
+}
 // The picked row if it's still listed, else the first commit.
 const keep = (picked, rows) => (rows.some(({ oid }) => oid === picked) ? picked : rows.find((row) => !row.uncommitted)?.oid ?? null);
 
@@ -232,9 +240,17 @@ export const logLive = {
     try {
       const dated = { ...filter, since: sinceFor(filter.since) }; // the filter keeps the Date menu's choice, read from now
       got = { ...(await readLog(git, dated, limitOf(limit), pause, worktrees ?? [])), worktrees };
+      // With no rows yet, they show now, still loading (so no conflict check starts): counting how far each branch is
+      // behind can take as long again in a large repo.
+      if (!lp.states.get(repo).data && this.logOk(run)) {
+        this.logPut(repo, { data: { ...got, branches: null, branchError: null }, picked: keep(lp.states.get(repo).picked, got.rows) });
+        cx.notify();
+      }
       // The Branch menu's refs, in the same read and with the same checks. Without them the rows still show. A window's
       // list says how far each is behind the default branch.
       Object.assign(got, await readBranches(git, this.panel ? null : got.base).then((branches) => ({ branches, branchError: null }), (e) => ({ branches: null, branchError: reason(e) })));
+      await pause();
+      headsOf(got.branches); // in a turn of its own: a clone can have 100,000 refs
     } catch (e) { got = { error: reason(e) }; }
     if (lp.run !== run) return; // lost: the timer has said so
     if (!this.logOk(run)) return void this.logPut(repo, { loading: false });

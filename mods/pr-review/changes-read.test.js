@@ -254,9 +254,11 @@ describe("an answer that Herdr may have cut off", () => {
   });
 });
 
-test("oneLine: each control character as JSON writes it, without asking it again, and every other as it is", async () => {
+test("oneLine: each control character as JSON writes it, or else, with DEL, C1, the line separators and bidi controls, as \\u and 4 hex digits; without asking it again, and every other as it is", async () => {
   const { oneLine } = await import("./changes-read.js"), { stringify } = JSON, every = Array.from({ length: 65536 }, (_, i) => String.fromCharCode(i));
-  const wants = [...every.map((ch) => (ch < " " ? stringify(ch).slice(1, -1) : ch)), "a\\nb\\u0001\x7f\\\""];
+  const hex = (code) => `\\u${code.toString(16).padStart(4, "0")}`;
+  const others = new Set([0x7f, ...Array.from({ length: 0x20 }, (_, i) => 0x80 + i), 0x2028, 0x2029, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]);
+  const wants = [...every.map((ch, code) => (ch < " " ? stringify(ch).slice(1, -1) : others.has(code) ? hex(code) : ch)), "a\\nb\\u0001\\u007f\\\""];
   JSON.stringify = () => { throw new Error("asked again"); };
   try { expect([...every, "a\nb\x01\x7f\\\""].findIndex((path, i) => oneLine(path) !== wants[i])).toBe(-1); } finally { JSON.stringify = stringify; }
 });

@@ -2,7 +2,7 @@ import { setDefaultTimeout, test, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CO_AUTHORS, LINE_PARENTS, LINE_ROWS, parseLog } from "./log-lib.js";
-import { COMMITS, logArgs, newestOnly, readLog } from "./log-read.js";
+import { COMMITS, logArgs, readLog } from "./log-read.js";
 import { allowed, asks, gitFolder, subcommand, watchText } from "./log-setup.js";
 
 setDefaultTimeout(30000); // real Git is slow on a busy machine
@@ -398,22 +398,6 @@ test("mainTip: null when the default branch moved on after the log was read, or 
   expect((await read(dir)).mainTip).toBe(null);
 });
 
-test("newestOnly: an older read's answer or error is dropped, whatever order they come back in", async () => {
-  const newest = newestOnly();
-  const held = () => { let done, fail; const promise = new Promise((y, n) => { done = y; fail = n; }); return { promise, done, fail }; };
-  const [a, b, d] = [held(), held(), held()];
-  const results = [newest(() => a.promise), newest(() => b.promise), newest(() => d.promise)];
-  d.done("new"); a.done("old"); b.fail(null);
-  expect(await Promise.all(results)).toEqual([null, null, "new"]);
-  await expect(newest(async () => { throw new Error("newest"); })).rejects.toThrow("newest");
-  const another = newestOnly(); // each log on screen has its own numbers
-  const slow = held();
-  const waiting = newest(() => slow.promise);
-  expect(await another(async () => "other")).toBe("other");
-  slow.done("mine");
-  expect(await waiting).toBe("mine");
-});
-
 // ---- The agent filter ----
 
 test("the agent filter: only commits whose co-author line names an agent, in steps that each read the whole list", async () => {
@@ -447,9 +431,10 @@ test("read-only: every Git command in these files, and every one these tests ran
   const written = ["git-read.js", "log-lib.js", "log-read.js"].flatMap((file) => {
     const code = readFileSync(join(import.meta.dir, file), "utf8").replace(/^\s*\/\/.*$/gm, "");
     const literal = [...code.matchAll(/\b(?:git\(|ask(?:Lines)?\(git, )\[([^\]]*)\]/g)].map(([, list]) => list.split(",").map((arg) => arg.trim().replace(/^["'`]|["'`]$/g, "")));
-    // Any other call must be one of these two. Their arguments come from a call counted above, or from logArgs.
+    // Any other call must be one of these two (or ask's own definition). Their arguments come from a call counted above,
+    // or from logArgs.
     const other = [...code.matchAll(/\b(?:git\(|ask(?:Lines)?\(git, )(?!\[)([^)]*)\)/g)].map(([, args]) => args);
-    expect(other.filter((args) => !["args", "git, args"].includes(args))).toEqual([]);
+    expect(other.filter((args) => !["args", "git, args", "args, said = LIST"].includes(args))).toEqual([]);
     return literal.filter((args) => args.join() !== "--no-replace-objects,...args"); // asStored, which adds it to the others
   });
   expect(written.length).toBeGreaterThan(10);

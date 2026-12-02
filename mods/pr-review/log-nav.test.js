@@ -2,16 +2,18 @@
 // and its columns. Through the real init() and render(), with stand-in Git and gh (log-live-setup.js, tabs-setup.js),
 // and real Git for what a check leaves in .git.
 import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test";
-import { readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { w, view, cx, hold, begin, end } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { draw, forge, key } from "./tabs-setup.js";
 import { ID, commits, record, status, logRuns, goLog, show, press, pick, later } from "./log-live-setup.js";
-import { READ, conflictsWith } from "./git-read.js";
+import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { fingerprint } from "./log-read.js";
-import { gitFolder } from "./log-setup.js";
-const { navRows } = await import("./log-nav.js"); // after the stand-ins
+import { colors } from "../stand-ins.js";
+import { allowed, gitFolder } from "./log-setup.js";
+const { navArgs, navRows } = await import("./log-nav.js"); // after the stand-ins
+const { mark } = await import("./ui.js");
 
 setDefaultTimeout(60000); // real Git is slow on a busy machine
 beforeEach(begin);
@@ -27,7 +29,7 @@ const WORKTREES = [tree("/r/shop", "refs/heads/main", ID(1)), tree("/r/shop-a", 
   tree("/r/shop-b", null, ID(3)), tree("/r/odd", null, null, { files: null })];
 const PRS = [{ number: 9, title: "Feat", headRefOid: ID(2) }, { number: 10, title: "Elsewhere", headRefOid: "head" }];
 
-test("navRows: Worktrees, Branches, Open pull requests, Remote and Tags, in that order; each row's name, behind, mark, state and filter", () => {
+test("navRows: Worktrees, Branches, Open pull requests, Remotes and Tags (as the Branch menu says), in that order; each row's name, behind, mark, state and filter", () => {
   const rows = navRows({ worktrees: WORKTREES, branches: BRANCHES, prs: PRS, conflicts: new Map([[ID(2), { files: 2 }]]) });
   expect(rows).toEqual([
     { group: "Worktrees", name: "shop", behind: null, conflict: null, state: null, filter: "refs/heads/main" },
@@ -37,14 +39,20 @@ test("navRows: Worktrees, Branches, Open pull requests, Remote and Tags, in that
     { group: "Branches", name: "feat", behind: 3, conflict: null, state: null, filter: "refs/heads/feat" },
     { group: "Open pull requests", name: "#9 Feat", behind: 3, conflict: null, state: null, filter: "refs/heads/feat" }, // a branch at its head
     { group: "Open pull requests", name: "#10 Elsewhere", behind: null, conflict: null, state: null, filter: null }, // none here: not clickable
-    { group: "Remote", name: "origin/main", behind: null, conflict: null, state: null, filter: "refs/remotes/origin/main" },
+    { group: "Remotes", name: "origin/main", behind: null, conflict: null, state: null, filter: "refs/remotes/origin/main" },
     { group: "Tags", name: "v1", behind: null, conflict: null, state: null, filter: "refs/tags/v1" },
   ]);
 });
 
+test("navRows: a pull request picks the first branch or remote branch at its head commit, never a tag", () => {
+  const branches = [branch("tag", "v1", ID(1)), branch("branch", "main", ID(1)), branch("remote", "origin/main", ID(1))];
+  const rows = navRows({ worktrees: null, branches, prs: [{ number: 9, title: "Feat", headRefOid: ID(1) }], conflicts: new Map() });
+  expect(rows.find(({ group }) => group === "Open pull requests").filter).toBe("refs/heads/main");
+});
+
 test("navRows leaves out empty groups, and takes no list at all", () => {
   const rows = navRows({ worktrees: WORKTREES.slice(0, 1), branches: BRANCHES.slice(2, 3), prs: null, conflicts: new Map() });
-  expect(rows.map(({ group }) => group)).toEqual(["Worktrees", "Remote"]);
+  expect(rows.map(({ group }) => group)).toEqual(["Worktrees", "Remotes"]);
   expect(navRows({ worktrees: null, branches: null, prs: null, conflicts: new Map() })).toEqual([]);
 });
 
@@ -89,10 +97,20 @@ const parts = (el = frame()) => inside(el).map((e) => val(e, "id"));
 test("the window's list: its groups and rows, N behind only when it's more than 0, and an open pull request from the forge", async () => {
   await win(1300, { gh: { "pr list --state open": [{ number: 9, title: "Feat", headRefOid: ID(2), headRefName: "feat", state: "OPEN" }] } });
   const said = words(nav());
-  expect(said.filter((text) => ["Worktrees", "Branches", "Open pull requests", "Remote", "Tags"].includes(text))).toEqual(["Worktrees", "Branches", "Open pull requests", "Remote", "Tags"]);
+  expect(said.filter((text) => ["Worktrees", "Branches", "Open pull requests", "Remotes", "Tags"].includes(text))).toEqual(["Worktrees", "Branches", "Open pull requests", "Remotes", "Tags"]);
   expect(said).toEqual(expect.arrayContaining(["shop", "shop-a", "shop-b", "main", "feat", "#9 Feat", "origin/main", "v1", "3 behind", "2 behind"]));
   expect(said.filter((text) => /behind/.test(text))).toEqual(["2 behind", "3 behind", "2 behind", "3 behind", "3 behind"]); // never "0 behind"
   expect(openAsked()).toBe(1);
+});
+
+test("the list writes names out: a control character, a bidi control and a long name, in a branch and a pull request's title", async () => {
+  const long = "x".repeat(400);
+  await win(1300, { gh: { "pr list --state open": [{ number: 9, title: "Bad\u001b[31mred\u202etitle", headRefOid: ID(2), headRefName: "feat", state: "OPEN" }] } });
+  w.logGit.branches = `${REFS}refs/heads/ma\u001bin\0commit\0${ID(1)}\0\0\nrefs/heads/${long}\0commit\0${ID(1)}\0\0\n`;
+  await press("pr-refresh");
+  const said = words(nav());
+  expect(["ma\\u001bin", "#9 Bad\\u001b[31mred\\u202etitle", `${"x".repeat(300)}…`].map((name) => said.includes(name))).toEqual([true, true, true]);
+  expect(said.filter((text) => /[\u001b\u202e]/.test(text) || text.includes(long))).toEqual([]);
 });
 
 test.each([[new Error("HTTP 502"), "HTTP 502"], [{ not: "a list" }, "list.map is not a function"]])(
@@ -102,6 +120,93 @@ test.each([[new Error("HTTP 502"), "HTTP 502"], [{ not: "a list" }, "list.map is
     expect(["Couldn't list open pull requests", "Open pull requests", "feat"].map((text) => said.includes(text))).toEqual([true, false, true]);
     expect(tips(nav()).some((text) => text.startsWith(why))).toBe(true);
   });
+
+test("the open list has a 30 s limit; one that never answers leaves the merged pull requests and Open on the web, and says the forge didn't answer", async () => {
+  const merged = { "pr list --state merged": [{ number: 5, title: "M", mergeCommit: { oid: ID(2) } }] };
+  await win(1300, { gh: { "pr list --state open": new Promise(() => {}), ...merged } });
+  expect(w.runs.slice(before).filter(({ args }) => args[0] === "pr" && args.includes("open")).map(({ timeout }) => timeout)).toEqual([30000]); // not Pull requests' own
+  await later(40000);
+  await click(ID(2));
+  expect([view.logDetails.forges.get(view.logRepo()).error, view.logMerged(), Boolean(byId(draw(), "log-open")),
+    words(nav()).includes("Couldn't list open pull requests"), tips(nav()).filter((text) => text.includes("answer"))])
+    .toEqual([undefined, [{ number: 5, oid: ID(2), title: "M" }], true, true, ["GitHub or GitLab didn't answer. Refresh to ask again."]]);
+});
+
+// ---- open pull requests, in the window and the panel ----
+
+const OPEN = { "pr list --state open": [{ number: 9, title: "Feat", headRefOid: ID(2), headRefName: "feat", state: "OPEN" },
+  { number: 10, title: "Elsewhere", headRefOid: "head", headRefName: "far", state: "OPEN" }] };
+async function inPanel(gh = OPEN) {
+  await goLog({ saved: {}, gh });
+  w.logGit = { ...GIT };
+  before = w.runs.length;
+  await pick("log");
+}
+const rowWords = () => words(byId(draw(), "log-rows"));
+const logOpenAsked = () => w.runs.slice(before).filter(({ args, timeout }) => args[0] === "pr" && args.includes("open") && timeout === 30000).length; // not Pull requests' own
+
+test("an open pull request labels its head commit's row, in the window and in the panel", async () => {
+  await win(1300, { gh: OPEN });
+  const inWindow = rowWords().includes("#9");
+  await inPanel();
+  expect([inWindow, rowWords().includes("#9"), rowWords().includes("#10")]).toEqual([true, true, false]);
+});
+
+test("the Branch menu's Pull requests group: one with a branch here at its head commit picks it; one without isn't clickable, and says why", async () => {
+  await inPanel();
+  await press("log-filter-branch");
+  const menu = () => byId(draw(), "log-menu"), item = (text) => all(menu()).find((e) => /^log-menu-\d+$/.test(val(e, "id") ?? "") && words(e).includes(text));
+  const said = words(menu());
+  expect(said.slice(said.indexOf("Pull requests"), said.indexOf("Pull requests") + 6)).toEqual(["Pull requests", "", "#9 Feat", "feat", "", "#10 Elsewhere"]);
+  expect([calls(item("#10 Elsewhere"), "on_click").length, words(item("#10 Elsewhere")).includes("No branch here is at its head commit")]).toEqual([0, true]);
+  val(item("#9 Feat"), "on_click")({}, cx);
+  await show();
+  expect(view.log.filter.refs).toEqual(["refs/heads/feat"]);
+});
+
+test("drawing the Branch or Author menu, and Enter, read no ref: each commit's branch is found once per read, not per pull request or draw", async () => {
+  await inPanel();
+  let reads = 0;
+  for (const b of view.log.data.branches) {
+    const { oid } = b;
+    Object.defineProperty(b, "oid", { get: () => { reads++; return oid; } });
+  }
+  await press("log-filter-branch");
+  draw();
+  draw();
+  const branchMenu = reads, said = words(byId(draw(), "log-menu"));
+  await press("log-filter-author");
+  draw();
+  const authorMenu = reads - branchMenu;
+  await press("log-filter-branch");
+  view.logMenuEnter(cx);
+  expect({ branchMenu, authorMenu, all: reads, feat: said.includes("#9 Feat") }).toEqual({ branchMenu: 0, authorMenu: 0, all: 0, feat: true });
+});
+
+test("the Author menu's items don't read the open pull requests: only the Branch menu has them", async () => {
+  await inPanel();
+  const entry = view.logDetails.forges.get(view.logRepo()), { open } = entry;
+  let reads = 0;
+  Object.defineProperty(entry, "open", { get: () => { reads++; return open; } });
+  const author = view.logItems("author", view.log), afterAuthor = reads;
+  const branch = view.logItems("branch", view.log);
+  expect([afterAuthor, reads > 0, author.some(({ text }) => text.startsWith("#9")), branch.some(({ text }) => text === "#9 Feat")]).toEqual([0, true, false, true]);
+});
+
+test("the panel asks for the open list once per read or Refresh: one gh call over 60 s of showing the log, and one more for a Refresh", async () => {
+  await inPanel();
+  await later(60000);
+  const shown = logOpenAsked();
+  await press("pr-refresh");
+  await later(10000);
+  expect([shown, logOpenAsked()]).toEqual([1, 2]);
+});
+
+test("if the forge can't list open pull requests, the panel's Branch menu says so", async () => {
+  await inPanel({ "pr list --state open": new Error("HTTP 502") });
+  await press("log-filter-branch");
+  expect(words(byId(draw(), "log-menu"))).toContain("Couldn't list open pull requests");
+});
 
 test("at most 200 pairs are checked, so none is pushed out and asked again", async () => {
   const many = Array.from({ length: 202 }, (_, i) => `/r/w${i}`);
@@ -114,6 +219,18 @@ test("at most 200 pairs are checked, so none is pushed out and asked again", asy
   const runs = logRuns().filter(({ args }) => args.includes("--quiet")).length;
   await later(10000);
   expect([runs >= 3 + 199, logRuns().filter(({ args }) => args.includes("--quiet")).length]).toEqual([true, runs]); // and then no more
+});
+
+test("each draw works out every worktree's agents once, for the list and the log alike", async () => {
+  await win(1300);
+  let looks = 0;
+  const list = [{ address: "a1", pane: "p1", status: "working" }];
+  list.filter = function (...args) { looks++; return Array.prototype.filter.apply(this, args); }; // once for each agentsIn
+  Object.assign(w, { agents: list, panes: [{ pane: "p1", cwd: "/r/shop-a" }] });
+  draw();
+  const first = looks;
+  draw();
+  expect([first, looks - first]).toEqual([3, 3]); // three worktrees
 });
 
 test("a click on a row sets the Branch filter to its ref, as the Branch menu would; a second click clears it", async () => {
@@ -129,6 +246,19 @@ test("a worktree that would conflict with main has a mark whose title says how m
   await win();
   expect(tips(nav())).toEqual(["Would conflict with main: 2 files. Uncommitted changes aren't included."]);
   expect(new Set(checks.heads)).toEqual(new Set([ID(1), ID(2), ID(3)])); // the worktrees' HEADs, never a branch or tag that isn't checked out
+});
+
+test("the conflict mark is the sidebar's problem icon (triangle-alert) in the muted colour, never an agent's Needs you dot", async () => {
+  await win();
+  Object.assign(w, { agents: [{ address: "a1", pane: "p1", status: "blocked" }], panes: [{ pane: "p1", cwd: "/r/shop-a" }] });
+  const els = all(nav()), at = els.find((e) => /^log-nav-conflict-/.test(val(e, "id") ?? ""));
+  // What an element was made with, but its id, tooltip and what JSON.stringify asked of it (the stand-in keeps any call)
+  const own = (el) => JSON.stringify((el?.calls ?? []).filter(([name]) => !["id", "tooltip", "toJSON"].includes(name)));
+  const [glyph, ...more] = inside(at);
+  expect([more.length, glyph.calls[0], val(glyph, "text_color"), val(at, "bg"), val(glyph, "bg"), calls(at, "tooltip").map(([, text]) => text)])
+    .toEqual([0, ["svg", "mods/pr-review/triangle-alert.svg"], colors.muted, undefined, undefined, ["Would conflict with main: 2 files. Uncommitted changes aren't included."]]);
+  const dot = own(mark(colors, "blocked"));
+  expect([own(at) === dot, els.filter((e) => own(e) === dot).length]).toEqual([false, 1]); // the one there is the agent's, beside it
 });
 
 test("a conflict that lists no files has no count; an older Git without merge-tree --write-tree shows no mark and nothing else changes", async () => {
@@ -167,14 +297,14 @@ test("checks run at most two at a time, once per pair of commits: none in a minu
   expect(quiet([ID(4)])).toBe(1);
 });
 
-test("each check's commands: READ, --no-replace-objects, --no-lazy-fetch, in the worktree's repo with a 30 s limit", async () => {
+test("each check's commands: READ, --no-replace-objects, then the empty tree's ID, or --no-lazy-fetch and merge-tree from it, in the worktree's repo with a 30 s limit", async () => {
   await win();
-  const runs = logRuns().filter(({ args }) => args.includes("merge-tree"));
-  expect(runs.length).toBe(4); // three pairs, and the files of the one that conflicts
-  const at = READ.length;
-  expect(runs.filter(({ args, cwd, timeout }) => !READ.every((option, i) => args[i] === option) || args[at] !== "--no-replace-objects"
-    || args[at + 1] !== "--no-lazy-fetch" || args[at + 2] !== "merge-tree"
-    || args.at(-2) !== BASE || cwd !== "/r/shop" || timeout !== 30000)).toEqual([]);
+  const runs = logRuns().filter(({ args }) => args.includes("merge-tree") || args.includes("hash-object"));
+  const at = READ.length, own = ({ args, cwd, timeout }) => READ.every((option, i) => args[i] === option) && args[at] === "--no-replace-objects" && cwd === "/r/shop" && timeout === 30000;
+  const merges = runs.filter(({ args }) => args.includes("merge-tree")), trees = runs.filter(({ args }) => args.includes("hash-object"));
+  expect([merges.length, trees.length]).toEqual([4, 3]); // three pairs, and the files of the one that conflicts
+  expect(merges.filter((run) => !own(run) || run.args[at + 1] !== "--no-lazy-fetch" || !isMergeCheck(run.args.slice(at + 2)) || run.args.at(-2) !== BASE)).toEqual([]);
+  expect(trees.filter((run) => !own(run) || JSON.stringify(run.args.slice(at + 1)) !== JSON.stringify(["hash-object", "-t", "tree", "--no-filters", "/dev/null"]))).toEqual([]);
 });
 
 test("no check runs in the panel, on another tab, or while a narrow window shows a commit; a new commit there waits for Back", async () => {
@@ -185,7 +315,7 @@ test("no check runs in the panel, on another tab, or while a narrow window shows
   before = w.runs.length;
   await pick("log");
   await later(5000);
-  expect([byId(draw(), "log-nav"), checks.heads, openAsked()]).toEqual([undefined, [], 0]);
+  expect([byId(draw(), "log-nav"), checks.heads, openAsked()]).toEqual([undefined, [], 1]); // the open list labels the panel's rows too
   await win(700);
   await pick("changes");
   heads.a = ID(4);
@@ -247,6 +377,59 @@ test("a check Git couldn't finish (128) runs again only after a Refresh; one tha
   expect([quiet([ID(7)]), quiet([ID(5)]), quiet([ID(6)])]).toEqual([1, 1, 0]);
   await later(36000);
   expect(quiet([ID(6)])).toBe(1);
+});
+
+test("a lost check is forgotten by conflictsWith too: after a Refresh, Git checks that pair again", async () => {
+  await win(1300);
+  const never = new Promise(() => {});
+  w.logGit["merge-tree"] = async (given) => { if (given.args.at(-1) === ID(4)) await never; return merge(given); };
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  await later(5000);
+  const first = quiet([ID(4)]);
+  await later(36000);
+  await press("pr-refresh");
+  expect([first, quiet([ID(4)])]).toEqual([1, 2]);
+});
+
+test("the default branch's name, from origin/HEAD, is written out in the conflict mark's tooltip", async () => {
+  await win(1300);
+  w.logGit["symbolic-ref"] = `refs/remotes/origin/ma\u001bin${String.fromCharCode(0x202e)}\n`;
+  await press("pr-refresh");
+  expect(tips(nav())).toEqual(["Would conflict with ma\\u001bin\\u202e: 2 files. Uncommitted changes aren't included."]);
+});
+
+test("a check that waits over 35 s for its turn isn't lost: it runs once there's room, and its mark shows", async () => {
+  await win(1300);
+  let full = false;
+  w.logGit["hash-object"] = () => { // the check's first command: then four others hold every place
+    if (!full) { full = true; view.logDetails.forgeGit += 4; }
+    return "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n";
+  };
+  heads.a = ID(4);
+  w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
+  await later(5000);
+  await later(40000);
+  expect([full, quiet([ID(4)]), tips(nav())]).toEqual([true, 0, []]);
+  view.logDetails.forgeGit -= 4;
+  await later(2000);
+  expect([quiet([ID(4)]), tips(nav())]).toEqual([1, ["Would conflict with main: 2 files. Uncommitted changes aren't included."]]);
+});
+
+test("an answer is dropped when the pane moves to another repo while its check runs", async () => {
+  const held = hold();
+  await win(1300);
+  heads.a = ID(4);
+  w.logGit.list = (at) => (at.cwd === "/r/other" ? record(at.cwd, `HEAD ${ID(1)}`, "branch refs/heads/main") : LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`));
+  w.logGit["merge-tree"] = async (given) => { if (given.args.at(-1) === ID(4)) await held; return merge(given); };
+  await later(5000);
+  const asked = quiet([ID(4)]), seq = view.logNav.seq;
+  w.cwd = "/r/other";
+  await show();
+  await show();
+  held.answer();
+  await show();
+  expect([asked, view.changesPane.cur.id.repo, view.logNav.seq, [...view.logNav.marks.keys()].filter((pair) => pair.endsWith(ID(4)))]).toEqual([1, "/r/other", seq, []]);
 });
 
 test("the checks' commands count toward the copy's four: with two held, a Refresh's three statuses wait for room", async () => {
@@ -316,6 +499,70 @@ test("under 760 it drills down: the list over the log, then a commit with its fi
   expect(Boolean(byId(frame(), "log-back"))).toBe(true);
 });
 
+test("under 760, an arrow at the file level shows Loading… until the next commit is read, then its file; never an empty pane", async () => {
+  await win(700);
+  await click(ID(2));
+  await press("tree-0");
+  const held = hold();
+  w.logHold = (name) => (name === "show" ? held : undefined);
+  view.key({ key: "down", modifiers: {} }, cx);
+  await show();
+  expect([view.log.picked, view.logUi.level, inside(frame()).filter((child) => !child).length, words(frame())])
+    .toEqual([ID(3), "file", 0, ["Loading the commit…"]]);
+  w.logHold = undefined;
+  held.answer();
+  await show();
+  expect([inside(frame()).filter((child) => !child).length, Boolean(byId(frame(), "diff")), byId(frame(), "files")]).toEqual([0, true, undefined]);
+});
+
+test("under 760, Back from a file closes its find, so the next Esc steps out to the list", async () => {
+  await win(700);
+  await click(ID(2));
+  await press("tree-0");
+  await press("find-open");
+  const opened = view.logDiff.finding;
+  await press("log-back");
+  expect([opened, view.logDiff.finding, view.logUi.level]).toEqual([true, false, "commit"]);
+  view.key({ key: "escape", modifiers: {} }, cx);
+  await show();
+  expect(parts()).toEqual(["log-nav", "log"]);
+});
+
+// ---- the panel ----
+
+async function panel(width) {
+  heads = { a: ID(2) };
+  checks = { heads: [], verdict: () => ({ code: 0, stdout: "", stderr: "" }) };
+  await goLog({ saved: {}, width });
+  w.logGit = { ...GIT };
+  await pick("log");
+}
+const parentOf = (id) => all(draw()).find((el) => inside(el).some((child) => val(child, "id") === id));
+
+test.each([1200, 760])("the panel at %i: the log over the details, with no list and no checks", async (width) => {
+  await panel(width);
+  await click(ID(2));
+  expect([parentOf("log-detail")?.calls[0][0], byId(draw(), "log-nav"), byId(draw(), "log-back"), checks.heads]).toEqual(["v_flex", undefined, undefined, []]);
+  expect(words(byId(draw(), "log-detail"))).toEqual(expect.arrayContaining(["Subject line", "a.js"]));
+});
+
+test("the panel under 760 drills down as the window does, without the list: the log, a commit with its files, then a file; Back and Esc step out", async () => {
+  await panel(700);
+  expect([val(frame(), "id"), byId(draw(), "log-detail")]).toEqual(["log", undefined]);
+  await click(ID(2));
+  expect([Boolean(byId(frame(), "log-back")), Boolean(byId(frame(), "files")), byId(frame(), "diff"), byId(draw(), "log-nav")]).toEqual([true, true, undefined, undefined]);
+  await press("tree-0");
+  expect([byId(frame(), "files"), Boolean(byId(frame(), "diff"))]).toEqual([undefined, true]);
+  await press("log-back");
+  expect(Boolean(byId(frame(), "files"))).toBe(true);
+  view.key({ key: "escape", modifiers: {} }, cx);
+  await show();
+  expect([val(frame(), "id"), byId(draw(), "log-back")]).toEqual(["log", undefined]);
+  view.key({ key: "enter", modifiers: {} }, cx);
+  await show();
+  expect([Boolean(byId(frame(), "log-back")), checks.heads]).toEqual([true, []]);
+});
+
 test("the window keeps the details' loading and error states, and Try again, in its own column", async () => {
   await win(1300);
   w.logGit.show = { code: 128, stdout: "", stderr: "fatal: bad object" };
@@ -326,7 +573,13 @@ test("the window keeps the details' loading and error states, and Try again, in 
 
 // ---- real Git ----
 
-const { gitIn, newRepo } = gitFolder("log-nav-");
+const { ROOT, gitIn, newRepo, run } = gitFolder("log-nav-");
+// Git as a check runs it (navArgs), only with commands the read-only check allows.
+const asChecked = (dir) => async (args) => {
+  const full = navArgs(args);
+  if (!allowed(full.slice(READ.length))) throw new Error(`not read-only: ${JSON.stringify(full)}`);
+  return run(dir, full);
+};
 const objects = (dir) => readdirSync(join(dir, ".git", "objects"), { recursive: true }).length;
 
 test("a check that writes loose objects doesn't change the fingerprint", async () => {
@@ -343,8 +596,30 @@ test("a check that writes loose objects doesn't change the fingerprint", async (
   g("commit", "-q", "-am", "main");
   const main = g("rev-parse", "HEAD"), git = gitIn(dir), pause = async () => {}, trees = [{ path: dir, bare: false, prunable: false, unsure: false }];
   const before = [await fingerprint(git, trees, pause), objects(dir)];
-  const got = await conflictsWith((args) => git(["--no-replace-objects", "--no-lazy-fetch", ...args]), main, side, new Map());
+  const got = await conflictsWith(asChecked(dir), main, side, new Map());
   expect(got).toEqual({ files: 1 });
   expect(objects(dir)).toBeGreaterThan(before[1]);
   expect(await fingerprint(git, trees, pause)).toBe(before[0]);
+});
+
+test("a merge driver of the person's own, named by the repo's .gitattributes: it never runs and the conflict still shows; without --attr-source it runs and hides it", async () => {
+  const { dir, g } = newRepo("driver");
+  const put = (files) => Object.entries(files).forEach(([name, text]) => writeFileSync(join(dir, name), text));
+  put({ f: "a\nb\nc\n", "g.t": "1\n", ".gitattributes": "* merge=m\n" });
+  g("add", "f", "g.t", ".gitattributes");
+  g("commit", "-q", "-m", "base");
+  g("switch", "-q", "-c", "side");
+  put({ f: "a\nside\nc\n", "g.t": "side\n" });
+  g("commit", "-q", "-am", "side");
+  const side = g("rev-parse", "HEAD");
+  g("switch", "-q", "main");
+  put({ f: "a\nmain\nc\n", "g.t": "main\n" });
+  g("commit", "-q", "-am", "main");
+  const ran = join(ROOT, "driver-ran");
+  g("config", "merge.m.driver", `echo merge >> '${ran}'; exit 0`); // it "resolves" every conflict
+  const main = g("rev-parse", "HEAD");
+  expect([await conflictsWith(asChecked(dir), main, side, new Map()), existsSync(ran)]).toEqual([{ files: 2 }, false]);
+  const without = (args) => asChecked(dir)(args.filter((arg) => !arg.startsWith("--attr-source=")));
+  const control = await conflictsWith((args) => (isMergeCheck(args) ? without(args) : asChecked(dir)(args)), main, side, new Map());
+  expect([control, existsSync(ran)]).toEqual([null, true]); // so the test can fail
 });

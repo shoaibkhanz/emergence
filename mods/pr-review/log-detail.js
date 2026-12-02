@@ -5,21 +5,22 @@
 //
 // detailView's methods, which log-view.js adds to PrReview, read them in the log's own read (log-live.js), after its
 // look and readLog, and draw them. Only a commit a person picked is read, not the one the log picks by itself. The
-// forge's lookup, for Open and the merged labels, is a task of its own (forgeWake).
+// forge's lookup, for Open and the pull requests' labels, is a task of its own (forgeWake).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete, firstLine } from "./changes-lib.js";
+import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete } from "./changes-lib.js";
 import { diffPane } from "./diff-view.js";
 import { findForge } from "./find-forge.js";
 import { parseStatus } from "./git-read.js";
 import { fileTree, parseDiff } from "./lib.js";
 import { shown, writtenOut } from "./log-draw.js";
 import { FULL_ID } from "./log-lib.js";
-import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS } from "./log-live.js";
+import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS, remember } from "./log-live.js";
+import { DETAILS, ask, asStored, failure } from "./log-read.js";
 import { git as runGit, reason } from "./ui.js";
 
-const STORED = ["--no-replace-objects"]; // what's really in the repo, as the log's rows show
-const NAMES = 6; // branches named
+const NAMES = 6; // branches named, and co-authors
+const NO_LIST = "GitHub or GitLab didn't answer. Refresh to ask again."; // the open pull requests
 const MAX_TEXT = 2000000; // characters of a diff that are drawn
 
 const checked = (oid) => {
@@ -27,27 +28,20 @@ const checked = (oid) => {
   return oid;
 };
 const fits = (text) => complete(text) && text.length <= MAX_TEXT;
-const failure = ({ code, stderr }) => new Error(firstLine(stderr, `Git stopped with code ${code}`));
-async function ask(git, args) {
-  const answer = await git(args);
-  if (answer.code !== 0) throw failure(answer);
-  if (!complete(answer.stdout)) throw new Error("That's too much for Git to show at once");
-  return answer.stdout;
-}
 
-// `show` doesn't run gpg (log.showSignature) or put its text in what it prints.
-const showArgs = (more, oid, top = []) => [...STORED, ...top, ...SAFE_LINES, "show", "--no-show-signature", ...SAFE_DIFF, ...PREFIXES, "--format=", ...more, oid];
-const diffArgs = (...revs) => [...STORED, ...SAFE_LINES, "diff", ...SAFE_DIFF, ...PREFIXES, ...revs, "--"];
+// `show` doesn't run gpg (log.showSignature) or put its text in what it prints. A view's args are run through asStored.
+const showArgs = (more, oid, top = []) => [...top, ...SAFE_LINES, "show", "--no-show-signature", ...SAFE_DIFF, ...PREFIXES, "--format=", ...more, oid];
+const diffArgs = (...revs) => [...SAFE_LINES, "diff", ...SAFE_DIFF, ...PREFIXES, ...revs, "--"];
 
 // Its whole message, without the blank lines Git puts after it.
 export async function commitMessage(git, oid) {
-  const text = await ask(git, [...STORED, "show", "-s", "--no-show-signature", ...SAFE_DIFF, "--encoding=UTF-8", "--format=%B", checked(oid)]);
+  const text = await ask(asStored(git), ["show", "-s", "--no-show-signature", ...SAFE_DIFF, "--encoding=UTF-8", "--format=%B", checked(oid)], DETAILS);
   return text.replace(/\n+$/, "");
 }
 
 // The local and remote branches that have it, in Git's order (local first): the first six names, and how many more.
 export async function holding(git, oid) {
-  const lines = (await ask(git, [...STORED, "for-each-ref", "--format=%(refname)%00%(symref)", `--contains=${checked(oid)}`, "refs/heads", "refs/remotes"])).split("\n");
+  const lines = (await ask(asStored(git), ["for-each-ref", "--format=%(refname)%00%(symref)", `--contains=${checked(oid)}`, "refs/heads", "refs/remotes"], DETAILS)).split("\n");
   if (lines.pop() !== "") throw new Error("Git's answer stopped early");
   const names = lines.flatMap((line) => { const [ref, symref] = line.split("\0"); return symref ? [] : [ref.replace(/^refs\/(heads|remotes)\//, "")]; });
   return { names: names.slice(0, NAMES), more: Math.max(0, names.length - NAMES) };
@@ -64,13 +58,13 @@ export async function views(git, { oid, parents }) {
   parents.forEach(checked);
   if (!parents.length) return [{ id: "parent", name: "Changes", args: showArgs(["--root"], oid) }];
   const own = parents.map((parent, i) => ({ id: "parent", name: parents.length === 1 ? "Changes" : `Parent ${i + 1} · ${parent.slice(0, 7)}`, args: diffArgs(parent, oid) }));
-  const top = parents.length === 2 ? await conflicts(git, oid).catch(() => null) : null;
+  const top = parents.length === 2 ? await conflicts(asStored(git), oid).catch(() => null) : null;
   return top ? [top, ...own] : own;
 }
 
 // The Conflicts view, with its text (null: too large), or null if it has none.
 async function conflicts(git, oid) {
-  const empty = checked((await ask(git, [...STORED, "hash-object", "-t", "tree", "--no-filters", "/dev/null"])).trim()); // the repo's own hash
+  const empty = checked((await ask(git, ["hash-object", "-t", "tree", "--no-filters", "/dev/null"], DETAILS)).trim()); // the repo's own hash
   const args = showArgs(["--remerge-diff"], oid, [`--attr-source=${empty}`]), answer = await git(args);
   if (answer.code !== 0 || !answer.stdout.trim()) return null;
   return { id: "conflicts", name: "Conflicts", args, text: fits(answer.stdout) ? answer.stdout : null };
@@ -81,12 +75,13 @@ export const compare = (oid) => ({ id: "work", name: "Working tree", args: diffA
 
 // A view's files, as parseDiff gives them ({ files, note }), or what to say instead ({ say }). note: what the working
 // tree's view leaves out. Conflicts' text was read by views (null: too large).
-export async function loadView(git, { id, args, text }) {
-  const note = id === "work" && parseStatus(await ask(git, [...STORED, "status", "--porcelain=v2", "-z", "--untracked-files=normal"])).fresh ? "New files aren't compared" : null;
+export async function loadView(given, { id, args, text }) {
+  const git = asStored(given);
+  const note = id === "work" && parseStatus(await ask(git, ["status", "--porcelain=v2", "-z", "--untracked-files=normal"], DETAILS)).fresh ? "New files aren't compared" : null;
   let out = text;
   if (out === undefined) {
     const answer = await git(args);
-    if (answer.code !== 0) throw failure(answer);
+    if (answer.code !== 0) throw failure(answer, DETAILS);
     out = fits(answer.stdout) ? answer.stdout : null;
   }
   if (out === null) return { say: "Too large to preview" };
@@ -100,11 +95,6 @@ export async function loadView(git, { id, args, text }) {
 const KEEP = 20; // views kept, and commits' details: the oldest loaded goes first
 const SHOWN = 20000; // characters of a message that are drawn
 const keyOf = (...parts) => JSON.stringify(parts);
-const remember = (map, key, value) => {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > KEEP) map.delete(map.keys().next().value);
-};
 
 // The fields diff-view.js reads (as Changes' worktree state has them): one view's files, and its picked file and scroll.
 function diffState(id, files) {
@@ -121,7 +111,7 @@ async function shownView(git, at, view) {
 export const detailView = {
   // Once, from initLog. infos: each commit's { print, message, names, more, views }, or { print, error }, by repo and ID
   // (print: the look it was read after). views: each view's { s, note }, { say } or { error }. forges: each repo's
-  // { asks, api, info, merged }, with a window's open pull requests (open, or openError), or { asks, error } (asks: the
+  // { asks, api, info, merged }, with the open pull requests (open, or openError), or { asks, error } (asks: the
   // Refresh it was read after). forging: the forge lookup
   // that's running ({ since, lost }), or null. forgeGit: how many of the lookups' Git commands are running. opened: the
   // commit a person picked. chosen: { oid, at }, its view's number, or "work". compares: how many times Compare was pressed.
@@ -169,14 +159,14 @@ export const detailView = {
     const same = { view: () => this.detailShown()?.view.key === key,
       info: () => { const now = this.detailWanted(); return now?.row.oid === want.row.oid && now.print === want.print; } }[step];
     run.still = () => this.logRepo() === repo && same();
-    run.lost = () => remember(map, key, { ...stamp, error: LOST });
+    run.lost = () => remember(map, key, { ...stamp, error: LOST }, KEEP);
     const { git } = this.logGit(run, at, cx);
     let got;
     try { got = await this.detailWork(step, { git, at, want, info, view }); } catch (e) { got = { error: reason(e) }; }
     if (this.logPane.run !== run || !this.logOk(run)) return;
     const { first, ...rest } = got;
-    remember(map, key, { ...stamp, ...rest });
-    if (first) remember(d.views, first.key, first.got);
+    remember(map, key, { ...stamp, ...rest }, KEEP);
+    if (first) remember(d.views, first.key, first.got, KEEP);
     cx.notify();
   },
 
@@ -197,7 +187,9 @@ export const detailView = {
   forgeWake(cx) {
     const d = this.logDetails, lp = this.logPane, repo = this.logRepo();
     if (d.forging || !repo || !this.logWanted() || d.forges.get(repo)?.asks === lp.asks) return;
-    const asks = lp.asks, at = this.changesPane.cur.id, task = (d.forging = { since: Date.now(), lost: () => remember(d.forges, repo, { asks, error: LOST }) });
+    // Lost while the open list was asked for, it keeps what was read before that (task.got).
+    const asks = lp.asks, at = this.changesPane.cur.id, task = (d.forging = { since: Date.now(), got: null,
+      lost: () => remember(d.forges, repo, task.got ? { asks, ...task.got, openError: NO_LIST } : { asks, error: LOST }, KEEP) });
     cx.spawn((cx) => this.forgeRead(task, { repo, asks, at }, cx));
   },
 
@@ -215,15 +207,14 @@ export const detailView = {
       step();
       got = { ...found, merged: await found.api.mergedPRs(at, found.info) };
       step();
-      // The window's list has the open ones. Without them, the rest still shows.
-      if (!this.panel) {
-        Object.assign(got, await found.api.listPRs(at, found.info, "open").then((list) => list.map(({ number, title, headRefOid }) => ({ number, title, headRefOid })))
-          .then((open) => ({ open }), (e) => ({ openError: reason(e) })));
-      }
+      // The open ones label their rows, and are in the Branch menu and the window's list. Without them, the rest still shows.
+      task.got = { ...got };
+      Object.assign(got, await found.api.listPRs(at, found.info, "open", "", LIMIT_MS).then((list) => list.map(({ number, title, headRefOid }) => ({ number, title, headRefOid })))
+        .then((open) => ({ open }), (e) => ({ openError: reason(e) })));
     } catch (e) { got = { error: reason(e) }; }
     if (d.forging !== task) return; // lost
     d.forging = null;
-    if (this.logRepo() === repo && this.logPane.asks === asks) remember(d.forges, repo, { asks, ...got });
+    if (this.logRepo() === repo && this.logPane.asks === asks) remember(d.forges, repo, { asks, ...got }, KEEP);
     cx.notify();
     this.forgeWake(cx);
   },
@@ -251,16 +242,17 @@ export const detailView = {
 
   // ---- drawing ----
 
-  // Beside the list (under it when narrow), for a commit a person picked: what's read so far. A window draws a part of it
-  // (log-nav.js): "head" (its message and branches), "diff" (the views and the diff), "tree" (all but the file, its
-  // files standing alone) or "file". Only those with the head say that the commit is loading or failed.
+  // For a commit a person picked: what's read so far, where the layout puts it (log-nav.js). "all" under the log; or a
+  // part: "head" (its message and branches, beside the log), "diff" (the views and the diff, under it), "tree" (all but
+  // the file, its files standing alone) or "file", each alone under 760 px. All but "diff" say that the commit is
+  // loading or failed.
   detailPane(t, part = "all") {
     const want = this.detailWanted();
     if (!want) return null;
     const d = this.logDetails, key = keyOf(want.repo, want.row.oid), info = d.infos.get(key), pane = this.logDiff, head = !["diff", "file"].includes(part);
-    if (!info?.views && !head) return null;
-    const under = this.narrow || part === "diff" || this.logLayout() === "two";
-    const box = v_flex().id(head ? "log-detail" : "log-detail-diff").flex_1().min_w(0).min_h(0).border_color(t.border).when(under, (el) => el.border_t(1)).when(!under, (el) => el.border_l(1))
+    if (!info?.views && part === "diff") return null;
+    const under = part === "all" || part === "diff";
+    const box = v_flex().id(head ? "log-detail" : "log-detail-diff").flex_1().min_w(0).min_h(0).border_color(t.border).when(under, (el) => el.border_t(1)).when(part === "head", (el) => el.border_l(1))
       .on_window_mouse_move((e, cx) => { if (pane.bar && e.pressed_button === "left") pane.barMove(e, cx); else pane.bar = null; })
       .on_window_mouse_up("left", () => { pane.bar = null; });
     if (!info) return box.child(this.quiet(t, "Loading the commit…"));
@@ -276,6 +268,8 @@ export const detailView = {
     const [subject, ...rest] = info.message.slice(0, SHOWN).split("\n"), body = rest.join("\n").trim();
     const forge = this.logDetails.forges.get(repo), url = forge?.api?.commitUrl(forge.info, row.oid) ?? null;
     const on = info.names.length ? `On ${info.names.map(shown).join(", ")}${info.more ? ` and ${info.more} more` : ""}` : "On no branch";
+    const co = row.coAuthors ?? [], named = co.slice(0, NAMES).map((value) => shown(value.split("<", 1)[0].trim() || value)); // a name, else its email
+    const by = `${shown(row.author)}${co.length ? ` with ${named.join(", ")}${co.length > NAMES ? ` and ${co.length - NAMES} more` : ""}` : ""}`;
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().font_medium().child(shown(subject) || "No message"))
@@ -285,6 +279,7 @@ export const detailView = {
         .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx))))
       .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
+      .child(div().id("log-by").min_w(0).truncate().text_size(12).text_color(t.dim).child(by))
       .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(on));
   },
 

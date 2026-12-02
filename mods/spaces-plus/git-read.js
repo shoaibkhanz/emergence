@@ -11,6 +11,11 @@
 export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"];
 
 const MAX_PAIRS = 200;
+const TREE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/; // SHA-1 or SHA-256
+
+// Whether a command is one of the conflict check's two merge-tree calls, as mergeCheck makes them.
+export const isMergeCheck = (args) => typeof args[0] === "string" && args[0].startsWith("--attr-source=")
+  && TREE_ID.test(args[0].slice(14)) && args[1] === "merge-tree";
 
 // `git worktree list --porcelain`: one block per worktree; branch without refs/heads/, null when detached.
 export function parseWorktrees(text) {
@@ -70,14 +75,20 @@ export async function defaultBase(git) {
   return null;
 }
 
+// merge-tree would run a merge driver from the person's config that the repo's .gitattributes names (committed, or only
+// in the work tree), and that driver's answer would be the check's. With an empty tree as the source of attributes, the
+// repo's .gitattributes are ignored (.git/info/attributes isn't). Its ID comes from Git, so it's in the repo's own hash.
 async function mergeCheck(git, baseOid, headOid) {
-  const pair = [baseOid, headOid];
-  const { code } = await git(["merge-tree", "--write-tree", "--quiet", ...pair]);
+  const empty = await git(["hash-object", "-t", "tree", "--no-filters", "/dev/null"]);
+  const id = empty.code === 0 ? empty.stdout.trim() : "";
+  if (!TREE_ID.test(id)) return null; // no verdict, kept like 129
+  const pair = [baseOid, headOid], merge = (...args) => git([`--attr-source=${id}`, "merge-tree", "--write-tree", ...args, ...pair]);
+  const { code } = await merge("--quiet");
   // 128: Git couldn't finish (files a partial clone lacks, say), which can change without new commits. So it isn't kept.
   if (code === 128) throw new Error("git merge-tree exited 128");
   if (code !== 1) return null; // 0 clean, anything else unknown (129: this Git can't)
   try {
-    const r = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ...pair]);
+    const r = await merge("--name-only", "--no-messages", "-z");
     // the first field is the tree's ID, then one per file
     return { files: r.code === 1 ? r.stdout.split("\0").slice(1).filter(Boolean).length : 0 };
   } catch { return { files: 0 }; } // the first call already showed a conflict

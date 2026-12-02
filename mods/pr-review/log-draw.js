@@ -2,28 +2,15 @@
 // draws, and calls nothing of Herdr's: a virtual list's rows mustn't. log-view.js puts the rows in the list.
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { icon, mark, tint } from "./ui.js";
+import { icon, mark, shown, tint } from "./ui.js";
 import { ago } from "./lib.js";
 
+export { shown, writtenOut } from "./ui.js";
 export const ROW_H = 28;
 const FIRST = 11, GAP = 14, MID = ROW_H / 2; // the first lane's middle, the space between lanes, and a row's middle
 const LINE = 1.5, DOT = 3.5, DASH = [2, 2];
 const SHOWN = 8; // places drawn: the last can stand for several lanes, so it's dimmed
-const CUT = 300; // characters drawn of a subject, name or path; the rest is cut off first
 const DARK = ["#d6d6da", "#92b4ff", "#c3a5cc", "#8dc0b6"];
-
-// One line of text as it's drawn: cut first, so a huge one costs no more than a short one, then every control
-// character, the two Unicode line and paragraph separators, and the bidi controls, written out as an escape.
-const ch = (...codes) => String.fromCharCode(...codes);
-const UNSEEN = new RegExp(`[\\x00-\\x1f\\x7f-\\x9f${ch(0x2028, 0x2029, 0x200e, 0x200f)}${ch(0x202a)}-${ch(0x202e)}${ch(0x2066)}-${ch(0x2069)}]`, "g");
-const escape = (ch) => { const json = JSON.stringify(ch).slice(1, -1); return json !== ch ? json : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`; };
-export const writtenOut = (text) => String(text ?? "").replace(UNSEEN, escape); // the same, with nothing cut
-export function shown(text) {
-  const s = String(text ?? "");
-  if (s.length <= CUT) return writtenOut(s);
-  const end = /[\ud800-\udbff]/.test(s[CUT - 1]) ? CUT - 1 : CUT; // never half a character
-  return `${writtenOut(s.slice(0, end))}…`;
-}
 const age = (at, now) => (Number.isFinite(Date.parse(at)) ? ago(at, now) : ""); // an invalid date has none
 
 // The lanes' colours: the design's on a dark background (as Excalidraw tells), else the theme's own.

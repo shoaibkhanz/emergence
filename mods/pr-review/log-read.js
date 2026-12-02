@@ -2,10 +2,10 @@
 // `git(args) -> Promise<{ code, stdout, stderr }>`: the caller picks the folder (a work tree's top, as a filter's path
 // starts there, and never a bare repo's folder) and the machine, and puts READ (git-read.js) in front of the arguments
 // of every read, including the one that finds that top.
+import { complete, firstLine } from "./changes-lib.js";
 import { defaultBase, parseStatus } from "./git-read.js";
 import { FIELDS, FULL_ID, LOG_FORMAT, lanes, overLimit, parseLog, refOf, withUncommitted } from "./log-lib.js";
 
-const OUTPUT_LIMIT = 8388608; // bytes. Herdr's exec drops the rest, keeps the program's exit code, and never says so
 const UNPUSHED = 10000; // commits listed as on no remote
 export const COMMITS = 10001; // commits in one read, and the last one only shows that there are more: so "Load more" stops at 10,000
 const AGENT_COMMITS = COMMITS - 1; // commits the agent filter looks through
@@ -22,24 +22,25 @@ const checkRefs = (refs) => {
   if (bad >= 0) throw new Error(`${JSON.stringify(refs[bad])} isn't a branch or tag`);
 };
 
-// A character is at most 3 bytes for each unit of its length, so this is never true of output that was cut off. The
-// length alone can't show it: cut output is 8,388,608 bytes, but so is some whole output.
-const isWhole = (text) => text.length * 3 < OUTPUT_LIMIT;
-
-function failure({ code, stderr }) {
-  const lines = (stderr ?? "").slice(-1000).trim().split("\n"); // warnings can come first
+// Git's error, from what it printed last: its fatal line, as warnings can come first. A commit's details (DETAILS) say
+// its first line instead, as Changes does.
+export function failure({ code, stderr }, { first } = {}) {
+  if (first) return new Error(firstLine(stderr, `Git stopped with code ${code}`));
+  const lines = (stderr ?? "").slice(-1000).trim().split("\n");
   return new Error((lines.find((line) => line.startsWith("fatal: ")) ?? lines[0]) || `Git stopped with code ${code}`);
 }
+export const DETAILS = { first: true, verb: "show" };
 
 // Every read goes through this, so it shows what's really in the repo, not what `git replace` would show instead. It
 // doesn't turn off a grafts file (.git/info/grafts): no option does.
-const asStored = (git) => (args) => git(["--no-replace-objects", ...args]);
+export const asStored = (git) => (args) => git(["--no-replace-objects", ...args]);
 
-// All of Git's answer, or an error. It's never part of an answer.
-async function ask(git, args) {
+// All of Git's answer, or an error. It's never part of an answer. said: how the error is put (failure's, and the verb).
+const LIST = { verb: "list" };
+export async function ask(git, args, said = LIST) {
   const answer = await git(args);
-  if (answer.code !== 0) throw failure(answer);
-  if (!isWhole(answer.stdout)) throw new Error("That's too much for Git to list at once");
+  if (answer.code !== 0) throw failure(answer, said);
+  if (!complete(answer.stdout)) throw new Error(`That's too much for Git to ${said.verb} at once`);
   return answer.stdout;
 }
 async function askLines(git, args) {
@@ -232,22 +233,6 @@ export async function readLog(given, filter, limit, pause, worktrees = []) {
   return { rows, lanes: drawn, plain, more: found.length > limit, stopped, unpushed, mainTip, base };
 }
 
-// Numbers the reads for one log on screen, so make one for each. `newest(read)` starts `read` and gives its answer. If a
-// newer read has started by then, it gives null: the old answer, or error, is dropped.
-export function newestOnly() {
-  let newest = 0;
-  return async (read) => {
-    const number = ++newest;
-    try {
-      const answer = await read();
-      return number === newest ? answer : null;
-    } catch (error) {
-      if (number === newest) throw error;
-      return null;
-    }
-  };
-}
-
 const keyOf = ({ oid, ref }) => `${oid} ${ref}`;
 
 // Each branch's "ahead behind" by its commit and name, so a branch that moves between two reads has no number. If it's
@@ -256,7 +241,7 @@ async function countAll(git, baseOid, branches) {
   try {
     const { code, stdout } = await git(["for-each-ref", `--format=%(objectname) %(refname) %(ahead-behind:${baseOid})`, "refs/heads", "refs/remotes"]);
     if (code !== 0) return countEach(git, baseOid, branches.slice(0, COUNTED));
-    const rows = isWhole(stdout) ? stdout.split("\n") : [];
+    const rows = complete(stdout) ? stdout.split("\n") : [];
     return new Map(rows.map((row) => /^([^ ]+ [^ ]+) (\d+ \d+)$/.exec(row)).filter(Boolean).map(([, key, counts]) => [key, counts]));
   } catch { return new Map(); } // unknown
 }
@@ -308,26 +293,7 @@ const commonFolder = ({ code, stdout, stderr }) => (code === 0 && stderr === "" 
 //    layouts). A bare repo, and one with core.bare=true, print the last two as well: `status` fails there, so it's null.
 // 2. Whose it is, which catches another repo: one around it, in its place or in its own files, or one that its .git or
 //    commondir leads to. Its common Git folder must be the log's own, in exactly the same text.
-// Known limits. Both paths are Git's own text: if the repo's folder, or one above it, was renamed only in letter case
-// or Unicode form after the worktree was made, they differ, so the worktree is unknown until the folder is renamed
-// back. So is one whose .git or commondir spells the same folder another way (such as through /System/Volumes/Data):
-// written by hand, or by `git --git-dir=<another spelling>/.git worktree add`. A linked worktree with its own
-// core.worktree elsewhere is unknown too: it can't be told from a broken one. Asking Git again inside the folder it
-// named wouldn't be safe: a Git folder anywhere whose own commondir names this repo's would give this repo's answer.
-// Neither check catches a mix-up inside the log's own repo. A .git, a link or a commondir that leads to another of its
-// worktrees, to its main Git folder or to any Git folder whose commondir names it gives that one's state; so does a
-// broken worktree if the repo's core.worktree is this very folder. No config from that Git folder is used then, unless
-// the repo has extensions.worktreeConfig: `status` then also runs programs from that Git folder's config.worktree. The
-// worktree's own files can be such a folder (HEAD, commondir, config.worktree and index, with .git gone); READ's
-// safe.bareRepository stops that one, but not in a folder called .git, or under .git/modules or .git/worktrees.
-// `status` also runs Git in each checked-out submodule (any repo at a gitlink), with that repo's own config, filters
-// included. safe.bareRepository doesn't stop that, and a plain `git status` does the same.
-// The commands aren't one, so a swap after the checks isn't caught. And if the log itself is opened where Git reads
-// another repo, both answers are that repo's: for example inside a committed Git folder; in a work tree whose .git
-// names another repo, or whose Git folder's path ends in newlines or carriage returns (which Git drops from a .git
-// file); in a repo whose main .git has a commondir naming another; or where .git is gone, inside another repo. A
-// committed Git folder whose commondir is ../.git leads to the log's own repo instead, and with
-// extensions.worktreeConfig its filter could run there: safe.bareRepository refuses that folder.
+// What the checks can't catch is in docs/implementation-notes.md (The Git log's limits).
 async function worktreeState(git, path, repo, ownTurn) {
   if (repo === null) return [path, null, null, null]; // unknown: there's nothing to compare it with
   let answer, top;
@@ -345,7 +311,7 @@ async function worktreeState(git, path, repo, ownTurn) {
   if (typeof answer?.stdout !== "string") return [path, null, null, null]; // unknown: there's nothing to parse
   await ownTurn();
   const { code, stdout, stderr } = answer;
-  const whole = isWhole(stdout) && stdout.endsWith("\0");
+  const whole = complete(stdout) && stdout.endsWith("\0");
   const rows = stdout.slice(0, stdout.lastIndexOf("\0", whole ? stdout.length : STATUS_START - 1) + 1); // each row ends with a NUL
   if (!rows.startsWith("# branch.oid ")) return [path, null, null, null]; // unknown: Git always puts this first
   const { oid, branch, changed, fresh, conflicts } = parseStatus(rows);

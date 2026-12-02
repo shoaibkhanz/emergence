@@ -1,7 +1,12 @@
 import { test, expect } from "bun:test";
-import { READ, parseStatus, defaultBase, conflictsWith } from "./git-read.js";
+import { READ, parseStatus, defaultBase, conflictsWith, isMergeCheck } from "./git-read.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
+// The empty tree's ID, as hash-object gives it in a SHA-1 repo and in a SHA-256 one.
+const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904", EMPTY_256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
+const HASH = "hash-object -t tree --no-filters /dev/null";
+// A fake Git that also answers the empty tree's ID (`tree`'s answer), and leaves every other command to `git`.
+const withTree = (git, tree = { code: 0, stdout: `${EMPTY}\n` }) => async (args) => (args.join(" ") === HASH ? tree : git(args));
 
 test("READ: the four options, for the caller to put first, the last one stopping a folder that committed files made a repo", () => {
   expect(READ).toEqual(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"]);
@@ -17,7 +22,7 @@ test("parseStatus: changed, new and conflicted files, whatever their names", () 
 
 test("conflictsWith: asks once for each pair, lists files only after a conflict, and reads nothing into other codes", async () => {
   const answers = { quiet: 1, names: "tree\0a.js\0b.js\0" }, calls = [], cache = new Map();
-  const git = async (args) => { calls.push(args); return args.includes("--quiet") ? { code: answers.quiet, stdout: "" } : { code: 1, stdout: answers.names }; };
+  const git = withTree(async (args) => { calls.push(args); return args.includes("--quiet") ? { code: answers.quiet, stdout: "" } : { code: 1, stdout: answers.names }; });
   expect(await conflictsWith(git, "B", "H", cache)).toEqual({ files: 2 });
   expect(await conflictsWith(git, "B", "H", cache)).toEqual({ files: 2 });
   expect(calls.length).toBe(2);
@@ -28,19 +33,61 @@ test("conflictsWith: asks once for each pair, lists files only after a conflict,
   expect(await conflictsWith(git, "B", "B", cache)).toBeNull();
 });
 
-test("conflictsWith: the exact commands, and a failed file list still shows the conflict", async () => {
-  const calls = [];
-  const git = async (args) => { calls.push(args); if (args.includes("--quiet")) return { code: 1, stdout: "" }; throw new Error("lost"); };
-  expect(await conflictsWith(git, "B", "H", new Map())).toEqual({ files: 0 });
-  expect(calls).toEqual([
-    ["merge-tree", "--write-tree", "--quiet", "B", "H"],
-    ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "B", "H"],
-  ]);
+test("conflictsWith: the exact commands, both merge-tree calls ignoring the repo's own attributes, and a failed file list still shows the conflict", async () => {
+  for (const tree of [EMPTY, EMPTY_256]) {
+    const calls = [];
+    const git = async (args) => {
+      calls.push(args);
+      if (args[0] === "hash-object") return { code: 0, stdout: `${tree}\n` };
+      if (args.includes("--quiet")) return { code: 1, stdout: "" };
+      throw new Error("lost");
+    };
+    expect(await conflictsWith(git, "B", "H", new Map())).toEqual({ files: 0 });
+    expect(calls).toEqual([
+      ["hash-object", "-t", "tree", "--no-filters", "/dev/null"],
+      [`--attr-source=${tree}`, "merge-tree", "--write-tree", "--quiet", "B", "H"],
+      [`--attr-source=${tree}`, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "B", "H"],
+    ]);
+    expect(calls.map(isMergeCheck)).toEqual([false, true, true]);
+  }
+});
+
+test("conflictsWith: no empty tree's ID is no verdict, kept like 129, and no merge-tree runs", async () => {
+  const answers = [[0, ""], [0, "abc\n"], [0, `${EMPTY.toUpperCase()}\n`], [0, `${EMPTY}0\n`], [0, `${EMPTY.slice(1)}\n`], [0, `${EMPTY} x\n`],
+    [0, `${EMPTY}\n${EMPTY}\n`], [0, `${EMPTY_256}0\n`], [128, `${EMPTY}\n`], [129, ""], [1, ""]];
+  for (const [code, stdout] of answers) {
+    const calls = [], cache = new Map();
+    const git = async (args) => { calls.push(args[0]); return args[0] === "hash-object" ? { code, stdout } : { code: 1, stdout: "t\0a\0" }; };
+    const got = [await conflictsWith(git, "B", "H", cache), await conflictsWith(git, "B", "H", cache)];
+    expect([code, stdout, got, calls]).toEqual([code, stdout, [null, null], ["hash-object"]]);
+  }
+});
+
+test("conflictsWith: a hash-object that rejects is forgotten, like any rejected command, so the next read asks again", async () => {
+  let fail = true;
+  const calls = [], cache = new Map();
+  const git = async (args) => {
+    if (args[0] !== "hash-object") { calls.push(args); return { code: 1, stdout: "t\0a\0" }; }
+    if (fail) throw new Error("timed out");
+    return { code: 0, stdout: `${EMPTY}\n` };
+  };
+  expect(await conflictsWith(git, "B", "H", cache)).toBeNull();
+  expect([cache.size, calls.length]).toEqual([0, 0]);
+  fail = false;
+  expect(await conflictsWith(git, "B", "H", cache)).toEqual({ files: 1 });
+  expect(calls.length).toBe(2);
+});
+
+test("isMergeCheck: only merge-tree after an --attr-source with a full ID", () => {
+  expect([[`--attr-source=${EMPTY}`, "merge-tree", "--write-tree"], [`--attr-source=${EMPTY_256}`, "merge-tree"]].map(isMergeCheck)).toEqual([true, true]);
+  const not = [["merge-tree", "--write-tree"], [`--attr-source=${EMPTY}`, "log"], ["--attr-source=", "merge-tree"], ["--attr-source=HEAD", "merge-tree"],
+    [`--attr-source=${EMPTY.toUpperCase()}`, "merge-tree"], [`--attr-source=${EMPTY}0`, "merge-tree"], ["hash-object", "-t", "tree"], []];
+  expect(not.map(isMergeCheck)).toEqual(Array(not.length).fill(false));
 });
 
 test("conflictsWith: two callers share one check", async () => {
   let calls = 0;
-  const git = async () => { calls++; return { code: 0, stdout: "" }; };
+  const git = withTree(async () => { calls++; return { code: 0, stdout: "" }; });
   const cache = new Map();
   await Promise.all([conflictsWith(git, "B", "H", cache), conflictsWith(git, "B", "H", cache)]);
   expect(calls).toBe(1);
@@ -48,7 +95,7 @@ test("conflictsWith: two callers share one check", async () => {
 
 test("conflictsWith: a rejected check is forgotten, so the next hover tries again", async () => {
   let fail = true, calls = 0;
-  const git = async () => { calls++; if (fail) throw new Error("lost"); return { code: 1, stdout: "t\0a\0" }; };
+  const git = withTree(async () => { calls++; if (fail) throw new Error("lost"); return { code: 1, stdout: "t\0a\0" }; });
   const cache = new Map();
   expect(await conflictsWith(git, "B", "H", cache)).toBeNull();
   expect(cache.size).toBe(0);
@@ -61,7 +108,7 @@ test("conflictsWith: only a first call that ends with 128 is forgotten, so the n
   for (const [first, second, asked] of [[128, 0, 2], [0, 0, 1], [129, 0, 1], [2, 0, 1], [255, 0, 1], [1, 1, 1], [1, 128, 1]]) {
     let n = 0;
     const cache = new Map(), expected = first === 1 ? { files: second === 1 ? 1 : 0 } : null;
-    const git = async (args) => (args.includes("--quiet") ? (n++, { code: first, stdout: "" }) : { code: second, stdout: "tree\0a.js\0" });
+    const git = withTree(async (args) => (args.includes("--quiet") ? (n++, { code: first, stdout: "" }) : { code: second, stdout: "tree\0a.js\0" }));
     const answers = [await conflictsWith(git, "B", "H", cache), await conflictsWith(git, "B", "H", cache)];
     expect([first, second, n, answers]).toEqual([first, second, asked, [expected, expected]]);
   }
@@ -69,7 +116,7 @@ test("conflictsWith: only a first call that ends with 128 is forgotten, so the n
 
 test("conflictsWith: keeps 200 pairs, the oldest out first", async () => {
   let calls = 0;
-  const git = async () => { calls++; return { code: 0, stdout: "" }; };
+  const git = withTree(async () => { calls++; return { code: 0, stdout: "" }; });
   const cache = new Map();
   for (let i = 0; i < 201; i++) await conflictsWith(git, "B", `H${i}`, cache);
   expect(cache.size).toBe(200);

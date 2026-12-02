@@ -115,7 +115,8 @@ const BRANCHES = [["refs/heads/main", "commit", ID(1)], ["refs/heads/feat", "com
 test("the Branch menu: its groups, a detached worktree's whole commit ID, refs kept by their full names, and typing narrows it", async () => {
   await open({ list: TREES, status: STATUS, branches: BRANCHES });
   await press("log-filter-branch");
-  expect(menu()).toEqual(["Worktrees", "shop", "main · No changes", "shop-2", "detached · 1 file", "Branches", "main", "feat", "Remotes", "origin/main", "Tags", "v1"]);
+  expect(menu()).toEqual(["Worktrees", "shop", "main · No changes", "shop-2", "detached · 1 file", "Branches", "main", "feat",
+    "Pull requests", "#7 Fix the tax", "No branch here is at its head commit", "#8 Add a search", "No branch here is at its head commit", "Remotes", "origin/main", "Tags", "v1"]);
   await choose("shop-2");
   expect([view.log.filter.refs, view.logUi.menu, lastLog().slice(-3)]).toEqual([[ID(2)], null, ["--end-of-options", ID(2), "--"]]);
   await press("log-filter-branch");
@@ -125,6 +126,23 @@ test("the Branch menu: its groups, a detached worktree's whole commit ID, refs k
   await show();
   expect(view.log.filter.refs).toEqual([ID(2), "refs/heads/feat"]);
   expect(words(byId(draw(), "log-filter-branch"))).toEqual(["2 branches"]);
+});
+
+test("with more refs than a menu lists, it lists the first 200 that match, in order, and reads no more names than it needs", async () => {
+  const refs = [...Array.from({ length: 600 }, (_, i) => `refs/heads/b${i}`), "refs/remotes/origin/b1"];
+  await open({ branches: refs.map((ref) => `${ref}\0commit\0${ID(1)}\0\0\n`).join("") });
+  let reads = 0;
+  for (const b of view.log.data.branches) {
+    const { name } = b;
+    Object.defineProperty(b, "name", { get: () => { reads++; return name; } });
+  }
+  await press("log-filter-branch");
+  reads = 0;
+  const all = menu(), drawn = reads;
+  view.logUi.menuQ.type("b");
+  const typed = menu();
+  expect([all.length, all.slice(0, 5), all.slice(-1), drawn < refs.length]).toEqual([4 + 199, ["Worktrees", "shop", "main · No changes", "Branches", "b0"], ["b198"], true]);
+  expect([typed.length, typed.slice(0, 2), typed.slice(-1)]).toEqual([1 + 200, ["Branches", "b0"], ["b199"]]); // not the worktree, nor origin/b1
 });
 
 test("a ref that's gone is an error, and stays in the filter: the log never shows more than was asked for", async () => {
@@ -279,4 +297,19 @@ test("the branches are read in the same run, after the log; one that fails leave
   next.answer();
   await show();
   expect([view.log.data.rows.map(({ oid }) => oid), view.log.data.branches.length]).toEqual([[ID(6)], 4]);
+});
+
+test("the first read shows its rows before it reads the branches, still loading; the Branch menu waits, and a pick in between stays", async () => {
+  const slow = hold();
+  await goLog();
+  w.logGit = { branches: BRANCHES };
+  w.logHold = (name) => (name === "branches" ? slow : undefined);
+  await pick("log");
+  expect([view.log.data?.rows.map(({ oid }) => oid), view.log.loading, view.log.data?.branches]).toEqual([[ID(1), ID(2), ID(3)], true, null]);
+  await click(ID(2));
+  await press("log-filter-branch");
+  expect(menu()).toContain("Loading the branches…");
+  slow.answer();
+  await show();
+  expect([picked(), view.log.loading, view.log.data.branches.length, menu().includes("feat")]).toEqual([ID(2), false, 4, true]);
 });

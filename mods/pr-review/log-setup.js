@@ -139,7 +139,7 @@ const ALLOWED = {
       "--branches", "--remotes", "--tags",
     ],
   },
-  "merge-tree": { before: ["--no-lazy-fetch"], options: ["--write-tree", "--quiet", "--name-only", "--no-messages", "-z"] },
+  "merge-tree": { before: ["--no-lazy-fetch", "--attr-source="], options: ["--write-tree", "--quiet", "--name-only", "--no-messages", "-z"] },
   remote: { options: [], names: 0 }, // a name could be `remote add`
   "rev-list": { options: ["--branches", "--not", "--remotes", "--max-count=", "--left-right", "--count"] },
   "rev-parse": { options: ["--verify", "--quiet", "--is-shallow-repository"] }, // and PLACE and COMMON

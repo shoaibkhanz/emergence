@@ -184,6 +184,17 @@ test("one lookup at a time: one whose answer comes after a Refresh is dropped, a
   expect([during, words(draw()).includes("#13"), words(draw()).includes("#12"), prList()]).toEqual([1, true, false, 2]);
 });
 
+test("a lookup's answer that comes after a Refresh is never kept: with the next lookup held, its labels don't show", async () => {
+  const late = hold();
+  await open({}, { gh: { "pr list --state merged": late } });
+  view.refreshLog(cx);
+  await show();
+  w.gh["pr list --state merged"] = new Promise(() => {}); // the lookup after it never answers
+  late.answer(JSON.stringify(merged([12, ID(2)])));
+  await show();
+  expect([words(draw()).includes("#12"), view.logMerged(), prList()]).toEqual([false, [], 2]);
+});
+
 test("the forge lookup's Git command has the log's 30 s limit", async () => {
   await open();
   const n = w.runs.length;

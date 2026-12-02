@@ -45,7 +45,8 @@ export function refOf(text) {
 // (the subject isn't trimmed). The text after the last NUL isn't a commit, and nor is a group cut short. If a commit's
 // ID or one of its parents isn't a full commit ID, the output isn't what we asked for: it stops there, and only the
 // commits before it are returned. It also stops after the commit whose co-author values go over CO_AUTHORS for the whole
-// log. That commit's `agents` is null (unknown), and no other's ever is. It never throws.
+// log. That commit's `agents` and `coAuthors` (each value, "Name <email>") are null (unknown), and no other's ever are.
+// It never throws.
 export function parseLog(out) {
   const fields = (typeof out === "string" ? out : "").split("\0");
   fields.pop(); // what follows the last NUL: nothing, or a commit that never finished
@@ -66,6 +67,7 @@ export function parseLog(out) {
       committed,
       refs: refs.split(", ").map(refOf).filter(Boolean),
       agents: left < 0 ? null : [...new Set(names.map(agentOf).filter(Boolean))],
+      coAuthors: left < 0 ? null : names,
       subject,
     });
   }
@@ -77,7 +79,22 @@ const PREFIX = { branch: "refs/heads/", remote: "refs/remotes/", tag: "refs/tags
 const ICON = { branch: "git-branch", remote: "cloud", tag: "tag" };
 // title: its tooltip, one line or a list of them.
 const label = (icon, text, title, more) => ({ icon, text, strong: false, state: null, title, ...more });
-const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
+export const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
+// The worktrees a Branch filter can name: not unknown ones (their HEAD could be another repo's), and only with a branch
+// or a commit. A detached one is its whole commit ID.
+export const filterable = (worktrees) => (worktrees ?? []).filter(({ files, ref, head }) => files !== null && (ref || head));
+// The branch an open pull request's row in a Branch list picks, by its head commit: readBranches' first branch or remote
+// branch at each commit. Made once for each list (log-live.js makes it as it reads), as the menu draws it each keystroke.
+const heads = new WeakMap();
+export function headsOf(branches) {
+  if (!branches) return new Map();
+  if (!heads.has(branches)) {
+    const made = new Map();
+    for (const b of branches) if (b.kind !== "tag" && !made.has(b.oid)) made.set(b.oid, b);
+    heads.set(branches, made);
+  }
+  return heads.get(branches);
+}
 // A worktree's own label: its branch, or its folder's name when it's detached. `state` is its agent's, or none.
 const treeLabel = ({ path, ref, state }) => (ref
   ? label("folder-git-2", ref.slice(PREFIX.branch.length), [ref.slice(PREFIX.branch.length), `Checked out in ${path}`], { strong: true, state: state ?? null })

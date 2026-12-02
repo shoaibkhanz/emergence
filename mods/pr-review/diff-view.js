@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, VirtualListScrollHandle } from "gpui-base";
 import { exec, shared, setShared } from "herdr";
 import { selectRange, anchorThreads, firstVisible, fileTree, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows } from "./lib.js";
-import { MONO, icon, tint, H, GUTTER, CH, field, holds, git } from "./ui.js";
+import { MONO, icon, tint, H, GUTTER, CH, field, holds, git, shown as named } from "./ui.js"; // named: a name written out; lib.js's shown only widens tabs
 import { SAFE_DIFF } from "./changes-lib.js";
 import { isViewed, setViewed, prKey, pending, withOwn, nextLine } from "./viewed.js";
 
@@ -146,13 +146,13 @@ export const diffView = {
       .when(full, (el) => el.flex_1().min_w(0).min_h(0)).when(!full, (el) => el.w(260).flex_none().border_r(1).border_color(t.border))
       .children(fileTree(d.files).map((r, i) => {
         const row = h_flex().id(`tree-${i}`).flex_none().mx(8).pl(8 + r.depth * 14).pr(8).gap(8).items_center().rounded(6);
-        if (r.dir) return row.h(26).text_size(12).text_color(t.muted).child(icon("folder").size(13).flex_none().text_color(t.dim)).child(div().min_w(0).truncate().child(r.name));
+        if (r.dir) return row.h(26).text_size(12).text_color(t.muted).child(icon("folder").size(13).flex_none().text_color(t.dim)).child(div().min_w(0).truncate().child(named(r.name)));
         const f = d.files[r.fi], n = d.commit ? 0 : (d.threads ?? []).filter((x) => x.path === f.path).length, on = r.fi === d.fi;
-        return row.h(30).cursor_pointer().tooltip(f.path)
+        return row.h(30).cursor_pointer().tooltip(named(f.path))
           .when(on, (el) => el.bg(t.selected)).hover((x) => x.bg(on ? t.selected : t.hover))
           .on_click((_e, cx) => { this.pickFile(s, d, r.fi); cx.notify(); })
           .child(icon("file").size(13).flex_none().text_color({ added: t.done, deleted: t.blocked }[f.status] ?? t.dim))
-          .child(div().flex_1().min_w(0).truncate().when(f.status === "deleted", (el) => el.text_color(t.muted)).child(r.name))
+          .child(div().flex_1().min_w(0).truncate().when(f.status === "deleted", (el) => el.text_color(t.muted)).child(named(r.name)))
           .when(Boolean(key) && isViewed(all, key, f.path, f.mark), (el) => el.child(icon("check").size(12).flex_none().text_color(t.done)))
           .when(n > 0, (el) => el.child(h_flex().gap(4).items_center().flex_none().text_size(11).text_color(t.muted).child(icon("message").size(12)).child(String(n))))
           .when(f.additions + f.deletions > 0, (el) => el.child(this.counts(t, f.additions, f.deletions)))
@@ -311,8 +311,8 @@ export const diffView = {
       .on_click((_e, cx) => { this.stepFile(s, d, by); cx.notify(); })
       .child(icon(name).size(14));
     return h_flex().h(H.file).flex_none().pl(16).pr(12).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border)
-      .child(div().min_w(0).truncate().text_size(12).font_medium().child(f.path))
-      .when(f.status === "renamed", (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(`from ${f.oldPath}`)))
+      .child(div().min_w(0).truncate().text_size(12).font_medium().child(named(f.path)))
+      .when(f.status === "renamed", (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(`from ${named(f.oldPath)}`)))
       .child(div().flex_1())
       .when(Boolean(f.expandError), (el) => el.child(div().flex_none().max_w(260).truncate().text_size(11).text_color(t.blocked).child(`Couldn't show more: ${f.expandError}`)))
       .when(Boolean(label), (el) => el.child(this.chip(t, label, { deleted: t.blocked, added: t.done }[f.status] ?? t.idle)))
