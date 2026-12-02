@@ -105,7 +105,9 @@ sets no theme. In the sidebar:
   (GB), disk free (home volume) and battery (only on battery), each a 13px Lucide icon and 11.8px text, `muted`,
   `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
-  them when the space is on another machine.
+  them when the space is on another machine. First, the focused agent's context (Claude Code, omp; `status.context`):
+  `ctx used / point`, from `context.py` every 5 s and on a focus change (kept while a panel has focus), amber from 80%,
+  red from 95%; Claude's point is an estimate (`~`, amber at most); `ctx –` says why. See the implementation notes.
   - Click one: **System**, status-plus as a centred 560px dialog (`props: { popup: true, tab }`), with
     CPU, Memory and Disk tabs: each agent's share (click goes to it) and the top processes, or every worktree's size
     (`du -sk`, one at a time, 30 s each, kept 5 minutes in `shared("system.du")`): [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
@@ -508,7 +510,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   `focus`, `down`, `up`, `back`. `lib.js` (`parseLsof`, `parsePs`, `ownerContext`, `owner`, `servers`, `urlFor`, `isWeb`,
   `blockHeight`, `subAgents`, …) is pure and tested.
 - **`mods/status-plus`**: Herdr's `workspace-status` (bar.js) and the System popup (popup.js), picked by props in
-  main.js. `exec` (`ps`, `vm_stat`, `sysctl`, `df`, `pmset`; the popup also `lsof`, `git worktree list`, `du`),
+  main.js. `exec` (`ps`, `vm_stat`, `sysctl`, `df`, `pmset`, `python3 context.py`; the popup also `lsof`, `git worktree list`, `du`),
   `terminals()`, `panes()`, `agents()`, `openOverlay` (itself), `run("agent.focus" | "pane.focus" | "app.palette")`,
   `setShared("ports.open" | "system.du" | "emergence.over")`. `lib.js` (parsers, `cpuSample`, `byAgent`, `segments`,
   `level`, …) is pure and tested; ownership is the parent chain only.

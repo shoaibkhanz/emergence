@@ -799,3 +799,20 @@ It has the Library's segmented tabs (CPU, Memory, Disk), a 15px headline with a 
 agent), "Everything else" (`dim`), and "Top processes" (8: name, a `:port` chip unless it's an agent's own, owner
 branch or —, value). Disk: free of total, then every worktree of the open terminals' repos by size (`du -sk`, one
 at a time, 30 s each, kept 5 minutes in `shared("system.du")`; "…" until measured, "too big to measure").
+
+## The status bar's context
+
+`mods/status-plus/context.py` (python3 stdlib, tested by `test_context.py`) finds the focused pane's session with
+side's adapters (`mods/side`: `~/.claude/sessions/<pid>.json`, `~/.omp/agent/terminal-sessions/<tty>`) and reads
+the file backwards in 256 KB chunks, at most 4 MB, parsing only lines that hold `"usage"` or a compaction. Used is the
+last request's input: Claude Code's last main-chain assistant record (`input_tokens` plus both cache figures), omp's
+`contextSnapshot.promptTokens` (else `usage.totalTokens`); a compaction after it gives its `postTokens` /
+`tokensAfter`. The point: omp exactly, its window (`models.db`) × `compaction.thresholdPercent` (`config.yml`),
+else its default, the window less 15% (at least 16,384). Claude Code's is an estimate: `autoCompactWindow`
+(`modelSettings`, then the top level, else the documented default, 400K for a 1M window) less 33K; once used is past
+that, the model's full window (the model catalog cache's `max_input_tokens`) less 33K. Its auto-compactions here
+landed at 367–378K and 966–982K, with others scattered between, so it never goes red.
+
+Limits: pi and Codex come later (pi's window means reading pi-ai's model list; Codex needs a live session checked).
+Not tested: whether `~/.claude/sessions/<pid>.json` follows `/clear` and `/resume`. The bar reads again when the
+focused terminal changes, checked every 500 ms; a panel or mod pane (no terminal) keeps the last figure.
