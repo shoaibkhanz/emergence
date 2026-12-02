@@ -74,12 +74,13 @@ export function parseLog(out) {
 const SHOWN_LABELS = 3; // then "+N"
 const PREFIX = { branch: "refs/heads/", remote: "refs/remotes/", tag: "refs/tags/" };
 const ICON = { branch: "git-branch", remote: "cloud", tag: "tag" };
+// title: its tooltip, one line or a list of them.
 const label = (icon, text, title, more) => ({ icon, text, strong: false, state: null, title, ...more });
 const folderName = (path) => path.split("/").filter(Boolean).pop() ?? path;
 // A worktree's own label: its branch, or its folder's name when it's detached. `state` is its agent's, or none.
 const treeLabel = ({ path, ref, state }) => (ref
-  ? label("folder-git-2", ref.slice(PREFIX.branch.length), `${ref.slice(PREFIX.branch.length)}\nChecked out in ${path}`, { strong: true, state: state ?? null })
-  : label("folder-git-2", folderName(path), `${path}\nDetached HEAD`, { strong: true, state: state ?? null }));
+  ? label("folder-git-2", ref.slice(PREFIX.branch.length), [ref.slice(PREFIX.branch.length), `Checked out in ${path}`], { strong: true, state: state ?? null })
+  : label("folder-git-2", folderName(path), [path, "Detached HEAD"], { strong: true, state: state ?? null }));
 
 // A row's labels, the most important first, and at most three, then "+N" with the rest in its tooltip. Names are exactly
 // as Git gave them: whoever draws them cuts them. Everything is matched by whole names and whole commit IDs.
@@ -107,7 +108,7 @@ export function labelsOf(row, { worktrees = [], prs = [], unpushed = new Set(), 
   if (unpushed.has(row.oid)) out.push(label("arrow-up", "Not pushed", "No remote branch known here has this commit."));
   if (out.length <= SHOWN_LABELS) return out;
   const rest = out.slice(SHOWN_LABELS);
-  return [...out.slice(0, SHOWN_LABELS), label(null, `+${rest.length}`, rest.map(({ text }) => text).join("\n"))];
+  return [...out.slice(0, SHOWN_LABELS), label(null, `+${rest.length}`, rest.map(({ text }) => text))];
 }
 
 // Adds a row for each worktree with changes, just before its HEAD commit, or first if that isn't loaded. A worktree

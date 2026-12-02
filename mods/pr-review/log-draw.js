@@ -13,8 +13,9 @@ const CUT = 300; // characters drawn of a subject, name or path; the rest is cut
 const DARK = ["#d6d6da", "#92b4ff", "#c3a5cc", "#8dc0b6"];
 
 // One line of text as it's drawn: cut first, so a huge one costs no more than a short one, then every control
-// character, and the two Unicode line and paragraph separators, written out as an escape.
-const UNSEEN = new RegExp(`[\\x00-\\x1f\\x7f-\\x9f${String.fromCharCode(0x2028, 0x2029)}]`, "g");
+// character, the two Unicode line and paragraph separators, and the bidi controls, written out as an escape.
+const ch = (...codes) => String.fromCharCode(...codes);
+const UNSEEN = new RegExp(`[\\x00-\\x1f\\x7f-\\x9f${ch(0x2028, 0x2029, 0x200e, 0x200f)}${ch(0x202a)}-${ch(0x202e)}${ch(0x2066)}-${ch(0x2069)}]`, "g");
 const escape = (ch) => { const json = JSON.stringify(ch).slice(1, -1); return json !== ch ? json : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`; };
 export function shown(text) {
   const s = String(text ?? "");
@@ -72,7 +73,8 @@ function tree(row, lane, above, colors, width) {
   return div().relative().w(width).h(ROW_H).flex_none().children([...paths.values(), { color, path: dot }].map(layer));
 }
 
-const tip = (text) => text.split("\n").map(shown).join("\n");
+// A tooltip: one line, or a list of them, each as shown() draws it, so a newline inside one is written out.
+export const tip = (lines) => [lines].flat().map(shown).join("\n");
 const chip = (t, { icon: name, text, strong, state, title }) => h_flex().h(20).px(6).gap(4).flex_none().items_center().rounded(6).bg(t.raised)
   .text_size(11).text_color(strong ? t.foreground : t.muted).tooltip(tip(title))
   .when(Boolean(name), (el) => el.child(icon(name).size(12).flex_none()))
@@ -86,7 +88,7 @@ export function logRow(t, row, lane, { colors, width, now, picked, above, labels
   const subject = row.uncommitted ? `Uncommitted changes, ${row.files} file${row.files === 1 ? "" : "s"}` : shown(row.subject);
   return h_flex().w_full().h(ROW_H).flex_none().pr(12).gap(8).items_center().when(!row.elsewhere, (el) => el.cursor_pointer())
     .when(picked, (el) => el.bg(t.selected)).hover((el) => el.bg(picked ? t.selected : t.hover))
-    .tooltip(row.uncommitted ? tip(`${subject}\n${row.path}`) : tip(`${row.subject}\n${row.author} · ${row.at}\n${row.oid}`))
+    .tooltip(row.uncommitted ? tip([subject, row.path]) : tip([row.subject, `${row.author} · ${row.at}`, row.oid]))
     .child(tree(row, lane, above, colors, width))
     .child(div().flex_1().min_w(48).truncate().text_color(merge || row.uncommitted ? t.muted : t.foreground).child(subject))
     .child(h_flex().flex_shrink().min_w(0).gap(4).overflow_hidden().children(labels.map((l) => chip(t, l))))

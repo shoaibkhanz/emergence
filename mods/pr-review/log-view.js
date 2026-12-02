@@ -16,7 +16,7 @@ import { findCommit } from "./log-read.js";
 import { BLANK, LOST, logLive } from "./log-live.js";
 import { logMenus } from "./log-menus.js";
 import { detailView } from "./log-detail.js";
-import { ROW_H, laneColors, logRow, treeWidth } from "./log-draw.js";
+import { ROW_H, laneColors, logRow, shown, tip, treeWidth } from "./log-draw.js";
 import { URGENT, reason } from "./ui.js";
 
 const TYPING_MS = 350; // typed text filters once typing pauses this long
@@ -83,12 +83,12 @@ export const logView = {
       .child(div().flex_1().min_w(0).text_size(12).text_color(color).child(text)).children(more ?? []);
     const unknown = (data.worktrees ?? []).filter(({ files }) => files === null);
     if (homeError) notes.push(note("log-home-error", homeError, t.blocked));
-    if (log.error) notes.push(note("log-error", log.error, t.blocked, [this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx))]));
-    if (lu.error) notes.push(note("log-search-error", lu.error, t.blocked));
-    if (log.lookError) notes.push(note("log-unknown", "Couldn't check worktrees", t.muted).tooltip(log.lookError));
+    if (log.error) notes.push(note("log-error", shown(log.error), t.blocked, [this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx))]));
+    if (lu.error) notes.push(note("log-search-error", shown(lu.error), t.blocked));
+    if (log.lookError) notes.push(note("log-unknown", "Couldn't check worktrees", t.muted).tooltip(tip(log.lookError)));
     else if (unknown.length) {
       notes.push(note("log-unknown", `Couldn't check ${unknown.length} worktree${unknown.length === 1 ? "" : "s"}`, t.muted)
-        .tooltip([...unknown.map(({ path }) => path), "Commits only on their detached HEADs may be missing."].join("\n")));
+        .tooltip(tip([...unknown.map(({ path }) => path), "Commits only on their detached HEADs may be missing."])));
     }
     if (data.plain) notes.push(note("log-plain", "Lines aren't drawn for this many commits.", t.muted));
     if (data.stopped) notes.push(note("log-stopped", "Searched the newest 10,000 commits. There are more.", t.muted));
