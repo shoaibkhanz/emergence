@@ -39,7 +39,8 @@ rows = [(42, "Validate the delivery address", "OPEN", BRANCH, "maya", 18, 2, "20
         (41, "Round tax once, on the basket", "OPEN", "fix/tax-rounding", "sam", 24, 9, "2026-11-28T17:20:00Z"),
         (39, "Remember the basket for 30 days", "MERGED", "feat/basket", "maya", 61, 12, "2026-11-27T11:05:00Z")] if name == "acme-shop" else []
 prs = [{"number": n, "title": t, "state": s, "isDraft": False, "author": who(a), "additions": add, "deletions": rm, "updatedAt": at,
-        "headRefName": b, "baseRefName": "main", "headRefOid": head if b == BRANCH else "0" * 40, "url": "", "reviewDecision": ""}
+        "headRefName": b, "baseRefName": "main", "headRefOid": git("rev-parse", "--verify", "-q", b).strip() or "0" * 40, "url": "", "reviewDecision": "",
+        **({"mergeCommit": {"oid": git("log", "-1", "--merges", "--format=%H", "main").strip()}} if s == "MERGED" else {})}
        for n, t, s, b, a, add, rm, at in rows]
 
 
