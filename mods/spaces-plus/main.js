@@ -14,7 +14,7 @@ import { foldTitle } from "./fold-title.js";
 import { parseWorktrees } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
 import { hover } from "./hover.js";
-import { parseTrack,mergedBranches, machineOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, onlyHereArgs, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
+import { parseTrack,mergedBranches, machineOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, headOf, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
 export function back() {
@@ -33,6 +33,9 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
+// Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
+// folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
+const SAFE = ["-c", "safe.bareRepository=explicit"];
 
 // A row, left to right (px): PAD at each end and GAP between its parts, the chevron's SLOT (there without one too), its
 // icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all. In a full row
@@ -63,6 +66,7 @@ export default class Spaces extends View {
     // worktree appears under its repo instead of jumping there.
     this.seen = new Set(spaces().map((s) => s.id));
     this.born = {};
+    this.asks = this.askShown = 0; // asks so far, and the last of them whose dialog opened (see ask)
     this.pressed = null;
     this.over = null;
     this.machines = [];
@@ -265,7 +269,7 @@ export default class Spaces extends View {
       const top = r.stdout.replace(/\n$/, ""), repo = common.stdout.replace(/\n$/, "");
       const [branch, counts] = await Promise.all([
         exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on }),
-        exec("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
+        exec("git", [...SAFE, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
       ]);
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
@@ -277,9 +281,9 @@ export default class Spaces extends View {
       if (!info.linked || !repo.endsWith("/.git")) {
         const [list, track, merged, head] = await Promise.all([
           exec("git", ["worktree", "list", "--porcelain"], { cwd, on }),
-          exec("git", ["for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads"], { cwd, on }),
+          exec("git", [...SAFE, "for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads"], { cwd, on }),
           // for Clean up's ticks; a failure ticks nothing, never costs the list
-          exec("git", ["for-each-ref", "--merged", "HEAD", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads"], { cwd, on }).catch(() => null),
+          exec("git", [...SAFE, "for-each-ref", "--merged", "HEAD", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads"], { cwd, on }).catch(() => null),
           exec("git", ["rev-parse", "HEAD"], { cwd, on }).catch(() => null),
         ]);
         // ponytail: merged into the main checkout's HEAD (squash merges aren't seen): Clean up ticks less, never more
@@ -313,22 +317,28 @@ export default class Spaces extends View {
   // sidebar (shared "spaces.archived"), on disk still; ⌘E Jump opens it, and that brings it back. The archive confirm
   // also offers Delete permanently (red, at its left, never selected first): `git worktree remove --force`, which
   // loses the folder's uncommitted changes and untracked files, still never the branch.
+  // The branch is read first, from the folder it acts on: the row's can be old, or another folder's (a committed Git
+  // folder names its own). An open space goes by that name, else its folder's, here and in what follows (act).
   async ask(kind, target, cx) {
-    const { on, path, label, space, branch } = target;
+    const { on, path, space } = target, turn = ++this.asks;
+    const head = headOf(await exec("git", [...SAFE, "-C", path, "symbolic-ref", "-q", "HEAD"], { on }).catch(() => ({ code: null })));
+    const label = space ? head.branch ?? base(path) : target.label;
     const [st, only] = await Promise.all([
-      exec("git", ["-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
-      exec("git", ["-C", path, ...onlyHereArgs(branch)], { on }).catch(() => ({ code: 1 }))]);
-    const note = keptNote(only.code === 0 ? Number(only.stdout.trim()) : null, branch); // where unshared commits stay
+      exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
+      head.known ? exec("git", [...SAFE, "-C", path, ...onlyHereArgs(head.branch)], { on }).catch(() => ({ code: 1 })) : { code: null }]);
+    const n = onlyHereCount(only), note = keptNote(n, head.branch); // where unshared commits stay, or that it couldn't check
     if (kind === "delete") {
       if (st.code !== 0) return notify({ title: `Couldn't check ${label}`, body: st.stderr.trim(), level: "error" });
       if (st.stdout.trim()) return notify({ title: `${label} has uncommitted changes`, body: "Not deleted. → archives it, or deletes it permanently.", level: "warning" });
     }
-    this.asked = { kind, target, keys: this.kb.resume || this.ringed }; // asked from the keyboard (or its menu), not a click from the terminal
+    if (turn < this.askShown) return; // slow: a newer ask's dialog has opened, and this one mustn't replace it
+    this.askShown = turn;
+    this.asked = { kind, target: { ...target, label }, keys: this.kb.resume || this.ringed }; // asked from the keyboard (or its menu), not a click from the terminal
     const del = kind === "delete";
     // Every close (Confirm, Cancel, Esc) gives the keyboard back to Spaces if it was here (shared/keyboard.js).
     openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (del ? 0 : 50) + (note ? 40 : 0), props: {
       title: `${del ? "Delete" : "Archive"} worktree?`, name: label,
-      detail: del ? "Removes this folder from disk. Its branch stays." : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
+      detail: del ? removes(head, n) : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
       path, warn: space ? "Its open space and terminals close." : null, note, action: del ? "Delete" : "Archive", danger: del,
       command: { name: `spaces-plus.${kind}` },
       extra: del ? null : { action: "Delete permanently", warn: forceWarn(changeCount(st)), command: { name: "spaces-plus.force-delete" } } } });

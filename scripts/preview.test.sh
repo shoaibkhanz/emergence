@@ -231,7 +231,7 @@ def git(folder, *args):
                    stderr=subprocess.DEVNULL, timeout=LIMIT)
 
 # The only folders a run's PATH can have: the stand-ins and git, or the same without one of them.
-put(T + "/gitconfig"); os.mkdir(T + "/tmp")
+put(T + "/gitconfig", "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"); os.mkdir(T + "/tmp") # a commit starts nothing in the background
 for missing in ("", "herdr-app", "python3", "sleep"):
     d = T + "/bin" + ("" if not missing else " without " + missing)
     os.mkdir(d)

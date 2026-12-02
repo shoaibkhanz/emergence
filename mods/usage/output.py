@@ -17,6 +17,11 @@ from datetime import datetime
 # Generated files that would swamp the line counts (lockfiles, minified bundles).
 GENERATED = re.compile(r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|uv\.lock|poetry\.lock|Gemfile\.lock|go\.sum|composer\.lock)$|\.min\.(js|css)$")
 
+# Git for a command that can run a program: stops it using a folder that a repo's ordinary files also make a Git folder,
+# with its author's config (gpg and download programs). Git older than 2.38 isn't protected.
+SAFE_GIT = ["git", "-c", "safe.bareRepository=explicit"]
+
+
 def run(args, cwd):
     try:
         r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=60)
@@ -72,12 +77,12 @@ def numstat(text):
 def commit_counts(repo, email, since, known):
     """Your commits since `since` (ms) with their line counts: listed without diffs, and only commits missing from
     `known` ({hash: [add, del]}) diffed. -> (commits, the counts of every commit listed: what's worth keeping)."""
-    log = run(["git", "log", "--all", "--no-merges", f"--author={email}", f"--since=@{since // 1000}", "--format=%H %ct"], repo)
+    log = run([*SAFE_GIT, "log", "--all", "--no-merges", f"--author={email}", f"--since=@{since // 1000}", "--format=%H %ct"], repo)
     listed = [line.split() for line in log.splitlines() if line.count(" ") == 1]
     missing = [h for h, _ in listed if h not in known]
     new = {}
     for i in range(0, len(missing), BATCH):
-        new.update(numstat(run(["git", "show", "--no-walk", "--format=%x00%H", "--numstat", *missing[i:i + BATCH]], repo)))
+        new.update(numstat(run([*SAFE_GIT, "show", "--no-walk", "--format=%x00%H", "--numstat", *missing[i:i + BATCH]], repo)))
     kept = {h: c for h, _ in listed if (c := known.get(h) or new.get(h))}
     commits = [{"t": int(t) * 1000, "repo": repo, "add": kept[h][0], "del": kept[h][1]} for h, t in listed if h in kept]
     return commits, kept

@@ -43,3 +43,13 @@ test("diffPane: two panes share nothing, with each other or the view", () => {
   b.findQ.type("y");
   expect(view.jumps.map(([on, by]) => [on === b, on === a, by])).toEqual([[true, false, 0]]);
 });
+
+test("diffPane: focus and blur on its find box change the pane's typing and inFind, never the view's", () => {
+  const handlers = {};
+  stand.input = { on: (event, fn) => { handlers[event] = fn; return true; } };
+  const view = makeView(), p = diffPane(view), seen = () => [p.typing, p.inFind, view.typing, view.inFind];
+  handlers.focus({}, {});
+  const focused = seen();
+  handlers.blur({}, {});
+  expect([focused, seen()]).toEqual([[true, true, "the view's typing", "the view's inFind"], [false, false, "the view's typing", "the view's inFind"]]);
+});

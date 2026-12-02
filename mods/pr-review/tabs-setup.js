@@ -103,5 +103,5 @@ export function key(k, modifiers = {}) {
 export const says = (v = view) => words(draw(v));
 export const header = (v = view) => inside(byId(draw(v), "pr-review"))[0];
 // What's been asked since the nth command: of the forge, and by Changes.
-export const forge = (n = 0) => w.runs.slice(n).map((r) => named(r.args).join(" ")).filter((line) => Object.keys(GH).some((k) => line.startsWith(k)));
+export const forge = (n = 0) => w.runs.slice(n).map((r) => named(r.args).join(" ")).filter((line) => line.startsWith("unnamed") || Object.keys(GH).some((k) => line.startsWith(k)));
 export const ours = (n = 0) => w.runs.slice(n).filter((r) => isOurs(r.args));

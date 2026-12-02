@@ -387,7 +387,8 @@ export default class PrReview extends View {
         // The repo's forge (findForge); the rest of the panel calls s.api. Refresh can start a second lookup while the
         // first is slow: the first that works decides the forge, with its branch, and a later one changes neither, nor
         // sets an error. Else what's written on an open PR would go to the same number on another forge.
-        const found = await findForge(s.id).catch((e) => { if (!s.info) throw e; });
+        const found = await findForge(s.id).then((f) => f, (e) => ({ failed: true, e }));
+        if (!s.info && found.failed) throw found.e;
         if (!s.info) Object.assign(s, { info: found.info, api: found.api, branch });
         const named = s.info.defaultBranch ?? (await git(s.id, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "main")).trim().replace(/^origin\//, "");
         s.info.defaultBranch ??= named; // two lookups can both have asked: the first answer stays

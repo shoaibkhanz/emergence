@@ -1284,6 +1284,24 @@ test("two lookups, their steps answered in every order: the repo keeps the forge
   expect([wrong.slice(0, 4), wrong.length, runs]).toEqual([[], 0, 896]);
 });
 
+test("two lookups whose last steps end in one tick, the one that works answered first: the later one's failure sets no error on the loaded repo", async () => {
+  useGh("github");
+  pressLink("same-tick", 5);
+  await settle();
+  view.refresh(cx);
+  await settle();
+  const [first, second] = lookups.slice(0, 2); // each asks gh first
+  first.fails();
+  second.fails();
+  await settle();
+  const [glabFirst, glabSecond] = lookups.slice(2, 4); // then glab
+  glabFirst.works();
+  glabSecond.fails();
+  await settle();
+  const s = view.cur;
+  expect([lookups.length, Boolean(s.info), s.error ?? null, s.loading, thrown.splice(0)]).toEqual([4, true, null, false, []]);
+});
+
 // ---- a lookup that fails in any way ends with its error and Try again ----
 
 const REMOTE = "No GitHub or GitLab remote for this repository.";
