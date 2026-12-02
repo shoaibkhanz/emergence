@@ -253,7 +253,7 @@ export const detailView = {
       .on_window_mouse_move((e, cx) => { if (pane.bar && e.pressed_button === "left") pane.barMove(e, cx); else pane.bar = null; })
       .on_window_mouse_up("left", () => { pane.bar = null; });
     if (!info) return box.child(this.quiet(t, "Loading the commit…"));
-    if (!info.views) return box.child(this.quiet(t, shown(info.error),this.button(t, "log-detail-retry", "Try again", (cx) => this.detailAgain(d.infos, key, cx))));
+    if (!info.views) return box.child(this.quiet(t, shown(info.error), this.button(t, "log-detail-retry", "Try again", (cx) => this.detailAgain(d.infos, key, cx))));
     const view = this.detailView(want, info);
     return box.child(this.detailHead(t, want, info)).child(this.detailTabs(t, want, info, view)).child(this.detailDiff(t, view, d.views.get(view.key)));
   },
@@ -292,7 +292,7 @@ export const detailView = {
   detailDiff(t, view, got) {
     const pane = this.logDiff;
     if (!got) return this.quiet(t, "Loading the changes…");
-    if (got.error) return this.quiet(t, shown(got.error),this.button(t, "log-view-retry", "Try again", (cx) => this.detailAgain(this.logDetails.views, view.key, cx)));
+    if (got.error) return this.quiet(t, shown(got.error), this.button(t, "log-view-retry", "Try again", (cx) => this.detailAgain(this.logDetails.views, view.key, cx)));
     if (got.say) return this.quiet(t, got.say);
     const { s } = got, d = s.diffs.get("log");
     const file = v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
