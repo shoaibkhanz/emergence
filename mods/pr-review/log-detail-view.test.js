@@ -61,6 +61,14 @@ test("a merge resolved by hand shows Conflicts first, then each parent, from one
   expect([details(n), detail()]).toEqual([["diff"], expect.arrayContaining(["diff 03 01"])]);
 });
 
+test("a merge whose Conflicts check fails shows its message, its branches and each parent, and no error", async () => {
+  await open({ log: MERGE, show: ({ args }) => (args.includes("-s") ? "Merge side\n" : args.includes("--remerge-diff") ? { code: 1, stdout: "", stderr: "fatal: odd" } : patch("p")) });
+  await click(ID(1));
+  const words = detail();
+  expect(words).toEqual(expect.arrayContaining(["Merge side", "On main", `Parent 1 · ${ID(2).slice(0, 7)}`, `Parent 2 · ${ID(3).slice(0, 7)}`, "diff 02 01"]));
+  expect([words.includes("Conflicts"), words.some((text) => text.includes("odd"))]).toEqual([false, false]);
+});
+
 test("compare runs only when it's pressed: diff <ID> against the working tree, with READ, each time; new files aren't compared, and it says so", async () => {
   await open({ status: status(1) });
   await click(ID(2));

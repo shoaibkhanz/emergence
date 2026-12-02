@@ -54,19 +54,24 @@ export async function holding(git, oid) {
 // What can be shown of a commit ({ oid, parents }, from the log's row): a view against each parent, or against nothing
 // for a first commit. A merge of two whose result isn't what Git would make by itself (its conflicts were resolved, or it
 // was changed by hand) has "Conflicts" first: Git's own --remerge-diff. Its attributes come from the empty tree, so a
-// merge driver or filter that the repo's .gitattributes names never runs. A Git without --attr-source (before 2.40)
-// exits 129, and then there are only the parents. Git has no such view for a merge of three or more, so it isn't asked.
+// merge driver or filter that the repo's .gitattributes names never runs. When that check fails in any way (a Git
+// before 2.40 has no --attr-source, and exits 129), there are only the parents. Git has no such view for a merge of
+// three or more, so it isn't asked.
 export async function views(git, { oid, parents }) {
   checked(oid);
   parents.forEach(checked);
   if (!parents.length) return [{ id: "parent", name: "Changes", args: showArgs(["--root"], oid) }];
   const own = parents.map((parent, i) => ({ id: "parent", name: parents.length === 1 ? "Changes" : `Parent ${i + 1} · ${parent.slice(0, 7)}`, args: diffArgs(parent, oid) }));
-  if (parents.length !== 2) return own;
+  const top = parents.length === 2 ? await conflicts(git, oid).catch(() => null) : null;
+  return top ? [top, ...own] : own;
+}
+
+// The Conflicts view, with its text (null: too large), or null if it has none.
+async function conflicts(git, oid) {
   const empty = checked((await ask(git, [...STORED, "hash-object", "-t", "tree", "--no-filters", "/dev/null"])).trim()); // the repo's own hash
   const args = showArgs(["--remerge-diff"], oid, [`--attr-source=${empty}`]), answer = await git(args);
-  if (answer.code === 128 || answer.code === 129) return own;
-  if (answer.code !== 0) throw failure(answer);
-  return answer.stdout.trim() ? [{ id: "conflicts", name: "Conflicts", args, text: fits(answer.stdout) ? answer.stdout : null }, ...own] : own;
+  if (answer.code !== 0 || !answer.stdout.trim()) return null;
+  return { id: "conflicts", name: "Conflicts", args, text: fits(answer.stdout) ? answer.stdout : null };
 }
 
 // The working tree against the commit. It's read only when the person asks for it.

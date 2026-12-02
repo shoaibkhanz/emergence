@@ -145,11 +145,14 @@ test("a new clone whose HEAD is a merge resolved by hand, naming merge=, filter=
   expect(ran()).toEqual(expect.arrayContaining(["merge", "textconv"])); // so the test can fail
 });
 
-test("a Git without --remerge-diff (it exits 128 or 129) shows only the parents; a merge of three has three parents and never asks", async () => {
+test("a Conflicts check that fails in any way (an old Git's 128 or 129, another code, an error such as a time limit, or the empty tree's lookup) shows only the parents; a merge of three has three parents and never asks", async () => {
   const { dir, byHand } = merges("merges-old"), read = reader(dir), parents = parentsOf(dir, byHand);
-  for (const code of [128, 129]) {
-    const old = async (args) => (args.includes("--remerge-diff") ? { code, stdout: "", stderr: "error: unknown option `remerge-diff'" } : read(args));
-    expect(named(await views(old, { oid: byHand, parents })).map(([id]) => id)).toEqual(["parent", "parent"]);
+  const fails = [...[128, 129, 1, 255].map((code) => () => ({ code, stdout: "", stderr: "error: unknown option `attr-source'" })), () => { throw new Error("timed out"); }];
+  for (const fail of fails) {
+    for (const which of ["--remerge-diff", "hash-object"]) {
+      const old = async (args) => (args.includes(which) ? fail() : read(args));
+      expect([which, named(await views(old, { oid: byHand, parents })).map(([id]) => id)]).toEqual([which, ["parent", "parent"]]);
+    }
   }
   for (const name of ["x", "y", "z"]) { git(dir, "switch", "-qc", name, "main"); save(dir, { [name]: `${name}\n` }, name); }
   git(dir, "switch", "-q", "x");
