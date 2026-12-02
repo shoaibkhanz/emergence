@@ -14,12 +14,16 @@ export const railView = {
   // What this computer has for the PR list, read with it: the repo's worktrees, whose agents show on their PRs, and each
   // listed or open PR's branch that isn't a fork's, as a local branch and as origin's copy, with its commit (logRef).
   // Nothing is fetched. A read that fails keeps what the last one found, so a PR's Show in Git log waits for one that works.
+  // One that lands after a read that started later is dropped.
   readHere(s, cx) {
     const names = [...new Set([...(s.prs ?? []), s.diffs.get(s.entry)?.pr].filter((p) => p?.isCrossRepository === false && p.headRefName).map((p) => p.headRefName))];
-    const refs = names.flatMap((name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
+    const refs = names.flatMap((name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]), asked = (s.hereAsked ?? 0) + 1;
+    s.hereAsked = asked;
     cx.spawn(async (cx) => {
       const [trees, found] = await Promise.all([git(s.id, ["worktree", "list", "--porcelain"]).catch(() => null),
         refs.length ? git(s.id, ["for-each-ref", "--format=%(objectname) %(refname)", "--end-of-options", ...refs]).catch(() => null) : ""]);
+      if (asked < (s.hereGot ?? 0)) return;
+      s.hereGot = asked;
       if (trees !== null && complete(trees)) s.trees = parseWorktrees(trees).filter((w) => !w.bare && !w.prunable).slice(0, MAX_TREES);
       if (found !== null && complete(found)) s.here = { names: new Set(names), refs: found.split("\n").filter(Boolean).map((l) => { const [oid, ref] = l.split(" "); return { oid, ref }; }) };
       cx.notify();

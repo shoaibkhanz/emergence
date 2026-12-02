@@ -482,4 +482,16 @@ describe("agents on PRs, and Show in Git log", () => {
     expect([raw, row.filter((x) => x.includes("feat\\u202ex")).length > 1, page.includes("feat\\u202ex → ma\\u2066in")]).toEqual([[], true, true]);
     expect(page).toContain("Open feat\\u202ex against ma\\u2066in in Compare branches, to swap them or pick another base");
   });
+
+  test("a read of the branches here that started earlier never replaces one that started later", async () => {
+    const first = ch.hold(), second = ch.hold();
+    await live.go({ gh: { ...listing(ours(7)), "for-each-ref": first } });
+    ch.w.gh["for-each-ref"] = second;
+    await live.press("pr-refresh");
+    second.answer(`${lg.ID(2)} ${REMOTE}\n`);
+    await live.show();
+    first.answer("");
+    await live.show();
+    expect(ch.view.cur.here.refs).toEqual([{ oid: lg.ID(2), ref: REMOTE }]);
+  });
 });
