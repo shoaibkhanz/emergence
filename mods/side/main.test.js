@@ -1,5 +1,5 @@
 // The Side panel's header drawn with stand-ins for Herdr's modules (mods/stand-ins.js), to see what opening the panel
-// on purpose (⌘⇧S, its button: tabs-plus's shared emergence.opened) asks Herdr for.
+// on purpose (shared emergence.opened) or getting the keyboard back asks Herdr for.
 import { test, expect, beforeEach } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
 const { default: Side } = await import("./main.js");
@@ -51,7 +51,7 @@ test("opened on purpose: the chat shown last, else the first one running; with n
   expect(panel()("side")).toEqual([]); // the header's hint: ⌘⌥/ there starts one for the agent you're on
 });
 
-// ---- ⌘⇧S (tabs-plus sends it as side.open, once): the only opening that may start a chat ----
+// ---- ⌘⇧S and the Side button (tabs-plus sends both as side.open, once): the only openings that may start a chat ----
 
 // The resident copy, on a pane; commands: what it's sent. -> what it did: the slot focused, and how many chats it started.
 async function press({ pane = { terminal: "tA", program: { key: "claude" } }, machine = null, choices = { claude: true }, commands = ["open"] } = {}) {
@@ -96,10 +96,10 @@ test("⌘⇧S before harnesses were chosen asks, as ⌘⌥/ does", async () => {
   expect(await press({ choices: null })).toEqual(did(null, 1)); // press → chat() → the chooser
 });
 
-test("nothing but ⌘⇧S starts a chat: not the button, a popup closing, a fresh copy, nor the panel coming back with its space", () => {
+test("nothing but side.open starts a chat: not an opened signal, a popup closing, a fresh copy, nor the panel coming back with its space", () => {
   const sent = () => ran.filter((r) => /side\.|terminal\.open/.test(r));
   const draw = panel();
-  draw("side"); // the button: only emergence.opened
+  draw("side"); // emergence.opened
   expect(sent()).toEqual([]);
   values["emergence.back"] = Date.now(); // a large popup closed over Side
   draw();
