@@ -63,7 +63,12 @@ if A[:2] == ["pr", "view"]:
     if A[-1] == "commits":
         out({"commits": [{"oid": l.split("\t")[0], "messageHeadline": l.split("\t")[1], "authors": [who("maya")], "committedDate": l.split("\t")[2]}
                          for l in git("log", "--reverse", "--format=%H%x09%s%x09%cI", f"main..{BRANCH}").splitlines()]})
-    out(next(p for p in prs if str(p["number"]) == A[2]))
+    p = next(p for p in prs if str(p["number"]) == A[2])
+    if A[-1] == "headRefOid,mergeable,statusCheckRollup":  # checks and conflicts: 42's passed; 41's failed, and it conflicts with main
+        ok = p["number"] != 41
+        out({"headRefOid": p["headRefOid"], "mergeable": "MERGEABLE" if ok else "CONFLICTING",
+             "statusCheckRollup": [{"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS" if ok else "FAILURE"}]})
+    out(p)
 if A[:2] == ["api", "graphql"]:
     out({"data": {"repository": {"pullRequest": {
         "headRefOid": head, "body": "An address now needs a first line and a valid postcode before payment.", "createdAt": "2026-11-28T16:00:00Z",

@@ -48,6 +48,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check("pr view 42 -R", r.returncode == 0 and json.loads(r.stdout)["number"] == 42, r.stderr or r.stdout)
     r = run(GH, ["pr", "view", "42", *host_repo, "--json", "commits"], repo, env)
     check("pr view commits -R", r.returncode == 0 and "commits" in json.loads(r.stdout), r.stderr or r.stdout)
+    health = {}
+    for n in ("42", "41"):
+        r = run(GH, ["pr", "view", *host_repo, n, "--json", "headRefOid,mergeable,statusCheckRollup"], repo, env)
+        health[n] = json.loads(r.stdout) if r.returncode == 0 else r.stderr
+    check("pr view checks: 42's passed; 41's failed, and it conflicts", [(h.get("mergeable"), [c.get("conclusion") for c in h.get("statusCheckRollup", [])], bool(h.get("headRefOid")))
+          for h in health.values() if isinstance(h, dict)] == [("MERGEABLE", ["SUCCESS"], True), ("CONFLICTING", ["FAILURE"], True)], health)
     r = run(GH, ["api", "--hostname", "github.example", "graphql", "-f", "query=x"], repo, env)
     check("api --hostname graphql", r.returncode == 0 and "reviewThreads" in r.stdout, r.stderr or r.stdout)
     r = run(GH, ["api", "--hostname", "github.example", "repos/acme/acme-shop/contents/x?ref=main"], repo, env)
