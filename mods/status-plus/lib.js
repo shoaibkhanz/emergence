@@ -184,18 +184,22 @@ export function segments({ cpu, mem, disk, battery }, width) {
 
 const CTX_KEYS = { "claude-code": "claude", claude: "claude", omp: "omp" }; // side's harnessOf, for the two read
 const CTX_NAMES = { claude: "Claude Code", omp: "omp" };
+const CTX_SHORT = { claude: "Claude", omp: "omp" };
+export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by column
 export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
 const kTok = (n) => `${Math.round(n / 1000)}k`;
 
-// context.py's answer -> the segment: used / where it compacts ("~" when that's an estimate), amber from 80% and red
-// from 95% of it (an estimate never past amber), a bare share below NARROW; "–" with the reason when it wasn't read.
+// context.py's answer -> the segment: the agent, how many of the meter's dots are lit, used / where it compacts ("~"
+// when that's an estimate), amber from 80% and red from 95% of it (an estimate never past amber), a bare share below
+// NARROW; no dots, "–" and dim ("off") with the reason when it wasn't read.
 export function ctxSegment(c, width) {
   if (!c) return null;
-  const name = CTX_NAMES[c.harness] ?? c.harness;
-  if (c.error) return { id: "ctx", text: "ctx –", level: "ok", tip: `${name}: ${c.error}` };
-  if (!c.point) return { id: "ctx", text: `ctx ${kTok(c.used)}`, level: "ok", tip: `${name}, ${c.model ?? "model unknown"}. ${c.source}` };
+  const name = CTX_NAMES[c.harness] ?? c.harness, seg = { id: "ctx", name: CTX_SHORT[c.harness] ?? c.harness, lit: 0 };
+  if (c.error) return { ...seg, text: "–", level: "off", tip: `${name}: ${c.error}` };
+  if (!c.point) return { ...seg, text: kTok(c.used), level: "ok", tip: `${name}, ${c.model ?? "model unknown"}. ${c.source}` };
   const point = `${c.estimate ? "~" : ""}${kTok(c.point)}`, share = c.used / c.point, about = c.estimate ? " (about)" : "";
-  return { id: "ctx", text: width >= NARROW ? `ctx ${kTok(c.used)} / ${point}` : `ctx ${Math.round(share * 100)}%`,
+  return { ...seg, lit: Math.min(CTX_DOTS, Math.round(CTX_DOTS * share)),
+    text: width >= NARROW ? `${kTok(c.used)} / ${point}` : `${Math.round(share * 100)}%`,
     level: share >= 0.95 && !c.estimate ? "crit" : share >= 0.8 ? "warn" : "ok",
     tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${about}. ${name}, ${c.model ?? "model unknown"}. Compacts at ${point}: ${c.source}` };
 }

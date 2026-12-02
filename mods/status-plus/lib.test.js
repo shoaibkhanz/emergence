@@ -182,15 +182,19 @@ test("ctxHarness: Claude Code and omp, by the agent's report or the terminal's p
   expect(ctxHarness(undefined, undefined)).toBe(null);
 });
 
-test("ctxSegment: used / where it compacts, '~' on an estimate, a bare share when narrow, '–' with the reason", () => {
-  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", text: "ctx 182k / ~367k", level: "ok" });
+test("ctxSegment: the agent, lit dots of 32, used / where it compacts ('~' on an estimate), a bare share when narrow", () => {
+  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Claude", lit: 16, text: "182k / ~367k", level: "ok" });
   expect(ctxSegment(CLAUDE, 1200).tip).toBe("185k left before it compacts (about). Claude Code, claude-opus-5-5. Compacts at ~367k: autoCompactWindow 400k, less 33k");
-  expect(ctxSegment(OMP, 1200).text).toBe("ctx 90k / 174k");
-  expect(ctxSegment(OMP, 700).text).toBe("ctx 52%");
-  expect(ctxSegment({ ...CLAUDE, point: null, source: "no window known for this model" }, 1200)).toMatchObject({ text: "ctx 182k", level: "ok" });
-  expect(ctxSegment({ harness: "omp", error: "no ~/.omp/agent/terminal-sessions/<tty> for this pane" }, 1200))
-    .toEqual({ id: "ctx", text: "ctx –", level: "ok", tip: "omp: no ~/.omp/agent/terminal-sessions/<tty> for this pane" });
+  expect(ctxSegment(OMP, 1200)).toMatchObject({ name: "omp", lit: 17, text: "90k / 174k" });
+  expect(ctxSegment(OMP, 700).text).toBe("52%");
+  expect(ctxSegment({ ...OMP, used: 400000 }, 1200).lit).toBe(32); // past the point: capped
+  expect(ctxSegment({ ...CLAUDE, point: null, source: "no window known for this model" }, 1200)).toMatchObject({ lit: 0, text: "182k", level: "ok" });
   expect(ctxSegment(null, 1200)).toBe(null);
+});
+
+test("ctxSegment: not read is no dots lit, '–', dim, with the reason", () => {
+  expect(ctxSegment({ harness: "omp", error: "no ~/.omp/agent/terminal-sessions/<tty> for this pane" }, 1200))
+    .toEqual({ id: "ctx", name: "omp", lit: 0, text: "–", level: "off", tip: "omp: no ~/.omp/agent/terminal-sessions/<tty> for this pane" });
 });
 
 test("ctxSegment: amber from 80% and red from 95% of the point; an estimate stops at amber", () => {
@@ -209,4 +213,6 @@ test("barSegments: context first, each behind its own switch; kept while a panel
   expect(ids({ system: true, context: true }, "t2")).toEqual(["cpu"]); // another terminal, not read yet
   const sig = (answer) => JSON.stringify(barSegments({ system: true, context: true }, state, { term: "t1", answer }, "t1", 1200));
   expect(sig(OMP)).not.toBe(sig({ ...OMP, source: "omp's default, 15% below a 872k window" }));
+  expect(sig(OMP)).not.toBe(sig({ ...OMP, used: 89600 })); // same text, one dot fewer lit
+  expect(ctxSegment({ ...OMP, used: 89600 }, 1200).text).toBe(ctxSegment(OMP, 1200).text);
 });

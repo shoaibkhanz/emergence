@@ -1,12 +1,12 @@
-// The status bar: Herdr 0.1.15's workspace-status (MIT), plus the focused agent's context (context.py) and this Mac's
-// CPU, memory, disk and (on battery) battery on the right, each of these four opening the System popup (popup.js, this
-// mod opened as a popup) on its tab. lib.js parses and
-// decides; this file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
+// The status bar: Herdr 0.1.15's workspace-status (MIT), plus on the right the focused agent's context (its name, a dot
+// meter and used / where it compacts, from context.py) and this Mac's CPU, memory, disk and (on battery) battery, these
+// four each opening the System popup (popup.js, this mod opened as a popup) on its tab. lib.js parses and decides; this
+// file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
 
 import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared, focused, terminals, appHome } from "herdr";
-import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, barSegments, ctxHarness } from "./lib.js";
+import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
 
 const FAST_MS = 5000; // ps, vm_stat, sysctl; the agent's context
 const SLOW_MS = 60000; // df, pmset
@@ -145,11 +145,14 @@ export class Bar {
     const list = agents();
     const needs = list.filter((a) => a.status === "blocked").length;
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
-    const ink = { ok: t.muted, warn: t.working, crit: t.blocked };
+    const ink = { ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim };
     const segs = this.segs();
+    const dots = (s) => h_flex().gap(2).children(Array.from({ length: CTX_DOTS / 2 }, (_, col) => v_flex().gap(2)
+      .children([0, 1].map((row) => div().size(3).rounded(1.5).bg(col * 2 + row < s.lit ? ink[s.level] : t.border)))));
     const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
-      .tooltip(s.tip ?? TIP[s.id])
-      .when(s.id !== "ctx", (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click(() => this.open(s.id === "battery" ? "cpu" : s.id))
+      .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])
+      .when(s.id === "ctx", (el) => el.child(div().text_color(t.dim).child(s.name)).child(dots(s)))
+      .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id))
         .child(svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)))
       .child(div().child(s.text));
     return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
