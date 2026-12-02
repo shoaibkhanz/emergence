@@ -43,6 +43,13 @@ test("the tree comes from the read's lanes: drawing never works them out again",
   expect([line[1].ops, dot[1].ops[0]]).toEqual([[["move_to", 81, 0], ["line_to", 81, 28]], ["move_to", 42.5, 14]]); // lane 5 at 11 + 5 × 14; the dot at lane 2
 });
 
+test("a range drawn away from the first row: each row has its own lane", async () => {
+  await open();
+  view.log.data.lanes = view.log.data.lanes.map((_, i) => ({ at: i, pieces: [], more: false }));
+  stand.visible = { start: 1, end: 3 };
+  expect(rows().map((row) => layers(row).at(-1)[1].ops[0])).toEqual([["move_to", 11 + 14 + 3.5, 14], ["move_to", 11 + 28 + 3.5, 14]]);
+});
+
 test("agents and panes are read once a draw, before the list; a worktree on screen has its agent's state", async () => {
   await open({ status: status(2) }, { agents: [{ address: "a1", pane: "p1", status: "working" }], panes: [{ pane: "p1", cwd: "/r/shop/src" }] });
   const read = { agents: 0, panes: 0 }, was = { ...stand.herdr };

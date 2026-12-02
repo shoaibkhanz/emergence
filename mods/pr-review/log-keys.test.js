@@ -51,6 +51,13 @@ test("a click picks a commit; a click on an uncommitted row opens Changes on its
   expect([view.tab, view.changesPane.pin?.root]).toEqual(["changes", "/r/shop"]);
 });
 
+test("a click on an uncommitted row in a log on another machine opens Changes on that machine", async () => {
+  await open({ status: status(2) }, { space: "far" });
+  expect([view.changesPane.cur.id.machine, logRuns().length > 0, logRuns().every(({ on }) => on === "box")]).toEqual(["box", true, true]);
+  await click(WIP);
+  expect([view.tab, view.changesPane.pin?.root, view.changesPane.pin?.machine]).toEqual(["changes", "/r/shop", "box"]);
+});
+
 test("Esc closes a menu, then leaves the search, then steps out; while either is open, its box keeps the other keys", async () => {
   await open();
   await press("log-filter-branch");
