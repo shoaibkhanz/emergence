@@ -74,14 +74,14 @@ describe("Viewed on a PR's files", () => {
   });
 
   test("a push that changes a file's lines clears its tick; the other's stays, and so does one whose lines only open", async () => {
-    await opened();
+    await opened({ gh: { "pr diff": TWO, "api -H Accept: application/vnd.github.raw": "x\nmore\nlines\n" } });
     await live.press("file-viewed");
     await live.press("file-1");
     await live.press("file-viewed");
     expect(ticked()).toEqual(["a.js", "b.js"]);
     ch.view.expand(ch.view.cur, d7(), d7().files[1], [d7().files[1].rows.length], ch.cx); // its hidden lines opened
     await live.show();
-    expect(ticked()).toEqual(["a.js", "b.js"]);
+    expect([d7().files[1].rows.filter((r) => r.extra).map((r) => r.text), ticked()]).toEqual([["more", "lines"], ["a.js", "b.js"]]);
     ch.w.gh["pr view 7"] = { ...live.pr(7, "Fix the tax"), headRefOid: "new" };
     ch.w.gh["api graphql"] = { data: { repository: { pullRequest: { ...ch.w.gh["api graphql"].data.repository.pullRequest, headRefOid: "new" } } } };
     ch.w.gh["pr diff"] = ch.patch("a.js", "y") + ch.patch("b.js", "x");
