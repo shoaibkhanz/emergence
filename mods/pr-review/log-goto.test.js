@@ -4,7 +4,7 @@ import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, hold, begin, end } from "./changes-setup.js";
 import { byId, words } from "../sidebar-setup.js";
 import { draw } from "./tabs-setup.js";
-import { goLog, logRuns, pick, press, show, ID } from "./log-live-setup.js";
+import { goLog, logRuns, pick, press, show, ID, commits } from "./log-live-setup.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -71,7 +71,8 @@ test.each([[1500, [1499], null], [2500, [], "That commit isn't in this list."]])
 test("Go to's commit is scrolled to once it's listed and picked, after the read, never by a draw", async () => {
   await goLog();
   const at = ID(2).slice(0, 7);
-  w.logGit = { resolve: ({ args }) => (args.at(-1) === `${at}^{commit}` ? { code: 0, stdout: `${ID(2)}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "" }) };
+  w.logGit = { resolve: ({ args }) => (args.at(-1) === `${at}^{commit}` ? { code: 0, stdout: `${ID(2)}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "" }),
+    log: ({ args }) => commits(args.some((arg) => arg.startsWith("--grep=")) ? 1 : 3) }; // the text filter lists only the first
   await pick("log");
   const scrolled = [], changed = [], list = view.logList;
   let drawing = false;
