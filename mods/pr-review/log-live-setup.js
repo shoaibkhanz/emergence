@@ -23,7 +23,7 @@ const isLog = (args) => READ.every((option, i) => args[i] === option) && args[RE
 // Each read's name: "list", "refs", "shallow", "repo", "place" and "status" are look's (the last three with " <path>"
 // when they're asked in a worktree's own folder); "head", "remote", "remotes", "ids", "log", "rev-list", "symbolic-ref"
 // and "resolve" are readLog's, then "branches" is readBranches' for the Branch menu. A commit's details are "show",
-// "holding", "diff", and "status" for the working tree's.
+// "holding", "diff", "hash-object" for a merge's, and "status" for the working tree's.
 export function nameOf(args) {
   const [first] = subcommand(args), at = args.indexOf("-C"), format = args.find((arg) => arg.startsWith("--format=")) ?? "";
   const name = args.some((arg) => arg.startsWith("--contains=")) ? "holding"
@@ -47,6 +47,7 @@ const ANSWERS = {
   show: ({ args }) => (args.includes("-s") ? "Subject line\n\nThe body.\n" : args.includes("--remerge-diff") ? "" : patch(`shown ${args.at(-1).slice(-2)}`)),
   diff: ({ args }) => patch(`diff ${args.slice(args.indexOf("diff") + 1, -1).filter((arg) => !arg.startsWith("-")).map((rev) => rev.slice(-2)).join(" ")}`),
   holding: "refs/heads/main\0\n",
+  "hash-object": "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n", // the empty tree, before a merge's Conflicts
 };
 export const patch = (line) => `diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-old\n+${line}\n`;
 

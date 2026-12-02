@@ -130,7 +130,7 @@ const LINES = ["-c diff.suppressBlankEmpty=false"];
 const ALLOWED = {
   "for-each-ref": { options: ["--format=", "--contains="] },
   diff: { before: LINES, options: DIFF, names: 2 },
-  show: { before: LINES, options: [...DIFF, "-s", "--no-show-signature", "--encoding=UTF-8", "--format=", "--root", "--remerge-diff"], names: 1 },
+  show: { before: [...LINES, "--attr-source="], options: [...DIFF, "-s", "--no-show-signature", "--encoding=UTF-8", "--format=", "--root", "--remerge-diff"], names: 1 },
   log: {
     before: ["--literal-pathspecs", "-c trailer.separators=:", "-c core.commentChar=#"],
     options: [
@@ -151,10 +151,11 @@ const ALLOWED = {
 const PLACE = ["rev-parse", "--is-inside-work-tree", "--git-dir", "--show-prefix"];
 const COMMON = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
 const LIST = ["worktree", "list", "--porcelain", "-z"]; // only this, and only in the log's own folder: no other worktree command reads
+const EMPTY_TREE = ["hash-object", "-t", "tree", "--no-filters", "/dev/null"]; // only this: it writes nothing
 export function allowed(args) {
   const { before, command } = parts(args);
   const is = (whole) => JSON.stringify(command) === JSON.stringify(whole);
-  if (is(LIST)) return before.every((option) => option === "--no-replace-objects");
+  if (is(LIST) || is(EMPTY_TREE)) return before.every((option) => option === "--no-replace-objects");
   if ([PLACE, COMMON].some(is)) return before.every((option) => option === "--no-replace-objects" || option === "-C");
   const [name, ...rest] = command;
   if (!Object.hasOwn(ALLOWED, name)) return false;
@@ -162,5 +163,5 @@ export function allowed(args) {
   const end = rest.findIndex((arg) => arg === "--end-of-options" || arg === "--");
   const used = (end < 0 ? rest : rest.slice(0, end)).filter((arg) => arg.startsWith("-"));
   const known = (arg) => options.some((option) => (option.endsWith("=") ? arg.startsWith(option) : arg === option));
-  return before.every((option) => option === "--no-replace-objects" || first.includes(option)) && used.every(known) && rest.filter((arg) => !arg.startsWith("-")).length <= names;
+  return before.every((option) => option === "--no-replace-objects" || first.some((one) => (one.endsWith("=") ? option.startsWith(one) : option === one))) && used.every(known) && rest.filter((arg) => !arg.startsWith("-")).length <= names;
 }

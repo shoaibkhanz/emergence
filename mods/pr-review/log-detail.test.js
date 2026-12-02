@@ -1,7 +1,7 @@
 // A commit's details (log-detail.js) with real Git in throwaway repos (changes-setup.js's realGit, whose configs turn
 // background maintenance off), and in this project's own repo for its real merges (log-setup.js's readerOf).
 import { setDefaultTimeout, test, expect, afterAll, afterEach } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { realGit, everything } from "./changes-setup.js";
 import { hostile } from "./hostile-setup.js";
@@ -72,6 +72,41 @@ test("reading a merge's conflicts leaves nothing in its repo: only .git/objects'
   await loadView(read, got[0]);
   const after = everything(dir), changed = after.filter((entry, i) => JSON.stringify(entry) !== JSON.stringify(before[i]));
   expect([got[0].id, ran(), after.length === before.length, changed.map(([path, is]) => [path, is])]).toEqual(["conflicts", [], true, [[".git/objects", "folder"]]]);
+});
+
+// base, side and main each change f; the merge is resolved by hand. attrs: base's .gitattributes. init: git init's options.
+function handMerge(name, attrs, init = []) {
+  const dir = join(home, name);
+  mkdirSync(dir);
+  git(dir, "init", "-q", ...init);
+  save(dir, { f: "a\nb\nc\n", ...(attrs && { ".gitattributes": attrs }) }, "base");
+  git(dir, "switch", "-qc", "side");
+  save(dir, { f: "a\nside\nc\n" }, "side");
+  git(dir, "switch", "-q", "main");
+  save(dir, { f: "a\nmain\nc\n" }, "main");
+  run(dir, ["merge", "-q", "--no-edit", "side"]); // it stops at the conflict
+  return { dir, oid: save(dir, { f: "a\nby hand\nc\n" }, "merge") };
+}
+// A merge driver in the person's own config. While it runs, Git puts its .merge_file_* files in the top folder.
+const DRIVER = `[merge "pick"]\n\tdriver = "echo merge-driver >> '${join(home, "ran")}'; exit 0"\n`;
+
+test("Conflicts never runs a merge driver the person set up, whichever .gitattributes names it, in SHA-1 and SHA-256 repos; without --attr-source it runs", async () => {
+  const committed = handMerge("driver", "f merge=pick\n"), workOnly = handMerge("driver-work", null), emptied = handMerge("driver-emptied", "f merge=pick\n");
+  const sha256 = handMerge("driver-256", "f merge=pick\n", ["--object-format=sha256"]);
+  put(workOnly.dir, { ".gitattributes": "f merge=pick\n" });
+  put(emptied.dir, { ".gitattributes": "" });
+  config(DRIVER);
+  const each = [];
+  for (const { dir, oid } of [committed, workOnly, emptied, sha256]) {
+    const top = statSync(dir).mtimeMs, got = await views(reader(dir), { oid, parents: parentsOf(dir, oid) });
+    const [[, , lines]] = shown(await loadView(reader(dir), got[0]));
+    each.push([got.map(({ id }) => id), lines.includes("+by hand"), statSync(dir).mtimeMs === top]);
+  }
+  expect([each, ran()]).toEqual([Array(4).fill([["conflicts", "parent", "parent"], true, true]), []]);
+  const [conflicts] = await views(reader(committed.dir), { oid: committed.oid, parents: parentsOf(committed.dir, committed.oid) });
+  const top = statSync(committed.dir).mtimeMs;
+  run(committed.dir, [...READ, ...conflicts.args.filter((arg) => !arg.startsWith("--attr-source="))]);
+  expect([ran(), statSync(committed.dir).mtimeMs === top]).toEqual([["merge-driver"], false]); // so the test can fail
 });
 
 test("a Git without --remerge-diff (it exits 128 or 129) shows only the parents; a merge of three has three parents and never asks", async () => {
