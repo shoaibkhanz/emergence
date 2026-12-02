@@ -69,6 +69,40 @@ test("a search that's waiting when the pane moves never runs", async () => {
   expect([logRuns().filter(({ args }) => args.at(-1) === "abcd^{commit}").length, view.logUi.find, note()]).toEqual([0, null, null]);
 });
 
+// A search for "abcd", which finds nothing, waiting behind a held read. Gives the read's hold and the typing timers.
+async function waiting() {
+  await goLog();
+  const slow = hold(), afters = [];
+  await pick("log");
+  cx.timer.after = booking(() => afters);
+  w.logHold = (name) => (name === "log" ? slow : undefined);
+  await press("pr-refresh");
+  view.logUi.query.set_value("abcd");
+  await press("log-goto");
+  return { slow, afters };
+}
+const searched = () => logRuns().filter(({ args }) => args.at(-1) === "abcd^{commit}").length;
+
+test("typing ends a waiting search: the old text never becomes the filter", async () => {
+  const { slow, afters } = await waiting();
+  view.logUi.query.type("hello");
+  afters.splice(0).forEach((t) => t.fn(cx)); // the pause in typing
+  w.logHold = null;
+  slow.answer();
+  await show(); await show();
+  expect([searched(), view.log.filter.text, view.logUi.query.value(), view.logUi.find]).toEqual([0, "hello", "hello", null]);
+});
+
+test("another tab ends a waiting search: it doesn't run when the log shows again", async () => {
+  const { slow } = await waiting();
+  await pick("changes");
+  w.logHold = null;
+  slow.answer();
+  await show();
+  await pick("log");
+  expect([searched(), view.log.filter.text, view.logUi.find]).toEqual([0, "", null]);
+});
+
 test("a search's answer that comes after the pane moves is dropped", async () => {
   await goLog();
   const slow = hold();

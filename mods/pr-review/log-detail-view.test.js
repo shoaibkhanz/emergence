@@ -184,6 +184,25 @@ test("one lookup at a time: one whose answer comes after a Refresh is dropped, a
   expect([during, words(draw()).includes("#13"), words(draw()).includes("#12"), prList()]).toEqual([1, true, false, 2]);
 });
 
+test("the forge lookup's Git command has the log's 30 s limit", async () => {
+  await open();
+  const n = w.runs.length;
+  view.refreshLog(cx);
+  await show();
+  expect(w.runs.slice(n).filter(({ args }) => args.includes("get-url")).map(({ timeout }) => timeout)).toEqual([30000]);
+});
+
+test("the forge lookup doesn't run while the log is hidden, even after a Refresh; it runs once the log shows", async () => {
+  await open();
+  await pick("changes");
+  const was = prList();
+  view.refreshLog(cx);
+  await later(3000);
+  const hidden = prList();
+  await pick("log");
+  expect([hidden, prList()]).toEqual([was, was + 1]);
+});
+
 // gh and glab's `repo view` held, as Herdr would run them: each ends once the clock passes the limit it was given, and
 // never without one. ghMost: the most gh running at once.
 let hung = [], ghNow = 0, ghMost = 0;

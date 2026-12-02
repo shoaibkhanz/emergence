@@ -6,6 +6,7 @@ import { w, view, cx, failed, begin, end } from "./changes-setup.js";
 import { all, byId, calls, val, words } from "../sidebar-setup.js";
 import { draw } from "./tabs-setup.js";
 import { ID, record, status, goLog, pick, press, show } from "./log-live-setup.js";
+import { shown, writtenOut } from "./log-draw.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -89,6 +90,13 @@ test("the details write out the subject, each branch and the body, and never cut
   expect(drawn.filter((s) => BAD.test(s))).toEqual([]);
   expect(drawn).toEqual(expect.arrayContaining(["fix \\u202etxt.exe\\u001b[2J\\u2028x", "On evil\\u2028\\u202egnp.exe, main",
     "body \\u202ey\\u2029\\u200e\\u0085\\u2066", `${"b".repeat(400)}\\u202e`]));
+});
+
+const span = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const UNSEEN = [...span(0, 0x1f), ...span(0x7f, 0x9f), 0x2028, 0x2029, 0x200e, 0x200f, ...span(0x202a, 0x202e), ...span(0x2066, 0x2069)];
+test("each control character, separator and bidi control is written out, cut or not", () => {
+  const kept = UNSEEN.filter((code) => [shown(`a${C(code)}b`), shown(`${C(code)}${LONG}`), writtenOut(`a${C(code)}b`)].some((s) => s.includes(C(code))));
+  expect(kept).toEqual([]);
 });
 
 test.each(["holding", "diff"])("an error from %s is written out", async (name) => {

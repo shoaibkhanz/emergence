@@ -3,7 +3,7 @@
 import { test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
 import { w, view, cx, failed, hold, begin, end } from "./changes-setup.js";
 import { booking } from "../stand-ins.js";
-import { byId, calls, val, words } from "../sidebar-setup.js";
+import { byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { did, draw, key } from "./tabs-setup.js";
 import { KEYS, ID, commits, record, status, writing, isBack, goLog, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
 import { sinceOf } from "./log-lib.js";
@@ -41,6 +41,21 @@ test("↑ ↓ move between rows, ← to the first parent, → to the newest list
   key("up"); key("up"); key("up");
   expect([picked(), view.tab]).toEqual([WIP, "log"]);
   expect([key("enter"), view.tab, view.changesPane.pin?.root]).toEqual([true, "changes", "/r/shop"]);
+});
+
+// A second worktree, /r/cw, whose .git is there but whose files are elsewhere (core.worktree): its row is `elsewhere`.
+const ELSEWHERE = { status: status(2), place: ({ path }) => (path === "/r/cw" ? "false\n.git\n\n" : "true\n.git\n\n"),
+  list: ({ cwd }) => record(cwd, `HEAD ${ID(1)}`, "branch refs/heads/main") + record("/r/cw", `HEAD ${ID(1)}`, "detached") };
+
+test("an uncommitted row whose files are elsewhere: Enter isn't used and opens nothing, and only the other row has a pointer", async () => {
+  await open(ELSEWHERE);
+  const { rows } = view.log.data, at = (oid) => rows.findIndex((r) => r.oid === oid), drawn = inside(byId(draw(), "log-rows"));
+  const pointers = [WIP, "wip:/r/cw"].map((oid) => calls(drawn[at(oid)], "cursor_pointer").length);
+  expect([rows[at("wip:/r/cw")].elsewhere, pointers]).toEqual([true, [1, 0]]);
+  view.setLog({ picked: "wip:/r/cw" }, cx);
+  await show();
+  const pin = view.changesPane.pin;
+  expect([key("enter"), view.tab, view.changesPane.pin === pin]).toEqual([false, "log", true]);
 });
 
 test("a click picks a commit; a click on an uncommitted row opens Changes on its worktree", async () => {
