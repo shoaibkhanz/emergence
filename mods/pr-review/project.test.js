@@ -379,6 +379,8 @@ const HOSTILE = {
   id: [undefined, null, "11", ":id", 0, -11, 1.5, NaN, Infinity, "11/../12", {}],
 };
 const GITHUB_ONLY = ["own/it/x"], OF = { github: ["nwo", "url"], gitlab: ["nwo", "url", "id"] };
+// Hosts and paths that are fine as they are.
+const PLAIN = { github: [["10.0.0.5", "Own_1/a.b-c"], ["GHE.Example.com", "own/.github"]], gitlab: [["10.0.0.5", "a.b/c_d"], ["GitLab.Example.com", "grp/sub/deeper/it-2"]] };
 const ID = { repo: "/w/forge", machine: null };
 const LINE = { body: "b", commit_id: "head0-7", path: "x.js", line: 3, side: "RIGHT", start_line: 2, start_side: "RIGHT", old_path: "x.js", anchor: { start: { old: null, new: 2, pos: [2, 2] }, end: { old: null, new: 3, pos: [2, 3] } } };
 // Every export but the lookup, with what main.js passes it after the folder and the lookup's answer.
@@ -409,12 +411,24 @@ for (const forge of Object.keys(SITES)) {
 
   test(`${forge}: a missing, odd or hostile value in any field the lookup gave: every export is refused before a command starts, with one message`, async () => {
     world.folders.set(ID.repo, SITES[forge][0]);
-    const infos = [undefined, null, "own/it", {}, ...OF[forge].flatMap((field) => bads(field).map((value) => ({ ...good, [field]: value })))], got = [];
+    // An odd path is tried twice: by itself, and with an address that agrees with it, so only the path's own check can refuse it.
+    const agreeing = bads("nwo").filter((value) => typeof value === "string").map((value) => ({ ...good, nwo: value, url: `https://${SITES[forge][0].host}/${value}` }));
+    const infos = [undefined, null, "own/it", {}, ...OF[forge].flatMap((field) => bads(field).map((value) => ({ ...good, [field]: value }))), ...agreeing], got = [];
     for (const info of infos) for (const name of exportsOf(forge)) {
       const said = await tried(() => use(forge, name, info));
       if (!said?.startsWith(REFUSED[forge]) || world.seen) got.push(`${name} with ${JSON.stringify(info)}: ${said}, and ${world.seen} commands started`);
     }
-    expect([got.slice(0, 5), got.length, infos.length > 40]).toEqual([[], 0, true]);
+    expect([got.slice(0, 5), got.length, infos.length > 60]).toEqual([[], 0, true]);
+  });
+
+  test(`${forge}: an address with http, a numbered or capital host, dots, "_" or nested groups is named just as it is`, async () => {
+    const got = [];
+    for (const [host, path] of PLAIN[forge]) {
+      const info = { nwo: path, url: `http://${host}/${path}`, id: 5 };
+      for (const name of ["prDiff", "commitDiff"]) await tried(() => use(forge, name, info));
+      got.push(world.calls.slice(-2).map((c) => flag(c.args, "-R") ?? [flag(c.args, "--hostname"), c.args.at(-1).split("/commits/")[0].split("/repository")[0]]));
+    }
+    expect(got).toEqual(PLAIN[forge].map(([host, path]) => (forge === "github" ? [`${host}/${path}`, [host, `repos/${path}`]] : [`http://${host}/${path}`, [host, "projects/5"]])));
   });
 
   for (const [field, value] of OF[forge].map((f) => [f, bads(f).find((v) => typeof v === "string" && v)])) {
