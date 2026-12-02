@@ -144,7 +144,7 @@ export const prView = {
   // How many of the PR's own files that can be ticked are ticked (viewed.js), or null: none yet, or not a PR's own changes.
   viewedOf(s, d) { const key = this.viewedKeyOf(s, d); return key && viewedCount(this.viewedAll(), key, d.files); },
 
-  // "1 of 3 files viewed", or under TIGHT (compact) a tick and "1/3", the words in its tooltip.
+  // "1 of 3 files viewed", or compact (under TIGHT + TALLY_WORDS of room) a tick and "1/3", the words in its tooltip.
   viewedTally(t, n, compact) {
     const words = `${n.viewed} of ${n.of} file${n.of === 1 ? "" : "s"} viewed`;
     return h_flex().id("files-viewed").h(28).px(8).gap(4).flex_none().items_center().text_size(12).text_color(t.muted)
