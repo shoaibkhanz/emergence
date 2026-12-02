@@ -14,7 +14,7 @@ import { agents, exec, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
 import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { FULL_ID, filterable, folderName, prBranch } from "./log-lib.js";
-import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive } from "./log-live.js";
+import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive, remember } from "./log-live.js";
 import { ROW_H, shown, tip } from "./log-draw.js";
 import { NARROW, URGENT, icon, mark, thousands } from "./ui.js";
 
@@ -26,11 +26,6 @@ const KEPT = 200; // pairs' answers kept, and those Git couldn't give
 // a partial clone (Git then exits with 128).
 export const navArgs = (args) => [...READ, "--no-replace-objects", ...(isMergeCheck(args) ? ["--no-lazy-fetch"] : []), ...args];
 const pairOf = (base, head) => `${base} ${head}`; // conflictsWith's own key, so a lost check is forgotten there too
-const keep = (map, key, value) => {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > KEPT) map.delete(map.keys().next().value);
-};
 const title = (base, { files }) => `Would conflict with ${shown(base?.name)}${files ? `: ${files} file${files === 1 ? "" : "s"}` : ""}. Uncommitted changes aren't included.`;
 const lists = new WeakMap(); // each read's list, and what else it was made from
 
@@ -124,7 +119,7 @@ export const logNav = {
       if (Math.abs(now - task.since) <= LOST_MS) continue; // abs: the clock can be set back
       ln.running.delete(pair);
       ln.cache.delete(pair);
-      keep(ln.tried, pair, task.asks);
+      remember(ln.tried, pair, task.asks, KEPT);
     }
     if (!this.navShows()) return;
     const repo = this.logRepo(), { asks } = lp;
@@ -156,8 +151,8 @@ export const logNav = {
     ln.running.delete(pair);
     if (failed) ln.cache.delete(pair);
     if (this.logRepo() === repo && this.logPane.asks === task.asks) {
-      if (failed) keep(ln.tried, pair, task.asks);
-      else { keep(ln.marks, pair, got); ln.seq++; }
+      if (failed) remember(ln.tried, pair, task.asks, KEPT);
+      else { remember(ln.marks, pair, got, KEPT); ln.seq++; }
       cx.notify();
     }
     this.navWake(cx);

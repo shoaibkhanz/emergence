@@ -692,36 +692,31 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
     pattern, then turned into IDs by one `for-each-ref`; one that's gone is an error.
   - Then `rev-list --branches HEAD <worktree HEADs> --not --remotes` for Not pushed, `defaultBase` for the default
     branch, and `for-each-ref` for the Branch menu's refs, with `%(ahead-behind:)` in a window.
-  - An answer is used only whole. Herdr cuts output at 8 MB without saying so, so one that could have been cut, or
-    that has the wrong number of NULs, is an error, never a shorter list. Parsing and counting each get a turn of their
-    own, as Herdr stops a turn at 500 ms.
+  - An answer is used only whole: one Herdr could have cut (at 8 MB, without saying so) or with the wrong number of
+    NULs is an error. Parsing and counting each get a turn of their own, as Herdr stops a turn at 500 ms.
 - **Worktrees** (`look`). `git worktree list --porcelain -z`, then for each worktree, four at a time: where it is
   (`rev-parse --is-inside-work-tree --git-dir --show-prefix`), whose it is (its `--git-common-dir` must be the log's
   own, in exactly the same text), and only then `git status --porcelain=v2 --branch -z --untracked-files=all` in its
   folder. `status` runs the programs in the config of whatever repo Git finds there, so the checks come first. One that
   fails a check, or whose status was cut off or printed a warning, is unknown: no label, no uncommitted row, and
-  "Couldn't check N worktrees" over the list. The comment over `worktreeState` lists what the checks can't catch.
-- **The fingerprint.** look's `print`: every ref and what it points to, whether the repo is shallow, and each
-  worktree's HEAD, branch and number of changed files. The log is read again only when the print, the filter or the
-  limit changes, on Refresh, and when a look works after one that failed. It never looks at `.git`'s objects, so a
-  conflict check, which writes some, doesn't change it.
+  "Couldn't check N worktrees" over the list. Limits says what the checks can't catch.
+- **The fingerprint.** look's `print`: every ref and its target, whether the repo is shallow, and each worktree's
+  HEAD, branch and number of changed files. The log is read again only when the print, filter or limit changes, on
+  Refresh, and when a look works after one that failed. It never reads `.git`'s objects, which conflict checks write.
 - **The read lane** (`log-live.js`). Each copy has one read at a time. It waits 16 ms, looks, reads the log if the
-  print says so, and repeats until nothing has changed; then it runs Go to's search, then what a picked commit's
-  details need. It runs only while the tab is drawn: picked, its panel showing with no window over it, and the Herdr
-  window in sight.
+  print says so, and repeats until nothing has changed; then Go to's search, then a picked commit's details. Only while
+  the tab is drawn: picked, its panel showing with no window over it, and the Herdr window in sight.
   - It looks on Refresh, when the log shows again 5 s or more after the last look, and while it stays shown, after the
     longer of 5 s and 19 times the last look's time. Worktrees of one repo share its newest look.
   - Before each command, the read must still be wanted: the same worktree, print, filter, limit and Refresh. Once it
     isn't, nothing more starts, and nothing it found is kept.
   - With no command starting or ending for 35 s, it's lost: "Git didn't answer. Try again." While looks keep failing,
     the log is read every 30 s with the last print.
-  - **Turns.** One copy runs at most four Git commands at once (`AT_ONCE`): the log's, the forge lookup's one, the
-    conflict checks', and Changes' folder check, which the log's tab starts too. Each has 30 s (`LIMIT_MS`; the folder
-    check 10 s). Changes' status, worktree list and diff take no turn, so on its tab up to five Git commands can run at
-    once, 10 s each.
-- **First rows.** On a repo's first read, the rows show before the Branch menu's refs, as counting how far each branch
-  is behind can take as long again. Until then the Branch menu says "Loading the branches…" and no conflict check
-  starts. Only a window counts how far behind.
+  - **Turns.** One copy runs at most four Git commands at once (`AT_ONCE`): the log's, the forge lookup's, the conflict
+    checks' and Changes' folder check (the log's tab starts it too), 30 s each (`LIMIT_MS`; the folder check 10 s).
+    Changes' status, worktree list and diff take no turn, so on its tab up to five can run at once, 10 s each.
+- **First rows.** A repo's first read shows its rows before the Branch menu's refs, as a window's count of how far each
+  branch is behind can take as long again. Until then the menu says "Loading the branches…" and no conflict check starts.
 - **The forge.** A task of its own beside the read, so a slow `gh` or `glab` holds up nothing else: one at a time,
   once per repo and Refresh, while the log shows. `findForge` (its one Git command waits its turn), then GitHub's newest
   100 merged pull requests (`gh pr list --state merged`) for the merged labels, and in a window the open ones (30 s),
@@ -747,9 +742,8 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - **Conflict marks** (`log-nav.js`, the window's list only). For each known worktree behind the default branch, and
   not at its commit: `hash-object` for the empty tree's ID, then `merge-tree --write-tree --quiet` with
   `--attr-source` (the repo's `.gitattributes` are ignored) and `--no-lazy-fetch` (it never downloads), then
-  `--name-only` for the files, as the Git card does (`conflictsWith`). Two at a time, once per pair of commits, with
-  200 pairs' answers kept. A check Git couldn't finish is asked again only after Refresh. Its tooltip says
-  uncommitted changes aren't included.
+  `--name-only` for the files, as the Git card does (`conflictsWith`). Two at a time, once per pair of commits, 200
+  pairs' answers kept; one Git couldn't finish is asked again after Refresh. Uncommitted changes aren't included.
 
 ### Limits
 
@@ -765,13 +759,19 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   person's own `.git/info/attributes` still applies to the check, and a check writes loose objects to `.git`. At most
   200 worktrees are checked, and pull request rows have no mark.
 - A union merge driver can still show a Conflicts tab, as its attribute is ignored.
+- The worktree checks compare Git's own paths: a worktree is unknown if its repo's folder was renamed only in case or
+  Unicode form, if its `.git` or `commondir` spells the folder another way, or with its own `core.worktree`. A `.git`,
+  link or `commondir` leading to another of the repo's worktrees or Git folders gives that one's state, and with
+  `extensions.worktreeConfig` its `config.worktree` programs run (`safe.bareRepository` stops some). `status` runs Git
+  in submodules, as `git status` does. A swap between commands isn't caught, and a log opened where Git reads another
+  repo (inside a committed Git folder, say) shows that repo's answers.
 - GitLab shows no merged pull request labels; only GitHub's newest 100 merged ones are labelled. Open pull requests
   have no label on the rows, and the Branch menu has no pull requests: only a window's list shows them.
 - A lost `glab` can overlap a `gh`. The lookup has no step between the two forges' `repo view` (30 s each), so it can
   be lost at 35 s while the second still runs, and a Refresh then starts another beside it.
-- A menu lists 200 items; typing narrows it. A diff over 2,000,000 characters says "Too large to preview". In a large repo
-  with no commit-graph, Load more takes about 1 s. `git commit-graph write --reachable` makes it 3 to 7 times faster
-  (measured on a 60,423-commit repo made for the test).
+- A menu lists 200 items; typing narrows it. A diff over 2,000,000 characters says "Too large to preview". Without a
+  commit-graph, Load more takes about 1 s in a large repo; `git commit-graph write --reachable` made it 3 to 7 times
+  faster on a 60,423-commit test repo.
 
 ## Usage's Overview and Compare tabs
 

@@ -137,9 +137,9 @@ export const logView = {
     const prs = (this.logDetails.forges.get(this.logRepo())?.open ?? []).map(({ number, headRefOid }) => ({ number, oid: headRefOid }));
     const picked = rows.findIndex(({ oid }) => oid === log.picked);
     const draw = ({ start, end }) => {
-      const shown = new Set(rows.slice(start, end).flatMap((r) => (r.uncommitted ? [r.path]
+      const onScreen = new Set(rows.slice(start, end).flatMap((r) => (r.uncommitted ? [r.path]
         : [r.oid, ...r.refs.filter(({ kind }) => kind === "branch").map(({ name }) => `refs/heads/${name}`)])));
-      const trees = known.map((w) => (shown.has(w.path) || shown.has(w.head) || shown.has(w.ref) ? { ...w, state: states.get(w.path) ?? null } : w));
+      const trees = known.map((w) => (onScreen.has(w.path) || onScreen.has(w.head) || onScreen.has(w.ref) ? { ...w, state: states.get(w.path) ?? null } : w));
       return rows.slice(start, end).map((row, k) => {
         const i = start + k;
         return logRow(t, row, lanes[i], { ...at, picked: i === picked, above: i > 0 ? { row: rows[i - 1], lane: lanes[i - 1] } : null,

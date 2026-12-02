@@ -8,17 +8,17 @@
 // forge's lookup, for Open and the pull requests' labels, is a task of its own (forgeWake).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete, firstLine } from "./changes-lib.js";
+import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete } from "./changes-lib.js";
 import { diffPane } from "./diff-view.js";
 import { findForge } from "./find-forge.js";
 import { parseStatus } from "./git-read.js";
 import { fileTree, parseDiff } from "./lib.js";
 import { shown, writtenOut } from "./log-draw.js";
 import { FULL_ID } from "./log-lib.js";
-import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS } from "./log-live.js";
+import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS, remember } from "./log-live.js";
+import { ask, asStored, failure } from "./log-read.js";
 import { git as runGit, reason } from "./ui.js";
 
-const STORED = ["--no-replace-objects"]; // what's really in the repo, as the log's rows show
 const NAMES = 6; // branches named, and co-authors
 const NO_LIST = "GitHub or GitLab didn't answer. Refresh to ask again."; // the open pull requests
 const MAX_TEXT = 2000000; // characters of a diff that are drawn
@@ -28,27 +28,20 @@ const checked = (oid) => {
   return oid;
 };
 const fits = (text) => complete(text) && text.length <= MAX_TEXT;
-const failure = ({ code, stderr }) => new Error(firstLine(stderr, `Git stopped with code ${code}`));
-async function ask(git, args) {
-  const answer = await git(args);
-  if (answer.code !== 0) throw failure(answer);
-  if (!complete(answer.stdout)) throw new Error("That's too much for Git to show at once");
-  return answer.stdout;
-}
 
-// `show` doesn't run gpg (log.showSignature) or put its text in what it prints.
-const showArgs = (more, oid, top = []) => [...STORED, ...top, ...SAFE_LINES, "show", "--no-show-signature", ...SAFE_DIFF, ...PREFIXES, "--format=", ...more, oid];
-const diffArgs = (...revs) => [...STORED, ...SAFE_LINES, "diff", ...SAFE_DIFF, ...PREFIXES, ...revs, "--"];
+// `show` doesn't run gpg (log.showSignature) or put its text in what it prints. A view's args are run through asStored.
+const showArgs = (more, oid, top = []) => [...top, ...SAFE_LINES, "show", "--no-show-signature", ...SAFE_DIFF, ...PREFIXES, "--format=", ...more, oid];
+const diffArgs = (...revs) => [...SAFE_LINES, "diff", ...SAFE_DIFF, ...PREFIXES, ...revs, "--"];
 
 // Its whole message, without the blank lines Git puts after it.
 export async function commitMessage(git, oid) {
-  const text = await ask(git, [...STORED, "show", "-s", "--no-show-signature", ...SAFE_DIFF, "--encoding=UTF-8", "--format=%B", checked(oid)]);
+  const text = await ask(asStored(git), ["show", "-s", "--no-show-signature", ...SAFE_DIFF, "--encoding=UTF-8", "--format=%B", checked(oid)]);
   return text.replace(/\n+$/, "");
 }
 
 // The local and remote branches that have it, in Git's order (local first): the first six names, and how many more.
 export async function holding(git, oid) {
-  const lines = (await ask(git, [...STORED, "for-each-ref", "--format=%(refname)%00%(symref)", `--contains=${checked(oid)}`, "refs/heads", "refs/remotes"])).split("\n");
+  const lines = (await ask(asStored(git), ["for-each-ref", "--format=%(refname)%00%(symref)", `--contains=${checked(oid)}`, "refs/heads", "refs/remotes"])).split("\n");
   if (lines.pop() !== "") throw new Error("Git's answer stopped early");
   const names = lines.flatMap((line) => { const [ref, symref] = line.split("\0"); return symref ? [] : [ref.replace(/^refs\/(heads|remotes)\//, "")]; });
   return { names: names.slice(0, NAMES), more: Math.max(0, names.length - NAMES) };
@@ -65,13 +58,13 @@ export async function views(git, { oid, parents }) {
   parents.forEach(checked);
   if (!parents.length) return [{ id: "parent", name: "Changes", args: showArgs(["--root"], oid) }];
   const own = parents.map((parent, i) => ({ id: "parent", name: parents.length === 1 ? "Changes" : `Parent ${i + 1} · ${parent.slice(0, 7)}`, args: diffArgs(parent, oid) }));
-  const top = parents.length === 2 ? await conflicts(git, oid).catch(() => null) : null;
+  const top = parents.length === 2 ? await conflicts(asStored(git), oid).catch(() => null) : null;
   return top ? [top, ...own] : own;
 }
 
 // The Conflicts view, with its text (null: too large), or null if it has none.
 async function conflicts(git, oid) {
-  const empty = checked((await ask(git, [...STORED, "hash-object", "-t", "tree", "--no-filters", "/dev/null"])).trim()); // the repo's own hash
+  const empty = checked((await ask(git, ["hash-object", "-t", "tree", "--no-filters", "/dev/null"])).trim()); // the repo's own hash
   const args = showArgs(["--remerge-diff"], oid, [`--attr-source=${empty}`]), answer = await git(args);
   if (answer.code !== 0 || !answer.stdout.trim()) return null;
   return { id: "conflicts", name: "Conflicts", args, text: fits(answer.stdout) ? answer.stdout : null };
@@ -82,8 +75,9 @@ export const compare = (oid) => ({ id: "work", name: "Working tree", args: diffA
 
 // A view's files, as parseDiff gives them ({ files, note }), or what to say instead ({ say }). note: what the working
 // tree's view leaves out. Conflicts' text was read by views (null: too large).
-export async function loadView(git, { id, args, text }) {
-  const note = id === "work" && parseStatus(await ask(git, [...STORED, "status", "--porcelain=v2", "-z", "--untracked-files=normal"])).fresh ? "New files aren't compared" : null;
+export async function loadView(given, { id, args, text }) {
+  const git = asStored(given);
+  const note = id === "work" && parseStatus(await ask(git, ["status", "--porcelain=v2", "-z", "--untracked-files=normal"])).fresh ? "New files aren't compared" : null;
   let out = text;
   if (out === undefined) {
     const answer = await git(args);
@@ -101,11 +95,6 @@ export async function loadView(git, { id, args, text }) {
 const KEEP = 20; // views kept, and commits' details: the oldest loaded goes first
 const SHOWN = 20000; // characters of a message that are drawn
 const keyOf = (...parts) => JSON.stringify(parts);
-const remember = (map, key, value) => {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > KEEP) map.delete(map.keys().next().value);
-};
 
 // The fields diff-view.js reads (as Changes' worktree state has them): one view's files, and its picked file and scroll.
 function diffState(id, files) {
@@ -170,14 +159,14 @@ export const detailView = {
     const same = { view: () => this.detailShown()?.view.key === key,
       info: () => { const now = this.detailWanted(); return now?.row.oid === want.row.oid && now.print === want.print; } }[step];
     run.still = () => this.logRepo() === repo && same();
-    run.lost = () => remember(map, key, { ...stamp, error: LOST });
+    run.lost = () => remember(map, key, { ...stamp, error: LOST }, KEEP);
     const { git } = this.logGit(run, at, cx);
     let got;
     try { got = await this.detailWork(step, { git, at, want, info, view }); } catch (e) { got = { error: reason(e) }; }
     if (this.logPane.run !== run || !this.logOk(run)) return;
     const { first, ...rest } = got;
-    remember(map, key, { ...stamp, ...rest });
-    if (first) remember(d.views, first.key, first.got);
+    remember(map, key, { ...stamp, ...rest }, KEEP);
+    if (first) remember(d.views, first.key, first.got, KEEP);
     cx.notify();
   },
 
@@ -200,7 +189,7 @@ export const detailView = {
     if (d.forging || !repo || !this.logWanted() || d.forges.get(repo)?.asks === lp.asks) return;
     // Lost while the open list was asked for, it keeps what was read before that (task.got).
     const asks = lp.asks, at = this.changesPane.cur.id, task = (d.forging = { since: Date.now(), got: null,
-      lost: () => remember(d.forges, repo, task.got ? { asks, ...task.got, openError: NO_LIST } : { asks, error: LOST }) });
+      lost: () => remember(d.forges, repo, task.got ? { asks, ...task.got, openError: NO_LIST } : { asks, error: LOST }, KEEP) });
     cx.spawn((cx) => this.forgeRead(task, { repo, asks, at }, cx));
   },
 
@@ -225,7 +214,7 @@ export const detailView = {
     } catch (e) { got = { error: reason(e) }; }
     if (d.forging !== task) return; // lost
     d.forging = null;
-    if (this.logRepo() === repo && this.logPane.asks === asks) remember(d.forges, repo, { asks, ...got });
+    if (this.logRepo() === repo && this.logPane.asks === asks) remember(d.forges, repo, { asks, ...got }, KEEP);
     cx.notify();
     this.forgeWake(cx);
   },

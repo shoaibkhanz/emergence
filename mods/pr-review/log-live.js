@@ -44,6 +44,13 @@ const limitOf = (limit) => (Number.isInteger(limit) ? Math.min(COMMITS - 1, Math
 const newState = () => ({ filter: BLANK, limit: LIMIT, picked: null, data: null, loading: false, error: null, lookError: null });
 // busy: how many of its commands are running.
 const newRun = (waiting = false) => ({ since: Date.now(), dead: false, waiting, busy: 0, still: () => true, lost: () => {} });
+// Puts key's value last in map, then drops the oldest while it holds more than `most`. log-detail.js and log-nav.js keep
+// their answers with it.
+export function remember(map, key, value, most) {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > most) map.delete(map.keys().next().value);
+}
 // The picked row if it's still listed, else the first commit.
 const keep = (picked, rows) => (rows.some(({ oid }) => oid === picked) ? picked : rows.find((row) => !row.uncommitted)?.oid ?? null);
 

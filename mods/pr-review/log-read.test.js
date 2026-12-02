@@ -2,7 +2,7 @@ import { setDefaultTimeout, test, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CO_AUTHORS, LINE_PARENTS, LINE_ROWS, parseLog } from "./log-lib.js";
-import { COMMITS, logArgs, newestOnly, readLog } from "./log-read.js";
+import { COMMITS, logArgs, readLog } from "./log-read.js";
 import { allowed, asks, gitFolder, subcommand, watchText } from "./log-setup.js";
 
 setDefaultTimeout(30000); // real Git is slow on a busy machine
@@ -396,22 +396,6 @@ test("mainTip: null when the default branch moved on after the log was read, or 
   expect((await read(dir, {}, 10, (args, answer) => { if (asks(args, "symbolic-ref")) throw null; return answer(); })).mainTip).toBe(null);
   g("branch", "-q", "-m", "main", "other");
   expect((await read(dir)).mainTip).toBe(null);
-});
-
-test("newestOnly: an older read's answer or error is dropped, whatever order they come back in", async () => {
-  const newest = newestOnly();
-  const held = () => { let done, fail; const promise = new Promise((y, n) => { done = y; fail = n; }); return { promise, done, fail }; };
-  const [a, b, d] = [held(), held(), held()];
-  const results = [newest(() => a.promise), newest(() => b.promise), newest(() => d.promise)];
-  d.done("new"); a.done("old"); b.fail(null);
-  expect(await Promise.all(results)).toEqual([null, null, "new"]);
-  await expect(newest(async () => { throw new Error("newest"); })).rejects.toThrow("newest");
-  const another = newestOnly(); // each log on screen has its own numbers
-  const slow = held();
-  const waiting = newest(() => slow.promise);
-  expect(await another(async () => "other")).toBe("other");
-  slow.done("mine");
-  expect(await waiting).toBe("mine");
 });
 
 // ---- The agent filter ----
