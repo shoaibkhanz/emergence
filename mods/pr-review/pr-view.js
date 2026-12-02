@@ -5,6 +5,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { parseDiff, ago, fileTree } from "./lib.js";
 import { icon, field, git, TIGHT } from "./ui.js";
 import { SAFE_DIFF } from "./changes-lib.js";
+import { healthItems } from "./health.js";
+import { writtenOut } from "./log-draw.js";
 
 export const prView = {
   // Narrow the entry to one commit's own changes (oid), or back to all of them (null). Comments stay on all changes:
@@ -101,7 +103,7 @@ export const prView = {
           .child(h_flex().gap(8).items_center()
             .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${s.entry}`))
             .child(div().min_w(0).truncate().text_size(15).font_semibold().child(title))
-            .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr))))
+            .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, compact))))
           .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
             .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub))
             .when(Boolean(pr), (el) => el.child(div().flex_none().child(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`))
@@ -124,6 +126,15 @@ export const prView = {
         .when(side && treeOn, (el) => el.child(this.treeColumn(t, s, d, false)))
         .child(v_flex().flex_1().min_w(0).h_full().child(this.fileHead(t, s, d)).when(Boolean(this.finding), (el) => el.child(this.findBar(t, d))).child(this.diff(t, s, d, L))
           .when(Boolean(L.range) && !this.dragging && !d.commit, (el) => el.child(this.composerCard(t, s, d, L.range)))));
+  },
+
+  // A PR's checks and conflicts, for the head its diff shows (health.js): a 12 px icon of its own for each, then its words,
+  // or under TIGHT (compact) the icon alone, its words in its tooltip. The words shrink before the row would run over.
+  health(t, d, pr, compact) {
+    return healthItems(d.health, d.at, writtenOut(pr.baseRefName)).map((h) => h_flex().id(h.id).min_w(0).gap(4).items_center().text_size(12).text_color(t.muted)
+      .when(compact, (el) => el.flex_none().tooltip(h.words))
+      .child(icon(h.icon).size(12).flex_none().text_color(t[h.tone]))
+      .when(!compact, (el) => el.child(div().min_w(0).truncate().child(h.words))));
   },
 
   // The header's Conversation and Commits buttons: each swaps the changes for its list, and back.
@@ -185,7 +196,7 @@ export const prView = {
       .child(v_flex().flex_none().px(16).py(12).gap(8).border_b(1).border_color(t.border)
         .child(div().text_size(15).font_semibold().child(title))
         .child(h_flex().flex_wrap().gap(8).items_center()
-          .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)))
+          .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, false)))
           .when(!local, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`#${s.entry}`)))
           .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`${pr.author?.login ?? ""} · ${ago(pr.updatedAt)}`)))
           .when(files.length > 0, (el) => el.child(this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0))))

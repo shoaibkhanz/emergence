@@ -2,6 +2,9 @@
 // layout() doesn't change when widen() runs a command: lands() moves it by hand, when Herdr would have caught up.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
 import { stand } from "../stand-ins.js";
+import { all, byId, calls as callsOf, inside, val, words } from "../sidebar-setup.js";
+import * as ch from "./changes-setup.js";
+import * as live from "./tabs-setup.js";
 const { default: PrReview } = await import("./main.js");
 
 const START = Date.now(), LATER = 5000; // LATER: long after layout() has caught up
@@ -149,5 +152,160 @@ describe("any other press goes by layout() alone", () => {
     expect([...press()]).toEqual([resize(2000 - 25 - 268)]);
     lands({ panel: 1707 }); clock(1500);
     expect([...press()]).toEqual([resize(700)]);
+  });
+});
+
+// Checks and conflicts on the open PR, through the real init() and render() (tabs-setup.js says how): asked for on open,
+// then at most every 30 s, only for the open PR, and only while shown. They show only for the head the diff shows.
+describe("checks and conflicts on the open PR", () => {
+  beforeEach(ch.begin);
+  afterEach(ch.end);
+  const FIELDS = "headRefOid,mergeable,statusCheckRollup", HEALTH = `pr view 7 --json ${FIELDS}`;
+  const run = (status, conclusion) => ({ __typename: "CheckRun", status, conclusion });
+  const health = (oid = "head", mergeable = "MERGEABLE", rollup = [run("COMPLETED", "SUCCESS")]) => ({ headRefOid: oid, mergeable, statusCheckRollup: rollup });
+  const asks = (n = 0) => ch.w.runs.slice(n).filter((r) => r.args.includes(FIELDS)); // gh pr view -R github.com/a/b <n> --json …
+  const numbers = (n) => asks(n).map((r) => r.args[4]);
+  const tips = () => all(live.draw()).flatMap((e) => callsOf(e, "tooltip").map(([, tip]) => tip));
+  const said = () => live.says();
+  const shows = () => said().filter((x) => /Checks|Conflicts/.test(x));
+  const iconOf = (id) => callsOf(byId(live.draw(), id), "child")[0][1].calls.slice(0, 2);
+  const opened = async (gh = {}, more = {}) => { await live.go({ gh: { [HEALTH]: health(), ...gh }, ...more }); await live.press("rail-1"); };
+  const withBase = (base) => { const p = { ...live.pr(7, "Fix the tax"), baseRefName: base }; return { "pr list": [p, live.pr(8, "Add a search")], "pr view 7": p }; };
+  const headAt = (oid, file) => {
+    ch.w.gh["pr view 7"] = { ...live.pr(7, "Fix the tax"), headRefOid: oid };
+    ch.w.gh["api graphql"] = { data: { repository: { pullRequest: { ...ch.w.gh["api graphql"].data.repository.pullRequest, headRefOid: oid } } } };
+    ch.w.gh["pr diff"] = ch.patch(file, "x");
+  };
+
+  test("asked for once as the PR opens, with a 30 s limit, naming the project: the header shows a 12 px check and its words", async () => {
+    await opened();
+    expect(asks().map((r) => [r.args.join(" "), r.timeout])).toEqual([[`pr view -R github.com/a/b 7 --json ${FIELDS}`, 30000]]);
+    expect(shows()).toEqual(["Checks passed"]);
+    expect(iconOf("pr-checks")).toEqual([["svg", "mods/pr-review/check.svg"], ["size", 12]]);
+  });
+
+  test("then at most every 30 s while it shows; never while hidden or under the window, and once at once when back", async () => {
+    await opened();
+    let n = ch.w.runs.length;
+    await live.later(25000);
+    expect(numbers(n)).toEqual([]);
+    await live.later(5000);
+    expect(numbers(n)).toEqual(["7"]);
+    n = ch.w.runs.length;
+    await live.later(30000);
+    expect(numbers(n)).toEqual(["7"]);
+    for (const [hide, back] of [[() => { ch.w.hidden = true; }, () => { ch.w.hidden = false; }],
+      [() => { ch.w.saved["pr-review.window"] = "o9"; }, () => { ch.w.saved["pr-review.window"] = null; }]]) {
+      hide();
+      n = ch.w.runs.length;
+      await live.later(60000);
+      expect(numbers(n)).toEqual([]);
+      back();
+      await live.show();
+      expect(numbers(n)).toEqual(["7"]);
+    }
+  });
+
+  test("only for the open PR: another PR is asked for as it opens and then alone, and Compare branches asks for none", async () => {
+    await opened();
+    let n = ch.w.runs.length;
+    await live.press("rail-2");
+    expect(numbers(n)).toEqual(["8"]);
+    n = ch.w.runs.length;
+    await live.later(30000);
+    expect(numbers(n)).toEqual(["8"]);
+    await live.press("rail-0");
+    n = ch.w.runs.length;
+    await live.later(60000);
+    expect(numbers(n)).toEqual([]);
+  });
+
+  test("Refresh asks again at once; going back to a PR opened before waits out its 30 s", async () => {
+    await opened();
+    let n = ch.w.runs.length;
+    await live.press("pr-refresh");
+    expect(numbers(n)).toEqual(["7"]);
+    await live.press("rail-2");
+    n = ch.w.runs.length;
+    await live.press("rail-1");
+    expect(numbers(n)).toEqual([]);
+    await live.later(30000);
+    expect(numbers(n)).toEqual(["7"]);
+  });
+
+  test("a failed request shows nothing, clears what showed, and breaks nothing else", async () => {
+    await opened({ [HEALTH]: new Error("gh: HTTP 502") });
+    expect([shows(), said().includes("Fix the tax"), said().includes("Compare branches"), ch.view.cur.diffs.get(7).files.length]).toEqual([[], true, true, 2]);
+    ch.w.gh[HEALTH] = health();
+    await live.later(30000);
+    expect(shows()).toEqual(["Checks passed"]);
+    ch.w.gh[HEALTH] = new Error("gh: HTTP 502");
+    const n = ch.w.runs.length;
+    await live.later(30000);
+    expect([shows(), live.forge(n).some((l) => l.startsWith("pr list")), numbers(n)]).toEqual([[], true, ["7"]]);
+  });
+
+  test("a push while its checks load: the old head's result never shows on the new one, and the new one's shows once the diff has it", async () => {
+    const slow = ch.hold();
+    await opened({ [HEALTH]: slow });
+    headAt("new", "c.js");
+    await live.later(10000);
+    expect(ch.view.cur.diffs.get(7).at).toBe("new");
+    slow.answer(health("head"));
+    await live.show();
+    expect([ch.view.cur.diffs.get(7).health?.oid, shows()]).toEqual(["head", []]);
+    ch.w.gh[HEALTH] = health("newer", "MERGEABLE", [run("COMPLETED", "FAILURE")]); // a later push, its diff not read yet
+    await live.later(20000);
+    expect([numbers(0).length, ch.view.cur.diffs.get(7).health?.oid, shows()]).toEqual([2, "newer", []]);
+    headAt("newer", "d.js");
+    await live.later(5000);
+    expect(shows()).toEqual(["Checks failed"]);
+  });
+
+  test("only CONFLICTING shows Conflicts, with the PR's own base; UNKNOWN shows nothing", async () => {
+    await opened({ ...withBase("develop"), [HEALTH]: health("head", "CONFLICTING", []) });
+    expect(shows()).toEqual(["Conflicts with develop"]);
+    expect(iconOf("pr-conflicts")[0]).toEqual(["svg", "mods/pr-review/git-merge.svg"]);
+    for (const mergeable of ["UNKNOWN", "MERGEABLE"]) {
+      ch.w.gh[HEALTH] = health("head", mergeable, []);
+      await live.later(30000);
+      expect([mergeable, shows()]).toEqual([mergeable, []]);
+    }
+  });
+
+  test("a check state added after this was written, or no checks at all, shows nothing, never Checks passed", async () => {
+    await opened({ [HEALTH]: health("head", "MERGEABLE", [run("COMPLETED", "SUCCESS"), run("COMPLETED", "SOMETHING_NEW")]) });
+    expect(shows()).toEqual([]);
+    ch.w.gh[HEALTH] = health("head", "MERGEABLE", []);
+    await live.later(30000);
+    expect([shows(), byId(live.draw(), "pr-checks")]).toEqual([[], undefined]);
+  });
+
+  test("a base name's unseen characters are written out, in the words and in the tooltip", async () => {
+    const odd = { ...withBase("dev‮\nelop"), [HEALTH]: health("head", "CONFLICTING", []) };
+    await opened(odd);
+    expect(shows()).toEqual(["Conflicts with dev\\u202e\\nelop"]);
+    await opened(odd, { width: 900 });
+    expect(tips()).toContain("Conflicts with dev\\u202e\\nelop");
+  });
+
+  // The header's room is the panel less the 281 px list: under TIGHT (640) the icon alone, its words in its tooltip.
+  test.each([[920, false], [921, true]])("at a panel of %i, the header draws the words: %p", async (width, words) => {
+    await opened({ [HEALTH]: health("head", "CONFLICTING", [run("IN_PROGRESS")]) }, { width });
+    const both = ["Checks running", "Conflicts with main"];
+    expect([both.map((x) => said().includes(x)), both.map((x) => tips().includes(x))]).toEqual([[words, words], [!words, !words]]);
+    expect(iconOf("pr-checks")[0]).toEqual(["svg", "mods/pr-review/spinner.svg"]);
+  });
+
+  test("they sit on the header's first row, after the state chip", async () => {
+    await opened({ [HEALTH]: health("head", "CONFLICTING", [run("COMPLETED", "FAILURE")]) });
+    const row = all(live.draw()).find((e) => inside(e).some((c) => val(c, "id") === "pr-checks"));
+    expect(inside(row).map((c) => val(c, "id") ?? words(c).join(" "))).toEqual(["#7", "Fix the tax", "Open", "pr-checks", "pr-conflicts"]);
+    expect(iconOf("pr-checks")[0]).toEqual(["svg", "mods/pr-review/x.svg"]);
+  });
+
+  test("narrow, the PR's page shows them with their words", async () => {
+    await opened({ [HEALTH]: health("head", "CONFLICTING") }, { width: 700 });
+    expect(shows()).toEqual(["Checks passed", "Conflicts with main"]);
   });
 });

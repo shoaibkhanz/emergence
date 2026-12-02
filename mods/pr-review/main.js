@@ -20,6 +20,7 @@ import { railView } from "./rail-view.js";
 import { prView } from "./pr-view.js";
 import { changesView } from "./changes-view.js";
 import { logView } from "./log-view.js";
+import { askHealth } from "./health.js";
 
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
@@ -122,6 +123,7 @@ export default class PrReview extends View {
   poll(s, cx) {
     if (!s?.info) return;
     if (this.ticks++ % 6 === 0) this.loadPRs(s, cx, true);
+    askHealth(s, s.entry, s.diffs.get(s.entry), cx); // the open PR's checks, every 30 s
     this.sync(s, cx);
   }
 
@@ -428,6 +430,7 @@ export default class PrReview extends View {
     if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); }
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
+    askHealth(s, entry, d, cx, reload);
     if (s.diffs.has(entry) && !reload) return;
     d.loading = true;
     if (d.full) Object.assign(d, d.full); // never a commit's diff as the whole PR's while the new one loads
