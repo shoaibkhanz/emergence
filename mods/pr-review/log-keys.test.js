@@ -68,6 +68,7 @@ test("Esc closes a menu, then leaves the search, then steps out; while either is
 
 test.each(["reply-t1", "edit-1"])("with %s's box open in Pull requests, every log key, in a menu, in the search and not, a click and a release keep it all", async (button) => {
   const [kept, was] = await writing(button);
+  w.logGit = { status: status(2) };
   await pick("log");
   for (const open of [null, "log-filter-author", "log-search"]) {
     if (open === "log-search") key("/");
@@ -77,9 +78,11 @@ test.each(["reply-t1", "edit-1"])("with %s's box open in Pull requests, every lo
   }
   await press("log-filter-path");
   await show();
-  calls(byId(draw(), "pr-review"), "on_mouse_up").at(-1)[2]({}, cx); // a release, which on Pull requests can focus the comment box
   await click(ID(2));
+  calls(byId(draw(), "pr-review"), "on_mouse_up").at(-1)[2]({}, cx); // a release, which after a drag on Pull requests focuses the comment box
   expect([kept(), view.composer.log.filter(([what]) => what === "focus")]).toEqual([was, []]);
+  await click(WIP);
+  expect([view.tab, kept()]).toEqual(["changes", was]);
   await isBack(kept, was, button);
 });
 

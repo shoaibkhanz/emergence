@@ -73,10 +73,10 @@ test("the eighth place is dimmed, and stands for every lane after it", async () 
   expect(Math.max(...layers(rows()[9]).flatMap(([, path]) => path.ops.map(([, x]) => x).filter(Number.isFinite)))).toBe(11 + 7 * 14 + 3.5); // b9's dot, at the eighth place
 });
 
-test.each([["rows", "Lines aren't drawn for this many commits."], ["parents", "Lines aren't drawn for this many commits."], [null, null]])(
+test.each([["rows", "Lines aren't drawn for this many commits."], ["parents", "Lines aren't drawn for this many commits."], ["none", null]])(
   "past a line limit (%s) it says so; any filter but Branch only shows dots, saying nothing", async (plain, said) => {
     await open();
-    view.log.data.plain = plain;
+    view.log.data.plain = said && plain;
     expect(says().includes(said)).toBe(Boolean(said));
     view.setLog({ filter: { ...view.log.filter, author: "ann" } }, cx);
     await show();
