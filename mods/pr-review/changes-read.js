@@ -2,8 +2,9 @@
 // changes-view.js adds with its own.
 //
 // It never asks Git to change anything, and does nothing that `git status` and `git diff` wouldn't do in a terminal
-// there. READ and SAFE_DIFF say what's turned off. Git may still run filters the person has set up (Git LFS is one), and
-// download what's missing from a partial clone, or from a submodule that is one.
+// there. READ and SAFE_DIFF say what's turned off. Git may still run filters the person has set up (Git LFS is one),
+// new files' clean filter included, which a plain `git status` doesn't run, and download what's missing from a partial
+// clone, or from a submodule that is one.
 import { exec, focused, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
 import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine } from "./changes-lib.js";
