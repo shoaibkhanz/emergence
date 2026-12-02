@@ -19,6 +19,12 @@ const INK = { A: "done", D: "idle", M: "working", U: "blocked" }; // the theme's
 const URGENT = { blocked: "Needs you", working: "Working", done: "Done" }; // the most urgent first
 
 const pickerRows = (worktrees, open) => firstWith(worktrees, open, PICKER_ROWS);
+// The highlighted row: the worktree at path, or the open one if it's gone, else the first. A path, not an index: the
+// picker's re-read can add or take away rows above it.
+const pickIndex = (rows, path, open) => {
+  const at = rows.findIndex((w) => w.path === path);
+  return at >= 0 ? at : Math.max(0, rows.findIndex((w) => w.path === open));
+};
 
 // ---- drawing ----
 
@@ -48,9 +54,10 @@ export const changesView = {
     this.changesPane = diffPane(view, {
       // Changes' own. folder: the focused pane's, once it's asked about (null: ask again). asked: the last one checked, in
       // lanes.folder. home: what was found (topOf) in the folder homeOf, with any error since. pin: a chosen worktree.
-      // visit: the shown worktree while it's kept up to date. picking: the worktree picker is open.
+      // visit: the shown worktree while it's kept up to date. picking: the worktree picker is open. pickPath: its highlighted
+      // worktree's path.
       states: new Map(), lanes: { folder: newLane() }, folder: null, asked: null, home: null, homeOf: null, pin: null, visit: null,
-      picking: false, pickAt: 0, pickScroll: ScrollHandle.new(),
+      picking: false, pickPath: null, pickScroll: ScrollHandle.new(),
       // expand() would ask the forge for an uncommitted file's lines, or the branch being compared: no hidden lines here.
       canExpand: () => false,
       // Only the picked file is read, so there's no "All files" (the conversation's find has none either).
@@ -100,21 +107,23 @@ export const changesView = {
 
   worktreeKey(key, cx) {
     const c = this.changesPane, worktrees = pickerRows(c.cur.worktrees, c.cur.id.repo), n = worktrees.length;
+    const at = pickIndex(worktrees, c.pickPath, c.cur.id.repo);
     if (key === "escape") c.picking = false;
-    else if (key === "enter" && n) this.pickWorktree(worktrees[Math.min(c.pickAt, n - 1)], cx);
+    else if (key === "enter" && n) this.pickWorktree(worktrees[at], cx);
     else if ((key === "up" || key === "down") && n) {
-      c.pickAt = (Math.min(c.pickAt, n - 1) + (key === "down" ? 1 : n - 1)) % n;
-      c.pickScroll.scroll_to_item(c.pickAt);
+      const next = (at + (key === "down" ? 1 : n - 1)) % n;
+      c.pickPath = worktrees[next].path;
+      c.pickScroll.scroll_to_item(next);
     } else return false;
     return true;
   },
 
   toggleWorktrees(cx) {
-    const c = this.changesPane, { id, worktrees } = c.cur;
+    const c = this.changesPane, { id } = c.cur;
     c.picking = !c.picking;
     if (!c.picking) return;
     if (c.finding) c.closeFind();
-    c.pickAt = Math.max(0, pickerRows(worktrees, id.repo).findIndex((w) => w.path === id.repo));
+    c.pickPath = id.repo;
     this.handle.focus(); // for its keys
     this.readChanges("list", cx); // the worktrees there are now
   },
@@ -183,11 +192,11 @@ export const changesView = {
 
   worktreePicker(t, s) {
     const c = this.changesPane, all = agents(), where = panes(), tops = s.worktrees.map((w) => w.path);
-    const shown = pickerRows(s.worktrees, s.id.repo), more = s.treesTotal - shown.length;
+    const shown = pickerRows(s.worktrees, s.id.repo), more = s.treesTotal - shown.length, lit = pickIndex(shown, c.pickPath, s.id.repo);
     const row = (w, i) => {
       const here = agentsIn(w.path, s.id.machine, all, where, tops), state = Object.keys(URGENT).find((k) => here.some((a) => a.status === k));
       return h_flex().id(`changes-worktree-${i}`).h(ROW_H).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().tooltip(oneLine(w.path))
-        .when(i === Math.min(c.pickAt, shown.length - 1), (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
+        .when(i === lit, (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
         .on_click((_e, cx) => { this.pickWorktree(w, cx); cx.notify(); })
         .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(w.path === s.id.repo ? "✓" : ""))
         .child(this.treeIcon(t, s, w.path))
