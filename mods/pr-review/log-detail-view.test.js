@@ -97,21 +97,21 @@ test("details wait for the log's own read, one command at a time, never more tha
   expect([details(n), w.most <= 4, view.log.picked]).toEqual([["show", "holding", "diff"], true, ID(2)]);
 });
 
-test("an old answer never replaces a newer one: a read that's lost is ignored when it ends", async () => {
+test("an old answer never replaces a newer one: a read that's lost is ignored when its last command ends", async () => {
   await open({ show: "Old message\n" });
   const gate = hold();
-  w.logHold = (name) => (name === "show" ? gate : undefined);
-  await click(ID(2));
+  w.logHold = (name) => (name === "holding" ? gate : undefined);
+  await click(ID(2)); // its message is read, then it waits for its branches
   await later(36000);
   expect(detail()).toContain("Git didn't answer. Try again.");
   w.logHold = null;
-  w.logGit.show = ({ args }) => (args.includes("-s") ? "New message\n" : patch("x"));
+  w.logGit.show = "New message\n";
   await press("log-detail-retry");
-  expect(detail()).toContain("New message");
-  w.logGit.show = "Old message\n";
+  expect(detail()).toEqual(expect.arrayContaining(["New message", "On main"]));
+  w.logGit.holding = "refs/heads/old\0\n";
   gate.answer();
   await show();
-  expect([detail().includes("New message"), detail().includes("Old message")]).toEqual([true, false]);
+  expect([detail().includes("New message"), detail().includes("Old message"), detail().includes("On old")]).toEqual([true, false, false]);
 });
 
 test("the last 20 views are kept, across commits: an older one is read again", async () => {
