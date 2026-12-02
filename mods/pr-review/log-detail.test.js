@@ -113,7 +113,7 @@ test("holding: the first six branches and remote branches that have the commit, 
 
 test("compare: diff <ID> against the working tree, with READ; new files aren't compared, and it says so", async () => {
   const dir = repo("compare"), one = save(dir, { a: "1\n" }, "one");
-  save(dir, { a: "2\n" }, "two");
+  const two = save(dir, { a: "2\n" }, "two");
   put(dir, { a: "3\n" });
   const view = compare(one);
   expect(view.args.slice(view.args.indexOf("diff")).filter((arg) => !arg.startsWith("-"))).toEqual(["diff", one]);
@@ -122,6 +122,8 @@ test("compare: diff <ID> against the working tree, with READ; new files aren't c
   expect([shown(got), got.note, calls.find((args) => args.includes("diff")).at(-2)]).toEqual([[["a", "modified", ["-1", "+3"]]], null, one]);
   put(dir, { "new.txt": "x\n" });
   expect((await loadView(reader(dir), view)).note).toBe("New files aren't compared");
+  put(dir, { a: "2\n" });
+  expect(await loadView(reader(dir), compare(two))).toEqual({ say: "Only new files differ, and they aren't compared" });
 });
 
 test("every diff has SAFE_DIFF: a textconv, a diff driver and diff.external never run, and no notes are written; without them they do", async () => {
