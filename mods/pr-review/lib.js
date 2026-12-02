@@ -321,6 +321,7 @@ export function agentOnPR(pr, worktrees, agents) {
 // The PR's branch here, of refs ([{ ref, oid }] read here): its local branch, then origin's copy; only whole names count.
 export function branchesHere(pr, refs) {
   if (!ownBranch(pr)) return [];
+  // A limit: when origin is a fork and the forge is its parent, agent marks and this match origin's branch by name, as Compare branches does.
   return [`refs/heads/${pr.headRefName}`, `refs/remotes/origin/${pr.headRefName}`].flatMap((name) => refs.filter((r) => r.ref === name));
 }
 
