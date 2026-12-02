@@ -188,7 +188,7 @@ export const diffView = {
 
   // The new side has them: added files are whole already, deleted ones have none. A link or a submodule (mode) isn't
   // a file: its one line shows already, and reading it would follow the link. Nor is what's found there once the diff
-  // was read, if it isn't a regular file (notFile).
+  // was read, if it isn't a regular file, or isn't in a folder inside the repo's top (notFile).
   canExpand(f) { return !f.binary && !f.mode && !f.notFile && f.rows.length > 0 && f.status !== "added" && f.status !== "deleted"; },
   gapAt(f, at) { const g = gapBefore(f.rows, at); return g.to == null ? (f.lines ? f.lines.length - g.from + 1 : Infinity) : g.to - g.from + 1; },
   tailLeft(f) { return this.canExpand(f) && this.gapAt(f, f.rows.length) > 0; },

@@ -652,8 +652,9 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - **Caps.** The worktree picker draws at most 200 rows (`PICKER_ROWS`; the open worktree takes the last if it's past
   them), then "N more", which counts every worktree not drawn, kept or not. At most 1,000 worktrees are kept
   ("Showing the first 1,000 worktrees"), always including the open one, and 1,000 files ("Showing the first 1,000
-  files"). The highlight stays on the same worktree when the picker's re-read changes the list, or goes to the open
-  one if that one's gone. A status of more than about 10,000 rows (`MAX_NULS`) says "Too many changes to
+  files"). The highlight stays on the same worktree across any re-read of the list (every 10 s, and on file changes);
+  it moves to the open one if its worktree is gone or pushed out of the drawn rows, and is cleared, with Enter doing
+  nothing, if the open one is gone too (↑ and ↓ then start from the first drawn row). A status of more than about 10,000 rows (`MAX_NULS`) says "Too many changes to
   show here." A diff over 400,000 characters or 20,000 rows says "Too large to preview".
 
 ### Limits
