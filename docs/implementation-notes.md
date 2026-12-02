@@ -513,8 +513,7 @@ and has the limits about remotes, symbolic refs, submodules and inner worktrees:
 
 ## GitLab in Pull requests
 
-GitLab:
-`glab api --paginate --output ndjson` for reads (plain `--paginate` glues pages as `][`), no `--paginate` on writes;
+GitLab: `glab api --paginate --output ndjson` for reads (plain `--paginate` glues pages as `][`), no `--paginate` on writes;
 a line comment POSTs `position` as one JSON value with `old_line` and/or `new_line` (both on an unchanged line),
 base/start SHAs from the MR version its head belongs to (`versions`), and a range as `line_range` whose ends carry
 `old_line`/`new_line`, the line's type and its line code (`sha1(path)_<old>_<new>`, each number the line's place on
