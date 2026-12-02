@@ -26,7 +26,7 @@ const fields = (o) => Object.entries(o).flatMap(([k, v]) => [typeof v === "strin
 
 // { nwo: "owner/name", url: its web address, defaultBranch } — throws when the repo has no GitHub remote.
 export async function repoInfo(id) {
-  const r = JSON.parse(await run(id, ["repo", "view", "--json", "nameWithOwner,url,defaultBranchRef"]));
+  const r = JSON.parse(await run(id, ["repo", "view", "--json", "nameWithOwner,url,defaultBranchRef"], 30000));
   return { nwo: r.nameWithOwner, url: r.url, defaultBranch: r.defaultBranchRef?.name || null };
 }
 

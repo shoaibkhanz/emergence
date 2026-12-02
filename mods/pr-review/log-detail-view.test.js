@@ -1,10 +1,10 @@
 // A picked commit's details in the Git log, through the real init() and render(), with stand-in Git and gh
 // (log-live-setup.js, tabs-setup.js): what's read and when, what's drawn, and its actions.
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { w, view, cx, hold, begin, end } from "./changes-setup.js";
+import { w, view, cx, failed, hold, begin, end } from "./changes-setup.js";
 import { byId, val, words } from "../sidebar-setup.js";
 import { draw, key } from "./tabs-setup.js";
-import { ID, commits, status, patch, goLog, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
+import { ID, commits, status, patch, goLog, logExec, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
 import { READ } from "./git-read.js";
 
 beforeEach(begin);
@@ -183,6 +183,34 @@ test("one lookup at a time: one whose answer comes after a Refresh is dropped, a
   await show();
   expect([during, words(draw()).includes("#13"), words(draw()).includes("#12"), prList()]).toEqual([1, true, false, 2]);
 });
+
+// gh and glab's `repo view` held, as Herdr would run them: each ends once the clock passes the limit it was given, and
+// never without one. ghMost: the most gh running at once.
+let hung = [], ghNow = 0, ghMost = 0;
+async function limited(args, options, program) {
+  if (!w.hang || !["gh", "glab"].includes(program) || args[0] !== "repo") return logExec(args, options, program);
+  if (program === "gh") ghMost = Math.max(ghMost, ++ghNow);
+  try {
+    return await new Promise((done) => hung.push({ end: options.timeout ? Date.now() + options.timeout : Infinity, done }));
+  } finally { if (program === "gh") ghNow--; }
+}
+const expire = (all = false) => { const over = hung.filter(({ end }) => all || end <= Date.now()); hung = hung.filter((h) => !over.includes(h)); over.forEach(({ done }) => done(failed("timed out", 124))); };
+const seconds = async (n) => { for (let i = 0; i < n; i++) { await later(1000); expire(); } };
+
+test("a hung repo view: a lost lookup's gh has ended before a Refresh starts the next, so one gh runs at a time", async () => {
+  hung = []; ghNow = 0; ghMost = 0;
+  await open({}, { exec: limited });
+  w.hang = true;
+  view.refreshLog(cx); await show();
+  await seconds(36);
+  view.refreshLog(cx); await show();
+  await seconds(36);
+  view.refreshLog(cx); await show();
+  const most = ghMost;
+  expire(true);
+  await show();
+  expect([most, prList()]).toEqual([1, 1]);
+}, 60000);
 
 test("the forge lookup is for the worktree it was asked for, even if its task starts later", async () => {
   await open();

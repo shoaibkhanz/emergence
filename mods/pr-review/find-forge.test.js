@@ -13,8 +13,8 @@ const ANSWER = {
 };
 const INFO = { github: { nwo: "own/shop", url: "https://github.com/own/shop", defaultBranch: "main" }, gitlab: { nwo: "grp/shop", url: "https://gitlab.com/grp/shop", id: 7, defaultBranch: "trunk" } };
 const ASK = { git: ["git", [...SAFE, "remote", "get-url", "origin"], { cwd: "/r/shop", on: "box" }],
-  gh: ["gh", ["repo", "view", "--json", "nameWithOwner,url,defaultBranchRef"], { cwd: "/r/shop", on: "box", timeout: undefined }],
-  glab: ["glab", ["repo", "view", "-F", "json"], { cwd: "/r/shop", on: "box", timeout: undefined }] };
+  gh: ["gh", ["repo", "view", "--json", "nameWithOwner,url,defaultBranchRef"], { cwd: "/r/shop", on: "box", timeout: 30000 }],
+  glab: ["glab", ["repo", "view", "-F", "json"], { cwd: "/r/shop", on: "box", timeout: 30000 }] };
 
 // origin: the remote's address, or null when there's none. fails: the tools that fail, with what they say. Gives every
 // command started, in order.

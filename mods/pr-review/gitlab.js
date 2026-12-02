@@ -33,7 +33,7 @@ const send = async (id, info, method, endpoint, body, more = []) => JSON.parse((
 const mr = (n, rest = "") => (project) => `${project}/merge_requests/${n}${rest}`;
 
 export async function repoInfo(id) {
-  const r = JSON.parse(await run(id, ["repo", "view", "-F", "json"]));
+  const r = JSON.parse(await run(id, ["repo", "view", "-F", "json"], 30000));
   return { nwo: r.path_with_namespace, url: r.web_url, id: r.id, defaultBranch: r.default_branch || null };
 }
 
