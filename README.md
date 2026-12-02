@@ -33,6 +33,7 @@ It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod, its
 | A sub-agent says it's done, and you want proof | **⌘⇧A**, then open it: [every step, failure and file it edited](#agents-a) |
 | You have a question, but the agent is busy | **⌘⇧S** opens a [side chat](#side-chats-s) that knows its conversation; the agent keeps working |
 | An agent's branch or PR is ready | **⌘⇧R** [reviews it](#git-r), with inline comments, beside the agent's terminal |
+| You want every agent's branch and worktree in one picture | The [Git log](#git-r) draws them in one tree, uncommitted work included |
 | You're choosing a harness, model or skill | **⌘⇧U** compares their [cost, commits and clean runs](#usage-u) on your own work |
 | You're juggling tabs, agents and worktrees | **⌘E** [finds any of them](#jump-e) and shows what each agent is on; type "needs you" to see who's waiting |
 | Merged worktrees are piling up | **Clean up…** in the [sidebar](#sidebar) ticks them for you to delete |
@@ -114,13 +115,29 @@ first one's conversation as background. Nothing you type there reaches the origi
 
 ![The Git panel's Pull requests tab, in its own window](docs/images/prs.png)
 
-The Git button opens a panel with two tabs, **Changes** and **Pull requests**. It starts on Pull requests the first
-time, then on the tab you last used. ⌘⇧R opens it on Pull requests, switches to that tab, or closes the panel if
-that tab is already showing.
+The Git button opens a panel with three tabs, **Changes**, **Git log** and **Pull requests**. It starts on Pull
+requests the first time, then on the tab you last used. ⌘⇧R opens it on Pull requests, switches to that tab, or closes
+the panel if that tab is already showing. The Git log has no key of its own.
 
 **Changes** shows what a worktree hasn't committed: the focused terminal's worktree, or another from the picker at the
 top (which also says who's working in each), its changed files, and the picked file's diff with find (⌘F). It's
 read-only and works without GitHub or GitLab. To commit, use Herdr's own Changes (⌘⇧G), which commits every file.
+
+<!-- picture: Git log -->
+
+**Git log** draws every branch, remote branch, tag and worktree of that worktree's repo in one tree, newest first:
+1,000 commits, then **Load 1,000 more**, up to 10,000. The default branch keeps the first lane, and a merge is a ring.
+Each worktree with uncommitted work has a dashed "Uncommitted changes, N files" row on its own commit, with its agent's
+state; click it to open Changes there. Labels name branches (a checked-out one with its worktree's icon), remote
+branches, tags, the pull request a commit was merged as (GitHub only) and "Not pushed", and a small robot marks
+commits an agent co-authored. Filter by **Branch**, **Author** (or **With an agent**), **Date** and **Path**, or type
+text or a commit ID and **Go to**; only the Branch filter keeps the lines. Pick a commit for its message, the branches
+that have it and its changes, with a **Conflicts** view for a merge someone fixed by hand. Copy its ID, open it on
+GitHub or GitLab, or compare it with your files; ← and → go to its parent and child. In the panel, the log sits over
+the picked commit; under 760 px, one at a time. In its own window (⤢), a list beside the log has the worktrees,
+branches, open pull requests, remotes and tags, how far each is behind the default branch, and a mark on a worktree
+whose commits would conflict with it. It's read-only, works without GitHub or GitLab, and looks for changes every 5 s
+while it shows.
 
 On **Pull requests**, the sidebar keeps its two kinds of comparison apart. **Compare two branches**: pick both sides (`branch ▾ vs main ▾`),
 your uncommitted changes included when the first is the branch you're on. **Pull requests**: the repo's GitHub PRs
@@ -297,6 +314,7 @@ window or popup to the panel), and ctrl-h / ctrl-l move it between the terminal 
 | ← → · ↑ ↓ · Space · ↵ | sub-agent details | tabs · move · open a step · go to its agent |
 | ↑ ↓ · ← → · ↵ · Esc | panels | list · tabs · open · step back, then back to the terminal |
 | ⌘F · [ ] · ⌘\\ | Git: Pull requests | find · previous / next commit · hide / show the pull requests |
+| ↑ ↓ · ← → · ↵ · / or ⌘F | Git: Git log | move · parent / child · open · search |
 | ctrl-h · ctrl-l | side panel · terminal | to the terminal · into the side panel |
 | ctrl-h/j/k/l | terminals | between panes ([optional](#optional-ctrl-hjkl-between-panes)) |
 
@@ -314,7 +332,11 @@ model provider, and agents use the network as they normally do.
   transcript only while its details are open (never cached).
 - **Git**: Pull requests runs `git` and `gh` (or `glab`, by the repo's remote) in the focused repo; comments go through
   that forge's API. Changes runs only `git rev-parse` (in the focused terminal's folder), and `git status`, `git diff`
-  and `git worktree list` (in the worktree it shows), none of which asks Git to change anything.
+  and `git worktree list` (in the worktree it shows), none of which asks Git to change anything. Git log runs
+  `git worktree list`, `rev-parse`, `status`, `remote`, `log`, `rev-list`, `for-each-ref`, `symbolic-ref`, `show`, `diff`
+  and `hash-object` in that worktree's repo, and `gh` (or `glab`) for merged pull requests. Its window also lists open
+  ones, and runs `merge-tree` for the conflict marks. That can add unused objects to `.git`, so a pair of commits is
+  checked once (it remembers the last 200 pairs).
 - **Side chats**: `mods/side/side.py` finds the agent's session and starts a second agent from it, in a terminal
   `host.py` keeps ready. For Claude Code, pi and omp it writes the conversation to Herdr's `data/side/chats/` (the last
   20 are kept); for OpenCode it forks the session with `opencode api`.
