@@ -38,14 +38,16 @@ export function healthItems(h, at, base) {
   ];
 }
 
-// Asks for PR `entry`'s health (d its diff state) unless it was asked for in the last 30 s (force: Refresh) or still is.
-// A failed request shows nothing. abs: the clock may be set back.
-export function askHealth(s, entry, d, cx, force) {
-  if (typeof entry !== "number" || !d || d.healthBusy || (!force && Math.abs(Date.now() - d.healthAt) < HEALTH_MS)) return;
-  Object.assign(d, { healthBusy: true, healthAt: Date.now() });
+// Asks for PR `entry`'s health (d its diff state) unless it was asked for in the last 30 s (force: Refresh), or the
+// window (win) is still asking for one: a PR opened meanwhile is asked for by the next poll. A failed request shows
+// nothing. abs: the clock may be set back.
+export function askHealth(win, s, entry, d, cx, force) {
+  if (typeof entry !== "number" || !d || win.healthBusy || (!force && Math.abs(Date.now() - d.healthAt) < HEALTH_MS)) return;
+  win.healthBusy = true;
+  d.healthAt = Date.now();
   cx.spawn(async (cx) => {
     try { d.health = await s.api.prHealth(s.id, s.info, entry); } catch { d.health = null; }
-    d.healthBusy = false;
+    win.healthBusy = false;
     cx.notify();
   });
 }

@@ -244,6 +244,19 @@ describe("checks and conflicts on the open PR", () => {
     expect(shows()).toEqual(["Checks passed"]);
   });
 
+  test("one at a time for the window: while PR 7's is asked for, opening PR 8 waits, then asks for PR 8's own", async () => {
+    const slow = ch.hold();
+    await opened({ [HEALTH]: slow, "pr view 8 --json headRefOid": health("head", "CONFLICTING") });
+    const n = ch.w.runs.length;
+    await live.press("rail-2");
+    expect(numbers(n)).toEqual([]);
+    slow.answer(health("head", "MERGEABLE", [run("COMPLETED", "FAILURE")]));
+    await live.show();
+    expect([ch.view.cur.diffs.get(7).health?.checks, shows()]).toEqual(["failed", []]);
+    await live.later(5000);
+    expect([numbers(n), shows()]).toEqual([["8"], ["Checks passed", "Conflicts with main"]]);
+  });
+
   test("a failed request shows nothing, clears what showed, and breaks nothing else", async () => {
     await opened({ [HEALTH]: new Error("gh: HTTP 502") });
     expect([shows(), said().includes("Fix the tax"), said().includes("Compare branches"), ch.view.cur.diffs.get(7).files.length]).toEqual([[], true, true, 2]);
