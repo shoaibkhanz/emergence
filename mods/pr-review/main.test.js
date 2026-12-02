@@ -483,6 +483,33 @@ describe("agents on PRs, and Show in Git log", () => {
     expect(page).toContain("Open feat\\u202ex against ma\\u2066in in Compare branches, to swap them or pick another base");
   });
 
+  test("every PR title and login drawn, and each commit's and comment's, has its unseen characters written out", async () => {
+    const odd = "a\u202eb\u001bc\u2028d", out = "a\\u202eb\\u001bc\\u2028d", who = { login: `bo${odd}` }, at = "2026-12-01T10:00:00Z";
+    const note = (id) => ({ id: `c${id}`, databaseId: id, body: "Why?", author: who, createdAt: at });
+    const gh = { ...listing(ours(7, { title: `fix ${odd}`, author: who })), "for-each-ref": "", "api -H": ch.patch("a.js", "x"),
+      "pr view 7 --json commits": { commits: [{ oid: "1234567", messageHeadline: `one ${odd}`, authors: [who], committedDate: at }] },
+      "api graphql": { data: { repository: { pullRequest: { headRefOid: "head", body: "", createdAt: at, author: who, comments: { nodes: [note(1)] }, reviews: { nodes: [] },
+        reviewThreads: { nodes: [{ id: "t1", path: "a.js", diffSide: "RIGHT", line: 2, isResolved: true, comments: { nodes: [note(2)] } }] } } } } } };
+    const drawn = () => { const d = live.draw(); return [...live.says(), ...all(d).flatMap((e) => callsOf(e, "tooltip").map(([, t]) => t))]; };
+    await live.go({ gh });
+    const row = drawn();
+    await live.press("rail-1");
+    const page = drawn();
+    await live.press("talk-toggle");
+    const talk = drawn();
+    await live.press("commits-toggle");
+    const commits = drawn();
+    await live.press("commit-1234567");
+    const commit = drawn();
+    await live.go({ gh, width: 700 });
+    await live.press("rail-1");
+    const narrow = drawn(), every = [row, page, talk, commits, commit, narrow];
+    expect(every.flat().filter((x) => /[\u202e\u001b\u2028]/.test(x))).toEqual([]);
+    expect([row.includes(`fix ${out}`), row.some((x) => x.endsWith(` · by bo${out}`)), page.includes(`fix ${out}`), page.some((x) => x.startsWith(`bo${out} · `)),
+      page.includes(`bo${out}`), talk.includes(`bo${out}`), commits.includes(`one ${out}`), commits.some((x) => x.startsWith(`bo${out} · `)), commit.includes(`one ${out}`),
+      narrow.filter((x) => x === `fix ${out}`).length, narrow.some((x) => x.startsWith(`bo${out} · `))]).toEqual([true, true, true, true, true, true, true, true, true, 2, true]);
+  });
+
   test("a read of the branches here that started earlier never replaces one that started later", async () => {
     const first = ch.hold(), second = ch.hold();
     await live.go({ gh: { ...listing(ours(7)), "for-each-ref": first } });
