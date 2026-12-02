@@ -5,7 +5,7 @@ import { w, view, cx, kindOf, hold, begin, end } from "./changes-setup.js";
 import { READ } from "./git-read.js";
 import { calls, inside, byId, words } from "../sidebar-setup.js";
 import { did, draw, copy, key, header, ours } from "./tabs-setup.js";
-import { KEYS, writing, isBack, goLog, show, press, pick, later } from "./log-live-setup.js";
+import { KEYS, ID, writing, isBack, goLog, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -86,4 +86,37 @@ test("Refresh turns only while the log reads, never for Changes' or Pull request
   slow.answer();
   await show();
   expect(turns()).toBe(false);
+});
+
+const FEAT = "refs/heads/feat", BLANK = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
+test.each([["a listed commit", FEAT, ID(2), ID(2)], ["a commit that isn't listed", FEAT, ID(9), ID(1)], ["no commit", FEAT, null, ID(1)], ["no ref", null, ID(3), ID(3)]])(
+  "openLog from Pull requests, with %s: the worktree's pinned, its repo's filter is only that ref, the commit's picked, and nothing half-written is lost", async (_what, ref, oid, picked) => {
+    const [kept, was] = await writing("reply-t1");
+    view.openLog(view.cur, { ref, oid }, cx);
+    await show();
+    expect([view.tab, view.changesPane.pin?.root, view.log.filter, view.log.picked, logRan().includes("ids")]).toEqual(["log", "/r/shop", { ...BLANK, refs: ref ? [ref] : [] }, picked, Boolean(ref)]);
+    await isBack(kept, was, "reply-t1");
+  });
+
+test("openLog replaces the filter a repo already has, at once", async () => {
+  await goLog();
+  await pick("log");
+  view.setLog({ filter: { ...BLANK, author: "bo", text: "x" } }, cx);
+  await pick("changes");
+  view.openLog({ id: view.changesPane.cur.id }, { ref: FEAT, oid: null }, cx);
+  expect([view.tab, view.log.filter]).toEqual(["log", { ...BLANK, refs: [FEAT] }]);
+});
+
+test("openLog for another repo and machine, during a read of the old one: no command starts in the old one after it, and the new one is read with the ref", async () => {
+  await goLog();
+  await pick("log");
+  const slow = hold();
+  w.logHold = (name) => (name === "log" ? slow : undefined);
+  await press("pr-refresh");
+  const n = w.runs.length;
+  view.openLog({ id: { repo: "/r/other", machine: "box" } }, { ref: FEAT, oid: null }, cx);
+  w.logHold = undefined;
+  slow.answer();
+  await show();
+  expect([logRuns(n).filter(({ cwd, on }) => cwd !== "/r/other" || on !== "box"), logRan(n).includes("ids"), view.log.filter.refs, view.log.data.rows.length]).toEqual([[], true, [FEAT], 3]);
 });

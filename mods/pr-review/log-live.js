@@ -39,8 +39,9 @@ export const logLive = {
   // Once, in init(). logPane: the states, one for each machine and repo (the first worktree look lists, or the worktree
   // read if look has never worked), and which one each worktree read has (repoOf). looks: each worktree's last look.
   // read: what each repo's last read was for. asks: how many Refreshes. away: the log hasn't been drawn since it last looked.
+  // opening: openLog's filter and pick, until look has found that worktree's repo.
   initLog(cx) {
-    this.logPane = { states: new Map(), repoOf: new Map(), looks: new Map(), read: new Map(), run: null, asks: 0, away: true };
+    this.logPane = { states: new Map(), repoOf: new Map(), looks: new Map(), read: new Map(), run: null, asks: 0, away: true, opening: null };
     // The current repo's { filter, limit, picked, data, loading, error, lookError }, or null until look has found it.
     // data is readLog's answer with look's worktrees (null if look failed); lookError: why the last look failed.
     Object.defineProperty(this, "log", { get: () => this.logState(), configurable: true });
@@ -59,6 +60,24 @@ export const logLive = {
     if (!repo) return;
     this.logPut(repo, changes);
     this.logWake(cx);
+  },
+
+  // Shows the log of s's worktree (s.id: { repo, machine }), with only `ref` (a full ref name) in its filter, or none, and
+  // `oid` picked, or the first commit if it isn't listed. Call it from an event, or after a task's first real wait: a pin
+  // can ask for a redraw. The pin comes before the tab shows, so the old worktree isn't read.
+  openLog(s, { ref, oid }, cx) {
+    const { repo, machine = null } = s.id;
+    this.logPane.opening = { root: keyOf({ repo, machine }), filter: { ...BLANK, refs: ref == null ? [] : [ref] }, picked: oid ?? null };
+    this.logOpen();
+    this.pinWorktree({ root: repo, machine }, cx);
+    this.pickTab("log", cx);
+  },
+
+  logOpen() {
+    const lp = this.logPane, { opening } = lp, repo = opening && lp.repoOf.get(opening.root);
+    if (!repo) return;
+    lp.opening = null;
+    this.logPut(repo, { filter: opening.filter, picked: opening.picked });
   },
 
   // Refresh and Try again: look and read again, even if nothing has changed. A read that's running is dropped.
@@ -151,6 +170,7 @@ export const logLive = {
     if (was && was !== repo && !lp.states.has(repo)) lp.states.set(repo, lp.states.get(was)); // its filter goes with it
     lp.repoOf.set(root, repo);
     this.logPut(repo, { lookError: error });
+    this.logOpen();
     cx.notify();
   },
 
