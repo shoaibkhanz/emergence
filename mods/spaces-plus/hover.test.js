@@ -1,7 +1,7 @@
 // The card beside a row: when it opens and closes, its reads, and what's drawn (hover-setup.js says how these work).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { stand } from "../stand-ins.js";
-import { READ } from "./git-read.js";
+import { READ, isMergeCheck } from "./git-read.js";
 import * as lib from "./lib.js";
 import { BOUNDS, CLEAN, OTHERS, SHOP, SPACES, TIP, WT, all, arrive, at, booked, calls, card, cardRow, cx, draw, facts, gone,
   having, inside, key, move, moveTo, now, open, pass, point, popup, pressARow, reads, reply, root, rowOf, saved, shut,
@@ -489,21 +489,22 @@ describe("reads", () => {
     await pass(8000);
     draw();
     expect([Math.max(...places), cardRow()]).toEqual([1, "space-checkout"]); // never two places' commands at once
-    expect(world.execs.filter((e) => e.cwd === "/r/shop" && e.args[0] === "merge-tree").length).toBe(fail ? 0 : 2);
+    expect(world.execs.filter((e) => e.cwd === "/r/shop" && isMergeCheck(e.args)).length).toBe(fail ? 0 : 2);
   });
-  test("a command may take 5 s, but the conflict check, whose answer is kept, has Herdr's own limit", async () => {
+  test("a command may take 5 s, but the conflict check's merge-tree, whose answer is kept, has Herdr's own limit", async () => {
     facts["/r/checkout"] = { behind: 2, merge: 1 };
     await open("checkout");
-    const limits = (conflict) => world.execs.filter((e) => (e.args[0] === "merge-tree") === conflict).map((e) => e.timeout);
-    expect([limits(true), limits(false)]).toEqual([[undefined, undefined], Array(8).fill(5000)]);
+    const limits = (conflict) => world.execs.filter((e) => isMergeCheck(e.args) === conflict).map((e) => e.timeout);
+    expect([limits(true), limits(false)]).toEqual([[undefined, undefined], Array(9).fill(5000)]); // hash-object is one of the 9
+    expect(world.execs.filter((e) => e.args[0] === "hash-object").length).toBe(1);
   });
   test("only merge-tree, in both calls of a check, never downloads; no other command has that option", async () => {
     facts["/r/checkout"] = { behind: 2, merge: 1 };
     await open("checkout");
-    const merges = world.execs.filter((e) => e.args[0] === "merge-tree");
+    const merges = world.execs.filter((e) => isMergeCheck(e.args));
     expect(merges.length).toBe(2);
     expect(world.execs.filter((e) => e.lazy).length).toBe(2);
-    expect(world.execs.every((e) => e.lazy === (e.args[0] === "merge-tree"))).toBe(true);
+    expect(world.execs.every((e) => e.lazy === isMergeCheck(e.args))).toBe(true);
   });
   test("a read that fails at once frees its place", async () => {
     facts["/r/shop"] = { fail: true };
@@ -516,7 +517,7 @@ describe("reads", () => {
     await open("checkout");
   });
   test("conflict checks: once for a pair of commits in a repo, each machine and repo has its own, and only 50 of those are kept", async () => {
-    const same = { head: "h", behind: 2, merge: 1 }, checks = () => world.execs.filter((e) => e.args[0] === "merge-tree" && e.args.includes("--quiet")).map((e) => e.cwd);
+    const same = { head: "h", behind: 2, merge: 1 }, checks = () => world.execs.filter((e) => isMergeCheck(e.args) && e.args.includes("--quiet")).map((e) => e.cwd);
     Object.assign(facts, { "/r/checkout": same, "/w/tax": same, "/r/hotfix": same, "/r/api": { ...same, merge: 129 }, "/r/site": same });
     await open("api"); // its Git is too old to check, which isn't an answer for the others
     expect(card()).toContain("2 behind main");
@@ -533,7 +534,7 @@ describe("reads", () => {
   });
   describe("a conflict check that ends with 128 isn't kept", () => {
     const missing = { head: "h", behind: 2, merge: 128 };
-    const checks = (cwd) => world.execs.filter((e) => e.args[0] === "merge-tree" && e.args.includes("--quiet") && (!cwd || e.cwd === cwd)).length;
+    const checks = (cwd) => world.execs.filter((e) => isMergeCheck(e.args) && e.args.includes("--quiet") && (!cwd || e.cwd === cwd)).length;
     test("it runs once for each read of its row and never loops, and an answer is kept", async () => {
       facts["/r/checkout"] = missing;
       await open("checkout");

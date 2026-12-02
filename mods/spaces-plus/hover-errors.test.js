@@ -3,6 +3,7 @@
 // everything works for a new arrival.
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { stand } from "../stand-ins.js";
+import { isMergeCheck } from "./git-read.js";
 import { arrive, at, booked, card, cardRow, cx, draw, facts, gone, move, now, open, pass, point, popup, pressARow, quiet, reads, rowOf,
   shut, tick, val, view, wait, watcher, world, zero, start, stop } from "./hover-setup.js";
 
@@ -93,13 +94,14 @@ describe("and", () => {
       if (bad && args.includes("--quiet") && args.includes("merge-tree")) await new Promise((r) => wait(1000, r, true));
       return exec(c, args, o);
     };
-    const merges = () => world.execs.filter((e) => e.args[0] === "merge-tree").length;
+    const merges = () => world.execs.filter((e) => isMergeCheck(e.args)).length;
     arrive("checkout");
     await pass(1000);
     expect([view.hovered, [...view.answers.values()].map((a) => Boolean(a.failed)), view.reading.size, merges()]).toEqual([null, [true], 1, 0]); // the first merge-tree is held in the stand-in, not yet recorded
     const { length } = world.execs;
     await pass(1000);
-    expect([view.reading.size, merges(), world.execs.slice(length).map((e) => e.args[0])]).toEqual([0, 2, ["merge-tree", "merge-tree"]]);
+    expect([view.reading.size, merges(), world.execs.slice(length).map((e) => e.args[1])]).toEqual([0, 2, ["merge-tree", "merge-tree"]]);
+    expect(world.execs.slice(length).every((e) => isMergeCheck(e.args))).toBe(true);
     bad = false;
     await pass(11000); // the failed answer has got too old
     await open("checkout");

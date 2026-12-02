@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { stand } from "../stand-ins.js";
 import { cardParts, readHover, readArgs } from "./git-hover.js";
-import { defaultBase } from "./git-read.js";
+import { defaultBase, isMergeCheck } from "./git-read.js";
 import { arrive, card as shown, cx, draw, key, pass, rowOf, start, stop, val, view, world } from "./hover-setup.js";
 
 // READ as it was at 9b949c1, and with no download guard: what the new reads are compared with.
@@ -38,7 +38,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms).unref());
 // Runs the card's Git commands in a folder, with the given way of building a command's arguments. `codes` gets how each
 // conflict check's first part ended.
 const reader = (cwd, build = readArgs, codes = []) => (args) => new Promise((resolve, reject) => execFile("git", build(args), { cwd, env: ENV, maxBuffer: 1 << 24, timeout: LIMIT }, (err, stdout) => {
-  if (args[0] === "merge-tree" && args.includes("--quiet")) codes.push(err ? err.code : 0);
+  if (isMergeCheck(args) && args.includes("--quiet")) codes.push(err ? err.code : 0);
   if (!err) return resolve({ code: 0, stdout });
   typeof err.code === "number" ? resolve({ code: err.code, stdout }) : reject(err);
 }));
@@ -217,6 +217,46 @@ for (const filter of ["blob:none", "tree:0"]) for (const clean of [false, true])
     }
   }, 60000);
 }
+
+// A repo whose feature branch is behind main and conflicts in a.txt and b.txt. The person's own config (the repo's
+// .git/config) sets up a merge driver, and `attributes` names it: in the committed .gitattributes, in one only in the
+// work tree, or in .git/info/attributes. format: the repo's hash.
+const DRIVER = "*.txt merge=pick\n";
+function withDriver(name, attributes, format) {
+  const dir = base(name), top = join(dir, "repo");
+  mkdirSync(top);
+  git(top, "init", "-q", `--object-format=${format}`);
+  if (attributes === "committed") put(join(top, ".gitattributes"), DRIVER);
+  const both = (text) => { put(join(top, "b.txt"), `${text}\n`); commit(top, "a.txt", `${text}\n`, text); };
+  both("base");
+  git(top, "checkout", "-q", "-b", "feature");
+  both("feature");
+  git(top, "checkout", "-q", "main");
+  both("main");
+  git(top, "checkout", "-q", "feature");
+  if (attributes === "work tree") put(join(top, ".gitattributes"), DRIVER);
+  if (attributes === "info") put(join(top, ".git", "info", "attributes"), DRIVER);
+  git(top, "config", "merge.pick.driver", `${program(dir, "p-merge")} %O %A %B`);
+  return { dir, top };
+}
+const noAttrSource = (args) => readArgs(args).filter((a) => !a.startsWith("--attr-source="));
+for (const attributes of ["committed", "work tree"]) for (const format of ["sha1", "sha256"]) {
+  testCheck(`a merge driver of the person's own, named by a repo's .gitattributes (${attributes}, ${format}): it never runs, nothing is written and the conflict shows; without --attr-source it runs`, async () => {
+    const { dir, top } = withDriver(`driver-${attributes.replace(" ", "-")}-${format}`, attributes, format);
+    const before = snap(top), topTime = lstatSync(top).mtimeMs;
+    expect(await card(top)).toMatchObject({ branch: "feature", behind: 1, conflict: { files: 2 } });
+    const changed = changes(before, snap(top)).filter((p) => !p.startsWith(join(".git", "objects")));
+    expect([ran(dir), changed, lstatSync(top).mtimeMs === topTime]).toEqual([[], [], true]);
+    expect(await card(top, noAttrSource)).toMatchObject({ behind: 1, conflict: null }); // the control: the driver's answer
+    expect([ran(dir).length > 0, lstatSync(top).mtimeMs === topTime]).toEqual([true, false]); // its .merge_file_* came and went
+  }, 60000);
+}
+// A known limit: the empty tree only replaces the repo's .gitattributes, so .git/info/attributes still names a driver.
+testCheck("a known limit: a merge driver named in .git/info/attributes, the person's own file, still runs in the check", async () => {
+  const { dir, top } = withDriver("driver-info", "info", "sha1");
+  expect(await card(top)).toMatchObject({ behind: 1, conflict: null });
+  expect(ran(dir).length).toBeGreaterThan(0);
+}, 60000);
 
 // The same answers as the reads at 9b949c1 gave, whole, in the usual places.
 function ordinary(name) {
