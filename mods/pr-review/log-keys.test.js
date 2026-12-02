@@ -280,3 +280,18 @@ test("the branches are read in the same run, after the log; one that fails leave
   await show();
   expect([view.log.data.rows.map(({ oid }) => oid), view.log.data.branches.length]).toEqual([[ID(6)], 4]);
 });
+
+test("the first read shows its rows before it reads the branches, still loading; the Branch menu waits, and a pick in between stays", async () => {
+  const slow = hold();
+  await goLog();
+  w.logGit = { branches: BRANCHES };
+  w.logHold = (name) => (name === "branches" ? slow : undefined);
+  await pick("log");
+  expect([view.log.data?.rows.map(({ oid }) => oid), view.log.loading, view.log.data?.branches]).toEqual([[ID(1), ID(2), ID(3)], true, null]);
+  await click(ID(2));
+  await press("log-filter-branch");
+  expect(menu()).toContain("Loading the branches…");
+  slow.answer();
+  await show();
+  expect([picked(), view.log.loading, view.log.data.branches.length, menu().includes("feat")]).toEqual([ID(2), false, 4, true]);
+});

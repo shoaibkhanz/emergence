@@ -87,7 +87,7 @@ export const logMenus = {
   logMenu(t, log) {
     const name = this.logUi.menu, items = this.logItems(name, log);
     const hint = { author: "Matches part of a name or email, ignoring case.", path: "A path from the worktree's top, exactly as typed. Enter sets it.",
-      branch: log.data.branches ? null : log.data.branchError ?? "Branches show once the log is read again." }[name];
+      branch: log.data.branches ? null : log.loading ? "Loading the branches…" : log.data.branchError ?? "Branches show once the log is read again." }[name];
     const rows = items.flatMap((it, i) => [
       ...(it.group && it.group !== items[i - 1]?.group ? [div().px(12).pt(8).pb(2).text_size(11).text_color(t.dim).child(it.group)] : []),
       h_flex().id(`log-menu-${i}`).h(28).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().hover((x) => x.bg(t.hover))
