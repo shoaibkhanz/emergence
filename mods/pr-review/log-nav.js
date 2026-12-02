@@ -88,6 +88,13 @@ export const logNav = {
     return level !== "list" && this.detailWanted() ? level : "list";
   },
 
+  // A log row's width: the panel's, or the window's less the list and the details beside the log, and their borders.
+  logRowWidth() {
+    if (this.panel) return (this.width ?? NARROW) - 2;
+    const layout = this.logLayout(), side = layout === "three" && this.detailWanted() ? DETAILS_W : 0;
+    return this.W - 2 - (layout === "three" || layout === "two" ? LIST_W + 1 + side : 0);
+  },
+
   navShows() { return !this.panel && ["three", "two", "list"].includes(this.logLayout()) && this.logWanted(); },
 
   // Back from a file to its commit, and from a commit to the list, closing the diff's find: it's drawn only with the

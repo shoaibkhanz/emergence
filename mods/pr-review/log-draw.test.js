@@ -111,11 +111,60 @@ test("subjects, names and paths are one line: cut first, then control characters
 test("labels never hide the subject completely, and a commit with an agent has the bot mark", async () => {
   await open({ log: () => commit([ID(1), [], "HEAD -> refs/heads/main, refs/heads/a, refs/heads/b, tag: refs/tags/v1", "s", "ann", AT, "Claude <c@x>"]) });
   const [tree, subject, labels, author] = parts(rows()[0]);
-  expect([val(subject, "min_w"), val(labels, "min_w"), calls(labels, "overflow_hidden").length, val(tree, "w")]).toEqual([48, 0, 1, 22]);
+  expect([val(subject, "min_w"), val(labels, "min_w"), calls(labels, "overflow_hidden").length, val(tree, "w")]).toEqual([521, 0, 1, 22]);
   expect([words(labels), all(author).some((e) => e.calls?.[0][1] === "mods/pr-review/bot.svg")]).toEqual([["main", "a", "b", "+1"], true]);
 });
 
-const DARK = new Proxy({}, { get: (_t, k) => (k === "background" ? "#0b0b0c" : "#808080") });
+// A row's text room is its width less the tree (22 px for one lane), 12 px at the right, four 8 px gaps, the author's
+// 62 and the age's 28: 1,400 → 1,242; 370 → 212. The subject keeps half of it, and never under 120 px.
+const MANY = "HEAD -> refs/heads/main, refs/heads/a, refs/heads/b, tag: refs/tags/v1";
+const chips = (labels) => inside(labels).map((chip) => ({ text: words(chip)[0], cap: val(inside(chip).find((e) => calls(e, "max_w").length), "max_w") ?? null, tip: val(chip, "tooltip") }));
+test.each([[1400, ["s", "main", "a", "b", "+1", "ann", "2h"], 621, [160, 160, 160, 160]], [370, ["s", "main", "+3", "ann", "2h"], 120, [27, 14]]])(
+  "at %d px a row draws its subject, the labels that fit, author and age, in that order", async (width, drawn, floor, caps) => {
+    await open({ log: () => commit([ID(1), [], MANY]) });
+    Object.assign(view, { width });
+    const row = rows()[0], [, subject, labels] = parts(row);
+    expect([words(row), val(subject, "min_w"), chips(labels).map(({ cap }) => cap)]).toEqual([drawn, floor, caps]);
+    expect(chips(labels).at(-1).tip).toBe(width === 370 ? "a\nb\nv1" : "v1");
+  });
+
+test("in a narrow row a long label list ends in +N, whose tooltip lists the rest written out, and the last label that fits shrinks", async () => {
+  const names = ["first-long-branch-name-here-for-sure", "b\u0001", "c", "d", "e", "f"];
+  await open({ log: () => commit([ID(1), [], `HEAD -> refs/heads/main, ${names.map((n) => `refs/heads/${n}`).join(", ")}`]) });
+  Object.assign(view, { width: 370 });
+  expect(chips(parts(rows()[0])[2]).map(({ text }) => text)).toEqual(["main", "+6"]);
+  expect(chips(parts(rows()[0])[2]).at(-1).tip).toBe(["first-long-branch-name-here-for-sure", "b\\u0001", "c", "d", "e", "f"].join("\n"));
+  Object.assign(view, { width: 600 }); // text room 442: the subject keeps 221, main takes 55 of the rest, then the long name shrinks
+  const shrunk = chips(parts(rows()[0])[2]);
+  expect(shrunk.map(({ text, cap }) => [text, cap])).toEqual([["main", 27], [names[0], 104], ["+5", 14]]);
+});
+
+test("at 370 px with five lanes, as in the demo, a row has room for its subject and only +N", async () => {
+  await open({ status: status(2) }, { agents: [{ address: "a1", pane: "p1", status: "working" }], panes: [{ pane: "p1", cwd: "/r/shop/src" }] });
+  Object.assign(view, { width: 370 });
+  view.log.data.lanes = view.log.data.lanes.map(() => ({ at: 4, pieces: [], more: false })); // the tree is 78 px: text room 156
+  const [wip, top] = rows();
+  expect([words(wip), val(parts(wip)[1], "min_w"), chips(parts(wip)[2]).map(({ tip }) => tip)]).toEqual([["Uncommitted changes, 2 files", "+1", "", ""], 120, ["main"]]);
+  expect(words(top).slice(1, -2)).toEqual(["+1"]);
+});
+
+test("a row's width is the panel's, or the window's less the list and the details beside the log", async () => {
+  await open();
+  Object.assign(view, { width: 370 });
+  expect(view.logRowWidth()).toBe(368);
+  Object.assign(view, { panel: false, W: 900 });
+  expect(view.logRowWidth()).toBe(900 - 2 - 225);
+  Object.assign(view, { W: 700 });
+  expect(view.logRowWidth()).toBe(698);
+});
+
+test("fitLabels: labels that fit are given back as they are; with no room for even +N, none are drawn", async () => {
+  const { fitLabels } = await import("./log-draw.js");
+  const labels = [{ icon: "tag", text: "v1", strong: false, state: null, title: "refs/tags/v1" }];
+  expect([fitLabels(labels, 1000)[0] === labels[0], fitLabels(labels, 20), fitLabels([], 0)]).toEqual([true, [], []]);
+});
+
+const DARK = new Proxy({},{ get: (_t, k) => (k === "background" ? "#0b0b0c" : "#808080") });
 const LIGHT = new Proxy({}, { get: (_t, k) => ({ background: "#ffffff", foreground: "#111111", ansi4: "#2222aa", ansi5: "#aa22aa", ansi6: "#22aaaa" })[k] ?? "#808080" });
 test.each([[280, DARK, "#d6d6da"], [360, LIGHT, "#111111"], [640, DARK, "#d6d6da"], [1400, LIGHT, "#111111"]])(
   "at %d px, the lanes take the theme's colours", async (width, theme, first) => {

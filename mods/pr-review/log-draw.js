@@ -63,22 +63,56 @@ function tree(row, lane, above, colors, width) {
 
 // A tooltip: one line, or a list of them, each as shown() draws it, so a newline inside one is written out.
 export const tip = (lines) => [lines].flat().map(shown).join("\n");
-const chip = (t, { icon: name, text, strong, state, title }) => h_flex().h(20).px(6).gap(4).flex_none().items_center().rounded(6).bg(t.raised)
+const TEXT_MAX = 160, TEXT_MIN = 40; // a label's text at most, and at least when it shrinks to fit
+const chip = (t, { icon: name, text, strong, state, title, cap = TEXT_MAX }) => h_flex().h(20).px(6).gap(4).flex_none().items_center().rounded(6).bg(t.raised)
   .text_size(11).text_color(strong ? t.foreground : t.muted).tooltip(tip(title))
   .when(Boolean(name), (el) => el.child(icon(name).size(12).flex_none()))
-  .child(div().max_w(160).truncate().child(shown(text)))
+  .child(div().max_w(cap).truncate().child(shown(text)))
   .when(Boolean(state), (el) => el.child(mark(t, state)));
 
-// One row, with no handlers (the list has on_item_click). at: { colors, width, now, picked, above: the row above and its
-// lane, labels: this row's }.
-export function logRow(t, row, lane, { colors, width, now, picked, above, labels }) {
+// A chip's width, from its padding, icon and mark, and a guess at its text's: 0.6em of 11 px a character.
+// ponytail: wide (CJK) glyphs run past the guess. Where labels are fitted, their text is cut by its max_w; where all
+// fit as they are, the last chip can run past the row's room, and the labels' box cuts it.
+const textW = (text) => Math.min(TEXT_MAX, Math.ceil(shown(text).length * 6.6));
+const frameW = ({ icon: name, state }) => 12 + (name ? 16 : 0) + (state ? 4 + (state === "blocked" ? 7 : 12) : 0);
+const plus = (texts) => ({ icon: null, text: `+${texts.length}`, strong: false, state: null, title: texts, cap: textW(`+${texts.length}`) });
+const chipW = (l) => frameW(l) + (l.cap ?? textW(l.text));
+const allW = (labels) => labels.reduce((n, l) => n + chipW(l), 0) + 4 * Math.max(0, labels.length - 1); // 4 px apart
+
+// The labels that fit in `room` px, whole, in order: when they don't all fit, as many as do (the last can shrink to
+// TEXT_MIN), then "+N" with the rest, after any labelsOf already put there. Each is then given its text's width as its
+// cap, so none is wider than counted.
+export function fitLabels(labels, room) {
+  if (allW(labels) <= room) return labels;
+  const more = labels.at(-1)?.icon === null ? [labels.at(-1).title].flat() : [];
+  const own = more.length ? labels.slice(0, -1) : labels, out = [];
+  const tail = (from) => { const rest = [...own.slice(from).map(({ text }) => text), ...more]; return rest.length ? [plus(rest)] : []; };
+  for (const [i, l] of own.entries()) {
+    const free = room - allW([...out, { ...l, cap: 0 }, ...tail(i + 1)]);
+    if (free < Math.min(TEXT_MIN, textW(l.text))) break;
+    out.push({ ...l, cap: Math.min(textW(l.text), free) });
+    if (free < textW(l.text)) break; // it shrank: the rest go in "+N"
+  }
+  const drawn = [...out, ...tail(out.length)];
+  return allW(drawn) <= room ? drawn : out;
+}
+
+// What's left of a row's width for its subject and labels: less the tree, 12 px at the right, four 8 px gaps, the
+// author's 62 and the age's 28. The subject keeps half of it, and never under 120 px while there's that much.
+const FIXED = 12 + 4 * 8 + 62 + 28;
+const subjectFloor = (room) => Math.min(room, Math.max(room / 2, 120));
+
+// One row, with no handlers (the list has on_item_click). at: { colors, width (the tree's), rowWidth, now, picked,
+// above: the row above and its lane, labels: this row's }.
+export function logRow(t, row, lane, { colors, width, rowWidth, now, picked, above, labels: all }) {
   const merge = !row.uncommitted && row.parents.length > 1;
   const subject = row.uncommitted ? `Uncommitted changes, ${row.files} file${row.files === 1 ? "" : "s"}` : shown(row.subject);
+  const room = Math.max(0, rowWidth - width - FIXED), floor = subjectFloor(room), labels = fitLabels(all, room - floor);
   return h_flex().w_full().h(ROW_H).flex_none().pr(12).gap(8).items_center().when(!row.elsewhere, (el) => el.cursor_pointer())
     .when(picked, (el) => el.bg(t.selected)).hover((el) => el.bg(picked ? t.selected : t.hover))
     .tooltip(row.uncommitted ? tip([subject, row.path]) : tip([row.subject, `${row.author} · ${row.at}`, row.oid]))
     .child(tree(row, lane, above, colors, width))
-    .child(div().flex_1().min_w(48).truncate().text_color(merge || row.uncommitted ? t.muted : t.foreground).child(subject))
+    .child(div().flex_1().min_w(floor).truncate().text_color(merge || row.uncommitted ? t.muted : t.foreground).child(subject))
     .child(h_flex().flex_shrink(1).min_w(0).gap(4).overflow_hidden().children(labels.map((l) => chip(t, l))))
     .child(h_flex().w(62).flex_none().gap(4).items_center().text_size(12).text_color(t.muted)
       .when(Boolean(row.agents?.length), (el) => el.child(icon("bot").size(12).flex_none().text_color(t.dim)))

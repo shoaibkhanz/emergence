@@ -133,7 +133,7 @@ export const logView = {
   logList(t, log, states) {
     const { rows, lanes, unpushed, worktrees } = log.data, lu = this.logUi;
     const known = (worktrees ?? []).filter(({ files }) => files !== null);
-    const at = { colors: laneColors(t), width: treeWidth(lanes), now: Date.now() }, merged = this.logMerged();
+    const at = { colors: laneColors(t), width: treeWidth(lanes), rowWidth: this.logRowWidth(), now: Date.now() }, merged = this.logMerged();
     const prs = (this.logDetails.forges.get(this.logRepo())?.open ?? []).map(({ number, headRefOid }) => ({ number, oid: headRefOid }));
     const picked = rows.findIndex(({ oid }) => oid === log.picked);
     const draw = ({ start, end }) => {
