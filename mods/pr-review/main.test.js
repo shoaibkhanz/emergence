@@ -391,6 +391,19 @@ describe("agents on PRs, and Show in Git log", () => {
     expect([ch.view.tab, ch.view.log.filter.refs, ch.view.log.picked]).toEqual(["log", [REMOTE], lg.ID(3)]);
   });
 
+  test("with lines selected, which holds the diff at its head, it still opens at the PR's newest head", async () => {
+    await lg.goLog({ gh: { ...listing(ours(7, { headRefOid: lg.ID(2) })), "for-each-ref": `${lg.ID(2)} ${REMOTE}\n` } });
+    await lg.press("rail-1");
+    ch.view.cur.sel = { fi: 0, anchor: 1, focus: 1 };
+    const pull = ch.w.gh["api graphql"].data.repository.pullRequest;
+    Object.assign(ch.w.gh, listing(ours(7, { headRefOid: lg.ID(3) })), { "for-each-ref": `${lg.ID(3)} ${REMOTE}\n${lg.ID(2)} refs/heads/feat/tax\n`,
+      "api graphql": { data: { repository: { pullRequest: { ...pull, headRefOid: lg.ID(3) } } } } });
+    await lg.later(30000);
+    expect([ch.view.cur.prs[0].headRefOid, ch.view.cur.diffs.get(7).at]).toEqual([lg.ID(3), lg.ID(2)]);
+    await lg.press("pr-log");
+    expect([ch.view.tab, ch.view.log.filter.refs, ch.view.log.picked]).toEqual(["log", [REMOTE], lg.ID(3)]);
+  });
+
   // The branch here isn't at the PR's head: one Git read asks which of its refs hold the head commit.
   const behind = (answer, more) => lg.goLog({ gh: { ...listing(ours(7, { headRefOid: lg.ID(3), ...more })), "for-each-ref": `${lg.ID(2)} ${REMOTE}\n${lg.ID(1)} refs/heads/feat/tax\n`, "for-each-ref --contains": answer } });
   test("with the branch here past the PR's head, it opens the log at the head, filtered by origin's copy if that holds it", async () => {
