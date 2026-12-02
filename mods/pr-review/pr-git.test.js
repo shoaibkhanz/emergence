@@ -1,7 +1,7 @@
 // Pull requests' own Git commands (ui.js git), each as PR review really runs it, with real Git in throwaway repos
 // (changes-setup.js). They answer as they would without their options, and run nothing that came with a clone.
 import { describe, test, expect, beforeEach, afterEach, afterAll } from "bun:test";
-import { chmodSync, readFileSync, rmSync, utimesSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { view, cx, w, settle, realGit, everything, begin, end, NO_MAINTENANCE } from "./changes-setup.js";
 import { hostile } from "./hostile-setup.js";
@@ -14,9 +14,9 @@ beforeEach(begin);
 afterEach(() => { config(); forget(); put(person, { ".gitconfig": NO_MAINTENANCE }); end(); });
 afterAll(real.remove);
 
-const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"], NO_GPG = "--no-show-signature";
+const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"], NO_GPG = "--no-show-signature", END = "--end-of-options";
 // The same command as it was before its options, whatever they are now: else, if they changed, it could be compared with itself.
-const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG && !SAFE_DIFF.includes(a));
+const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG && a !== END && !SAFE_DIFF.includes(a));
 const NONE = "This folder isn't a git repository.";
 
 // What Herdr's exec does here: real Git as `who`, with each command changed by `as`; cat; and the forge's stand-in, which
@@ -110,11 +110,11 @@ function makePlaces() {
 const ID = /[0-9a-f]{40}/g, LOG = "--format=%H%x09%an%x09%cI%x09%s";
 // Every command, in an ordinary repo on work-0, with each commit's ID as ID.
 const COMMANDS = [["rev-parse", "--show-toplevel"], ["branch", "--show-current"], ["remote", "get-url", "origin"], ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-  ["merge-base", "origin/main", "HEAD"], ["log", NO_GPG, "--reverse", LOG, "ID..HEAD"], ["diff", ...SAFE_DIFF, "ID"],
-  ["show", NO_GPG, "--format=", ...SAFE_DIFF, "--diff-merges=first-parent", "ID"], ["show", ...SAFE_DIFF, "ID:long"],
+  ["merge-base", END, "origin/main", "HEAD"], ["log", NO_GPG, "--reverse", LOG, END, "ID..HEAD"], ["diff", ...SAFE_DIFF, END, "ID"],
+  ["show", NO_GPG, "--format=", ...SAFE_DIFF, "--diff-merges=first-parent", END, "ID"], ["show", ...SAFE_DIFF, END, "ID:long"],
   ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:iso-strict)", "refs/heads", "refs/remotes"],
-  ["rev-parse", "--verify", "--quiet", "origin/work-0"], ["rev-parse", "--verify", "--quiet", "origin/main"],
-  ["merge-base", "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, "ID..work-0"], ["diff", ...SAFE_DIFF, "ID", "work-0"], ["show", ...SAFE_DIFF, "work-0:long"]];
+  ["rev-parse", "--verify", "--quiet", END, "origin/work-0"], ["rev-parse", "--verify", "--quiet", END, "origin/main"],
+  ["merge-base", END, "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, END, "ID..work-0"], ["diff", ...SAFE_DIFF, END, "ID", "work-0"], ["show", ...SAFE_DIFF, END, "work-0:long"]];
 async function allCommands() {
   makePlaces();
   touch(top);
@@ -278,3 +278,48 @@ describe("a clone whose .gitattributes picks the person's own textconv driver fo
     expect([used.filter(({ args }) => args.includes("show") && !args.includes("--format=")).length, ran()]).toEqual([2, []]);
   }, 30000);
 });
+
+test("branch names that look like options, from a PR or the forge, are read as names: no command takes one as an option or writes the file it names", async () => {
+  const from = repo("options origin"), dir = join(home, "options"), out = join(home, "pwned"), NAMES = ["--octopus", `--output=${out}`];
+  put(from, { long: LINES(40, "base") });
+  commit(from);
+  git(home, "clone", "-q", `file://${from}`, dir);
+  git(dir, "switch", "-qc", "side");
+  put(dir, { long: LINES(40, "side") });
+  git(dir, "commit", "-qam", "side");
+  git(dir, "switch", "-q", "main");
+  for (const name of NAMES) git(dir, "update-ref", `refs/heads/${name}`, "side"); // so Compare shows its changes once it's read as a name
+  const files = () => readdirSync(home).sort(), before = files(), asked = [];
+  // Compare with that branch on one side, from a PR's head or base, or the forge's default branch swapped to the head.
+  const ROLES = {
+    "a PR's head": (name) => [{}, (s) => view.comparePR(s, { ...pr(7, "x"), headRefName: name, baseRefName: "main" }, cx)],
+    "a PR's base": (name) => [{}, (s) => view.comparePR(s, { ...pr(7, "x"), headRefName: "side", baseRefName: name }, cx)],
+    "the default branch": (name) => [{ defaultBranchRef: { name }, default_branch: name }, (s) => view.swapSides(s, cx)], // as gh or glab says it: a file:// remote asks glab first
+  };
+  const seen = [];
+  for (const name of NAMES) for (const [role, of] of Object.entries(ROLES)) {
+    const [info, act] = of(name);
+    used = [];
+    await go({ cwd: dir, gh: { "repo view": { nameWithOwner: "a/b", url: "https://github.com/a/b", ...info } }, exec: exec(home) });
+    const s = view.cur;
+    view.open(s, role === "the default branch" ? "local" : 7, cx);
+    await settle();
+    act(s);
+    await show();
+    const d = s.diffs.get("local"), f = d.files?.find((x) => x.path === "long");
+    if (f) { view.expand(s, d, f, [f.rows.length], cx); await settle(); }
+    const named = used.filter(({ args }) => args.some((a) => a.includes(name)));
+    const asOption = named.filter(({ args }) => !(args.indexOf("--end-of-options") >= 0 && args.indexOf("--end-of-options") < args.findIndex((a) => a.includes(name))));
+    seen.push([name, role, d.error ?? null, d.files?.map((x) => x.path), f ? [f.lines?.length, f.expandError] : null, named.length >= 2, asOption.map(({ args }) => args.slice(5).join(" "))]);
+    asked.push(...named);
+  }
+  const shows = (role) => (role === "a PR's base" ? [[], null] : [["long"], [40, null]]); // a base on side's commit: nothing to show
+  expect(seen).toEqual(NAMES.flatMap((name) => Object.keys(ROLES).map((role) => [name, role, null, ...shows(role), true, []])));
+  expect(files()).toEqual(before);
+  // Control: the diff and the hidden lines' show PR review ran, without --end-of-options, each write a file.
+  for (const verb of ["diff", "show"]) {
+    const { args } = asked.find((c) => c.args.includes(verb) && c.args.some((a) => a.startsWith("--output=")));
+    run(dir, args.filter((a) => a !== "--end-of-options"));
+  }
+  expect(files().filter((name) => !before.includes(name))).toEqual(["pwned", "pwned:long"]);
+}, 30000);

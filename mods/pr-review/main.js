@@ -443,10 +443,11 @@ export default class PrReview extends View {
   async diffText(s, entry, got) {
     if (entry !== "local") { got.head = (await s.api.viewPR(s.id, s.info, entry)).headRefOid; return s.api.prDiff(s.id, s.info, entry); }
     const base = this.baseOf(s), head = this.headOf(s), to = head ?? "HEAD", picked = base !== s.info.defaultBranch;
-    const mb = (await (picked ? git(s.id, ["merge-base", base, to]) : git(s.id, ["merge-base", `origin/${base}`, to]).catch(() => git(s.id, ["merge-base", base, to])))).trim();
-    got.commits = (await git(s.id, ["log", "--no-show-signature", "--reverse", "--format=%H%x09%an%x09%cI%x09%s", `${mb}..${to}`])).split("\n").filter(Boolean)
+    const mergeBase = (from) => git(s.id, ["merge-base", "--end-of-options", from, to]); // names come from Git and the forge: after --end-of-options
+    const mb = (await (picked ? mergeBase(base) : mergeBase(`origin/${base}`).catch(() => mergeBase(base)))).trim();
+    got.commits = (await git(s.id, ["log", "--no-show-signature", "--reverse", "--format=%H%x09%an%x09%cI%x09%s", "--end-of-options", `${mb}..${to}`])).split("\n").filter(Boolean)
       .map((l) => { const [oid, author, at, ...h] = l.split("\t"); return { oid, author, at, headline: h.join("\t") }; });
-    return git(s.id, ["diff", ...SAFE_DIFF, mb, ...(head ? [head] : [])]);
+    return git(s.id, ["diff", ...SAFE_DIFF, "--end-of-options", mb, ...(head ? [head] : [])]);
   }
 
   // A diff in place, taken at head `at` (null for this branch): it stays on the same file, wherever that now sits.

@@ -23,7 +23,7 @@ export const prView = {
     d.commitLoading = true;
     cx.spawn(async (cx) => {
       try {
-        const files = parseDiff(s.entry === "local" ? await git(s.id, ["show", "--no-show-signature", "--format=", ...SAFE_DIFF, "--diff-merges=first-parent", oid]) : await s.api.commitDiff(s.id, s.info, oid));
+        const files = parseDiff(s.entry === "local" ? await git(s.id, ["show", "--no-show-signature", "--format=", ...SAFE_DIFF, "--diff-merges=first-parent", "--end-of-options", oid]) : await s.api.commitDiff(s.id, s.info, oid));
         const v = { files, order: fileTree(files).filter((r) => !r.dir).map((r) => r.fi) };
         (d.byCommit ??= new Map()).set(oid, v);
         if (d.commit === oid) show(v);

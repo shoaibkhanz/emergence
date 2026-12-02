@@ -98,7 +98,7 @@ export const railView = {
   comparePR(s, pr, cx) {
     this.pickTab("prs", cx); // now, not once Git answers: you may have left for Changes by then
     cx.spawn(async (cx) => {
-      const ref = async (b) => (await git(s.id, ["rev-parse", "--verify", "--quiet", `origin/${b}`]).then(() => true, () => false)) ? `origin/${b}` : b;
+      const ref = async (b) => (await git(s.id, ["rev-parse", "--verify", "--quiet", "--end-of-options", `origin/${b}`]).then(() => true, () => false)) ? `origin/${b}` : b;
       const [h, b] = await Promise.all([ref(pr.headRefName), ref(pr.baseRefName)]);
       if (this.cur !== s || s.entry !== pr.number) return; // not shows(): Changes may show by now, and it still opens behind it
       setShared("pr-review.heads", { ...shared("pr-review.heads"), [s.id.repo]: h });
