@@ -257,7 +257,7 @@ test("pauses count as progress: a read whose steps are each 30 s apart isn't los
   await open({}, { log: numbered() });
   w.holds.push(0);
   await press("pr-refresh"); // look's own pause waits
-  for (let i = 0; i < 4; i++) { await later(30000); await wake(0); }
+  for (let i = 0; i < 5; i++) { await later(30000); await wake(0); }
   expect([view.log.error, ids()]).toEqual([null, [ID(11), ID(12), ID(13)]]);
 });
 

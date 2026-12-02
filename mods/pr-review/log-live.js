@@ -21,7 +21,7 @@
 //   A read still in its 16 ms wait is never lost, so a wait that never ends leaves one task, not one every 35 s.
 import { exec } from "herdr";
 import { READ } from "./git-read.js";
-import { sinceFor } from "./log-lib.js";
+import { headsOf, sinceFor } from "./log-lib.js";
 import { COMMITS, look, readBranches, readLog } from "./log-read.js";
 import { reason } from "./ui.js";
 
@@ -249,6 +249,8 @@ export const logLive = {
       // The Branch menu's refs, in the same read and with the same checks. Without them the rows still show. A window's
       // list says how far each is behind the default branch.
       Object.assign(got, await readBranches(git, this.panel ? null : got.base).then((branches) => ({ branches, branchError: null }), (e) => ({ branches: null, branchError: reason(e) })));
+      await pause();
+      headsOf(got.branches); // in a turn of its own: a clone can have 100,000 refs
     } catch (e) { got = { error: reason(e) }; }
     if (lp.run !== run) return; // lost: the timer has said so
     if (!this.logOk(run)) return void this.logPut(repo, { loading: false });

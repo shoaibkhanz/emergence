@@ -13,7 +13,7 @@ import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, exec, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
 import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
-import { FULL_ID, filterable, folderName, prBranch } from "./log-lib.js";
+import { FULL_ID, filterable, folderName, headsOf } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive, remember } from "./log-live.js";
 import { ROW_H, shown, tip } from "./log-draw.js";
 import { NARROW, URGENT, icon, mark, thousands } from "./ui.js";
@@ -46,7 +46,7 @@ export function agentStates(trees, machine) {
 // than 0; filter is the ref a click puts in the Branch filter (a detached worktree's commit; for a pull request, a branch
 // here at its head commit), or null if there's none. Names aren't written out: the drawing does that.
 export function navRows({ worktrees, branches, prs, conflicts }) {
-  const refs = branches ?? [], behindOf = new Map(refs.map((b) => [b.ref, b.behind]));
+  const refs = branches ?? [], behindOf = new Map(refs.map((b) => [b.ref, b.behind])), at = headsOf(branches);
   const row = (group, name, filter, behind, more) => ({ group, name, behind: behind > 0 ? behind : null, conflict: null, state: null, filter, ...more });
   const kind = (k, group) => refs.filter((b) => b.kind === k).map((b) => row(group, b.name, b.ref, b.behind));
   return [
@@ -54,8 +54,8 @@ export function navRows({ worktrees, branches, prs, conflicts }) {
       row("Worktrees", folderName(path), ref ?? head, ref ? behindOf.get(ref) : null, { conflict: conflicts.get(head) ?? null, state: state ?? null })),
     ...kind("branch", "Branches"),
     ...(prs ?? []).map(({ number, title: name, headRefOid }) => {
-      const at = prBranch(refs, headRefOid);
-      return row("Open pull requests", `#${number} ${name}`, at?.ref ?? null, at?.behind);
+      const head = at.get(headRefOid);
+      return row("Open pull requests", `#${number} ${name}`, head?.ref ?? null, head?.behind);
     }),
     ...kind("remote", "Remotes"),
     ...kind("tag", "Tags"),

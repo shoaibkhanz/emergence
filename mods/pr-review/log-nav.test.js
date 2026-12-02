@@ -44,6 +44,12 @@ test("navRows: Worktrees, Branches, Open pull requests, Remotes and Tags (as the
   ]);
 });
 
+test("navRows: a pull request picks the first branch or remote branch at its head commit, never a tag", () => {
+  const branches = [branch("tag", "v1", ID(1)), branch("branch", "main", ID(1)), branch("remote", "origin/main", ID(1))];
+  const rows = navRows({ worktrees: null, branches, prs: [{ number: 9, title: "Feat", headRefOid: ID(1) }], conflicts: new Map() });
+  expect(rows.find(({ group }) => group === "Open pull requests").filter).toBe("refs/heads/main");
+});
+
 test("navRows leaves out empty groups, and takes no list at all", () => {
   const rows = navRows({ worktrees: WORKTREES.slice(0, 1), branches: BRANCHES.slice(2, 3), prs: null, conflicts: new Map() });
   expect(rows.map(({ group }) => group)).toEqual(["Worktrees", "Remotes"]);
@@ -156,6 +162,25 @@ test("the Branch menu's Pull requests group: one with a branch here at its head 
   val(item("#9 Feat"), "on_click")({}, cx);
   await show();
   expect(view.log.filter.refs).toEqual(["refs/heads/feat"]);
+});
+
+test("drawing the Branch or Author menu, and Enter, read no ref: each commit's branch is found once per read, not per pull request or draw", async () => {
+  await inPanel();
+  let reads = 0;
+  for (const b of view.log.data.branches) {
+    const { oid } = b;
+    Object.defineProperty(b, "oid", { get: () => { reads++; return oid; } });
+  }
+  await press("log-filter-branch");
+  draw();
+  draw();
+  const branchMenu = reads, said = words(byId(draw(), "log-menu"));
+  await press("log-filter-author");
+  draw();
+  const authorMenu = reads - branchMenu;
+  await press("log-filter-branch");
+  view.logMenuEnter(cx);
+  expect({ branchMenu, authorMenu, all: reads, feat: said.includes("#9 Feat") }).toEqual({ branchMenu: 0, authorMenu: 0, all: 0, feat: true });
 });
 
 test("the panel asks for the open list once per read or Refresh: one gh call over 60 s of showing the log, and one more for a Refresh", async () => {

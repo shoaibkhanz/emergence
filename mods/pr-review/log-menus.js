@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { BLANK } from "./log-live.js";
-import { DATES, filterable, folderName, prBranch } from "./log-lib.js";
+import { DATES, filterable, folderName, headsOf } from "./log-lib.js";
 import { shown } from "./log-draw.js";
 import { field, icon } from "./ui.js";
 
@@ -64,13 +64,13 @@ export const logMenus = {
     const refItem = (group, ref, text, detail) => ({ group, text, detail, on: f.refs.includes(ref),
       pick: (cx) => this.logFilter({ refs: f.refs.includes(ref) ? f.refs.filter((r) => r !== ref) : [...f.refs, ref] }, cx) });
     const kind = (k, group) => (data.branches ?? []).filter((b) => b.kind === k).map((b) => refItem(group, b.ref, b.name));
-    const prs = data.branches ? (this.logDetails.forges.get(this.logRepo())?.open ?? []).map(({ number, title, headRefOid }) => {
-      const at = prBranch(data.branches, headRefOid), text = `#${number} ${title}`;
+    const prs = () => (data.branches ? this.logDetails.forges.get(this.logRepo())?.open ?? [] : []).map(({ number, title, headRefOid }) => {
+      const at = headsOf(data.branches).get(headRefOid), text = `#${number} ${title}`;
       return at ? refItem("Pull requests", at.ref, text, short(at.ref)) : { group: "Pull requests", text, detail: NO_BRANCH, on: false, pick: null };
-    }) : [];
+    });
     const items = name === "branch" ? [
       ...filterable(data.worktrees).map(({ path, ref, head, files }) => refItem("Worktrees", ref ?? head, folderName(path), `${ref ? short(ref) : "detached"} · ${files ? `${files} file${files === 1 ? "" : "s"}` : "No changes"}`)),
-      ...kind("branch", "Branches"), ...prs, ...kind("remote", "Remotes"), ...kind("tag", "Tags"),
+      ...kind("branch", "Branches"), ...prs(), ...kind("remote", "Remotes"), ...kind("tag", "Tags"),
     ] : name === "author" ? [
       { group: "", text: "With an agent", on: f.agent, pick: (cx) => this.logFilter({ agent: !f.agent }, cx) },
       ...[...new Set(data.rows.filter((r) => !r.uncommitted).map((r) => r.author))]
