@@ -82,9 +82,10 @@ if A[:2] == ["pr", "view"]:
         run = {"status": "IN_PROGRESS", "conclusion": None} if p["number"] == FORK else {"status": "COMPLETED", "conclusion": "SUCCESS" if ok else "FAILURE"}
         out({"headRefOid": p["headRefOid"], "mergeable": "MERGEABLE" if ok else "CONFLICTING", "statusCheckRollup": [{"__typename": "CheckRun", **run}]})
     out(p)
-if A[:2] == ["api", "graphql"] and f"number={FORK}" in A:
-    out({"data": {"repository": {"pullRequest": {"headRefOid": FORK_HEAD, "body": "Guests can pay with only an email address.", "createdAt": "2026-11-28T09:00:00Z",
-                                                  "author": who("dana"), "comments": {"nodes": []}, "reviews": {"nodes": []}, "reviewThreads": {"nodes": []}}}}})
+asked = next((p for p in prs if f"number={p['number']}" in A), None)  # whose threads; only 42 (at `head`) has any
+if A[:2] == ["api", "graphql"] and asked and asked["headRefOid"] != head:
+    out({"data": {"repository": {"pullRequest": {"headRefOid": asked["headRefOid"], "body": asked["title"] + ".", "createdAt": asked["updatedAt"],
+                                                  "author": asked["author"], "comments": {"nodes": []}, "reviews": {"nodes": []}, "reviewThreads": {"nodes": []}}}}})
 if A[:2] == ["api", "graphql"]:
     out({"data": {"repository": {"pullRequest": {
         "headRefOid": head, "body": "An address now needs a first line and a valid postcode before payment.", "createdAt": "2026-11-28T16:00:00Z",

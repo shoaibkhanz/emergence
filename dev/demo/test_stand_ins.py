@@ -38,7 +38,8 @@ with tempfile.TemporaryDirectory() as tmp:
     oid = lambda ref: subprocess.run(["git", "rev-parse", ref], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
     basket_merge = oid("main")
     for a in (["switch", "-q", "-c", "feat/coupons"], ["commit", "-q", "--allow-empty", "-m", "coupons"], ["switch", "-q", "main"],
-              ["merge", "-q", "--no-ff", "-m", "Merge coupons", "feat/coupons"]):  # a later merge, which isn't PR 39's
+              ["merge", "-q", "--no-ff", "-m", "Merge coupons", "feat/coupons"],  # a later merge, which isn't PR 39's
+              ["switch", "-q", "fix/tax-rounding"], ["commit", "-q", "--allow-empty", "-m", "tax"], ["switch", "-q", "main"]):  # 41's head isn't 42's
         subprocess.run(["git", *a], cwd=repo, env=env, check=True, capture_output=True)
 
     r = run(GH, ["repo", "view", "--json", "nameWithOwner,url,defaultBranchRef"], repo, env)
@@ -59,9 +60,12 @@ with tempfile.TemporaryDirectory() as tmp:
     in_repo = subprocess.run(["git", "cat-file", "-e", f"{fork_head}^{{commit}}"], cwd=repo, env=env, capture_output=True).returncode == 0
     check("the fork's PR has a local worktree's branch name, but its head isn't a commit here",
           listed.get(40, {}).get("headRefName") == "feat/checkout" and re.fullmatch(r"[0-9a-f]{40}", fork_head) is not None and not in_repo, listed.get(40))
-    r = run(GH, ["api", "--hostname", "github.example", "graphql", "-f", "query=x", "-f", "owner=acme", "-f", "name=acme-shop", "-F", "number=40"], repo, env)
-    got = json.loads(r.stdout)["data"]["repository"]["pullRequest"] if r.returncode == 0 else {}
-    check("the fork's threads are at its own head, with none written", got.get("headRefOid") == fork_head and got.get("reviewThreads") == {"nodes": []}, r.stderr or got)
+    threads = {}
+    for n in (42, 41, 40):  # a head that isn't the PR's own would have its diff read again at every 5 s poll
+        r = run(GH, ["api", "--hostname", "github.example", "graphql", "-f", "query=x", "-f", "owner=acme", "-f", "name=acme-shop", "-F", f"number={n}"], repo, env)
+        got = json.loads(r.stdout)["data"]["repository"]["pullRequest"] if r.returncode == 0 else {}
+        threads[n] = (got.get("headRefOid") == listed.get(n, {}).get("headRefOid"), len(got.get("reviewThreads", {}).get("nodes", [])))
+    check("each PR's threads are at its own head; only 42 has any", threads == {42: (True, 2), 41: (True, 0), 40: (True, 0)}, threads)
     r = run(GH, ["pr", "list", *host_repo, "--state", "merged", "--limit", "100", "--json", "number,title,mergeCommit"], repo, env)
     merged = json.loads(r.stdout) if r.returncode == 0 else []
     check("the merged PR names its own branch's merge on main, not a later one", [(p["number"], p.get("mergeCommit", {}).get("oid")) for p in merged] == [(39, basket_merge)], merged)
