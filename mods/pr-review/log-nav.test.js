@@ -369,6 +369,19 @@ test("under 760, an arrow at the file level shows Loading… until the next comm
   expect([inside(frame()).filter((child) => !child).length, Boolean(byId(frame(), "diff")), byId(frame(), "files")]).toEqual([0, true, undefined]);
 });
 
+test("under 760, Back from a file closes its find, so the next Esc steps out to the list", async () => {
+  await win(700);
+  await click(ID(2));
+  await press("tree-0");
+  await press("find-open");
+  const opened = view.logDiff.finding;
+  await press("log-back");
+  expect([opened, view.logDiff.finding, view.logUi.level]).toEqual([true, false, "commit"]);
+  view.key({ key: "escape", modifiers: {} }, cx);
+  await show();
+  expect(parts()).toEqual(["log-nav", "log"]);
+});
+
 test("the window keeps the details' loading and error states, and Try again, in its own column", async () => {
   await win(1300);
   w.logGit.show = { code: 128, stdout: "", stderr: "fatal: bad object" };

@@ -97,11 +97,13 @@ export const logNav = {
 
   navShows() { return ["three", "two", "list"].includes(this.logLayout()) && this.logWanted(); },
 
-  // Back from a file to its commit, and from a commit to the list. Whether there was one.
+  // Back from a file to its commit, and from a commit to the list, closing the diff's find: it's drawn only with the
+  // file. Whether there was one.
   navBack() {
     const layout = this.logLayout();
     if (layout !== "commit" && layout !== "file") return false;
     this.logUi.level = layout === "file" ? "commit" : "list";
+    if (this.logDiff.finding) this.logDiff.closeFind();
     return true;
   },
 
