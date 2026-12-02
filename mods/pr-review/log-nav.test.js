@@ -2,16 +2,16 @@
 // and its columns. Through the real init() and render(), with stand-in Git and gh (log-live-setup.js, tabs-setup.js),
 // and real Git for what a check leaves in .git.
 import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test";
-import { readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { w, view, cx, hold, begin, end } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { draw, forge, key } from "./tabs-setup.js";
 import { ID, commits, record, status, logRuns, goLog, show, press, pick, later } from "./log-live-setup.js";
-import { READ, conflictsWith } from "./git-read.js";
+import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { fingerprint } from "./log-read.js";
-import { gitFolder } from "./log-setup.js";
-const { navRows } = await import("./log-nav.js"); // after the stand-ins
+import { allowed, gitFolder } from "./log-setup.js";
+const { navArgs, navRows } = await import("./log-nav.js"); // after the stand-ins
 
 setDefaultTimeout(60000); // real Git is slow on a busy machine
 beforeEach(begin);
@@ -167,14 +167,14 @@ test("checks run at most two at a time, once per pair of commits: none in a minu
   expect(quiet([ID(4)])).toBe(1);
 });
 
-test("each check's commands: READ, --no-replace-objects, --no-lazy-fetch, in the worktree's repo with a 30 s limit", async () => {
+test("each check's commands: READ, --no-replace-objects, then the empty tree's ID, or --no-lazy-fetch and merge-tree from it, in the worktree's repo with a 30 s limit", async () => {
   await win();
-  const runs = logRuns().filter(({ args }) => args.includes("merge-tree"));
-  expect(runs.length).toBe(4); // three pairs, and the files of the one that conflicts
-  const at = READ.length;
-  expect(runs.filter(({ args, cwd, timeout }) => !READ.every((option, i) => args[i] === option) || args[at] !== "--no-replace-objects"
-    || args[at + 1] !== "--no-lazy-fetch" || args[at + 2] !== "merge-tree"
-    || args.at(-2) !== BASE || cwd !== "/r/shop" || timeout !== 30000)).toEqual([]);
+  const runs = logRuns().filter(({ args }) => args.includes("merge-tree") || args.includes("hash-object"));
+  const at = READ.length, own = ({ args, cwd, timeout }) => READ.every((option, i) => args[i] === option) && args[at] === "--no-replace-objects" && cwd === "/r/shop" && timeout === 30000;
+  const merges = runs.filter(({ args }) => args.includes("merge-tree")), trees = runs.filter(({ args }) => args.includes("hash-object"));
+  expect([merges.length, trees.length]).toEqual([4, 3]); // three pairs, and the files of the one that conflicts
+  expect(merges.filter((run) => !own(run) || run.args[at + 1] !== "--no-lazy-fetch" || !isMergeCheck(run.args.slice(at + 2)) || run.args.at(-2) !== BASE)).toEqual([]);
+  expect(trees.filter((run) => !own(run) || JSON.stringify(run.args.slice(at + 1)) !== JSON.stringify(["hash-object", "-t", "tree", "--no-filters", "/dev/null"]))).toEqual([]);
 });
 
 test("no check runs in the panel, on another tab, or while a narrow window shows a commit; a new commit there waits for Back", async () => {
@@ -326,7 +326,13 @@ test("the window keeps the details' loading and error states, and Try again, in 
 
 // ---- real Git ----
 
-const { gitIn, newRepo } = gitFolder("log-nav-");
+const { ROOT, gitIn, newRepo, run } = gitFolder("log-nav-");
+// Git as a check runs it (navArgs), only with commands the read-only check allows.
+const asChecked = (dir) => async (args) => {
+  const full = navArgs(args);
+  if (!allowed(full.slice(READ.length))) throw new Error(`not read-only: ${JSON.stringify(full)}`);
+  return run(dir, full);
+};
 const objects = (dir) => readdirSync(join(dir, ".git", "objects"), { recursive: true }).length;
 
 test("a check that writes loose objects doesn't change the fingerprint", async () => {
@@ -343,8 +349,30 @@ test("a check that writes loose objects doesn't change the fingerprint", async (
   g("commit", "-q", "-am", "main");
   const main = g("rev-parse", "HEAD"), git = gitIn(dir), pause = async () => {}, trees = [{ path: dir, bare: false, prunable: false, unsure: false }];
   const before = [await fingerprint(git, trees, pause), objects(dir)];
-  const got = await conflictsWith((args) => git(["--no-replace-objects", "--no-lazy-fetch", ...args]), main, side, new Map());
+  const got = await conflictsWith(asChecked(dir), main, side, new Map());
   expect(got).toEqual({ files: 1 });
   expect(objects(dir)).toBeGreaterThan(before[1]);
   expect(await fingerprint(git, trees, pause)).toBe(before[0]);
+});
+
+test("a merge driver of the person's own, named by the repo's .gitattributes: it never runs and the conflict still shows; without --attr-source it runs and hides it", async () => {
+  const { dir, g } = newRepo("driver");
+  const put = (files) => Object.entries(files).forEach(([name, text]) => writeFileSync(join(dir, name), text));
+  put({ f: "a\nb\nc\n", "g.t": "1\n", ".gitattributes": "* merge=m\n" });
+  g("add", "f", "g.t", ".gitattributes");
+  g("commit", "-q", "-m", "base");
+  g("switch", "-q", "-c", "side");
+  put({ f: "a\nside\nc\n", "g.t": "side\n" });
+  g("commit", "-q", "-am", "side");
+  const side = g("rev-parse", "HEAD");
+  g("switch", "-q", "main");
+  put({ f: "a\nmain\nc\n", "g.t": "main\n" });
+  g("commit", "-q", "-am", "main");
+  const ran = join(ROOT, "driver-ran");
+  g("config", "merge.m.driver", `echo merge >> '${ran}'; exit 0`); // it "resolves" every conflict
+  const main = g("rev-parse", "HEAD");
+  expect([await conflictsWith(asChecked(dir), main, side, new Map()), existsSync(ran)]).toEqual([{ files: 2 }, false]);
+  const without = (args) => asChecked(dir)(args.filter((arg) => !arg.startsWith("--attr-source=")));
+  const control = await conflictsWith((args) => (isMergeCheck(args) ? without(args) : asChecked(dir)(args)), main, side, new Map());
+  expect([control, existsSync(ran)]).toEqual([null, true]); // so the test can fail
 });

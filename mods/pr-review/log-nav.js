@@ -12,7 +12,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, exec, panes } from "herdr";
 import { agentsIn } from "./changes-lib.js";
-import { READ, conflictsWith } from "./git-read.js";
+import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { FULL_ID } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive } from "./log-live.js";
 import { ROW_H, shown, tip } from "./log-draw.js";
@@ -22,8 +22,9 @@ const LIST_W = 224, DETAILS_W = 320, DIFF_H = 290, LIST_H = 200; // LIST_H: the 
 const THREE = LIST_W + DETAILS_W + 640; // the window's width from which the log keeps 640 px between the other two
 const CHECKS = 2; // at once
 const KEPT = 200; // pairs' answers kept, and those Git couldn't give
-// What's really stored, as the log reads it, and no download in a partial clone: Git then exits with 128.
-const ARGS = ["--no-replace-objects", "--no-lazy-fetch"];
+// A check's command as it's run: what's really stored, as the log reads it, and for its merge-tree calls no download in
+// a partial clone (Git then exits with 128).
+export const navArgs = (args) => [...READ, "--no-replace-objects", ...(isMergeCheck(args) ? ["--no-lazy-fetch"] : []), ...args];
 const pairOf = (base, head) => `${base} ${head}`; // conflictsWith's own key, so a lost check is forgotten there too
 const keep = (map, key, value) => {
   map.delete(key);
@@ -135,7 +136,7 @@ export const logNav = {
 
       ln.git++;
       try {
-        const answer = await exec("git", [...READ, ...ARGS, ...args], { cwd: at.repo, on: at.machine, timeout: LIMIT_MS });
+        const answer = await exec("git", navArgs(args), { cwd: at.repo, on: at.machine, timeout: LIMIT_MS });
         if (answer.code !== 0 && answer.code !== 1) failed = true;
         return answer;
       } catch (e) { failed = true; throw e; } finally { ln.git--; task.since = Date.now(); }
