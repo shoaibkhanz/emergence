@@ -178,8 +178,8 @@ const NARROW = { width: 500 }, SPLIT = { "pr-review.split": true };
 
 // What many states say: the PR list, a PR's header and tree, its files' headers and lines, and so on.
 const LIST = ["[Changes on feat/7 against main]", "Compare branches", "feat/7 → main", "Pull requests", "Open", "Closed", "All"];
-const PR = ["[Hide pull requests  ⌘\\]", "#7", "Fix the tax", "Open", "[Open feat/7 against main in Compare branches, to swap them or pick another base]",
-  "Compare branches", "feat/7 → main", "ann · 7h"];
+const PR = ["[Hide pull requests  ⌘\\]", "#7", "Fix the tax", "Open", "feat/7 → main", "ann · 7h",
+  "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches"];
 const PANES = ["[The conversation: the description, comments on the PR and reviews]", "2 comments", "[Commit history: review one commit at a time]", "2 commits"];
 const TREE = ["api/v1", "[api/v1/tax.js]", "tax.js", "+3", "−1", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", "+0", "−1", "web",
   "[web/new.js]", "new.js", "+1", "−0", "[logo.png]", "logo.png", "[rows.json]", "rows.json"];
@@ -436,7 +436,7 @@ const STATES = {
     ids: "" },
   "a window": { panel: false, of: (root) => root, go: () => press(...OPEN, "tree-7", "files-toggle", "rail-toggle"),
     says: ["shop", "feat/7", "Changes", "Git log", "Pull requests", "[Refresh]", "[Close · Esc]", "[Show pull requests  ⌘\\]", "#7", "Fix the tax", "Open",
-      "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches", "feat/7 → main", "ann · 7h", "+4", "−2",
+      "feat/7 → main", "ann · 7h", "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches", "+4", "−2",
       "[Show the file tree]", "6 files", ...PANES, "logo.png", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "Binary file not shown."],
     ids: "pr-review git-tabs git-tab-changes git-tab-log git-tab-prs pr-refresh pr-close rail-toggle pr-compare files-toggle talk-toggle commits-toggle find-open split file--1 file-1 diff grip-r grip-b grip-rb" },
 };
@@ -450,4 +450,28 @@ test.each(Object.keys(STATES))("%s", async (name) => {
   await start(setup);
   await go?.();
   expect(drawn(of(view.render(cx)))).toEqual({ says, ids });
+});
+
+// The PR header's left column holds two rows. "Compare branches" is in the second, so the first (#N, title, state) can't
+// push it over the counts, and the column clips whatever is left.
+test("a PR's header: Compare branches is in the second row, and the left column clips", async () => {
+  await start();
+  await press(...OPEN);
+  const column = inside(inside(rest(view.render(cx)))[0])[1];
+  const [first, second] = inside(column);
+  expect([byId(first, "pr-compare") !== undefined, byId(second, "pr-compare") !== undefined]).toEqual([false, true]);
+  expect(calls(column, "overflow_hidden").length).toBe(1);
+});
+
+// The PR header's room is the panel less the 281 px list beside it. Under TIGHT the toggles and Compare branches draw
+// icons and numbers, their words moving into the tooltips.
+test.each([[920, 639, false], [921, 640, true]])("a PR's header at a panel of %i (room %i) draws words: %s", async (width, _room, words) => {
+  await start({ width });
+  await press(...OPEN);
+  const { says } = drawn(inside(rest(view.render(cx)))[0]);
+  expect(["6 files", "2 comments", "2 commits", "Compare branches"].map((w) => says.includes(w))).toEqual([words, words, words, words]);
+  if (words) return;
+  expect(says).toEqual(expect.arrayContaining(["6", "2", "[6 files: hide the file tree]", "[2 comments: the conversation: the description, comments on the PR and reviews]",
+    "[2 commits: commit history: review one commit at a time]", "[Open feat/7 against main in Compare branches, to swap them or pick another base]"]));
+  expect(drawn(inside(rest(view.render(cx)))[0]).ids).toContain("pr-compare");
 });
