@@ -14,6 +14,7 @@ import * as gitlab from "./gitlab.js";
 import { forgeOrder } from "./gitlab-map.js";
 import { parseDiff, fileTree, TABS, isTab, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
 import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason } from "./ui.js";
+import { sameShows, dropParked } from "./places.js";
 import { diffView } from "./diff-view.js";
 import { commentsView } from "./comments-view.js";
 import { railView } from "./rail-view.js";
@@ -416,7 +417,7 @@ export default class PrReview extends View {
   }
 
   open(s, entry, cx, reload) {
-    if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); else this.dropParked(s); }
+    if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); }
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
     if (s.diffs.has(entry) && !reload) return;
@@ -507,15 +508,6 @@ export default class PrReview extends View {
     this.composer.set_value("");
     this.talkBox.set_value("");
     if (this.actError?.thread === TALK.id) this.actError = null;
-  }
-
-  // The same for a repo that doesn't show (the boxes are another repo's): what's parked there. A review thread is on
-  // one PR, so its error stays.
-  dropParked(s) {
-    const { draft, actError } = s.parked;
-    s.parked = { composer: "", talk: "", tag: null, talkTag: null, draft: null, composeError: null, talkError: null,
-      actError: actError?.thread === TALK.id ? null : actError };
-    draft?.state.release();
   }
 
   // A focused text box that goes away takes the keyboard with it: hand it back to the view.
@@ -753,15 +745,8 @@ export default class PrReview extends View {
     return this.quiet(t, s.error, this.button(t, "pr-retry", "Try again", (cx) => this.refresh(cx)));
   }
 
-  // Asked when a button or link is clicked: whether the tab it was drawn on still shows and, on Pull requests, the same
-  // repo and PR. If not, the click does nothing. (Changes' Try again is its worktree's, whatever Pull requests has.)
-  sameShows() {
-    const { tab, cur: s } = this, n = s?.entry;
-    return () => this.tab === tab && (tab !== "prs" || (this.cur === s && s?.entry === n));
-  }
-
   button(t, id, label, onClick, primary, disabled) {
-    const same = this.sameShows();
+    const same = sameShows(this);
     return h_flex().id(id).h(28).px(12).flex_none().items_center().rounded(6).text_size(12)
       .when(primary, (el) => el.bg(t.accent).text_color(t.accent_foreground).font_medium())
       .when(!primary, (el) => el.border_1().border_color(t.input).hover((x) => x.bg(t.hover)))
@@ -771,7 +756,7 @@ export default class PrReview extends View {
   }
 
   link(t, id, label, onClick, color) {
-    const same = this.sameShows();
+    const same = sameShows(this);
     return div().id(id).text_size(12).text_color(color ?? t.muted).cursor_pointer().hover((x) => x.text_color(t.foreground))
       .on_click((_e, cx) => { if (same()) onClick(cx); cx.notify(); }).child(label);
   }
