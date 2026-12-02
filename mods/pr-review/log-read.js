@@ -2,7 +2,7 @@
 // `git(args) -> Promise<{ code, stdout, stderr }>`: the caller picks the folder (a work tree's top, as a filter's path
 // starts there, and never a bare repo's folder) and the machine, and puts READ (git-read.js) in front of the arguments
 // of every read, including the one that finds that top.
-import { complete } from "./changes-lib.js";
+import { complete, firstLine } from "./changes-lib.js";
 import { defaultBase, parseStatus } from "./git-read.js";
 import { FIELDS, FULL_ID, LOG_FORMAT, lanes, overLimit, parseLog, refOf, withUncommitted } from "./log-lib.js";
 
@@ -22,21 +22,25 @@ const checkRefs = (refs) => {
   if (bad >= 0) throw new Error(`${JSON.stringify(refs[bad])} isn't a branch or tag`);
 };
 
-// Git's error, from what it printed last: its fatal line, as warnings can come first. log-detail.js's too.
-export function failure({ code, stderr }) {
+// Git's error, from what it printed last: its fatal line, as warnings can come first. A commit's details (DETAILS) say
+// its first line instead, as Changes does.
+export function failure({ code, stderr }, { first } = {}) {
+  if (first) return new Error(firstLine(stderr, `Git stopped with code ${code}`));
   const lines = (stderr ?? "").slice(-1000).trim().split("\n");
   return new Error((lines.find((line) => line.startsWith("fatal: ")) ?? lines[0]) || `Git stopped with code ${code}`);
 }
+export const DETAILS = { first: true, verb: "show" };
 
 // Every read goes through this, so it shows what's really in the repo, not what `git replace` would show instead. It
 // doesn't turn off a grafts file (.git/info/grafts): no option does.
 export const asStored = (git) => (args) => git(["--no-replace-objects", ...args]);
 
-// All of Git's answer, or an error. It's never part of an answer.
-export async function ask(git, args) {
+// All of Git's answer, or an error. It's never part of an answer. said: how the error is put (failure's, and the verb).
+const LIST = { verb: "list" };
+export async function ask(git, args, said = LIST) {
   const answer = await git(args);
-  if (answer.code !== 0) throw failure(answer);
-  if (!complete(answer.stdout)) throw new Error("That's too much for Git to list at once");
+  if (answer.code !== 0) throw failure(answer, said);
+  if (!complete(answer.stdout)) throw new Error(`That's too much for Git to ${said.verb} at once`);
   return answer.stdout;
 }
 async function askLines(git, args) {

@@ -233,3 +233,12 @@ test("in a new clone of a repo someone else made, every detail read runs nothing
   for (const folder of inTraps) expect([folder, (await all(folder)).every((x) => x === "refused")]).toEqual([folder, true]);
   expect([ran(), snapshot()]).toEqual([[], before]);
 });
+
+test("the details say Git's first line, and that an answer too large is too much for Git to show", async () => {
+  const oid = "a".repeat(40), why = (p) => p.then(() => null, (e) => e.message);
+  const fails = async () => ({ code: 128, stdout: "", stderr: "warning: a\nfatal: b\n" });
+  const huge = async () => ({ code: 0, stdout: "x".repeat(2796203), stderr: "" }); // 3 bytes a character could reach Herdr's 8 MB
+  const got = await Promise.all([commitMessage(fails, oid), holding(fails, oid), loadView(fails, { id: "parent", args: ["diff"] }),
+    loadView(fails, { id: "work", args: ["diff"] }), commitMessage(huge, oid), holding(huge, oid)].map(why));
+  expect(got).toEqual([...Array(4).fill("warning: a"), ...Array(2).fill("That's too much for Git to show at once")]);
+});

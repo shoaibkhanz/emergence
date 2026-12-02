@@ -16,7 +16,7 @@ import { fileTree, parseDiff } from "./lib.js";
 import { shown, writtenOut } from "./log-draw.js";
 import { FULL_ID } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS, remember } from "./log-live.js";
-import { ask, asStored, failure } from "./log-read.js";
+import { DETAILS, ask, asStored, failure } from "./log-read.js";
 import { git as runGit, reason } from "./ui.js";
 
 const NAMES = 6; // branches named, and co-authors
@@ -35,13 +35,13 @@ const diffArgs = (...revs) => [...SAFE_LINES, "diff", ...SAFE_DIFF, ...PREFIXES,
 
 // Its whole message, without the blank lines Git puts after it.
 export async function commitMessage(git, oid) {
-  const text = await ask(asStored(git), ["show", "-s", "--no-show-signature", ...SAFE_DIFF, "--encoding=UTF-8", "--format=%B", checked(oid)]);
+  const text = await ask(asStored(git), ["show", "-s", "--no-show-signature", ...SAFE_DIFF, "--encoding=UTF-8", "--format=%B", checked(oid)], DETAILS);
   return text.replace(/\n+$/, "");
 }
 
 // The local and remote branches that have it, in Git's order (local first): the first six names, and how many more.
 export async function holding(git, oid) {
-  const lines = (await ask(asStored(git), ["for-each-ref", "--format=%(refname)%00%(symref)", `--contains=${checked(oid)}`, "refs/heads", "refs/remotes"])).split("\n");
+  const lines = (await ask(asStored(git), ["for-each-ref", "--format=%(refname)%00%(symref)", `--contains=${checked(oid)}`, "refs/heads", "refs/remotes"], DETAILS)).split("\n");
   if (lines.pop() !== "") throw new Error("Git's answer stopped early");
   const names = lines.flatMap((line) => { const [ref, symref] = line.split("\0"); return symref ? [] : [ref.replace(/^refs\/(heads|remotes)\//, "")]; });
   return { names: names.slice(0, NAMES), more: Math.max(0, names.length - NAMES) };
@@ -64,7 +64,7 @@ export async function views(git, { oid, parents }) {
 
 // The Conflicts view, with its text (null: too large), or null if it has none.
 async function conflicts(git, oid) {
-  const empty = checked((await ask(git, ["hash-object", "-t", "tree", "--no-filters", "/dev/null"])).trim()); // the repo's own hash
+  const empty = checked((await ask(git, ["hash-object", "-t", "tree", "--no-filters", "/dev/null"], DETAILS)).trim()); // the repo's own hash
   const args = showArgs(["--remerge-diff"], oid, [`--attr-source=${empty}`]), answer = await git(args);
   if (answer.code !== 0 || !answer.stdout.trim()) return null;
   return { id: "conflicts", name: "Conflicts", args, text: fits(answer.stdout) ? answer.stdout : null };
@@ -77,11 +77,11 @@ export const compare = (oid) => ({ id: "work", name: "Working tree", args: diffA
 // tree's view leaves out. Conflicts' text was read by views (null: too large).
 export async function loadView(given, { id, args, text }) {
   const git = asStored(given);
-  const note = id === "work" && parseStatus(await ask(git, ["status", "--porcelain=v2", "-z", "--untracked-files=normal"])).fresh ? "New files aren't compared" : null;
+  const note = id === "work" && parseStatus(await ask(git, ["status", "--porcelain=v2", "-z", "--untracked-files=normal"], DETAILS)).fresh ? "New files aren't compared" : null;
   let out = text;
   if (out === undefined) {
     const answer = await git(args);
-    if (answer.code !== 0) throw failure(answer);
+    if (answer.code !== 0) throw failure(answer, DETAILS);
     out = fits(answer.stdout) ? answer.stdout : null;
   }
   if (out === null) return { say: "Too large to preview" };

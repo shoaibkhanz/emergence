@@ -431,9 +431,10 @@ test("read-only: every Git command in these files, and every one these tests ran
   const written = ["git-read.js", "log-lib.js", "log-read.js"].flatMap((file) => {
     const code = readFileSync(join(import.meta.dir, file), "utf8").replace(/^\s*\/\/.*$/gm, "");
     const literal = [...code.matchAll(/\b(?:git\(|ask(?:Lines)?\(git, )\[([^\]]*)\]/g)].map(([, list]) => list.split(",").map((arg) => arg.trim().replace(/^["'`]|["'`]$/g, "")));
-    // Any other call must be one of these two. Their arguments come from a call counted above, or from logArgs.
+    // Any other call must be one of these two (or ask's own definition). Their arguments come from a call counted above,
+    // or from logArgs.
     const other = [...code.matchAll(/\b(?:git\(|ask(?:Lines)?\(git, )(?!\[)([^)]*)\)/g)].map(([, args]) => args);
-    expect(other.filter((args) => !["args", "git, args"].includes(args))).toEqual([]);
+    expect(other.filter((args) => !["args", "git, args", "args, said = LIST"].includes(args))).toEqual([]);
     return literal.filter((args) => args.join() !== "--no-replace-objects,...args"); // asStored, which adds it to the others
   });
   expect(written.length).toBeGreaterThan(10);
