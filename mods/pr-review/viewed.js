@@ -43,34 +43,37 @@ const prFiles = (d) => d.full?.files ?? d.files;
 const unmarked = (files) => files?.find((x) => x.mark === undefined);
 
 // Puts the mark of each of the PR's files (d its diff state) on it, `step` characters a turn, so one long file or many
-// short ones never hold up a turn. One task for a diff state: files that replace them meanwhile are marked instead.
-// It notifies once they're all marked.
+// short ones never hold up a turn. One run for a list of files (d.marking): files that replace them start a new run,
+// and the old one stops. A run that failed, or whose files were replaced, never holds up the next. It notifies once
+// they're all marked.
 export function markFiles(d, cx, step = STEP) {
-  if (d.marking || !unmarked(prFiles(d))) return;
-  d.marking = true;
+  const files = prFiles(d);
+  if (d.marking?.files === files || !unmarked(files)) return;
+  const run = (d.marking = { files });
+  const current = () => d.marking === run && files === prFiles(d);
   cx.spawn(async (cx) => {
     try {
       let left = 0; // characters this turn has left
       const pause = async () => { if (left <= 0) { await cx.sleep(0); left = step; } };
-      for (let files = prFiles(d); unmarked(files); files = prFiles(d)) {
-        for (const f of files) {
+      for (const f of files) {
+        await pause();
+        if (!current()) return;
+        if (f.mark !== undefined) continue;
+        if (!canTick(f)) { f.mark = null; continue; }
+        const text = markText(f);
+        let h = FNV_OFFSET, i = 0;
+        while (i < text.length) {
           await pause();
-          if (files !== prFiles(d)) break;
-          if (f.mark !== undefined) continue;
-          if (!canTick(f)) { f.mark = null; continue; }
-          const text = markText(f);
-          let h = FNV_OFFSET, i = 0;
-          while (i < text.length && files === prFiles(d)) {
-            await pause();
-            const to = Math.min(text.length, i + left);
-            h = hashOn(h, text, i, to);
-            left -= to - i;
-            i = to;
-          }
-          if (files === prFiles(d)) f.mark = hex(h);
+          if (!current()) return;
+          const to = Math.min(text.length, i + left);
+          h = hashOn(h, text, i, to);
+          left -= to - i;
+          i = to;
         }
+        f.mark = hex(h);
       }
-    } catch { /* a mark not worked out shows no tick; the next diff starts again */ }
+    } catch { /* a mark not worked out shows no tick; the next poll starts again */ }
+    if (d.marking !== run) return;
     d.marking = false;
     cx.notify();
   });

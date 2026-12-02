@@ -221,6 +221,23 @@ test("markFiles: while one commit's files show, the PR's own (kept in d.full) ar
   expect([own[0].mark, commit[0].mark]).toEqual([fileMark(own[0]), undefined]);
 });
 
+test("markFiles: a run that never ends holds up only its own files; one left behind ends without marking or notifying", async () => {
+  const d = { files: [big("a.js", 300)] };
+  const t = turns();
+  markFiles(d, t.cx, 1000);
+  const stuck = t.waits.shift(); // its wait never ends, as if killed
+  markFiles(d, t.cx, 1000);
+  expect(t.waits.length).toBe(0);
+  const old = d.files[0];
+  d.files = [big("a.js", 30)];
+  markFiles(d, t.cx, 1000);
+  await t.finish();
+  expect([old.mark, d.files[0].mark, d.marking, t.cx.notified]).toEqual([undefined, fileMark(d.files[0]), false, 1]);
+  stuck.wake();
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  expect([old.mark, d.marking, t.cx.notified]).toEqual([undefined, false, 1]);
+});
+
 test("markFiles: a failed wait leaves no tick and lets the next one start", async () => {
   const d = { files: [big("a.js", 300)] };
   const cx = { notify() {}, spawn: (task) => task(cx), sleep: () => Promise.reject(new Error("gone")) };

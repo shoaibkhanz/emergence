@@ -143,10 +143,10 @@ export default class PrReview extends View {
             if (text === d.text) { d.at = got.head ?? null; Object.assign(d, settle(d)); } // a new head with the same changes (base merged in, message amended)
             if (entry !== "local") d.commits = await s.api.prCommits(s.id, s.info, entry).catch(() => d.commits);
             if (text !== d.text && !d.loading && !d.commit && !s.sel) this.applyDiff(d, text, got.head); // a selection made meanwhile keeps its lines
-            if (entry !== "local") markFiles(d, cx); // for Viewed (viewed.js)
           }
         }
       } catch { /* the next poll tries again */ }
+      if (entry !== "local") markFiles(d, cx); // for Viewed (viewed.js): new files, or again after a run that failed
       d.polling = false;
       cx.notify();
     });

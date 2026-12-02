@@ -73,6 +73,26 @@ describe("Viewed on a PR's files", () => {
     expect([boxOn(), ticked(), counted()]).toEqual([true, ["a.js"], ["1 of 2 files viewed"]]);
   });
 
+  test("a marking task that fails shows no box or count, and the next poll marks the files", async () => {
+    await live.go({ gh: { "pr diff": TWO } });
+    const real = ch.cx.sleep;
+    ch.cx.sleep = (ms) => (ms === 0 ? Promise.reject(new Error("gone")) : real(ms));
+    try { await live.press("rail-1"); } finally { ch.cx.sleep = real; }
+    expect([d7().files.map((f) => f.mark), box(), counted()]).toEqual([[undefined, undefined], undefined, []]);
+    await live.later(5000);
+    expect([words(box()), counted()]).toEqual([["Viewed"], ["0 of 2 files viewed"]]);
+  });
+
+  test("a marking task that never ends (killed) blocks nothing for good: Refresh marks the files", async () => {
+    await opened({ holds: [0] });
+    ch.w.sleeps.splice(0); // its wait never ends
+    await live.later(5000);
+    expect([box(), counted()]).toEqual([undefined, []]);
+    await live.press("pr-refresh");
+    for (let i = 0; i < 100 && ch.w.sleeps.some((s) => s.ms === 0); i++) await ch.wake(0);
+    expect([words(box()), counted()]).toEqual([["Viewed"], ["0 of 2 files viewed"]]);
+  });
+
   test("a push that changes a file's lines clears its tick; the other's stays, and so does one whose lines only open", async () => {
     await opened({ gh: { "pr diff": TWO, "api -H Accept: application/vnd.github.raw": "x\nmore\nlines\n" } });
     await live.press("file-viewed");
