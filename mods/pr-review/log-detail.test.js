@@ -3,7 +3,7 @@
 import { setDefaultTimeout, test, expect, afterAll, afterEach } from "bun:test";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { realGit, everything } from "./changes-setup.js";
+import { realGit, everything, NO_MAINTENANCE } from "./changes-setup.js";
 import { hostile } from "./hostile-setup.js";
 import { READ } from "./git-read.js";
 import { allowed, readerOf } from "./log-setup.js";
@@ -107,6 +107,40 @@ test("Conflicts never runs a merge driver the person set up, whichever .gitattri
   const top = statSync(committed.dir).mtimeMs;
   run(committed.dir, [...READ, ...conflicts.args.filter((arg) => !arg.startsWith("--attr-source="))]);
   expect([ran(), statSync(committed.dir).mtimeMs === top]).toEqual([["merge-driver"], false]); // so the test can fail
+});
+
+test("Conflicts has SAFE_DIFF: a textconv (cached) and diff.external the person set up never run in --remerge-diff, and no notes are written; without it textconv runs", async () => {
+  const { dir, oid } = handMerge("conflicts-conv", null);
+  put(dir, { ".git/info/attributes": "f diff=up\n" }); // the person's own attributes, which the empty tree doesn't replace
+  for (const [key, value] of [["diff.up.textconv", program("textconv")], ["diff.up.cachetextconv", "true"], ["diff.external", program("external")]]) git(dir, "config", key, value);
+  const got = await views(reader(dir), { oid, parents: parentsOf(dir, oid) });
+  for (const each of got) await loadView(reader(dir), each);
+  expect([got[0].id, ran(), existsSync(join(dir, ".git/refs/notes"))]).toEqual(["conflicts", [], false]);
+  run(dir, [...READ, ...got[0].args.filter((arg) => arg !== "--no-textconv")]);
+  expect(ran()).toEqual(["textconv"]); // so the test can fail
+});
+
+test("a new clone whose HEAD is a merge resolved by hand, naming merge=, filter= and diff= drivers: nothing runs and only .git/objects' time changes; with the person's drivers set up, still nothing, and without READ's options they run", async () => {
+  const made = handMerge("author-c", "* merge=m filter=x diff=up\n"), cloner = join(home, "cloner");
+  put(cloner, { ".gitconfig": NO_MAINTENANCE });
+  const dir = join(home, "clone-c");
+  expect(run(home, ["clone", "-q", `file://${made.dir}`, dir], cloner).code).toBe(0);
+  forget();
+  const readAll = async (more = [compare(made.oid)]) => {
+    const read = reader(dir, cloner), got = await views(read, { oid: made.oid, parents: parentsOf(dir, made.oid) });
+    await commitMessage(read, made.oid);
+    await holding(read, made.oid);
+    for (const each of [...got, ...more]) await loadView(read, each);
+    return got;
+  };
+  const before = everything(dir), got = await readAll(), after = everything(dir);
+  const changed = after.filter((entry, i) => JSON.stringify(entry) !== JSON.stringify(before[i])).map(([path]) => path);
+  expect([got.map(({ id }) => id), ran(), changed, after.length === before.length]).toEqual([["conflicts", "parent", "parent"], [], [".git/objects"], true]);
+  put(cloner, { ".gitconfig": `${NO_MAINTENANCE}[merge "m"]\n\tdriver = "${program("merge")}"\n[filter "x"]\n\tclean = "${program("clean")}"\n\tsmudge = "${program("smudge")}"\n[diff "up"]\n\ttextconv = "${program("textconv")}"\n` });
+  await readAll([]); // not Compare: Git runs the person's own clean filter to compare the working tree
+  expect(ran()).toEqual([]);
+  run(dir, [...READ, ...got[0].args.filter((arg) => !arg.startsWith("--attr-source=") && arg !== "--no-textconv")], cloner);
+  expect(ran()).toEqual(expect.arrayContaining(["merge", "textconv"])); // so the test can fail
 });
 
 test("a Git without --remerge-diff (it exits 128 or 129) shows only the parents; a merge of three has three parents and never asks", async () => {
