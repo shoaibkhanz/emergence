@@ -608,3 +608,26 @@ for (const forge of Object.keys(SITES)) test(`${forge}: a link whose number isn'
   expect([got, view.cur.entry]).toEqual([ODD_LINKS.map((fields) => ({ link: label(fields), here: { at: 8, kept: ["on these lines", "on all of it"], started: 0, cleared: null },
     moved: { shows: true, at: null, started: 0, cleared: null, parked: ["on these lines", "on all of it"] }, win: { shows: true, at: null, started: 0, parked: ["on these lines", "on all of it"] }, notes: 0, thrown: [] })), 7]);
 });
+
+// Open in window's link (stay) is checked the same way: in the window, which reads it, and in the panel.
+for (const forge of Object.keys(SITES)) test(`${forge}: a stay link whose number isn't a whole number of 1 or more opens no PR and starts no command with it`, async () => {
+  const got = [];
+  for (const fields of ODD_LINKS) {
+    reset();
+    panel(SITES[forge][0]);
+    await go();
+    await pick(2);
+    half();
+    let from = world.calls.length;
+    sendTo(folder, { stay: true, ...fields });
+    await go();
+    const here = { at: view.cur.entry, kept: [view.composer.value(), view.talkBox.value()], started: world.calls.length - from };
+    copy({ placed: true, overlay: "w1" });
+    from = world.calls.length;
+    sendTo(folder, { stay: true, ...fields });
+    await go();
+    const win = { shows: view.cur?.id.repo === folder, at: view.cur?.entry, started: world.calls.slice(from).filter((c) => !listing(c)).length };
+    got.push({ link: label(fields), here, win });
+  }
+  expect(got).toEqual(ODD_LINKS.map((fields) => ({ link: label(fields), here: { at: 8, kept: ["on these lines", "on all of it"], started: 0 }, win: { shows: true, at: null, started: 0 } })));
+});
