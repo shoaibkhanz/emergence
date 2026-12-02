@@ -77,13 +77,15 @@ test.each(Object.keys(AWAY))("%s, no log command starts, not even one that waite
   expect(logRan(n)).toEqual(LOOK);
 });
 
-test("shown again after 2 s, it looks at once; a look that took 1 s waits 19 s for the next", async () => {
+test("shown again, it looks at once unless the last look ended under 5 s ago; a look that took 1 s waits 19 s for the next, unless it's shown again", async () => {
   await open();
   w.hidden = true;
   await later(2000);
-  const n = w.runs.length;
+  let n = w.runs.length;
   w.hidden = false;
   await show();
+  expect(logRan(n)).toEqual([]);
+  await later(3000);
   expect(logRan(n)).toEqual(LOOK);
   w.logGit = { list: ({ cwd }) => { setSystemTime(Date.now() + 1000); return record(cwd, `HEAD ${ID(1)}`, "branch refs/heads/main"); } };
   await later(5000);
@@ -92,6 +94,46 @@ test("shown again after 2 s, it looks at once; a look that took 1 s waits 19 s f
   expect(count(logRan(then), "list")).toBe(0);
   await later(1000);
   expect(count(logRan(then), "list")).toBe(1);
+  w.hidden = true;
+  await later(6000);
+  n = w.runs.length;
+  w.hidden = false;
+  await show();
+  expect(count(logRan(n), "list")).toBe(1);
+});
+
+test("a lost look counts as 5 s: the next look is 95 s after it", async () => {
+  await open();
+  const list = hold();
+  w.logHold = (name) => (name === "list" ? list : undefined);
+  view.refreshLog(cx);
+  await show();
+  await later(36000);
+  expect(view.log.lookError).toBe(LOST);
+  w.logHold = undefined;
+  list.answer();
+  const n = w.runs.length;
+  await later(94000);
+  expect(count(logRan(n), "list")).toBe(0);
+  await later(1000);
+  expect(count(logRan(n), "list")).toBe(1);
+}, 30000);
+
+test("after a lost look, the log shown again 5 s later looks at once", async () => {
+  await open();
+  const list = hold();
+  w.logHold = (name) => (name === "list" ? list : undefined);
+  view.refreshLog(cx);
+  await show();
+  await later(36000);
+  w.logHold = undefined;
+  list.answer();
+  w.hidden = true;
+  await later(5000);
+  const n = w.runs.length;
+  w.hidden = false;
+  await show();
+  expect(count(logRan(n), "list")).toBe(1);
 });
 
 test("a read that a check stopped keeps nothing, even when the log shows again before its last pause; a fresh read follows", async () => {
@@ -238,6 +280,130 @@ test("after a good read, a failed look keeps the rows and their worktrees, and r
   await later(10000);
   expect([view.log.lookError, view.log.data === was, count(logRan(n), "log")]).toEqual(["fatal: x", true, 0]);
 });
+
+const FAIL = { code: 128, stdout: "", stderr: "fatal: x\n" };
+const files = () => view.log?.data?.worktrees?.map((tree) => tree.files) ?? null;
+
+test("after a quiet minute, a failed look still reads nothing at once: the log is read 30 s after looks start failing", async () => {
+  await open({}, { log: numbered() });
+  await later(60000);
+  w.logGit.list = FAIL;
+  const n = w.runs.length;
+  await later(5000);
+  expect([view.log.lookError, count(logRan(n), "log")]).toEqual(["fatal: x", 0]);
+  await later(29000);
+  expect(count(logRan(n), "log")).toBe(0);
+  await later(1000);
+  expect([count(logRan(n), "log"), ids(), view.log.data.worktrees]).toEqual([1, [ID(11), ID(12), ID(13)], null]);
+});
+
+test("looks that keep failing: the log is read with no worktrees every 30 s, so new commits show, and never during a look", async () => {
+  await open({}, { log: numbered() });
+  w.logGit.list = FAIL;
+  await press("pr-refresh"); // Refresh reads at once
+  expect([view.log.lookError, ids()]).toEqual(["fatal: x", [ID(11), ID(12), ID(13)]]);
+  let n = w.runs.length;
+  await later(29000);
+  expect([count(logRan(n), "log"), count(logRan(n), "list")]).toEqual([0, 5]);
+  await later(1000);
+  expect([count(logRan(n), "log"), ids(), view.log.data.worktrees, view.log.lookError]).toEqual([1, [ID(21), ID(22), ID(23)], null, "fatal: x"]);
+  const list = hold();
+  w.logHold = (name) => (name === "list" ? list : undefined);
+  n = w.runs.length;
+  await later(31000); // the next read is due, but a look started at 35 s is still running
+  expect(logRan(n)).toEqual(["list"]);
+  w.logHold = undefined;
+  list.answer();
+  await show();
+  expect([count(logRan(n), "log"), ids()]).toEqual([1, [ID(31), ID(32), ID(33)]]);
+});
+
+test("a look that recovers reads again, even with the last good print: after Refresh while it failed", async () => {
+  await open();
+  w.logGit = { list: FAIL };
+  await press("pr-refresh");
+  expect([view.log.lookError, files()]).toEqual(["fatal: x", null]);
+  w.logGit = {};
+  const n = w.runs.length;
+  await later(5000);
+  expect([view.log.lookError, files(), count(logRan(n), "log")]).toEqual([null, [0], 1]);
+  await later(60000);
+  expect(files()).toEqual([0]);
+});
+
+test("a look that recovers reads again, even with the last good print: after one failed look", async () => {
+  await open();
+  w.logGit = { list: FAIL };
+  const n = w.runs.length;
+  await later(5000);
+  expect([view.log.lookError, count(logRan(n), "log")]).toEqual(["fatal: x", 0]);
+  w.logGit = {};
+  await later(5000);
+  expect([view.log.lookError, files(), count(logRan(n), "log")]).toEqual([null, [0], 1]);
+});
+
+test("two worktrees of one repo read with its newest look: A, B with 3 changed files, then A within 5 s keeps B's [0, 3]", async () => {
+  const both = record("/r/shop", `HEAD ${ID(1)}`, "branch refs/heads/main") + record("/r/shop-2", `HEAD ${ID(1)}`, "branch refs/heads/two");
+  await open({}, { list: both });
+  expect(files()).toEqual([0, 0]);
+  w.logGit = { list: both, status: ({ path }) => (path === "/r/shop-2" ? status(3) : status()) };
+  w.cwd = "/r/shop-2";
+  await show();
+  expect(files()).toEqual([0, 3]);
+  const n = w.runs.length;
+  w.cwd = "/r/shop";
+  await show();
+  expect([files(), count(logRan(n), "log")]).toEqual([[0, 3], 0]);
+  await later(5000);
+  expect(files()).toEqual([0, 3]);
+});
+
+test.each(["a pane move", "openLog for another repo"])("%s during a look: none of its commands start in the old repo, and the new one is looked at and read", async (what) => {
+  await open();
+  const list = hold();
+  w.logHold = (name) => (name === "list" ? list : undefined);
+  view.refreshLog(cx);
+  await show();
+  const n = w.runs.length;
+  if (what === "a pane move") w.cwd = "/r/other";
+  else view.openLog({ id: { repo: "/r/other", machine: null } }, { ref: null, oid: null }, cx);
+  await show();
+  w.logHold = undefined;
+  list.answer();
+  await show();
+  expect([view.changesPane.cur.id.repo, logRuns(n).filter(({ cwd }) => cwd !== "/r/other"), count(logRan(n), "log"), view.log.data.worktrees[0].path])
+    .toEqual(["/r/other", [], 1, "/r/other"]);
+});
+
+test("the same path on two machines keeps two states", async () => {
+  await open({}, { log: () => commits(3, 1) });
+  view.openLog({ id: { repo: "/r/shop", machine: "box" } }, { ref: null, oid: null }, cx);
+  await show();
+  view.setLog({ filter: { ...BLANK, author: "bo" } }, cx);
+  await show();
+  view.openLog({ id: { repo: "/r/shop", machine: null } }, { ref: null, oid: null }, cx);
+  await show();
+  expect([view.changesPane.cur.id, view.log.filter.author]).toEqual([{ repo: "/r/shop", machine: null }, null]);
+  view.pinWorktree({ root: "/r/shop", machine: "box" }, cx);
+  await show();
+  expect([view.changesPane.cur.id, view.log?.filter.author, logRuns().some(({ on }) => on === "box")]).toEqual([{ repo: "/r/shop", machine: "box" }, "bo", true]);
+});
+
+test("a 16 ms wait that never ends leaves one read task, however long; once it ends, the log is read", async () => {
+  await open({}, { log: numbered() });
+  const pass = view.logPass;
+  let alive = 0;
+  view.logPass = function (...given) { alive++; return pass.apply(this, given).finally(() => { alive--; }); };
+  w.holds.push(16);
+  view.refreshLog(cx);
+  await show();
+  await later(120000);
+  expect(alive).toBe(1);
+  w.holds.length = 0;
+  await wake(16);
+  await show();
+  expect([alive, view.log.error, ids()]).toEqual([0, null, [ID(11), ID(12), ID(13)]]);
+}, 30000);
 
 test.each([[1, 1001], [999, 1001], [0.5, 1001], [null, 1001], [2000, 2001], [10000, 10001], [20000, 10001]])("a limit of %p asks git log for %i", async (limit, max) => {
   await open();

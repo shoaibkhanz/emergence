@@ -1,17 +1,21 @@
 // The Git log's reading, following and state, with nothing drawn: methods of PrReview, which log-view.js adds. It reads
 // the worktree that Changes shows or has pinned (changesPane.cur), and only while the log's tab is drawn.
 //
-// Each copy has one read at a time (logPane.run), started by the 1 s timer or a draw that's seen. It waits 16 ms, then
-// runs look (log-read.js), and readLog with look's worktrees, and repeats until nothing has changed:
-// - look runs at once when the log shows again, on Refresh, and when it's never looked from this worktree. Then after
-//   the longer of 5 s and 19 times its last time, so it takes at most a twentieth of the time.
-// - readLog runs when look's print, the filter or the limit has changed, or on Refresh. A read that ends, even with an
-//   error, isn't run again by itself for the same ones. One that's dropped doesn't count.
+// Each copy has one read at a time (logPane.run), started by the 1 s timer, a draw that's seen, setLog or refreshLog.
+// It waits 16 ms, then runs look (log-read.js), and readLog with look's worktrees, and repeats until nothing has changed:
+// - look runs on Refresh, when it's never looked from this worktree, and when the log shows again if the repo's last
+//   look ended 5 s ago or more. Then after the longer of 5 s and 19 times its last time (5 s for a lost one), so it
+//   takes at most a twentieth of the time. Worktrees of one repo share its newest look.
+// - readLog runs when look's print, the filter or the limit has changed, on Refresh, and when a look works after one
+//   that failed. A read that ends, even with an error, isn't run again by itself for the same ones, unless looks keep
+//   failing: then it runs every 30 s, counted from the later of its end and the first failed look. One that's dropped
+//   doesn't count.
 // - Before each command and after each pause, the read must still be wanted: the log drawn, the same worktree, and for
 //   readLog the same print, filter, limit and Refresh. Once it isn't, it never is again: none of its commands start,
 //   and nothing it found is kept, since a read that's refused a command can still end with what's left unknown.
 // - With no command starting or ending, and no pause, for 35 s, the read is lost: it ends with an error, and anything
 //   it finds later is ignored. The timer does this, so it works even if a turn was cut short and skipped `finally`.
+//   A read still in its 16 ms wait is never lost, so a wait that never ends leaves one task, not one every 35 s.
 import { exec } from "herdr";
 import { READ } from "./git-read.js";
 import { COMMITS, look, readBranches, readLog } from "./log-read.js";
@@ -23,6 +27,7 @@ const CHECK_MS = 1000;
 const FRAME_MS = 16; // host calls started before a copy's first frame never answer
 const EVERY_MS = 5000; // between looks
 const SHARE = 19; // look waits at least this many times as long as the last one took
+const AGAIN_MS = 30000; // between reads while looks keep failing
 export const LIMIT = 1000; // commits read at first, and at least: the agent filter runs one git log for each `limit` commits
 const LOST = "Git didn't answer. Try again.";
 const OLD = "This read isn't wanted any more";
@@ -31,14 +36,15 @@ export const BLANK = Object.freeze({ refs: Object.freeze([]), author: null, agen
 const keyOf = ({ repo, machine }) => JSON.stringify([machine ?? null, repo]);
 const limitOf = (limit) => (Number.isInteger(limit) ? Math.min(COMMITS - 1, Math.max(LIMIT, limit)) : LIMIT);
 const newState = () => ({ filter: BLANK, limit: LIMIT, picked: null, data: null, loading: false, error: null, lookError: null });
-const newRun = () => ({ since: Date.now(), dead: false, still: () => true, lost: () => {} });
+const newRun = (waiting = false) => ({ since: Date.now(), dead: false, waiting, still: () => true, lost: () => {} });
 // The picked row if it's still listed, else the first commit.
 const keep = (picked, rows) => (rows.some(({ oid }) => oid === picked) ? picked : rows.find((row) => !row.uncommitted)?.oid ?? null);
 
 export const logLive = {
   // Once, in init(). logPane: the states, one for each machine and repo (the first worktree look lists, or the worktree
-  // read if look has never worked), and which one each worktree read has (repoOf). looks: each worktree's last look.
-  // read: what each repo's last read was for. asks: how many Refreshes. away: the log hasn't been drawn since it last looked.
+  // read if look has never worked), and which one each worktree read has (repoOf). looks: each repo's newest look.
+  // read: what each repo's last read was for, and when it ended. asks: how many Refreshes. away: the log hasn't been
+  // drawn since it last looked.
   // opening: openLog's filter and pick, until look has found that worktree's repo.
   initLog(cx) {
     this.logPane = { states: new Map(), repoOf: new Map(), looks: new Map(), read: new Map(), run: null, asks: 0, away: true, opening: null };
@@ -95,23 +101,24 @@ export const logLive = {
     if (lp.run) return;
     if (!this.logWanted()) return void (lp.away = true);
     if (!this.logNext()) return;
-    const run = (lp.run = newRun());
+    const run = (lp.run = newRun(true));
     cx.spawn((cx) => this.logPass(run, cx));
   },
 
-  // "look", "read" or null, for the worktree shown now.
+  // "look", "read" or null, for the worktree shown now. (abs: the clock can be set back.)
   logNext() {
-    const lp = this.logPane, root = keyOf(this.changesPane.cur.id), was = lp.looks.get(root);
-    const gap = Math.max(lp.away ? 0 : EVERY_MS, SHARE * (was?.took ?? 0));
-    if (!was || was.asks !== lp.asks || Math.abs(Date.now() - was.end) >= gap) return "look"; // abs: the clock can be set back
-    const read = lp.read.get(lp.repoOf.get(root)), now = this.logFor(root);
-    return read?.print === now.print && read.rest === now.rest ? null : "read";
+    const lp = this.logPane, repo = lp.repoOf.get(keyOf(this.changesPane.cur.id)), was = repo && lp.looks.get(repo);
+    const gap = lp.away ? EVERY_MS : Math.max(EVERY_MS, SHARE * (was?.took ?? 0));
+    if (!was || was.asks !== lp.asks || Math.abs(Date.now() - was.end) >= gap) return "look";
+    const read = lp.read.get(repo), now = this.logFor(repo);
+    if (read?.print !== now.print || read.rest !== now.rest) return "read";
+    return was.failing !== null && Math.abs(Date.now() - Math.max(read.end, was.failing)) >= AGAIN_MS ? "read" : null;
   },
 
-  // What a read of that worktree is for: look's print (compared as it is, as it holds every ref), and the rest.
-  logFor(root) {
-    const lp = this.logPane, { filter, limit } = lp.states.get(lp.repoOf.get(root));
-    return { print: lp.looks.get(root).print, rest: JSON.stringify([filter, limitOf(limit), lp.asks]) };
+  // What a read of that repo is for: look's print (compared as it is, as it holds every ref), and the rest.
+  logFor(repo) {
+    const lp = this.logPane, { filter, limit } = lp.states.get(repo), { print, healed } = lp.looks.get(repo);
+    return { print, rest: JSON.stringify([filter, limitOf(limit), lp.asks, healed]) };
   },
 
   // A dropped read's commands have all ended (look and readLog wait for them), so the next can start at once.
@@ -120,6 +127,7 @@ export const logLive = {
     let run = first;
     try {
       await cx.sleep(FRAME_MS);
+      Object.assign(run, { waiting: false, since: Date.now() });
       while (lp.run === run) {
         if (run.dead) lp.run = run = newRun();
         if (!this.logWanted()) return void (lp.away = true);
@@ -155,20 +163,23 @@ export const logLive = {
     const lp = this.logPane, at = this.changesPane.cur.id, root = keyOf(at), asks = lp.asks, start = Date.now();
     lp.away = false;
     run.still = () => keyOf(this.changesPane.cur.id) === root;
-    run.lost = () => this.logLooked(root, at, { error: LOST }, start, asks, cx);
+    run.lost = () => this.logLooked(root, at, { error: LOST }, EVERY_MS, asks, cx);
     const { git, pause } = this.logGit(run, at, cx);
     let found;
     try { found = await look(git, pause); } catch (e) { found = { error: reason(e) }; }
-    if (this.logOk(run)) this.logLooked(root, at, found, start, asks, cx);
+    if (this.logOk(run)) this.logLooked(root, at, found, Date.now() - start, asks, cx);
   },
 
-  // A failed look keeps the last print, so the rows stay until something else changes. If it's ever read like that, it's
-  // with no worktrees.
-  logLooked(root, { machine }, { print, worktrees, error = null }, start, asks, cx) {
+  // A failed look keeps the last print, so the rows stay until something else changes or 30 s pass. If it's read like
+  // that, it's with no worktrees. failing: when the looks started failing, or null. healed: how many times a look has
+  // worked after one that failed, so the worktrees are read again.
+  logLooked(root, { machine }, { print, worktrees, error = null }, took, asks, cx) {
     const lp = this.logPane, end = Date.now();
-    lp.looks.set(root, { print: error ? lp.looks.get(root)?.print ?? null : print, worktrees: error ? null : worktrees, end, took: end - start, asks });
     const first = worktrees?.[0]?.path, was = lp.repoOf.get(root), repo = first ? keyOf({ repo: first, machine }) : was ?? root;
     if (was && was !== repo && !lp.states.has(repo)) lp.states.set(repo, lp.states.get(was)); // its filter goes with it
+    const { print: last = null, failing = null, healed = 0 } = lp.looks.get(repo) ?? {};
+    lp.looks.set(repo, error ? { print: last, worktrees: null, failing: failing ?? end, healed, end, took, asks }
+      : { print, worktrees, failing: null, healed: healed + (failing === null ? 0 : 1), end, took, asks });
     lp.repoOf.set(root, repo);
     this.logPut(repo, { lookError: error });
     this.logOpen();
@@ -177,9 +188,9 @@ export const logLive = {
 
   async logRead(run, cx) {
     const lp = this.logPane, at = this.changesPane.cur.id, root = keyOf(at), repo = lp.repoOf.get(root);
-    const { filter, limit } = lp.states.get(repo), { worktrees } = lp.looks.get(root), was = this.logFor(root);
-    run.still = () => { const now = keyOf(this.changesPane.cur.id) === root && this.logFor(root); return now.print === was.print && now.rest === was.rest; };
-    run.lost = () => { lp.read.set(repo, was); this.logPut(repo, { loading: false, error: LOST }); };
+    const { filter, limit } = lp.states.get(repo), { worktrees } = lp.looks.get(repo), was = this.logFor(repo);
+    run.still = () => { const now = keyOf(this.changesPane.cur.id) === root && this.logFor(repo); return now.print === was.print && now.rest === was.rest; };
+    run.lost = () => { lp.read.set(repo, { ...was, end: Date.now() }); this.logPut(repo, { loading: false, error: LOST }); };
     this.logPut(repo, { loading: true });
     cx.notify();
     const { git, pause } = this.logGit(run, at, cx);
@@ -191,7 +202,7 @@ export const logLive = {
     } catch (e) { got = { error: reason(e) }; }
     if (lp.run !== run) return; // lost: the timer has said so
     if (!this.logOk(run)) return void this.logPut(repo, { loading: false });
-    lp.read.set(repo, was);
+    lp.read.set(repo, { ...was, end: Date.now() });
     this.logPut(repo, got.error ? { loading: false, error: got.error }
       : { loading: false, error: null, data: got, picked: keep(lp.states.get(repo).picked, got.rows) });
     cx.notify();
@@ -200,7 +211,7 @@ export const logLive = {
   // Every second, drawn or not. (abs: the clock can be set back.)
   endLostLog(cx) {
     const lp = this.logPane, { run } = lp;
-    if (!run || Math.abs(Date.now() - run.since) <= LOST_MS) return;
+    if (!run || run.waiting || Math.abs(Date.now() - run.since) <= LOST_MS) return;
     lp.run = null;
     run.dead = true;
     run.lost();
