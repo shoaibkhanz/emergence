@@ -1,5 +1,5 @@
-// What the Git log's tests share (log-read.test.js, log-refs.test.js, log-repos.test.js, log-whose.test.js, and quietGit
-// in log-lib.test.js): real Git, and the rule that it only reads.
+// What the Git log's tests share (log-read.test.js, log-refs.test.js, log-repos.test.js, log-whose.test.js,
+// log-look.test.js, log-look-git.test.js, and quietGit in log-lib.test.js): real Git, and the rule that it only reads.
 // Not a test, nor part of the mod.
 import { afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
