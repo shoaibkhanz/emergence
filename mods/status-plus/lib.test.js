@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample,
   localTerminals, chainOwner, byAgent, visibleAgents, topProcs, level, segments, fmtBytes,
-  worktreePaths, parseDu, portsByPid, splitAgents, chipPort } from "./lib.js";
+  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments } from "./lib.js";
 import { VM_STAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
 test("parseVmStat + memUsed: (active + wired + compressor) pages at the stated page size", () => {
@@ -168,4 +168,45 @@ test("chipPort: a chip only for a port Ports has a row for, so it never closes t
   expect(chipPort(10, [24678], rowKeys)).toBe(undefined);
   expect(chipPort(11, [5000], rowKeys)).toBe(undefined);
   expect(chipPort(10, undefined, rowKeys)).toBe(undefined);
+});
+
+// ---- The focused agent's context ----
+
+const CLAUDE = { harness: "claude", model: "claude-opus-5-5", used: 182000, point: 367000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
+const OMP = { harness: "omp", model: "claude-opus-5-5", used: 90000, point: 174400, estimate: false, source: "compaction.thresholdPercent 20% of a 872k window" };
+
+test("ctxHarness: Claude Code and omp, by the agent's report or the terminal's program", () => {
+  expect(ctxHarness({ program: { key: "shell" } }, { app: "claude-code" })).toBe("claude");
+  expect(ctxHarness({ program: { key: "omp" } }, null)).toBe("omp");
+  expect(ctxHarness({ program: { key: "codex" } }, { app: "codex" })).toBe(null);
+  expect(ctxHarness(undefined, undefined)).toBe(null);
+});
+
+test("ctxSegment: used / where it compacts, '~' on an estimate, a bare share when narrow, '–' with the reason", () => {
+  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", text: "ctx 182k / ~367k", level: "ok" });
+  expect(ctxSegment(CLAUDE, 1200).tip).toBe("185k left before it compacts (about). Claude Code, claude-opus-5-5. Compacts at ~367k: autoCompactWindow 400k, less 33k");
+  expect(ctxSegment(OMP, 1200).text).toBe("ctx 90k / 174k");
+  expect(ctxSegment(OMP, 700).text).toBe("ctx 52%");
+  expect(ctxSegment({ ...CLAUDE, point: null, source: "no window known for this model" }, 1200)).toMatchObject({ text: "ctx 182k", level: "ok" });
+  expect(ctxSegment({ harness: "omp", error: "no ~/.omp/agent/terminal-sessions/<tty> for this pane" }, 1200))
+    .toEqual({ id: "ctx", text: "ctx –", level: "ok", tip: "omp: no ~/.omp/agent/terminal-sessions/<tty> for this pane" });
+  expect(ctxSegment(null, 1200)).toBe(null);
+});
+
+test("ctxSegment: amber from 80% and red from 95% of the point; an estimate stops at amber", () => {
+  const at = (c, share) => ctxSegment({ ...c, used: Math.round(c.point * share) }, 1200).level;
+  expect([at(OMP, 0.79), at(OMP, 0.8), at(OMP, 0.95), at(OMP, 1.1)]).toEqual(["ok", "warn", "crit", "crit"]);
+  expect([at(CLAUDE, 0.79), at(CLAUDE, 0.8), at(CLAUDE, 0.99)]).toEqual(["ok", "warn", "warn"]);
+});
+
+test("barSegments: context first, each behind its own switch; kept while a panel has focus; the tooltip is in the sig", () => {
+  const state = { cpu: 12, mem: null, disk: null, battery: null }, ctx = { term: "t1", answer: OMP };
+  const ids = (on, focus) => barSegments(on, state, ctx, focus, 1200).map((s) => s.id);
+  expect(ids({ system: true, context: true }, "t1")).toEqual(["ctx", "cpu"]);
+  expect(ids({ system: false, context: true }, "t1")).toEqual(["ctx"]);
+  expect(ids({ system: true, context: false }, "t1")).toEqual(["cpu"]);
+  expect(ids({ system: true, context: true }, null)).toEqual(["ctx", "cpu"]); // a panel or mod pane: the last figure stays
+  expect(ids({ system: true, context: true }, "t2")).toEqual(["cpu"]); // another terminal, not read yet
+  const sig = (answer) => JSON.stringify(barSegments({ system: true, context: true }, state, { term: "t1", answer }, "t1", 1200));
+  expect(sig(OMP)).not.toBe(sig({ ...OMP, source: "omp's default, 15% below a 872k window" }));
 });

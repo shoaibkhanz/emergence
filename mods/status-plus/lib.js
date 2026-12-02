@@ -180,6 +180,33 @@ export function segments({ cpu, mem, disk, battery }, width) {
   return out;
 }
 
+// ---- The focused agent's context (context.py reads it) ----
+
+const CTX_KEYS = { "claude-code": "claude", claude: "claude", omp: "omp" }; // side's harnessOf, for the two read
+const CTX_NAMES = { claude: "Claude Code", omp: "omp" };
+export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
+const kTok = (n) => `${Math.round(n / 1000)}k`;
+
+// context.py's answer -> the segment: used / where it compacts ("~" when that's an estimate), amber from 80% and red
+// from 95% of it (an estimate never past amber), a bare share below NARROW; "–" with the reason when it wasn't read.
+export function ctxSegment(c, width) {
+  if (!c) return null;
+  const name = CTX_NAMES[c.harness] ?? c.harness;
+  if (c.error) return { id: "ctx", text: "ctx –", level: "ok", tip: `${name}: ${c.error}` };
+  if (!c.point) return { id: "ctx", text: `ctx ${kTok(c.used)}`, level: "ok", tip: `${name}, ${c.model ?? "model unknown"}. ${c.source}` };
+  const point = `${c.estimate ? "~" : ""}${kTok(c.point)}`, share = c.used / c.point, about = c.estimate ? " (about)" : "";
+  return { id: "ctx", text: width >= NARROW ? `ctx ${kTok(c.used)} / ${point}` : `ctx ${Math.round(share * 100)}%`,
+    level: share >= 0.95 && !c.estimate ? "crit" : share >= 0.8 ? "warn" : "ok",
+    tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${about}. ${name}, ${c.model ?? "model unknown"}. Compacts at ${point}: ${c.source}` };
+}
+
+// The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or
+// mod pane, with no terminal, has focus), then the system's.
+export function barSegments({ system, context }, state, ctx, focus, width) {
+  const c = context && ctx && (!focus || focus === ctx.term) ? ctxSegment(ctx.answer, width) : null;
+  return [...(c ? [c] : []), ...(system ? segments(state, width) : [])];
+}
+
 // ---- The popup's Disk and ports ----
 
 // `git worktree list --porcelain` -> every worktree's path (a bare repository has none to measure).
