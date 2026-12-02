@@ -1,9 +1,9 @@
-// The Git log's tab: it follows the worktree Changes shows or has pinned, uses no key, and leaves what's half-written
-// in Pull requests alone. Through the real init() and render() (tabs-setup.js says how).
+// The Git log's tab: it follows the worktree Changes shows or has pinned, its keys reach no other tab, and it leaves what's
+// half-written in Pull requests alone. Through the real init() and render() (tabs-setup.js says how).
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, kindOf, hold, begin, end } from "./changes-setup.js";
 import { READ } from "./git-read.js";
-import { calls, inside, byId, words } from "../sidebar-setup.js";
+import { calls, inside, byId, val, words } from "../sidebar-setup.js";
 import { did, draw, copy, key, header, ours } from "./tabs-setup.js";
 import { KEYS, ID, writing, isBack, goLog, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
 
@@ -17,14 +17,16 @@ const changes = () => { const c = view.changesPane; return [c.finding, c.picking
 const changesRan = (n = 0) => ours(n).filter(({ args }) => args[READ.length] !== "--no-replace-objects").map(({ args }) => kindOf(args));
 const body = () => inside(inside(byId(draw(), "pr-review"))[1]);
 
+// Which of KEYS the log uses, on its three rows with the first picked: ↓ ← →, / (the search), then Esc leaves the search.
+const USED = [false, false, false, true, true, true, false, false, true, false, false, false, false, true, false, false, false];
 test.each(["reply-t1", "edit-1"].flatMap((button) => [[button, "panel", false], [button, "window", true]]))(
   "no key on the log reaches Pull requests, with %s's box open, in a %s: Esc only steps out, and nothing is lost", async (button, _where, window) => {
     const [kept, was] = await writing(button, { window });
     await pick("log");
     const had = changes();
     Object.assign(did, { sent: [], closed: [] });
-    for (const [k, more] of KEYS) expect([k, key(k, more), kept(), changes()]).toEqual([k, false, was, had]);
-    expect([did.sent, did.closed]).toEqual(window ? [[], Array(4).fill("o1")] : [Array(4).fill(["tabs-plus.back"]), []]);
+    KEYS.forEach(([k, more], i) => expect([k, key(k, more), kept(), changes()]).toEqual([k, USED[i], was, had]));
+    expect([did.sent, did.closed]).toEqual(window ? [[], Array(3).fill("o1")] : [Array(3).fill(["tabs-plus.back"]), []]);
     await press("pr-refresh");
     await later(60000);
     expect(kept()).toEqual(was);
@@ -37,7 +39,7 @@ test("on the log, Changes only asks which worktree the pane is in: no status, di
   await pick("log");
   await later(60000);
   expect([changesRan(n), live(), view.changesPane.visit, view.changesPane.cur?.id]).toEqual([["rev-parse"], 0, null, { repo: "/r/shop", machine: null }]);
-  expect([words(header()), body().flatMap(words)]).toEqual([["Git log", "Changes", "Git log", "Pull requests"], ["Git log"]]);
+  expect([words(header()), body().map((el) => val(el, "id"))]).toEqual([["Git log", "Changes", "Git log", "Pull requests"], ["log"]]);
   await press("pr-refresh"); // the pane's folder again
   expect(changesRan(n)).toEqual(["rev-parse", "rev-parse"]);
 });

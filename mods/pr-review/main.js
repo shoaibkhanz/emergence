@@ -220,11 +220,12 @@ export default class PrReview extends View {
           ownBack: c?.level === "diff" && (this.width ?? NARROW) < NARROW }; },
         worktree: true,
       },
-      log: { // the worktree Changes shows or has pinned. It uses no key
-        show: (on, cx) => this.followWorktree(on, cx),
+      log: { // the worktree Changes shows or has pinned
+        show: (on, cx) => this.logShow(on, cx),
         follow: (cx) => { if (!this.followOn) this.followWorktree(true, cx); this.logWake(cx); }, // followOn: a copy that started on it
-        body: (t, cx) => { this.syncChanges(cx); return this.quiet(t, "Git log"); }, // a pane that moves is noticed at once
+        body: (t, cx) => this.logBody(t, cx),
         refresh: (cx) => { this.refreshChanges(cx); this.refreshLog(cx); },
+        key: (e, cx) => this.logKey(e, cx),
         head: () => ({ busy: this.log?.loading }),
         worktree: true,
       },

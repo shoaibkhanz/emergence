@@ -1,0 +1,177 @@
+// What the Git log's tab draws: its rows and tree, and each state. Through the real init() and render(), with stand-in
+// Git (log-live-setup.js). Every draw refuses notify(), new boxes and handles, handlers in rows, and Herdr's functions in
+// rows (the stand-ins and drawingCx), so each of these also checks that.
+import { test, expect, beforeEach, afterEach } from "bun:test";
+import { w, view, cx, failed, hold, begin, end } from "./changes-setup.js";
+import { stand, colors } from "../stand-ins.js";
+import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
+import { draw } from "./tabs-setup.js";
+import { ID, commits, record, status, goLog, show, press, pick } from "./log-live-setup.js";
+
+beforeEach(begin);
+afterEach(end);
+
+const AT = "2026-12-01T10:00:00Z"; // two hours before the tests' now
+// One commit as `git log -z` prints it: [oid, parents, refs, subject, author, at, co-authors].
+const commit = ([oid, parents = [], refs = "", subject = "s", author = "ann", at = AT, co = ""]) => `${[oid, parents.join(" "), author, at, at, refs, co, subject].join("\0")}\0`;
+const maxOf = (args) => Number(args.find((arg) => arg.startsWith("--max-count=")).slice(12));
+async function open(git = {}, more = {}) { await goLog(more); w.logGit = git; await pick("log"); }
+const list = () => byId(draw(), "log-rows");
+const rows = () => inside(list());
+const parts = (row) => inside(row); // tree, subject, labels, author, age
+const layers = (row) => inside(parts(row)[0]).map((layer) => inside(layer)[0].calls[0]); // ["paint_path", path, color]
+const body = () => inside(inside(byId(draw(), "pr-review"))[1]);
+const says = () => body().flatMap(words);
+const tips = (el) => all(el).flatMap((e) => calls(e, "tooltip").map(([, tip]) => tip));
+
+test("10,000 commits with 30 on screen: only those 30 are drawn, each with a key, and drawn twice they're the same", async () => {
+  await open({ log: ({ args }) => commits(Math.min(10001, maxOf(args))) });
+  view.setLog({ limit: 10000 }, cx);
+  await show();
+  stand.visible = { start: 5000, end: 5030 };
+  const drawn = rows(), keys = list().calls[0][3];
+  expect([view.log.data.rows.length, keys.length, new Set(keys).size, drawn.length, words(drawn[0])[0]]).toEqual([10000, 10000, 10000, 30, "c5001"]);
+  expect(JSON.stringify(rows().map(words))).toBe(JSON.stringify(drawn.map(words)));
+  expect(says()).toContain("The log stops at 10,000 commits.");
+  expect(says()).not.toContain("Load 1,000 more");
+});
+
+test("the tree comes from the read's lanes: drawing never works them out again", async () => {
+  await open();
+  view.log.data.lanes = view.log.data.lanes.map(() => ({ at: 2, pieces: [["all", 5, 5]], more: false }));
+  const [line, dot] = layers(rows()[0]);
+  expect([line[1].ops, dot[1].ops[0]]).toEqual([[["move_to", 81, 0], ["line_to", 81, 28]], ["move_to", 42.5, 14]]); // lane 5 at 11 + 5 × 14; the dot at lane 2
+});
+
+test("agents and panes are read once a draw, before the list; a worktree on screen has its agent's state", async () => {
+  await open({ status: status(2) }, { agents: [{ address: "a1", pane: "p1", status: "working" }], panes: [{ pane: "p1", cwd: "/r/shop/src" }] });
+  const read = { agents: 0, panes: 0 }, was = { ...stand.herdr };
+  for (const name of ["agents", "panes"]) stand.herdr[name] = () => { read[name]++; return was[name](); };
+  const wip = rows()[0];
+  const marks = all(parts(wip)[2]).filter((e) => e.calls?.[0][1] === "mods/workspace-chrome/spinner.svg");
+  expect([read, words(wip).slice(0, 2), marks.length]).toEqual([{ agents: 1, panes: 1 }, ["Uncommitted changes, 2 files", "main"], 1]);
+});
+
+// Lines are 1.5 px, lanes 14 px apart from 11 px, rows 28 px: a branch off main, merged back, and an uncommitted row.
+const SHAPES = [[ID(1), [ID(2), ID(3)], "HEAD -> refs/heads/main", "Merge feat"], [ID(3), [ID(2)], "refs/heads/feat", "On feat"], [ID(2), [], "", "First"]];
+test("main is the first lane, a merge is a ring with a muted subject, and uncommitted lines are dashed", async () => {
+  await open({ log: () => SHAPES.map(commit).join(""), status: status(1, ID(3)), list: ({ cwd }) => record(cwd, `HEAD ${ID(3)}`, "branch refs/heads/feat"),
+    "symbolic-ref": "refs/remotes/origin/main\n", resolve: ({ args }) => ({ code: 0, stdout: `${args.at(-1) === "refs/remotes/origin/main^{commit}" ? ID(1) : ""}\n`, stderr: "" }) });
+  const [merge, wip, feat] = rows();
+  expect([view.log.data.rows.map(({ oid }) => oid), view.log.data.mainTip]).toEqual([[ID(1), `wip:/r/shop`, ID(3), ID(2)], ID(1)]);
+  const ring = layers(merge).at(-1)[1], fill = layers(feat).at(-1)[1], dashed = layers(wip).filter(([, path]) => path.dash);
+  expect([ring.stroke, ring.fill, ring.ops[0], fill.fill, calls(parts(merge)[1], "text_color").at(-1)[1]]).toEqual([1.5, undefined, ["move_to", 14.5, 14], true, colors.muted]);
+  expect(dashed.map(([, path]) => path.stroke)).toEqual([1.5, 1.5]); // its line down, and its ring
+  expect(layers(wip).flatMap(([, path]) => path.ops).filter(([op]) => op === "line_to")).toContainEqual(["line_to", 25, 28]);
+});
+
+test("the eighth place is dimmed, and stands for every lane after it", async () => {
+  const tips = Array.from({ length: 10 }, (_, i) => [ID(100 + i), [ID(1)], `refs/heads/b${i}`, `b${i}`]);
+  await open({ log: () => [...tips, [ID(1), [], "HEAD -> refs/heads/main"]].map(commit).join("") });
+  const last = rows().at(-1), colorsOf = layers(last).map(([, , color]) => color);
+  expect(colorsOf.some((color) => color.length === 9 && color.endsWith("73"))).toBe(true);
+  expect(Math.max(...layers(rows()[9]).flatMap(([, path]) => path.ops.map(([, x]) => x).filter(Number.isFinite)))).toBe(11 + 7 * 14 + 3.5); // b9's dot, at the eighth place
+});
+
+test.each([["rows", "Lines aren't drawn for this many commits."], ["parents", "Lines aren't drawn for this many commits."], [null, null]])(
+  "past a line limit (%s) it says so; any filter but Branch only shows dots, saying nothing", async (plain, said) => {
+    await open();
+    view.log.data.plain = plain;
+    expect(says().includes(said)).toBe(Boolean(said));
+    view.setLog({ filter: { ...view.log.filter, author: "ann" } }, cx);
+    await show();
+    expect([view.log.data.plain, says().includes("Lines aren't drawn for this many commits.")]).toEqual([null, false]);
+  });
+
+const CUT = 300, BOX = String.fromCharCode(1), LS = String.fromCharCode(0x2028);
+test("subjects, names and paths are one line: cut first, then control characters and U+2028 written out; a bad date has no age", async () => {
+  const subject = `${"s".repeat(CUT - 1)}${BOX}${BOX}tail`, author = `Ann${LS}Lee\n`;
+  await open({ log: () => [[ID(1), [], "HEAD -> refs/heads/main", subject, author, "not a date"], [ID(2), [], "", `a${LS}b`, "bo", AT]].map(commit).join("") });
+  const [bad, good] = rows();
+  expect(words(bad)).toEqual([`${"s".repeat(CUT - 1)}\\u0001…`, "main", "Ann\\u2028Lee\\n", ""]);
+  expect(words(good)).toEqual(["a\\u2028b", "bo", "2h"]);
+  expect(tips(bad)[0].split("\n")[0]).toBe(`${"s".repeat(CUT - 1)}\\u0001…`);
+});
+
+test("labels never hide the subject completely, and a commit with an agent has the bot mark", async () => {
+  await open({ log: () => commit([ID(1), [], "HEAD -> refs/heads/main, refs/heads/a, refs/heads/b, tag: refs/tags/v1", "s", "ann", AT, "Claude <c@x>"]) });
+  const [tree, subject, labels, author] = parts(rows()[0]);
+  expect([val(subject, "min_w"), val(labels, "min_w"), calls(labels, "overflow_hidden").length, val(tree, "w")]).toEqual([48, 0, 1, 22]);
+  expect([words(labels), all(author).some((e) => e.calls?.[0][1] === "mods/pr-review/bot.svg")]).toEqual([["main", "a", "b", "+1"], true]);
+});
+
+const DARK = new Proxy({}, { get: (_t, k) => (k === "background" ? "#0b0b0c" : "#808080") });
+const LIGHT = new Proxy({}, { get: (_t, k) => ({ background: "#ffffff", foreground: "#111111", ansi4: "#2222aa", ansi5: "#aa22aa", ansi6: "#22aaaa" })[k] ?? "#808080" });
+test.each([[280, DARK, "#d6d6da"], [360, LIGHT, "#111111"], [640, DARK, "#d6d6da"], [1400, LIGHT, "#111111"]])(
+  "at %d px, the lanes take the theme's colours", async (width, theme, first) => {
+    await open();
+    Object.assign(view, { width });
+    stand.herdr.theme = () => theme;
+    expect(layers(rows()[0]).at(-1)[2]).toBe(first);
+  });
+
+// ---- states ----
+
+test("nothing focused, and not a repo", async () => {
+  await goLog({ cwd: null });
+  await pick("log");
+  expect(says()).toEqual(["Focus a terminal in a git repository to see its log."]);
+  await goLog({ git: { "rev-parse": () => failed("fatal: not a git repository") } });
+  await pick("log");
+  expect(says()).toEqual(["This folder isn't a git repository."]);
+});
+
+test("first load, no commits, and no matches with Clear filters", async () => {
+  await goLog();
+  const slow = hold();
+  w.logHold = (name) => (name === "list" ? slow : undefined);
+  await pick("log");
+  expect(says()).toEqual(["Loading the log…"]);
+  w.logHold = undefined;
+  w.logGit = { head: { code: 1, stdout: "", stderr: "" }, log: "" };
+  slow.answer();
+  await show();
+  expect(says().slice(-1)).toEqual(["This repository has no commits yet."]);
+  view.setLog({ filter: { ...view.log.filter, author: "zz" } }, cx);
+  await show();
+  expect(says().slice(-2)).toEqual(["No commits match these filters.", "Clear filters"]);
+  w.logGit = {};
+  await press("log-clear-all");
+  expect([view.log.filter.author, view.log.data.rows.length]).toEqual([null, 3]);
+});
+
+test("an error with no rows offers Try again; with rows, they stay under the error", async () => {
+  await open({ log: failed("fatal: bad log") });
+  expect(says()).toEqual(["fatal: bad log", "Try again"]);
+  w.logGit = {};
+  await press("log-retry");
+  w.logGit = { log: failed("fatal: worse") };
+  view.setLog({ filter: { ...view.log.filter, author: "x" } }, cx);
+  await show();
+  expect([words(byId(draw(), "log-error")), rows().length]).toEqual([["fatal: worse", "Try again"], 3]);
+});
+
+test("unknown worktrees are counted, with their paths; one of them is never shown as clean", async () => {
+  await open({ list: ({ cwd }) => record(cwd, `HEAD ${ID(1)}`, "branch refs/heads/main") + record("/r/odd", `HEAD ${ID(1)}`, "detached"),
+    status: ({ path }) => (path === "/r/odd" ? failed("no") : status()) });
+  const note = byId(draw(), "log-unknown");
+  expect([words(note), val(note, "tooltip")]).toEqual([["Couldn't check 1 worktree"], "/r/odd\nCommits only on their detached HEADs may be missing."]);
+  await press("log-filter-branch");
+  expect(words(byId(draw(), "log-menu")).filter((x) => x !== "")).toEqual(["Worktrees", "shop", "main · No changes", "Branches", "main"]);
+});
+
+test("a look that fails says the worktrees couldn't be checked, and the log still reads", async () => {
+  await open({ list: failed("fatal: no list") });
+  expect([words(byId(draw(), "log-unknown")), val(byId(draw(), "log-unknown"), "tooltip"), rows().length]).toEqual([["Couldn't check worktrees"], "fatal: no list", 3]);
+});
+
+test("the agent filter's stop is said, and so is a long log's", async () => {
+  await open({ log: ({ args }) => commits(Math.min(1001, maxOf(args))) });
+  view.log.data.stopped = true;
+  expect(says()).toEqual(expect.arrayContaining(["Searched the newest 10,000 commits. There are more.", "Load 1,000 more"]));
+});
+
+test("with no forge, the log works and never mentions one", async () => {
+  await open({}, { gh: { "repo view": new Error("no known GitHub host") } });
+  expect([rows().length, says().some((x) => /GitHub|GitLab/.test(x))]).toEqual([3, false]);
+});

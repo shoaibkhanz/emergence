@@ -1,4 +1,206 @@
-// The Git log's methods, which main.js adds to PrReview: its reading, following and state (log-live.js).
-import { logLive } from "./log-live.js";
+// The Git log's methods, which main.js adds to PrReview: its reading, following and state (log-live.js), its filters and
+// menus (log-menus.js), and here its list, states, search and keys. A row's drawing is in log-draw.js.
+//
+// Its own boxes and choices are in this.logUi, never on the view (PR review's typing, dragging and boxes stay its own):
+// menu: the open filter menu; searching: the search box has been given the keyboard. While either is so, its box keeps
+// every key but Esc. Esc closes the menu, then leaves the search, then isn't the log's. ↑ ↓ move between rows, and ← → to
+// the first parent and the newest child, when they're listed. Only a click or Enter on an uncommitted row opens Changes.
+import { div } from "gpui-kit";
+import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
+import { agents, exec, panes } from "herdr";
+import { agentsIn } from "./changes-lib.js";
+import { READ } from "./git-read.js";
+import { labelsOf } from "./log-lib.js";
+import { findCommit } from "./log-read.js";
+import { BLANK, logLive } from "./log-live.js";
+import { logMenus } from "./log-menus.js";
+import { ROW_H, laneColors, logRow, treeWidth } from "./log-draw.js";
+import { URGENT, reason } from "./ui.js";
 
-export const logView = { ...logLive };
+const TYPING_MS = 350; // typed text filters once typing pauses this long
+const LIMIT_MS = 30000;
+const ID_TEXT = /^[0-9a-f]{4,64}$/i; // text that could be a commit ID, which findCommit checks
+const STEP = { up: -1, down: 1 };
+
+export const logView = {
+  ...logLive,
+  ...logMenus,
+
+  // Once, in init(): the reading's state, then the log's own boxes and list.
+  initLog(cx) {
+    logLive.initLog.call(this, cx);
+    const lu = (this.logUi = { menu: null, searching: false, seq: 0, goto: null, error: null, reveal: null,
+      query: InputState.new({ placeholder: "Text or commit ID" }), menuQ: InputState.new({ placeholder: "Filter" }), scroll: VirtualListScrollHandle.new() });
+    lu.query.on("change", (_e, cx) => { const seq = ++lu.seq; cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx, seq)); });
+    lu.query.on("submit", (_e, cx) => { this.logSearch(cx, ++lu.seq); cx.notify(); });
+    lu.menuQ.on("change", (_e, cx) => cx.notify());
+    lu.menuQ.on("submit", (_e, cx) => { this.logMenuEnter(cx); cx.notify(); });
+  },
+
+  // Its tab is picked, or another is: what the keyboard was doing here ends. It can run in a draw, so it only sets.
+  logShow(on, cx) {
+    this.followWorktree(on, cx);
+    if (!on) Object.assign(this.logUi, { menu: null, searching: false });
+  },
+
+  // ---- drawing ----
+
+  logBody(t, cx) {
+    this.syncChanges(cx); // a pane that moves is noticed at once
+    const c = this.changesPane, log = this.log;
+    if (!c.cur) return this.logNone(t);
+    if (!log?.data) {
+      if (log?.error && !log.loading) return this.quiet(t, log.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx)));
+      return this.quiet(t, "Loading the log…");
+    }
+    return v_flex().id("log").flex_1().min_w(0).h_full().on_mouse_down("left", () => { this.logUi.searching = false; })
+      .child(this.logBar(t, log))
+      .when(Boolean(this.logUi.menu), (el) => el.child(this.logMenu(t, log)))
+      .children(this.logNotes(t, log, c.home?.error))
+      .child(log.data.rows.length ? this.logList(t, log) : this.logEmpty(t, log))
+      .when(log.data.more, (el) => el.child(this.logMore(t, log)));
+  },
+
+  // No worktree yet: why, as Changes says it.
+  logNone(t) {
+    const { home, lanes } = this.changesPane;
+    if (home?.error) return this.quiet(t, home.error, this.button(t, "log-retry", "Try again", (cx) => this.refreshChanges(cx)));
+    return this.quiet(t, home?.none ?? (lanes.folder.busy ? "Loading the log…" : "Focus a terminal in a git repository to see its log."));
+  },
+
+  logEmpty(t, log) {
+    if (JSON.stringify(log.filter) === JSON.stringify(BLANK)) return this.quiet(t, "This repository has no commits yet.");
+    return this.quiet(t, "No commits match these filters.", this.button(t, "log-clear-all", "Clear filters", (cx) => this.logClear(cx)));
+  },
+
+  // One line each, above the list: what couldn't be checked or read, and what isn't drawn.
+  logNotes(t, log, homeError) {
+    const { data } = log, lu = this.logUi, notes = [];
+    const note = (id, text, color, more) => h_flex().id(id).flex_none().px(16).py(6).gap(12).items_center().border_b(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).text_size(12).text_color(color).child(text)).children(more ?? []);
+    const unknown = (data.worktrees ?? []).filter(({ files }) => files === null);
+    if (homeError) notes.push(note("log-home-error", homeError, t.blocked));
+    if (log.error) notes.push(note("log-error", log.error, t.blocked, [this.button(t, "log-retry", "Try again", (cx) => this.refreshLog(cx))]));
+    if (lu.error) notes.push(note("log-search-error", lu.error, t.blocked));
+    if (log.lookError) notes.push(note("log-unknown", "Couldn't check worktrees", t.muted).tooltip(log.lookError));
+    else if (unknown.length) {
+      notes.push(note("log-unknown", `Couldn't check ${unknown.length} worktree${unknown.length === 1 ? "" : "s"}`, t.muted)
+        .tooltip([...unknown.map(({ path }) => path), "Commits only on their detached HEADs may be missing."].join("\n")));
+    }
+    if (data.plain) notes.push(note("log-plain", "Lines aren't drawn for this many commits.", t.muted));
+    if (data.stopped) notes.push(note("log-stopped", "Searched the newest 10,000 commits. There are more.", t.muted));
+    if (lu.goto && !log.loading && !data.rows.some(({ oid }) => oid === lu.goto)) {
+      notes.push(note("log-missing", "That commit isn't in this list.", t.muted, [
+        ...(data.more && log.limit < 10000 ? [this.link(t, "log-missing-more", "Load more", (cx) => this.setLog({ limit: log.limit + 1000 }, cx))] : []),
+        this.link(t, "log-missing-clear", "Clear filters", (cx) => this.logClear(cx))]));
+    }
+    return notes;
+  },
+
+  logMore(t, log) {
+    return h_flex().flex_none().h(36).px(16).items_center().border_t(1).border_color(t.border)
+      .child(log.limit < 10000 ? this.link(t, "log-load-more", "Load 1,000 more", (cx) => this.setLog({ limit: log.limit + 1000 }, cx))
+        : div().text_size(12).text_color(t.muted).child("The log stops at 10,000 commits."));
+  },
+
+  // The rows, drawn only where they're on screen. Agents and panes are read once, here; only the worktrees on screen
+  // are worked out.
+  logList(t, log) {
+    const { rows, lanes, unpushed, worktrees } = log.data, lu = this.logUi, machine = this.changesPane.cur.id.machine;
+    const all = agents(), where = panes(), tops = (worktrees ?? []).map(({ path }) => path);
+    const known = (worktrees ?? []).filter(({ files }) => files !== null);
+    const stateOf = (path) => Object.keys(URGENT).find((k) => agentsIn(path, machine, all, where, tops).some((a) => a.status === k)) ?? null;
+    const at = { colors: laneColors(t), width: treeWidth(lanes), now: Date.now() };
+    const picked = rows.findIndex(({ oid }) => oid === log.picked);
+    if (lu.reveal === log.picked && picked >= 0) { lu.scroll.scroll_to_item(picked); lu.reveal = null; }
+    const draw = ({ start, end }) => {
+      const shown = new Set(rows.slice(start, end).flatMap((r) => (r.uncommitted ? [r.path]
+        : [r.oid, ...r.refs.filter(({ kind }) => kind === "branch").map(({ name }) => `refs/heads/${name}`)])));
+      const trees = known.map((w) => (shown.has(w.path) || shown.has(w.head) || shown.has(w.ref) ? { ...w, state: stateOf(w.path) } : w));
+      return rows.slice(start, end).map((row, k) => {
+        const i = start + k;
+        return logRow(t, row, lanes[i], { ...at, picked: i === picked, above: i > 0 ? { row: rows[i - 1], lane: lanes[i - 1] } : null,
+          labels: labelsOf(row, { worktrees: trees, prs: [], unpushed, merged: [] }) });
+      });
+    };
+    return div().relative().flex_1().min_h(0)
+      .child(v_virtual_list("log-rows", rows.length, ROW_H, (i) => rows[i].oid, draw).size_full().track_scroll(lu.scroll)
+        .on_item_click((oid, cx) => { this.logClick(oid, cx); cx.notify(); }))
+      .child(Scrollbar.vertical("log-rows").absolute().inset_0());
+  },
+
+  // ---- picking ----
+
+  // A click: an uncommitted row opens Changes on its worktree, a commit is picked.
+  logClick(oid, cx) {
+    const row = this.log?.data?.rows.find((r) => r.oid === oid);
+    if (row?.uncommitted) this.openChanges(null, { root: row.path, machine: this.changesPane.cur?.id.machine ?? null }, cx);
+    else if (row) this.setLog({ picked: oid }, cx);
+  },
+
+  logPick(i, cx) {
+    this.setLog({ picked: this.log.data.rows[i].oid }, cx);
+    this.logUi.scroll.scroll_to_item(i);
+  },
+
+  // ---- keys ----
+
+  // Whether it used the key, which it has then stopped and redrawn. Never a promise.
+  logKey(e, cx) {
+    const used = this.logKeyUsed(e, cx);
+    if (used) { cx.stop_propagation(); cx.notify(); }
+    return used;
+  },
+
+  logKeyUsed({ key, modifiers }, cx) {
+    const lu = this.logUi, rows = this.log?.data?.rows ?? [];
+    if (key === "escape") {
+      if (lu.menu) lu.menu = null;
+      else if (lu.searching) { lu.searching = false; this.handle.focus(); }
+      else return false;
+      return true;
+    }
+    if (lu.menu || lu.searching || !rows.length) return false; // its box's keys
+    if (key === "/" || (key === "f" && modifiers?.platform)) { lu.searching = true; lu.query.focus(); return true; }
+    if (modifiers?.platform) return false;
+    const i = rows.findIndex(({ oid }) => oid === this.log.picked), row = rows[i];
+    let to = -1;
+    if (STEP[key]) to = i < 0 ? 0 : i + STEP[key];
+    else if (key === "left" && row) to = rows.findIndex(({ oid }) => oid === row.parents[0]);
+    else if (key === "right" && row) to = rows.findIndex(({ parents }) => parents.includes(row.oid));
+    else if (key === "enter" && row?.uncommitted) { this.logClick(row.oid, cx); return true; }
+    if (to < 0 || to >= rows.length || to === i) return false;
+    this.logPick(to, cx);
+    return true;
+  },
+
+  // ---- search ----
+
+  // The typed text: a commit's ID is found and picked (if it's listed); anything else filters by its text. One search at
+  // a time, and an older one is dropped. Git runs only from an event, and while the log is drawn, on the same worktree.
+  logSearch(cx, seq) {
+    const lu = this.logUi, text = lu.query.value(), at = this.changesPane.cur?.id, log = this.log;
+    if (!at || !log || !this.logWanted()) return;
+    Object.assign(lu, { goto: null, error: null });
+    if (!ID_TEXT.test(text)) return void this.logFilter({ text }, cx);
+    if (this.logPane.run) return void cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx, seq)); // after the read
+    const same = () => { const now = this.changesPane.cur?.id; return seq === lu.seq && this.logWanted() && now?.repo === at.repo && now.machine === at.machine; };
+    const git = (args) => {
+      if (!same()) throw new Error("This search isn't wanted any more");
+      return exec("git", [...READ, ...args], { cwd: at.repo, on: at.machine, timeout: LIMIT_MS });
+    };
+    cx.spawn(async (cx) => {
+      let oid;
+      try { oid = await findCommit(git, text); } catch (e) { if (same()) { lu.error = reason(e); cx.notify(); } return; }
+      if (!same()) return;
+      const { filter, data } = this.log;
+      if (!oid) this.setLog({ filter: { ...filter, text } }, cx);
+      else {
+        Object.assign(lu, { goto: oid, reveal: oid });
+        if (filter.text) this.setLog({ filter: { ...filter, text: "" }, picked: oid }, cx); // the read keeps it only if it's listed
+        else if (data?.rows.some((row) => row.oid === oid)) this.setLog({ picked: oid }, cx);
+      }
+      cx.notify();
+    });
+  },
+};
