@@ -216,7 +216,10 @@ export const detailView = {
       got = { ...found, merged: await found.api.mergedPRs(at, found.info) };
       step();
       // The window's list has the open ones. Without them, the rest still shows.
-      if (!this.panel) Object.assign(got, await found.api.listPRs(at, found.info, "open").then((open) => ({ open }), (e) => ({ openError: reason(e) })));
+      if (!this.panel) {
+        Object.assign(got, await found.api.listPRs(at, found.info, "open").then((list) => list.map(({ number, title, headRefOid }) => ({ number, title, headRefOid })))
+          .then((open) => ({ open }), (e) => ({ openError: reason(e) })));
+      }
     } catch (e) { got = { error: reason(e) }; }
     if (d.forging !== task) return; // lost
     d.forging = null;

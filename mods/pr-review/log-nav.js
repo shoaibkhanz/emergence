@@ -7,8 +7,7 @@
 // The conflict checks are a task of their own beside the log's read, as the forge lookup is (log-detail.js): only for
 // worktrees, only while the window's list shows, at most two at a time, and once per pair of commits. Each command
 // waits its turn and counts in gitBusy, with a 30 s limit. An answer is dropped if the repo or the Refresh count has
-// changed. A check Git couldn't finish is asked again only after a Refresh or a look that saw a change, and one with no
-// step for 35 s is lost.
+// changed. A check Git couldn't finish is asked again only after a Refresh, and one with no step for 35 s is lost.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, exec, panes } from "herdr";
@@ -59,8 +58,8 @@ export function navRows({ worktrees, branches, prs, conflicts }) {
 }
 
 export const logNav = {
-  // Once, from initLog, after logUi. cache: conflictsWith's. marks: each pair's answer ({ files } or null). tried: when
-  // each pair Git couldn't answer was asked ({ asks, print }). running: each pair's check ({ since, tried }). git: how
+  // Once, from initLog, after logUi. cache: conflictsWith's. marks: each pair's answer ({ files } or null). tried: the
+  // Refresh count when each pair Git couldn't answer was asked. running: each pair's check ({ since, asks }). git: how
   // many of their commands are running. seq: how many answers were kept.
   initNav() {
     this.logNav = { cache: new Map(), marks: new Map(), tried: new Map(), running: new Map(), git: 0, seq: 0 };
@@ -99,13 +98,13 @@ export const logNav = {
   // ---- conflict checks ----
 
   // Each known worktree's HEAD with the default branch, once the log's read has ended: not that commit, nor one that
-  // isn't behind it.
+  // isn't behind it, and only the first 200.
   navPairs() {
     const log = this.log, base = log?.data?.base;
     if (!log || log.loading || !FULL_ID.test(base?.oid ?? "")) return [];
     const behind = new Map((log.data.branches ?? []).map((b) => [b.ref, b.behind]));
     return (log.data.worktrees ?? []).filter(({ files, ref, head }) => files !== null && FULL_ID.test(head ?? "") && head !== base.oid && behind.get(ref) !== 0)
-      .map(({ head }) => ({ base: base.oid, head, pair: pairOf(base.oid, head) }));
+      .slice(0, KEPT).map(({ head }) => ({ base: base.oid, head, pair: pairOf(base.oid, head) })); // more would push answers out, to be asked again
   },
 
   // Lets a lost check go, then starts what's wanted while the list shows. It runs in draws too, so it only sets and spawns.
@@ -115,25 +114,25 @@ export const logNav = {
       if (Math.abs(now - task.since) <= LOST_MS) continue; // abs: the clock can be set back
       ln.running.delete(pair);
       ln.cache.delete(pair);
-      keep(ln.tried, pair, task.tried);
+      keep(ln.tried, pair, task.asks);
     }
     if (!this.navShows()) return;
-    const repo = this.logRepo(), tried = { asks: lp.asks, print: lp.looks.get(repo)?.print };
+    const repo = this.logRepo(), { asks } = lp;
     for (const { base, head, pair } of this.navPairs()) {
       if (ln.running.size >= CHECKS) return;
-      const was = ln.tried.get(pair);
-      if (ln.marks.has(pair) || ln.running.has(pair) || (was?.asks === tried.asks && was.print === tried.print)) continue;
-      const task = { since: now, tried };
+      if (ln.marks.has(pair) || ln.running.has(pair) || ln.tried.get(pair) === asks) continue;
+      const task = { since: now, asks };
       ln.running.set(pair, task);
-      cx.spawn((cx) => this.navCheck(task, { base, head, pair, repo, asks: lp.asks, at: this.changesPane.cur.id }, cx));
+      cx.spawn((cx) => this.navCheck(task, { base, head, pair, repo, at: this.changesPane.cur.id }, cx));
     }
   },
 
-  async navCheck(task, { base, head, pair, repo, asks, at }, cx) {
+  async navCheck(task, { base, head, pair, repo, at }, cx) {
     const ln = this.logNav;
     let failed = false; // Git didn't answer 0 or 1: an older Git, a partial clone, a time limit
     const git = async (args) => {
-      while (this.gitBusy() >= AT_ONCE) await cx.sleep(FRAME_MS);
+      while (this.gitBusy() >= AT_ONCE) { await cx.sleep(FRAME_MS); task.since = Date.now(); } // waiting isn't lost
+
       ln.git++;
       try {
         const answer = await exec("git", [...READ, ...ARGS, ...args], { cwd: at.repo, on: at.machine, timeout: LIMIT_MS });
@@ -146,8 +145,8 @@ export const logNav = {
     if (ln.running.get(pair) !== task) return; // lost
     ln.running.delete(pair);
     if (failed) ln.cache.delete(pair);
-    if (this.logRepo() === repo && this.logPane.asks === asks) {
-      if (failed) keep(ln.tried, pair, task.tried);
+    if (this.logRepo() === repo && this.logPane.asks === task.asks) {
+      if (failed) keep(ln.tried, pair, task.asks);
       else { keep(ln.marks, pair, got); ln.seq++; }
       cx.notify();
     }

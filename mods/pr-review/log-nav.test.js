@@ -6,7 +6,7 @@ import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { w, view, cx, hold, begin, end } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
-import { draw, forge } from "./tabs-setup.js";
+import { draw, forge, key } from "./tabs-setup.js";
 import { ID, commits, record, status, logRuns, goLog, show, press, pick, later } from "./log-live-setup.js";
 import { READ, conflictsWith } from "./git-read.js";
 import { fingerprint } from "./log-read.js";
@@ -95,11 +95,25 @@ test("the window's list: its groups and rows, N behind only when it's more than 
   expect(openAsked()).toBe(1);
 });
 
-test("if the forge can't list open pull requests, the list says why and still has the rest", async () => {
-  await win(1300, { gh: { "pr list --state open": new Error("HTTP 502") } });
-  const said = words(nav());
-  expect(["Couldn't list open pull requests", "Open pull requests", "feat"].map((text) => said.includes(text))).toEqual([true, false, true]);
-  expect(tips(nav())).toContain("HTTP 502");
+test.each([[new Error("HTTP 502"), "HTTP 502"], [{ not: "a list" }, "list.map is not a function"]])(
+  "if the forge can't list open pull requests (%p), the list says why and still has the rest", async (answer, why) => {
+    await win(1300, { gh: { "pr list --state open": answer } });
+    const said = words(nav());
+    expect(["Couldn't list open pull requests", "Open pull requests", "feat"].map((text) => said.includes(text))).toEqual([true, false, true]);
+    expect(tips(nav()).some((text) => text.startsWith(why))).toBe(true);
+  });
+
+test("at most 200 pairs are checked, so none is pushed out and asked again", async () => {
+  const many = Array.from({ length: 202 }, (_, i) => `/r/w${i}`);
+  await win(1300);
+  w.logGit.list = ({ cwd }) => record(cwd, `HEAD ${ID(1)}`, "branch refs/heads/main") + many.map((path, i) => record(path, `HEAD ${ID(100 + i)}`, "detached")).join("");
+  w.logGit.status = ({ path }) => (many.includes(path) ? `# branch.oid ${ID(100 + many.indexOf(path))}\0# branch.head (detached)\0` : status());
+  w.logGit.log = () => commits(310);
+  await later(5000);
+  await later(10000);
+  const runs = logRuns().filter(({ args }) => args.includes("--quiet")).length;
+  await later(10000);
+  expect([runs >= 3 + 199, logRuns().filter(({ args }) => args.includes("--quiet")).length]).toEqual([true, runs]); // and then no more
 });
 
 test("a click on a row sets the Branch filter to its ref, as the Branch menu would; a second click clears it", async () => {
@@ -198,10 +212,13 @@ test("an answer is dropped after a Refresh, and the pair isn't checked again: it
   w.logGit.list = (at) => LIST(at).replace(`HEAD ${ID(2)}`, `HEAD ${ID(4)}`);
   w.logGit["merge-tree"] = async (given) => { if (given.args.at(-1) === ID(4)) await held; return merge(given); };
   await later(5000);
-  await press("pr-refresh");
+  const read = hold();
+  w.logHold = (name) => (name === "log" ? read : undefined);
+  await press("pr-refresh"); // its read waits
   held.answer();
   await show();
-  expect(quiet([ID(4)])).toBe(1);
+  expect([quiet([ID(4)]), tips(nav())]).toEqual([1, []]);
+  read.answer();
   await later(2000);
   expect([quiet([ID(4)]), tips(nav())]).toEqual([1, ["Would conflict with main: 2 files. Uncommitted changes aren't included."]]);
 });
@@ -214,6 +231,9 @@ test("a check Git couldn't finish (128) runs again only after a Refresh; one tha
   await later(5000);
   await later(30000);
   expect([quiet([ID(4)]), tips(nav())]).toEqual([1, []]);
+  w.logGit.status = ({ path }) => (path === "/r/shop-b" ? `# branch.oid ${ID(3)}\0# branch.head (detached)\0? new\0` : STATUS({ path })); // an agent's edit: a new look
+  await later(5000);
+  expect(quiet([ID(4)])).toBe(1);
   await press("pr-refresh");
   expect(quiet([ID(4)])).toBe(2);
   // The main worktree's and /r/shop-a's checks never end, and hold both places; /r/shop-b's waits.
@@ -255,6 +275,7 @@ const click = async (oid) => { val(byId(draw(), "log-rows"), "on_item_click")(oi
 
 test("at 1,300 there are three columns: the list (224), the log over a 290 px diff, and the details (320)", async () => {
   await win(1300);
+  expect(parts()).toEqual(["log-nav", "log"]); // the log has the room until a commit is picked
   await click(ID(2));
   expect(parts()).toEqual(["log-nav", "log", "log-detail"]);
   expect([val(nav(), "w"), val(byId(draw(), "log-detail"), "w"), val(byId(draw(), "log-detail-diff"), "h")]).toEqual([224, 320, 290]);
@@ -286,6 +307,7 @@ test("under 760 it drills down: the list over the log, then a commit with its fi
   expect([byId(frame(), "files"), Boolean(byId(frame(), "diff"))]).toEqual([undefined, true]);
   await press("log-back");
   expect(Boolean(byId(frame(), "files"))).toBe(true);
+  expect([key("/"), view.logUi.searching]).toEqual([false, false]); // the search box isn't drawn here
   view.key({ key: "escape", modifiers: {} }, cx);
   await show();
   expect(parts()).toEqual(["log-nav", "log"]);
