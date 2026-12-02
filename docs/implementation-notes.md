@@ -549,6 +549,11 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   The lines come from the new side, fetched once per file (`gh api …/contents/<path>?ref=<head or commit>` raw; for
   this branch the working tree, or `git show <commit>:<path>`), and splice in as muted context rows that can't be
   commented on (GitHub only takes lines in the diff). Not for added, deleted or binary files.
+  This branch's working tree file is read (`diff-view.js` `REGULAR_CAT`, an `sh -c` that gets the name only as `$1`)
+  only if it's still a regular file, not a link, and its folder, with links resolved, is the repo's top or inside it.
+  Else (swapped for a link, a pipe or a folder, or a folder made a link, even by `git switch`) nothing is shown or
+  said, and a file deleted since the diff was read is now silent too, not an error. Limits: a hard link to a file
+  outside is read (Git can't make one), and a swap between the check and the read isn't caught.
 - Outdated threads (a later push changed their line; GitHub gives `line: null`) are carried to the head: once per
   commit and head, `GET repos/<nwo>/compare/<originalCommit>...<head>` (`github.js` `compare`), and `lib.js`
   `carryLine` takes `originalLine` through that file's patch: an unchanged line to its new number, a deleted one to
@@ -645,8 +650,10 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   worktree on this computer is watched (`watchFolder`), and the changes within 150 ms of the first make one read.
   Every worktree is also read every 10 s (another machine's only that way: Herdr can't watch its folders).
 - **Caps.** The worktree picker draws at most 200 rows (`PICKER_ROWS`; the open worktree takes the last if it's past
-  them), then "N more". At most 1,000 worktrees are kept ("Showing the first 1,000 worktrees") and 1,000 files
-  ("Showing the first 1,000 files"). A status of more than about 10,000 rows (`MAX_NULS`) says "Too many changes to
+  them), then "N more", which counts every worktree not drawn, kept or not. At most 1,000 worktrees are kept
+  ("Showing the first 1,000 worktrees"), always including the open one, and 1,000 files ("Showing the first 1,000
+  files"). The highlight stays on the same worktree when the picker's re-read changes the list, or goes to the open
+  one if that one's gone. A status of more than about 10,000 rows (`MAX_NULS`) says "Too many changes to
   show here." A diff over 400,000 characters or 20,000 rows says "Too large to preview".
 
 ### Limits
