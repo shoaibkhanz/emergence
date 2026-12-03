@@ -82,16 +82,14 @@ class PointTest(unittest.TestCase):
         self.assertIsNone(context.claude_window(self.home, "claude-other"))
 
     def test_claude_estimate_from_the_setting_then_the_full_window(self):
-        self.claude_files({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}, "apiKey": SECRET}, 1000000)
-        p, why = context.claude_point(self.home, "claude-opus-5-5", 182000, 1000000)
+        p, why = context.claude_point(400000, 182000, 1000000)
         self.assertEqual(p, 367000)
         self.assertIn("autoCompactWindow", why)
-        self.assertEqual(context.claude_point(self.home, "claude-opus-5-5", 370000, 1000000)[0], 967000)
+        self.assertEqual(context.claude_point(400000, 370000, 1000000)[0], 967000)
 
     def test_claude_default_and_unknown(self):
-        self.claude_files({}, 200000)
-        self.assertEqual(context.claude_point(self.home, "claude-opus-5-5", 1000, 200000)[0], 167000)
-        self.assertIsNone(context.claude_point(self.home, "claude-other", 1000, None)[0])
+        self.assertEqual(context.claude_point(None, 1000, 200000)[0], 167000)
+        self.assertIsNone(context.claude_point(None, 1000, None)[0])
 
     def omp_files(self, config):
         os.makedirs(os.path.join(self.home, ".omp", "agent"))
@@ -108,14 +106,63 @@ class PointTest(unittest.TestCase):
         self.omp_files("theme:\n  dark: x\ncompaction:\n  enabled: true\n  thresholdPercent: 20\nretry:\n  thresholdPercent: 99\n")
         self.assertEqual(context.omp_window(self.home, "anthropic", "claude-opus-5-5"), 872000)
         self.assertIsNone(context.omp_window(self.home, "anthropic", "nope"))
-        p, why = context.omp_point(self.home, 872000)
+        key, value, by = context.omp_setting(self.home, None)
+        self.assertEqual((key, value, by), ("thresholdPercent", 20.0, "compaction.thresholdPercent in ~/.omp/agent/config.yml"))
+        p, why = context.omp_point(872000, key, value)
         self.assertEqual(p, 174400)
         self.assertIn("thresholdPercent", why)
+        self.assertEqual(context.omp_point(872000, "thresholdTokens", 150000.0)[0], 150000)
         with open(os.path.join(self.home, ".omp", "agent", "config.yml"), "w") as f:
             f.write("compaction:\n  enabled: true\n")
-        self.assertEqual(context.omp_point(self.home, 872000)[0], 872000 - 130800)
-        self.assertIsNone(context.omp_point(self.home, None)[0])
+        self.assertEqual(context.omp_setting(self.home, None), (None, None, "omp's default"))
+        self.assertEqual(context.omp_point(872000, None, None)[0], 872000 - 130800)
+        self.assertIsNone(context.omp_point(None, None, None)[0])
         self.assertIsNone(context.omp_window(tempfile.mkdtemp(), "anthropic", "claude-opus-5-5"))  # no models.db
+
+
+class SettingTest(unittest.TestCase):
+    """Which key in which file decides where it compacts."""
+
+    def setUp(self):
+        self.home, self.proj = tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), SECRET)
+
+    def put(self, path, o):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(o if isinstance(o, str) else json.dumps(o))
+
+    def claude(self, environ=None):
+        return context.claude_setting(self.home, self.proj, "claude-opus-5-5", environ or {})
+
+    def test_claude_per_model_beats_top_level_and_the_files_go_local_project_user(self):
+        user, proj = os.path.join(self.home, ".claude", "settings.json"), os.path.join(self.proj, ".claude", "settings.json")
+        local = os.path.join(self.proj, ".claude", "settings.local.json")
+        self.assertEqual(self.claude(), (None, "Claude Code's default"))
+        self.put(user, {"autoCompactWindow": 300000, "modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}, "apiKey": SECRET})
+        self.assertEqual(self.claude(), (400000, "modelSettings.claude-opus-5-5.autoCompactWindow in ~/.claude/settings.json"))
+        self.put(proj, {"autoCompactWindow": 500000})  # a per-model key anywhere beats a top-level one anywhere
+        self.assertEqual(self.claude()[0], 400000)
+        self.put(proj, {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 500000}}})
+        self.assertEqual(self.claude(), (500000, "modelSettings.claude-opus-5-5.autoCompactWindow in the project's .claude/settings.json"))
+        self.put(local, {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": "auto"}}})
+        self.assertEqual(self.claude(), (None, "modelSettings.claude-opus-5-5.autoCompactWindow auto in the project's .claude/settings.local.json"))
+        self.put(local, {"env": {context.ENV_KEY: "600k"}})
+        self.assertEqual(self.claude(), (600000, f"env.{context.ENV_KEY} in the project's .claude/settings.local.json"))
+        self.assertEqual(self.claude({context.ENV_KEY: "1M"}), (1000000, context.ENV_KEY))
+        self.assertNotIn(SECRET, json.dumps([self.claude(), self.claude({})]))
+
+    def test_claude_home_as_the_project_is_the_user_file(self):
+        self.put(os.path.join(self.home, ".claude", "settings.json"), {"autoCompactWindow": 300000})
+        self.assertEqual(context.claude_setting(self.home, self.home, "m", {}), (300000, "autoCompactWindow in ~/.claude/settings.json"))
+
+    def test_omp_project_beats_user_and_tokens_beat_percent(self):
+        self.put(os.path.join(self.home, ".omp", "agent", "config.yml"), "compaction:\n  thresholdPercent: 20\n")
+        self.put(os.path.join(self.proj, ".omp", "config.yml"), "compaction:\n  thresholdPercent: 50\n")
+        self.assertEqual(context.omp_setting(self.home, self.proj), ("thresholdPercent", 50.0, "compaction.thresholdPercent in the project's .omp/config.yml"))
+        self.put(os.path.join(self.home, ".omp", "agent", "config.yml"), "compaction:\n  thresholdTokens: 150000\n")
+        self.assertEqual(context.omp_setting(self.home, self.proj), ("thresholdTokens", 150000.0, "compaction.thresholdTokens in ~/.omp/agent/config.yml"))
+        self.put(os.path.join(self.proj, ".omp", "config.yml"), "compaction:\n  thresholdTokens: -1\n  thresholdPercent: 30\n")
+        self.assertEqual(context.omp_setting(self.home, self.proj)[:2], ("thresholdTokens", 150000.0))  # -1 isn't a setting; the user's is the first positive
 
 
 class ReadTest(unittest.TestCase):
@@ -128,8 +175,9 @@ class ReadTest(unittest.TestCase):
         jl(os.path.join(self.home, ".claude", "projects", "p", "abc.jsonl"), [claude_turn(182000)])
         claude_files(self.home, {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}, "env": {"KEY": SECRET}}, 1000000)
         out = context.read({"harness": "claude", "pid": 1, "cwd": SECRET}, self.env)
-        self.assertEqual({k: out[k] for k in ("harness", "model", "used", "point", "window", "estimate")},
-                         {"harness": "claude", "model": "claude-opus-5-5", "used": 182000, "point": 367000, "window": 1000000, "estimate": True})
+        self.assertEqual({k: out[k] for k in ("harness", "model", "used", "point", "window", "estimate", "set_by")},
+                         {"harness": "claude", "model": "claude-opus-5-5", "used": 182000, "point": 367000, "window": 1000000, "estimate": True,
+                          "set_by": "modelSettings.claude-opus-5-5.autoCompactWindow in ~/.claude/settings.json"})
         self.assertNotIn(SECRET, json.dumps(out))
 
     def test_not_found_gives_the_adapters_reason(self):

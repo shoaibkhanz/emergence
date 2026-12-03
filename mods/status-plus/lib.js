@@ -188,12 +188,13 @@ export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by
 export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
 const kTok = (n) => { const k = Math.round(n / 1000); return k >= 1000 ? `${+(k / 1000).toFixed(1)}M` : `${k}k`; };
 
-// The meter: with the window known, the dots stand for it and `line` is the column the point falls before (always
-// 1–15 so it shows). The dots before it light by used / point, the last only at the point; those after it, by how far
-// used is into the rest of the window. Without a window, all 32 dots stand for the point.
+// The meter: with the window known, the dots stand for it and `line` is the column the point falls before (never the
+// first or last, so it shows). The dots before it light by used / point, the last only at the point; those after it,
+// by how far used is into the rest of the window. Without a window, all the dots stand for the point.
 function ctxDots(used, point, window) {
-  if (!window) return { lit: Math.min(CTX_DOTS, Math.round(CTX_DOTS * used / point)), line: null };
-  const line = Math.min(15, Math.max(1, Math.round(16 * point / window))), before = 2 * line, after = CTX_DOTS - before;
+  const cols = CTX_DOTS / 2, rows = 2, dots = CTX_DOTS;
+  if (!window) return { lit: Math.min(dots, Math.round(dots * used / point)), line: null };
+  const line = Math.min(cols - 1, Math.max(1, Math.round(cols * point / window))), before = rows * line, after = dots - before;
   const lit = used < point ? Math.min(before - 1, Math.round(before * used / point))
     : before + Math.min(after, Math.round(after * (used - point) / Math.max(1, window - point)));
   return { lit, line };
@@ -214,6 +215,49 @@ export function ctxSegment(c, width) {
     of: win && width >= WIDE ? `of ${win}` : undefined,
     level: share >= 0.95 && !c.estimate ? "crit" : share >= 0.8 ? "warn" : "ok",
     tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${about}. ${name}, ${c.model ?? "model unknown"}. Compacts at ${point}${win ? ` of a ${win} window` : ""}: ${c.source}` };
+}
+
+const CTX_TITLES = { claude: "Claude Code", omp: "omp" };
+export const CTX_BAR_GAP = 2;
+
+// context.py's answer -> the context popup's text: the agent and model, used (large), of where it compacts and used's
+// share of that (the bar's level), what's left before it, the window, what set the point, and Claude Code's stops.
+export function ctxDetail(c) {
+  const about = c.estimate ? "~" : "", left = c.point ? c.point - c.used : c.window - c.used;
+  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level, used: kTok(c.used),
+    of: c.point ? `of ${about}${kTok(c.point)} before it compacts` : "where it compacts is unknown",
+    share: c.point ? `${Math.round(100 * c.used / c.point)}%` : null,
+    left: c.point ? `${about}${kTok(Math.max(0, left))} left` : c.window ? `${kTok(Math.max(0, left))} left in the window` : null,
+    window: c.window ? `${kTok(c.window)} window` : "window unknown",
+    setBy: c.set_by ?? "unknown", stops: c.harness === "claude" ? autocompactStops(c.window) : [] };
+}
+
+// The popup's bar, width px wide, for the window: used, what's left before the point, and past it, CTX_BAR_GAP apart
+// (an empty part isn't drawn), and the point's x for its tick. Without a point the rest is all left, without a window
+// the bar is the point, neither with a tick; with neither, no bar.
+export function ctxBar(c, width) {
+  const total = c.window || c.point;
+  if (!total) return null;
+  const point = c.point && c.window ? Math.min(c.point, total) : total, used = Math.min(c.used, total);
+  const shares = [["used", used], ["left", Math.max(0, point - used)], ["past", total - Math.max(point, used)]].filter(([, n]) => n > 0);
+  const room = width - CTX_BAR_GAP * (shares.length - 1);
+  let sum = 0, x = 0;
+  const parts = shares.map(([kind, n]) => {
+    sum += n;
+    const end = Math.round(room * sum / total), w = end - x;
+    x = end;
+    return { kind, w };
+  });
+  return { parts, tick: point < total ? Math.round(width * point / total) : null };
+}
+
+// Claude Code's "Compact at" stops: `/autocompact <tokens>` sets the window it compacts below, so a stop's tokens are
+// its share of the model's window plus context.py's 33k buffer, to the nearest 1k. Below Claude Code's 100k floor a
+// stop has no command.
+export function autocompactStops(window) {
+  if (!window) return [];
+  const stop = (pct) => { const k = Math.round((pct / 100 * window + 33000) / 1000); return { label: `${pct}%`, command: k >= 100 ? `/autocompact ${k}k` : null }; };
+  return [...[20, 30, 50, 70].map(stop), { label: "default", command: "/autocompact auto" }];
 }
 
 // The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or

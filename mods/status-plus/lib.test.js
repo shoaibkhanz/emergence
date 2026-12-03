@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample,
   localTerminals, chainOwner, byAgent, visibleAgents, topProcs, level, segments, fmtBytes,
-  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments } from "./lib.js";
+  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, ctxBar, autocompactStops } from "./lib.js";
 import { VM_STAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
 test("parseVmStat + memUsed: (active + wired + compressor) pages at the stated page size", () => {
@@ -237,4 +237,36 @@ test("barSegments: context first, each behind its own switch; kept while a panel
   const a = { ...OMP, used: 72800 }, b = { ...OMP, used: 72600 };
   expect(sig(a)).not.toBe(sig(b)); // same text, one dot fewer lit
   expect(ctxSegment(a, 1200).text).toBe(ctxSegment(b, 1200).text);
+});
+
+test("ctxDetail: the popup's header, the number first (used, of the point, its share), what's left and the window", () => {
+  const set_by = "modelSettings.claude-opus-5-5.autoCompactWindow in ~/.claude/settings.json";
+  expect(ctxDetail({ ...CLAUDE, set_by })).toEqual(expect.objectContaining({ title: "Claude Code", model: "claude-opus-5-5", level: "ok",
+    used: "182k", of: "of ~367k before it compacts", share: "50%", left: "~185k left", window: "1M window", setBy: set_by }));
+  expect(ctxDetail({ ...OMP, set_by: "omp's default" })).toEqual(expect.objectContaining({ title: "omp", level: "ok",
+    used: "44k", of: "of 174k before it compacts", share: "25%", left: "130k left", window: "872k window", setBy: "omp's default" }));
+  expect(ctxDetail({ ...OMP, used: 200000 })).toMatchObject({ level: "crit", share: "115%", left: "0k left" });
+  expect(ctxDetail({ ...CLAUDE, point: null })).toMatchObject({ of: "where it compacts is unknown", share: null,
+    left: "818k left in the window", window: "1M window" });
+  expect(ctxDetail({ ...CLAUDE, point: null, window: null, model: null })).toMatchObject({ model: "model unknown", used: "182k",
+    of: "where it compacts is unknown", share: null, left: null, window: "window unknown", setBy: "unknown" });
+});
+
+test("ctxBar: used, left before the point and past it, 2px apart, filling the width; the tick at the point", () => {
+  expect(ctxBar(CLAUDE, 512)).toEqual({ parts: [{ kind: "used", w: 92 }, { kind: "left", w: 94 }, { kind: "past", w: 322 }], tick: 188 });
+  expect(ctxBar({ ...OMP, used: 200000 }, 512)).toEqual({ parts: [{ kind: "used", w: 117 }, { kind: "past", w: 393 }], tick: 102 });
+  expect(ctxBar({ ...CLAUDE, used: 1200000 }, 512)).toEqual({ parts: [{ kind: "used", w: 512 }], tick: 188 });
+  expect(ctxBar({ ...CLAUDE, point: null }, 512)).toEqual({ parts: [{ kind: "used", w: 93 }, { kind: "left", w: 417 }], tick: null });
+  expect(ctxBar({ ...CLAUDE, window: null }, 512)).toEqual({ parts: [{ kind: "used", w: 253 }, { kind: "left", w: 257 }], tick: null });
+  expect(ctxBar({ ...CLAUDE, point: null, window: null }, 512)).toBe(null);
+});
+
+test("autocompactStops: /autocompact <stop × window + 33k, to 1k>; none below Claude Code's 100k floor; default is auto", () => {
+  expect(autocompactStops(1000000)).toEqual([{ label: "20%", command: "/autocompact 233k" }, { label: "30%", command: "/autocompact 333k" },
+    { label: "50%", command: "/autocompact 533k" }, { label: "70%", command: "/autocompact 733k" }, { label: "default", command: "/autocompact auto" }]);
+  expect(autocompactStops(200000).map((s) => s.command)).toEqual([null, null, "/autocompact 133k", "/autocompact 173k", "/autocompact auto"]);
+  expect(autocompactStops(2000000)[3].command).toBe("/autocompact 1433k"); // never rounded to "1.4M"
+  expect(autocompactStops(null)).toEqual([]);
+  expect(ctxDetail(CLAUDE).stops).toHaveLength(5);
+  expect(ctxDetail(OMP).stops).toEqual([]);
 });
