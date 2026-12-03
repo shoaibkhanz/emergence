@@ -324,7 +324,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Click an agent to jump to it, a PR chip to open it in Pull requests, a repo to list its worktrees.
   - Drag a card to move it, empty space to pan; R resets the layout.
   - The wheel zooms, a trackpad scroll pans, ⌘-scroll zooms. The − / % / + control sits bottom-right, and the % fits.
-  - A narrow panel shows the same tree as a list (indented rows, the same numbers, ▸/▾ to fold).
+  - A narrow panel shows the same tree as a list (indented rows, the same numbers, ▸/▾ to fold). Claude Code and omp rows
+    add the bar's context meter (2 × 8 dots) and share of the point, its levels and tooltip: `context.py --sessions`
+    on the sessions `subagents.py` found, at most every 10 s while the list shows.
   - Keys: ↑/↓ select a card (worktrees and history cards too), ←/→ fold / open the selected one, A switches Active |
     All, ↵ focuses an agent (on a worktree or history card: folds it), F fits, R resets.
   - In-process sub-agents (Claude Code's Task/Agent, omp's `task`; Herdr sees only terminals, so these come from their
@@ -341,28 +343,24 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     call, failures in red) and Files (edited and read, the picked one beside the list): [what each shows](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#a-sub-agents-details).
     ↑/↓ move, Space opens, ↵ "Go to agent", Esc closes. `subagents.py --detail` (via `subagents.js`) reads the transcript when it opens and every 5 s
     while it runs, `--step` one call when opened; nothing is cached, and a transcript past Claude Code's ~30 days says
-    so. Claude Code and omp alike (an adapter per harness maps them to the same events); a sub-agent on another
-    machine still focuses its agent. The large popup closes
-    first. Read on each refresh and every 5 s while an agent or sub-agent
-    works and the graph shows, in the refresh's task (no timer of its own); redrawn only if it changed.
-    This computer only; pi, Codex and OpenCode aren't read yet.
+    so. Claude Code and omp alike (an adapter per harness, the same events); one on another machine focuses its agent.
+    The large popup closes first. Read each refresh and every 5 s while anything works and the graph shows, in the
+    refresh's task (no timer of its own); redrawn only on a change.
+    This computer only; not pi, Codex or OpenCode yet.
   - Tool calls and cost: every agent and sub-agent card ends its state line with its own "⚒ 66 · ≈ $1.20" (`lib.js`
     `metricLine`); an agent's hover adds "with sub-agents: …". A worktree's chip row shows everything under it,
     cost first ("≈ $14 · ⚒ 900"). "$" is exact: omp's recorded cost, or Claude billed to an API key; "≈" is Claude
-    on a subscription priced at API list prices (hover: "at API prices
-    (subscription)"); a sum with any estimate in it is "≈". A model with no listed price shows tokens ("1.2M tok"),
+    on a subscription at API list prices (hover says so); a sum with an estimate in it is "≈". No listed price: tokens ("1.2M tok"),
     and a sum missing some prices ends in "+". Money: "$0.42", "$12", "$1.2k"; tokens "980", "12k", "1.2M".
-  - Folding: a chevron on the right edge of any card with something under it (worktree, agent, history card) folds
-    its subtree; a folded worktree or agent carries a summary chip on its bottom edge ("3 agents · 5 sub-agents ·
+  - Folding: a chevron on the right edge of any card with children (worktree, agent, history card) folds them; a folded worktree or agent carries a summary chip on its bottom edge ("3 agents · 5 sub-agents ·
     ≈ $14"; a click opens it), and folding never widens the graph, so folded agents let a 620px panel draw the graph
     instead of the list. Live work starts open, history folded; choices are kept in the mod's localStorage
     (`folds`). The header's fold button collapses every card while any is open, else expands all (history too).
-  - Overlap: a file two live writers (agents, running sub-agents) in a worktree both edited in the last 15 min and
-    haven't committed puts a ⚠ chip (`t.blocked`) on both cards and the file (+N) on the worktree card's chip row
-    (`lib.js` `overlaps`).
-  - Behind the graph, film grain (`mods/agent-graph/grain.png`, 512px of light and dark
-    specks, tiled at 256px, 10% by default (Settings → Grain, Off to 25%), fixed to the viewport); working and blocked cards are an opaque
-    blend (`lib.js` `mix`), so nothing shows through them. Header icon buttons have no box, as in every panel.
+  - Overlap: a file two live writers (agents, running sub-agents) in a worktree both edited in 15 min, uncommitted,
+    puts a ⚠ chip (`t.blocked`) on both cards and the file (+N) on the worktree's chip row (`lib.js` `overlaps`).
+  - Behind the graph, film grain (`grain.png`, 512px of light and dark specks, tiled at 256px, 10% by default
+    (Settings → Grain, Off to 25%), fixed to the viewport); working and blocked cards are an opaque blend (`lib.js`
+    `mix`). Header icon buttons have no box, as in every panel.
 - **Git panel** (`pr-review`): tabs Changes, Git log and Pull requests, on Pull requests at first, then the last picked
   (`git.last`). ⌘⇧R (tabs-plus `gitKey`) opens it on Pull requests, switches to it, or closes it if that shows.
   - Changes, read-only and with no forge: the focused pane's worktree or one from its picker, its changed files, and
