@@ -199,6 +199,23 @@ export function firstVisible(tops, heights, y) {
 // A diff line as drawn: tabs as four spaces.
 export const shown = (text) => text.replace(/\t/g, "    ");
 
+// A line as drawn, wrapped: its pieces of at most `cols` columns, as [{ start, end }], cut by columns, not at spaces. At
+// most `most` pieces: a last one that ends before the text does is where it was cut. An empty line is one piece.
+// ponytail: a unit at or above U+1100 counts two columns (CJK, emoji); other fallback glyphs (Arabic, Thai, some
+// symbols) can still run a few px past a piece's end. Measure each glyph if that shows.
+export function wrapped(text, cols, most) {
+  const out = [];
+  let start = 0, used = 0, i = 0;
+  while (i < text.length && out.length < most) {
+    const code = text.charCodeAt(i), width = code >= 0x1100 ? 2 : 1, units = code >= 0xd800 && code < 0xdc00 && i + 1 < text.length ? 2 : 1;
+    if (used + width > cols && i > start) { out.push({ start, end: i }); start = i; used = 0; continue; }
+    used += width;
+    i += units;
+  }
+  if (out.length < most) out.push({ start, end: text.length });
+  return out;
+}
+
 // Find in a diff: every match of q in the lines as drawn, files in `order` (the tree's), hunk headers skipped,
 // and each review comment whose author or text has q, where its card sits (loose ones first, as drawn).
 // Smart case: an upper-case letter in q makes it exact. → [{ fi, ri, start, end } | { fi, th, ci }].

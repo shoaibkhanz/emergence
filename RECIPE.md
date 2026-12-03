@@ -384,8 +384,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Changed files form a folder tree with +/− and comment counts; one file's diff shows at a time; ↑/↓ steps files.
   - Unified or side by side (the file header's columns button, for every copy; panel diffs under 800 px: unified):
     old left, new right, a deletion run paired line for line with the additions after it (`pairRows` in lib.js), blank (`surface`) where a side has none, a 1px divider between.
-  - Long lines scroll sideways (trackpad, shift-wheel, or a 6px bar along the bottom); line numbers and comment cards
-    stay put; a Find match past the edge scrolls into view.
+  - Long lines wrap, up to 50 lines (the header's wrap button, for every copy); off, they scroll sideways (trackpad,
+    shift-wheel, a 6px bar at the bottom), line numbers and comment cards staying put; a Find match scrolls into view.
   - Select lines by click, shift-click or drag; the comment box docks under the diff with tag chips: Statement
     (green), Question (blue), Nit (purple), Minor (yellow), Major (red). A tag posts as
     `![tag](https://img.shields.io/badge/<tag>-<color>)` on its own line, then the comment.

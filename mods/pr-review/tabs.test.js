@@ -309,7 +309,7 @@ describe("switching loses nothing", () => {
   const switchTo = async (tab) => { setSystemTime(Date.now() + 1); ask(tab); await show(); }; // asked for: a narrow PR has no tabs
   // PR 8, after a link to 7, with something of everything.
   async function busy(more) {
-    await go(more);
+    await go({ saved: { "pr-review.wrap": false }, ...more }); // one line each: f.hx is a real sideways scroll
     link(7);
     await show();
     expect(view.cur.entry).toBe(7);

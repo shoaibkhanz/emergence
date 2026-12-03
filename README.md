@@ -135,7 +135,7 @@ the top switches worktree and says who's working in each.
 
 **Pull requests** compares two branches you pick (`branch ▾ vs main ▾`; the branch you're on includes its uncommitted
 changes), or searches the repo's GitHub PRs or GitLab merge requests (Open · Closed · All). Either opens a file tree
-and unified or side-by-side diffs.
+and unified or side-by-side diffs, long lines wrapped or scrolling sideways.
 - Comment inline with a tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Reply, edit and
   resolve. Find (`⌘F`) searches code and comments; `[` and `]` step through commits.
 - On GitHub, the header shows the checks and "Conflicts with main".

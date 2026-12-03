@@ -13,6 +13,7 @@ export const H = { file: 40, row: 20, hunk: 28, note: 36, thread: 132, resolved:
 export const GUTTER = 104; // two line-number columns + sign: cards and notes line up with the code
 // ponytail: a code character's width, guessed from Geist Mono's 0.6em advance at 12px; wide (CJK) glyphs run past it.
 export const CH = 7.2;
+export const WRAP_LINES = 50; // the most lines a wrapped diff line takes: one minified line could be 20,000 of them
 export const field = (_e, cx) => cx.stop_propagation(); // a text box's own press: it takes the keyboard, not the view
 export const holds = (it, ri) => (it.k === "row" && it.ri === ri) || (it.k === "pair" && (it.l === ri || it.r === ri)); // a laid-out line showing row ri
 export const STATES = [["open", "Open"], ["closed", "Closed"], ["all", "All"]];
