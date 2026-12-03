@@ -55,7 +55,7 @@ test("side chats: a flip writes only supported harnesses, and side's decide foll
 
 test("toggles: the rows the keyboard walks, in drawn order", () => {
   const secs = sections(of({ "side.supported": OFFER }), { claude: true, opencode: true });
-  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "tabs.names", "status.system", "prs.split", "skills.big", "side.claude", "side.opencode"]);
+  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "tabs.names", "status.system", "status.context", "prs.split", "skills.big", "side.claude", "side.opencode"]);
 });
 
 test("sub-agent history: shown only once the Agents graph offers it; 1 day, 3 days or 1 week, a week unless chosen", () => {
@@ -140,4 +140,11 @@ test("window: panel names are off and system stats on unless switched", () => {
   expect(row(at({}), "tabs.names").writes).toEqual([["tabs.names", true]]);
   expect(row(at({}), "status.system").writes).toEqual([["status.system", false]]);
   expect(row(at({ "status.system": false }), "status.system").writes).toEqual([["status.system", true]]);
+});
+
+test("window: the agent's context is on unless switched, on its own", () => {
+  const at = (v) => sections(of(v), null);
+  expect(row(at({ "status.system": false }), "status.context").on).toBe(true);
+  expect(row(at({}), "status.context").writes).toEqual([["status.context", false]]);
+  expect(row(at({ "status.context": false }), "status.context").writes).toEqual([["status.context", true]]);
 });

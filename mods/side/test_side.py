@@ -335,6 +335,12 @@ class PiTest(unittest.TestCase):
         r = self.locate(tree)
         self.assertEqual((r["session"]["file"], r["confidence"]), (os.path.join(d, PI_NAME), "exact"))
 
+    def test_locate_a_session_prefix_that_matches_several_is_not_found(self):
+        d = pi_home(self.tmp)
+        shutil.copy(PI_FIX, os.path.join(d, f"2026-12-01T00-00-00-000Z_{PI_SID[:8]}-other.jsonl"))
+        tree = PI_TREE[:1] + [side.Proc(200, ["pi", "--session", PI_SID[:8]], "ttys005")]
+        self.assertEqual(self.locate(tree), {"v": 1, "error": {"code": "not-found", "message": "several pi sessions match its --session"}})
+
     def test_locate_nothing_in_folder(self):
         self.assertEqual(self.locate()["error"]["code"], "not-found")
 

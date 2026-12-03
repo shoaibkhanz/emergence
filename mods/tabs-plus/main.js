@@ -7,20 +7,19 @@ import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 import { isFolded, withFold } from "./fold.js";
 import { OVER, overSignal } from "./keyboard-lib.js";
 
-// Herdr's tab bar plus the Emergence panels beside Files and Changes.
+// Herdr's tab bar plus the Emergence panels beside Files.
 // [layout block id in panel-body, label, icon, default panel width px]; a button's tooltip names its key from keys.json
 const PANELS = [
   ["files", "Files", "mods/files/file.svg", 368],
-  ["changes", "Changes", "mods/changes/changes.svg", 368],
   ["graph", "Agents", "mods/tabs-plus/graph.svg", 620],
   ["excalidraw", "Excalidraw", "mods/tabs-plus/excalidraw.svg", 760], // mods/excalidraw: a whiteboard agents draw on too (skills/herdr-excalidraw)
-  ["prs", "Git", "mods/tabs-plus/git-graph.svg", 860], // mods/pr-review: tabs for Changes (ours, not the block above) and Pull requests
+  ["prs", "Git", "mods/tabs-plus/git-graph.svg", 860], // mods/pr-review: tabs for Changes, Git log and Pull requests
   ["skills", "Library", "mods/tabs-plus/skills.svg", 440],
   ["usage", "Usage", "mods/tabs-plus/usage.svg", 760],
   ["side", "Side", "mods/tabs-plus/side.svg", 620], // side chats (mods/side): a tab per copy of an agent's conversation
 ];
-const OURS = PANELS.slice(2).map(([id]) => id);
-const GROUPS = [["files", "changes", "prs"], ["graph", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
+const OURS = PANELS.slice(1).map(([id]) => id);
+const GROUPS = [["files", "prs"], ["graph", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -157,8 +156,8 @@ export default class Tabs extends View {
     // keyboard (layout:emergence): "cmd-shift-a": "tabs-plus.graph" toggles that panel; "tabs-plus.attention" goes to the Inbox (⌘⇧I); "tabs-plus.rail" (⌘B)
     // hides or shows the sidebar; "tabs-plus.hide" and "tabs-plus.show" do each alone, never moving the keyboard (pr-review's full size);
     // "tabs-plus.worktrees" (⌘⇧O) lists every worktree of the repo you're in, in Herdr's own dialog (Enter opens one as a space);
-    // "tabs-plus.update" applies a pending update (the chip's click).
-    const commands = { attention: () => attention(this), rail: () => rail(this), back,
+    // "tabs-plus.update" applies a pending update (the chip's click); "tabs-plus.git-changes" (⌘⇧G) is the Git panel's Changes tab's key.
+    const commands = { attention: () => attention(this), rail: () => rail(this), back, "git-changes": () => this.toggle("prs", true, "changes"),
       hide: () => { if (sidebarNow() === "open") hideSidebar(); },
       show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null); } };
     // A dialog signal saved open (Herdr crashed with one up) would stop every list taking the keyboard when shown: our
@@ -226,13 +225,13 @@ export default class Tabs extends View {
     run("layout.show", { id: "panel" });
   }
 
-  // key: by its ⌘⇧ key, not its button. The Git panel's (⌘⇧R) is its Pull requests tab's: git.last is the tab it's on
-  // (pr-review's pickTab), and git.tab asks for one. A switch of tab resizes nothing, as it may be full size.
-  toggle(id, key = false) {
+  // key: by its ⌘⇧ key, not its button. The Git panel has a key per tab (⌘⇧R Pull requests, ⌘⇧G Changes): git.last is
+  // the tab it's on (pr-review's pickTab), and git.tab asks for one. A switch of tab resizes nothing, as it may be full size.
+  toggle(id, key = false, tab = "prs") {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
     if (!panel || !body?.children?.some(c => c.id === id)) return;
     this.remember(panel, body);
-    const want = key && id === "prs" ? "prs" : null;
+    const want = key && id === "prs" ? tab : null;
     const act = gitKey({ showing: !panel.hidden && body.active === id, tab: shared("git.last") ?? "prs", want });
     if (act === "close") run("layout.hide", { id: "panel" });
     else {
@@ -384,7 +383,7 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const blocks = new Set((body?.children ?? []).map(c => c.id));
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...OURS].filter(id => blocks.has(id));
+    const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id));
     this.syncPanel(space, panel, body, enabled);
     // A panel wider than the window can hold (the layout's saved state, another window's width) comes back in.
     // Not PRs at full size: widen() hides the sidebar as it resizes, and the old sidebar width would undo it.

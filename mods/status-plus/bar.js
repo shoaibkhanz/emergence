@@ -1,20 +1,28 @@
-// The status bar: Herdr 0.1.15's workspace-status (MIT), plus this Mac's CPU, memory, disk and (on battery) battery on
-// the right, each opening the System popup (popup.js, this mod opened as a popup) on its tab. lib.js parses and
-// decides; this file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
+// The status bar: Herdr 0.1.15's workspace-status (MIT), plus on the right the focused agent's context (its model or
+// name, a dot meter and used / where it compacts, from context.py; a click or the command `status-plus.context` opens
+// the context popup) and this Mac's CPU, memory, disk and (on battery) battery, these four each opening the System popup
+// (popup.js, this mod opened as a popup) on its tab. lib.js parses and decides; this
+// file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared } from "herdr";
-import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, segments } from "./lib.js";
+import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared, focused, terminals, appHome,
+  nextCommand } from "herdr";
+import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
+import { ctxDots } from "./ctx-dots.js";
 
-const FAST_MS = 5000; // ps, vm_stat, sysctl
+const FAST_MS = 5000; // ps, vm_stat, sysctl; the agent's context
 const SLOW_MS = 60000; // df, pmset
+const FOCUS_MS = 500; // how soon a change of focused terminal reads that agent's context
 const CPU_SAMPLES = 2; // the bar's CPU is the mean of the last two samples (10 s)
 const EXEC = { timeout: 4000 };
 const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "battery-medium" };
 const TIP = { cpu: "CPU, last 10 s. Click for who's using it", mem: "Memory used of total; its colour follows memory pressure",
   disk: "Free space on your home volume", battery: "Battery" };
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
+export const CTX_POPUP = { width: 560, height: 332, noStops: 268 }; // omp has no Compact at stops
+
+export const levelInk = (t) => ({ ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim });
 
 // A command's stdout, or null when it's missing, failed or timed out (that number then isn't shown).
 async function run_(cmd, args) {
@@ -23,6 +31,21 @@ async function run_(cmd, args) {
 }
 
 const isOn = () => shared("status.system") !== false; // Emergence settings: off, nothing is shown or polled
+const ctxOn = () => shared("status.context") !== false; // the same, for the agent's context
+
+// context.py's answer for a terminal: null for a pane with no Claude Code, omp, Codex or pi, or on another machine (its pids are
+// that machine's); { harness, error } when it couldn't be read.
+async function readContext(term) {
+  const t = terminals().find((x) => x.address === term), h = ctxHarness(t, agents().find((a) => a.address === term));
+  if (!t || !h || t.machine != null || term.includes("/")) return null;
+  const req = JSON.stringify({ harness: h, pid: t.foreground?.pid ?? t.pid, cwd: t.foreground?.cwd ?? null });
+  const r = await exec("python3", ["-B", `${appHome()}/mods/status-plus/context.py`, "--json", req], EXEC).catch(() => null);
+  try {
+    return r?.code === 0 ? JSON.parse(r.stdout) : { harness: h, error: "context.py didn't answer" };
+  } catch {
+    return { harness: h, error: "context.py's answer didn't parse" };
+  }
+}
 
 export class Bar {
   constructor(cx) {
@@ -32,6 +55,43 @@ export class Bar {
     this.slow(cx);
     cx.timer.every(FAST_MS, (cx) => this.fast(cx));
     cx.timer.every(SLOW_MS, (cx) => this.slow(cx));
+    cx.timer.every(FAST_MS, (cx) => this.context(cx));
+    cx.timer.every(FOCUS_MS, (cx) => this.watch(cx));
+    cx.spawn(async () => {
+      for (;;) if (await nextCommand() === "context") this.openContext();
+    });
+  }
+
+  // The context popup, for the answer the bar shows (none when it shows none, or "–").
+  openContext() {
+    const segs = this.segs(), answer = this.ctx?.answer;
+    if (!segs.some((s) => s.id === "ctx") || !answer || answer.error) return;
+    openOverlay({ mod: "status-plus", kind: "window", key: "context-popup", width: CTX_POPUP.width,
+      height: answer.harness === "claude" ? CTX_POPUP.height : CTX_POPUP.noStops, props: { popup: "context", answer } });
+  }
+
+  // The focused terminal's context, kept with that terminal; with a panel or mod pane (no terminal) focused, the last
+  // terminal's, still read.
+  async context(cx) {
+    const term = focused()?.terminal ?? this.ctx?.term;
+    if (this.ctxBusy || !ctxOn() || !term) return;
+    this.ctxBusy = true;
+    try {
+      this.ctx = { term, answer: await readContext(term) };
+      this.changed(cx);
+    } finally {
+      this.ctxBusy = false;
+    }
+  }
+
+  // Read at once when the focused terminal changes; switched off, forget it, so switching on reads afresh.
+  watch(cx) {
+    if (!ctxOn()) {
+      if (this.ctx) { this.ctx = null; this.changed(cx); }
+      return;
+    }
+    const term = focused()?.terminal;
+    if (term && term !== this.ctx?.term) this.context(cx);
   }
 
   async fast(cx) {
@@ -66,9 +126,9 @@ export class Bar {
   }
 
   segs() {
-    if (!isOn()) return [];
     const cpu = this.cpus.length ? this.cpus.reduce((a, b) => a + b, 0) / this.cpus.length : null;
-    return segments({ cpu, mem: this.mem, disk: this.disk, battery: this.battery }, this.width);
+    return barSegments({ system: isOn(), context: ctxOn() }, { cpu, mem: this.mem, disk: this.disk, battery: this.battery },
+      this.ctx, focused()?.terminal ?? null, this.width);
   }
 
   // Re-render only when what the bar shows changes.
@@ -101,12 +161,16 @@ export class Bar {
     const list = agents();
     const needs = list.filter((a) => a.status === "blocked").length;
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
-    const ink = { ok: t.muted, warn: t.working, crit: t.blocked };
+    const ink = levelInk(t);
     const segs = this.segs();
-    const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).cursor_pointer()
-      .text_color(ink[s.level]).hover((x) => x.bg(t.hover)).tooltip(TIP[s.id]).on_click(() => this.open(s.id === "battery" ? "cpu" : s.id))
-      .child(svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13))
-      .child(div().child(s.text));
+    const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
+      .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])
+      .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id)))
+      .when(s.id === "ctx" && s.level !== "off", (el) => el.cursor_pointer().on_click(() => this.openContext()))
+      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), ctxDots(t, s, CTX_DOTS / 2)]
+        : [svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)])
+      .child(div().child(s.text))
+      .children(s.of ? [div().text_color(t.dim).child(s.of)] : []);
     return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .on_size_change((size, cx) => {
         const w = Math.round(size.width / (settings().zoom ?? 1));

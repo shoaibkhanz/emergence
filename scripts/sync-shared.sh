@@ -3,7 +3,8 @@
 # (keyboard.js and keyboard-lib.js: the keyboard rules; slots.js: side chats' slots; code-view.js: the code view; glyphs.js: how a key binding is drawn;
 # dialog.js: a dialog's half of the keyboard handoff; waiting.js: who needs you, counted the same in the inbox and the tab bar;
 # git-read.js: reading a worktree's Git state, for the sidebar's Git card and for Changes;
-# fold.js and fold-title.js: which sidebar sections are folded, and the part of a heading that folds one).
+# fold.js and fold-title.js: which sidebar sections are folded, and the part of a heading that folds one;
+# ctx-meter.js and ctx-dots.js: an agent's context meter, in the status bar and the Agents list).
 #   scripts/sync-shared.sh          write the copies
 #   scripts/sync-shared.sh --check  exit 1 if any copy differs from shared/ (CI)
 set -euo pipefail

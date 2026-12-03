@@ -1,5 +1,6 @@
 // System's numbers, as pure functions over recorded command output: memory, pressure, swap, disk, battery, and CPU
 // from two `ps` samples. main.js runs the commands and draws; lib.test.js pins every parser and rule.
+import { ctxMeter, kTok } from "./ctx-meter.js";
 
 const MB = 1024 * 1024;
 const PRESSURE = { 1: "normal", 2: "warn", 4: "critical" };
@@ -178,6 +179,79 @@ export function segments({ cpu, mem, disk, battery }, width) {
   if (disk && width >= MEDIUM) out.push({ id: "disk", text: `${wholeGB(disk.free * 1024)} GB free`, level: level("disk", disk.free / disk.size) });
   if (battery?.onBattery && width >= WIDE) out.push({ id: "battery", text: `${battery.percent}%`, level: level("battery", battery.percent) });
   return out;
+}
+
+// ---- The focused agent's context (context.py reads it) ----
+
+const CTX_KEYS = { "claude-code": "claude", claude: "claude", omp: "omp", codex: "codex", pi: "pi" }; // side's harnessOf, for those read
+const CTX_NAMES = { claude: "Claude", omp: "omp", codex: "Codex", pi: "pi" };
+export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by column
+export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
+
+// context.py's answer -> the segment: the model's name (its effort from WIDE) in place of the agent's, the meter
+// (ctx-meter.js), used / where it compacts and, from WIDE, "of <window>"; a bare share below NARROW; a one-line tooltip
+// (the popup has the rest); no dots, "–" and dim ("off") with the reason when it wasn't read.
+export function ctxSegment(c, width) {
+  if (!c) return null;
+  const agent = CTX_NAMES[c.harness];
+  if (c.error) return { id: "ctx", name: agent, lit: 0, text: "–", level: "off", tip: `${agent}: ${c.error}` };
+  const seg = { id: "ctx", name: c.name ? (c.effort && width >= WIDE ? `${c.name} · ${c.effort}` : c.name) : agent, lit: 0 };
+  const { short, long, win, ...meter } = ctxMeter(c, CTX_DOTS / 2, agent);
+  const tip = c.point ? `${c.estimate ? "~" : ""}${kTok(Math.max(0, c.point - c.used))} left before it compacts` : "Where it compacts is unknown";
+  return { ...seg, ...meter, text: long && width >= NARROW ? long : short, of: win && width >= WIDE ? `of ${win}` : undefined,
+    tip: `${tip}. Click for details.` };
+}
+
+const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi" };
+export const CTX_BAR_GAP = 2;
+
+// context.py's answer -> the context popup's text: the agent and model, used (large), of where it compacts and used's
+// share of that (the bar's level), what's left before it, the window, what set the point, and Claude Code's stops with
+// `current`, the command that gives the current point (context.py's autocompact), or null.
+export function ctxDetail(c) {
+  const about = c.estimate ? "~" : "", left = c.point ? c.point - c.used : c.window - c.used;
+  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level, used: kTok(c.used),
+    of: c.point ? `of ${about}${kTok(c.point)} before it compacts` : "where it compacts is unknown",
+    share: c.point ? `${Math.round(100 * c.used / c.point)}%` : null,
+    left: c.point ? `${about}${kTok(Math.max(0, left))} left` : c.window ? `${kTok(Math.max(0, left))} left in the window` : null,
+    window: c.window ? `${kTok(c.window)} window` : "window unknown",
+    setBy: c.set_by ?? c.source ?? "unknown", stops: c.harness === "claude" ? autocompactStops(c.window) : [],
+    current: c.harness === "claude" && c.autocompact ? `/autocompact ${c.autocompact}` : null };
+}
+
+// The popup's bar, width px wide, for the window: used, what's left before the point, and past it, CTX_BAR_GAP apart
+// (an empty part isn't drawn), and the point's x for its tick. Without a point the rest is all left, without a window
+// the bar is the point, neither with a tick; with neither, no bar.
+export function ctxBar(c, width) {
+  const total = c.window || c.point;
+  if (!total) return null;
+  const point = c.point && c.window ? Math.min(c.point, total) : total, used = Math.min(c.used, total);
+  const shares = [["used", used], ["left", Math.max(0, point - used)], ["past", total - Math.max(point, used)]].filter(([, n]) => n > 0);
+  const room = width - CTX_BAR_GAP * (shares.length - 1);
+  let sum = 0, x = 0;
+  const parts = shares.map(([kind, n]) => {
+    sum += n;
+    const end = Math.round(room * sum / total), w = end - x;
+    x = end;
+    return { kind, w };
+  });
+  return { parts, tick: point < total ? Math.round(width * point / total) : null };
+}
+
+// Claude Code's "Compact at" stops: `/autocompact <tokens>` sets the window it compacts below, so a stop's tokens are
+// its share of the model's window plus context.py's 33k buffer, to the nearest 1k. Below Claude Code's 100k floor a
+// stop has no command.
+export function autocompactStops(window) {
+  if (!window) return [];
+  const stop = (pct) => { const k = Math.round((pct / 100 * window + 33000) / 1000); return { label: `${pct}%`, command: k >= 100 ? `/autocompact ${k}k` : null }; };
+  return [...[20, 30, 50, 70].map(stop), { label: "default", command: "/autocompact auto" }];
+}
+
+// The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or
+// mod pane, with no terminal, has focus), then the system's.
+export function barSegments({ system, context }, state, ctx, focus, width) {
+  const c = context && ctx && (!focus || focus === ctx.term) ? ctxSegment(ctx.answer, width) : null;
+  return [...(c ? [c] : []), ...(system ? segments(state, width) : [])];
 }
 
 // ---- The popup's Disk and ports ----
