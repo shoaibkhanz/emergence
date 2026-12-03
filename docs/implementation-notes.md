@@ -817,5 +817,5 @@ file's `env` or Herdr's own environment, not one exported in a shell profile, an
 A per-model key in any file beats a top-level one in any file (inferred from Claude Code merging its files); a value
 of `auto` means the default. omp's regex reads any `thresholdTokens` / `thresholdPercent` indented under
 `compaction:`, `modelThresholds` included, which it doesn't apply per model. The stops' `/autocompact <tokens>` is
-from Claude Code's docs (`claude --help` 2.1.335 has only the flag, `--autocompact <auto|tokens>`, at least 100k);
-the 33k between the setting and the point is inferred.
+from our research notes, which cite Claude Code's model-config docs; it wasn't run. `claude --help` 2.1.335 has only
+the flag, `--autocompact <auto|tokens>`, at least 100k. The 33k between the setting and the point is inferred.
