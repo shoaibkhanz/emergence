@@ -107,7 +107,7 @@ sets no theme. In the sidebar:
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
   them when the space is on another machine. First, the focused agent's context (Claude Code, omp; `status.context`):
   its name (`dim`), 2 rows × 16 columns of 3px dots (gap 2) for the model's window, cut by a 1px `foreground` line at
-  column 16 × point / window (1–15; before it lit by used / point, after it at half opacity), `used / point` and
+  column 16 × point / window (1–15; before it lit by used / point, then `input`; after it `input` at 60%), `used / point` and
   from 1100px `of <window>` (`dim`), from `context.py` every 5 s and on a focus change (kept while a panel has
   focus), amber from 80%, red from 95%; Claude's point is an estimate (`~`, amber at most); `–`, dim, says why. See
   the implementation notes.
