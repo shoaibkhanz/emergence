@@ -1,6 +1,7 @@
 // System's numbers, as pure functions over recorded command output: memory, pressure, swap, disk, battery, and CPU
 // from two `ps` samples. main.js runs the commands and draws; lib.test.js pins every parser and rule.
 import { ctxMeter, kTok } from "./ctx-meter.js";
+import { harnessOf } from "./harness.js"; // shared/harness.js
 
 const MB = 1024 * 1024;
 const PRESSURE = { 1: "normal", 2: "warn", 4: "critical" };
@@ -183,10 +184,13 @@ export function segments({ cpu, mem, disk, battery }, width) {
 
 // ---- The focused agent's context (context.py reads it) ----
 
-const CTX_KEYS = { "claude-code": "claude", claude: "claude", omp: "omp", codex: "codex", pi: "pi" }; // side's harnessOf, for those read
+const CTX_READ = ["claude", "omp", "codex", "pi"]; // the harnesses context.py reads; OpenCode: not yet
 const CTX_NAMES = { claude: "Claude", omp: "omp", codex: "Codex", pi: "pi" };
 export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by column
-export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
+export function ctxHarness(term, agent) {
+  const h = harnessOf(agent?.app, term?.program?.key);
+  return CTX_READ.includes(h) ? h : null;
+}
 
 // context.py's answer -> the segment: the model's name (its effort from WIDE) in place of the agent's, the meter
 // (ctx-meter.js), used / where it compacts and, from WIDE, "of <window>"; a bare share below NARROW; a one-line tooltip
