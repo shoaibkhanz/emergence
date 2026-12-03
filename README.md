@@ -272,7 +272,7 @@ While a section has the keyboard, its heading says what the keys do on the selec
 
 Every switch the mods keep, in one dialog, saved as you change it: how far back Agents lists finished sub-agents
 (1 day, 3 days or 1 week), what's behind the Agents graph (sparse dots by default; gravity, fading or isometric dots, graph paper, topographic lines, or none), how strongly it shows and how much film grain sits over it, which sidebar sections show (Inbox, Ports, Side chats) and whether they keep the heights you dragged them to, whether every
-panel button says its name, whether the status bar shows system stats, side-by-side diffs, the Library's window size, and which harnesses a
+panel button says its name, whether the status bar shows system stats and the agent's context, side-by-side diffs, the Library's window size, and which harnesses a
 side chat (⌘⌥/) opens for.
 
 ### Status bar
@@ -289,6 +289,10 @@ CPU, memory, free disk and (on battery) battery, amber or red when high: CPU at 
 full: macOS fills it with cache), disk under 10% / 5% free, battery under 20% / 10%. Click one for **System**: what
 each agent and the top processes use (click an agent to go to it; a port chip opens that port's card), and on Disk
 the size of every worktree of the repos you have open.
+
+Before them, the focused agent's context (Claude Code and omp): its name, a meter of dots for the model's window
+with a line where it compacts, and `182k / ~367k`, the tokens its last request held over that point (on a wide bar,
+`of 1M`, the window), amber from 80% of the point and red from 95%. Claude Code's point is an estimate (`~`).
 
 ### Theme
 
@@ -358,7 +362,10 @@ model provider, and agents use the network as they normally do.
 - **Tab bar**: an hourly `git fetch` of `main` into your clone, for the [Update](#update-or-remove) chip.
 - **Excalidraw**: reads and writes drawings in `~/.config/herdr-app/data/excalidraw`; the agent skill runs `dot`.
 - **Inbox**: nothing outside Herdr.
-- **Status bar**: `ps`, `vm_stat`, `sysctl` every 5 s; `df` and `pmset` each minute. System, while open: the same, plus
+- **Status bar**: `ps`, `vm_stat`, `sysctl` every 5 s; `df` and `pmset` each minute. Context: `context.py` every 5 s
+  and when focus moves, reading at most the last 4 MB of the focused agent's session, two keys of
+  `~/.claude/settings.json`, Claude Code's model catalog cache, and omp's `config.yml` and `models.db` (numbers and the
+  model's name only). System, while open: the same, plus
   `lsof` once and, on Disk, `git worktree list` and `du -sk` per worktree (kept 5 minutes).
 - **Ports**: `lsof` and `ps` every 5 s while the sidebar is open, `git rev-parse --show-toplevel` once per agent
   folder; the card runs `ps` on its one process, and Stop runs `lsof` on it, then `kill` (SIGTERM).
