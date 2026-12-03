@@ -74,7 +74,7 @@ up() {
   sleep 9; h layout.switch --name emergence; sleep 5; h app.theme --name emergence; sleep 1
   agent acme-shop shop omp idle "Plan product search" plan
   DEMO_PORT=5173 agent checkout checkout claude working "Checkout flow redesign" checkout "$(place session)"
-  agent tax-rounding tax codex done "Fix tax rounding" tax
+  agent tax-rounding tax codex done "Fix tax rounding" tax "$(place codex)"
   agent payments-api limits claude blocked "Add rate limits" limits
   agent docs-site docs opencode idle "Rewrite the quick start" docs
   nap 16; h space.select --id "$(space checkout)"; nap 3
