@@ -300,6 +300,8 @@ the window, on a wide bar). Claude Code's point is an estimate (`~`). Amber from
 only, for an estimate). Click it for the details: the tokens used, large, over a thin bar of the window, a tick where it
 compacts, and which setting in which file put it there.
 
+![The context popup: 254k tokens used of about 367k before it compacts, the window bar with its tick, and the setting that put it there](docs/images/context.png)
+
 ### Theme
 
 Emergence uses whatever theme you've chosen. Its own, **Emergence** (black, with amber for what needs attention), is

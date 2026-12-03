@@ -105,6 +105,7 @@ shoot() {
     drive "[[\"open\",{\"mod\":\"status-plus\",\"kind\":\"window\",\"key\":\"status-popup\",\"width\":560,\"height\":640,\"props\":{\"popup\":true,\"tab\":\"$v\"}}]]"
     nap 12; shot "system-$v"; drive '[["close"]]'; sleep 1.5
   done
+  h status-plus.context; nap 3; shot context; h overlay.close; sleep 1.5 # the checkout agent's context popup
   h spaces-plus.focus; sleep 1.5; shot sidebar-open; h pane.focus --terminal "$(term acme-shop-checkout)"; sleep 1
   h tabs-plus.hide; nap 2.5; shot sidebar-hidden; h tabs-plus.show; nap 2
   h pane.focus --terminal "$(term acme-shop-checkout)"
