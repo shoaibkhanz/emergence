@@ -810,3 +810,8 @@ Not tested: whether `~/.claude/sessions/<pid>.json` follows `/clear` and `/resum
 focused terminal changes, checked every 500 ms; a panel or mod pane (no terminal) keeps the last figure. Compaction
 switched off (Claude Code's `autoCompactEnabled: false`, omp's `compaction.enabled: false`) isn't read yet: the line
 is still drawn where it would compact.
+
+The model's name is Claude Code's model catalog cache (undocumented; the newest `cc` file that names it, else the id)
+and omp's id; both are as of the last reply, so a switch shows only after the next one. The effort is Claude Code's
+`effort` on that reply. omp's thinking level isn't shown: it is a separate `thinking_level_change` record, often near
+the session's start and past the 4 MB read.
