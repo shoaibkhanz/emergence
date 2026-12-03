@@ -172,8 +172,8 @@ test("chipPort: a chip only for a port Ports has a row for, so it never closes t
 
 // ---- The focused agent's context ----
 
-const CLAUDE = { harness: "claude", model: "claude-opus-5-5", used: 182000, point: 367000, window: 1000000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
-const OMP = { harness: "omp", model: "claude-opus-5-5", used: 44000, point: 174400, window: 872000, estimate: false, source: "compaction.thresholdPercent 20%" };
+const CLAUDE = { harness: "claude", model: "claude-opus-5-5", name: "Opus 5.5", effort: "high", used: 182000, point: 367000, window: 1000000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
+const OMP = { harness: "omp", model: "anthropic/claude-opus-5-5", name: "claude-opus-5-5", effort: null, used: 44000, point: 174400, window: 872000, estimate: false, source: "compaction.thresholdPercent 20%" };
 
 test("ctxHarness: Claude Code, omp, Codex and pi, by the agent's report or the terminal's program", () => {
   expect(ctxHarness({ program: { key: "shell" } }, { app: "claude-code" })).toBe("claude");
@@ -191,17 +191,18 @@ test("ctxSegment: Codex and pi, exact; pi with compaction off or no window is th
   const pi = { harness: "pi", model: "gpt-5.5", used: 71347, point: 255616, window: 272000, estimate: false, source: "pi's default, 16k below the window" };
   expect(ctxSegment(pi, 1200)).toMatchObject({ name: "pi", text: "71k / 256k", of: "of 272k", line: 15 });
   expect(ctxSegment({ ...pi, point: null, source: "compaction is off (compaction.enabled: false)" }, 1200))
-    .toMatchObject({ lit: 0, line: null, text: "71k", tip: "pi, gpt-5.5. compaction is off (compaction.enabled: false)" });
+    .toMatchObject({ lit: 0, line: null, text: "71k", tip: "pi, gpt-5.5, as of the last reply. compaction is off (compaction.enabled: false)" });
   expect(ctxSegment({ harness: "codex", error: "no Codex session file open in this pane" }, 1200))
     .toMatchObject({ name: "Codex", text: "–", level: "off", tip: "Codex: no Codex session file open in this pane" });
 });
 
 test("ctxSegment: the agent, used / where it compacts ('~' on an estimate), 'of <window>' from WIDE, a bare share when narrow", () => {
-  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Claude", text: "182k / ~367k", of: "of 1M", level: "ok" });
-  expect(ctxSegment(CLAUDE, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5. Compacts at ~367k of a 1M window: autoCompactWindow 400k, less 33k");
-  expect(ctxSegment(CLAUDE, 900)).toMatchObject({ text: "182k / ~367k", of: undefined });
+  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Opus 5.5 · high", text: "182k / ~367k", of: "of 1M", level: "ok" });
+  expect(ctxSegment(CLAUDE, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5, effort high, as of the last reply. Compacts at ~367k of a 1M window: autoCompactWindow 400k, less 33k");
+  expect(ctxSegment(CLAUDE, 900)).toMatchObject({ name: "Opus 5.5", text: "182k / ~367k", of: undefined });
   expect(ctxSegment(CLAUDE, 900).tip).toContain("of a 1M window");
-  expect(ctxSegment(OMP, 1100)).toMatchObject({ name: "omp", text: "44k / 174k", of: "of 872k" });
+  expect(ctxSegment(OMP, 1100)).toMatchObject({ name: "claude-opus-5-5", text: "44k / 174k", of: "of 872k" });
+  expect(ctxSegment(OMP, 1100).tip).toContain("omp, anthropic/claude-opus-5-5, as of the last reply.");
   expect(ctxSegment(OMP, 700)).toMatchObject({ text: "25%", of: undefined });
   expect(ctxSegment({ ...OMP, window: 999600 }, 1200).of).toBe("of 1M"); // never "1000k"
   expect(ctxSegment({ ...OMP, window: 1500000 }, 1200).of).toBe("of 1.5M");
@@ -224,7 +225,19 @@ test("ctxSegment: dots are the window, a line at the point; lit by used / point 
   expect(dots({ ...OMP, point: 10000, used: 5000 })).toEqual([1, 1]); // the line always shows
   expect(dots({ ...CLAUDE, window: null })).toEqual([null, 16]); // no window: 32 dots for the point, no line
   expect(dots({ ...CLAUDE, window: null, used: 400000 })).toEqual([null, 32]);
-  expect(ctxSegment({ ...CLAUDE, window: null }, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5. Compacts at ~367k: autoCompactWindow 400k, less 33k");
+  expect(ctxSegment({ ...CLAUDE, window: null }, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5, effort high, as of the last reply. Compacts at ~367k: autoCompactWindow 400k, less 33k");
+});
+
+test("ctxSegment: the model's name in place of the agent's at every width, with its effort from WIDE", () => {
+  const name = (c, w) => ctxSegment(c, w).name;
+  expect([name(CLAUDE, 1100), name(CLAUDE, 1099), name(CLAUDE, 700)]).toEqual(["Opus 5.5 · high", "Opus 5.5", "Opus 5.5"]);
+  expect(name(CLAUDE, 1057)).toBe("Opus 5.5");
+  expect(name({ ...CLAUDE, effort: null }, 1200)).toBe("Opus 5.5");
+  expect(ctxSegment({ ...CLAUDE, effort: null }, 1200).tip).toContain("Claude, claude-opus-5-5, as of the last reply.");
+  expect(name({ ...CLAUDE, name: null, model: null }, 1200)).toBe("Claude");
+  expect(ctxSegment({ ...CLAUDE, name: null, model: null }, 1200).tip).toContain("Claude, model unknown.");
+  expect(name({ ...CLAUDE, point: null, window: null, source: "no window known for this model" }, 1200)).toBe("Opus 5.5 · high");
+  expect(ctxSegment(CLAUDE, 1099).text).toBe(ctxSegment(CLAUDE, 1200).text); // the text keeps its form until NARROW
 });
 
 test("ctxSegment: not read is no dots lit, '–', dim, with the reason", () => {

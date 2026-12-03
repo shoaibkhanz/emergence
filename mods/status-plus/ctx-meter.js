@@ -19,7 +19,7 @@ function dots(used, point, window, cols) {
 // used / point ("182k / ~367k", "~" on an estimate); win, the window ("1M"). Amber from 80% and red from 95% of the
 // point, an estimate never past amber. With no point known: used alone, no dots lit, calm.
 export function ctxMeter(c, cols, name) {
-  const model = c.model ?? "model unknown";
+  const model = c.model ? `${c.model}${c.effort ? `, effort ${c.effort}` : ""}, as of the last reply` : "model unknown";
   if (!c.point) return { lit: 0, line: null, level: "ok", short: kTok(c.used), tip: `${name}, ${model}. ${c.source}` };
   const point = `${c.estimate ? "~" : ""}${kTok(c.point)}`, share = c.used / c.point, win = c.window ? kTok(c.window) : undefined;
   return { ...dots(c.used, c.point, c.window, cols), win, short: `${Math.round(share * 100)}%`, long: `${kTok(c.used)} / ${point}`,

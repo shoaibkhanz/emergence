@@ -291,8 +291,9 @@ full: macOS fills it with cache), disk under 10% / 5% free, battery under 20% / 
 each agent and the top processes use (click an agent to go to it; a port chip opens that port's card), and on Disk
 the size of every worktree of the repos you have open.
 
-Before them, the focused agent's context (Claude Code, omp, Codex and pi): its name, a meter of dots for the model's
-window with a line where it compacts, and `182k / ~367k`, the tokens its last request held over that point (on a wide
+Before them, the focused agent's context (Claude Code, omp, Codex and pi): its model (`Opus 5.5`, as of its last
+reply; from 1100px with its effort, `Opus 5.5 · high`), else its name, a meter of dots for the model's window with a
+line where it compacts, and `182k / ~367k`, the tokens its last request held over that point (on a wide
 bar, `of 1M`, the window), amber from 80% of the point and red from 95%. Claude Code's point is an estimate (`~`).
 Click it for the detail: the tokens used, large, over a thin bar of the window with a tick where it compacts, and
 which setting in which file put it there; for Claude Code, a stop copies the `/autocompact` command that moves it,

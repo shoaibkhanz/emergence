@@ -21,9 +21,10 @@ def jl(path, records):
         f.write("".join(json.dumps(r) + "\n" for r in records))
 
 
-def claude_turn(n, model="claude-opus-5-5", side_chain=False):
+def claude_turn(n, model="claude-opus-5-5", side_chain=False, effort=None):
     u = {"input_tokens": n - 300, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 100, "output_tokens": 9}
-    return {"type": "assistant", "isSidechain": side_chain, "message": {"model": model, "usage": u, "content": [{"type": "text", "text": SECRET}]}}
+    r = {"type": "assistant", "isSidechain": side_chain, "message": {"model": model, "usage": u, "content": [{"type": "text", "text": SECRET}]}}
+    return {**r, "effort": effort} if effort else r
 
 
 def omp_turn(prompt, total=None):
@@ -50,24 +51,28 @@ class ScanTest(unittest.TestCase):
         jl(self.f, [claude_turn(1000), claude_turn(182000), claude_turn(5000, side_chain=True),
                     {"type": "assistant", "message": {"model": "<synthetic>", "usage": {"input_tokens": 0}}},
                     {"type": "user", "message": {"content": SECRET * 2000}}])
-        self.assertEqual(context.scan(self.f, "claude", chunk=64), (182000, "claude-opus-5-5"))
+        self.assertEqual(context.scan(self.f, "claude", chunk=64), (182000, "claude-opus-5-5", None))
+
+    def test_claude_effort_from_the_last_request(self):
+        jl(self.f, [claude_turn(1000, effort="low"), claude_turn(2000, effort="high")])
+        self.assertEqual(context.scan(self.f, "claude"), (2000, "claude-opus-5-5", "high"))
 
     def test_claude_compaction_with_nothing_after_it(self):
         jl(self.f, [claude_turn(368000), {"type": "system", "subtype": "compact_boundary", "compactMetadata": {"preTokens": 368674, "postTokens": 70362}},
                     {"type": "user", "isCompactSummary": True, "message": {"content": SECRET}}])
-        self.assertEqual(context.scan(self.f, "claude", chunk=64), (70362, "claude-opus-5-5"))
+        self.assertEqual(context.scan(self.f, "claude", chunk=64), (70362, "claude-opus-5-5", None))
 
     def test_omp_snapshot_then_total_then_compaction(self):
         jl(self.f, [omp_turn(90000), {"type": "model_usage", "usage": {"totalTokens": 7}}])
-        self.assertEqual(context.scan(self.f, "omp"), (90000, ["anthropic", "claude-opus-5-5"]))
+        self.assertEqual(context.scan(self.f, "omp"), (90000, ["anthropic", "claude-opus-5-5"], None))
         jl(self.f, [omp_turn(None, total=1234)])
         self.assertEqual(context.scan(self.f, "omp")[0], 1234)
         jl(self.f, [omp_turn(209780), {"type": "compaction", "tokensBefore": 209780, "tokensAfter": 75968, "summary": SECRET}])
-        self.assertEqual(context.scan(self.f, "omp"), (75968, ["anthropic", "claude-opus-5-5"]))
+        self.assertEqual(context.scan(self.f, "omp"), (75968, ["anthropic", "claude-opus-5-5"], None))
 
     def test_nothing_within_the_limit(self):
         jl(self.f, [claude_turn(1000), {"type": "user", "message": {"content": "x" * 5000}}])
-        self.assertEqual(context.scan(self.f, "claude", chunk=64, limit=1024), (None, None))
+        self.assertEqual(context.scan(self.f, "claude", chunk=64, limit=1024), (None, None, None))
 
 
 class PointTest(unittest.TestCase):
@@ -81,6 +86,17 @@ class PointTest(unittest.TestCase):
         self.claude_files({}, 1000000)  # x-cc.badges.json, read first, names the model with no max_input_tokens
         self.assertEqual(context.claude_window(self.home, "claude-opus-5-5"), 1000000)
         self.assertIsNone(context.claude_window(self.home, "claude-other"))
+
+    def catalog(self, name, fetched, models, surface="cc"):
+        jl(os.path.join(self.home, ".claude", "cache", "model-catalog", name), [{"fetchedAt": fetched, "catalog": {"surface": surface, "config": {"models": models}}}])
+
+    def test_claude_name_from_the_newest_cc_file_that_names_it(self):
+        self.catalog("a-cc.json", 100, [{"id": "claude-opus-5-5", "name": "Opus Old"}])
+        self.catalog("b-cc.json", 300, [{"id": "claude-opus-5-5", "name": "Opus 5.5"}])
+        self.catalog("c-cc.badges.json", 400, [{"id": "claude-opus-5-5"}])  # newest, but names no model
+        self.catalog("d-ccd.json", 500, [{"id": "claude-opus-5-5", "name": "Desktop name"}], surface="ccd")
+        self.assertEqual(context.claude_name(self.home, "claude-opus-5-5"), "Opus 5.5")
+        self.assertIsNone(context.claude_name(self.home, "claude-other"))
 
     def test_claude_estimate_from_the_setting_then_the_full_window(self):
         p, why = context.claude_point(400000, 182000, 1000000)
@@ -255,7 +271,8 @@ class CodexTest(unittest.TestCase):
         self.config(self.home, f'token = "{SECRET}"\n')
         env = side.Env(home=self.home, run=lambda argv: (0, f"p300\nf9\nn{self.f}\n"), procs=lambda pid: [side.Proc(300, ["codex"])])
         out = context.read({"harness": "codex", "pid": 300, "cwd": self.cwd}, env)
-        self.assertEqual(out, {"harness": "codex", "model": "gpt-6.2-sol", "used": 305713, "point": 427500, "window": 475000,
+        self.assertEqual(out, {"harness": "codex", "model": "gpt-6.2-sol", "name": "gpt-6.2-sol", "effort": None, "used": 305713,
+                               "point": 427500, "window": 475000,
                                "estimate": False, "source": "Codex's default, 90% of the window", "set_by": None})
 
 
@@ -273,7 +290,7 @@ class PiTest(unittest.TestCase):
         f = os.path.join(self.home, "s.jsonl")
         jl(f, [pi_turn(71347), {"type": "compaction", "tokensBefore": 71347, "summary": SECRET}, pi_turn(5, stop="aborted"),
                {"type": "message", "message": {"role": "toolResult", "content": SECRET}}])
-        self.assertEqual(context.scan(f, "pi"), (71347, ["openai-codex", "gpt-5.5"]))
+        self.assertEqual(context.scan(f, "pi"), (71347, ["openai-codex", "gpt-5.5"], None))
 
     def test_window_from_the_providers_block_of_pis_model_list(self):
         self.assertEqual(context.pi_window(self.models, "openai-codex", "gpt-5.5"), 272000)
@@ -299,8 +316,8 @@ class PiTest(unittest.TestCase):
         env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["pi", "--session", "abc"])])
         self.settings(os.path.join(self.home, ".pi", "agent", "settings.json"), {})
         out = context.read({"harness": "pi", "pid": 300, "cwd": self.cwd}, env)
-        self.assertEqual({k: out[k] for k in ("harness", "model", "used", "estimate")},
-                         {"harness": "pi", "model": "gpt-5.5", "used": 71347, "estimate": False})
+        self.assertEqual({k: out[k] for k in ("harness", "model", "name", "effort", "used", "estimate")},
+                         {"harness": "pi", "model": "openai-codex/gpt-5.5", "name": "gpt-5.5", "effort": None, "used": 71347, "estimate": False})
         self.assertNotIn(SECRET, json.dumps(out))
 
 
@@ -311,13 +328,29 @@ class ReadTest(unittest.TestCase):
 
     def test_claude_end_to_end_prints_only_numbers_and_names(self):
         jl(os.path.join(self.home, ".claude", "sessions", "300.json"), [{"sessionId": "abc", "cwd": SECRET}])
-        jl(os.path.join(self.home, ".claude", "projects", "p", "abc.jsonl"), [claude_turn(182000)])
+        jl(os.path.join(self.home, ".claude", "projects", "p", "abc.jsonl"), [claude_turn(182000, effort="high")])
         claude_files(self.home, {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}, "env": {"KEY": SECRET}}, 1000000)
         out = context.read({"harness": "claude", "pid": 1, "cwd": SECRET}, self.env)
-        self.assertEqual({k: out[k] for k in ("harness", "model", "used", "point", "window", "estimate", "set_by")},
-                         {"harness": "claude", "model": "claude-opus-5-5", "used": 182000, "point": 367000, "window": 1000000, "estimate": True,
+        self.assertEqual({k: out[k] for k in ("harness", "model", "name", "effort", "used", "point", "window", "estimate", "set_by")},
+                         {"harness": "claude", "model": "claude-opus-5-5", "name": "claude-opus-5-5", "effort": "high", "used": 182000,
+                          "point": 367000, "window": 1000000, "estimate": True,  # no catalog name: the id
                           "set_by": "modelSettings.claude-opus-5-5.autoCompactWindow in ~/.claude/settings.json"})
         self.assertNotIn(SECRET, json.dumps(out))
+        jl(os.path.join(self.home, ".claude", "cache", "model-catalog", "y-cc.json"),
+           [{"fetchedAt": 1, "catalog": {"surface": "cc", "config": {"models": [{"id": "claude-opus-5-5", "name": "Opus 5.5"}]}}}])
+        self.assertEqual(context.read({"harness": "claude", "pid": 1}, self.env)["name"], "Opus 5.5")
+
+    def test_omp_name_is_the_id_without_its_provider(self):
+        self.env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["omp"], "ttys009")])
+        jl(os.path.join(self.home, "s.jsonl"), [omp_turn(9000)])
+        found = {"session": {"file": os.path.join(self.home, "s.jsonl")}, "confidence": "exact"}
+        real = side.handle
+        side.handle = lambda *a: found
+        try:
+            out = context.read({"harness": "omp", "pid": 1}, self.env)
+        finally:
+            side.handle = real
+        self.assertEqual((out["model"], out["name"], out["effort"]), ("anthropic/claude-opus-5-5", "claude-opus-5-5", None))
 
     def test_not_found_gives_the_adapters_reason(self):
         out = context.read({"harness": "omp", "pid": 1}, self.env)
