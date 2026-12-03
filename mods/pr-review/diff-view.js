@@ -138,7 +138,8 @@ export const diffView = {
     }), div().child(text.slice(ms.at(-1).end))]);
   },
 
-  // The changed files as a folder tree with comment and +/- counts. full: the whole area, else a 260px column.
+  // The changed files as a folder tree with comment and +/- counts. full: the whole area, else a 260px column. While
+  // keysAway (the Git log's list has the keys), the picked file has the hover colour.
   treeColumn(t, s, d, full) {
     // Finding in all files: each file's match count, the rest dimmed.
     const hs = this.findEvery ? this.hits(d) : [], fc = hs.length ? hs.reduce((m, h) => m.set(h.fi, (m.get(h.fi) ?? 0) + 1), new Map()) : null;
@@ -150,7 +151,7 @@ export const diffView = {
         if (r.dir) return row.h(26).text_size(12).text_color(t.muted).child(icon("folder").size(13).flex_none().text_color(t.dim)).child(div().min_w(0).truncate().child(named(r.name)));
         const f = d.files[r.fi], n = d.commit ? 0 : (d.threads ?? []).filter((x) => x.path === f.path).length, on = r.fi === d.fi;
         return row.h(30).cursor_pointer().tooltip(named(f.path))
-          .when(on, (el) => el.bg(t.selected)).hover((x) => x.bg(on ? t.selected : t.hover))
+          .when(on, (el) => el.bg(this.keysAway ? t.hover : t.selected)).hover((x) => x.bg(on ? t.selected : t.hover))
           .on_click((_e, cx) => { this.pickFile(s, d, r.fi); cx.notify(); })
           .child(icon("file").size(13).flex_none().text_color({ added: t.done, deleted: t.blocked }[f.status] ?? t.dim))
           .child(div().flex_1().min_w(0).truncate().when(f.status === "deleted", (el) => el.text_color(t.muted)).child(named(r.name)))
