@@ -47,6 +47,13 @@ describe("railOn", () => {
     expect([view.railOn(), has("rail-1")]).toEqual([false, false]);
   });
 
+  test("at 1147, where the width shows the list, the first ⌘\\ hides it", async () => {
+    await opened(1147);
+    key("\\", { platform: true });
+    await show();
+    expect([view.railOn(), has("rail-1"), has("files")]).toEqual([false, false, true]);
+  });
+
   test("from 1040, list, files and diff, as before; under 760 one at a time, as before", async () => {
     await opened(1147);
     expect(parts()).toEqual([true, true, true]);
