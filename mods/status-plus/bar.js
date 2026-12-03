@@ -146,7 +146,8 @@ export class Bar {
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     const ink = { ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim };
     const segs = this.segs();
-    const dot = (s, i, past) => div().size(3).rounded(1.5).bg(i < s.lit ? ink[s.level] : t.border).when(past && i >= s.lit, (el) => el.opacity(0.5));
+    const dot = (s, i, past) => div().size(3).rounded(1.5).bg(i < s.lit ? ink[s.level] : past ? t.border : t.input)
+      .when(i >= s.lit && !past, (el) => el.opacity(0.6));
     const dots = (s) => h_flex().gap(2).items_center().children(Array.from({ length: CTX_DOTS / 2 }, (_, col) => [
       ...(col === s.line ? [div().w(1).h(12).mx(2).bg(t.foreground)] : []),
       v_flex().gap(2).children([0, 1].map((row) => dot(s, col * 2 + row, s.line != null && col >= s.line)))]).flat());
