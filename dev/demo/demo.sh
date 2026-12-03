@@ -4,6 +4,8 @@
 #   dev/demo/demo.sh shoot   take every screenshot into <demo>/shots
 #   dev/demo/demo.sh check   try the sidebar and window settings, and the keys that skip a section that's off
 #   dev/demo/demo.sh down    close the window, stop the demo's core, delete the demo
+#   dev/demo/demo.sh do <command> [args…] | shot <path.png> | status    herdr-app do/shot/status, inside the demo
+#   dev/demo/demo.sh hc <args…>    hc, inside the demo (its own HC_SESSION); all four exit 1 if the demo isn't up
 # Separate by the hc manual's rule for tests (its own HC_SESSION and scratch XDG paths) plus its own HOME and
 # HERDR_APP_HOME. Every hc and herdr-app command goes through safe(), which refuses unless the core that answers isn't
 # the one your own hc reaches. Your Herdr's windows are never touched: only processes holding the demo's files are closed.
@@ -148,4 +150,14 @@ down() {
   rm -rf "$D" && echo "demo: removed"
 }
 
-case "${1:-}" in up|shoot|check|down) "$1" ;; *) echo "usage: dev/demo/demo.sh up|shoot|check|down" >&2; exit 2 ;; esac
+pass() { # pass <do|shot|status|hc> [args…]: one command inside the demo, through safe()
+  [ -d "$D" ] || { echo "demo: it isn't up (demo.sh up first)" >&2; exit 1; }
+  local sub=$1; shift
+  if [ "$sub" = hc ]; then safe hc "$@"; else safe herdr-app "$sub" "$@"; fi
+}
+
+case "${1:-}" in
+  up|shoot|check|down) "$1" ;;
+  do|shot|status|hc) pass "$@" ;;
+  *) echo "usage: dev/demo/demo.sh up|shoot|check|down|do <cmd…>|shot <path.png>|status|hc <args…>" >&2; exit 2 ;;
+esac
