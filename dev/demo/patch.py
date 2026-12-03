@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The demo's own copy of Emergence, changed only so a screenshot can be set up: patch.py <clone> <app home>. Usage reads
-made-up sessions, Usage's tab, Jump's words and the opened step come from shared values the driver sets, and the driver
+made-up sessions, Usage's tab, Jump's words, the Agents view and the opened step come from shared values the driver sets, and the driver
 sits in the layout. Never run on a real clone."""
 import json
 import sys
@@ -26,6 +26,8 @@ sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/output.py`
 sub("usage/main.js", "  render(cx) {\n", '  render(cx) {\n    if (shared("demo.usage")) { this.tab = shared("demo.usage"); this.range = 90; }\n')
 box = '    this.input = InputState.new({ placeholder: "Jump to a space, session or branch…" });\n'
 sub("jump/main.js", box, box + '    if (shared("demo.jump")) this.input.set_value(shared("demo.jump"));\n')
+detail = "    if (this.detail) return this.detail.render(cx);\n"
+sub("agent-graph/main.js", detail, detail + '    if (shared("demo.view")) this.pick = shared("demo.view");\n')
 sub("agent-graph/detail.js", "if (out?.detail) { this.d = out.detail;", '''if (out?.detail && shared("demo.step") && !this.demoed) {
           const f = (out.detail.steps ?? []).find((x) => x.ok === false);
           if (f) { this.demoed = true; this.d = out.detail; this.sel = { ...this.sel, steps: f.call }; this.toggle(f.call, cx); }
