@@ -15,7 +15,7 @@ const METHODS = ["init", "close", "yields", "shown", "poll", "sync", "textarea",
   "dropDraft", "saveDraft", "key", "listShows", "openFiles", "side", "pickFile", "stepFile", "findable", "openFind", "closeFind", "hits", "jump", "findBar",
   "marked", "mouseUp", "barMove", "grip", "resizeMove", "render", "iconBtn", "header", "quiet", "empty", "button", "link", "chip", "stateChip", "counts", "rail",
   "entryInfo", "threadsBanner", "main", "paneToggle", "paneView", "talkView", "postTalk", "commitList", "commitBar", "detail", "treeColumn", "layout", "canExpand",
-  "gapAt", "tailLeft", "expand", "expandAll", "gapRow", "diff", "measured", "item", "fileHead", "tagRow", "splitOn", "row", "pair", "line", "composerCard",
+  "gapAt", "tailLeft", "expand", "expandAll", "gapRow", "diff", "measured", "item", "fileHead", "tagRow", "splitRoom", "splitOn", "row", "pair", "line", "composerCard",
   "thread", "comment", "commentActs", "editBox"];
 
 describe("PrReview's methods", () => {
