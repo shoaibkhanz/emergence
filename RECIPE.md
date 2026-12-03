@@ -382,7 +382,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     while ↑ / ↓ walk the PR list, not a PR's files (`lib.js` `tabArrows`). Picks are kept per repo in `shared("pr-review.heads")` / `shared("pr-review.bases")`.
     The diff runs from the sides' merge-base; the default branch from `origin/<base>` when it can, a picked one as named.
   - Changed files form a folder tree with +/− and comment counts; one file's diff shows at a time; ↑/↓ steps files.
-  - Unified or side by side (the file header's columns button, shared by every copy; a narrow panel stays unified):
+  - Unified or side by side (the file header's columns button, for every copy; panel diffs under 800 px: unified):
     old left, new right, a deletion run paired line for line with the additions after it (`pairRows` in lib.js), blank (`surface`) where a side has none, a 1px divider between.
   - Long lines scroll sideways (trackpad, shift-wheel, or a 6px bar along the bottom); line numbers and comment cards
     stay put; a Find match past the edge scrolls into view.

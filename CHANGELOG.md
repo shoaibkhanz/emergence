@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.0 (2026-12-03)
+
+- **Git log, wide:** from about 1,100 px (Full size, or the sidebar hidden) the picked commit's file gets its own full-height column on the right; the commit's message, branches and file tree sit under the log. Long branch lists wrap instead of being cut ([#64](https://github.com/shoaibkhanz/emergence/pull/64), [#70](https://github.com/shoaibkhanz/emergence/pull/70)).
+- **Pull requests at the panel's width:** with a PR open, its files sit beside the diff and the PR list steps aside until about 1,040 px; ⌘\ or its button brings the list back ([#68](https://github.com/shoaibkhanz/emergence/pull/68)).
+- **Side by side where it fits:** in a panel, diffs show side by side only when the diff has about 800 px; the window keeps the old rule ([#69](https://github.com/shoaibkhanz/emergence/pull/69), [#71](https://github.com/shoaibkhanz/emergence/pull/71)).
+- **Nothing unsent goes missing:** a half-written comment, reply, edit or search stays on screen with the keyboard when the panel changes width, and leaving a PR for the list and coming back keeps what you were writing ([#66](https://github.com/shoaibkhanz/emergence/pull/66), [#71](https://github.com/shoaibkhanz/emergence/pull/71)).
+- **Fix:** after Herdr restarts, a side chat no longer fails with "a live terminal is already named side-1"; it reuses the slot's host ([#72](https://github.com/shoaibkhanz/emergence/pull/72)).
+
 ## v0.3.0 (2026-12-03)
 
 - **Context in the status bar:** the focused agent's context, beside CPU and memory, for Claude Code, Codex, omp and pi: the model, a dot meter, and what it has used against where it compacts, such as `254k / ~367k`. The hover text says how much is left. Where the session or its compaction point can't be read exactly, it shows `–` rather than guess ([#56](https://github.com/shoaibkhanz/emergence/pull/56), [#58](https://github.com/shoaibkhanz/emergence/pull/58), [#62](https://github.com/shoaibkhanz/emergence/pull/62)).

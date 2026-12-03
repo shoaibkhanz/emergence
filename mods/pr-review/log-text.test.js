@@ -3,7 +3,7 @@
 // never makes a tooltip line. Stand-in Git.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, failed, begin, end } from "./changes-setup.js";
-import { all, byId, calls, val, words } from "../sidebar-setup.js";
+import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { draw } from "./tabs-setup.js";
 import { ID, record, status, goLog, pick, press, show } from "./log-live-setup.js";
 const { shown, writtenOut } = await import("./log-draw.js"); // after the stand-ins
@@ -123,7 +123,7 @@ const detail = async (git) => {
   await pick("log");
   val(byId(draw(), "log-rows"), "on_item_click")(ID(2), cx);
   await show();
-  return words(byId(draw(), "log-detail"));
+  return ["log-detail", "log-detail-diff"].flatMap((id) => words(byId(draw(), id))); // from 1,100 the diff is drawn apart
 };
 const WIDE = `${"b".repeat(400)}${RLO}`;
 const MESSAGE = `fix ${RLO}txt.exe${ESC}[2J${LS}x\n\nbody ${RLO}y${PS}${LRM}${NEL}${LRI}\n${WIDE}\n`;
@@ -131,8 +131,18 @@ const MESSAGE = `fix ${RLO}txt.exe${ESC}[2J${LS}x\n\nbody ${RLO}y${PS}${LRM}${NE
 test("the details write out the subject, each branch and the body, and never cut a body line", async () => {
   const drawn = await detail({ holding: `refs/heads/${BRANCH}\0\nrefs/heads/main\0\n`, show: ({ args }) => (args.includes("-s") ? MESSAGE : "") });
   expect(drawn.filter((s) => BAD.test(s))).toEqual([]);
-  expect(drawn).toEqual(expect.arrayContaining(["fix \\u202etxt.exe\\u001b[2J\\u2028x", "On evil\\u2028\\u202egnp.exe, main",
+  expect(drawn).toEqual(expect.arrayContaining(["fix \\u202etxt.exe\\u001b[2J\\u2028x", "On evil\\u2028\\u202egnp.exe,", "main",
     "body \\u202ey\\u2029\\u200e\\u0085\\u2066", `${"b".repeat(400)}\\u202e`]));
+});
+
+test("six long branch names wrap whole, a name to a chunk, to at most three lines; only a name wider than the line is cut, and the tooltip has every name", async () => {
+  const names = Array.from({ length: 7 }, (_, i) => `feature/${"long-name-".repeat(8)}${i}`);
+  await detail({ holding: names.map((name) => `refs/heads/${name}\0\n`).join("") });
+  const on = byId(draw(), "log-on"), said = `On ${names.slice(0, 6).join(", ")} and 1 more`;
+  const chunks = [`On ${names[0]},`, ...names.slice(1, 5).map((name) => `${name},`), names[5], "and 1 more"];
+  expect([words(on), calls(on, "truncate").length, calls(on, "flex_wrap").length, val(on, "max_h"), calls(on, "overflow_hidden").length, val(on, "line_height"), val(on, "tooltip")])
+    .toEqual([chunks, 0, 1, 48, 1, "16px", said]);
+  expect(inside(on).map((chunk) => [calls(chunk, "min_w").length, calls(chunk, "truncate").length])).toEqual(chunks.map(() => [1, 1]));
 });
 
 test("the details show the author and the co-authors' names, written out: an agent and a hostile name, six then how many more", async () => {

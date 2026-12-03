@@ -516,7 +516,7 @@ const USES = {
   "del-yes-101": [asking, () => [view.confirm, asked(0, WRITES)], [null, [WRITE.delete.sent]]],
   "del-no-101": [asking, () => view.confirm, null],
 };
-const MOVES = { "another repo": away, "another PR": other, "a folder that's no repo": () => go("/none"), "no PR": () => { view.width = 500; click("pr-back"); } };
+const MOVES = { "another repo": away, "another PR": other, "a folder that's no repo": () => go("/none"), "no PR": () => { view.width = 500; click("pr-back"); if (view.cur.entry != null) click("pr-back"); } }; // turning narrow with lines selected shows the diff: Back to the PR first
 const drawn = (id) => { draw(); return hands[id].on_click; };
 const pressOld = (old) => { try { old({}, cx); } catch (e) { thrown.push(e.message); } };
 

@@ -17,7 +17,7 @@ const MERGE = row(1, [2, 3], "Merge side") + row(2, [4]) + row(3, [4]) + row(4, 
 const DETAIL = ["show", "holding", "diff", "status"];
 let copied, opened;
 async function open(git = {}, more = {}) {
-  await goLog(more);
+  await goLog({ width: 1000, ...more }); // the details all in one box under the log
   w.logGit = git;
   await pick("log");
   copied = []; opened = [];
@@ -34,7 +34,7 @@ test("nothing is read for the commit the log picks by itself; a person's pick sh
   const n = w.runs.length;
   await click(ID(2));
   expect(details(n)).toEqual(["show", "holding", "diff"]);
-  expect(detail()).toEqual(expect.arrayContaining(["Subject line", "The body.", "On b, main, origin/main", "diff 03 02", "a.js"]));
+  expect(detail()).toEqual(expect.arrayContaining(["Subject line", "The body.", "On b,", "main,", "origin/main", "diff 03 02", "a.js"]));
   const diff = logRuns(n).find(({ args }) => args.includes("diff")).args;
   expect([READ.every((option, i) => diff[i] === option), diff.slice(-3)]).toEqual([true, [ID(3), ID(2), "--"]]);
 });
@@ -44,7 +44,7 @@ test("with a message body, the head's other lines never shrink, and the body scr
   await open();
   await click(ID(2));
   const lines = inside(inside(byId(draw(), "log-detail"))[0]), message = lines.find((el) => val(el, "id") === "log-message");
-  expect(lines.map((el) => val(el, "id") ?? words(el)[0])).toEqual(["Subject line", "log-message", "log-by", "On main"]);
+  expect(lines.map((el) => val(el, "id") ?? words(el)[0])).toEqual(["Subject line", "log-message", "log-by", "log-on"]);
   expect(lines.filter((el) => el !== message).map((el) => calls(el, "flex_none").length)).toEqual([1, 1, 1]);
   expect([val(message, "max_h"), calls(message, "overflow_y_scrollbar").length, calls(message, "flex_none").length]).toEqual([160, 1, 0]);
 });
@@ -89,6 +89,15 @@ test("compare runs only when it's pressed: diff <ID> against the working tree, w
   expect([READ.every((option, i) => run.args[i] === option), detail()]).toEqual([true, expect.arrayContaining(["Working tree", "New files aren't compared", "diff 02"])]);
   await press("log-compare");
   expect(compared(before).length).toBe(2);
+});
+
+test.each([[1147, "under the log"], [700, "with the file alone"]])("at %i Compare's note is drawn once, %s", async (width) => {
+  await open({ status: status(1) }, { width });
+  await click(ID(2));
+  await press("log-compare");
+  if (width < 760) await press("tree-0");
+  expect(words(draw()).filter((text) => text === "New files aren't compared").length).toBe(1);
+  if (width >= 760) expect(detail()).toContain("New files aren't compared");
 });
 
 test("a draw never reads: picking by key starts nothing until after the draw", async () => {
@@ -311,5 +320,5 @@ test("the branches that have the commit are read again after a look that finds n
   w.logGit.refs = `${ID(1)} refs/heads/main \n${ID(2)} refs/heads/new \n`;
   w.logGit.holding = "refs/heads/main\0\nrefs/heads/new\0\n";
   await later(6000);
-  expect(detail()).toContain("On main, new");
+  expect(detail()).toEqual(expect.arrayContaining(["On main,", "new"]));
 });

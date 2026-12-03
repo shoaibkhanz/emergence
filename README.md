@@ -136,7 +136,8 @@ remotes and tags), **Author** (or **With an agent**), **Date** and **Path**, or 
 only the Branch filter keeps the lines. Pick a commit for its message, author and co-authors, the branches that have
 it and its changes, with a **Conflicts** view for a merge someone fixed by hand. Copy its ID, open it on
 GitHub or GitLab, or compare it with your files; ← and → go to its parent and child. In the panel, the log sits over
-the picked commit; under 760 px, one at a time. In its own window (⤢), a list beside the log has the worktrees,
+the picked commit; under 760 px, one at a time; from 1,100 px (Full size, usually), the picked file gets a full-height
+column beside the log, and the rest of the commit sits under it. In its own window (⤢), a list beside the log has the worktrees,
 branches, open pull requests, remotes and tags, how far each is behind the default branch, and a mark on a worktree
 whose commits would conflict with it. It's read-only, works without GitHub or GitLab, and looks for changes every 5 s
 while it shows.
@@ -144,7 +145,10 @@ while it shows.
 On **Pull requests**, the sidebar keeps its two kinds of comparison apart. **Compare two branches**: pick both sides (`branch ▾ vs main ▾`),
 your uncommitted changes included when the first is the branch you're on. **Pull requests**: the repo's GitHub PRs
 or GitLab merge requests (search, Open · Closed · All), each comparing its own branch with the one it merges into
-(`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. Comments carry a
+(`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. In the panel, under
+760 px, one at a time; from 760 px the files stand beside the diff and the list hides until ⌘\\ shows it; from
+1,040 px, all three. In the panel, side by side needs about 800 px of diff; a narrower one, such as the wide Git log's
+file column at zoom 1.2, stays unified. Comments carry a
 tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Find (⌘F) across code and comments, step
 through commits with [ ], reply, edit, resolve. Refreshes every 5 s. On GitHub, a PR's header shows whether its checks
 passed, failed or are running, and "Conflicts with main" (its base) when it conflicts. Tick a file's **Viewed** box to set it

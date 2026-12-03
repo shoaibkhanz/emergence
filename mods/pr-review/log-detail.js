@@ -244,8 +244,9 @@ export const detailView = {
 
   // For a commit a person picked: what's read so far, where the layout puts it (log-nav.js). "all" under the log; or a
   // part: "head" (its message and branches, beside the log), "diff" (the views and the diff, under it), "tree" (all but
-  // the file, its files standing alone) or "file", each alone under 760 px. All but "diff" say that the commit is
-  // loading or failed.
+  // the file, its files standing alone) or "file": each alone under 760 px, or "tree" under a panel's log and "file"
+  // beside it from 1,100. All but "diff" say that the commit is loading or failed; "file" is drawn there only once its
+  // files are read, and draws Compare's note only alone.
   detailPane(t, part = "all") {
     const want = this.detailWanted();
     if (!want) return null;
@@ -268,6 +269,8 @@ export const detailView = {
     const [subject, ...rest] = info.message.slice(0, SHOWN).split("\n"), body = rest.join("\n").trim();
     const forge = this.logDetails.forges.get(repo), url = forge?.api?.commitUrl(forge.info, row.oid) ?? null;
     const on = info.names.length ? `On ${info.names.map(shown).join(", ")}${info.more ? ` and ${info.more} more` : ""}` : "On no branch";
+    // The branches as chunks, a name to each, that wrap whole: only a name wider than the line is cut (the tooltip has it).
+    const names = info.names.map(shown), bits = names.length ? [...names.map((n, i) => `${i ? "" : "On "}${n}${i < names.length - 1 ? "," : ""}`), ...(info.more ? [`and ${info.more} more`] : [])] : ["On no branch"];
     const co = row.coAuthors ?? [], named = co.slice(0, NAMES).map((value) => shown(value.split("<", 1)[0].trim() || value)); // a name, else its email
     const by = `${shown(row.author)}${co.length ? ` with ${named.join(", ")}${co.length > NAMES ? ` and ${co.length - NAMES} more` : ""}` : ""}`;
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
@@ -280,7 +283,8 @@ export const detailView = {
       .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
       .child(div().id("log-by").flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(by))
-      .child(div().flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(on));
+      .child(h_flex().id("log-on").flex_none().min_w(0).max_h(48).overflow_hidden().flex_wrap().gap_x(4).text_size(12).line_height("16px").text_color(t.dim).tooltip(on) // three lines
+        .children(bits.map((bit) => div().min_w(0).truncate().child(bit))));
   },
 
   detailTabs(t, want, info, view) {
@@ -308,7 +312,7 @@ export const detailView = {
       : v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
     const tree = !["tree", "file"].includes(part) && !this.narrow && d.files.length > 1;
     return v_flex().flex_1().min_h(0)
-      .when(Boolean(got.note), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
+      .when(Boolean(got.note) && (part !== "file" || this.logLayout() === "file"), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
       .child(h_flex().flex_1().min_h(0).items_stretch().when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
   },
 };

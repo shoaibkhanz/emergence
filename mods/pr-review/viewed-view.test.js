@@ -320,7 +320,7 @@ describe("no Viewed tick outside a PR's own changes", () => {
     val(byId(live.draw(), "log-rows"), "on_item_click")(lg.ID(2), ch.cx);
     await lg.show();
     const drawn = live.draw();
-    expect(words(byId(drawn, "log-detail"))).toContain("a.js");
+    expect(words(byId(drawn, "log-detail-diff"))).toContain("a.js"); // at 1,200 the file is beside the log
     expect([byId(drawn, "file-viewed"), words(drawn).filter((x) => /Viewed|viewed/.test(x))]).toEqual([undefined, []]);
   });
 });

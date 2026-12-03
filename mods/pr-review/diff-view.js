@@ -11,6 +11,7 @@ import { isViewed, setViewed, prKey, pending, withOwn, nextLine } from "./viewed
 const VIEWED = "pr-review.viewed";
 const WROTE_MS = 1000; // the longest this copy shows its own Viewed change that shared(), a few draws behind, has yet to show
 const LINE_KEEP = 20; // the saved texts this copy remembers, to tell an older one shared() says again from another copy's
+const SPLIT_W = 800; // the diff's px for side by side: 44 characters of code a side
 
 // A working tree file, read only if it's still a regular file in a folder inside the repo: a link or a pipe may have been
 // put there since the diff was read, or one of its folders made a link (even by git switch). Else it ends with
@@ -245,6 +246,10 @@ export const diffView = {
   diff(t, s, d, L) {
     const view = this.diffH ?? 600;
     const max = Math.max(0, L.total - view);
+    // A reply or edit is drawn only on screen: when side by side flips, the rows above its card change, so it's shown as find does.
+    const split = this.splitOn(), card = this.draft && split !== this.drewSplit ? L.items.findIndex((x) => x.k === "thread" && x.th.id === this.draft.thread) : -1;
+    if (card >= 0) s.scroll[s.entry] = L.tops[card] - view / 3;
+    this.drewSplit = split;
     // Once a selection is made (until the next scroll), its last line stays above the docked comment box.
     const end = this.reveal && L.range ? L.items.findIndex((it) => holds(it, L.range.to)) : -1;
     if (end >= 0) s.scroll[s.entry] = Math.max(s.scroll[s.entry] ?? 0, L.tops[end] + L.heights[end] + 8 - view);
@@ -320,7 +325,7 @@ export const diffView = {
       .when(Boolean(key), (el) => el.child(this.viewedBox(t, key, f)))
       .when(this.canExpand(f) && (this.tailLeft(f) || f.rows.some((r, i) => r.kind === "hunk" && this.gapAt(f, i) > 0)), (el) => el.child(this.iconBtn("expand-all", "unfold-vertical", "Show the whole file", (cx) => this.expandAll(s, d, f, cx))))
       .child(this.iconBtn("find-open", "search", "Find  ⌘F", () => this.openFind(s)))
-      .when(!this.narrow, (el) => el.child(this.iconBtn("split", this.splitOn() ? "rows-2" : "columns-2", this.splitOn() ? "Unified diff" : "Side by side",
+      .when(this.splitRoom(), (el) => el.child(this.iconBtn("split", this.splitOn() ? "rows-2" : "columns-2", this.splitOn() ? "Unified diff" : "Side by side",
         () => setShared("pr-review.split", !this.splitOn()))))
       .when(d.files.length > 1, (el) => el.child(nav(-1, "chevron-up", "Previous file  ↑")).child(nav(1, "chevron-down", "Next file  ↓")));
   },
@@ -360,8 +365,10 @@ export const diffView = {
       .when(!this.narrow, (el) => el.child("Viewed"));
   },
 
-  // Side by side needs room: a narrow panel stays unified.
-  splitOn() { return !this.narrow && Boolean(shared("pr-review.split")); },
+  // Side by side needs room in a panel: not narrow, and the diff, once measured, SPLIT_W wide. Else it stays unified. A
+  // window always has it, as in v0.3.0.
+  splitRoom() { return !this.narrow && (!this.panel || (this.diffW ?? Infinity) >= SPLIT_W); },
+  splitOn() { return this.splitRoom() && Boolean(shared("pr-review.split")); },
 
   row(t, s, it) { return this.line(t, s, it.key, it.fi, it.ri, it.row, it.on, [it.row.old, it.row.new]).h(it.h); },
 
