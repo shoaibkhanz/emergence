@@ -4,9 +4,10 @@
 // file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
 
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared, focused, terminals, appHome } from "herdr";
 import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
+import { ctxDots } from "./ctx-dots.js";
 
 const FAST_MS = 5000; // ps, vm_stat, sysctl; the agent's context
 const SLOW_MS = 60000; // df, pmset
@@ -146,14 +147,10 @@ export class Bar {
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     const ink = { ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim };
     const segs = this.segs();
-    const dot = (s, i, past) => div().size(3).rounded(1.5).bg(i < s.lit ? ink[s.level] : t.border).when(past && i >= s.lit, (el) => el.opacity(0.5));
-    const dots = (s) => h_flex().gap(2).items_center().children(Array.from({ length: CTX_DOTS / 2 }, (_, col) => [
-      ...(col === s.line ? [div().w(1).h(12).mx(2).bg(t.foreground)] : []),
-      v_flex().gap(2).children([0, 1].map((row) => dot(s, col * 2 + row, s.line != null && col >= s.line)))]).flat());
     const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
       .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])
       .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id)))
-      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), dots(s)]
+      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), ctxDots(t, s, CTX_DOTS / 2)]
         : [svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)])
       .child(div().child(s.text))
       .children(s.of ? [div().text_color(t.dim).child(s.of)] : []);
