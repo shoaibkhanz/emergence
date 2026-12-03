@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0 (2026-12-03)
+
+- **Context in the status bar:** the focused agent's context, beside CPU and memory, for Claude Code, Codex, omp and pi: the model, a dot meter, and what it has used against where it compacts, such as `254k / ~367k`. The hover text says how much is left. Where the session or its compaction point can't be read exactly, it shows `–` rather than guess ([#56](https://github.com/shoaibkhanz/emergence/pull/56), [#58](https://github.com/shoaibkhanz/emergence/pull/58), [#62](https://github.com/shoaibkhanz/emergence/pull/62)).
+- **Context details:** click the meter for the numbers, a bar with the compaction point marked, what set that point, and for Claude Code a **Compact at** choice that copies its `/autocompact` command. Nothing is changed for you ([#57](https://github.com/shoaibkhanz/emergence/pull/57), [#65](https://github.com/shoaibkhanz/emergence/pull/65)).
+- **Agents list:** each agent shows how much of its context it has used, the same figure as the bar ([#60](https://github.com/shoaibkhanz/emergence/pull/60)).
+- **Changed:** Herdr's own Changes block and its button are gone from the layout; ⌘⇧G opens the Git panel's **Changes** instead. An existing install moves ⌘⇧G over when you next install, and keeps a ⌘⇧G you set yourself ([#63](https://github.com/shoaibkhanz/emergence/pull/63)).
+
 ## v0.2.0 (2026-12-03)
 
 - **Sidebar:** open or hidden with ⌘B (the rail and dots sizes, and ⌘⌥B, are gone), sections that fold, a filter with expand and collapse for Spaces, and a Git card for the space or worktree you point at ([#46](https://github.com/shoaibkhanz/emergence/pull/46)).
