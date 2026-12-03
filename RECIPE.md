@@ -23,7 +23,7 @@ sets no theme. In the sidebar:
   - **Spaces** (`spaces-plus`), sized by the inbox (`fitSpaces`) to the height Spaces publishes in
     `shared("spaces.want")`: 31px header, 28px a row, 14px below, plus 36px for an open filter box (its results don't
     change it) and 26px a machine header once there are several. It gives way while the inbox below lacks room for
-    its content, but not below half the height the two share, never under 60px and never leaving the inbox under
+    its content, but not below half their shared height, never under 60px and never leaving the inbox under
     90px (folded: 31 and 41); before the inbox has measured, 285px at most. Rows past that scroll.
     - A row: 8px at each end and between parts, a 12px chevron slot (empty without one), a 14px `dim` icon
       (`folder-git-2` a repo, `git-branch` a worktree, else `folder`), the name (150px at most), a note, ↑/↓, "N
@@ -587,14 +587,14 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     already up (menu, then confirm). A 250 ms timer
     notices a lost keyboard (no blur event). Started from the terminal, nothing takes it.
   - A panel's own window or popup (skill window, PR window, Agents or Usage opened large) sets shared
-    `emergence.back` (a timestamp) in its `close()` when it goes for good (not when replaced); the side panel showing
+    `emergence.back` (a timestamp) in its `close()` on a final close (not a replacement); the visible side panel
     focuses itself on seeing a new one. Each panel reads the current value in `init`, so only later closes count.
-  - Not covered: Herdr's own dialogs (⌘⇧O worktrees, ⌘/ keys, a space's menu, a sub-agent's peek) and any dialog over
-    the Library, whose keyboard is in its search box (a handle can't see that, and the box fires no focus or blur):
+  - Not covered: Herdr's own dialogs (⌘⇧O worktrees, ⌘/ keys, a space's menu, a sub-agent's peek) and dialogs over
+    the Library, whose keyboard is in its search box (a handle can't see that: the box fires no focus or blur):
     those end in the terminal.
 - **Gotchas that bit the first build.**
   - `on_size_change` reports zoomed px: divide by `settings().zoom`.
-  - A hidden or collapsed column counts as not shown, so `<mod>.<command>` fails there (hidden, its mods still run).
+  - A hidden or collapsed column isn't shown, so `<mod>.<command>` fails there (hidden, its mods still run).
     So `nav-keys` lives in the work column, ⌘B in tabs-plus, and showing the sidebar uses shared values.
   - An invisible window takes every click: host resident mods in a 0px block.
   - `hc keys` presses keys only after ~3 s without a person's keypress (bound keys count), so nav-keys gives Neovim
