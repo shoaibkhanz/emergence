@@ -246,6 +246,10 @@ export const diffView = {
   diff(t, s, d, L) {
     const view = this.diffH ?? 600;
     const max = Math.max(0, L.total - view);
+    // A reply or edit is drawn only on screen: when side by side flips, the rows above its card change, so it's shown as find does.
+    const split = this.splitOn(), card = this.draft && split !== this.drewSplit ? L.items.findIndex((x) => x.k === "thread" && x.th.id === this.draft.thread) : -1;
+    if (card >= 0) s.scroll[s.entry] = L.tops[card] - view / 3;
+    this.drewSplit = split;
     // Once a selection is made (until the next scroll), its last line stays above the docked comment box.
     const end = this.reveal && L.range ? L.items.findIndex((it) => holds(it, L.range.to)) : -1;
     if (end >= 0) s.scroll[s.entry] = Math.max(s.scroll[s.entry] ?? 0, L.tops[end] + L.heights[end] + 8 - view);
@@ -361,8 +365,9 @@ export const diffView = {
       .when(!this.narrow, (el) => el.child("Viewed"));
   },
 
-  // Side by side needs room: the panel not narrow and the diff, once measured, SPLIT_W wide. Else it stays unified.
-  splitRoom() { return !this.narrow && (this.diffW ?? Infinity) >= SPLIT_W; },
+  // Side by side needs room in a panel: not narrow, and the diff, once measured, SPLIT_W wide. Else it stays unified. A
+  // window always has it, as in v0.3.0.
+  splitRoom() { return !this.narrow && (!this.panel || (this.diffW ?? Infinity) >= SPLIT_W); },
   splitOn() { return this.splitRoom() && Boolean(shared("pr-review.split")); },
 
   row(t, s, it) { return this.line(t, s, it.key, it.fi, it.ri, it.row, it.on, [it.row.old, it.row.new]).h(it.h); },

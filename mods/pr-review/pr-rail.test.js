@@ -1,8 +1,8 @@
 // The PR list beside an open PR follows the panel's width (from 1040 there's room for the list, the files and the diff)
 // until ⌘\ or its button is pressed, then the press. Through the real init() and render() (tabs-setup.js says how).
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { w, view, begin, end } from "./changes-setup.js";
-import { byId } from "../sidebar-setup.js";
+import { w, view, cx, begin, end } from "./changes-setup.js";
+import { byId, val } from "../sidebar-setup.js";
 import { go, draw, show, press, key, forge } from "./tabs-setup.js";
 
 beforeEach(begin);
@@ -78,6 +78,16 @@ describe("railOn", () => {
     expect([has("rail-1"), has("composer"), view.composer.value()]).toEqual([false, true, "half a comment"]);
   });
 
+  test.each([["under 760 with a PR open", 700, true], ["at 860 with no PR open", 860, false]])("⌘\\ %s does nothing, and the list still follows the width", async (_where, width, pr) => {
+    await (pr ? opened(width) : go({ width }));
+    expect([key("\\", { platform: true }), view.railOpen]).toEqual([false, null]);
+    if (!pr) await press("rail-1");
+    for (const [at, on] of [[860, false], [1147, true], [860, false]]) {
+      await resize(at);
+      expect([at, view.railOn(), has("rail-1")]).toEqual([at, on, on]);
+    }
+  });
+
   test("a press records nothing beyond railOpen", async () => {
     await opened(860);
     const saved = structuredClone(w.saved);
@@ -112,12 +122,69 @@ describe("keys at 860 with a PR open", () => {
     expect([key("/"), searched]).toEqual([true, 1]);
   });
 
+  test.each([["Esc, Esc at 860", 860], ["Back under 760", 700]])("%s to the list, then the same PR: what's unsent stays; another PR drops it", async (_how, width) => {
+    await opened(width);
+    await press("talk-toggle");
+    view.talkBox.set_value("half a note");
+    view.composer.set_value("half a comment");
+    view.tag = "nit";
+    const leave = async () => { if (width < 760) await press("pr-back"); else { key("escape"); key("escape"); await show(); } };
+    const unsent = () => [view.cur.entry, view.talkBox.value(), view.composer.value(), view.tag];
+    await leave();
+    expect(unsent()).toEqual([null, "half a note", "half a comment", "nit"]);
+    await press("rail-1");
+    expect(unsent()).toEqual([7, "half a note", "half a comment", "nit"]);
+    await leave();
+    await press("rail-2");
+    expect(unsent()).toEqual([8, "", "", null]);
+    await leave();
+    await press("rail-1"); // the PR left was 8
+    expect(unsent()).toEqual([7, "", "", null]);
+  });
+
   test("Enter on the list at 860 opens the PR with its files beside the diff", async () => {
     await go({ width: 860 });
     key("down");
     key("enter");
     await show();
     expect([view.cur.entry, parts()]).toEqual([7, [false, true, true]]);
+  });
+});
+
+describe("the search box when the list stops showing", () => {
+  // The panel's size, as Herdr's layout tells it; and the caret in the search box, as Herdr can say (inSearch).
+  const sized = (width) => val(byId(draw(), "pr-review"), "on_size_change")({ width, height: 900 }, cx);
+  const searching = () => {
+    const gave = { n: 0 };
+    view.handle.focus = () => { gave.n++; };
+    view.search.focus();
+    view.search.emit("focus");
+    return gave;
+  };
+
+  test("a PR open at Full size, the caret in the search box: under 1040 the view takes the keyboard back", async () => {
+    await opened(1147);
+    const gave = searching();
+    sized(1100);
+    expect([has("pr-search"), view.inSearch, gave.n]).toEqual([true, true, 0]);
+    sized(1000);
+    expect([view.width, has("pr-search"), view.inSearch, gave.n]).toEqual([1000, false, false, 1]);
+  });
+
+  test("no PR open: the list shows at any width, and the search box keeps the keyboard", async () => {
+    await go({ width: 1147 });
+    const gave = searching();
+    for (const width of [1000, 700]) sized(width);
+    expect([has("pr-search"), view.inSearch, gave.n]).toEqual([true, true, 0]);
+  });
+
+  test.each([[860, false, 1], [700, false, 1], [1147, true, 0]])("Enter in the search box at %i opens the PR: the search box keeps the keyboard %p", async (width, kept, n) => {
+    await go({ width });
+    const gave = searching();
+    key("down");
+    key("enter");
+    await show();
+    expect([view.cur.entry, has("pr-search"), view.inSearch, gave.n]).toEqual([7, kept, kept, n]);
   });
 });
 

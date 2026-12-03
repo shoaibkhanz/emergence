@@ -11,6 +11,11 @@ import { agentStates } from "./log-nav.js";
 const MAX_TREES = 1000; // worktrees kept: each draw asks which agents are in each (as Changes keeps)
 
 export const railView = {
+  // After a resize or an Enter, never while drawing: a search box that's no longer drawn gives the keyboard back to the view.
+  searchGone() {
+    if (this.inSearch && this.cur?.info && !this.listShows(this.cur)) { this.inSearch = false; this.handle.focus(); }
+  },
+
   // What this computer has for the PR list, read with it: the repo's worktrees, whose agents show on their PRs, and each
   // listed or open PR's branch that isn't a fork's, as a local branch and as origin's copy, with its commit (logRef).
   // Nothing is fetched. A read that fails keeps what the last one found, so a PR's Show in Git log waits for one that works.

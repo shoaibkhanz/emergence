@@ -201,7 +201,7 @@ export default class PrReview extends View {
   isWide() { return Boolean(this.wideFrom) && shared("sidebar.shown") === this.wideFrom.shown; }
 
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.
-  back(s) { if (s.level === "diff") s.level = "pr"; else { s.level = "list"; s.entry = null; } if (this.finding) this.closeFind(); }
+  back(s) { if (s.level === "diff") s.level = "pr"; else { s.level = "list"; s.left = s.entry; s.entry = null; } if (this.finding) this.closeFind(); }
 
   // ---- tabs ----
 
@@ -430,7 +430,7 @@ export default class PrReview extends View {
   }
 
   open(s, entry, cx, reload) {
-    if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); }
+    if (s.entry !== entry) { if (s.left !== entry) { s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); } Object.assign(s, { entry, left: null }); } // left: the PR just left (Esc, Back) keeps what's unsent
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
     askHealth(this, s, entry, d, cx, reload);
@@ -549,7 +549,7 @@ export default class PrReview extends View {
     else if (s?.diffs.get(s.entry)?.pane) { s.diffs.get(s.entry).pane = null; this.unfocus(); }
     else if (this.narrow && s?.entry != null && (s.level ?? "list") !== "list") this.back(s);
     // Wide: back from a stacked diff to its tree, then out of the entry (the arrows walk the PR list again).
-    else if (!this.narrow && s?.entry != null) { const d = s.diffs.get(s.entry); if (!this.side() && d?.view === "diff") d.view = "files"; else s.entry = null; }
+    else if (!this.narrow && s?.entry != null) { const d = s.diffs.get(s.entry); if (!this.side() && d?.view === "diff") d.view = "files"; else { s.left = s.entry; s.entry = null; } }
     else return false;
     return true;
   }
@@ -559,7 +559,7 @@ export default class PrReview extends View {
     const s = this.cur?.info ? this.cur : null;
     const k = e.key;
     if (k === "f" && e.modifiers.platform && s && this.findable(s)) this.openFind(s);
-    else if (k === "\\" && e.modifiers.platform && s) this.toggleRail(); // ⌘\: the PR list beside the diff
+    else if (k === "\\" && e.modifiers.platform && s && s.entry != null && !this.narrow) this.toggleRail(); // ⌘\: the PR list beside the diff
     else if (k === "escape") {
       if (!this.prEscape(s)) return;
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret
@@ -592,7 +592,7 @@ export default class PrReview extends View {
       else if (d) return; // the file is already showing
       else {
         const entry = s.cursor === 0 ? "local" : s.prs?.[s.cursor - 1]?.number;
-        if (entry != null) { this.open(s, entry, cx); s.level = "pr"; }
+        if (entry != null) { this.open(s, entry, cx); s.level = "pr"; this.searchGone(); }
       }
     } else return;
     cx.stop_propagation();
@@ -653,7 +653,7 @@ export default class PrReview extends View {
     const ui = v_flex().id("pr-review").track_focus(this.handle).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .rounded(10).overflow_hidden().border_1().border_color(t.border)
       .when(this.panel, (el) => el.size_full()
-        .on_size_change((size, cx) => { const w = size.width / this.zoom; if (Math.abs(w - (this.width ?? 0)) > 0.5) { this.navResize(w); cx.notify(); } }))
+        .on_size_change((size, cx) => { const w = size.width / this.zoom; if (Math.abs(w - (this.width ?? 0)) > 0.5) { this.navResize(w); this.searchGone(); cx.notify(); } }))
       .when(!this.panel, (el) => el.relative().w(this.W).h(this.H).shadow_lg())
       .on_key_down((e, cx) => this.key(e, cx))
       .on_mouse_up("left", (_e, cx) => this.mouseUp(cx))

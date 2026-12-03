@@ -56,13 +56,16 @@ export const prView = {
     });
   },
 
-  // The comment box, and a reply or edit, are drawn only with the diff. Each draw: if the layout step has changed
-  // (narrow, the tree over the diff, the tree beside it) while lines are selected or a reply or edit is open, the diff
-  // shows. Only on the change, so the narrow Back still goes back.
+  // The comment box, a reply or edit, and the find bar are drawn only with the diff. Each draw: if the layout step has
+  // changed (narrow, the tree over the diff, the tree beside it) while lines are selected, a reply or edit is open or
+  // find is, the diff shows. Only on the change, so the narrow Back still goes back. The step is the repo's: one crossed
+  // while another repo shows is seen when it's back.
   diffStays() {
-    const step = this.narrow ? "narrow" : this.side() ? "side" : "stacked", was = this.step, s = this.cur;
-    this.step = step;
-    const d = was && was !== step && s?.entry != null && (s.sel || this.draft) && s.diffs.get(s.entry);
+    const s = this.cur;
+    if (!s) return;
+    const step = this.narrow ? "narrow" : this.side() ? "side" : "stacked", was = s.step;
+    s.step = step;
+    const d = was && was !== step && s.entry != null && (s.sel || this.draft || this.finding) && s.diffs.get(s.entry);
     if (d) d.view = s.level = "diff";
   },
 

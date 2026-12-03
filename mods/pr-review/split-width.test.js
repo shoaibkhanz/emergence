@@ -1,5 +1,5 @@
-// Side by side only where the diff has room: 800 px measured (44 characters a side), the panel not narrow and the
-// setting on. Unmeasured, on the first draw, counts as wide. Through the real init() and render() (tabs-setup.js says how).
+// Side by side only where the diff has room: in a panel, 800 px measured (44 characters a side), the panel not narrow
+// and the setting on. Unmeasured, on the first draw, counts as wide. A window has room at any width, as in v0.3.0. Through the real init() and render() (tabs-setup.js says how).
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, begin, end } from "./changes-setup.js";
 import { all, byId, val } from "../sidebar-setup.js";
@@ -43,6 +43,14 @@ test("a PR at 860 with the setting on and its list open draws single rows, with 
   await opened(860);
   await measure(578); // 860, less the list's 281 and the border
   expect([byId(draw(), "r-0-1") !== undefined, looks()]).toEqual([true, { pairs: false, toggle: false }]);
+});
+
+test("a window keeps v0.3.0's rule: a 546 px diff stays side by side with the setting on, and has the toggle", async () => {
+  await go({ window: true, saved: { ...SPLIT, "pr-review.wsize": [1354, 800] }, gh: ONE_COMMIT });
+  await press("rail-1");
+  view.diffH = 2000;
+  await measure(546);
+  expect([view.diffW, view.splitOn(), looks()]).toEqual([546, true, { pairs: true, toggle: true }]);
 });
 
 test("a resize across 800 lays the diff out again; a Viewed tick and lines selected with a comment stay", async () => {

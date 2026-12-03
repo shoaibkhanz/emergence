@@ -269,6 +269,8 @@ export const detailView = {
     const [subject, ...rest] = info.message.slice(0, SHOWN).split("\n"), body = rest.join("\n").trim();
     const forge = this.logDetails.forges.get(repo), url = forge?.api?.commitUrl(forge.info, row.oid) ?? null;
     const on = info.names.length ? `On ${info.names.map(shown).join(", ")}${info.more ? ` and ${info.more} more` : ""}` : "On no branch";
+    // The branches as chunks, a name to each, that wrap whole: only a name wider than the line is cut (the tooltip has it).
+    const names = info.names.map(shown), bits = names.length ? [...names.map((n, i) => `${i ? "" : "On "}${n}${i < names.length - 1 ? "," : ""}`), ...(info.more ? [`and ${info.more} more`] : [])] : ["On no branch"];
     const co = row.coAuthors ?? [], named = co.slice(0, NAMES).map((value) => shown(value.split("<", 1)[0].trim() || value)); // a name, else its email
     const by = `${shown(row.author)}${co.length ? ` with ${named.join(", ")}${co.length > NAMES ? ` and ${co.length - NAMES} more` : ""}` : ""}`;
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
@@ -281,7 +283,8 @@ export const detailView = {
       .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
       .child(div().id("log-by").flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(by))
-      .child(div().id("log-on").flex_none().min_w(0).max_h(48).overflow_hidden().text_size(12).line_height("16px").text_color(t.dim).tooltip(on).child(on)); // three lines
+      .child(h_flex().id("log-on").flex_none().min_w(0).max_h(48).overflow_hidden().flex_wrap().gap_x(4).text_size(12).line_height("16px").text_color(t.dim).tooltip(on) // three lines
+        .children(bits.map((bit) => div().min_w(0).truncate().child(bit))));
   },
 
   detailTabs(t, want, info, view) {
