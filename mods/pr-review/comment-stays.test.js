@@ -4,7 +4,7 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, begin, end } from "./changes-setup.js";
 import { byId, val } from "../sidebar-setup.js";
-import { ONE_COMMIT, go, draw, show, press, key, forge } from "./tabs-setup.js";
+import { ONE_COMMIT, go, draw, show, press, key, forge, says } from "./tabs-setup.js";
 
 beforeEach(begin);
 afterEach(end);
@@ -120,4 +120,27 @@ test("a reply open as side by side flips with the diff's width: the diff scrolls
     await show();
   }
   expect([view.draft.state.value(), s.entry]).toEqual(["half a reply", 7]);
+});
+
+test("find open at 860, then ⌘\\, then under 760: the find bar is drawn each time, and its box still takes keys", async () => {
+  await go({ width: 860, gh: ONE_COMMIT });
+  await press("rail-1"); // the tree beside the diff, no file clicked
+  view.diffH = 2000;
+  key("f", { platform: true });
+  view.findQ.emit("focus"); // as Herdr can send it: typing and inFind
+  view.findQ.type("long");
+  await show();
+  const bar = () => [Boolean(byId(draw(), "find-input")), view.findQ.held, view.typing, view.inFind];
+  expect(bar()).toEqual([true, true, true, true]);
+  key("\\", { platform: true }); // the list shows: the tree goes over the diff
+  expect([view.side(), bar()]).toEqual([false, [true, true, true, true]]);
+  await show();
+  view.width = 700;
+  expect(bar()).toEqual([true, true, true, true]);
+  await show();
+  const at = () => says().find((x) => / of \d+$/.test(x));
+  const was = at();
+  view.findQ.submit(); // Enter in the box: the next match
+  await show();
+  expect([was.startsWith("1 of"), at().startsWith("2 of")]).toEqual([true, true]);
 });
