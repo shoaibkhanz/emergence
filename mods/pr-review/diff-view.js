@@ -365,8 +365,9 @@ export const diffView = {
       .when(!this.narrow, (el) => el.child("Viewed"));
   },
 
-  // Side by side needs room: the panel not narrow and the diff, once measured, SPLIT_W wide. Else it stays unified.
-  splitRoom() { return !this.narrow && (this.diffW ?? Infinity) >= SPLIT_W; },
+  // Side by side needs room in a panel: not narrow, and the diff, once measured, SPLIT_W wide. Else it stays unified. A
+  // window always has it, as in v0.3.0.
+  splitRoom() { return !this.narrow && (!this.panel || (this.diffW ?? Infinity) >= SPLIT_W); },
   splitOn() { return this.splitRoom() && Boolean(shared("pr-review.split")); },
 
   row(t, s, it) { return this.line(t, s, it.key, it.fi, it.ri, it.row, it.on, [it.row.old, it.row.new]).h(it.h); },
