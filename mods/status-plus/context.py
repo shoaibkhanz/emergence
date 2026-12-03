@@ -3,6 +3,8 @@
 `python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, used, point, window,
 estimate, source} or {harness, error}. Claude Code and omp only. The session is found by side's adapters (mods/side); its file
 is read backwards from the end, at most LIMIT bytes, and only numbers and the model id leave this file.
+`--sessions '[{address, harness, session}]'`: the same for the Agents list (agent-graph), by the sessions its scan found,
+as {address: answer}.
 """
 from __future__ import annotations  # stock macOS python3 is 3.9
 
@@ -23,6 +25,7 @@ BUFFER = 33_000  # Claude Code compacts this far below its window
 DEFAULT_AUTO = 400_000  # Claude Code's documented default: a 1M window compacts near 400K, a 200K one at 200K
 CLAUDE_USAGE = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"compaction"')}
+SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude Code session id: a path part, never a path
 
 
 def backwards(path: str, chunk: int = CHUNK, limit: int = LIMIT):
@@ -157,6 +160,10 @@ def omp_point(home: str, window) -> tuple:
     return window - max(window * 15 // 100, 16384), "omp's default, 15% below the window"
 
 
+def claude_file(home: str, sid):
+    return (glob.glob(os.path.join(home, ".claude", "projects", "*", f"{sid}.jsonl")) or [None])[0]
+
+
 def read(req: dict, env) -> dict:
     h = req.get("harness")
     if h not in KEYS:
@@ -166,7 +173,12 @@ def read(req: dict, env) -> dict:
     if err:
         return {"harness": h, "error": "couldn't look up its session" if err.get("code") == "internal" else err.get("message")}
     s = found["session"]
-    path = s.get("file") or (glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{s.get('id')}.jsonl")) or [None])[0]
+    return numbers(req, s.get("file") or claude_file(env.home, s.get("id")), env)
+
+
+def numbers(req: dict, path, env) -> dict:
+    """The context in session file `path` of the agent req names ({harness}, as read's)."""
+    h = req.get("harness")
     try:
         used, model = scan(path, h)
     except (OSError, TypeError):
@@ -184,5 +196,34 @@ def read(req: dict, env) -> dict:
             "window": window, "estimate": h == "claude", "source": why}
 
 
+def given_file(h, session, home: str):
+    """A session as agent-graph's scan names it -> its file: Claude Code's by its id, omp's by its path, only under
+    ~/.omp/agent. None for anything else."""
+    if not isinstance(session, str):
+        return None
+    if h == "claude":
+        return claude_file(home, session) if SESSION_ID.match(session) else None
+    root = os.path.realpath(os.path.join(home, ".omp", "agent")) + os.sep
+    return session if h == "omp" and session.endswith(".jsonl") and os.path.realpath(session).startswith(root) else None
+
+
+def batch(reqs, env) -> dict:
+    """The Agents list's (agent-graph): [{address, harness, session}] -> {address: read's answer}, by the session its scan
+    found; nothing for an agent whose session isn't a file here, and one agent's failure is that agent's error."""
+    out = {}
+    for r in reqs if isinstance(reqs, list) else []:
+        path = isinstance(r, dict) and isinstance(r.get("address"), str) and given_file(r.get("harness"), r.get("session"), env.home)
+        if not path:
+            continue
+        try:
+            out[r["address"]] = numbers(r, path, env)
+        except Exception as e:  # noqa: BLE001 (a bad file is that agent's error, never the list's)
+            out[r["address"]] = {"harness": r["harness"], "error": f"couldn't read its session ({type(e).__name__})"}
+    return out
+
+
 if __name__ == "__main__":
-    print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env())))
+    if "--sessions" in sys.argv:
+        print(json.dumps(batch(json.loads(sys.argv[sys.argv.index("--sessions") + 1]), side.real_env())))
+    else:
+        print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env())))

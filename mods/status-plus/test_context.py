@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -141,6 +142,44 @@ class ReadTest(unittest.TestCase):
         r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "context.py"), "--json", json.dumps({"harness": "claude", "pid": 999999999})],
                            capture_output=True, text=True, timeout=20, env={**os.environ, "HOME": self.home})
         self.assertEqual(json.loads(r.stdout), {"harness": "claude", "error": "no ~/.claude/sessions/<pid>.json under this pane"})
+
+
+class BatchTest(unittest.TestCase):
+    """The Agents list's: every agent at once, by the session agent-graph's scan found."""
+    def setUp(self):
+        self.home = os.path.realpath(tempfile.mkdtemp())
+        self.env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [])
+        jl(os.path.join(self.home, ".claude", "projects", "p", "abc.jsonl"), [claude_turn(182000)])
+        claude_files(self.home, {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}, "env": {"KEY": SECRET}}, 1000000)
+        self.omp = os.path.join(self.home, ".omp", "agent", "sessions", "s.jsonl")
+        jl(self.omp, [omp_turn(90000)])
+
+    def test_claude_by_id_and_omp_by_file(self):
+        out = context.batch([{"address": "t1", "harness": "claude", "session": "abc"}, {"address": "t2", "harness": "omp", "session": self.omp}], self.env)
+        self.assertEqual((out["t1"]["used"], out["t1"]["point"], out["t2"]["used"]), (182000, 367000, 90000))
+        self.assertNotIn(SECRET, json.dumps(out))
+
+    def test_a_session_that_isnt_a_file_here_gives_nothing(self):
+        outside = os.path.join(self.home, "elsewhere.jsonl")
+        jl(outside, [omp_turn(90000)])
+        for why, r in [("not found", {"harness": "claude", "session": "gone"}), ("a path for an id", {"harness": "claude", "session": "../p/abc"}),
+                       ("outside ~/.omp/agent", {"harness": "omp", "session": outside}), ("no session", {"harness": "omp"}),
+                       ("not text", {"harness": "claude", "session": 7}), ("another harness", {"harness": "codex", "session": "abc"})]:
+            with self.subTest(why):
+                self.assertEqual(context.batch([{"address": "t", **r}], self.env), {})
+        self.assertEqual(context.batch([7, {"harness": "claude", "session": "abc"}], self.env), {})
+        self.assertEqual(context.batch({"address": "t"}, self.env), {})
+
+    def test_one_agents_failure_is_that_agents_error(self):
+        with unittest.mock.patch.object(context, "omp_point", side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")):
+            out = context.batch([{"address": "t1", "harness": "claude", "session": "abc"}, {"address": "t2", "harness": "omp", "session": self.omp}], self.env)
+        self.assertEqual(out["t1"]["used"], 182000)
+        self.assertIn("error", out["t2"])
+
+    def test_command_line(self):
+        r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "context.py"), "--sessions", json.dumps([{"address": "t1", "harness": "claude", "session": "abc"}])],
+                           capture_output=True, text=True, timeout=20, env={**os.environ, "HOME": self.home})
+        self.assertEqual(json.loads(r.stdout)["t1"]["used"], 182000)
 
 
 if __name__ == "__main__":
