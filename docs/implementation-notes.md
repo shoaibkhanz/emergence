@@ -810,8 +810,9 @@ the agent's working folder's, not its repository root's. `CLAUDE_CODE_AUTO_COMPA
 Code process's own environment (`ps eww`, that variable only) or a settings file's `env`, never Herdr's; `--autocompact`
 isn't seen at all.
 A per-model key in any file beats a top-level one in any file (inferred from Claude Code merging its files); a value
-of `auto` means the default. omp's regex reads any `thresholdTokens` / `thresholdPercent` indented under
-`compaction:`, `modelThresholds` included, which it doesn't apply per model. The stops' `/autocompact <tokens>` is
+of `auto` means the default. omp's regex reads only `compaction:`'s own `thresholdTokens` / `thresholdPercent` (two
+spaces in; `modelThresholds` isn't applied per model), and a `thresholdTokens` at or past the window gives omp's
+default, as omp does. The stops' `/autocompact <tokens>` is
 from our research notes, which cite Claude Code's model-config docs; it wasn't run. `claude --help` 2.1.335 has only
 the flag, `--autocompact <auto|tokens>`, at least 100k. The 33k between the setting and the point is inferred.
 Codex and pi have no "Set by" yet (it says unknown); their source line in the bar's tooltip names the key.

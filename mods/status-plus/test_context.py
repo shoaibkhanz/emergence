@@ -187,6 +187,17 @@ class SettingTest(unittest.TestCase):
         self.put(os.path.join(self.proj, ".omp", "config.yml"), "compaction:\n  thresholdTokens: -1\n  thresholdPercent: 30\n")
         self.assertEqual(context.omp_setting(self.home, self.proj)[:2], ("thresholdTokens", 150000.0))  # -1 isn't a setting; the user's is the first positive
 
+    def test_omp_reads_only_the_compaction_blocks_own_keys_past_blank_lines(self):
+        user = os.path.join(self.home, ".omp", "agent", "config.yml")
+        self.put(user, "compaction:\n  modelThresholds:\n    opus:\n      thresholdPercent: 80\n\n  thresholdPercent: 20\nretry:\n  x: 1\n")
+        self.assertEqual(context.omp_setting(self.home, None)[:2], ("thresholdPercent", 20.0))
+        self.put(user, "compaction:\n  modelThresholds:\n    opus:\n      thresholdPercent: 80\n")
+        self.assertEqual(context.omp_setting(self.home, None), (None, None, "omp's default"))
+
+    def test_omp_tokens_at_or_past_the_window_fall_back_to_the_default(self):
+        self.assertEqual(context.omp_point(872000, "thresholdTokens", 150000.0)[0], 150000)
+        self.assertEqual(context.omp_point(200000, "thresholdTokens", 250000.0)[0], 200000 - 30000)
+
 
 def codex_rollout(path, total=305713, window=475000, source="cli"):
     info = {"last_token_usage": {"input_tokens": total - 148, "output_tokens": 148, "total_tokens": total}}

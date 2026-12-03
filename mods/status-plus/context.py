@@ -214,13 +214,14 @@ def omp_window(home: str, provider, model):
 
 
 def omp_value(path: str, key: str):
-    """compaction.<key>'s number in an omp config.yml, or None."""
+    """compaction.<key>'s number in an omp config.yml, or None: the block's own keys (two spaces in), never one nested
+    deeper (modelThresholds); a blank line doesn't end the block."""
     try:
         with open(path, encoding="utf-8") as f:
-            block = re.search(r"^compaction:[^\n]*\n((?:[ \t]+[^\n]*\n?)*)", f.read(), re.M)
+            block = re.search(r"^compaction:[^\n]*\n((?:[ \t]*\n|[ \t]+[^\n]*\n?)*)", f.read(), re.M)
     except OSError:
         return None
-    m = block and re.search(rf"^[ \t]+{key}:[ \t]*(-?\d+(?:\.\d+)?)", block.group(1), re.M)
+    m = block and re.search(rf"^  {key}:[ \t]*(-?\d+(?:\.\d+)?)", block.group(1), re.M)
     return float(m.group(1)) if m else None
 
 
@@ -238,15 +239,16 @@ def omp_setting(home: str, cwd) -> tuple:
 
 
 def omp_point(window, key, value) -> tuple:
-    """(point, source): where omp compacts, exactly: compaction.thresholdTokens, else window ×
-    thresholdPercent, else omp's default."""
+    """(point, source): where omp compacts, exactly: compaction.thresholdTokens below the window, else window ×
+    thresholdPercent, else omp's default (as omp does with thresholdTokens at or past the window)."""
     if not window:
         return None, "no window for this model in ~/.omp/agent/models.db"
-    if key == "thresholdTokens":
+    if key == "thresholdTokens" and value < window:
         return int(value), f"compaction.thresholdTokens {int(value) // 1000}k"
-    if key:
+    if key == "thresholdPercent":
         return int(window * value / 100), f"compaction.thresholdPercent {value:g}%"
-    return window - max(window * 15 // 100, 16384), "omp's default, 15% below the window"
+    past = f" (compaction.thresholdTokens {int(value) // 1000}k is past the window)" if key else ""
+    return window - max(window * 15 // 100, 16384), f"omp's default, 15% below the window{past}"
 
 
 def codex_scan(path: str, chunk: int = CHUNK, limit: int = LIMIT) -> tuple:
