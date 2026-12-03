@@ -1,5 +1,5 @@
 // tabs-plus's panel keys and buttons with stand-ins for Herdr's modules (mods/stand-ins.js): both open a panel, and
-// only Side's key (⌘⇧S) may start anything.
+// only Side's (⌘⇧S, its button) may start anything.
 import { test, expect, beforeEach, afterEach, describe } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
 import { byId, inside, val, words } from "../sidebar-setup.js";
@@ -48,16 +48,15 @@ function open(...how) {
   return { sent: ran.filter((r) => !r.startsWith("layout.")), set: [...set], shown: ran.includes("layout.show panel") };
 }
 
-test("Side: its key asks Side, once, instead of the opened signal; its button, and every other panel, only signal", () => {
-  expect(open("side", true)).toEqual({ sent: ["side.open"], set: [], shown: true });
-  expect(open("side")).toEqual({ sent: [], set: [["emergence.opened", "side"]], shown: true });
-  expect(open("usage", true)).toEqual({ sent: [], set: [["emergence.opened", "usage"]], shown: true });
+test("Side: its key and its button ask Side, once, instead of the opened signal; every other panel only signals", () => {
+  expect(open("side")).toEqual({ sent: ["side.open"], set: [], shown: true });
+  expect(open("usage")).toEqual({ sent: [], set: [["emergence.opened", "usage"]], shown: true });
 });
 
-test("Side: the key that closes the panel asks for nothing", () => {
+test("Side: the key or button that closes the panel asks for nothing", () => {
   panel.hidden = false;
   body.active = "side";
-  expect(open("side", true)).toEqual({ sent: [], set: [], shown: false });
+  expect(open("side")).toEqual({ sent: [], set: [], shown: false });
   expect(ran).toEqual(["layout.hide panel"]);
 });
 

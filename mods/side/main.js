@@ -56,9 +56,9 @@ function show(slot, focus = true) {
 // What opening the panel goes to (lib entry), for the agent in terminal `agent` or wherever you are (null).
 const target = (agent) => entry({ open: view().open, last: find(layout(), "side-slots")?.active, tabs: shared("side.tabs") ?? {}, agent });
 
-// The panel opened by its button, or with the keyboard given back to it: into the chat last shown, else the first
-// open, as ⌘⌥/ shows one (tabs-plus shows only the panel, and the chats' stack may be hidden). Only ever shows one:
-// this can run again for the same opening (a reload's new copy), so starting one is the key's alone (Side.open).
+// The panel given the keyboard back: into the chat last shown, else the first open, as ⌘⌥/ shows one (the chats'
+// stack may be hidden). Only ever shows one: this can run again for the same signal (a reload's new copy), so
+// starting one is Side.open's alone, a command heard once.
 function enter() {
   const to = target(null);
   if (to) show(to.show);
@@ -102,7 +102,7 @@ export default class Side extends View {
     this.chat(retry).catch((e) => warn({ title: "Side chat couldn't start", body: String(e?.message ?? e) }));
   }
 
-  // ---- ⌘⇧S opened the panel (tabs-plus: side.open, once a press): the chat with the agent you're on, else a new one ----
+  // ---- ⌘⇧S or the Side button opened the panel (tabs-plus: side.open, once a press): the chat with the agent you're on, else a new one ----
   // Started as ⌘⌥/ does, with all it checks: a start that fails says why, and the panel closes (lib sideFrame). Where
   // none can start (a shell) nothing is tried, and with none open the panel keeps its hint.
   open() {
