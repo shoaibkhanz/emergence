@@ -45,13 +45,13 @@ export function addWorktrees(rows, trees, folded, archived = {}, othersOpen = ne
       if (wt.bare || wt.prunable || tops.has(wt.path) || (wt.branch && branches.has(wt.branch))) continue;
       if (JSON.stringify([on, wt.path]) in archived) continue;
       const track = (wt.branch && tree.track[wt.branch]) || { ahead: 0, behind: 0 };
-      rest.push({ kind: "wt", key: `p:${JSON.stringify([on, wt.path])}`, parent: row.key, on, path: wt.path, label: wt.branch ?? base(wt.path), branch: wt.branch ?? null, ahead: track.ahead, behind: track.behind });
+      rest.push({ kind: "wt", key: `p:${JSON.stringify([on, wt.path])}`, parent: row.key, on, repo: r.g.repo, path: wt.path, label: wt.branch ?? base(wt.path), branch: wt.branch ?? null, ahead: track.ahead, behind: track.behind });
     }
     row.kids = kids.length + rest.length;
     if (rest.length) {
       const open = othersOpen.has(r.w.id), merged = tree.merged ?? new Set();
-      kids.push({ kind: "others", key: `o:${r.w.id}`, parent: row.key, on, id: r.w.id, n: rest.length, open });
-      if (open) kids.push(...rest, { kind: "clean", key: `c:${r.w.id}`, parent: row.key, on,
+      kids.push({ kind: "others", key: `o:${r.w.id}`, parent: row.key, on, repo: r.g.repo, id: r.w.id, n: rest.length, open });
+      if (open) kids.push(...rest, { kind: "clean", key: `c:${r.w.id}`, parent: row.key, on, repo: r.g.repo,
         ticks: rest.filter((w) => w.branch && merged.has(w.branch)).map((w) => JSON.stringify([w.on, w.path])) });
     }
     if (!folded.has(r.w.id)) out.push(...kids);
@@ -61,6 +61,9 @@ export function addWorktrees(rows, trees, folded, archived = {}, othersOpen = ne
 
 // The machine a row is on (null: this computer).
 export const machineOf = (r) => (r.w ? r.w.machine : r.on) ?? null;
+
+// The repo a row is in, or under (null: none).
+export const repoOf = (r) => r?.g?.repo ?? r?.repo ?? null;
 
 // Whether a row itself matches Spaces' filter: a space's name, or the label of a worktree with none, contains the text
 // as plain text, ignoring case and the blanks around it. "Other worktrees" and "Clean up…" never do.
@@ -86,9 +89,9 @@ export function nearest(keys, old, cur) {
 // The worktree a row stands for, for archive and delete: a greyed worktree, or an open space in a linked worktree.
 // null for a main checkout (git can't remove it) or a folder outside git.
 export function actionTarget(r) {
-  if (r.kind === "wt") return { on: r.on, path: r.path, label: r.label, branch: r.branch ?? null, space: null };
+  if (r.kind === "wt") return { repo: r.repo, on: r.on, path: r.path, label: r.label, branch: r.branch ?? null, space: null };
   if (!r.g?.linked) return null;
-  return { on: JSON.parse(r.g.repo)[0], path: r.g.top, label: r.g.branch, branch: r.g.branch ?? null, space: r.w.id };
+  return { repo: r.g.repo, on: JSON.parse(r.g.repo)[0], path: r.g.top, label: r.g.branch, branch: r.g.branch ?? null, space: r.w.id };
 }
 
 // What the keys do on the cursor's row (main.js key(), in its order), for the header while the list has the keyboard.
@@ -163,17 +166,15 @@ export function keptNote(n, branch) {
 // A repo's name from its git folder: /x/app/.git -> app, /x/app.git (bare) -> app.
 export const repoName = (repo) => repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
 
-// The bulk delete dialog's list (worktree-sweep): every linked worktree in `trees`, archived ones too, never a main
-// checkout (git lists it first; a bare repo's own entry too), a bare or a prunable one. `opens`: the open spaces in
+// The bulk delete dialog's list (worktree-sweep): every linked worktree in one repo's `list`, archived ones too, never
+// a main checkout (git lists it first; a bare repo's own entry too), a bare or a prunable one. `opens`: the open spaces in
 // linked worktrees, [{repo, top, branch, id}], matched by path or branch as addWorktrees does: the space to close.
-export function sweepItems(trees, opens, archived = {}) {
-  return Object.entries(trees).flatMap(([repo, { list }]) => {
-    const [on, dir] = JSON.parse(repo);
-    return list.slice(1).filter((wt) => !wt.bare && !wt.prunable).map((wt) => {
-      const key = JSON.stringify([on, wt.path]);
-      const open = opens.find((o) => o.repo === repo && (o.top === wt.path || (wt.branch && o.branch === wt.branch)));
-      return { key, on, path: wt.path, label: wt.branch ?? base(wt.path), branch: wt.branch ?? null, repo: repoName(dir), space: open?.id ?? null, archived: key in archived };
-    });
+export function sweepItems(repo, list, opens, archived = {}) {
+  const [on, dir] = JSON.parse(repo);
+  return list.slice(1).filter((wt) => !wt.bare && !wt.prunable).map((wt) => {
+    const key = JSON.stringify([on, wt.path]);
+    const open = opens.find((o) => o.repo === repo && (o.top === wt.path || (wt.branch && o.branch === wt.branch)));
+    return { key, on, path: wt.path, label: wt.branch ?? base(wt.path), branch: wt.branch ?? null, repo: repoName(dir), space: open?.id ?? null, archived: key in archived };
   });
 }
 

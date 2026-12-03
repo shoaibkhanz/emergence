@@ -338,14 +338,14 @@ describe("Spaces' tools", () => {
       val(row(WT), "on_click")();
       press(row(WT), "on_mouse_down", "right");
       expect(ran).toEqual([["space.move", { id: "hotfix", index: 4 }], ["space.select", { id: "shop" }], ["space.move", { id: "shop", index: 3 }], ["space.new", { folder: "/w/tax", machine: "" }]]);
-      expect(view.menuFor).toEqual({ on: null, path: "/w/tax", label: "feat/tax", branch: "feat/tax", space: null });
+      expect(view.menuFor).toEqual({ repo: SHOP, on: null, path: "/w/tax", label: "feat/tax", branch: "feat/tax", space: null });
       for (const [kind, title] of [["delete", "Delete worktree?"], ["archive", "Archive worktree?"]]) {
         opened = [];
         await view.ask(kind, view.menuFor, cx);
         expect([kind, opened.map((o) => [o.props.title, o.props.path])]).toEqual([kind, [[title, "/w/tax"]]]);
       }
       opened = [];
-      view.askSweep(view.menuFor);
+      view.askSweep(view.menuFor.repo, view.menuFor);
       expect(opened[0].props.ticked).toEqual([TAX]);
       cx.focus = true;
       view.cur = `p:${TAX}`;

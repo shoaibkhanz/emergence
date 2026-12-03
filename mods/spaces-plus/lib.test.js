@@ -39,7 +39,7 @@ test("addWorktrees: open worktree once, greyed after nested, main not repeated, 
   const [T, F, , det, , D] = out;
   expect([T.kind, T.kids, T.parent]).toEqual(["space", 2, null]);
   expect([F.kind, F.parent]).toEqual(["space", "s:T"]);
-  expect(det).toEqual({ kind: "wt", key: 'p:[null,"/w/det"]', parent: "s:T", on: null, path: "/w/det", label: "det", branch: null, ahead: 0, behind: 0 }); // detached: no branch
+  expect(det).toEqual({ kind: "wt", key: 'p:[null,"/w/det"]', parent: "s:T", on: null, repo: R, path: "/w/det", label: "det", branch: null, ahead: 0, behind: 0 }); // detached: no branch
   expect([D.kids, D.parent]).toEqual([0, null]);
 });
 
@@ -104,7 +104,7 @@ test("addWorktrees: an archived worktree isn't listed", () => {
 test("addWorktrees: greyed worktrees fold into one Others row by default", () => {
   const out = addWorktrees(fixture(), TREES, new Set());
   expect(out.map((r) => r.key)).toEqual(["s:T", "s:F", "o:T", "s:D"]);
-  expect(out[2]).toEqual({ kind: "others", key: "o:T", parent: "s:T", on: null, id: "T", n: 1, open: false });
+  expect(out[2]).toEqual({ kind: "others", key: "o:T", parent: "s:T", on: null, repo: R, id: "T", n: 1, open: false });
   expect(out[0].kids).toBe(2);
 });
 
@@ -117,7 +117,7 @@ test("addWorktrees: Others open lists the greyed rows, then Clean up", () => {
 test("addWorktrees: Clean up ticks only merged worktrees", () => {
   const list = parseWorktrees("worktree /r\nbranch refs/heads/main\n\nworktree /w/a\nbranch refs/heads/a\n\nworktree /w/b\nbranch refs/heads/b\n");
   const clean = (merged) => addWorktrees(fixture(), { [R]: { list, track: {}, merged } }, new Set(), {}, new Set(["T"])).find((r) => r.kind === "clean");
-  expect(clean(new Set(["a"]))).toEqual({ kind: "clean", key: "c:T", parent: "s:T", on: null, ticks: [JSON.stringify([null, "/w/a"])] });
+  expect(clean(new Set(["a"]))).toEqual({ kind: "clean", key: "c:T", parent: "s:T", on: null, repo: R, ticks: [JSON.stringify([null, "/w/a"])] });
   expect(clean(undefined).ticks).toEqual([]);
 });
 
@@ -155,8 +155,8 @@ test("mergedBranches: merged into HEAD, but not ones still at HEAD (new, untouch
 
 test("actionTarget: greyed worktree and open linked space; not the main checkout or a plain folder", () => {
   const [T, F, , det, , D] = addWorktrees(fixture(), TREES, new Set(), {}, new Set(["T"]));
-  expect(actionTarget(det)).toEqual({ on: null, path: "/w/det", label: "det", branch: null, space: null });
-  expect(actionTarget(F)).toEqual({ on: null, path: "/w/feat", label: "feat/x", branch: "feat/x", space: "F" });
+  expect(actionTarget(det)).toEqual({ repo: R, on: null, path: "/w/det", label: "det", branch: null, space: null });
+  expect(actionTarget(F)).toEqual({ repo: R, on: null, path: "/w/feat", label: "feat/x", branch: "feat/x", space: "F" });
   expect(actionTarget(T)).toBe(null);
   expect(actionTarget(D)).toBe(null);
 });
@@ -187,16 +187,14 @@ test("forceWarn: what Delete permanently loses", () => {
   expect(forceWarn(null)).toBe("Delete permanently loses any uncommitted changes. Can't be undone.");
 });
 
-test("sweepItems: every linked worktree, never a main, bare or prunable one; archived ones too, with the space to close", () => {
-  const trees = {
-    [JSON.stringify([null, "/r/.git"])]: { list: parseWorktrees(PORCELAIN) },
-    [JSON.stringify(["box", "/b.git"])]: { list: [{ path: "/b.git", branch: null, bare: true, prunable: false }, { path: "/b/x", branch: "x", bare: false, prunable: false }] },
-  };
+test("sweepItems: every linked worktree of one repo, never a main, bare or prunable one; archived ones too, with the space to close", () => {
+  const bare = [{ path: "/b.git", branch: null, bare: true, prunable: false }, { path: "/b/x", branch: "x", bare: false, prunable: false }];
   const opens = [{ repo: JSON.stringify([null, "/r/.git"]), top: "/private/w/feat", branch: "feat/x", id: "s9" }];
   const archived = { [JSON.stringify([null, "/w/det"])]: null };
-  expect(sweepItems(trees, opens, archived)).toEqual([
+  expect(sweepItems(R, parseWorktrees(PORCELAIN), opens, archived)).toEqual([
     { key: JSON.stringify([null, "/w/feat"]), on: null, path: "/w/feat", label: "feat/x", branch: "feat/x", repo: "r", space: "s9", archived: false },
-    { key: JSON.stringify([null, "/w/det"]), on: null, path: "/w/det", label: "det", branch: null, repo: "r", space: null, archived: true },
+    { key: JSON.stringify([null, "/w/det"]), on: null, path: "/w/det", label: "det", branch: null, repo: "r", space: null, archived: true }]);
+  expect(sweepItems(JSON.stringify(["box", "/b.git"]), bare, opens, archived)).toEqual([
     { key: JSON.stringify(["box", "/b/x"]), on: "box", path: "/b/x", label: "x", branch: "x", repo: "b", space: null, archived: false }]);
 });
 
