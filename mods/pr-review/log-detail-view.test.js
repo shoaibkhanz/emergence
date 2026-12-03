@@ -34,7 +34,7 @@ test("nothing is read for the commit the log picks by itself; a person's pick sh
   const n = w.runs.length;
   await click(ID(2));
   expect(details(n)).toEqual(["show", "holding", "diff"]);
-  expect(detail()).toEqual(expect.arrayContaining(["Subject line", "The body.", "On b, main, origin/main", "diff 03 02", "a.js"]));
+  expect(detail()).toEqual(expect.arrayContaining(["Subject line", "The body.", "On b,", "main,", "origin/main", "diff 03 02", "a.js"]));
   const diff = logRuns(n).find(({ args }) => args.includes("diff")).args;
   expect([READ.every((option, i) => diff[i] === option), diff.slice(-3)]).toEqual([true, [ID(3), ID(2), "--"]]);
 });
@@ -320,5 +320,5 @@ test("the branches that have the commit are read again after a look that finds n
   w.logGit.refs = `${ID(1)} refs/heads/main \n${ID(2)} refs/heads/new \n`;
   w.logGit.holding = "refs/heads/main\0\nrefs/heads/new\0\n";
   await later(6000);
-  expect(detail()).toContain("On main, new");
+  expect(detail()).toEqual(expect.arrayContaining(["On main,", "new"]));
 });
