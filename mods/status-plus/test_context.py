@@ -266,6 +266,17 @@ class CodexTest(unittest.TestCase):
         env = side.Env(home=self.home, run=lambda argv: (0, "p300\nfcwd\nn/\n"), procs=lambda pid: [side.Proc(300, ["codex"])])
         self.assertEqual(context.codex_locate({"pid": 300}, env), {"error": {"code": "not-found", "message": "no Codex session file open in this pane"}})
 
+    def test_locate_asks_lsof_only_about_codex_processes(self):
+        # a tool Codex ran may have exited since ps, and lsof -p fails for the whole list when one pid is gone
+        codex_rollout(self.f)
+        calls = []
+        run = lambda argv: calls.append(argv) or ((1, "lsof: no process 302") if "302" in argv[-1] else (0, f"p301\nf9\nn{self.f}\n"))
+        tree = [side.Proc(300, ["-zsh"]), side.Proc(301, ["node", "/opt/homebrew/bin/codex"]), side.Proc(302, ["sh", "-c", "make"]),
+                side.Proc(303, ["python3", "agent.py", "codex", "done"])]
+        env = side.Env(home=self.home, run=run, procs=lambda pid: tree)
+        self.assertEqual(context.codex_locate({"pid": 300}, env)["session"]["file"], self.f)
+        self.assertEqual(calls, [["lsof", "-nP", "-Fn", "-p", "301,303"]])
+
     def test_read_end_to_end_prints_only_numbers_and_names(self):
         codex_rollout(self.f)
         self.config(self.home, f'token = "{SECRET}"\n')
