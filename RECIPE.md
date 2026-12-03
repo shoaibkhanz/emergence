@@ -106,7 +106,7 @@ sets no theme. In the sidebar:
   `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
   them when the space is on another machine. First, the focused agent's context (Claude Code, omp; `status.context`):
-  its name (`dim`; from 1100px the model and effort, `Opus 5.5 · high`), 2 rows × 16 columns of 3px dots (gap 2)
+  its model (`dim`: `Opus 5.5`, ` · high` from 1100px), 2 rows × 16 columns of 3px dots (gap 2)
   for the model's window, cut by a 1px `foreground` line at column 16 × point / window (1–15; before it lit by used
   / point, after it at half opacity), `used / point` and from 1100px `of <window>` (`dim`), by `context.py` (5 s,
   focus change; kept while a panel has focus), amber from 80%, red from 95%; Claude's point is an estimate (`~`,

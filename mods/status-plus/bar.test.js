@@ -13,9 +13,4 @@ test("the context segment draws the agent's name, its meter, used / point and th
   stand.said = [];
   bar.render(cx);
   expect(stand.said).toEqual(expect.arrayContaining(["Opus 5.5 · high", "182k / ~367k", "of 1M"]));
-  bar.width = 1000; // below WIDE: the agent's name again
-  stand.said = [];
-  bar.render(cx);
-  expect(stand.said).toEqual(expect.arrayContaining(["Claude", "182k / ~367k"]));
-  expect(stand.said).not.toContain("Opus 5.5 · high");
 });

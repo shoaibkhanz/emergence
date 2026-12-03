@@ -185,7 +185,7 @@ test("ctxHarness: Claude Code and omp, by the agent's report or the terminal's p
 test("ctxSegment: the agent, used / where it compacts ('~' on an estimate), 'of <window>' from WIDE, a bare share when narrow", () => {
   expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Opus 5.5 · high", text: "182k / ~367k", of: "of 1M", level: "ok" });
   expect(ctxSegment(CLAUDE, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5, effort high, as of the last reply. Compacts at ~367k of a 1M window: autoCompactWindow 400k, less 33k");
-  expect(ctxSegment(CLAUDE, 900)).toMatchObject({ name: "Claude", text: "182k / ~367k", of: undefined });
+  expect(ctxSegment(CLAUDE, 900)).toMatchObject({ name: "Opus 5.5", text: "182k / ~367k", of: undefined });
   expect(ctxSegment(CLAUDE, 900).tip).toContain("of a 1M window");
   expect(ctxSegment(OMP, 1100)).toMatchObject({ name: "claude-opus-5-5", text: "44k / 174k", of: "of 872k" });
   expect(ctxSegment(OMP, 1100).tip).toContain("omp, anthropic/claude-opus-5-5, as of the last reply.");
@@ -214,9 +214,10 @@ test("ctxSegment: dots are the window, a line at the point; lit by used / point 
   expect(ctxSegment({ ...CLAUDE, window: null }, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5, effort high, as of the last reply. Compacts at ~367k: autoCompactWindow 400k, less 33k");
 });
 
-test("ctxSegment: the model's name (and effort) in place of the agent's from WIDE, the first thing a narrower bar drops", () => {
+test("ctxSegment: the model's name in place of the agent's at every width, with its effort from WIDE", () => {
   const name = (c, w) => ctxSegment(c, w).name;
-  expect([name(CLAUDE, 1100), name(CLAUDE, 1099), name(CLAUDE, 700)]).toEqual(["Opus 5.5 · high", "Claude", "Claude"]);
+  expect([name(CLAUDE, 1100), name(CLAUDE, 1099), name(CLAUDE, 700)]).toEqual(["Opus 5.5 · high", "Opus 5.5", "Opus 5.5"]);
+  expect(name(CLAUDE, 1057)).toBe("Opus 5.5");
   expect(name({ ...CLAUDE, effort: null }, 1200)).toBe("Opus 5.5");
   expect(ctxSegment({ ...CLAUDE, effort: null }, 1200).tip).toContain("Claude, claude-opus-5-5, as of the last reply.");
   expect(name({ ...CLAUDE, name: null, model: null }, 1200)).toBe("Claude");
