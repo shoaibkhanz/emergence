@@ -97,15 +97,16 @@ const SHOWN = 20000; // characters of a message that are drawn
 const keyOf = (...parts) => JSON.stringify(parts);
 
 // The fields diff-view.js reads (as Changes' worktree state has them): one view's files, and its picked file and scroll.
-function diffState(id, files) {
+// A click on a line selects nothing here: it calls clicked().
+function diffState(id, files, clicked) {
   const order = fileTree(files).filter((r) => !r.dir).map((r) => r.fi);
-  return { id, info: {}, entry: "log", level: "diff", scroll: {}, get sel() { return null; }, set sel(_lines) {},
+  return { id, info: {}, entry: "log", level: "diff", scroll: {}, get sel() { return null; }, set sel(_lines) { clicked(); },
     diffs: new Map([["log", { files, order, fi: order[0] ?? 0, view: "diff", commit: true }]]) };
 }
 // A view as it's kept: { s, note } or { say }.
-async function shownView(git, at, view) {
+async function shownView(git, at, view, clicked) {
   const got = await loadView(git, view);
-  return got.files ? { s: diffState(at, got.files), note: got.note } : got;
+  return got.files ? { s: diffState(at, got.files, clicked), note: got.note } : got;
 }
 
 export const detailView = {
@@ -119,7 +120,8 @@ export const detailView = {
   initDetail() {
     this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), forging: null, forgeGit: 0, opened: null, chosen: null, compares: 0 };
     const view = this, pane = (this.logDiff = diffPane(this, { canExpand: () => false, line(...args) { return view.line.apply(this, args).cursor_default(); } }));
-    Object.defineProperties(pane, { cur: { get: () => this.detailShown()?.got?.s ?? null }, narrow: { get: () => this.narrow } });
+    Object.defineProperties(pane, { cur: { get: () => this.detailShown()?.got?.s ?? null }, narrow: { get: () => this.narrow },
+      keysAway: { get: () => !this.logInFiles() } });
   },
 
   // The commit a person picked, while it's picked and listed: { repo, row, print }. Else null.
@@ -171,12 +173,13 @@ export const detailView = {
   },
 
   async detailWork(step, { git, at, want, info, view }) {
-    if (step === "view") return shownView(git, at, view);
+    const clicked = () => { this.logUi.level = "file"; }; // the files have the keys (logInFiles)
+    if (step === "view") return shownView(git, at, view, clicked);
     const { oid, parents } = want.row, kept = info?.views ? info : null; // only the branches change
     const message = kept?.message ?? await commitMessage(git, oid), held = await holding(git, oid);
     if (kept) return { message, ...held, views: kept.views };
     const listed = await views(git, { oid, parents }), [top] = listed; // Conflicts' text is shown, not kept
-    const first = top.text === undefined ? null : { key: keyOf(want.repo, ...top.args, 0), got: await shownView(git, at, top) };
+    const first = top.text === undefined ? null : { key: keyOf(want.repo, ...top.args, 0), got: await shownView(git, at, top, clicked) };
     return { message, ...held, views: listed.map(({ text, ...each }) => each), first };
   },
 

@@ -499,13 +499,17 @@ test("under 760 it drills down: the list over the log, then a commit with its fi
   expect(Boolean(byId(frame(), "log-back"))).toBe(true);
 });
 
-test("under 760, an arrow at the file level shows Loading… until the next commit is read, then its file; never an empty pane", async () => {
+test("under 760, at the file level ↓ moves the file, not the commit; another commit picked there shows Loading… until it's read, then its file; never an empty pane", async () => {
   await win(700);
+  w.logGit.diff = patch("x") + patch("y").replaceAll("a.js", "b.js");
   await click(ID(2));
   await press("tree-0");
+  view.key({ key: "down", modifiers: {} }, cx);
+  await show();
+  expect([view.log.picked, view.logDiff.cur.diffs.get("log").fi, view.logUi.level]).toEqual([ID(2), 1, "file"]);
   const held = hold();
   w.logHold = (name) => (name === "show" ? held : undefined);
-  view.key({ key: "down", modifiers: {} }, cx);
+  view.logGoTo(ID(3), cx); // the commit changes by other means than a key
   await show();
   expect([view.log.picked, view.logUi.level, inside(frame()).filter((child) => !child).length, words(frame())])
     .toEqual([ID(3), "file", 0, ["Loading the commit…"]]);
@@ -610,12 +614,13 @@ test.each([["loads", { hold: true }, "Loading the commit…"], ["fails", { diff:
     await show();
   });
 
-test("the panel at 1,147: a click in the tree on the left changes the file on the right; ↓ picks the next commit and the column stays", async () => {
+test("the panel at 1,147: a click in the tree on the left changes the file on the right; Esc, then ↓ picks the next commit and the column stays", async () => {
   await panel(1147);
   w.logGit.diff = patch("x") + patch("y").replaceAll("a.js", "b.js");
   await click(ID(2));
   await press("tree-1");
   expect([words(fileColumn()).includes("b.js"), words(fileColumn()).includes("a.js")]).toEqual([true, false]);
+  view.key({ key: "escape", modifiers: {} }, cx); // the files had the keys (log-arrows.test.js)
   view.key({ key: "down", modifiers: {} }, cx);
   await show();
   expect([view.log.picked, view.logLayout(), parts(), view.logRowWidth()]).toEqual([ID(3), "beside", ["log", "log-file"], 440]);

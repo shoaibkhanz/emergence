@@ -103,13 +103,13 @@ const FIXED = 12 + 4 * 8 + 62 + 28;
 const subjectFloor = (room) => Math.min(room, Math.max(room / 2, 120));
 
 // One row, with no handlers (the list has on_item_click). at: { colors, width (the tree's), rowWidth, now, picked,
-// above: the row above and its lane, labels: this row's }.
-export function logRow(t, row, lane, { colors, width, rowWidth, now, picked, above, labels: all }) {
+// away: the keys are in its files, so a picked row has the hover colour; above: the row above and its lane, labels: this row's }.
+export function logRow(t, row, lane, { colors, width, rowWidth, now, picked, away, above, labels: all }) {
   const merge = !row.uncommitted && row.parents.length > 1;
   const subject = row.uncommitted ? `Uncommitted changes, ${row.files} file${row.files === 1 ? "" : "s"}` : shown(row.subject);
   const room = Math.max(0, rowWidth - width - FIXED), floor = subjectFloor(room), labels = fitLabels(all, room - floor);
   return h_flex().w_full().h(ROW_H).flex_none().pr(12).gap(8).items_center().when(!row.elsewhere, (el) => el.cursor_pointer())
-    .when(picked, (el) => el.bg(t.selected)).hover((el) => el.bg(picked ? t.selected : t.hover))
+    .when(picked, (el) => el.bg(away ? t.hover : t.selected)).hover((el) => el.bg(picked ? t.selected : t.hover))
     .tooltip(row.uncommitted ? tip([subject, row.path]) : tip([row.subject, `${row.author} · ${row.at}`, row.oid]))
     .child(tree(row, lane, above, colors, width))
     .child(div().flex_1().min_w(floor).truncate().text_color(merge || row.uncommitted ? t.muted : t.foreground).child(subject))
