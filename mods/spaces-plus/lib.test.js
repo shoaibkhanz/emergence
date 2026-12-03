@@ -1,5 +1,7 @@
 import { test, expect } from "bun:test";
-import { parseWorktrees, parseTrack, mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote } from "./lib.js";
+import { parseWorktrees } from "./git-read.js";
+import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, headOf, removes, branchNote, matchSpaces, isMatch, hoverKey, isOutside, hasRoom, agentIn, agentTask } from "./lib.js";
+import { taskOf } from "../inbox/lib.js";
 
 const PORCELAIN = ["worktree /r", "HEAD a", "branch refs/heads/main", "",
   "worktree /w/feat", "HEAD b", "branch refs/heads/feat/x", "",
@@ -198,9 +200,10 @@ test("sweepItems: every linked worktree, never a main, bare or prunable one; arc
     { key: JSON.stringify(["box", "/b/x"]), on: "box", path: "/b/x", label: "x", branch: "x", repo: "b", space: null, archived: false }]);
 });
 
-test("sweepReport: what went, what was skipped for its changes, what git refused", () => {
-  expect(sweepReport(["a", "b"], [], [])).toEqual({ title: "Deleted 2 worktrees", body: "Branches stay.", level: "success" });
-  expect(sweepReport(["a"], ["c", "d"], [])).toEqual({ title: "Deleted 1 worktree", body: "Skipped 2 with uncommitted changes: c, d.", level: "warning" });
+test("sweepReport: what went, what was skipped because it could lose work, what git refused", () => {
+  expect(sweepReport(["a", "b"], [], [])).toEqual({ title: "Deleted 2 worktrees", body: "", level: "success" }); // nothing about branches: none was just read
+  expect(sweepReport(["a"], ["c", "d"], [])).toEqual({ title: "Deleted 1 worktree", body: "Skipped 2 that could lose work: c, d.", level: "warning" });
+  expect(sweepReport([], ["c"], [])).toEqual({ title: "No worktrees deleted", body: "Skipped 1 that could lose work: c.", level: "warning" });
   expect(sweepReport([], [], [["e", "fatal: locked"]])).toEqual({ title: "No worktrees deleted", body: "Couldn't delete e: fatal: locked.", level: "error" });
 });
 
@@ -211,10 +214,25 @@ test("onlyHereArgs: commits on HEAD that no remote and no other local branch has
 
 test("keptNote: the amber line saying where a clean worktree's unshared commits stay", () => {
   expect(keptNote(0, "feat/x")).toBeNull();
-  expect(keptNote(null, "feat/x")).toBeNull();
+  for (const branch of ["feat/x", null]) expect(keptNote(null, branch)).toBe("Couldn't check for commits that are only here."); // unknown isn't none
   expect(keptNote(1, "feat/x")).toBe("1 commit is only on feat/x: not pushed or merged. The branch keeps it.");
   expect(keptNote(3, "feat/x")).toBe("3 commits are only on feat/x: not pushed or merged. The branch keeps them.");
+  expect(keptNote(1, null)).toBe("1 commit here is on no branch or remote: deleting leaves it behind.");
   expect(keptNote(2, null)).toBe("2 commits here are on no branch or remote: deleting leaves them behind.");
+});
+
+test("headOf: git symbolic-ref's answer is a branch, detached or unknown; removes says only what's known", () => {
+  const is = (code, stdout = "", stderr = "") => headOf({ code, stdout, stderr }), unknown = { known: false, branch: null };
+  for (const b of ["main", "feat/x/y", "(detached)", "x-(detached)", "refs/heads/x", "café x"]) expect(is(0, `refs/heads/${b}\n`)).toEqual({ known: true, branch: b });
+  expect(is(1)).toEqual({ known: true, branch: null });
+  for (const out of ["", "\n", "main\n", "refs/heads/\n", "refs/heads/a\nb\n", "refs/heads/a\n\n", " refs/heads/a\n", "refs/heads/a b\n", "refs/heads/a\r\n",
+    "refs/remotes/origin/a\n", "refs/foo/a\n"]) expect([out, is(0, out)]).toEqual([out, unknown]);
+  for (const r of [is(1, "x"), is(1, "\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(129, "refs/heads/a\n"),
+    headOf({ code: 0 }), headOf({ code: 1 }), headOf({ code: null })]) expect(r).toEqual(unknown); // a result with no output at all isn't "nothing printed"
+  const on = is(0, "refs/heads/a\n"), only = "Removes this folder from disk.";
+  for (const n of [0, 1, 12]) expect(removes(on, n)).toBe(`${only} Its branch stays.`);
+  for (const n of [null, undefined]) expect(removes(on, n)).toBe(only); // its commits weren't checked: the branch may not exist
+  for (const n of [0, 1, null]) expect([removes(is(1), n), removes(unknown, n)]).toEqual([`${only} It isn't on a branch.`, only]);
 });
 
 import { hintOf } from "./lib.js";
@@ -229,4 +247,124 @@ test("hintOf: what the arrows and ↵ do on each kind of row, as main.js key() d
   expect(hintOf({ kind: "clean" }, false)).toBe("↵ choose");
   expect(hintOf({ kind: "space", w: { id: "s1" }, g: null, kids: 0 }, false)).toBe("↵ open");
   expect(hintOf(undefined, false)).toBe("");
+});
+
+test("branchNote: leaves out main, master and a branch that only repeats the row's name", () => {
+  const note = (name, branch, tree = true, repo = "acme") => branchNote({ name, repo, branch, tree });
+  expect([note("checkout", "feat/checkout"), note("Checkout", "checkout"), note("x", "main"), note("x", "master")]).toEqual(["", "", "", ""]);
+  expect(note("out", "feat/checkout")).toBe("feat/checkout"); // ends the same, but it's another word
+  expect(note("pay", "feat/rate-limit", false, "payments-api")).toBe("payments-api · feat/rate-limit");
+  expect(note("x", null)).toBe("detached");
+});
+
+test("branchNote: the name is compared with the whole branch or its last part, as plain text, ignoring case", () => {
+  const note = (name, branch) => branchNote({ name, repo: "acme", branch, tree: "└─" });
+  expect([note("checkout", "sam/feat/Checkout"), note("CHECKOUT", "feat/checkout"), note("feat/x", "feat/x")]).toEqual(["", "", ""]);
+  expect(note("feat", "sam/feat/checkout")).toBe("sam/feat/checkout"); // only the last part counts
+  expect(note("feat/checkout", "sam/feat/checkout")).toBe("sam/feat/checkout");
+  expect(note("checkout", "feat/checkout/tax")).toBe("feat/checkout/tax");
+  expect([note("v1.0 (a+b)[", "feat/v1.0 (a+b)["), note("a.c", "feat/abc"), note(".*", "feat/x")]).toEqual(["", "feat/abc", "feat/x"]);
+  expect([note("x", "fix/main"), note("x", "Main")]).toEqual(["fix/main", "Main"]); // only main and master themselves
+});
+
+test("branchNote: the repo goes when the name is its own, ignoring case, or under its main checkout", () => {
+  const note = (name, tree) => branchNote({ name, repo: "Acme", branch: "main", tree });
+  expect([note("acme", null), note("shop", null), note("shop", "└─"), note("cme", null)]).toEqual(["", "Acme", "", "Acme"]);
+  expect(branchNote({ name: "feat", repo: "acme", branch: "feat", tree: null })).toBe("acme");
+});
+
+// Spaces' filter, over real rows: T (a repo, "Shop") with F ("Checkout") and its other worktree det, then D ("shop.notes").
+const NAMES = { T: "Shop", F: "Checkout", D: "shop.notes" };
+const unfolded = () => addWorktrees(fixture().map((r) => ({ ...r, w: { ...r.w, name: NAMES[r.w.id] } })), TREES, new Set(), {}, new Set(["T"]));
+const found = (text) => matchSpaces(unfolded(), text).map((r) => r.key);
+
+test("matchSpaces: blank text gives every row back", () => {
+  const rows = unfolded();
+  expect(rows.map((r) => r.kind)).toEqual(["space", "space", "others", "wt", "clean", "space"]);
+  for (const text of ["", "  ", "\t"]) expect(matchSpaces(rows, text)).toEqual(rows);
+});
+
+test("matchSpaces: names and labels that contain the text, whatever its case and the blanks around it", () => {
+  for (const text of ["notes", "NOTES", "  Notes "]) expect([text, found(text)]).toEqual([text, ["s:D"]]);
+  expect(found("nothing like it")).toEqual([]);
+  expect(found("feat/x")).toEqual([]); // F's branch: only a space's name counts
+});
+
+test("matchSpaces: the text is plain, never a pattern", () => {
+  for (const text of [".", "p.n"]) expect([text, found(text)]).toEqual([text, ["s:D"]]);
+  for (const text of [".*", "s.op", "[", "(", "\\", "^Shop$", "$"]) expect([text, found(text)]).toEqual([text, []]);
+});
+
+test("matchSpaces: a match keeps its parent, in order, but a matching repo doesn't bring its worktrees", () => {
+  expect(found("check")).toEqual(["s:T", "s:F"]);
+  expect(found("det")).toEqual(["s:T", 'p:[null,"/w/det"]']);
+  expect(found("shop")).toEqual(["s:T", "s:D"]);
+  expect(found("e")).toEqual(["s:T", "s:F", 'p:[null,"/w/det"]', "s:D"]);
+});
+
+test("matchSpaces: never Other worktrees or Clean up, and each row it keeps is the row itself", () => {
+  for (const text of ["other", "worktrees", "clean", "o:", "c:T"]) expect([text, found(text)]).toEqual([text, []]);
+  const rows = unfolded();
+  for (const r of matchSpaces(rows, "e")) expect(rows.includes(r)).toBe(true);
+});
+
+test("isMatch: a row that matches itself, not a parent kept above it", () => {
+  expect(matchSpaces(unfolded(), "det").map((r) => isMatch(r, " DET "))).toEqual([false, true]);
+  expect(unfolded().filter((r) => isMatch(r, "")).map((r) => r.kind)).toEqual(["space", "space", "wt", "space"]);
+});
+
+test("hoverKey: a space's worktree or one with no space, by machine and folder, the same for both; null outside a repo", () => {
+  const g = (top, on = null) => ({ repo: JSON.stringify([on, "/r/.git"]), top });
+  const spaceRow = (machine, git) => ({ kind: "space", key: "s:x", w: { id: "x", machine, folder: "/w/a/deep" }, g: git });
+  expect(hoverKey(spaceRow(undefined, g("/w/a")))).toBe('[null,"/w/a"]'); // the worktree, wherever in it the space is
+  expect(hoverKey(spaceRow("box", g("/w/a", "box")))).toBe('["box","/w/a"]');
+  expect(hoverKey({ kind: "wt", key: "p:x", on: null, path: "/w/a" })).toBe(hoverKey(spaceRow(null, g("/w/a"))));
+  expect(hoverKey({ kind: "wt", key: "p:x", on: "box", path: "/w/a" })).toBe('["box","/w/a"]');
+  for (const r of [spaceRow(null, null), spaceRow(null, g(undefined)), { kind: "others", on: null, id: "x" }, { kind: "clean", on: null }]) expect(hoverKey(r)).toBe(null);
+});
+
+test("hasRoom: the sidebar less the list's 8, the 24 px gap, the 300 px card and 8 at the edge, to the pixel", () => {
+  expect([591, 591.9, 592, 593].map((w) => hasRoom(w, 268))).toEqual([false, false, true, true]);
+  expect([523, 524].map((w) => hasRoom(w, 200))).toEqual([false, true]);
+  for (const sidebar of [undefined, null, NaN, Infinity, "268"]) expect([803, 804].map((w) => hasRoom(w, sidebar))).toEqual([false, true]);
+  for (const w of [0, -1, NaN, Infinity, undefined, null, "500"]) expect([w, hasRoom(w, 268)]).toEqual([w, true]);
+});
+test("isOutside: only a pointer past an edge; an edge is inside, and a move it can't judge never is", () => {
+  const at = (x, y, bounds = { x: 500, y: 900, width: 301.2, height: 33.6 }) => isOutside({ position: { x: 0, y: 0 }, local_position: { x, y }, bounds });
+  for (const [x, y] of [[0, 0], [301.2, 33.6], [0, 33.6], [301.2, 0], [150, 17]]) expect([x, y, at(x, y)]).toEqual([x, y, false]);
+  for (const [x, y] of [[-0.1, 5], [301.3, 5], [5, -0.1], [5, 33.7]]) expect([x, y, at(x, y)]).toEqual([x, y, true]);
+  for (const bounds of [null, {}, { width: 0, height: 33 }, { width: 300, height: 0 }, { width: -1, height: 9 }, { width: NaN, height: 33 }, { width: 300, height: Infinity }, { width: "300", height: 33 }])
+    expect([bounds, at(-50, -50, bounds)]).toEqual([bounds, false]);
+  for (const [x, y] of [[NaN, -5], [-Infinity, 5], [undefined, -5], [-5, "x"]]) expect([x, y, at(x, y)]).toEqual([x, y, false]);
+  for (const e of [undefined, null, {}, { bounds: { width: 9, height: 9 } }]) expect(isOutside(e)).toBe(false);
+});
+
+test("agentIn: the first working agent whose folder is in that worktree on that machine, and not in one inside it", () => {
+  const places = [[null, "/a/b"], [null, "/a/b/.claude/worktrees/x"], [null, "/a/bc"], ["box", "/a/b"], ["box", "/a/b/far"]];
+  const spaces = [{ id: "s", machine: null }, { id: "r", machine: "box" }];
+  const pick = (key, ...found) => {
+    const agents = found.map(([, more], i) => ({ address: `t${i}`, pane: `p${i}`, space: "s", status: "working", ...more }));
+    return agentIn(key, places, { agents, spaces, panes: found.map(([cwd], i) => ({ pane: `p${i}`, cwd })) })?.address ?? null;
+  };
+  const AB = '[null,"/a/b"]', X = '[null,"/a/b/.claude/worktrees/x"]';
+  for (const cwd of ["/a/b", "/a/b/", "/a/b/src/deep"]) expect([cwd, pick(AB, [cwd])]).toEqual([cwd, "t0"]);
+  for (const cwd of ["/a", "/a/bc", "/a/bc/src", "/", "", null, undefined, 7, "a/b", "/a/b/.claude/worktrees/x", "/a/b/.claude/worktrees/x/src"])
+    expect([cwd, pick(AB, [cwd])]).toEqual([cwd, null]);
+  expect(pick(AB, ["/a/b/.claude/worktrees/xy"])).toBe("t0"); // a folder whose name only starts the same isn't that worktree
+  expect(pick(AB, ["/a/b/far/x"])).toBe("t0"); // a worktree there only on another machine
+  expect(pick(X, ["/a/b"], ["/a/b/.claude/worktrees/x/src"])).toBe("t1");
+  for (const status of ["blocked", "done", "idle", "error", null, undefined]) expect([status, pick(AB, ["/a/b", { status }], ["/a/b"])]).toEqual([status, "t1"]);
+  expect(pick(AB, ["/a/b/1"], ["/a/b"])).toBe("t0"); // the first, not the nearest
+  expect(pick(AB, ["/a/b", { space: "r" }], ["/a/b", { space: "gone" }], ["/a/b", { pane: "no" }])).toBe(null);
+  expect(pick('["box","/a/b"]', ["/a/b"], ["/a/b", { space: "r" }])).toBe("t1");
+  expect(agentIn('[null,"/"]', [[null, "/"]], { agents: [{ address: "t", pane: "p", space: "s", status: "working" }], spaces, panes: [{ pane: "p", cwd: "/x" }] })?.address).toBe("t");
+});
+
+test("agentTask says what the Inbox says (mods/inbox/lib.js taskOf)", () => {
+  const program = { key: "claude", name: "Claude Code" };
+  const titles = ["✳ Add rate limits", "π > ⁂Fix the build", "", undefined, null, "Claude Code", "claude", "~/code/shop", "/code", "me@mac", " Two  words ", "(x) y", "A > b"];
+  const tabs = [undefined, null, { id: "t1", name: "1", named: false }, { id: "t1", name: "Limits", named: true }, { id: "t1", name: "feat/x", named: true }, { id: "t1", name: "Claude Code", named: true }];
+  for (const title of titles) for (const tab of tabs) for (const auto of [undefined, {}, { t1: "feat/x" }]) for (const p of [program, undefined])
+    expect([title, tab, auto, agentTask({ title, program: p }, tab, auto)]).toEqual([title, tab, auto, taskOf({ title, program: p }, tab, auto)]);
+  expect(agentTask({ title: 7, program }, null, undefined)).toBe("Claude Code"); // not words: as if there were none
 });

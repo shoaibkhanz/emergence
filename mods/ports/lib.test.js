@@ -257,7 +257,7 @@ test("ago: now, minutes, hours, days", () => {
   expect([ago(30), ago(12 * 60), ago(3 * 3600 + 5), ago(2 * 86400)]).toEqual(["now", "12m", "3h", "2d"]);
 });
 
-test("blockHeight: from the row count alone (no measured size to chase); 0 folded; capped rows; Working's 32px foot", () => {
+test("blockHeight: from the row count alone (no measured size to chase); 0 hidden; capped rows; Working's 32px foot", () => {
   expect(blockHeight(0, true)).toBe(0);
   expect(blockHeight(3, true)).toBe(0);
   expect(blockHeight(0)).toBe(32); // no ports: only Working
@@ -265,6 +265,8 @@ test("blockHeight: from the row count alone (no measured size to chase); 0 folde
   expect(blockHeight(2, false, true)).toBe(32 + 32); // as drawn: the error in place of the rows
   expect(blockHeight(2)).toBe(41 + 2 * 30 + 32);
   expect(blockHeight(9)).toBe(41 + 5 * 30 + 32);
+  expect([1, 9].map((n) => blockHeight(n, false, false, true))).toEqual([73, 73]); // folded: its heading, and Working
+  expect([blockHeight(0, false, false, true), blockHeight(2, false, true, true), blockHeight(2, true, false, true)]).toEqual([32, 64, 0]); // no heading to fold
 });
 
 test("subAgents (from inbox's lib): live agent sub-terminals agents() misses; not tab agents, shells or the dead", () => {

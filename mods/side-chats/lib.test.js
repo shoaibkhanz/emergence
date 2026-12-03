@@ -32,8 +32,9 @@ test("rowsOf: no tabs entry gives the slot as label and no from; slots the layou
   expect(rowsOf([T("side-4", true, "working")], ["side-1", "side-2"], {}, 0)).toEqual([]);
 });
 
-test("wantOf: nothing when empty; header plus rows, at most four; nothing folded", () => {
+test("wantOf: nothing when empty; header plus rows, at most four; nothing hidden", () => {
   expect([wantOf(0, false), wantOf(2, false), wantOf(9, false), wantOf(3, true), wantOf(0, true)]).toEqual([0, 101, 161, 0, 0]);
+  expect([wantOf(1, false, true), wantOf(9, false, true), wantOf(0, false, true), wantOf(3, true, true)]).toEqual([41, 41, 0, 0]); // folded: its heading, if it has one
 });
 
 test("holdsKeys: only a section with rows and an open sidebar can hold the keyboard", () => {

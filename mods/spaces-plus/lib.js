@@ -2,20 +2,6 @@
 
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 
-// `git worktree list --porcelain`: one block per worktree; branch without refs/heads/, null when detached.
-export function parseWorktrees(text) {
-  return text.split(/\n\n+/).filter((b) => b.startsWith("worktree ")).map((b) => {
-    const lines = b.split("\n");
-    const branch = lines.find((l) => l.startsWith("branch "));
-    return {
-      path: lines[0].slice(9),
-      branch: branch ? branch.slice(7).replace(/^refs\/heads\//, "") : null,
-      bare: lines.includes("bare"),
-      prunable: lines.some((l) => l.startsWith("prunable")),
-    };
-  });
-}
-
 // `git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads`.
 export function parseTrack(text) {
   const out = {};
@@ -73,6 +59,23 @@ export function addWorktrees(rows, trees, folded, archived = {}, othersOpen = ne
   return out;
 }
 
+// The machine a row is on (null: this computer).
+export const machineOf = (r) => (r.w ? r.w.machine : r.on) ?? null;
+
+// Whether a row itself matches Spaces' filter: a space's name, or the label of a worktree with none, contains the text
+// as plain text, ignoring case and the blanks around it. "Other worktrees" and "Clean up…" never do.
+export function isMatch(r, text) {
+  const name = r.kind === "space" ? r.w.name : r.kind === "wt" ? r.label : null;
+  return name !== null && name.toLowerCase().includes(text.trim().toLowerCase());
+}
+
+// addWorktrees' rows, filtered: each match and its parent, in the same order. Blank text: every row.
+export function matchSpaces(rows, text) {
+  if (!text.trim()) return rows;
+  const keep = new Set(rows.filter((r) => isMatch(r, text)).flatMap((r) => [r.key, r.parent]));
+  return rows.filter((r) => keep.has(r.key));
+}
+
 // The cursor after a refresh: kept if still there, else the nearest row before it that is, else the first.
 export function nearest(keys, old, cur) {
   if (keys.includes(cur)) return cur;
@@ -122,17 +125,39 @@ export function forceWarn(n) {
   return `Delete permanently loses ${what}. Can't be undone.`;
 }
 
+// `git symbolic-ref -q HEAD`'s exec result -> { known, branch }: the branch; null when detached (Git exits with 1 and
+// prints nothing); known: false for anything else (it failed, or HEAD isn't one of refs/heads/), never taken as either.
+export function headOf(r) {
+  const branch = r.code === 0 ? /^refs\/heads\/([^\0-\x20\x7f]+)\n?$/.exec(r.stdout)?.[1] ?? null : null;
+  return { known: branch !== null || (r.code === 1 && r.stdout === "" && r.stderr === ""), branch };
+}
+
+// The delete confirm's sentence, for headOf's answer and onlyHereCount's. HEAD can name a branch that doesn't exist, so
+// its branch stays only if its commits check gave a number (that check fails without one).
+export function removes({ known, branch }, n) {
+  if (known && !branch) return "Removes this folder from disk. It isn't on a branch.";
+  return `Removes this folder from disk.${branch && typeof n === "number" ? " Its branch stays." : ""}`;
+}
+
 // git's args for commits on a worktree's HEAD that no remote and no other local branch has: what lives only there.
 // --exclude takes the bare branch name under --branches. (A worktree's own branch is kept on delete; detached, they'd
 // be left behind.)
 export const onlyHereArgs = (branch) => ["rev-list", "--count", "HEAD", "--not", "--remotes", ...(branch ? [`--exclude=${branch}`] : []), "--branches"];
 
-// The amber line on a delete or archive confirm for those commits (n from onlyHereArgs; null: none or unknown).
+// onlyHereArgs' exec result -> how many commits; null: couldn't check (it failed, or its output isn't a number to
+// trust), which is never 0. worktree-sweep lib has both, and null's words below (a test keeps them equal).
+export function onlyHereCount(r) {
+  const n = r.code === 0 && /^\d+\n?$/.test(r.stdout) ? Number(r.stdout) : null;
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+// The amber line on a delete or archive confirm for those commits (n from onlyHereCount), or null when there are none.
 export function keptNote(n, branch) {
+  if (n === null) return "Couldn't check for commits that are only here.";
   if (!n) return null;
-  const c = `${n} commit${n === 1 ? "" : "s"}`;
-  return branch ? `${c} ${n === 1 ? "is" : "are"} only on ${branch}: not pushed or merged. The branch keeps ${n === 1 ? "it" : "them"}.`
-    : `${c} here are on no branch or remote: deleting leaves them behind.`;
+  const [c, are, them] = n === 1 ? ["1 commit", "is", "it"] : [`${n} commits`, "are", "them"];
+  return branch ? `${c} ${are} only on ${branch}: not pushed or merged. The branch keeps ${them}.`
+    : `${c} here ${are} on no branch or remote: deleting leaves ${them} behind.`;
 }
 
 // A repo's name from its git folder: /x/app/.git -> app, /x/app.git (bare) -> app.
@@ -152,16 +177,84 @@ export function sweepItems(trees, opens, archived = {}) {
   });
 }
 
-// The notice after a bulk delete: labels removed, labels skipped (uncommitted changes), [label, git's error] refused.
+// The notice after a bulk delete: labels removed, labels skipped (they could lose work: changes, commits on no branch,
+// or a check that failed), [label, git's error] refused. Never that branches stay: nothing has just read them.
 export function sweepReport(removed, skipped, failed) {
   const n = removed.length;
-  const body = [skipped.length ? `Skipped ${skipped.length} with uncommitted changes: ${skipped.join(", ")}.` : "",
+  const body = [skipped.length ? `Skipped ${skipped.length} that could lose work: ${skipped.join(", ")}.` : "",
     ...failed.map(([label, err]) => `Couldn't delete ${label}: ${err.replace(/\.$/, "")}.`)].filter(Boolean).join(" ");
-  return { title: n ? `Deleted ${n} worktree${n === 1 ? "" : "s"}` : "No worktrees deleted", body: body || "Branches stay.",
+  return { title: n ? `Deleted ${n} worktree${n === 1 ? "" : "s"}` : "No worktrees deleted", body,
     level: failed.length ? "error" : skipped.length ? "warning" : "success" };
 }
 
-// Spaces' sizes (px): its header (shorter than the other sections': it tops the sidebar), a row (a worktree's or a
-// nested space's a little less), and the room under the list, which the inbox leaves under its cards too
+// A row's note: the repo its first terminal is in and its branch, each only where it says something new. The repo goes
+// when it's the name, or under its main checkout (`tree`); main and master go (nearly every space is on one), and a
+// branch that is the name, or whose part after the last slash is.
+export function branchNote({ name, repo, branch, tree }) {
+  const same = (a) => a.toLowerCase() === name.toLowerCase();
+  const on = branch ?? "detached";
+  const said = on === "main" || on === "master" || same(on) || same(on.split("/").pop());
+  return [tree || same(repo) ? "" : repo, said ? "" : on].filter(Boolean).join(" \u00b7 ");
+}
+
+// What the card beside a row is about: JSON [machine, folder] of its worktree, the same for a space's row and a greyed
+// worktree's at one place. null: not in a Git repo (or not a place at all), so there's no card.
+export function hoverKey(r) {
+  const path = r.kind === "wt" ? r.path : r.kind === "space" ? r.g?.top : null;
+  return path ? JSON.stringify([machineOf(r), path]) : null;
+}
+
+// Whether a pointer move is past the edges of the element that heard it. On an edge is inside, and so is a move that
+// can't be judged (no box yet). It uses local_position and the box's size, as they are: Herdr's docs give positions in
+// window px and don't say for the box, but its own win98 mod takes both to be the same.
+export function isOutside(e) {
+  const { x, y } = e?.local_position ?? {}, { width, height } = e?.bounds ?? {};
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return false;
+  return x < 0 || y < 0 || x > width || y > height;
+}
+
+// Whether a window this wide (layout px) has room for the card beside a row of a sidebar this wide. Without room, Herdr
+// would move the card left, over its own row. If the window's width isn't known, there's room. If the sidebar's isn't,
+// it counts as the widest it can be.
+export function hasRoom(width, sidebar) {
+  const from = (Number.isFinite(sidebar) ? sidebar : SIDEBAR_MAX) - LIST_SIDE; // the rows' right edge
+  return !Number.isFinite(width) || width <= 0 || width >= from + CARD_GAP + CARD_W + CARD_EDGE;
+}
+
+// The first working agent (of agents(), in its order) in the worktree at hoverKey `key`. An agent is where its pane's
+// folder is, on its space's machine: in the deepest of `worktrees` ([machine, folder]) that holds it, by whole names
+// (/a/b doesn't hold /a/bc). One whose folder or machine isn't known is nowhere.
+export function agentIn(key, worktrees, { agents, panes, spaces }) {
+  const [on, place] = JSON.parse(key);
+  const tops = worktrees.filter(([machine]) => machine === on).map(([, top]) => top);
+  const holds = (top, cwd) => `${cwd}/`.startsWith(`${top.replace(/\/+$/, "")}/`);
+  return agents.find((a) => {
+    if (a.status !== "working") return false;
+    const cwd = panes.find((p) => p.pane === a.pane)?.cwd, space = spaces.find((s) => s.id === a.space);
+    if (!cwd || typeof cwd !== "string" || !space || (space.machine ?? null) !== on) return false;
+    return tops.filter((top) => holds(top, cwd)).reduce((a, b) => (b.length > a.length ? b : a), "") === place;
+  }) ?? null;
+}
+
+// An agent's task as the Inbox shows it: the same as mods/inbox/lib.js taskOf (lib.test.js holds them together), but a
+// title that isn't text counts as none.
+export function agentTask(a, tab, auto) {
+  const p = a.program;
+  if (tab?.named && tab.name !== p?.name && tab.name !== auto?.[tab.id]) return tab.name;
+  const t = (typeof a.title === "string" ? a.title : "")
+    .replace(/^(?:[^\p{L}\p{N}\p{Ps}~/]+|\p{L}{1,2}\s*>\s*|\p{L}{1,2}\s+(?=[\p{S}\p{Co}\u2042]))+/u, "")
+    .replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim();
+  return t && t !== p?.name && t.toLowerCase() !== p?.key && !/^[~/]/.test(t) && !t.includes("@") ? t : p?.name ?? tab?.name ?? "";
+}
+
+// Spaces' sizes (px): its header (shorter than the other sections': it tops the sidebar), a row (all alike, a
+// worktree's too), and the room under the list, which the inbox leaves under its cards too
 // (mods/sidebar.test.js holds the sections' copies together).
-export const HEADER_H = 31, ROW_H = 30, SUB_ROW_H = 28, LIST_PAD = 14;
+export const HEADER_H = 31, ROW_H = 28, LIST_PAD = 14;
+// The room at each side of the list's rows, and the widest the sidebar can be (layouts/emergence.json's max).
+export const LIST_SIDE = 8, SIDEBAR_MAX = 480;
+// The card beside a row: from the row to the card, its width (card.js draws it with this, and hover.test.js checks it's drawn so),
+// and the least room from there to the window's edge.
+export const CARD_GAP = 24, CARD_W = 300, CARD_EDGE = 8;
+// The filter box, while it's open, and the room under it.
+export const BOX_H = 30, BOX_GAP = 6;

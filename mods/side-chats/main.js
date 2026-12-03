@@ -1,19 +1,19 @@
 // The sidebar's Side chats, the last section, after Ports: a row per open side chat (mods/side): its harness's mark,
 // its label, where it came from and its status, in the inbox's words. A click or Enter shows it in the right panel's
 // Side view and gives it the keyboard. lib.js decides; this file draws. It asks the inbox for its height (shared
-// side-chats.want, 0 with nothing to show or a folded sidebar) and shares what it got (side-chats.h).
+// side-chats.want, 0 with nothing to show or a hidden sidebar) and shares what it got (side-chats.h).
 // The keyboard (mod.json focusable): Ctrl-J/K from the inbox and Ports arrive as down/up, and pass straight through
-// when there's nothing here; ⌘B's "is it here?" chain runs Spaces → Inbox → Ports → Side chats.
+// when there's nothing here.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { run, theme, settings, layout, terminals, shared, setShared, nextCommand, focused } from "herdr";
-import { holder, listKey } from "./keyboard.js";
+import { holder, listKey, sidebarHidden } from "./keyboard.js";
+import { isFolded, withFold } from "./fold.js";
+import { foldTitle } from "./fold-title.js";
 import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H } from "./lib.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
-const RAIL_W = 160; // the sidebar folds to a rail below this width (as the inbox and Ports read it)
-const folded = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < RAIL_W || !!find(layout(), "sidebar")?.hidden;
 const FOCUS_CHECK_MS = 250; // no blur event: the cursor ring follows the keyboard by polling is_focused
 const ROOMY_W = 340; // narrower than this, a row drops "from …" (its tooltip still has it): the label comes first
 const STATUS = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
@@ -36,28 +36,44 @@ function show(slot) {
 export default class SideChats extends View {
   init(_props, cx) {
     this.fh = cx.focus_handle();
-    this.kb = holder({ id: "side-chats", panel: false, focus: () => this.fh.focus(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
+    this.kb = holder({ id: "side-chats", panel: false, focus: () => this.takeKeys(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
     this.list = ScrollHandle.new();
     this.cur = null; // the cursor's slot
     this.rows = [];
-    cx.timer.every(FOCUS_CHECK_MS, (cx) => { if (this.fh.is_focused() !== this.ringed) cx.notify(); });
+    cx.timer.every(FOCUS_CHECK_MS, (cx) => { if (this.fh.is_focused() !== this.ringed && !sidebarHidden()) cx.notify(); });
     cx.timer.every(5000, (cx) => cx.notify()); // a handed-over chat that never started drops out (lib slotView)
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
         if (c === "focus" || c === "down" || c === "up") {
-          if (holdsKeys(this.rows.length, folded())) { this.cur ??= this.rows[0].slot; this.fh.focus(); }
+          if (holdsKeys(this.rows.length, sidebarHidden())) { this.cur ??= this.rows[0].slot; this.takeKeys(); }
           else if (c === "up") run("ports.up"); // nothing here: on to the section above (the last has none below)
-        } else if (c === "toggle") run(this.fh.is_focused() ? "tabs-plus.fold" : "spaces-plus.focus"); // ⌘B: the last
-        else if (c === "back") back();
+        } else if (c === "back") back();
         cx.notify();
       }
     });
   }
 
+  // Folded to its heading, if it has one: with no chats, the saved fold (shared sidebar.folds) waits.
+  sectionFolded() { return this.rows.length > 0 && isFolded(shared("sidebar.folds"), "side-chats"); }
+
+  // Its heading was clicked. Folding gives back a keyboard that was here.
+  toggleSection() {
+    const fold = !this.sectionFolded();
+    setShared("sidebar.folds", withFold(shared("sidebar.folds"), "side-chats", fold));
+    if (fold && this.fh.is_focused()) back();
+  }
+
+  // Every way we take the keyboard here: folded, it opens first.
+  takeKeys() {
+    if (this.sectionFolded()) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "side-chats", false));
+    this.fh.focus();
+  }
+
   key(k, cx) {
     k = listKey(k); // h/j/k/l beside the arrows
     if (k === "ctrl-l" || k === "escape") return back();
+    if (["up", "down", "enter"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
     const i = this.rows.findIndex((r) => r.slot === this.cur);
     if (k === "up" || k === "down") {
       const j = Math.max(0, Math.min(this.rows.length - 1, i + (k === "up" ? -1 : 1)));
@@ -111,19 +127,20 @@ export default class SideChats extends View {
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
     if (this.ringed && shared("sidebar.keys") !== "side-chats") setShared("sidebar.keys", "side-chats"); // as Ports does
-    const hidden = folded();
-    if (this.ringed && !holdsKeys(rows.length, hidden)) back(); // its last chat ended, or the sidebar folded, while it had the keys
-    this.publish("side-chats.want", wantOf(rows.length, hidden));
+    const hidden = sidebarHidden(), folded = this.sectionFolded();
+    if (this.ringed && !holdsKeys(rows.length, hidden)) back(); // its last chat ended, or the sidebar was hidden, while it had the keys
+    this.publish("side-chats.want", wantOf(rows.length, hidden, folded));
     const root = v_flex().id("side-chats").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change((size) => this.publish("side-chats.h", Math.round(size.height / (settings().zoom ?? 1))))
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
     if (hidden || !rows.length) return root; // none: no section (lib wantOf)
-    const label = (extra) => h_flex().gap(6).items_center().text_size(12).text_color(t.dim)
-      .child(div().font_medium().child("Side chats")).child(extra);
+    const section = root
+      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center()
+        .child(foldTitle(t, { id: "side-chats-fold", label: "Side chats", count: rows.length, medium: true, folded, toggle: () => this.toggleSection() }))
+        .child(div().flex_1()).when(this.ringed && !folded, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ open"))));
+    if (folded) return section;
     const stack = find(layout(), "side-slots"), shownOnSide = !find(layout(), "panel")?.hidden && find(layout(), "panel-body")?.active === "side";
-    return root
-      .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).flex_none().items_center().child(label(String(rows.length)))
-        .child(div().flex_1()).when(this.ringed, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ open"))))
+    return section
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("side-chats-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
         .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W))))

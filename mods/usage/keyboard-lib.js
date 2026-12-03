@@ -12,25 +12,34 @@ export const overSignal = (open, went = false, at = Date.now()) => (open ? { at,
 // The state a copy starts from: back and over already there were meant for someone else. opened isn't marked seen:
 // Herdr makes a panel's copy when it's first shown, so the open that showed it comes just before (freshness and id
 // still decide).
+// shownAt: the last "sidebar.shown" (see decide) a list has seen, so a copy loaded after a show doesn't take it as new.
 export function seed(sig) {
-  return { openedAt: null, backAt: sig.back ?? null, ovAt: sig.over?.at ?? null, resume: false, prevHeld: !!sig.held };
+  return { openedAt: null, backAt: sig.back ?? null, ovAt: sig.over?.at ?? null, resume: false, prevHeld: !!sig.held, shownAt: sig.since ?? null };
 }
 
 // One frame: sig = { id, panel, shown, held, opened: {id, at}?, back: at?, over: {at, open, went?}? }.
 // Returns the next state and whether to focus: after ms, and "no-dialog" when the wiring must first check that no
 // dialog is open again (a menu closing straight into a confirm).
-//  - opened: tabs-plus opened this panel on purpose (⌘⇧E, its tab) -> take the keyboard.
+//  - opened: tabs-plus opened this panel, or showed this sidebar list, on purpose (⌘⇧E, its tab, ⌘B) -> take the keyboard.
 //  - back: a panel's own window or popup closed -> the side panel showing takes it (panels only).
 //  - over: a dialog took the keyboard from here (held the frame before it opened) and closed without moving you on.
-// A hidden panel neither acts on nor consumes opened/back: shown later, a fresh one still counts.
+// A hidden panel neither acts on nor consumes opened/back: shown later, a fresh one still counts. (A hidden list isn't
+// drawn, so it can't use one up either.)
+//  - since: shared "sidebar.shown", the time tabs-plus last showed the sidebar. A list not drawn while hidden missed
+//    what happened meanwhile (a dialog closing), so its first draw with a new value starts again from what is true now
+//    (seed), keeping openedAt so an `opened` in the same draw still counts. Panels ignore it.
 export function decide(state, sig, now) {
+  if (!sig.panel && (sig.since ?? null) !== state.shownAt) state = { ...seed(sig), openedAt: state.openedAt };
   let next = { ...state }, focus = null;
-  if (sig.panel && sig.shown) {
+  if (sig.shown) {
     const o = sig.opened;
     if (o && o.at !== state.openedAt) {
       next.openedAt = o.at;
-      if (o.id === sig.id && now - o.at < FRESH) focus = { after: 50, check: "none" };
+      // A list shown by ⌘B may find a dialog (the shortcuts list) holding the keyboard: it waits for none, as a return does.
+      if (o.id === sig.id && now - o.at < FRESH) focus = { after: 50, check: sig.panel ? "none" : "no-dialog" };
     }
+  }
+  if (sig.panel && sig.shown) {
     if (sig.back && sig.back !== state.backAt) {
       next.backAt = sig.back;
       if (now - sig.back < FRESH) focus ??= { after: 80, check: "none" };
@@ -50,5 +59,5 @@ export function decide(state, sig, now) {
 // After a dialog-return's wait found no dialog open again: the way back is used up.
 export const settle = (state) => ({ ...state, resume: false });
 
-// Vim keys in a list (the sidebar's have no text field): h/j/k/l as ←/↓/↑/→.
+// Vim keys in a list (Spaces' filter box is the sidebar's only text field; its keys never reach this): h/j/k/l as ←/↓/↑/→.
 export const listKey = (k) => ({ h: "left", j: "down", k: "up", l: "right" }[k] ?? k);

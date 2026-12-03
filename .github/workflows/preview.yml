@@ -1,0 +1,32 @@
+# scripts/preview.sh changes links in people's real Herdr home. Its tests take minutes, so they're not in check.yml and
+# run only when the script, its tests or this file changes. They use throwaway homes and a stand-in herdr-app, and need
+# only what the runners have: bash, python3 (3.9+) and git (2.36+). They open their own terminal.
+name: preview
+
+on:
+  push:
+    branches: [main]
+    paths: [scripts/preview.sh, scripts/preview.test.sh, .github/workflows/preview.yml]
+  pull_request:
+    paths: [scripts/preview.sh, scripts/preview.test.sh, .github/workflows/preview.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Preview script against throwaway homes
+        run: bash scripts/preview.test.sh

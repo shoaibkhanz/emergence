@@ -5,12 +5,12 @@
 //   render:        this.kb.tick(cx);
 //   command loop:  this.kb.command(c);   // Herdr's "focus" (pane.go, ctrl-h/l: mod.json focusable)
 // id: a panel's layout block id (tabs-plus's emergence.opened), or the mod's name for a sidebar list (panel: false, no shown).
-import { shared } from "herdr";
+import { shared, layout } from "herdr";
 import { seed, decide, settle, OVER } from "./keyboard-lib.js";
 export { listKey } from "./keyboard-lib.js"; // a mod imports everything from here
 
 const signals = (o) => ({ id: o.id, panel: !!o.panel, shown: o.shown?.() ?? true, held: o.held(),
-  opened: shared("emergence.opened"), back: shared("emergence.back"), over: shared(OVER) });
+  opened: shared("emergence.opened"), back: shared("emergence.back"), over: shared(OVER), since: shared("sidebar.shown") });
 
 export function holder(o) {
   let state = seed(signals(o));
@@ -31,3 +31,8 @@ export function holder(o) {
     command(c) { if (c === "focus") o.focus(); }, // Herdr's "focus": pane.go reached this focusable mod
   };
 }
+
+// Is the sidebar hidden? A hidden section isn't drawn, so its timers have no ring to keep up to date: they skip the redraw.
+// A layout with no sidebar node counts as showing.
+const hiddenIn = (n) => (n?.id === "sidebar" ? !!n.hidden : (n?.children ?? []).reduce((r, c) => r ?? hiddenIn(c), undefined));
+export const sidebarHidden = () => hiddenIn(layout()) ?? false;

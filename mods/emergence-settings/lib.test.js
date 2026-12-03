@@ -6,15 +6,21 @@ const OFFER = { names: { claude: "Claude Code", opencode: "OpenCode", codex: "Co
 const of = (store) => (k) => store[k];
 const row = (secs, id) => secs.flatMap((s) => s.rows).find((r) => r.id === id);
 
-test("sidebar, PRs and Library: each switch reads its shared key and writes the flip", () => {
+test("PRs and Library: each switch reads its shared key and writes the flip", () => {
   const off = sections(of({}), null);
-  expect(row(off, "sidebar.dots")).toMatchObject({ on: false, writes: [["sidebar.folded", "dots"]] });
   expect(row(off, "prs.split")).toMatchObject({ on: false, writes: [["pr-review.split", true]] });
   expect(row(off, "skills.big")).toMatchObject({ on: false, writes: [["skills.big", true], ["skills.wsize", null]] });
-  const on = sections(of({ "sidebar.folded": "dots", "pr-review.split": true, "skills.big": true }), null);
-  expect(row(on, "sidebar.dots")).toMatchObject({ on: true, writes: [["sidebar.folded", "rail"]] });
+  const on = sections(of({ "pr-review.split": true, "skills.big": true }), null);
   expect(row(on, "prs.split").writes).toEqual([["pr-review.split", false]]);
   expect(row(on, "skills.big").writes[0]).toEqual(["skills.big", false]);
+});
+
+test("the sidebar has no narrow size to choose: no sidebar.dots row, and an old saved sidebar.folded is neither read nor written", () => {
+  for (const saved of [undefined, "rail", "dots"]) {
+    const asked = [], secs = sections((k) => { asked.push(k); return { "sidebar.folded": saved }[k]; }, null), all = secs.flatMap((s) => s.rows);
+    expect(all.map((r) => r.id)).not.toContain("sidebar.dots");
+    expect([...asked, ...all.flatMap((r) => r.writes ?? []).map(([k]) => k)]).not.toContain("sidebar.folded");
+  }
 });
 
 test("side chats: a row per harness the side mod names; only installed, supported ones switch", () => {
@@ -48,7 +54,7 @@ test("side chats: a flip writes only supported harnesses, and side's decide foll
 
 test("toggles: the rows the keyboard walks, in drawn order", () => {
   const secs = sections(of({ "side.supported": OFFER }), { claude: true, opencode: true });
-  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "sidebar.dots", "tabs.names", "status.system", "prs.split", "skills.big", "side.claude", "side.opencode"]);
+  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "tabs.names", "status.system", "prs.split", "skills.big", "side.claude", "side.opencode"]);
 });
 
 test("sub-agent history: shown only once the Agents graph offers it; 1 day, 3 days or 1 week, a week unless chosen", () => {

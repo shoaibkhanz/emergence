@@ -19,6 +19,7 @@ export PATH="$t/bin:$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$t/gitconfig
 unset EMERGENCE_DIR HERDR_APP_HOME
 git config --global user.name test; git config --global user.email test@example.com
 git config --global init.defaultBranch main; git config --global advice.detachedHead false
+git config --global maintenance.auto false; git config --global gc.auto 0 # nothing runs in the background after a commit or a fetch
 git config --global "url.$t/origin.git.insteadOf" https://github.com/shoaibkhanz/emergence
 (cd "$here" && git ls-files -co --exclude-standard -z | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$t/src"
 git -C "$t/src" init -q; git -C "$t/src" add -A; git -C "$t/src" commit -qm base
@@ -83,6 +84,14 @@ is "$keys" layout:emergence cmd-shift-j -;        is "$keys" layout:emergence cm
 is "$keys" mod:ports ctrl-k inbox.focus;          is "$keys" mod:side-chats ctrl-k ports.up        # Side chats moved after Ports
 is "$keys" mod:side-chats ctrl-j -                                                                   # an action we no longer bind goes too
 echo "$out" | grep -q 'skip .*cmd-e' || fail "a skipped key isn't reported"
+
+# 4b. cmd-alt-b (it went with the sidebar's narrow sizes) goes while it's still ours; a cmd-alt-b of their own stays.
+for action in tabs-plus.thinner space.next; do
+  mkdir "$t/$action"; echo "{ \"layout:emergence\": { \"cmd-alt-b\": \"$action\" } }" > "$t/$action/keys.json"
+  HERDR_APP_HOME="$t/$action" bash "$clone/install.sh" >/dev/null 2>&1
+done
+is "$t/tabs-plus.thinner/keys.json" layout:emergence cmd-alt-b -
+is "$t/space.next/keys.json" layout:emergence cmd-alt-b space.next
 
 # 5. A keys.json that isn't JSON stops the install with its name, untouched.
 echo '{ oops' > "$t/dotfiles/keys.json"

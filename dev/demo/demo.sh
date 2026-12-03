@@ -28,6 +28,17 @@ safe() {
   demo "$@"
 }
 h() { safe herdr-app do "$@" >/dev/null; }
+# Wait that long for something to load or be drawn. Herdr doesn't draw a covered window, so a panel would only start
+# loading when its picture is taken. Any picture makes it draw, so take one about twice a second; a failed one is
+# harmless (its error shows). The pause leaves room for the time a picture takes.
+nap() { # nap <seconds>
+  local end pause
+  end="$(python3 -c 'import sys,time; print(time.time() + float(sys.argv[1]))' "$1")"
+  while pause="$(python3 -c 'import sys,time; left = float(sys.argv[1]) - time.time(); print(min(left, 0.3)); sys.exit(left <= 0)' "$end")"; do
+    safe herdr-app shot "$D/nap.png" >/dev/null
+    sleep "$pause"
+  done
+}
 place() { python3 -c "import json,sys; print(json.load(open('$D/places.json'))[sys.argv[1]])" "$1"; }
 space() { safe herdr-app ls | python3 -c "import json,sys; print(next(s['id'] for s in json.load(sys.stdin)['spaces'] if s['name']==sys.argv[1]))" "$1"; }
 term() { safe hc ls --json | python3 -c "
@@ -64,39 +75,39 @@ up() {
   agent tax-rounding tax codex done "Fix tax rounding" tax
   agent payments-api limits claude blocked "Add rate limits" limits
   agent docs-site docs opencode idle "Rewrite the quick start" docs
-  sleep 16; h space.select --id "$(space checkout)"; sleep 3
+  nap 16; h space.select --id "$(space checkout)"; nap 3
   safe herdr-app status | python3 -c "import json,sys; d=json.load(sys.stdin); print('demo: up,', d['layout'], 'errors', d['errors'], 'overlays', d['overlays'])"
 }
 
 shot() { safe herdr-app shot "$D/shots/$1.png" >/dev/null; }
-panel() { h layout.show --id panel; h layout.resize --id panel --px "$2"; h layout.select --stack panel-body --child "$1"; sleep "${3:-5}"; }
+panel() { h layout.show --id panel; h layout.resize --id panel --px "$2"; h layout.select --stack panel-body --child "$1"; nap "${3:-5}"; }
 details() { # details <tab>: the sub-agent's dialog
   drive "[[\"open\",{\"mod\":\"agent-graph\",\"kind\":\"window\",\"key\":\"agent-details\",\"width\":1000,\"height\":0.9,\"props\":{\"detail\":{\"session\":\"$(place session)\",\"harness\":\"claude\",\"top\":\"$(place checkout)\",\"id\":\"demoaddr02\"},\"owner\":\"$(term acme-shop-checkout)\",\"ownerName\":\"Checkout flow redesign\",\"name\":\"Add address validation\",\"sub\":null,\"panel\":false,\"tab\":\"$1\"}}]]"
-  sleep 5; shot "details-$1"; drive '[["close"]]'; sleep 1.5
+  nap 5; shot "details-$1"; drive '[["close"]]'; sleep 1.5
 }
 shoot() {
   local v
   mkdir -p "$D/shots"
   safe python3 "$here/dev/demo/subagents.py" "$(place session)" "$(place checkout | tr '/.' '--')" "$(place checkout)" >/dev/null # its times are from now
-  h space.select --id "$(space checkout)"; h layout.hide --id panel; sleep 4; shot window
+  h space.select --id "$(space checkout)"; h layout.hide --id panel; nap 4; shot window
   panel graph 800 12; shot agents; h layout.hide --id panel; sleep 1
   for v in overview files; do details "$v"; done
   drive '[["shared","demo.step",true]]'; sleep 0.5; details steps; drive '[["shared","demo.step",null]]'
   for v in "" "needs you"; do
-    drive "[[\"shared\",\"demo.jump\",\"$v\"]]"; sleep 0.5; h mod.open --name jump; sleep 3; shot "jump${v:+-needs-you}"; h mod.open --name jump; sleep 1
+    drive "[[\"shared\",\"demo.jump\",\"$v\"]]"; sleep 0.5; h mod.open --name jump; nap 3; shot "jump${v:+-needs-you}"; h mod.open --name jump; sleep 1
   done
-  h mod.open --name emergence-settings; sleep 2.5; shot settings; h mod.open --name emergence-settings; sleep 1
-  h layout.switch --name main; sleep 1.5; h layout.switch --name emergence; sleep 6 # so the cursor starts on the checkout worktree
+  h mod.open --name emergence-settings; nap 2.5; shot settings; h mod.open --name emergence-settings; sleep 1
+  h layout.switch --name main; sleep 1.5; h layout.switch --name emergence; nap 6 # so the cursor starts on the checkout worktree
   for v in cpu mem disk; do
     drive "[[\"open\",{\"mod\":\"status-plus\",\"kind\":\"window\",\"key\":\"status-popup\",\"width\":560,\"height\":640,\"props\":{\"popup\":true,\"tab\":\"$v\"}}]]"
-    sleep 12; shot "system-$v"; drive '[["close"]]'; sleep 1.5
+    nap 12; shot "system-$v"; drive '[["close"]]'; sleep 1.5
   done
   h spaces-plus.focus; sleep 1.5; shot sidebar-open; h pane.focus --terminal "$(term acme-shop-checkout)"; sleep 1
-  for v in rail dots; do h tabs-plus.thinner; sleep 2.5; shot "sidebar-$v"; done; h tabs-plus.thinner; sleep 2
+  h tabs-plus.hide; nap 2.5; shot sidebar-hidden; h tabs-plus.show; nap 2
   h pane.focus --terminal "$(term acme-shop-checkout)"
   safe python3 -B "$C/mods/side/host.py" send side-1 "$H/data/side/slots" "$(python3 -c 'import json,sys; print(json.dumps({"argv": sys.argv[2:], "cwd": sys.argv[1], "intro": ""}))' "$(place checkout)" "$D/bin/demo-agent" claude idle "Side chat" "$D/screens/side")"
   drive "[[\"shared\",\"side.tabs\",{\"side-1\":{\"harness\":\"claude\",\"label\":\"Claude Code · acme-shop-checkout\",\"from\":\"feat/checkout\",\"agent\":\"$(term acme-shop-checkout)\",\"at\":$(date +%s)000}}]]"
-  sleep 3; panel side 640 1; h layout.select --stack side-slots --child side-1; h layout.show --id side-slots; h pane.focus --terminal side-1; sleep 15; shot side
+  nap 3; panel side 640 1; h layout.select --stack side-slots --child side-1; h layout.show --id side-slots; h pane.focus --terminal side-1; nap 15; shot side
   h pane.focus --terminal "$(term acme-shop-checkout)"; safe python3 -B "$C/mods/side/host.py" stop side-1 "$H/data/side/slots"; sleep 3
   h app.zoom_reset; sleep 1 # these hold more: at 100%
   for v in overview compare output harnesses skills rhythm; do drive "[[\"shared\",\"demo.usage\",\"$v\"]]"; panel usage 1020; shot "usage-$v"; done

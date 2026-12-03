@@ -294,13 +294,13 @@ export function sortServers(list) {
 
 export const ROW_H = 30, HEADER_H = 41, EMPTY_H = 32, MAX_ROWS = 5, FOOT_H = 32;
 
-// The block's height: Ports' rows, then the sidebar's last row, "Working N" (FOOT_H). A function of the row count
-// only, so it can't chase Inbox's fitSpaces in a resize loop.
-export const blockHeight = (rows, folded, error = false) => // no ports: Working alone; an error takes the rows' place, on one line
-  folded ? 0 : (error ? EMPTY_H : rows ? HEADER_H + Math.min(rows, MAX_ROWS) * ROW_H : 0) + FOOT_H;
+// The block's height: Ports' rows (folded: only its heading), then the sidebar's last row, "Working N" (FOOT_H). Never
+// a function of a measured size, so it can't chase Inbox's fitSpaces in a resize loop.
+export const blockHeight = (rows, hidden, error = false, folded = false) => // no ports: Working alone; an error takes the rows' place, on one line
+  hidden ? 0 : (error ? EMPTY_H : rows ? HEADER_H + (folded ? 0 : Math.min(rows, MAX_ROWS) * ROW_H) : 0) + FOOT_H;
 
 // Sub-agents an agent started itself (`hc run --bg`): no tab, so agents() misses them, but a working one still counts
-// in "Working N". A copy of mods/inbox/lib.js subAgents (mods don't import across folders), kept identical.
+// in "Working N". A copy of shared/waiting.js subAgents, kept identical.
 export const subAgents = (terminals, known) => terminals
   .filter((x) => x.state === "live" && x.parent && (x.program?.agent || x.report) && !known.has(x.address))
   .map((x) => ({ address: x.address, status: x.status === "error" ? "blocked" : x.status, program: x.program, title: x.title || x.name,
