@@ -382,6 +382,21 @@ class ReadTest(unittest.TestCase):
             out = context.read({"harness": "claude", "pid": 1}, self.env)  # not in its environment: Herdr's doesn't count
             self.assertEqual((out["point"], out["set_by"]), (367000, "autoCompactWindow in ~/.claude/settings.json"))
 
+    def test_a_pane_parked_on_a_background_session_reads_that_session_as_the_agents_list_does(self):
+        sessions = os.path.join(self.home, ".claude", "sessions")
+        jl(os.path.join(sessions, "300.json"), [{"sessionId": "own", "parkedJobId": "job-1"}])
+        jl(os.path.join(sessions, "310.json"), [{"kind": "bg", "jobId": "job-1", "pid": 310, "sessionId": "bgs"}])
+        jl(os.path.join(self.home, ".claude", "projects", "p", "own.jsonl"), [claude_turn(182000)])
+        jl(os.path.join(self.home, ".claude", "projects", "p", "bgs.jsonl"), [claude_turn(50000)])
+        claude_files(self.home, {}, 1000000)
+        calls, live = [], {300, 310}
+        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (1, ""),
+                       procs=lambda pid: [side.Proc(pid, ["claude"])] if pid in live else [])
+        self.assertEqual(context.read({"harness": "claude", "pid": 300}, env)["used"], 50000)
+        self.assertEqual(calls[-1][-1], "310")  # its env var is the background session's process's
+        live.discard(310)  # that session's process is gone: the pane's own
+        self.assertEqual(context.read({"harness": "claude", "pid": 300}, env)["used"], 182000)
+
     def test_omp_name_is_the_id_without_its_provider(self):
         self.env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["omp"], "ttys009")])
         jl(os.path.join(self.home, "s.jsonl"), [omp_turn(9000)])

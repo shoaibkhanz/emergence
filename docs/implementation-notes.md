@@ -821,8 +821,8 @@ Codex, and the field names come from a finished 0.169.1 rollout. `CODEX_HOME` an
 session is known only when pi was started with `--session`; otherwise `ctx –`, never the folder's newest file. pi's
 window comes from the pi-ai model list beside the `pi` on PATH; custom models (`~/.pi/agent/models.json`, which holds
 keys) aren't read, so they show the used figure alone. Codex's and pi's figures stay at the last request's until
-the agent replies after a compaction. Not tested: whether `~/.claude/sessions/<pid>.json` follows `/clear` and
-`/resume`. The bar reads again when the focused terminal changes, checked every 500 ms; a panel or mod pane (no
+the agent replies after a compaction. A Claude Code pane parked on a background session (`parkedJobId`) reads that
+session, as the Agents list does. Not tested: whether `~/.claude/sessions/<pid>.json` follows `/clear` and `/resume`. The bar reads again when the focused terminal changes, checked every 500 ms; a panel or mod pane (no
 terminal) keeps the last figure. pi's `compaction.enabled: false` drops the line and says so; Claude Code's
 `autoCompactEnabled: false` and omp's `compaction.enabled: false` aren't read yet: the line is still drawn where it
 would compact.

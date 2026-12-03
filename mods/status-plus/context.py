@@ -33,6 +33,7 @@ KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"comp
         "codex": (b"token_count", b"turn_context")}
 PI_RESERVE = 16384  # pi's default compaction.reserveTokens
 SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude Code session id: a path part, never a path
+JOB_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")  # a background job's (its form isn't documented): only ever compared
 
 
 def backwards(path: str, chunk: int = CHUNK, limit: int = LIMIT):
@@ -374,13 +375,29 @@ def pi_point(home: str, cwd, window) -> tuple:
     return window - PI_RESERVE, f"pi's default, {PI_RESERVE // 1000}k below the window"
 
 
+def background_session(job, env) -> tuple | None:
+    """(sessionId, pid) of the background session that has this job (a record's parkedJobId), else None: only one
+    running "bg" record with that jobId, under its own pid. Claude Code's own fields, undocumented; agent-graph's
+    adapters/claude.py reads them the same way."""
+    if not isinstance(job, str) or not JOB_ID.fullmatch(job):
+        return None
+    found = [(f, r) for f in glob.glob(os.path.join(env.home, ".claude", "sessions", "*.json"))
+             if (r := _json(f)).get("kind") == "bg" and r.get("jobId") == job]
+    if len(found) != 1:
+        return None
+    f, r = found[0]
+    pid, sid = r.get("pid"), r.get("sessionId")
+    good = type(pid) is int and os.path.basename(f) == f"{pid}.json" and isinstance(sid, str) and SESSION_ID.match(sid)
+    return (sid, pid) if good and any(p.pid == pid for p in env.procs(pid)) else None
+
+
 def claude_owner(pid, env) -> tuple:
-    """(session id, the pid it belongs to) of the Claude Code under this pid, from ~/.claude/sessions/<pid>.json, or
-    (None, None)."""
+    """(session id, the pid it belongs to) the Claude Code under this pid shows: the background session it's parked on,
+    else its own (~/.claude/sessions/<pid>.json); (None, None) without one."""
     for p in env.procs(int(pid)):
         own = _json(os.path.join(env.home, ".claude", "sessions", f"{p.pid}.json"))
         if own:
-            return own.get("sessionId"), p.pid
+            return background_session(own.get("parkedJobId"), env) or (own.get("sessionId"), p.pid)
     return None, None
 
 
