@@ -58,6 +58,8 @@ Finished sub-agents fold into "4 earlier sub-agents"; ← / → or the chevrons 
 switches the view. In the list, each Claude Code and omp agent also shows its context: the status bar's meter in small,
 and how far it is to compacting (`69%`). Click an agent to jump to it, a PR to review it.
 
+![The Agents list: each agent row shows a small context meter and the percentage to compacting](docs/images/agents-list.png)
+
 <table>
 <tr>
 <td width="50%"><img src="docs/images/subagent-overview.png" alt="A sub-agent's overview"><br><b>Overview.</b> Its task, result, time, tokens and cost.</td>
@@ -299,6 +301,8 @@ window, with a line where it compacts, and `182k / ~367k`: the tokens of the las
 the window, on a wide bar). Claude Code's point is an estimate (`~`). Amber from 80% of the point, red from 95% (amber
 only, for an estimate). Click it for the details: the tokens used, large, over a thin bar of the window, a tick where it
 compacts, and which setting in which file put it there.
+
+![The right end of the status bar: the model, the context meter with its compaction line, and 254k / ~367k, then CPU, memory and disk](docs/images/status-context.png)
 
 ![The context popup: 254k tokens used of about 367k before it compacts, the window bar with its tick, and the setting that put it there](docs/images/context.png)
 
