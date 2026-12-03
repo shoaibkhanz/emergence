@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample,
   localTerminals, chainOwner, byAgent, visibleAgents, topProcs, level, segments, fmtBytes,
-  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments } from "./lib.js";
+  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail } from "./lib.js";
 import { VM_STAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
 test("parseVmStat + memUsed: (active + wired + compressor) pages at the stated page size", () => {
@@ -237,4 +237,15 @@ test("barSegments: context first, each behind its own switch; kept while a panel
   const a = { ...OMP, used: 72800 }, b = { ...OMP, used: 72600 };
   expect(sig(a)).not.toBe(sig(b)); // same text, one dot fewer lit
   expect(ctxSegment(a, 1200).text).toBe(ctxSegment(b, 1200).text);
+});
+
+test("ctxDetail: the popup's header, a 25 × 8 grid of the window cut at the point, and its rows", () => {
+  const set_by = "modelSettings.claude-opus-5-5.autoCompactWindow in ~/.claude/settings.json";
+  expect(ctxDetail({ ...CLAUDE, set_by })).toMatchObject({ title: "Claude Code", model: "claude-opus-5-5", level: "ok", line: 9, lit: 36,
+    rows: [["Window", "1M"], ["Used", "182k"], ["Compacts at", "about 367k (37%)"], ["Until it compacts", "about 185k"], ["Set by", set_by]] });
+  expect(ctxDetail({ ...OMP, set_by: "omp's default" })).toMatchObject({ title: "omp", line: 5, lit: 10,
+    rows: [["Window", "872k"], ["Used", "44k"], ["Compacts at", "174k (20%)"], ["Until it compacts", "130k"], ["Set by", "omp's default"]] });
+  expect(ctxDetail({ ...OMP, used: 200000 })).toMatchObject({ level: "crit", rows: expect.arrayContaining([["Until it compacts", "0k"]]) });
+  expect(ctxDetail({ ...CLAUDE, point: null, window: null, model: null })).toMatchObject({ model: "model unknown", lit: 0, line: null,
+    rows: [["Window", "unknown"], ["Used", "182k"], ["Compacts at", "unknown"], ["Until it compacts", "unknown"], ["Set by", "unknown"]] });
 });

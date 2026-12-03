@@ -1,11 +1,13 @@
 // The status bar: Herdr 0.1.15's workspace-status (MIT), plus on the right the focused agent's context (its name, a dot
-// meter and used / where it compacts, from context.py) and this Mac's CPU, memory, disk and (on battery) battery, these
-// four each opening the System popup (popup.js, this mod opened as a popup) on its tab. lib.js parses and decides; this
+// meter and used / where it compacts, from context.py; a click or the command `status-plus.context` opens the context
+// popup) and this Mac's CPU, memory, disk and (on battery) battery, these four each opening the System popup
+// (popup.js, this mod opened as a popup) on its tab. lib.js parses and decides; this
 // file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared, focused, terminals, appHome } from "herdr";
+import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared, focused, terminals, appHome,
+  nextCommand } from "herdr";
 import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
 
 const FAST_MS = 5000; // ps, vm_stat, sysctl; the agent's context
@@ -17,6 +19,16 @@ const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "ba
 const TIP = { cpu: "CPU, last 10 s. Click for who's using it", mem: "Memory used of total; its colour follows memory pressure",
   disk: "Free space on your home volume", battery: "Battery" };
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
+const CTX_POPUP = { width: 560, claude: 310, omp: 240 }; // Claude's has the row of stops
+
+// A context meter's dots (s: { lit, line }): cols × rows, filled column by column, cut by a line before column
+// s.line; unlit dots past it are fainter.
+export function meter(t, s, ink, { cols, rows, size, gap }) {
+  const dot = (i, past) => div().size(size).rounded(size / 2).bg(i < s.lit ? ink : t.border).when(past && i >= s.lit, (el) => el.opacity(0.5));
+  return h_flex().gap(gap).items_center().children(Array.from({ length: cols }, (_, col) => [
+    ...(col === s.line ? [div().w(1).h(rows * size + (rows - 1) * gap + 4).mx(2).bg(t.foreground)] : []),
+    v_flex().gap(gap).children(Array.from({ length: rows }, (_, row) => dot(col * rows + row, s.line != null && col >= s.line)))]).flat());
+}
 
 // A command's stdout, or null when it's missing, failed or timed out (that number then isn't shown).
 async function run_(cmd, args) {
@@ -51,6 +63,17 @@ export class Bar {
     cx.timer.every(SLOW_MS, (cx) => this.slow(cx));
     cx.timer.every(FAST_MS, (cx) => this.context(cx));
     cx.timer.every(FOCUS_MS, (cx) => this.watch(cx));
+    cx.spawn(async () => {
+      for (;;) if (await nextCommand() === "context") this.openContext();
+    });
+  }
+
+  // The context popup, for the answer the bar shows (none when it shows none, or "–").
+  openContext() {
+    const segs = this.segs(), answer = this.ctx?.answer;
+    if (!segs.some((s) => s.id === "ctx") || !answer || answer.error) return;
+    openOverlay({ mod: "status-plus", kind: "window", key: "context-popup", width: CTX_POPUP.width, height: CTX_POPUP[answer.harness],
+      props: { popup: "context", answer } });
   }
 
   // The focused terminal's context, kept with that terminal; with a panel or mod pane (no terminal) focused, the last
@@ -146,14 +169,11 @@ export class Bar {
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     const ink = { ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim };
     const segs = this.segs();
-    const dot = (s, i, past) => div().size(3).rounded(1.5).bg(i < s.lit ? ink[s.level] : t.border).when(past && i >= s.lit, (el) => el.opacity(0.5));
-    const dots = (s) => h_flex().gap(2).items_center().children(Array.from({ length: CTX_DOTS / 2 }, (_, col) => [
-      ...(col === s.line ? [div().w(1).h(12).mx(2).bg(t.foreground)] : []),
-      v_flex().gap(2).children([0, 1].map((row) => dot(s, col * 2 + row, s.line != null && col >= s.line)))]).flat());
     const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
       .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])
       .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id)))
-      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), dots(s)]
+      .when(s.id === "ctx" && s.level !== "off", (el) => el.cursor_pointer().on_click(() => this.openContext()))
+      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), meter(t, s, ink[s.level], { cols: CTX_DOTS / 2, rows: 2, size: 3, gap: 2 })]
         : [svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)])
       .child(div().child(s.text))
       .children(s.of ? [div().text_color(t.dim).child(s.of)] : []);

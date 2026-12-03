@@ -188,12 +188,13 @@ export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by
 export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
 const kTok = (n) => { const k = Math.round(n / 1000); return k >= 1000 ? `${+(k / 1000).toFixed(1)}M` : `${k}k`; };
 
-// The meter: with the window known, the dots stand for it and `line` is the column the point falls before (always
-// 1–15 so it shows). The dots before it light by used / point, the last only at the point; those after it, by how far
-// used is into the rest of the window. Without a window, all 32 dots stand for the point.
-function ctxDots(used, point, window) {
-  if (!window) return { lit: Math.min(CTX_DOTS, Math.round(CTX_DOTS * used / point)), line: null };
-  const line = Math.min(15, Math.max(1, Math.round(16 * point / window))), before = 2 * line, after = CTX_DOTS - before;
+// The meter: with the window known, the dots stand for it and `line` is the column the point falls before (never the
+// first or last, so it shows). The dots before it light by used / point, the last only at the point; those after it,
+// by how far used is into the rest of the window. Without a window, all the dots stand for the point.
+function ctxDots(used, point, window, cols = CTX_DOTS / 2, rows = 2) {
+  const dots = cols * rows;
+  if (!window) return { lit: Math.min(dots, Math.round(dots * used / point)), line: null };
+  const line = Math.min(cols - 1, Math.max(1, Math.round(cols * point / window))), before = rows * line, after = dots - before;
   const lit = used < point ? Math.min(before - 1, Math.round(before * used / point))
     : before + Math.min(after, Math.round(after * (used - point) / Math.max(1, window - point)));
   return { lit, line };
@@ -214,6 +215,20 @@ export function ctxSegment(c, width) {
     of: win && width >= WIDE ? `of ${win}` : undefined,
     level: share >= 0.95 && !c.estimate ? "crit" : share >= 0.8 ? "warn" : "ok",
     tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${about}. ${name}, ${c.model ?? "model unknown"}. Compacts at ${point}${win ? ` of a ${win} window` : ""}: ${c.source}` };
+}
+
+const CTX_TITLES = { claude: "Claude Code", omp: "omp" };
+export const CTX_GRID = { cols: 25, rows: 8 }; // the popup's grid: 200 dots, each half a percent of the window
+
+// context.py's answer -> the context popup: the agent and model, the grid (the bar's rules and colours) and its rows.
+export function ctxDetail(c) {
+  const about = c.estimate ? "about " : "", known = (v) => (c.point ? v : "unknown");
+  const share = c.window ? ` (${Math.round(100 * c.point / c.window)}%)` : "";
+  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level,
+    ...(c.point ? ctxDots(c.used, c.point, c.window, CTX_GRID.cols, CTX_GRID.rows) : { lit: 0, line: null }),
+    rows: [["Window", c.window ? kTok(c.window) : "unknown"], ["Used", kTok(c.used)],
+      ["Compacts at", known(`${about}${kTok(c.point)}${share}`)], ["Until it compacts", known(`${about}${kTok(Math.max(0, c.point - c.used))}`)],
+      ["Set by", c.set_by ?? "unknown"]] };
 }
 
 // The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or
