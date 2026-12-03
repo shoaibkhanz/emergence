@@ -242,6 +242,16 @@ test("overlaps: two live agents or running sub-agents with the same uncommitted 
   expect(conflictsOf(ov, (id) => id.startsWith("t1"))).toEqual(["a.js"]);
 });
 
+test("overlaps: an ended agent is not a live writer, but its running sub-agents are", () => {
+  const who = (scan) => [...overlaps(scan, NOW).values()].map((o) => o.who);
+  const live = { edited: [ed("a.js", 1)] };
+  expect(who({ t1: live, "ended:s1": { edited: [ed("a.js", 2)] } })).toEqual([]);
+  expect(who({ t1: live, t2: { edited: [ed("a.js", 2)] } })).toEqual([["t1", "t2"]]);
+  expect(who({ t1: live, "ended:s1": { edited: [], subagents: [SUB("y", true, [ed("a.js", 2)])] } })).toEqual([["t1", "ended:s1#y"]]);
+  expect(who({ t1: live, "ended:s1": { edited: [], subagents: [SUB("y", false, [ed("a.js", 2)])] } })).toEqual([]);
+  expect(who({ "ended:s1": { edited: [ed("a.js", 1)] }, "ended:s2": { edited: [ed("a.js", 2)] } })).toEqual([]);
+});
+
 // Tool calls and cost: formatting, sums up the tree, history, folding.
 test("money and tokens: short, and never more precise than they need to be", () => {
   expect([0.42, 3.4, 9.1, 12.4, 999.4, 1234, 15400].map(money)).toEqual(["$0.42", "$3.40", "$9.10", "$12", "$999", "$1.2k", "$15k"]);
@@ -516,6 +526,28 @@ test("subRequests / detailRequest: an ended agent is asked about by its session,
   expect(subRequests([], () => null, sessions)).toEqual([{ address: "ended:S1", session: "S1", harness: "claude", top: "/r", kind: "api" }]);
   const owner = { id: "ended:S1", machine: null, harness: "claude", session: "S1", top: "/r", pid: null };
   expect(detailRequest({ sub: { id: "a1" }, owner: "ended:S1" }, [owner], () => "/x")).toEqual({ session: "S1", harness: "claude", top: "/r", id: "a1" });
+});
+
+test("a terminal that shows a background session, then its own again: each keeps its sub-agents, details and cost, once", () => {
+  const DAY = 86_400_000, now = 10 * DAY, since = now - 7 * DAY, top = () => "/r";
+  const items = [{ id: "t1", agent: true, pid: 5, machine: null, harness: "claude", cwd: "/r", name: "x" }];
+  const read = (session, id, cost, costKind) => ({ session, cost, costKind, tokens: 1, subagents: [{ id, title: id, finishedAt: now }] });
+  const A = read("SA", "a1", 1, "api"), B = read("SB", "b1", 2, "estimate");
+  const look = (sessions, scan) => {
+    const all = [...items, ...endedItems(sessions, scan, since)];
+    const open = subItems(all, scan, since).filter((s) => s.sub).map((s) => detailRequest(s, all, top));
+    return { open, cost: metered(all, scan).reduce((sum, i) => sum + (i.m?.cost ?? 0), 0) };
+  };
+  const live = (id) => ({ pid: 5, harness: "claude", top: "/r", id }), ended = (session, id) => ({ session, harness: "claude", top: "/r", id });
+  const own = trackSessions({}, items, { t1: A }, top, now, since).sessions;
+  const shown = trackSessions(own, items, { t1: B }, top, now + 1, since);
+  expect([shown.save, shown.sessions.SA.endedAt, shown.sessions.SB.endedAt]).toEqual([true, now + 1, null]);
+  expect(subRequests(items, top, shown.sessions)[1]).toEqual({ address: "ended:SA", session: "SA", harness: "claude", top: "/r", kind: "api" });
+  expect(look(shown.sessions, { t1: B, "ended:SA": A })).toEqual({ open: [live("b1"), ended("SA", "a1")], cost: 3 });
+  const back = trackSessions(shown.sessions, items, { t1: A, "ended:SA": A }, top, now + 2, since); // asked before it was back
+  expect([back.save, back.sessions.SA.endedAt, back.sessions.SB.endedAt]).toEqual([true, null, now + 2]);
+  expect(look(back.sessions, { t1: A, "ended:SA": A })).toEqual({ open: [live("a1")], cost: 1 }); // once; SB's come with the next read
+  expect(look(back.sessions, { t1: A, "ended:SB": B })).toEqual({ open: [live("a1"), ended("SB", "b1")], cost: 3 });
 });
 
 import { foldMarkdown } from "./lib.js";
