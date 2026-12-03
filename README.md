@@ -116,8 +116,8 @@ first one's conversation. Nothing you type there reaches the original.
 The **Git** button opens three tabs: **Changes**, **Git log** and **Pull requests**. `⌘⇧R` goes to Pull requests and
 `⌘⇧G` to Changes; pressed on its own tab, the key closes the panel.
 
-**Changes** shows a worktree's uncommitted files and their diffs, with find (`⌘F`). The picker at the top switches
-worktree and says who's working in each.
+**Changes** shows the focused terminal's worktree's uncommitted files and their diffs, with find (`⌘F`). The picker at
+the top switches worktree and says who's working in each.
 
 ![The Git log: every branch, worktree and tag of the repo in one tree, with a row for each worktree's uncommitted changes](docs/images/git-log.png)
 
@@ -125,11 +125,12 @@ worktree and says who's working in each.
 (**Load 1,000 more**).
 - A dashed "Uncommitted changes, N files" row shows each worktree's uncommitted work and its agent; click it for
   Changes.
-- Labels mark branches, tags, open pull requests, the pull request a commit was merged as, and "Not pushed". A small
+- Labels mark branches, tags, open pull requests, the pull request a commit was merged as (GitHub only), and "Not pushed". A small
   robot marks commits an agent co-authored.
 - Filter by **Branch**, **Author** (or **With an agent**), **Date** and **Path**, or type text or a commit ID and **Go to** it.
 - Pick a commit for its message, authors, branches and changes, with a **Conflicts** view for a hand-fixed merge. Copy
-  its ID, open it on GitHub or GitLab, or compare it with your files.
+  its ID, open it on GitHub or GitLab, or compare it with your files. In a wide panel (usually **Full size**), the picked
+  file gets its own column.
 - Its own window (⤢) lists each worktree and branch, how far behind the default branch it is, and which would conflict.
 
 **Pull requests** compares two branches you pick (`branch ▾ vs main ▾`; the branch you're on includes its uncommitted
@@ -149,7 +150,7 @@ Wider panels show more at once. Changes and Git log are read-only and work witho
 ### Usage (⌘⇧U)
 
 Cost and output across omp, Claude Code, Codex, OpenCode and pi, from their local logs and your git history, for any
-period. Drag across a chart and every number follows the pick. **Skills** shows how often each skill is used and how
+period. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
 its sessions compare with sessions without it, by harness, model and category.
 
 <table>
@@ -203,8 +204,8 @@ one searchable list that shows where each lives.
 
 A focused section's heading names the keys for the selected row, such as **← delete → archive**.
 
-- **Show or hide it**: `⌘B`, or the button in its top row. While it's hidden, the tab bar says "1 needs you" when an
-  agent is stuck; click that or press `⌘⇧I` for the Inbox.
+- **Show or hide it**: `⌘B`, or the button in its top row. While it's hidden, the tab bar has a button to show it, and
+  says "1 needs you" when an agent is stuck; click that or press `⌘⇧I` for the Inbox.
 - **Fold a section**: click its heading. Folds are remembered.
 - **Spaces**: every worktree under its repo, with ↑/↓ commits and agent status. Worktrees with no open space fold into
   **Other worktrees**, whose **Clean up…** ticks the merged ones for a bulk delete.
@@ -216,8 +217,8 @@ A focused section's heading names the keys for the selected row, such as **← d
     why; only the red **Delete all N permanently** removes those.
   - Deleting a worktree also deletes its git-ignored files, such as `.env`, even when it says "clean".
 - **Find a space**: point at the Spaces heading for **Filter**, **Show the current space**, **Expand all** and
-  **Collapse all**. While the filter box is open, ← and → don't delete or archive; right-click and **Clean up…**
-  still can.
+  **Collapse all**. While the filter box is open, ← and → don't delete or archive; right-click and clicking
+  **Clean up…** still can.
 - **See a branch's Git state**: point at a space or worktree for a card: what's to push or pull, what's not committed,
   how far behind main it is, whether it would conflict with main, and what its agent is on.
 
@@ -236,7 +237,7 @@ A focused section's heading names the keys for the selected row, such as **← d
 <img src="docs/images/settings.png" alt="Emergence settings" width="400">
 
 Every Emergence setting in one dialog, saved as you change it: sub-agent history, the Agents graph's background (four
-kinds of dots, graph paper, topographic lines or none) and grain, which sidebar sections show and whether they keep
+kinds of dots, graph paper, topographic lines or none), its strength and grain, which sidebar sections show and whether they keep
 dragged heights, panel button names, the status bar's stats and context, side-by-side diffs, the Library's window
 size, and the harnesses a side chat opens for.
 
@@ -250,12 +251,13 @@ size, and the harnesses a side chat opens for.
 </tr>
 </table>
 
-CPU, memory, free disk and battery, amber or red when high. Click one for **System**: what each agent and the top
-processes use, and on Disk the size of every worktree.
+CPU, memory, free disk and (on battery) battery, amber or red when high. Click one for **System**: what each agent and
+the top processes use (click an agent to go to it, or a port chip for its card), and on Disk the size of every
+worktree.
 
 Before them, the focused agent's model and context (Claude Code, omp, Codex, pi): a meter with a line where it
-compacts, and `182k / ~367k`, the tokens used against that point (`~` is an estimate). Amber from 80%, red from 95%.
-Click it to see which setting puts the compaction point there.
+compacts, and `182k / ~367k`, the tokens used against that point (`~` is an estimate). Amber from 80%, red from 95%;
+an estimate stays amber. Click it to see which setting puts the compaction point there.
 
 ![The right end of the status bar: the model, the context meter with its compaction line, and 254k / ~367k, then CPU, memory and disk](docs/images/status-context.png)
 
@@ -268,7 +270,8 @@ is optional: choose it in Herdr's settings, or run `herdr-app do app.theme --nam
 
 ## Keys
 
-Added without replacing yours. All but `⌘E` work only in the `emergence` layout. `⌘⇧/` lists them all.
+Added without replacing yours. All but `⌘E` work only in the `emergence` layout. `⌘⇧/` (or the tab bar's keyboard button)
+lists them all.
 
 | Key | Where | What |
 |---|---|---|
@@ -303,6 +306,7 @@ conversation to its model provider.
 What it reads, and what it writes:
 - **Agents** reads Claude Code's and omp's session logs, and caches only file paths, short labels and counts in
   Herdr's `data/agent-graph/`. A sub-agent's full transcript is read only while its details are open, and never cached.
+  The list reads each agent's context from the same sessions (numbers and the model's name only).
 - **Usage** reads session logs for counts, models, timestamps and agents' `git commit` calls, never prompts, and
   caches them in Herdr's `data/usage/`.
 - **Status bar** context reads the last 4 MB of the focused agent's session, two keys of `~/.claude/settings.json`,
@@ -311,9 +315,11 @@ What it reads, and what it writes:
   fork it with `opencode api` for OpenCode.
 - **Excalidraw** reads and writes drawings in `~/.config/herdr-app/data/excalidraw`.
 - **Library** reads the skill folders above and `~/.claude/plugins/installed_plugins.json`.
-- **Git and Spaces** run Git commands that change nothing (`status`, `log`, `diff` and the like), with two
-  exceptions: delete runs `git worktree remove`, and the Git card and the Git log's window run `git merge-tree`, which
-  can add unused objects to `.git`.
+- **Git** Changes runs only `git rev-parse`, `status`, `diff` and `worktree list`, none of which asks Git to change
+  anything. Pull requests runs `git` and `gh` (or `glab`) in the focused repo. The Git log's window runs
+  `git merge-tree`, which can add unused objects to `.git`.
+- **Spaces** reads with `git status`, `rev-list` and the like. Delete runs `git worktree remove`, and the Git card
+  runs `git merge-tree`, which can add unused objects to `.git`.
 - **Ports** reads `lsof` and `ps`; **Stop** checks the process still holds the port, then sends `kill` (SIGTERM).
 - **Inbox** uses nothing outside Herdr.
 
@@ -385,7 +391,8 @@ To try a branch in your own Herdr, preview it. A preview runs the branch's code,
    clone**, and before you merge, update or run `install.sh`.
 
 One preview at a time, and one Herdr home per clone. If an overlay won't close, quit Herdr, then run `off`. If the
-worktree is gone, run `off` from another checkout that has `scripts/preview.test.sh`; never an older script, whose
+worktree is gone or on another branch, run `off` from another checkout that has `scripts/preview.test.sh`, or make a
+worktree of the previewed branch again (`git worktree add`). Never use an older script while a preview is on: its
 `off` can delete the theme link. For anything else, see "Previewing a worktree" in
 [`docs/implementation-notes.md`](docs/implementation-notes.md#previewing-a-worktree).
 
