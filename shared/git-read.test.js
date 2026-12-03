@@ -8,7 +8,7 @@ const HASH = "hash-object -t tree --no-filters /dev/null";
 // A fake Git that also answers the empty tree's ID (`tree`'s answer), and leaves every other command to `git`.
 const withTree = (git, tree = { code: 0, stdout: `${EMPTY}\n` }) => async (args) => (args.join(" ") === HASH ? tree : git(args));
 
-test("READ: the options for Spaces' readArgs to put first, the last one stopping a folder that committed files made a repo", () => {
+test("READ: the four options, for the caller to put first, the last one stopping a folder that committed files made a repo", () => {
   expect(READ).toEqual(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"]);
 });
 

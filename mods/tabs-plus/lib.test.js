@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { panelOnSwitch, CARRY_MS, sidebarState, openWidth, needsLabel } from "./lib.js";
+import { panelOnSwitch, CARRY_MS, sidebarState, openWidth, needsLabel, gitKey } from "./lib.js";
 
 const ENABLED = ["files", "changes", "graph", "prs"];
 
@@ -36,3 +36,12 @@ test("openWidth: the saved open width, never a folded or broken one", () => {
   expect([48, 20, 199, NaN, undefined, "300"].map(openWidth)).toEqual([268, 268, 268, 268, 268, 268]);
 });
 test("needsLabel", () => { expect([0, 1, 2].map(needsLabel)).toEqual(["", "1 needs you", "2 need you"]); });
+
+test("gitKey: opens, switches, and closes only on the tab that's showing", () => {
+  expect(gitKey({ showing: false, tab: "changes", want: "prs" })).toBe("open");
+  expect(gitKey({ showing: false, tab: "prs", want: "prs" })).toBe("open");
+  expect(gitKey({ showing: true, tab: "changes", want: "prs" })).toBe("switch");
+  expect(gitKey({ showing: true, tab: "prs", want: "prs" })).toBe("close");
+  expect(gitKey({ showing: true, tab: "log", want: null })).toBe("close"); // the button
+  expect(gitKey({ showing: false, tab: "log", want: null })).toBe("open");
+});

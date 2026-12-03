@@ -1,8 +1,8 @@
 // tabs-plus's panel keys and buttons with stand-ins for Herdr's modules (mods/stand-ins.js): both open a panel, and
 // only Side's key (⌘⇧S) may start anything.
-import { test, expect, beforeEach, describe } from "bun:test";
+import { test, expect, beforeEach, afterEach, describe } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
-import { byId, val } from "../sidebar-setup.js";
+import { byId, inside, val, words } from "../sidebar-setup.js";
 import { OVER } from "./keyboard-lib.js";
 import { taskOf } from "../inbox/lib.js";
 const { default: Tabs } = await import("./main.js");
@@ -59,6 +59,103 @@ test("Side: the key that closes the panel asks for nothing", () => {
   body.active = "side";
   expect(open("side", true)).toEqual({ sent: [], set: [], shown: false });
   expect(ran).toEqual(["layout.hide panel"]);
+});
+
+describe("the Git panel (block prs)", () => {
+  const SIDE = { size: { px: 268 } }, HIDE = ["layout.hide", { id: "panel" }];
+  const showing = (id, last) => { panel.hidden = !id; body.active = id ?? "files"; if (last) saved["git.last"] = last; };
+  const shown = (id, px) => [["layout.select", { stack: "panel-body", child: id }], ["layout.resize", { id: "panel", px }], ["layout.show", { id: "panel" }]];
+  let real;
+  beforeEach(() => {
+    real = globalThis.window;
+    globalThis.window = { viewport_size: () => ({ width: 2000, height: 1000 }) }; // GPUI's
+    body.children = ["files", "changes", "graph", "prs"].map((id) => ({ id }));
+  });
+  afterEach(() => { globalThis.window = real; });
+
+  test("its key opens it on Pull requests, whichever tab it was on, asking before it shows", async () => {
+    for (const [from, last] of [[null, "changes"], ["files", "changes"], [null, undefined]]) {
+      saved = {};
+      showing(from, last);
+      const { run } = stand.herdr, asked = [];
+      stand.herdr.run = (...a) => { asked.push(saved["git.tab"]?.tab); run(...a); };
+      expect(await callsFor("prs", SIDE)).toEqual(shown("prs", 860));
+      stand.herdr.run = run;
+      expect([asked, saved["git.tab"], saved["emergence.opened"].id]).toEqual([["prs", "prs", "prs"], { tab: "prs", at: expect.any(Number) }, "prs"]);
+    }
+  });
+  test("its key on Changes asks for Pull requests and gives the panel the keyboard, resizing nothing, at full size too", async () => {
+    for (const wide of [false, true]) {
+      saved = { "pr-review.wide": wide };
+      showing("prs", "changes");
+      expect(await callsFor("prs", SIDE)).toEqual([]);
+      expect([saved["git.tab"], saved["emergence.opened"].id, saved["pr-review.wide"], saved["git.last"]]).toEqual([{ tab: "prs", at: expect.any(Number) }, "prs", wide, "changes"]);
+    }
+  });
+  test("its key on Pull requests closes it, and asks for nothing", async () => {
+    for (const last of ["prs", undefined]) {
+      saved = {};
+      showing("prs", last);
+      expect(await callsFor("prs", SIDE)).toEqual([HIDE]);
+      expect([saved["git.tab"], saved["emergence.opened"]]).toEqual([undefined, undefined]);
+    }
+  });
+  test("its button opens and closes it on its last tab", () => {
+    for (const last of ["changes", "prs", "log", undefined]) for (const on of [false, true]) {
+      saved = {};
+      showing(on && "prs", last);
+      stand.clicks = {};
+      view().render(cx);
+      calls.length = 0;
+      stand.clicks["panel-prs"]();
+      expect([last, calls, saved["git.tab"], saved["git.last"]]).toEqual([last, on ? [HIDE] : shown("prs", 860), undefined, last]);
+    }
+  });
+  test("its button is Git, with Lucide's git-graph and its key in the tooltip; Herdr's Changes button is as it was", async () => {
+    stand.herdr.keys = () => [{ action: "tabs-plus.prs", keys: "cmd-shift-r" }, { action: "tabs-plus.changes", keys: "cmd-shift-g" }];
+    showing("prs");
+    const root = view().render(cx), button = (id) => byId(root, `panel-${id}`), icon = (id) => inside(button(id))[0].calls[0];
+    expect([val(button("prs"), "tooltip"), words(button("prs")), icon("prs")]).toEqual(["Git (⌘⇧R)", ["Git"], ["svg", "mods/tabs-plus/git-graph.svg"]]);
+    expect([val(button("changes"), "tooltip"), icon("changes")]).toEqual(["Changes (⌘⇧G)", ["svg", "mods/changes/changes.svg"]]);
+    const svg = await Bun.file(new URL("./git-graph.svg", import.meta.url)).text();
+    expect(svg).toContain('<circle cx="5" cy="6" r="3"/><path d="M5 9v6"/><circle cx="5" cy="18" r="3"/><path d="M12 3v18"/><circle cx="19" cy="6" r="3"/><path d="M16 15.7A9 9 0 0 0 19 9"/></svg>');
+  });
+  test("tabs-plus.changes still opens and closes Herdr's own Changes, whatever the Git panel's tab", async () => {
+    for (const last of ["changes", "prs"]) for (const from of [null, "prs"]) {
+      saved = {};
+      showing(from, last);
+      expect(await callsFor("changes", SIDE)).toEqual(shown("changes", 368));
+      expect([saved["emergence.opened"].id, saved["git.tab"], saved["git.last"]]).toEqual(["changes", undefined, last]);
+      showing("changes", last);
+      expect(await callsFor("changes", SIDE)).toEqual([HIDE]);
+      expect([saved["git.tab"], saved["git.last"]]).toEqual([undefined, last]);
+    }
+  });
+  test("a space saved on changes opens on Herdr's own, and one saved on prs on the Git panel's last tab", () => {
+    for (const [id, px] of [["changes", 368], ["prs", 860]]) {
+      saved = { "git.last": "changes" };
+      showing(null);
+      stand.herdr.spaces = () => [{ id: "s", active: true, tabs: [] }];
+      const v = Object.assign(view(), { space: "s0", panels: { s: id } });
+      expect([drawWith(SIDE, v), saved["git.tab"], saved["git.last"]]).toEqual([shown(id, px), undefined, "changes"]);
+    }
+  });
+  test("both tabs have the panel's one saved width, and full size is never saved as it", () => {
+    for (const last of ["changes", "prs"]) for (const [wide, width] of [[false, 640], [true, 700]]) for (const key of [false, true]) {
+      saved = { "pr-review.wide": wide };
+      showing("prs", last);
+      panel.size = { px: 640 };
+      const v = Object.assign(view(), { widths: { prs: 700 } });
+      v.toggle("prs", key);
+      expect([last, v.widths]).toEqual([last, { prs: width }]);
+    }
+  });
+  test("keys.json and the layout still have Herdr's Changes, and the same keys", async () => {
+    const read = async (path) => JSON.parse(await Bun.file(new URL(`../../${path}`, import.meta.url)).text());
+    const keys = (await read("keys.json"))["layout:emergence"], blocks = JSON.stringify(await read("layouts/emergence.json"));
+    expect([keys["cmd-shift-g"], keys["cmd-shift-r"]]).toEqual(["tabs-plus.changes", "tabs-plus.prs"]);
+    expect([blocks.includes('"id":"changes"'), blocks.includes('"id":"prs","type":"block","content":{"mod":"pr-review","props":{"panel":true}}')]).toEqual([true, true]);
+  });
 });
 
 test("⌘B: one press hides an open sidebar, and never moves the keyboard itself", async () => {

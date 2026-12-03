@@ -11,6 +11,13 @@ export function panelOnSwitch({ stored, enabled, carry, now }) {
   return enabled.includes(want) ? want : null;
 }
 
+// What a press does to a panel that's `showing` or not: its button (want: null) opens or closes it. In the Git panel,
+// on `tab`, a tab's own key (want) switches to it, and closes the panel only if that tab's already showing.
+export function gitKey({ showing, tab, want }) {
+  if (!showing) return "open";
+  return want === null || want === tab ? "close" : "switch";
+}
+
 // The sidebar's open width, and the narrowest it may be: an old rail (48) or dots (20) saved before the sidebar could
 // only be open or hidden, and an edge dragged below 200, both count as folded.
 export const OPEN_W = 268;

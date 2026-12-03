@@ -89,6 +89,22 @@ test.each([
   expect([resizes(), log.includes("pr-review.wide"), now.shared["pr-review.wide"], now.sidebar.hidden]).toEqual([[], ended, false, false]);
 });
 
+test.each(["changes", "prs"])("with the Git panel on %s: its key from Changes leaves it full size, and showing the sidebar ends that", async (tab) => {
+  await start();
+  now = { ...now, shared: { ...now.shared, "git.last": tab } };
+  Object.assign(pr, { tab, changesPane: { cur: null } });
+  await press();
+  expect(ends()).toEqual(atFull());
+  if (tab === "changes") {
+    await command("prs");
+    await settle();
+    expect([ends(), now.shared["git.tab"].tab]).toEqual([atFull(), "prs"]);
+  }
+  await command("rail");
+  await settle();
+  expect(ends()).toEqual({ panel: OWN, sidebar: "shown", wide: false, button: FULL_TIP });
+});
+
 describe("where it ends, with layout() and shared() each 0, 1 or 3 draws late", () => {
   test.each(WAYS)("%s at full size: PRs has its usual width, and the next press goes to full size, then back to that", async (_way, name) => {
     for (const behind of LATE) for (const w of [2000, 2600]) { // 2600: wider since it went full

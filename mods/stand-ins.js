@@ -6,10 +6,11 @@ import { mock } from "bun:test";
 
 // An element takes any call and is itself; its calls are kept in el.calls, after what made it (["svg", path]). The text
 // given to a child() is kept in stand.said too, and when() draws what it adds if its condition holds, as Herdr's does.
-let lastId;
+let lastId, inRows = false;
 const make = (...made) => {
   const calls = [made];
   const el = new Proxy(() => el, { get: (_t, k) => k === "calls" ? calls : (...a) => {
+    if (inRows && /^on_/.test(k)) throw new Error(`${k}() in a virtual list's row: use on_item_click on the list`);
     calls.push([k, ...a]);
     if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
     if (k === "id") lastId = a[0];
@@ -18,6 +19,12 @@ const make = (...made) => {
     return el;
   } });
   return el;
+};
+// A virtual list draws every row, with the rows' drawing under Herdr's rule: no handlers there.
+const virtualList = (id, count, size, key, rows) => {
+  inRows = true;
+  try { return make("v_virtual_list", count, size, Array.from({ length: count }, (_, i) => key(i))).id(id).children(rows({ start: 0, end: count })); }
+  finally { inRows = false; }
 };
 export const colors = new Proxy({}, { get: () => "#808080" });
 export const stand = { herdr: {}, input: null, inputOptions: null, said: [], bars: [], clicks: {} };
@@ -33,7 +40,8 @@ const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "ho
 mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => stand.herdr[name]?.(...a)])));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image"), PathBuilder: class {} }));
 mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: (options) => { stand.inputOptions = options; return stand.input ?? textBox(initCx()); } },
-  Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) }, Popup: { new: (id, trigger) => make("Popup", id, trigger) }, TextView: { markdown: () => make("markdown") }, Editor: { new: () => make("Editor") },
+  Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) },
+  v_virtual_list: virtualList, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {} }) }, Popup: { new: (id, trigger) => make("Popup", id, trigger) }, TextView: { markdown: () => make("markdown") }, Editor: { new: () => make("Editor") },
   EditorState: { new: () => ({ release() {} }) }, Textarea: { new: () => make("Textarea") }, TextareaState: { new: () => stand.input } }));
 
 // A cx for a view's init(): its timers are kept ({ ms, fn }) in cx.timers and cx.every(ms) calls those of that period;

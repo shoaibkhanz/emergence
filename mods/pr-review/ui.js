@@ -1,0 +1,51 @@
+// What PR review's files share: sizes, names, small helpers for drawing, and git.
+import { svg } from "gpui-kit";
+import { exec } from "herdr";
+
+export const MONO = "Geist Mono";
+export const icon = (name) => svg(`mods/pr-review/${name}.svg`);
+export const tint = (c, a) => c.slice(0, 7) + a;
+export const H = { file: 40, row: 20, hunk: 28, note: 36, thread: 132, resolved: 44 };
+export const GUTTER = 104; // two line-number columns + sign: cards and notes line up with the code
+// ponytail: a code character's width, guessed from Geist Mono's 0.6em advance at 12px; wide (CJK) glyphs run past it.
+export const CH = 7.2;
+export const field = (_e, cx) => cx.stop_propagation(); // a text box's own press: it takes the keyboard, not the view
+export const holds = (it, ri) => (it.k === "row" && it.ri === ri) || (it.k === "pair" && (it.l === ri || it.r === ri)); // a laid-out line showing row ri
+export const STATES = [["open", "Open"], ["closed", "Closed"], ["all", "All"]];
+export const BLOCK = "prs"; // this mod's block id in the layout's panel-body stack
+export const NARROW = 760; // panel width below which it drills down: list → PR → diff
+export const TIGHT = 640; // the PR header's room (the panel less its list) below which its full header stops fitting
+export const PICKER_ROWS = 200; // the most rows a picker draws: a clone's 100,000 branches took 2 s to draw
+export const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); // 1284 → "1,284"
+
+export function find(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = find(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// Options for every command here. Not READ (git-read.js): its diff.autoRefreshIndex=false makes some diffs (--raw,
+// --name-only) list a file whose time changed but not its contents. A patch doesn't in Git 2.56, but may in others, and
+// nothing here may change what a diff shows. So a diff can still update the index.
+// - --no-optional-locks: a diff doesn't update the indexes of submodules. core.fsmonitor=false: no fsmonitor program.
+// - safe.bareRepository=explicit: a repo can commit a folder that is itself a Git folder, whose config came with the
+//   clone. Git 2.38 and later won't use it. Nothing here checks the version.
+export const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
+
+export async function git(id, args) {
+  const r = await exec("git", [...SAFE, ...args], { cwd: id.repo, on: id.machine });
+  if (r.code !== 0) throw new Error(r.stderr.trim() || `git ${args[0]} failed`);
+  return r.stdout;
+}
+
+// Why a write or a repo's lookup failed, always as text: anything can be thrown, even something that throws when it's read.
+export function reason(e) {
+  let message;
+  try { message = e?.message; } catch { /* it can't be read, so it isn't text */ }
+  return [message, e].find((x) => typeof x === "string" && x.trim()) ?? "No reason was given.";
+}
+
+export const TALK = { id: "talk", where: "issues" }; // the conversation, standing in for a thread in the comment writes (busy, drafts, errors)

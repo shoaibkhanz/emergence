@@ -1,30 +1,36 @@
 // Host-free logic for pr-review: unified diff parsing, line selection → GitHub
 // review comment payload, review threads → diff rows. Tested by lib.test.js.
 
-// A name as git prints it: a tab ends one holding a space (on ---/+++), and one with special bytes comes quoted,
-// C-style: "caf\303\251.md" (octal UTF-8), \t, \", \\.
-const ESC = { t: "\t", n: "\n", r: "\r" };
-function unquote(p) {
-  p = p.replace(/\t$/, "");
-  if (!p.startsWith('"')) return p;
-  const s = p.slice(1, -1).replace(/%/g, "%25").replace(/\\(?:([0-7]{3})|(.))/g, (_, oct, c) => (oct ? `%${parseInt(oct, 8).toString(16).padStart(2, "0")}` : ESC[c] ?? c));
-  try { return decodeURIComponent(s); } catch { return s; } // bytes that aren't UTF-8: the name with them as %XX
+// A name with Git's quoting (as in C) undone exactly, or null if it can't be: "caf\303\251.md" (octal UTF-8), \t, \", \\.
+const ESCAPED = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+export function unquoted(name) {
+  if (!name.startsWith('"')) return name;
+  if (!/^"(?:[^"\\]|\\[0-3][0-7]{2}|\\[abtnvfr"\\])*"$/.test(name)) return null;
+  const bytes = (text, code) => (!code ? encodeURIComponent(text) : code.length === 1 ? encodeURIComponent(ESCAPED[code])
+    : `%${Number.parseInt(code, 8).toString(16).padStart(2, "0")}`);
+  try { return decodeURIComponent(name.slice(1, -1).replace(/\\(\d{3}|.)|[^\\]+/g, bytes)); } catch { return null; } // it isn't UTF-8
 }
+// A name as git prints it: a tab ends one holding a space (on ---/+++). In one that isn't UTF-8, each octal byte is %XX.
+const unquote = (p) => { const name = p.replace(/\t$/, ""); return unquoted(name) ?? asBytes(name); };
+const asBytes = (name) => name.slice(1, -1).replace(/%/g, "%25")
+  .replace(/\\(?:([0-7]{3})|(.))/g, (_, octal, code) => (octal ? `%${Number.parseInt(octal, 8).toString(16).padStart(2, "0")}` : ESCAPED[code] ?? code));
 const strip = (p) => (p === "/dev/null" ? null : unquote(p).replace(/^[ab]\//, ""));
+const BREAKS = new RegExp(`[\\r${String.fromCharCode(0x2028, 0x2029)}]`); // what "." doesn't match, besides a line feed
 
 // Unified diff (git / gh pr diff) → files with flat rows:
-// { kind: "hunk" | "context" | "add" | "del", old, new, text, hunk }.
+// { kind: "hunk" | "context" | "add" | "del", old, new, text, hunk }. mode: only when the new side isn't a file.
 export function parseDiff(text) {
   const files = [];
   let f = null, oldNo = 0, newNo = 0, hunk = -1;
   for (const line of text.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      const m = line.match(/^diff --git ("?a\/.*?"?) ("?b\/.*"?)$/);
+      // "." stops at a CR, U+2028 or U+2029, so with one the pattern can't match: but it tries every " b/" first, which is slow.
+      const m = BREAKS.test(line) ? null : line.match(/^diff --git ("?a\/.*?"?) ("?b\/.*"?)$/);
       f = { path: m ? strip(m[2]) : line.slice(11), oldPath: m ? strip(m[1]) : null, status: "modified", binary: false, additions: 0, deletions: 0, rows: [] };
       files.push(f); hunk = -1;
     } else if (!f) continue;
     else if (line.startsWith("@@")) {
-      const m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/);
+      const m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/); // the rest can be anything
       if (!m) continue;
       oldNo = +m[1]; newNo = +m[2]; hunk++;
       f.rows.push({ kind: "hunk", old: null, new: null, text: line, hunk });
@@ -34,6 +40,7 @@ export function parseDiff(text) {
     else if (hunk >= 0) continue; // "\ No newline at end of file", trailing blank
     else if (line.startsWith("new file mode")) f.status = "added";
     else if (line.startsWith("deleted file mode")) f.status = "deleted";
+    else if (/^(index \S+|new mode) 1[26]0000$/.test(line)) f.mode = line.slice(-6); // a link's or a submodule's: no file to read
     else if (line.startsWith("rename from ")) { f.status = "renamed"; f.oldPath = unquote(line.slice(12)); }
     else if (line.startsWith("rename to ")) f.path = unquote(line.slice(10));
     else if (line.startsWith("Binary files") || line.startsWith("GIT binary patch")) f.binary = true;
@@ -269,6 +276,10 @@ export function pairRows(rows) {
   return out;
 }
 
+// The Git panel's tabs, in order: [key, label].
+export const TABS = [["changes", "Changes"], ["prs", "Pull requests"]];
+export const isTab = (tab) => TABS.some(([key]) => key === tab);
+
 // ← / → walk the PR list's Open · Closed · All only while ↑ / ↓ walk that list: once a PR's files are open (the rail
 // may still show beside them) the arrows are the files', and the search box keeps ← / → for its caret.
 export const tabArrows = ({ listShows, filesOpen, inSearch }) => listShows && !filesOpen && !inSearch;
@@ -290,6 +301,17 @@ export function pickerRows(branches, q, { other, here, head }) {
   const rows = branches.filter((b) => b.ref !== other && !(head && b.ref === here) && b.ref.toLowerCase().includes(k))
     .map((b) => ({ ...b, hit: at(b.name) >= 0 ? [at(b.name), at(b.name) + k.length] : null }));
   return head && here.toLowerCase().includes(k) ? [null, ...rows] : rows;
+}
+
+// The host in a project's web address (url), or null unless that's exactly http(s)://host/path and gh or glab can
+// read neither part as anything else: an option, a port, a sign-in, another folder, a query or a placeholder. The
+// host is names of letters, digits and "-" joined by dots. The path is two or more names (GitLab's groups nest) of
+// letters, digits, ".", "_" and "-", none starting with "-", and none "." or "..".
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i, NAME = /^(?!-|\.\.?$)[a-z0-9._-]+$/i;
+export function webHost(url, path) {
+  if (typeof url !== "string" || typeof path !== "string") return null;
+  const [, host, rest] = /^https?:\/\/([^/]*)\/(.*)$/.exec(url) ?? [], names = path.split("/");
+  return host && HOST.test(host) && rest === path && names.length > 1 && names.every((name) => NAME.test(name)) ? host : null;
 }
 
 // The sidebar for full size, by tabs-plus' rules (its lib sidebarState and openWidth: mods can't import each other, so

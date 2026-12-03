@@ -1,7 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, machines, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, agents, terminals, focused, exec, appHome, keys, setAgentOrder, notify } from "herdr";
-import { panelOnSwitch, sidebarState, openWidth, needsLabel } from "./lib.js";
+import { panelOnSwitch, sidebarState, openWidth, needsLabel, gitKey } from "./lib.js";
 import { glyphs } from "./glyphs.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 import { isFolded, withFold } from "./fold.js";
@@ -14,7 +14,7 @@ const PANELS = [
   ["changes", "Changes", "mods/changes/changes.svg", 368],
   ["graph", "Agents", "mods/tabs-plus/graph.svg", 620],
   ["excalidraw", "Excalidraw", "mods/tabs-plus/excalidraw.svg", 760], // mods/excalidraw: a whiteboard agents draw on too (skills/herdr-excalidraw)
-  ["prs", "PRs", "mods/tabs-plus/pr.svg", 860],
+  ["prs", "Git", "mods/tabs-plus/git-graph.svg", 860], // mods/pr-review: tabs for Changes (ours, not the block above) and Pull requests
   ["skills", "Library", "mods/tabs-plus/skills.svg", 440],
   ["usage", "Usage", "mods/tabs-plus/usage.svg", 760],
   ["side", "Side", "mods/tabs-plus/side.svg", 620], // side chats (mods/side): a tab per copy of an agent's conversation
@@ -226,14 +226,18 @@ export default class Tabs extends View {
     run("layout.show", { id: "panel" });
   }
 
-  // key: by its ⌘⇧ key, not its button.
+  // key: by its ⌘⇧ key, not its button. The Git panel's (⌘⇧R) is its Pull requests tab's: git.last is the tab it's on
+  // (pr-review's pickTab), and git.tab asks for one. A switch of tab resizes nothing, as it may be full size.
   toggle(id, key = false) {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
     if (!panel || !body?.children?.some(c => c.id === id)) return;
     this.remember(panel, body);
-    if (!panel.hidden && body.active === id) run("layout.hide", { id: "panel" });
+    const want = key && id === "prs" ? "prs" : null;
+    const act = gitKey({ showing: !panel.hidden && body.active === id, tab: shared("git.last") ?? "prs", want });
+    if (act === "close") run("layout.hide", { id: "panel" });
     else {
-      this.show(id);
+      if (want) setShared("git.tab", { tab: want, at: Date.now() }); // before it shows: its first draw may be a new copy's
+      if (act === "open") this.show(id);
       // Side's key may start a chat, so it's a command (heard once), never shared state (seen again by a later draw or
       // a new copy), and instead of the signal, so one press does one thing.
       if (key && id === "side") run("side.open");

@@ -4,12 +4,27 @@ import json
 import subprocess
 import sys
 
-A = sys.argv[1:]
+HOST = "github.example"  # made up: PR review wants an https address with a host, owner and name
 BRANCH = "feat/checkout"
 
 
 def git(*a):
     return subprocess.run(["git", *a], capture_output=True, text=True).stdout
+
+
+def without_target(args):
+    """The arguments without `-R <host/owner/name>` and `--hostname <host>`, wherever they are: the demo has one project."""
+    rest, i = [], 0
+    while i < len(args):
+        if args[i] in ("-R", "--hostname") and i + 1 < len(args):
+            i += 2
+        else:
+            rest.append(args[i])
+            i += 1
+    return rest
+
+
+A = without_target(sys.argv[1:])
 
 
 def out(v):
@@ -37,7 +52,7 @@ def thread(n, line, talk):
 
 tag = lambda t, b: f"![{t}](https://img.shields.io/badge/{t}-blue)\n{b}"  # as pr-review lib.js tagBody writes it
 if A[:2] == ["repo", "view"]:
-    out({"nameWithOwner": f"acme/{name}", "defaultBranchRef": {"name": "main"}})
+    out({"nameWithOwner": f"acme/{name}", "url": f"https://{HOST}/acme/{name}", "defaultBranchRef": {"name": "main"}})
 if A[:2] == ["pr", "list"]:
     want = A[A.index("--state") + 1]
     out([p for p in prs if want == "all" or (want == "open") == (p["state"] == "OPEN")])
