@@ -314,7 +314,7 @@ describe("no Viewed tick outside a PR's own changes", () => {
   });
 
   test("the Git log's commit: none", async () => {
-    await lg.goLog();
+    await lg.goLog({ width: 1000 }); // the details all in one box under the log
     ch.w.logGit = {};
     await lg.pick("log");
     val(byId(live.draw(), "log-rows"), "on_item_click")(lg.ID(2), ch.cx);

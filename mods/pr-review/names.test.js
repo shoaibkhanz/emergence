@@ -25,7 +25,7 @@ const tips = (el) => all(el).flatMap((e) => calls(e, "tooltip").map(([, tip]) =>
 const raw = (el) => [...words(el), ...tips(el)].filter((text) => typeof text === "string" && RAW.test(text));
 
 test("the Git log's details: the file tree (folders, files and their tooltips) and the file's header write names out", async () => {
-  await goLog();
+  await goLog({ width: 1000 }); // the details all in one box under the log
   w.logGit = { diff: PATCH };
   await pick("log");
   val(byId(draw(), "log-rows"), "on_item_click")(ID(2), cx);

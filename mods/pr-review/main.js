@@ -652,7 +652,7 @@ export default class PrReview extends View {
     const ui = v_flex().id("pr-review").track_focus(this.handle).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .rounded(10).overflow_hidden().border_1().border_color(t.border)
       .when(this.panel, (el) => el.size_full()
-        .on_size_change((size, cx) => { const w = size.width / this.zoom; if (Math.abs(w - (this.width ?? 0)) > 0.5) { this.width = w; cx.notify(); } }))
+        .on_size_change((size, cx) => { const w = size.width / this.zoom; if (Math.abs(w - (this.width ?? 0)) > 0.5) { this.navResize(w); cx.notify(); } }))
       .when(!this.panel, (el) => el.relative().w(this.W).h(this.H).shadow_lg())
       .on_key_down((e, cx) => this.key(e, cx))
       .on_mouse_up("left", (_e, cx) => this.mouseUp(cx))
