@@ -120,8 +120,6 @@ shoot() {
   drive "[[\"shared\",\"pr-review.open\",{\"repo\":\"$(place checkout)\",\"machine\":null,\"number\":42,\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot prs
   drive "[[\"shared\",\"git.tab\",{\"tab\":\"log\",\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot git-log
   h layout.hide --id panel; h app.zoom_in; h app.zoom_in; sleep 1
-  # Last: the context popup stays open (Esc closes it, and the driver didn't open it).
-  h pane.focus --terminal "$(term acme-shop-checkout)"; nap 8; shot context-bar; h status-plus.context; nap 3; shot context
   safe herdr-app status | python3 -c "import json,sys; d=json.load(sys.stdin); print('demo: shot, errors', d['errors'], 'overlays', d['overlays'])"
 }
 

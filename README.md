@@ -124,7 +124,7 @@ switches to its tab, or closes the panel if that tab is already showing. The Git
 top (which also says who's working in each), its changed files, and the picked file's diff with find (⌘F). It's
 read-only and works without GitHub or GitLab.
 
-<!-- picture: Git log -->
+![The Git log: every branch, worktree and tag of the repo in one tree, with a row for each worktree's uncommitted changes](docs/images/git-log.png)
 
 **Git log** draws every branch, remote branch, tag and worktree of that worktree's repo in one tree, newest first:
 1,000 commits, then **Load 1,000 more**, up to 10,000. The default branch keeps the first lane, and a merge is a ring.
@@ -298,8 +298,7 @@ Before them, the focused agent's context (Claude Code, omp, Codex, pi). It shows
 window, with a line where it compacts, and `182k / ~367k`: the tokens of the last request against that point (`of 1M`,
 the window, on a wide bar). Claude Code's point is an estimate (`~`). Amber from 80% of the point, red from 95% (amber
 only, for an estimate). Click it for the details: the tokens used, large, over a thin bar of the window, a tick where it
-compacts, and which setting in which file put it there. For Claude Code, a stop copies the `/autocompact` command that
-moves the point, for you to paste.
+compacts, and which setting in which file put it there.
 
 ### Theme
 
