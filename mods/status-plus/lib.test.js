@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample,
   localTerminals, chainOwner, byAgent, visibleAgents, topProcs, level, segments, fmtBytes,
-  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, ctxBar, autocompactStops } from "./lib.js";
+  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, ctxBar } from "./lib.js";
 import { VM_STAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
 test("parseVmStat + memUsed: (active + wired + compressor) pages at the stated page size", () => {
@@ -280,7 +280,7 @@ test("ctxDetail: the popup's header, the number first (used, of the point, its s
     of: "where it compacts is unknown", share: null, left: null, window: "window unknown", setBy: "unknown" });
   // Codex and pi have no set_by: the popup shows the source, which names the key (the bar's tooltip no longer does)
   expect(ctxDetail({ ...OMP, harness: "codex", set_by: null, source: "model_auto_compact_token_limit 300k" }))
-    .toMatchObject({ title: "Codex", stops: [], setBy: "model_auto_compact_token_limit 300k" });
+    .toMatchObject({ title: "Codex", setBy: "model_auto_compact_token_limit 300k" });
   expect(ctxDetail({ ...OMP, harness: "pi", set_by: null }).title).toBe("pi");
 });
 
@@ -291,16 +291,4 @@ test("ctxBar: used, left before the point and past it, 2px apart, filling the wi
   expect(ctxBar({ ...CLAUDE, point: null }, 512)).toEqual({ parts: [{ kind: "used", w: 93 }, { kind: "left", w: 417 }], tick: null });
   expect(ctxBar({ ...CLAUDE, window: null }, 512)).toEqual({ parts: [{ kind: "used", w: 253 }, { kind: "left", w: 257 }], tick: null });
   expect(ctxBar({ ...CLAUDE, point: null, window: null }, 512)).toBe(null);
-});
-
-test("autocompactStops: /autocompact <stop × window + 33k, to 1k>; none below Claude Code's 100k floor; default is auto", () => {
-  expect(autocompactStops(1000000)).toEqual([{ label: "20%", command: "/autocompact 233k" }, { label: "30%", command: "/autocompact 333k" },
-    { label: "50%", command: "/autocompact 533k" }, { label: "70%", command: "/autocompact 733k" }, { label: "default", command: "/autocompact auto" }]);
-  expect(autocompactStops(200000).map((s) => s.command)).toEqual([null, null, "/autocompact 133k", "/autocompact 173k", "/autocompact auto"]);
-  expect(autocompactStops(2000000)[3].command).toBe("/autocompact 1433k"); // never rounded to "1.4M"
-  expect(autocompactStops(null)).toEqual([]);
-  expect(ctxDetail(CLAUDE).stops).toHaveLength(5);
-  expect(ctxDetail(OMP).stops).toEqual([]);
-  expect([ctxDetail({ ...CLAUDE, autocompact: "400k" }).current, ctxDetail({ ...CLAUDE, autocompact: null }).current, ctxDetail(OMP).current])
-    .toEqual(["/autocompact 400k", null, null]); // the command that gives the current point, for Compact at
 });

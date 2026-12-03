@@ -206,8 +206,7 @@ const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi"
 export const CTX_BAR_GAP = 2;
 
 // context.py's answer -> the context popup's text: the agent and model, used (large), of where it compacts and used's
-// share of that (the bar's level), what's left before it, the window, what set the point, and Claude Code's stops with
-// `current`, the command that gives the current point (context.py's autocompact), or null.
+// share of that (the bar's level), what's left before it, the window, what set the point.
 export function ctxDetail(c) {
   const about = c.estimate ? "~" : "", left = c.point ? c.point - c.used : c.window - c.used;
   return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level, used: kTok(c.used),
@@ -215,8 +214,7 @@ export function ctxDetail(c) {
     share: c.point ? `${Math.round(100 * c.used / c.point)}%` : null,
     left: c.point ? `${about}${kTok(Math.max(0, left))} left` : c.window ? `${kTok(Math.max(0, left))} left in the window` : null,
     window: c.window ? `${kTok(c.window)} window` : "window unknown",
-    setBy: c.set_by ?? c.source ?? "unknown", stops: c.harness === "claude" ? autocompactStops(c.window) : [],
-    current: c.harness === "claude" && c.autocompact ? `/autocompact ${c.autocompact}` : null };
+    setBy: c.set_by ?? c.source ?? "unknown" };
 }
 
 // The popup's bar, width px wide, for the window: used, what's left before the point, and past it, CTX_BAR_GAP apart
@@ -236,15 +234,6 @@ export function ctxBar(c, width) {
     return { kind, w };
   });
   return { parts, tick: point < total ? Math.round(width * point / total) : null };
-}
-
-// Claude Code's "Compact at" stops: `/autocompact <tokens>` sets the window it compacts below, so a stop's tokens are
-// its share of the model's window plus context.py's 33k buffer, to the nearest 1k. Below Claude Code's 100k floor a
-// stop has no command.
-export function autocompactStops(window) {
-  if (!window) return [];
-  const stop = (pct) => { const k = Math.round((pct / 100 * window + 33000) / 1000); return { label: `${pct}%`, command: k >= 100 ? `/autocompact ${k}k` : null }; };
-  return [...[20, 30, 50, 70].map(stop), { label: "default", command: "/autocompact auto" }];
 }
 
 // The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or
