@@ -498,6 +498,7 @@ describe("agents on PRs, and Show in Git log", () => {
     const login = `${"a".repeat(10)}${"\u202e".repeat(10)}`; // 20 characters raw, 70 written out
     await live.go({ gh: { ...listing(ours(7, { author: { login } })), "for-each-ref": "" }, width: 920 });
     await live.press("rail-1");
+    live.key("\\", { platform: true }); // the list shown beside it (hidden at 920 until pressed): the header's room is 639
     expect(live.says().includes("Show in Git log")).toBe(false);
   });
 

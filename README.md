@@ -145,7 +145,9 @@ while it shows.
 On **Pull requests**, the sidebar keeps its two kinds of comparison apart. **Compare two branches**: pick both sides (`branch ▾ vs main ▾`),
 your uncommitted changes included when the first is the branch you're on. **Pull requests**: the repo's GitHub PRs
 or GitLab merge requests (search, Open · Closed · All), each comparing its own branch with the one it merges into
-(`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. Comments carry a
+(`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. In the panel, under
+760 px, one at a time; from 760 px the files stand beside the diff and the list hides until ⌘\\ shows it; from
+1,040 px, all three. Comments carry a
 tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Find (⌘F) across code and comments, step
 through commits with [ ], reply, edit, resolve. Refreshes every 5 s. On GitHub, a PR's header shows whether its checks
 passed, failed or are running, and "Conflicts with main" (its base) when it conflicts. Tick a file's **Viewed** box to set it

@@ -54,7 +54,7 @@ export default class PrReview extends View {
     this.heights = new Map(); // measured thread heights
     this.expanded = new Set(); // resolved threads opened by hand
     this.filesOpen = true; // the file tree beside the diff, where there is room for both
-    this.railOpen = true; // the PR list beside the open PR; hide it to give the diff the room
+    this.railOpen = null; // the PR list beside the open PR, once ⌘\ or its button says; until then railOn() goes by the width
     [this.W, this.H] = winSize(); // the window's size, dragged by its edges
     this.treeScroll = ScrollHandle.new(); // keeps the arrow-key file in view
     this.handle = cx.focus_handle();
@@ -559,7 +559,7 @@ export default class PrReview extends View {
     const s = this.cur?.info ? this.cur : null;
     const k = e.key;
     if (k === "f" && e.modifiers.platform && s && this.findable(s)) this.openFind(s);
-    else if (k === "\\" && e.modifiers.platform && s) this.railOpen = !this.railOpen; // ⌘\: the PR list beside the diff
+    else if (k === "\\" && e.modifiers.platform && s) this.toggleRail(); // ⌘\: the PR list beside the diff
     else if (k === "escape") {
       if (!this.prEscape(s)) return;
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret
@@ -600,10 +600,10 @@ export default class PrReview extends View {
     return true;
   }
 
-  listShows(s) { return this.narrow ? s.entry == null : this.railOpen || s.entry == null; }
+  listShows(s) { return this.narrow ? s.entry == null : this.railOn() || s.entry == null; }
 
   // Room for the file tree beside a readable diff (rail 280 + tree 260 + diff ≥ 500).
-  side() { return !this.narrow && (this.width ?? Infinity) - (this.railOpen ? 280 : 0) >= 760; }
+  side() { return !this.narrow && (this.width ?? Infinity) - (this.railOn() ? 280 : 0) >= 760; }
 
   mouseUp(cx) {
     this.bar = null;
@@ -686,7 +686,7 @@ export default class PrReview extends View {
       : view === "list" ? this.rail(t, s, true)
       : view === "pr" ? this.detail(t, s)
       : view === "diff" ? this.main(t, s, true)
-      : [this.railOpen || s.entry == null ? this.rail(t, s) : null, this.main(t, s)].filter(Boolean);
+      : [this.railOn() || s.entry == null ? this.rail(t, s) : null, this.main(t, s)].filter(Boolean);
   }
 
   iconBtn(id, name, tip, onClick, spin) {
