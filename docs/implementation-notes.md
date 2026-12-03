@@ -810,3 +810,12 @@ Not tested: whether `~/.claude/sessions/<pid>.json` follows `/clear` and `/resum
 focused terminal changes, checked every 500 ms; a panel or mod pane (no terminal) keeps the last figure. Compaction
 switched off (Claude Code's `autoCompactEnabled: false`, omp's `compaction.enabled: false`) isn't read yet: the line
 is still drawn where it would compact.
+
+The context popup shows the bar's last answer and doesn't refresh while open. "Set by" limits: the project files are
+the agent's working folder's, not its repository root's. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is seen only in a settings
+file's `env` or Herdr's own environment, not one exported in a shell profile, and `--autocompact` isn't seen at all.
+A per-model key in any file beats a top-level one in any file (inferred from Claude Code merging its files); a value
+of `auto` means the default. omp's regex reads any `thresholdTokens` / `thresholdPercent` indented under
+`compaction:`, `modelThresholds` included, which it doesn't apply per model. The stops' `/autocompact <tokens>` is
+from our research notes, which cite Claude Code's model-config docs; it wasn't run. `claude --help` 2.1.335 has only
+the flag, `--autocompact <auto|tokens>`, at least 100k. The 33k between the setting and the point is inferred.

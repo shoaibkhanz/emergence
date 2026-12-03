@@ -1,8 +1,9 @@
 """The focused agent's context, for the status bar: the tokens its last request held, and where it compacts.
 
 `python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, used, point, window,
-estimate, source} or {harness, error}. Claude Code and omp only. The session is found by side's adapters (mods/side); its file
-is read backwards from the end, at most LIMIT bytes, and only numbers and the model id leave this file.
+estimate, source, set_by} or {harness, error}. Claude Code and omp only. The session is found by side's adapters
+(mods/side); its file is read backwards from the end, at most LIMIT bytes. From it and the settings files only numbers,
+the model id and the deciding key's name leave this file.
 """
 from __future__ import annotations  # stock macOS python3 is 3.9
 
@@ -20,6 +21,7 @@ import side  # noqa: E402
 CHUNK = 256 << 10
 LIMIT = 4 << 20  # the last usage record has been seen 380 KB from the end; single lines run past 1 MB
 BUFFER = 33_000  # Claude Code compacts this far below its window
+ENV_KEY = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"  # beats every settings file
 DEFAULT_AUTO = 400_000  # Claude Code's documented default: a 1M window compacts near 400K, a 200K one at 200K
 CLAUDE_USAGE = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"compaction"')}
@@ -107,12 +109,44 @@ def claude_window(home: str, model: str):
     return None
 
 
-def claude_point(home: str, model, used: int, window) -> tuple:
-    """(point, source): an estimate of where Claude Code compacts. Its autoCompactWindow (else the documented default)
-    less the buffer; once used is past that, the model's full window less the buffer. (None, why) with neither."""
-    s = _json(os.path.join(home, ".claude", "settings.json"))
-    auto = _dict(_dict(s, "modelSettings"), model).get("autoCompactWindow") or s.get("autoCompactWindow")
-    why = f"autoCompactWindow {auto // 1000}k, less {BUFFER // 1000}k" if isinstance(auto, int) else None
+def tokens(v):
+    """A window setting -> tokens: 400000, "400000", "400k", "1M"; else None ("auto" included)."""
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v if v > 0 else None
+    m = isinstance(v, str) and re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([kKmM]?)\s*", v)
+    return int(float(m.group(1)) * {"": 1, "k": 1000, "m": 1_000_000}[m.group(2).lower()]) if m else None
+
+
+def _project(home: str, cwd) -> bool:
+    return bool(cwd) and os.path.realpath(cwd) != os.path.realpath(home)
+
+
+def claude_setting(home: str, cwd, model, environ) -> tuple:
+    """(tokens or None, set_by): Claude Code's auto-compact window and what decided it. The env var first, then in
+    the settings files (the project's settings.local.json, its settings.json, then ~/.claude/settings.json) an `env`
+    entry for it, then modelSettings.<model>.autoCompactWindow, then autoCompactWindow. "auto" is the default."""
+    if tokens(environ.get(ENV_KEY)):
+        return tokens(environ[ENV_KEY]), ENV_KEY
+    names = [".claude/settings.local.json", ".claude/settings.json"] if _project(home, cwd) else []
+    files = [(f"the project's {n}", _json(os.path.join(cwd, n))) for n in names]
+    files.append(("~/.claude/settings.json", _json(os.path.join(home, ".claude", "settings.json"))))
+    keys = ((f"env.{ENV_KEY}", lambda s: _dict(s, "env").get(ENV_KEY)),
+            (f"modelSettings.{model}.autoCompactWindow", lambda s: _dict(_dict(s, "modelSettings"), model).get("autoCompactWindow")),
+            ("autoCompactWindow", lambda s: s.get("autoCompactWindow")))
+    for key, get in keys:
+        for label, s in files:
+            v = get(s)
+            if tokens(v):
+                return tokens(v), f"{key} in {label}"
+            if v == "auto":
+                return None, f"{key} auto in {label}"
+    return None, "Claude Code's default"
+
+
+def claude_point(auto, used: int, window) -> tuple:
+    """(point, source): an estimate of where Claude Code compacts. Its auto-compact window (else the documented
+    default) less the buffer; once used is past that, the model's full window less the buffer. (None, why) with neither."""
+    why = f"autoCompactWindow {auto // 1000}k, less {BUFFER // 1000}k" if auto else None
     if not why and isinstance(window, int):
         auto, why = min(window, DEFAULT_AUTO), f"Claude Code's default, less {BUFFER // 1000}k"
     if not why:
@@ -137,27 +171,43 @@ def omp_window(home: str, provider, model):
     return row[0] if row and isinstance(row[0], int) else None
 
 
-def omp_threshold(home: str):
+def omp_value(path: str, key: str):
+    """compaction.<key>'s number in an omp config.yml, or None."""
     try:
-        with open(os.path.join(home, ".omp", "agent", "config.yml"), encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             block = re.search(r"^compaction:[^\n]*\n((?:[ \t]+[^\n]*\n?)*)", f.read(), re.M)
     except OSError:
         return None
-    m = block and re.search(r"^[ \t]+thresholdPercent:[ \t]*(\d+(?:\.\d+)?)", block.group(1), re.M)
+    m = block and re.search(rf"^[ \t]+{key}:[ \t]*(-?\d+(?:\.\d+)?)", block.group(1), re.M)
     return float(m.group(1)) if m else None
 
 
-def omp_point(home: str, window) -> tuple:
-    """(point, source): where omp compacts, exactly: window × compaction.thresholdPercent, else omp's default."""
+def omp_setting(home: str, cwd) -> tuple:
+    """(key, value, set_by): compaction.thresholdTokens, then thresholdPercent, each in the project's .omp/config.yml
+    then ~/.omp/agent/config.yml, the first positive number. (None, None, "omp's default")."""
+    files = ([("the project's .omp/config.yml", os.path.join(cwd, ".omp", "config.yml"))] if _project(home, cwd) else [])
+    files.append(("~/.omp/agent/config.yml", os.path.join(home, ".omp", "agent", "config.yml")))
+    for key in ("thresholdTokens", "thresholdPercent"):
+        for label, path in files:
+            v = omp_value(path, key)
+            if v is not None and v > 0:
+                return key, v, f"compaction.{key} in {label}"
+    return None, None, "omp's default"
+
+
+def omp_point(window, key, value) -> tuple:
+    """(point, source): where omp compacts, exactly: compaction.thresholdTokens, else window ×
+    thresholdPercent, else omp's default."""
     if not window:
         return None, "no window for this model in ~/.omp/agent/models.db"
-    pct = omp_threshold(home)
-    if pct:
-        return int(window * pct / 100), f"compaction.thresholdPercent {pct:g}%"
+    if key == "thresholdTokens":
+        return int(value), f"compaction.thresholdTokens {int(value) // 1000}k"
+    if key:
+        return int(window * value / 100), f"compaction.thresholdPercent {value:g}%"
     return window - max(window * 15 // 100, 16384), "omp's default, 15% below the window"
 
 
-def read(req: dict, env) -> dict:
+def read(req: dict, env, environ=None) -> dict:
     h = req.get("harness")
     if h not in KEYS:
         return {"harness": h, "error": "not read for this agent"}
@@ -173,16 +223,19 @@ def read(req: dict, env) -> dict:
         return {"harness": h, "error": "couldn't read its session"}
     if not isinstance(used, int):
         return {"harness": h, "error": f"no usage in the last {LIMIT >> 20} MB of its session"}
+    cwd = req.get("cwd") if isinstance(req.get("cwd"), str) else None
     if h == "claude":
         name, window = model, claude_window(env.home, model)
-        point, why = claude_point(env.home, model, used, window)
+        auto, set_by = claude_setting(env.home, cwd, model, environ or {})
+        point, why = claude_point(auto, used, window)
     else:
         provider, name = (model or [None, None])[:2]
         window = omp_window(env.home, provider, name)
-        point, why = omp_point(env.home, window)
+        key, value, set_by = omp_setting(env.home, cwd)
+        point, why = omp_point(window, key, value)
     return {"harness": h, "model": name if isinstance(name, str) else None, "used": used, "point": point,
-            "window": window, "estimate": h == "claude", "source": why}
+            "window": window, "estimate": h == "claude", "source": why, "set_by": set_by}
 
 
 if __name__ == "__main__":
-    print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env())))
+    print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env(), os.environ)))
