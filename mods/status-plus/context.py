@@ -97,29 +97,30 @@ def _json(path: str) -> dict:
         return {}
 
 
-def claude_window(home: str, model: str):
-    """The model's full window from Claude Code's model catalog cache (undocumented), or None. Some of its files name
-    the model without one."""
+def _catalog_models(home: str):
+    """(surface, fetchedAt, model) for every model in Claude Code's model catalog cache (undocumented), file by file."""
     for f in sorted(glob.glob(os.path.join(home, ".claude", "cache", "model-catalog", "*.json"))):
-        for m in _dict(_dict(_json(f), "catalog"), "config").get("models") or []:
-            n = isinstance(m, dict) and m.get("id") == model and _dict(m, "runtime").get("max_input_tokens")
-            if isinstance(n, int) and n > 0:
-                return n
+        o = _json(f)
+        c = _dict(o, "catalog")
+        for m in _dict(c, "config").get("models") or []:
+            if isinstance(m, dict):
+                yield c.get("surface"), o.get("fetchedAt"), m
+
+
+def claude_window(home: str, model: str):
+    """The model's full window from the catalog cache, or None. Some of its files name the model without one."""
+    for _, _, m in _catalog_models(home):
+        n = m.get("id") == model and _dict(m, "runtime").get("max_input_tokens")
+        if isinstance(n, int) and n > 0:
+            return n
     return None
 
 
 def claude_name(home: str, model):
     """The model's short name (e.g. Opus 5.5), from the newest of Claude Code's `cc` catalog files that names it, or
     None. A newer `cc` file can list the ids without names."""
-    found = []
-    for f in glob.glob(os.path.join(home, ".claude", "cache", "model-catalog", "*.json")):
-        o = _json(f)
-        c, at = _dict(o, "catalog"), o.get("fetchedAt")
-        if c.get("surface") != "cc":
-            continue
-        for m in _dict(c, "config").get("models") or []:
-            if isinstance(m, dict) and m.get("id") == model and isinstance(m.get("name"), str):
-                found.append((at if isinstance(at, (int, float)) else 0, m["name"]))
+    found = [(at if isinstance(at, (int, float)) else 0, m["name"]) for surface, at, m in _catalog_models(home)
+             if model and surface == "cc" and m.get("id") == model and isinstance(m.get("name"), str)]
     return max(found)[1] if found else None
 
 
@@ -191,7 +192,7 @@ def read(req: dict, env) -> dict:
         return {"harness": h, "error": f"no usage in the last {LIMIT >> 20} MB of its session"}
     if h == "claude":
         full = model if isinstance(model, str) else None
-        name, window = full and (claude_name(env.home, full) or full), claude_window(env.home, model)
+        name, window = claude_name(env.home, full) or full, claude_window(env.home, model)
         point, why = claude_point(env.home, model, used, window)
     else:
         provider, mid = (model or [None, None])[:2]

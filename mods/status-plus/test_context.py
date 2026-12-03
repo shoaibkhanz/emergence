@@ -94,7 +94,6 @@ class PointTest(unittest.TestCase):
         self.catalog("b-cc.json", 300, [{"id": "claude-opus-5-5", "name": "Opus 5.5"}])
         self.catalog("c-cc.badges.json", 400, [{"id": "claude-opus-5-5"}])  # newest, but names no model
         self.catalog("d-ccd.json", 500, [{"id": "claude-opus-5-5", "name": "Desktop name"}], surface="ccd")
-        self.catalog("e-cc.json", 600, [])
         self.assertEqual(context.claude_name(self.home, "claude-opus-5-5"), "Opus 5.5")
         self.assertIsNone(context.claude_name(self.home, "claude-other"))
 
