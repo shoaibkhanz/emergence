@@ -106,14 +106,14 @@ sets no theme. In the sidebar:
   `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
   them when the space is on another machine. First, the focused agent's context (Claude Code, omp; `status.context`):
-  its name (`dim`), 2 rows × 16 columns of 3px dots (gap 2) for the model's window, cut by a 1px `foreground` line at
+  its name (`dim`), 2 × 16 3px dots (gap 2, by column) for the model's window, cut by a 1px `foreground` line at
   column 16 × point / window (1–15; before it lit by used / point, after it at half opacity), `used / point` and
-  from 1100px `of <window>` (`dim`), from `context.py` every 5 s and on a focus change (kept while a panel has
-  focus), amber from 80%, red from 95%; Claude's point is an estimate (`~`, amber at most); `–`, dim, says why. See
-  the implementation notes.
-  - Click one: **System**, status-plus as a centred 560px dialog (`props: { popup: true, tab }`), with
-    CPU, Memory and Disk tabs: each agent's share (click goes to it) and the top processes, or every worktree's size
-    (`du -sk`, one at a time, 30 s each, kept 5 minutes in `shared("system.du")`): [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
+  from 1100px `of <window>` (`dim`), from `context.py` every 5 s and on a focus change (a panel keeps it), amber
+  from 80%, red from 95%; Claude's point is a guess (`~`, amber at most); `–`, dim, says why.
+  - Click it (or `status-plus.context`): **Context**, (`props: { popup: "context", answer }`): 25 × 8 dots,
+    Window, Used, Compacts at, Until it compacts, Set by; Claude's stops copy `/autocompact <stop × window + 33k>`.
+  - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs: each
+    agent's share (click goes to it) and the top processes, or every worktree's size (`du -sk`): [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
 - A 0px `nav-keys` block in the work column.
 
 Colours are theme tokens throughout. The data colours are fixed:
@@ -511,11 +511,11 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   `run("tabs-plus.graph" | "inbox.focus" | "side-chats.down" | "pane.focus")`. Commands
   `focus`, `down`, `up`, `back`. `lib.js` (`parseLsof`, `owner`, `servers`,
   `urlFor`, …) is pure and tested.
-- **`mods/status-plus`**: Herdr's `workspace-status` (bar.js) and the System popup (popup.js), picked by props in
-  main.js. `exec` (`ps`, `vm_stat`, `sysctl`, `df`, `pmset`, `python3 context.py`; the popup also `lsof`, `git worktree list`, `du`),
-  `terminals()`, `panes()`, `agents()`, `openOverlay` (itself), `run("agent.focus" | "pane.focus" | "app.palette")`,
-  `setShared("ports.open" | "system.du" | "emergence.over")`. `lib.js` (parsers, `cpuSample`, `byAgent`, `segments`,
-  `level`, …) is pure and tested; ownership is the parent chain only.
+- **`mods/status-plus`**: the bar (bar.js), the System popup (popup.js) and the Context popup (context-popup.js),
+  picked in main.js. `exec` (`ps`, `vm_stat`, `sysctl`, `df`, `pmset`, `python3 context.py`; System also
+  `lsof`, `git worktree list`, `du`), `terminals()`, `panes()`, `agents()`, `openOverlay` (itself), `nextCommand`
+  `context`, `write_to_clipboard`, `run("agent.focus" | "pane.focus" | "app.palette")`, `setShared("ports.open" |
+  "system.du" | "emergence.over")`. `lib.js` is pure and tested.
 - **`mods/port-card`**: props `{ server, who, ask }` from ports; `exec` (`ps`, `lsof`, `kill`), `open_url`,
   `write_to_clipboard`, `run("agent.focus" | "pane.focus" | "tab.select" | "terminal.peek")`, `notify`,
   `setShared("emergence.over")`. `lib.js` copies ports' `parseLsof` / `holds`.
