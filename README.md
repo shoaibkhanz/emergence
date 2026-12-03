@@ -293,8 +293,9 @@ the size of every worktree of the repos you have open.
 Before them, the focused agent's context (Claude Code and omp): its name, a meter of dots for the model's window
 with a line where it compacts, and `182k / ~367k`, the tokens its last request held over that point (on a wide bar,
 `of 1M`, the window), amber from 80% of the point and red from 95%. Claude Code's point is an estimate (`~`).
-Click it for the detail: the window as dots, where it compacts and which setting in which file put it there; for
-Claude Code, a stop copies the `/autocompact` command that moves it, to paste in yourself.
+Click it for the detail: the tokens used, large, over a thin bar of the window with a tick where it compacts, and
+which setting in which file put it there; for Claude Code, a stop copies the `/autocompact` command that moves it,
+to paste in yourself.
 
 ### Theme
 
