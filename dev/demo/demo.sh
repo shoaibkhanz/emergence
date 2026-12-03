@@ -5,7 +5,8 @@
 #   dev/demo/demo.sh check   try the sidebar and window settings, and the keys that skip a section that's off
 #   dev/demo/demo.sh down    close the window, stop the demo's core, delete the demo
 #   dev/demo/demo.sh do <command> [args…] | shot <path.png> | status    herdr-app do/shot/status, inside the demo
-#   dev/demo/demo.sh hc <args…>    hc, inside the demo (its own HC_SESSION); all four exit 1 if the demo isn't up
+#   dev/demo/demo.sh hc <args…>    hc, inside the demo (its own HC_SESSION)
+#   dev/demo/demo.sh drive '<steps>'    the demo driver's steps (driver/main.js), e.g. '[["shared","demo.view","list"]]'; all five exit 1 if the demo isn't up
 # Separate by the hc manual's rule for tests (its own HC_SESSION and scratch XDG paths) plus its own HOME and
 # HERDR_APP_HOME. Every hc and herdr-app command goes through safe(), which refuses unless the core that answers isn't
 # the one your own hc reaches. Your Herdr's windows are never touched: only processes holding the demo's files are closed.
@@ -74,7 +75,7 @@ up() {
   sleep 9; h layout.switch --name emergence; sleep 5; h app.theme --name emergence; sleep 1
   agent acme-shop shop omp idle "Plan product search" plan
   DEMO_PORT=5173 agent checkout checkout claude working "Checkout flow redesign" checkout "$(place session)"
-  agent tax-rounding tax codex done "Fix tax rounding" tax
+  agent tax-rounding tax codex done "Fix tax rounding" tax "$(place codex)"
   agent payments-api limits claude blocked "Add rate limits" limits
   agent docs-site docs opencode idle "Rewrite the quick start" docs
   nap 16; h space.select --id "$(space checkout)"; nap 3
@@ -150,14 +151,14 @@ down() {
   rm -rf "$D" && echo "demo: removed"
 }
 
-pass() { # pass <do|shot|status|hc> [args…]: one command inside the demo, through safe()
+pass() { # pass <do|shot|status|hc|drive> [args…]: one command inside the demo, through safe()
   [ -d "$D" ] || { echo "demo: it isn't up (demo.sh up first)" >&2; exit 1; }
   local sub=$1; shift
-  if [ "$sub" = hc ]; then safe hc "$@"; else safe herdr-app "$sub" "$@"; fi
+  if [ "$sub" = hc ]; then safe hc "$@"; elif [ "$sub" = drive ]; then drive "$1"; else safe herdr-app "$sub" "$@"; fi
 }
 
 case "${1:-}" in
   up|shoot|check|down) "$1" ;;
-  do|shot|status|hc) pass "$@" ;;
-  *) echo "usage: dev/demo/demo.sh up|shoot|check|down|do <cmd…>|shot <path.png>|status|hc <args…>" >&2; exit 2 ;;
+  do|shot|status|hc|drive) pass "$@" ;;
+  *) echo "usage: dev/demo/demo.sh up|shoot|check|down|do <cmd…>|shot <path.png>|status|hc <args…>|drive <steps>" >&2; exit 2 ;;
 esac

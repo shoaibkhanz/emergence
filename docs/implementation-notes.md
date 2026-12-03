@@ -800,3 +800,48 @@ It has the Library's segmented tabs (CPU, Memory, Disk), a 15px headline with a 
 agent), "Everything else" (`dim`), and "Top processes" (8: name, a `:port` chip unless it's an agent's own, owner
 branch or —, value). Disk: free of total, then every worktree of the open terminals' repos by size (`du -sk`, one
 at a time, 30 s each, kept 5 minutes in `shared("system.du")`; "…" until measured, "too big to measure").
+
+## The status bar's context
+
+`mods/status-plus/context.py` reads it (see its docstrings). Claude Code's point is an estimate, and its
+auto-compactions here landed at 367–378K and 966–982K, with others scattered between, so it never goes red.
+
+The context popup shows the bar's last answer and doesn't refresh while open. "Set by" limits: the project files are
+the agent's working folder's, not its repository root's. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is read from the Claude
+Code process's own environment (`ps eww`, that variable only) or a settings file's `env`, never Herdr's; `--autocompact`
+isn't seen at all.
+A per-model key in any file beats a top-level one in any file (inferred from Claude Code merging its files); a value
+of `auto` means the default. omp's regex reads only `compaction:`'s own `thresholdTokens` / `thresholdPercent` (two
+spaces in; `modelThresholds` isn't applied per model), and a `thresholdTokens` at or past the window gives omp's
+default, as omp does. The stops' `/autocompact <tokens>` is
+from our research notes, which cite Claude Code's model-config docs; it wasn't run. `claude --help` 2.1.335 has only
+the flag, `--autocompact <auto|tokens>`, at least 100k. The 33k between the setting and the point is inferred.
+The chosen stop is the one whose command gives the current point (context.py's `autocompact`): default only when
+the default decides, none when no stop does (a setting between stops, past it, or capped). A copy doesn't move it.
+Codex and pi have no "Set by" of their own: the popup shows their source line, which names the key. The bar's
+tooltip is one line, what's left before it compacts (`~` on an estimate), or that where it compacts is unknown, then
+"Click for details."; the Agents list's rows keep the longer one (the model, its effort and the source).
+
+Limits: Codex's session is the rollout file its process holds open (`lsof`); that isn't tested against a running
+Codex, and the field names come from a finished 0.169.1 rollout. `CODEX_HOME` and Codex profiles aren't read. pi's
+session is known only when pi was started with `--session`; otherwise `ctx –`, never the folder's newest file. pi's
+window comes from the pi-ai model list beside the `pi` on PATH; custom models (`~/.pi/agent/models.json`, which holds
+keys) aren't read, so they show the used figure alone. Codex's and pi's figures stay at the last request's until
+the agent replies after a compaction. A Claude Code pane parked on a background session (`parkedJobId`) reads that
+session, as the Agents list does. Not tested: whether `~/.claude/sessions/<pid>.json` follows `/clear` and `/resume`. The bar reads again when the focused terminal changes, checked every 500 ms; a panel or mod pane (no
+terminal) keeps the last figure. pi's `compaction.enabled: false` drops the line and says so; Claude Code's
+`autoCompactEnabled: false` and omp's `compaction.enabled: false` aren't read yet: the line is still drawn where it
+would compact.
+
+The Agents list shows the same figure per agent (`context.py --sessions`, by the sessions agent-graph's
+`subagents.py` found; the meter is `shared/ctx-meter.js` and `ctx-dots.js`). It reads inside the sub-agent scan's
+task, so it runs at most every 10 s while the list shows: every 10 s while something works, else with each 30 s
+refresh. Just after you switch to List, the figures can take that long to appear. An agent whose session or usage
+isn't found shows nothing (the bar's `–` says why), as do sub-agents, ended agents and other machines. It reads
+Claude Code and omp only, with each agent's working folder and pid, so its point is the bar's (the folder is the pane's
+`cwd` first, where the bar takes the foreground process's; they're the same folder unless a program changed its own).
+
+The model's name is Claude Code's model catalog cache (undocumented; the newest `cc` file that names it, else the id),
+omp's and pi's id without its provider, and Codex's id; each is as of the last reply, so a switch shows only after the
+next one. The effort is Claude Code's `effort` on that reply. omp's thinking level isn't shown: it is a separate
+`thinking_level_change` record, often near the session's start and past the 4 MB read.
