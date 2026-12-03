@@ -188,13 +188,15 @@ const CTX_NAMES = { claude: "Claude", omp: "omp", codex: "Codex", pi: "pi" };
 export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by column
 export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
 
-// context.py's answer -> the segment: the agent, the meter (ctx-meter.js), used / where it compacts and, from WIDE,
-// "of <window>"; a bare share below NARROW; no dots, "–" and dim ("off") with the reason when it wasn't read.
+// context.py's answer -> the segment: the model's name (its effort from WIDE) in place of the agent's, the meter
+// (ctx-meter.js), used / where it compacts and, from WIDE, "of <window>"; a bare share below NARROW; no dots, "–" and
+// dim ("off") with the reason when it wasn't read.
 export function ctxSegment(c, width) {
   if (!c) return null;
-  const name = CTX_NAMES[c.harness], seg = { id: "ctx", name, lit: 0 };
-  if (c.error) return { ...seg, text: "–", level: "off", tip: `${name}: ${c.error}` };
-  const { short, long, win, ...meter } = ctxMeter(c, CTX_DOTS / 2, name);
+  const agent = CTX_NAMES[c.harness];
+  if (c.error) return { id: "ctx", name: agent, lit: 0, text: "–", level: "off", tip: `${agent}: ${c.error}` };
+  const seg = { id: "ctx", name: c.name ? (c.effort && width >= WIDE ? `${c.name} · ${c.effort}` : c.name) : agent, lit: 0 };
+  const { short, long, win, ...meter } = ctxMeter(c, CTX_DOTS / 2, agent);
   return { ...seg, ...meter, text: long && width >= NARROW ? long : short, of: win && width >= WIDE ? `of ${win}` : undefined };
 }
 

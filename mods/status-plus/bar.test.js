@@ -25,6 +25,8 @@ function drawn(answer, commands = []) {
 test("the context segment draws the agent's name, its meter, used / point and the window", () => {
   drawn(ANSWER);
   expect(stand.said).toEqual(expect.arrayContaining(["Claude", "182k / ~367k", "of 1M"]));
+  drawn({ ...ANSWER, name: "Opus 5.5", effort: "high" });
+  expect(stand.said).toEqual(expect.arrayContaining(["Opus 5.5 · high", "182k / ~367k", "of 1M"]));
 });
 
 test("the meter's dots: lit in the level's ink, empty ones in the input colour, those past the compaction line dimmer", () => {

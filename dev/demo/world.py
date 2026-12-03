@@ -156,13 +156,13 @@ turn = {"input_tokens": 5200, "output_tokens": 2600, "cache_read_input_tokens": 
 lines = [{"type": "user", "cwd": checkout, "sessionId": SID, "timestamp": "2026-11-29T00:40:00.000Z",
           "message": {"role": "user", "content": "Add address validation to checkout, move review before payment, and test the payment step."}}]
 for n in range(6):
-    lines.append({"type": "assistant", "cwd": checkout, "sessionId": SID, "timestamp": f"2026-11-29T00:{41 + n}:00.000Z", "message": {
+    lines.append({"type": "assistant", "cwd": checkout, "sessionId": SID, "timestamp": f"2026-11-29T00:{41 + n}:00.000Z", "effort": "high", "message": {
         "id": f"main{n}", "model": "claude-opus-5-5", "usage": turn, "content": [{"type": "tool_use", "id": f"toolu_main{n}", "name": "Read",
                                                                                  "input": {"file_path": os.path.join(checkout, "src/cart.ts")}}]}})
 write(os.path.join(HOME, ".claude/projects", project, f"{SID}.jsonl"), "\n".join(map(json.dumps, lines)) + "\n")
-# The model's window, for the status bar's context (Claude Code's model catalog cache).
-write(os.path.join(HOME, ".claude/cache/model-catalog/demo.json"),
-      json.dumps({"catalog": {"config": {"models": [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": 1_000_000}}]}}}))
+# The model's name and window, for the status bar's context (Claude Code's model catalog cache).
+write(os.path.join(HOME, ".claude/cache/model-catalog/demo-cc.json"), json.dumps({"fetchedAt": 1796284437292, "catalog": {"surface": "cc", "config": {
+    "models": [{"id": "claude-opus-5-5", "name": "Opus 5.5", "runtime": {"max_input_tokens": 1_000_000}}]}}}))
 write(os.path.join(HOME, ".claude/settings.json"), json.dumps({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}}))  # the popup's "Set by"
 subprocess.run([sys.executable, os.path.join(HERE, "subagents.py"), SID, project, checkout], check=True, stdout=subprocess.DEVNULL)
 # The tax agent's Codex rollout, numbers only: what the status bar's context reads.

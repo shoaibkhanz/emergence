@@ -105,12 +105,12 @@ sets no theme. In the sidebar:
   (GB), disk free (home volume) and battery (only on battery), each a 13px Lucide icon and 11.8px text, `muted`,
   `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
-  them when the space is on another machine. First, the focused agent's context (Claude Code, omp, Codex, pi; `status.context`):
-  its name (`dim`), 2 × 16 3px dots (gap 2, by column), the model's window, cut by a 1px `foreground` line at
-  column 16 × point / window (1–15; lit by used / point, unlit ones `input`, 60% past it), `used / point` and
-  from 1100px `of <window>` (`dim`), from `context.py` every 5 s and on a focus change (a panel keeps it), amber
-  from 80%, red from 95%; Claude's point is a guess (`~`, amber at most); `–`, dim, says why.
-  - Click it (or `status-plus.context`): **Context**, (`props: { popup: "context", answer }`): used at 30px
+  them when the space is on another machine. First, the focused agent's context (Claude Code, omp, Codex, pi;
+  `status.context`): its model (`dim`, `Opus 5.5`; ` · high` at 1100px), 2 × 16 3px dots (gap 2, by column), the
+  window, cut by a 1px `foreground` line at column 16 × point / window (1–15; lit by used / point, else `input`, 60%
+  past it), `used / point`, from 1100px `of <window>` (`dim`), by `context.py` each 5 s and on focus (a
+  panel keeps it), amber at 80%, red at 95%; Claude's point is a guess (`~`, amber at most); `–`, dim, says why.
+  - Click it (or `status-plus.context`): **Context** (`props: { popup: "context", answer }`): used at 30px
     of the point, a 6px window bar ticked at it, Set by; Claude's stops copy `/autocompact <stop × window + 33k>`.
   - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs: each
     agent's share (click goes to it) and the top processes, or every worktree's size (`du -sk`): [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).

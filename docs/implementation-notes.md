@@ -833,3 +833,8 @@ refresh. Just after you switch to List, the figures can take that long to appear
 isn't found shows nothing (the bar's `–` says why), as do sub-agents, ended agents and other machines. It reads
 Claude Code and omp only, and with no working folder, so a project's own settings file isn't seen there: under one,
 the list's point can differ from the bar's.
+
+The model's name is Claude Code's model catalog cache (undocumented; the newest `cc` file that names it, else the id),
+omp's and pi's id without its provider, and Codex's id; each is as of the last reply, so a switch shows only after the
+next one. The effort is Claude Code's `effort` on that reply. omp's thinking level isn't shown: it is a separate
+`thinking_level_change` record, often near the session's start and past the 4 MB read.
