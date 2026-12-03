@@ -805,8 +805,13 @@ at a time, 30 s each, kept 5 minutes in `shared("system.du")`; "…" until measu
 `mods/status-plus/context.py` reads it (see its docstrings). Claude Code's point is an estimate, and its
 auto-compactions here landed at 367–378K and 966–982K, with others scattered between, so it never goes red.
 
-Limits: pi and Codex come later (pi's window means reading pi-ai's model list; Codex needs a live session checked).
-Not tested: whether `~/.claude/sessions/<pid>.json` follows `/clear` and `/resume`. The bar reads again when the
-focused terminal changes, checked every 500 ms; a panel or mod pane (no terminal) keeps the last figure. Compaction
-switched off (Claude Code's `autoCompactEnabled: false`, omp's `compaction.enabled: false`) isn't read yet: the line
-is still drawn where it would compact.
+Limits: Codex's session is the rollout file its process holds open (`lsof`); that isn't tested against a running
+Codex, and the field names come from a finished 0.169.1 rollout. `CODEX_HOME` and Codex profiles aren't read. pi's
+session is known only when pi was started with `--session`; otherwise `ctx –`, never the folder's newest file. pi's
+window comes from the pi-ai model list beside the `pi` on PATH; custom models (`~/.pi/agent/models.json`, which holds
+keys) aren't read, so they show the used figure alone. Codex's and pi's figures stay at the last request's until
+the agent replies after a compaction. Not tested: whether `~/.claude/sessions/<pid>.json` follows `/clear` and
+`/resume`. The bar reads again when the focused terminal changes, checked every 500 ms; a panel or mod pane (no
+terminal) keeps the last figure. pi's `compaction.enabled: false` drops the line and says so; Claude Code's
+`autoCompactEnabled: false` and omp's `compaction.enabled: false` aren't read yet: the line is still drawn where it
+would compact.
