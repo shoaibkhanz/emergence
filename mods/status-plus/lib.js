@@ -199,21 +199,26 @@ function ctxDots(used, point, window) {
   return { lit, line };
 }
 
-// context.py's answer -> the segment: the agent, the meter, used / where it compacts ("~" when that's an estimate) and,
-// from WIDE, "of <window>", amber from 80% and red from 95% of the point (an estimate never past amber), a bare share
-// below NARROW; no dots, "–" and dim ("off") with the reason when it wasn't read.
+// The agent, its full model id and effort, for the tooltip.
+const ctxWho = (name, c) => (c.model ? `${name}, ${c.model}${c.effort ? `, effort ${c.effort}` : ""}, as of the last reply.` : `${name}, model unknown.`);
+
+// context.py's answer -> the segment: from WIDE the model's name and effort in place of the agent's, the meter, used /
+// where it compacts ("~" when that's an estimate) and, from WIDE, "of <window>", amber from 80% and red from 95% of the
+// point (an estimate never past amber), a bare share below NARROW; no dots, "–" and dim ("off") with the reason when it
+// wasn't read.
 export function ctxSegment(c, width) {
   if (!c) return null;
-  const name = CTX_NAMES[c.harness], seg = { id: "ctx", name, lit: 0 };
-  if (c.error) return { ...seg, text: "–", level: "off", tip: `${name}: ${c.error}` };
-  if (!c.point) return { ...seg, line: null, text: kTok(c.used), level: "ok", tip: `${name}, ${c.model ?? "model unknown"}. ${c.source}` };
+  const agent = CTX_NAMES[c.harness], seg = { id: "ctx", name: agent, lit: 0 };
+  if (c.error) return { ...seg, text: "–", level: "off", tip: `${agent}: ${c.error}` };
+  const model = c.name && width >= WIDE ? { name: c.effort ? `${c.name} · ${c.effort}` : c.name } : {};
+  if (!c.point) return { ...seg, ...model, line: null, text: kTok(c.used), level: "ok", tip: `${ctxWho(agent, c)} ${c.source}` };
   const point = `${c.estimate ? "~" : ""}${kTok(c.point)}`, share = c.used / c.point, about = c.estimate ? " (about)" : "";
   const win = c.window ? kTok(c.window) : null;
-  return { ...seg, ...ctxDots(c.used, c.point, c.window),
+  return { ...seg, ...model, ...ctxDots(c.used, c.point, c.window),
     text: width >= NARROW ? `${kTok(c.used)} / ${point}` : `${Math.round(share * 100)}%`,
     of: win && width >= WIDE ? `of ${win}` : undefined,
     level: share >= 0.95 && !c.estimate ? "crit" : share >= 0.8 ? "warn" : "ok",
-    tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${about}. ${name}, ${c.model ?? "model unknown"}. Compacts at ${point}${win ? ` of a ${win} window` : ""}: ${c.source}` };
+    tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${about}. ${ctxWho(agent, c)} Compacts at ${point}${win ? ` of a ${win} window` : ""}: ${c.source}` };
 }
 
 // The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or

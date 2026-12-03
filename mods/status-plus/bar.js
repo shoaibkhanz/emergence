@@ -1,5 +1,5 @@
-// The status bar: Herdr 0.1.15's workspace-status (MIT), plus on the right the focused agent's context (its name, a dot
-// meter and used / where it compacts, from context.py) and this Mac's CPU, memory, disk and (on battery) battery, these
+// The status bar: Herdr 0.1.15's workspace-status (MIT), plus on the right the focused agent's context (its model or name,
+// a dot meter and used / where it compacts, from context.py) and this Mac's CPU, memory, disk and (on battery) battery, these
 // four each opening the System popup (popup.js, this mod opened as a popup) on its tab. lib.js parses and decides; this
 // file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
 
