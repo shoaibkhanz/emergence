@@ -93,7 +93,9 @@ shoot() {
   mkdir -p "$D/shots"
   safe python3 "$here/dev/demo/subagents.py" "$(place session)" "$(place checkout | tr '/.' '--')" "$(place checkout)" >/dev/null # its times are from now
   h space.select --id "$(space checkout)"; h layout.hide --id panel; nap 4; shot window
-  panel graph 800 12; shot agents; h layout.hide --id panel; sleep 1
+  panel graph 800 12; shot agents
+  drive '[["shared","demo.view","list"]]'; nap 5; shot agents-list; drive '[["shared","demo.view","graph"]]'; sleep 1
+  h layout.hide --id panel; sleep 1
   for v in overview files; do details "$v"; done
   drive '[["shared","demo.step",true]]'; sleep 0.5; details steps; drive '[["shared","demo.step",null]]'
   for v in "" "needs you"; do
