@@ -204,7 +204,7 @@ function ctxDots(used, point, window) {
 // below NARROW; no dots, "–" and dim ("off") with the reason when it wasn't read.
 export function ctxSegment(c, width) {
   if (!c) return null;
-  const name = CTX_NAMES[c.harness] ?? c.harness, seg = { id: "ctx", name, lit: 0 };
+  const name = CTX_NAMES[c.harness], seg = { id: "ctx", name, lit: 0 };
   if (c.error) return { ...seg, text: "–", level: "off", tip: `${name}: ${c.error}` };
   if (!c.point) return { ...seg, line: null, text: kTok(c.used), level: "ok", tip: `${name}, ${c.model ?? "model unknown"}. ${c.source}` };
   const point = `${c.estimate ? "~" : ""}${kTok(c.point)}`, share = c.used / c.point, about = c.estimate ? " (about)" : "";
