@@ -27,10 +27,14 @@ test("the context segment draws the agent's name, its meter, used / point and th
   expect(stand.said).toEqual(expect.arrayContaining(["Claude", "182k / ~367k", "of 1M"]));
 });
 
-test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", () => {
+test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", async () => {
   const opened = drawn(ANSWER);
   stand.clicks["sys-ctx"]();
-  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 310, props: { popup: "context", answer: ANSWER } }]);
+  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 332, props: { popup: "context", answer: ANSWER } }]);
+  const omp = { ...ANSWER, harness: "omp", estimate: false };
+  const ompOpened = drawn(omp, ["context"]);
+  await new Promise((r) => setTimeout(r, 0));
+  expect(ompOpened.map((o) => o.height)).toEqual([268]); // no stops
   drawn({ harness: "claude", error: "no ~/.claude/sessions/<pid>.json under this pane" });
   expect(stand.clicks["sys-ctx"]).toBe(undefined);
 });
