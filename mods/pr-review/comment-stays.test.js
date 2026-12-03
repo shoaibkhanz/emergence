@@ -1,0 +1,95 @@
+// A half-written comment, reply or edit stays on screen when the panel changes width: the comment box is drawn only
+// with the diff, so crossing a layout step (narrow under 760, the tree over the diff, the tree beside it) shows the diff,
+// once. Through the real init() and render() (tabs-setup.js says how).
+import { test, expect, beforeEach, afterEach } from "bun:test";
+import { w, view, begin, end } from "./changes-setup.js";
+import { byId } from "../sidebar-setup.js";
+import { ONE_COMMIT, go, draw, show, press, key, forge } from "./tabs-setup.js";
+
+beforeEach(begin);
+afterEach(end);
+
+const note = { id: "c1", databaseId: 1, body: "Why?", author: { login: "ann" }, createdAt: "2026-12-01T10:00:00Z", viewerCanUpdate: true };
+const THREAD = { "api graphql": { data: { repository: { pullRequest: { headRefOid: "head", body: "", createdAt: note.createdAt, author: note.author,
+  comments: { nodes: [] }, reviews: { nodes: [] }, reviewThreads: { nodes: [{ id: "t1", path: "a.js", diffSide: "RIGHT", line: 2, comments: { nodes: [note] } }] } } } } } };
+
+// PR 7 opened at Full size (1147), so no file was ever clicked in its tree (d.view unset), then what's half-written on it.
+async function opened(write) {
+  await go({ width: 1147, gh: { ...ONE_COMMIT, ...THREAD } });
+  await press("rail-1");
+  view.diffH = 2000;
+  write();
+  await show();
+  const s = view.cur, d = s.diffs.get(7);
+  const kept = () => structuredClone([s.entry, s.sel, view.composer.value(), view.talkBox.value(), view.tag, view.talkTag, view.draft?.state.value() ?? null,
+    view.draft?.tag ?? null, w.saved["pr-review.viewed"] ?? null]);
+  return { s, d, kept, was: kept() };
+}
+const lines = () => {
+  view.cur.sel = { fi: 0, anchor: 1, focus: 2 };
+  view.composer.focus(); // as a selection made with the pointer does (mouseUp)
+  view.composer.type("half a comment");
+  view.talkBox.set_value("half a note");
+  Object.assign(view, { tag: "nit", talkTag: "major" });
+};
+const resize = async (width) => { view.width = width; await show(); };
+
+test("lines selected at Full size, then the panel at 860 with the list open, then 700: the box is drawn with its text and keeps the keyboard", async () => {
+  const { kept, was } = await opened(lines), n = w.runs.length;
+  // The first draw at the new width already has the box: a box not drawn in a frame loses the keyboard in Herdr.
+  const at = (width) => { view.width = width; const root = draw(); return [width, Boolean(byId(root, "composer")), Boolean(byId(root, "rail-1")), view.composer.value(), view.composer.held]; };
+  expect(at(1147)).toEqual([1147, true, true, "half a comment", true]);
+  expect(at(860)).toEqual([860, true, true, "half a comment", true]); // the list is open
+  await show();
+  expect(at(700)).toEqual([700, true, false, "half a comment", true]);
+  await show();
+  expect([kept(), forge(n)]).toEqual([was, []]);
+});
+
+test("under 760, Back still goes back, and stays back while the width doesn't cross a step", async () => {
+  const { s, kept, was } = await opened(lines);
+  await resize(860);
+  await resize(700);
+  await press("pr-back");
+  for (const width of [700, 701, 759]) await resize(width);
+  expect([s.level, Boolean(byId(draw(), "composer")), kept()]).toEqual(["pr", false, was]);
+  await resize(860); // a crossing again: the diff shows
+  expect([Boolean(byId(draw(), "composer")), kept()]).toEqual([true, was]);
+});
+
+test.each([["a reply", "reply-t1", "reply-send-t1"], ["an edit", "edit-1", "edit-save-1"]])("%s half-written at Full size: drawn at 860 and 700 too", async (_what, button, send) => {
+  const { kept, was } = await opened(() => {});
+  await press(button);
+  view.draft.state.set_value("half a draft");
+  await show();
+  const before = kept();
+  for (const width of [860, 700]) {
+    view.width = width;
+    expect([width, Boolean(byId(draw(), send))]).toEqual([width, true]);
+    await show();
+  }
+  expect([kept(), was[0]]).toEqual([before, 7]);
+});
+
+test("Full size landing over several draws reads nothing and only shows the diff, whichever way it flips", async () => {
+  const { s, d, kept, was } = await opened(lines), n = w.runs.length;
+  for (const width of [860, 1000, 860, 1100, 1147, 860, 1147]) await resize(width);
+  await resize(860);
+  expect([d.view, s.level, Boolean(byId(draw(), "composer")), kept(), w.runs.length - n]).toEqual(["diff", "diff", true, was, 0]);
+});
+
+test("the list shown again with ⌘\\ at 900 is a step too: the tree goes over the diff, and the box stays", async () => {
+  const { kept, was } = await opened(lines);
+  await resize(900);
+  key("\\", { platform: true }); // hidden: the tree beside the diff
+  await show();
+  key("\\", { platform: true }); // shown: no room for both
+  expect([view.railOpen, Boolean(byId(draw(), "composer")), kept()]).toEqual([true, true, was]);
+});
+
+test("with nothing half-written, a crossing leaves the tree as it was", async () => {
+  const { s, d } = await opened(() => {});
+  await resize(860);
+  await resize(700);
+  expect([d.view ?? null, s.level]).toEqual([null, "pr"]);
+});

@@ -648,6 +648,7 @@ export default class PrReview extends View {
     this.zoom = settings().zoom ?? 1;
     if (!this.panel) this.width = this.W;
     this.narrow = this.panel && (this.width ?? NARROW) < NARROW;
+    this.diffStays();
     const body = this.tabEntry(this.tab).body?.(t, cx) ?? []; // first: it reads the scroll the diff clamps
     const ui = v_flex().id("pr-review").track_focus(this.handle).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .rounded(10).overflow_hidden().border_1().border_color(t.border)
