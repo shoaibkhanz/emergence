@@ -16,7 +16,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, hc, run, theme, props, nextCommand, focused, panes, agents, terminals, spaces, knownAgents, notify,
   openOverlay, closeOverlay, appHome, home, layout, shared, setShared } from "herdr";
 import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, bannerOf, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
-import { slotView } from "./slots.js";
+import { slotView, show as showSlot } from "./slots.js";
 import { holder } from "./keyboard.js";
 
 const SUPPORTED = ["claude", "opencode", "pi", "omp"]; // harnesses with an adapter in side.py; codex comes next
@@ -45,14 +45,7 @@ async function helper(op, req) {
   }
 }
 
-// Show a slot in the panel; `focus` gives it the keyboard (a person's choice, not an automatic move).
-function show(slot, focus = true) {
-  run("layout.show", { id: "panel" });
-  run("layout.select", { stack: "panel-body", child: "side" });
-  run("layout.select", { stack: "side-slots", child: slot });
-  run("layout.show", { id: "side-slots" });
-  if (focus) run("pane.focus", { terminal: slot });
-}
+const show = (slot, focus) => showSlot(run, slot, focus);
 
 // What opening the panel goes to (lib entry), for the agent in terminal `agent` or wherever you are (null).
 const target = (agent) => entry({ open: view().open, last: find(layout(), "side-slots")?.active, tabs: shared("side.tabs") ?? {}, agent });

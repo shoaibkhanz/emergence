@@ -2,12 +2,10 @@
 // the person, and the panel's six named terminal slots (layouts/emergence.json: side-slots).
 
 import { SLOTS } from "./slots.js"; // shared/slots.js: slotView there is the sidebar's Side chats rule too
+import { harnessOf as harnessFor } from "./harness.js"; // shared/harness.js
 
 export const NAMES = { claude: "Claude Code", opencode: "OpenCode", codex: "Codex", pi: "pi", omp: "omp" };
-// What Herdr reports (an agent's OSC app name, or a program's key) -> the helper's harness key.
-const KEYS = { "claude-code": "claude", claude: "claude", opencode: "opencode", codex: "codex", pi: "pi", omp: "omp" };
-
-export const harnessOf = (pane, agent) => KEYS[agent?.app] ?? KEYS[pane?.program?.key] ?? null;
+export const harnessOf = (pane, agent) => harnessFor(agent?.app, pane?.program?.key);
 
 // choices: the person's switches (shared "side.harnesses"), null before the first choice; a harness never switched
 // is on. installed: knownAgents() by program key. supported: harnesses with an adapter.

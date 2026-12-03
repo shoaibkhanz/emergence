@@ -170,9 +170,7 @@ export function filterCounts(items) {
 
 // ---- In-process sub-agents: Claude Code's Task/Agent and omp's task (subagents.py reads their logs) ----
 
-// What Herdr reports (an agent's OSC app name, or a program's key) -> subagents.py's harness (as mods/side lib.js).
-const HARNESS = { "claude-code": "claude", claude: "claude", opencode: "opencode", codex: "codex", pi: "pi", omp: "omp" };
-export const harnessOf = (app, programKey) => HARNESS[app] ?? HARNESS[programKey] ?? null;
+export { harnessOf } from "./harness.js"; // shared/harness.js: subagents.py's harness
 export const READ = ["claude", "omp"]; // the harnesses it has an adapter for (fixtures/harnesses.json); pi, Codex, OpenCode: not yet
 
 // What subagents.py is asked about: this computer's claude and omp agents (remote machines: not yet), with their git top;
