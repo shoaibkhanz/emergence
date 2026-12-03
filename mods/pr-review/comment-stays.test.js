@@ -2,8 +2,8 @@
 // with the diff, so crossing a layout step (narrow under 760, the tree over the diff, the tree beside it) shows the diff,
 // once. Through the real init() and render() (tabs-setup.js says how).
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { w, view, begin, end } from "./changes-setup.js";
-import { byId } from "../sidebar-setup.js";
+import { w, view, cx, begin, end } from "./changes-setup.js";
+import { byId, val } from "../sidebar-setup.js";
 import { ONE_COMMIT, go, draw, show, press, key, forge } from "./tabs-setup.js";
 
 beforeEach(begin);
@@ -94,4 +94,30 @@ test("with nothing half-written, a crossing leaves the tree as it was", async ()
   await resize(860);
   await resize(700);
   expect([d.view ?? null, s.level]).toEqual([null, "pr"]);
+});
+
+// 30 lines changed for 30 others, a thread on the new line 20: side by side, 20 pairs sit above its card; unified, 50 rows.
+const lines30 = (sign, word) => Array.from({ length: 30 }, (_, i) => `${sign}${word} ${i}\n`).join("");
+const DEEP = { "pr diff": `diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1,30 +1,30 @@\n${lines30("-", "old")}${lines30("+", "new")}`,
+  "api graphql": structuredClone(THREAD["api graphql"]) };
+DEEP["api graphql"].data.repository.pullRequest.reviewThreads.nodes[0].line = 20;
+
+test("a reply open as side by side flips with the diff's width: the diff scrolls to its card, drawn on the first frame", async () => {
+  await go({ width: 1400, saved: { "pr-review.split": true }, gh: { ...ONE_COMMIT, ...DEEP } });
+  await press("rail-1");
+  for (let i = 0; i < 2; i++) key("\\", { platform: true });
+  const size = (width) => val(byId(draw(), "diff"), "on_size_change")({ width, height: 200 }, cx); // 10 rows on screen
+  size(889);
+  await show();
+  const s = view.cur, d = s.diffs.get(7), L = view.layout(s, d);
+  s.scroll[7] = L.tops[L.items.findIndex((x) => x.k === "thread")] - 50;
+  await show();
+  await press("reply-t1");
+  view.draft.state.set_value("half a reply");
+  for (const width of [597, 889, 700, 1200]) {
+    size(width);
+    expect([width, view.splitOn(), Boolean(byId(draw(), "reply-send-t1"))]).toEqual([width, width >= 800, true]);
+    await show();
+  }
+  expect([view.draft.state.value(), s.entry]).toEqual(["half a reply", 7]);
 });

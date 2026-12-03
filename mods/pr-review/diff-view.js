@@ -246,6 +246,10 @@ export const diffView = {
   diff(t, s, d, L) {
     const view = this.diffH ?? 600;
     const max = Math.max(0, L.total - view);
+    // A reply or edit is drawn only on screen: when side by side flips, the rows above its card change, so it's shown as find does.
+    const split = this.splitOn(), card = this.draft && split !== this.drewSplit ? L.items.findIndex((x) => x.k === "thread" && x.th.id === this.draft.thread) : -1;
+    if (card >= 0) s.scroll[s.entry] = L.tops[card] - view / 3;
+    this.drewSplit = split;
     // Once a selection is made (until the next scroll), its last line stays above the docked comment box.
     const end = this.reveal && L.range ? L.items.findIndex((it) => holds(it, L.range.to)) : -1;
     if (end >= 0) s.scroll[s.entry] = Math.max(s.scroll[s.entry] ?? 0, L.tops[end] + L.heights[end] + 8 - view);
