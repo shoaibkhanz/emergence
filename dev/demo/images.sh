@@ -5,6 +5,9 @@ in="$1"; out="$2"; mkdir -p "$out"
 cut() { magick "$in/$1.png" -crop "$2" +repage -resize "${4:-1600}x" -strip -define png:compression-level=9 "$out/$3.png"; }
 # In the window, at 120%: 2.4 px each. Dialogs are centred, and cut 10 px inside their edge (the terminal shows at it).
 cut agents 1920x1010+1261+560 agents
+cut agents-list 1920x1180+1261+120 agents-list
+# The right end of the status bar, from the model's name to "commands", with the checkout agent focused.
+cut window 1360x52+1840+1942 status-context 1360
 cut details-overview 2380x1240+410+140 subagent-overview
 cut details-steps 2380x1240+410+140 subagent-steps
 cut details-files 2380x1240+410+140 subagent-files

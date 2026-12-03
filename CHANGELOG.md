@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.2 (2026-12-03)
+
+- **README:** pictures of the context in the Agents list and in the status bar; pictures of features that didn't change are back to their earlier versions ([#79](https://github.com/shoaibkhanz/emergence/pull/79)).
+- **Faster checks:** CI runs on Ubuntu with the tests in parallel, about 2 minutes instead of 10; a macOS job tests the installer under the Mac's own bash when the installer changes. `scripts/verify.sh` runs the tests in parallel too ([#78](https://github.com/shoaibkhanz/emergence/pull/78)).
+
 ## v0.4.1 (2026-12-03)
 
 - **Context popup, simpler:** the Compact at choice is gone; it only copied a command to paste into Claude Code. The popup still shows the tokens used, the window with a tick where the agent compacts, and which setting in which file sets that point, so you change it in your harness's own settings ([#74](https://github.com/shoaibkhanz/emergence/pull/74)).

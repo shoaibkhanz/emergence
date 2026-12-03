@@ -1,0 +1,28 @@
+# install.sh is run as `curl … | bash`, which on a stock Mac is bash 3.2 with BSD tools; only a macOS runner covers
+# that. Everything else is checked on Linux by check.yml, so this runs only when the installer or the Update chip's
+# script (in mods/tabs-plus/main.js) changes.
+name: installer-macos
+
+on:
+  push:
+    branches: [main]
+    paths: [install.sh, install.test.sh, mods/tabs-plus/main.js, .github/workflows/installer-macos.yml]
+  pull_request:
+    paths: [install.sh, install.test.sh, mods/tabs-plus/main.js, .github/workflows/installer-macos.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Installer and updater against throwaway homes, in the system bash
+        run: /bin/bash install.test.sh
