@@ -104,6 +104,12 @@ class PointTest(unittest.TestCase):
         self.assertIn("autoCompactWindow", why)
         self.assertEqual(context.claude_point(400000, 370000, 1000000)[0], 967000)
 
+    def test_claude_setting_past_the_models_window_is_capped_at_it(self):
+        # autoCompactWindow 400k on a 200k model: Claude Code compacts below the model's window, never at 367k
+        self.assertEqual(context.claude_point(400000, 1000, 200000), (167000, "autoCompactWindow 400k, capped at the window, less 33k"))
+        self.assertEqual(context.claude_point(400000, 180000, 200000)[0], 167000)
+        self.assertEqual(context.claude_point(400000, 1000, None)[0], 367000)  # no window known: the setting as it is
+
     def test_claude_default_and_unknown(self):
         self.assertEqual(context.claude_point(None, 1000, 200000)[0], 167000)
         self.assertIsNone(context.claude_point(None, 1000, None)[0])

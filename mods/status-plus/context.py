@@ -181,9 +181,12 @@ def claude_setting(home: str, cwd, model, environ) -> tuple:
 
 
 def claude_point(auto, used: int, window) -> tuple:
-    """(point, source): an estimate of where Claude Code compacts. Its auto-compact window (else the documented
-    default) less the buffer; once used is past that, the model's full window less the buffer. (None, why) with neither."""
-    why = f"autoCompactWindow {auto // 1000}k, less {BUFFER // 1000}k" if auto else None
+    """(point, source): an estimate of where Claude Code compacts. Its auto-compact window, at most the model's (else
+    the documented default) less the buffer; once used is past that, the model's full window less the buffer. (None,
+    why) with neither."""
+    capped = bool(auto) and isinstance(window, int) and auto > window
+    why = f"autoCompactWindow {auto // 1000}k{', capped at the window' if capped else ''}, less {BUFFER // 1000}k" if auto else None
+    auto = window if capped else auto
     if not why and isinstance(window, int):
         auto, why = min(window, DEFAULT_AUTO), f"Claude Code's default, less {BUFFER // 1000}k"
     if not why:
