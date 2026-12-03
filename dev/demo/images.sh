@@ -13,6 +13,7 @@ cut jump-needs-you 1612x320+794+243 jump-needs-you
 cut settings 1324x1420+938+291 settings 900
 cut side 3200x1500+0+0 side 2000
 for v in cpu mem disk; do cut "system-$v" 1324x1516+938+243 "system-$v" 900; done
+cut context 1324x620+940+692 context 900
 # At 100%: 2 px each.
 for v in overview compare output harnesses skills rhythm; do cut "usage-$v" 2040x1826+1144+100 "usage-$v" 1400; done
 cut library 2040x1240+1144+100 library
