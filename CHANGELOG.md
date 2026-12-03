@@ -1,0 +1,24 @@
+# Changelog
+
+## v0.2.0 (2026-12-03)
+
+- **Sidebar:** open or hidden with ⌘B (the rail and dots sizes, and ⌘⌥B, are gone), sections that fold, a filter with expand and collapse for Spaces, and a Git card for the space or worktree you point at ([#46](https://github.com/shoaibkhanz/emergence/pull/46)).
+- **Git panel:** ⌘⇧R now opens **Git** (it was PRs), with three tabs: **Changes**, what the focused terminal's worktree hasn't committed, read-only ([#48](https://github.com/shoaibkhanz/emergence/pull/48)); a **Git log** with branches, merges and each commit's changes ([#51](https://github.com/shoaibkhanz/emergence/pull/51)); and Pull requests.
+- **PRs:** checks and conflicts with the base (GitHub only), Viewed ticks (kept on this computer), the agents working on a pull request's branch, and Show in Git log ([#52](https://github.com/shoaibkhanz/emergence/pull/52)).
+- **Comments go where you pressed:** a comment, reply, edit, delete or resolve goes to the forge, project and pull request it was pressed on, also in a repository with both a GitHub and a GitLab remote; a failed one says so ([#48](https://github.com/shoaibkhanz/emergence/pull/48)).
+- **Changed:** PR review refuses a GitHub or GitLab address with a port or a subfolder, and says so.
+- **Safer deletes:** the bulk Delete skips worktrees with uncommitted changes, a failed check, or commits on no branch, and says how many and why. The delete dialogs say how many commits no branch keeps. A double-click never confirms a delete. A worktree's git-ignored files still go with it ([#50](https://github.com/shoaibkhanz/emergence/pull/50)).
+- **Git folders committed inside a repo:** Spaces, the delete checks, the Git card and the Git panel refuse one (needs Git 2.38). Other reads don't, so this doesn't make an untrusted folder safe ([#50](https://github.com/shoaibkhanz/emergence/pull/50)).
+- **Fixes:** the Agents graph shows a background session's sub-agents ([#47](https://github.com/shoaibkhanz/emergence/pull/47)); clicking a space no longer flashes a border on the first one ([#53](https://github.com/shoaibkhanz/emergence/pull/53)); the Side button starts the agent's side chat ([#54](https://github.com/shoaibkhanz/emergence/pull/54)).
+
+## v0.1.0
+
+- **Agents (⌘⇧A):** every agent across your spaces, its state and sub-agents, as a list and a graph.
+- **Jump (⌘E):** go to any agent, tab or space by typing.
+- **Side chats (⌘⇧S):** ask an agent something on the side without interrupting it.
+- **PRs (⌘⇧R):** review pull requests in Herdr: diff, threads, comments and replies, on GitHub and GitLab.
+- **Usage (⌘⇧U):** what your agents have used, over time.
+- **Excalidraw (⌘⇧E)** and **Library (⌘⇧K)**.
+- **Sidebar:** Spaces, Inbox, Ports and Side chats; **Settings (⌘⌥,)**, the **status bar** and the **theme**.
+
+**Known issue, fixed in v0.2.0:** with both a GitHub and a GitLab remote, a PR comment can go to the other project.
