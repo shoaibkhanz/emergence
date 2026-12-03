@@ -277,6 +277,16 @@ class CodexTest(unittest.TestCase):
         self.assertEqual(context.codex_locate({"pid": 300}, env)["session"]["file"], self.f)
         self.assertEqual(calls, [["lsof", "-nP", "-Fn", "-p", "301,303"]])
 
+    def test_locate_needs_a_pid_and_a_rollout_under_codex_sessions(self):
+        calls, outside = [], os.path.join(self.cwd, "rollout-elsewhere.jsonl")
+        codex_rollout(outside)
+        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (0, f"p300\nf9\nn{outside}\n"),
+                       procs=lambda pid: [side.Proc(300, ["codex"])] if pid == 300 else [side.Proc(1, ["codex"])])
+        missing = {"error": {"code": "not-found", "message": "no process for this pane"}}
+        self.assertEqual([context.codex_locate({}, env), context.codex_locate({"pid": None}, env)], [missing, missing])
+        self.assertEqual(calls, [])  # never a walk from pid 0, which is every process here
+        self.assertEqual(context.codex_locate({"pid": 300}, env)["error"]["message"], "no Codex session file open in this pane")
+
     def test_read_end_to_end_prints_only_numbers_and_names(self):
         codex_rollout(self.f)
         self.config(self.home, f'token = "{SECRET}"\n')

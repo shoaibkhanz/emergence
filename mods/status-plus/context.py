@@ -314,12 +314,15 @@ def codex_main(path: str) -> bool:
 def codex_locate(req: dict, env) -> dict:
     """The rollout file a Codex in this pane holds open, past its sub-agents' (side has no Codex adapter yet). lsof is
     asked only about processes an argument of which names codex: lsof -p fails whole when one pid has exited."""
-    pids = ",".join(str(p.pid) for p in env.procs(int(req.get("pid") or 0)) if any("codex" in os.path.basename(a) for a in p.args))
+    if not req.get("pid"):
+        return {"error": {"code": "not-found", "message": "no process for this pane"}}
+    pids = ",".join(str(p.pid) for p in env.procs(int(req["pid"])) if any("codex" in os.path.basename(a) for a in p.args))
     code, out = env.run(["lsof", "-nP", "-Fn", "-p", pids]) if pids else (1, "")
     if code != 0:
         return {"error": {"code": "not-found", "message": "couldn't list the files open in this pane"}}
-    files = [line[1:] for line in out.splitlines()
-             if line.startswith("n") and os.path.basename(line).startswith("rollout-") and line.endswith(".jsonl")]
+    root = os.path.realpath(os.path.join(env.home, ".codex", "sessions")) + os.sep
+    files = [line[1:] for line in out.splitlines() if line.startswith("n") and os.path.basename(line).startswith("rollout-")
+             and line.endswith(".jsonl") and os.path.realpath(line[1:]).startswith(root)]
     mains = sorted(set(f for f in files if codex_main(f)))
     if len(mains) != 1:
         return {"error": {"code": "not-found", "message": "several Codex sessions open in this pane" if mains else
