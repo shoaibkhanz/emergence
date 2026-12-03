@@ -5,7 +5,7 @@ import { setSystemTime } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, realpathSync, readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { stand, colors, initCx, textBox } from "../stand-ins.js";
+import { stand, colors, initCx, textBox, paintPath } from "../stand-ins.js";
 import { byId, inside, tick, val, words } from "../sidebar-setup.js";
 import { READ } from "./git-read.js";
 const { InputState, TextareaState } = await import("gpui-base");
@@ -115,12 +115,13 @@ export const everything = (dir, folder = "") => readdirSync(join(dir, folder)).s
 // For each test file's beforeEach and afterEach.
 export function begin() {
   real = { window: globalThis.window, input: InputState.new, textarea: TextareaState.new };
-  globalThis.window = { viewport_size: () => ({ width: 2000, height: 1000 }) }; // GPUI's
+  globalThis.window = { viewport_size: () => ({ width: 2000, height: 1000 }), paint_path: paintPath }; // GPUI's
   setSystemTime(NOW);
   InputState.new = TextareaState.new = () => Object.assign(textBox(cx ?? initCx()), { release() {}, set_selected_range() {} });
 }
 export function end() {
   setSystemTime(); globalThis.window = real.window; InputState.new = real.input; TextareaState.new = real.textarea;
+  stand.visible = null;
   const [first] = refused.splice(0);
   if (first) throw first;
 }

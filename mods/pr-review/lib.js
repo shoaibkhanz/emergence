@@ -277,7 +277,7 @@ export function pairRows(rows) {
 }
 
 // The Git panel's tabs, in order: [key, label].
-export const TABS = [["changes", "Changes"], ["prs", "Pull requests"]];
+export const TABS = [["changes", "Changes"], ["log", "Git log"], ["prs", "Pull requests"]];
 export const isTab = (tab) => TABS.some(([key]) => key === tab);
 
 // ← / → walk the PR list's Open · Closed · All only while ↑ / ↓ walk that list: once a PR's files are open (the rail
@@ -312,6 +312,13 @@ export function webHost(url, path) {
   if (typeof url !== "string" || typeof path !== "string") return null;
   const [, host, rest] = /^https?:\/\/([^/]*)\/(.*)$/.exec(url) ?? [], names = path.split("/");
   return host && HOST.test(host) && rest === path && names.length > 1 && names.every((name) => NAME.test(name)) ? host : null;
+}
+
+// The loaded project's web address with `more` after it, each part encoded: null unless that address is exactly
+// https://host/path (webHost, which also takes http).
+export function webUrl(info, more) {
+  const host = typeof info?.url === "string" && info.url.startsWith("https://") ? webHost(info.url, info.nwo) : null;
+  return host && `https://${host}/${[...info.nwo.split("/"), ...more].map(encodeURIComponent).join("/")}`;
 }
 
 // The sidebar for full size, by tabs-plus' rules (its lib sidebarState and openWidth: mods can't import each other, so

@@ -24,15 +24,19 @@ def write(path, text, run=False):
         os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
 
 
-def git(d, *a):
-    subprocess.run(["git", "-c", "user.name=Maya", "-c", "user.email=maya@acme.example", "-c", "commit.gpgsign=false", *a], cwd=d, check=True, capture_output=True)
+MAYA, SAM = ("Maya", "maya@acme.example"), ("Sam", "sam@acme.example")
 
 
-def commit(d, message, **files):
+def git(d, *a, by=MAYA, check=True):
+    subprocess.run(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", f"user.name={by[0]}", "-c", f"user.email={by[1]}",
+                    "-c", "commit.gpgsign=false", *a], cwd=d, check=check, capture_output=True)
+
+
+def commit(d, message, by=MAYA, **files):
     for name, text in files.items():
         write(os.path.join(d, name.replace("__", "/").replace("_DOT_", ".")), text)
     git(d, "add", "-A")
-    git(d, "commit", "-q", "-m", message)
+    git(d, "commit", "-q", "-m", message, by=by)
 
 
 def repo(name, files):
@@ -40,7 +44,7 @@ def repo(name, files):
     os.makedirs(d)
     git(d, "init", "-q", "-b", "main")
     commit(d, "Start", **files)
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", bare], check=True)
+    git(ROOT, "init", "-q", "--bare", "-b", "main", bare)
     git(d, "remote", "add", "origin", bare)
     git(d, "push", "-q", "-u", "origin", "main")
     return d
@@ -83,8 +87,29 @@ tax = worktree(shop, "fix/tax-rounding", ("Round tax once", {"src__tax_DOT_ts": 
 worktree(shop, "feat/search", ("Index products", {"src__search_DOT_ts": "export const index = [];\n"}))
 worktree(shop, "refactor/cart")
 limits = worktree(pay, "feat/rate-limit", ("Limit each key", {"src__limit_DOT_ts": "export const limit = 100;\n"}))
+
+# The Git log's history on acme-shop's main, after the branches above (so they're behind it): two tags, an agent's
+# commit, and a merge whose conflict was fixed by hand. Sam's flow.ts would conflict with feat/checkout's.
+git(shop, "tag", "v1.0")
+git(shop, "switch", "-q", "-c", "feat/basket")
+commit(shop, "Remember the basket for 30 days\n\nCo-authored-by: Claude <noreply@anthropic.com>", **{"src__cart_DOT_ts": "export const cart: Item[] = load() ?? [];\n"})
+git(shop, "switch", "-q", "main")
+commit(shop, "Name the last checkout step", by=SAM, **{"src__cart_DOT_ts": "export const cart: Array<Item> = [];\n",
+                                                        "src__checkout__flow_DOT_ts": 'export const steps = ["basket", "address", "payment", "done"];\n'})
+git(shop, "merge", "-q", "--no-ff", "feat/basket", check=False)  # cart.ts conflicts
+commit(shop, "Merge branch 'feat/basket'", **{"src__cart_DOT_ts": "export const cart: Array<Item> = load() ?? [];\n"})
+git(shop, "tag", "-a", "v1.1", "-m", "The basket is remembered")
+git(shop, "push", "-q", "origin", "main", "feat/basket", "--tags")
+notes = os.path.join(CODE, "notes")  # no remote
+os.makedirs(notes)
+git(notes, "init", "-q", "-b", "main")
+commit(notes, "Start", **{"README_DOT_md": "# notes\n"})
+
+# Uncommitted work in two worktrees.
 with open(os.path.join(checkout, "src/checkout/flow.ts"), "a") as f:
     f.write("\nexport const last = steps[steps.length - 1];\n")
+with open(os.path.join(tax, "src/tax.ts"), "a") as f:
+    f.write("export const rate = 0.2;\n")
 
 # What each agent's terminal shows. {b}old, {d}im, {g}reen, {r}ed, {a}mber, {0} plain.
 SCREENS = {
@@ -179,4 +204,4 @@ write(os.path.join(ROOT, "checkout.dot"), '''digraph {
   pay -> limit [constraint=false]
 }
 ''')
-print(json.dumps({"checkout": checkout, "tax": tax, "limits": limits, "docs": docs, "shop": shop, "pay": pay, "session": SID}))
+print(json.dumps({"checkout": checkout, "tax": tax, "limits": limits, "docs": docs, "shop": shop, "pay": pay, "notes": notes, "session": SID}))

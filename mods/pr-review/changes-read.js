@@ -8,6 +8,8 @@
 import { exec, focused, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
 import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine, firstWith } from "./changes-lib.js";
+import { AT_ONCE } from "./log-live.js";
+import { writtenOut } from "./ui.js";
 
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
 const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
@@ -48,9 +50,7 @@ async function topOf(current, { dir, machine }) {
 
 const keyOf = (machine, path) => JSON.stringify([machine ?? null, path]);
 export const baseName = (path) => path.split("/").filter(Boolean).pop() ?? path;
-// How each control character is shown, worked out once, as a list can have a lot of them.
-const SHOWN = Object.fromEntries([...Array(32).keys(), 127].map((code) => String.fromCharCode(code)).map((ch) => [ch, JSON.stringify(ch).slice(1, -1)]));
-export const oneLine = (path) => path.replace(/[\x00-\x1f\x7f]/g, (ch) => SHOWN[ch]);
+export const oneLine = writtenOut;
 const blank = (letter) => ({ status: { A: "added", D: "deleted" }[letter] ?? "modified", rows: [], binary: false, additions: 0, deletions: 0,
   colsAt: null, text: null, say: null, error: null });
 // A listed file: `file` is its path exactly, `path` is that as it's shown.
@@ -220,14 +220,18 @@ export const changesReads = {
   },
 
   // A pin ends when that's another worktree than when it was set, but only if the folder, or the repo found there, isn't
-  // the same as at the last check.
+  // the same as at the last check. Its one or two commands wait their turn while the log's are running (log-live.js
+  // gitBusy), and the lane isn't lost while they wait.
   async readFolder(folder, current, cx) {
-    const c = this.changesPane, [machine, dir] = JSON.parse(folder);
+    const c = this.changesPane, [machine, dir] = JSON.parse(folder), lane = c.lanes.folder, mine = lane.token;
     c.asked = folder;
     await cx.sleep(FRAME_MS);
-    const { pin } = c, from = pin?.from, here = topOf(current, { dir, machine });
-    const there = !from ? {} : keyOf(from.machine, from.dir) === folder ? here : topOf(current, from);
-    const [home, was] = await Promise.all([here, there]);
+    const { pin } = c, from = pin?.from, fromHere = !from || keyOf(from.machine, from.dir) === folder;
+    mine.wants = fromHere ? 1 : 2;
+    while (this.gitBusy() > AT_ONCE) { await cx.sleep(FRAME_MS); if (!current()) return; lane.since = Date.now(); }
+    Object.assign(mine, { busy: mine.wants, wants: 0 });
+    const here = topOf(current, { dir, machine }), there = !from ? {} : fromHere ? here : topOf(current, from);
+    const [home, was] = await Promise.all([here, there]).finally(() => { mine.busy = 0; });
     if (!current()) return;
     if (home.error) return this.showError(c, "folder", home.error, cx);
     const same = c.homeOf === folder && c.home.root === home.root;
@@ -244,6 +248,7 @@ export const changesReads = {
     if (cur !== c.cur) {
       this.dropFind();
       Object.assign(c, { cur, bar: null, picking: false });
+      this.logLeave(); // the log's Go to (log-view.js)
     }
     this.syncChanges(cx);
     if (this.followLive()) cx.notify();

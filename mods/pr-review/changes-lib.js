@@ -109,7 +109,7 @@ export const SAFE_DIFF = ["--no-color", "--no-ext-diff", "--no-textconv", "--sub
 export const SAFE_LINES = ["-c", "diff.suppressBlankEmpty=false"];
 
 // The names in each patch's header start a/ and b/, as patchPath needs, whatever the person's diff.*Prefix settings say.
-const PREFIXES = ["--src-prefix=a/", "--dst-prefix=b/"];
+export const PREFIXES = ["--src-prefix=a/", "--dst-prefix=b/"];
 
 // How a listed file's diff is read ({ args, noIndex }), or what to say when there's nothing to read ({ say }). oid is
 // null in a repo with no commits. Paths are literal, after --; --no-index gets ./ first, so "-" isn't standard input.

@@ -387,10 +387,11 @@ const ID = { repo: "/w/forge", machine: null };
 const LINE = { body: "b", commit_id: "head0-7", path: "x.js", line: 3, side: "RIGHT", start_line: 2, start_side: "RIGHT", old_path: "x.js", anchor: { start: { old: null, new: 2, pos: [2, 2] }, end: { old: null, new: 3, pos: [2, 3] } } };
 // Every export but the lookup, with what main.js passes it after the folder and the lookup's answer.
 const USES = { listPRs: ["closed", "fix it"], viewPR: [7], prDiff: [7], prCommits: [7], commitDiff: ["c1"], compare: ["old1", "head0-7"], fileAt: ["src/a b.js", "to/pic"], threads: [7],
-  postComment: [7, "hello"], createComment: [7, LINE], reply: [7, 701, "hello", "d7-T1"], editComment: [701, "hello", "issues", 7], deleteComment: [701, "pulls", 7] };
+  postComment: [7, "hello"], createComment: [7, LINE], reply: [7, 701, "hello", "d7-T1"], editComment: [701, "hello", "issues", 7], deleteComment: [701, "pulls", 7], mergedPRs: [] };
 // Calls one, for the folder `id`. A thread's id is its own project's (tag) on GitHub.
 const use = (forge, name, info, tag = "00", id = ID) => (name.endsWith("Thread") ? FORGE[forge][name](id, forge === "github" ? `T${tag}-7-1` : "d7-T1", info, 7) : FORGE[forge][name](id, info, ...USES[name]));
-const exportsOf = (forge) => Object.keys(FORGE[forge]).filter((name) => name !== "repoInfo" && !(forge === "gitlab" && name === "compare"));
+// commitUrl starts nothing (find-forge.test.js), and nor does GitLab's mergedPRs, which is always empty.
+const exportsOf = (forge) => Object.keys(FORGE[forge]).filter((name) => !["repoInfo", "commitUrl"].includes(name) && !(forge === "gitlab" && ["compare", "mergedPRs"].includes(name)));
 const tried = async (run) => { try { await run(); return "ran"; } catch (e) { return e?.message; } };
 
 for (const forge of Object.keys(SITES)) {
@@ -399,7 +400,7 @@ for (const forge of Object.keys(SITES)) {
 
   test(`${forge}: every export but the lookup names the loaded host and project, whatever its folder is on`, async () => {
     const names = exportsOf(forge), hostOnly = [];
-    expect(names.toSorted()).toEqual([...Object.keys(USES), "resolveThread", "unresolveThread"].filter((name) => forge === "github" || name !== "compare").toSorted());
+    expect(names.toSorted()).toEqual([...Object.keys(USES), "resolveThread", "unresolveThread"].filter((name) => forge === "github" || !["compare", "mergedPRs"].includes(name)).toSorted());
     for (const loaded of [SITES[forge][0], SITES[forge][2]]) for (const here of [SITES[forge][3 - SITES[forge].indexOf(loaded)], SITES[forge === "github" ? "gitlab" : "github"][0], undefined]) {
       world.folders.set(ID.repo, here);
       for (const name of names) {
@@ -475,6 +476,7 @@ const body = ["-f", "body=hello"];
 const RUNS = {
   github: (H, R, tag, P = "repos/own/it", api = ["api", "--hostname", H]) => ({
     listPRs: [["pr", "list", "-R", R, "--state", "closed", "--limit", "100", "--search", "fix it", "--json", PR_FIELDS]],
+    mergedPRs: [["pr", "list", "-R", R, "--state", "merged", "--limit", "100", "--json", "number,title,mergeCommit"]],
     viewPR: [["pr", "view", "-R", R, "7", "--json", PR_FIELDS]],
     prDiff: [["pr", "diff", "-R", R, "7"]],
     prCommits: [["pr", "view", "-R", R, "7", "--json", "commits"]],

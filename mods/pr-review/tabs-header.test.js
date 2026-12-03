@@ -78,7 +78,7 @@ describe("the header", () => {
       expect(calls(byId(header(), "git-tabs"), "flex_1")).toEqual([]);
       for (const id of window ? ["pr-refresh", "pr-close"] : ["pr-refresh", "pr-widen", "pr-expand"]) expect([id, calls(byId(header(), id), "flex_none").length]).toEqual([id, 1]);
       await pick("changes");
-      expect([words(header()), shortens(holding(LONG)), shortens(holding("on box"))]).toEqual([[LONG, "on box", "Changes", "Pull requests"], [0, 1, 0], [0, 1, 0]]);
+      expect([words(header()), shortens(holding(LONG)), shortens(holding("on box"))]).toEqual([[LONG, "on box", "Changes", "Git log", "Pull requests"], [0, 1, 0], [0, 1, 0]]);
     }
   });
 
@@ -113,10 +113,10 @@ describe("the header", () => {
   test("the tabs look as Open, Closed and All do; the one showing is marked by more than colour; a press takes the keyboard and doesn't drag the window", async () => {
     await go({ window: true });
     const look = (el) => calls(el, "bg").concat(calls(el, "font_medium")).length;
-    const row = byId(draw(), "git-tabs"), [changes, prs] = inside(row);
+    const row = byId(draw(), "git-tabs"), [changes, log, prs] = inside(row);
     expect([val(row, "h"), val(row, "p"), val(row, "gap"), val(row, "rounded"), val(row, "role")]).toEqual([28, 2, 2, 8, "tab_list"]);
-    expect([look(changes), look(prs), look(byId(draw(), "st-closed")), look(byId(draw(), "st-open"))]).toEqual([0, 2, 0, 2]);
-    expect([changes, prs].map((el) => [val(el, "role"), val(el, "aria_selected"), words(el), calls(inside(el)[0], "truncate").length])).toEqual([["tab", false, ["Changes"], 1], ["tab", true, ["Pull requests"], 1]]);
+    expect([look(changes), look(log), look(prs), look(byId(draw(), "st-closed")), look(byId(draw(), "st-open"))]).toEqual([0, 0, 2, 0, 2]);
+    expect([changes, log, prs].map((el) => [val(el, "role"), val(el, "aria_selected"), words(el), calls(inside(el)[0], "truncate").length])).toEqual([["tab", false, ["Changes"], 1], ["tab", false, ["Git log"], 1], ["tab", true, ["Pull requests"], 1]]);
     let took = 0, stopped = 0;
     view.handle.focus = () => { took++; };
     calls(changes, "on_mouse_down")[0][2]({}, { stop_propagation: () => { stopped++; } });
@@ -125,14 +125,14 @@ describe("the header", () => {
 
   test("it's the showing tab's: Changes never has Pull requests' repo, branch or machine", async () => {
     await go();
-    expect(words(header())).toEqual(["shop", "main", "Changes", "Pull requests"]);
+    expect(words(header())).toEqual(["shop", "main", "Changes", "Git log", "Pull requests"]);
     ask("changes", { root: "/r/shop-2", machine: "box" });
     await show();
-    expect(words(header())).toEqual(["shop-2", "on box", "Changes", "Pull requests"]);
+    expect(words(header())).toEqual(["shop-2", "on box", "Changes", "Git log", "Pull requests"]);
     await go({ cwd: null });
-    expect(words(header())).toEqual(["Pull requests", "Changes", "Pull requests"]);
+    expect(words(header())).toEqual(["Pull requests", "Changes", "Git log", "Pull requests"]);
     await pick("changes");
-    expect([words(header()), says()]).toEqual([["Changes", "Changes", "Pull requests"], ["Changes", "Changes", "Pull requests", "Focus a terminal in a git repository to see its changes."]]);
+    expect([words(header()), says()]).toEqual([["Changes", "Changes", "Git log", "Pull requests"], ["Changes", "Changes", "Git log", "Pull requests", "Focus a terminal in a git repository to see its changes."]]);
   });
 });
 

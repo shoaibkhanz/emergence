@@ -4,7 +4,7 @@
 // reply, the MR number for edits, deletes and resolves) are ignored by github.js.
 import { exec } from "herdr";
 import { mapMR, glStates, mapThreads, commitDiffText, position, versionFor } from "./gitlab-map.js";
-import { webHost } from "./lib.js";
+import { webHost, webUrl } from "./lib.js";
 
 async function run(id, args, timeout) {
   const r = await exec("glab", args, { cwd: id.repo, on: id.machine, timeout });
@@ -33,17 +33,20 @@ const send = async (id, info, method, endpoint, body, more = []) => JSON.parse((
 const mr = (n, rest = "") => (project) => `${project}/merge_requests/${n}${rest}`;
 
 export async function repoInfo(id) {
-  const r = JSON.parse(await run(id, ["repo", "view", "-F", "json"]));
+  const r = JSON.parse(await run(id, ["repo", "view", "-F", "json"], 30000));
   return { nwo: r.path_with_namespace, url: r.web_url, id: r.id, defaultBranch: r.default_branch || null };
 }
 
-export async function listPRs(id, info, state, search) {
+export async function listPRs(id, info, state, search, timeout) {
   const q = search ? `&search=${encodeURIComponent(search)}` : "";
   // One page a state, the 100 last updated, as gh's --limit 100: --paginate would walk every MR the project ever had.
-  const lists = await Promise.all(glStates(state).map(async (s) => JSON.parse(await call(id, info, (p) => `${p}/merge_requests?state=${s}&per_page=100&order_by=updated_at${q}`))));
+  const lists = await Promise.all(glStates(state).map(async (s) => JSON.parse(await call(id, info, (p) => `${p}/merge_requests?state=${s}&per_page=100&order_by=updated_at${q}`, [], timeout))));
   return lists.flat().map(mapMR).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 export const viewPR = async (id, info, number) => mapMR(await one(id, info, mr(number)));
+// None: no GitLab project has been tried with it yet, so nothing is asked.
+export const mergedPRs = async () => [];
+export const commitUrl = (info, oid) => webUrl(info, ["-", "commit", oid]);
 
 // The endpoint `glab mr diff --raw` reads (glab 1.132's source; its help doesn't name it), by the project's number like every other call.
 export const prDiff = (id, info, number) => call(id, info, mr(number, "/raw_diffs"), [], 120000);

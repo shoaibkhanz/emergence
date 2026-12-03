@@ -2,7 +2,7 @@
 // and throws Error(gh's message) on failure. All but repoInfo also take what repoInfo gave (info), and put its host
 // and repository in their command, so gh takes neither from the folder. gitlab.js exports the same functions.
 import { exec } from "herdr";
-import { webHost } from "./lib.js";
+import { webHost, webUrl } from "./lib.js";
 
 async function run(id, args, timeout) {
   const r = await exec("gh", args, { cwd: id.repo, on: id.machine, timeout });
@@ -26,15 +26,21 @@ const fields = (o) => Object.entries(o).flatMap(([k, v]) => [typeof v === "strin
 
 // { nwo: "owner/name", url: its web address, defaultBranch } — throws when the repo has no GitHub remote.
 export async function repoInfo(id) {
-  const r = JSON.parse(await run(id, ["repo", "view", "--json", "nameWithOwner,url,defaultBranchRef"]));
+  const r = JSON.parse(await run(id, ["repo", "view", "--json", "nameWithOwner,url,defaultBranchRef"], 30000));
   return { nwo: r.nameWithOwner, url: r.url, defaultBranch: r.defaultBranchRef?.name || null };
 }
 
 const PR_FIELDS = "number,title,state,isDraft,author,additions,deletions,updatedAt,headRefName,baseRefName,headRefOid";
-export function listPRs(id, info, state, search) {
-  return json(pulls(id, info, "list", ["--state", state, "--limit", "100", ...(search ? ["--search", search] : []), "--json", PR_FIELDS]));
+// timeout: Herdr's limit in ms, if any.
+export function listPRs(id, info, state, search, timeout) {
+  return json(pulls(id, info, "list", ["--state", state, "--limit", "100", ...(search ? ["--search", search] : []), "--json", PR_FIELDS], timeout));
 }
 export const viewPR = (id, info, number) => json(pulls(id, info, "view", [String(number), "--json", PR_FIELDS]));
+// The 100 last merged, each as { number, oid: the commit it was merged as, title }. One without that commit is left out.
+export const mergedPRs = async (id, info) => (await json(pulls(id, info, "list", ["--state", "merged", "--limit", "100", "--json", "number,title,mergeCommit"], 30000)))
+  .flatMap((p) => (p.mergeCommit?.oid ? [{ number: p.number, oid: p.mergeCommit.oid, title: p.title }] : []));
+// A commit's page, or null (lib webUrl). Nothing is run.
+export const commitUrl = (info, oid) => webUrl(info, ["commit", oid]);
 
 export const prDiff = (id, info, number) => pulls(id, info, "diff", [String(number)], 120000);
 // Oldest first: [{ oid, headline, author, at }].

@@ -19,6 +19,7 @@ import { commentsView } from "./comments-view.js";
 import { railView } from "./rail-view.js";
 import { prView } from "./pr-view.js";
 import { changesView } from "./changes-view.js";
+import { logView } from "./log-view.js";
 
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
@@ -84,6 +85,7 @@ export default class PrReview extends View {
     this.listScroll = ScrollHandle.new(); // these two lists keep their scroll while Changes shows
     this.commitScroll = ScrollHandle.new();
     this.initChanges(cx); // Changes' own state and timer (changes-view.js)
+    this.initLog(cx); // the Git log's (log-live.js)
     this.startTab(props(), cx);
     // A hidden panel skips polling and catches up when shown again.
     this.ticks = 0;
@@ -217,6 +219,15 @@ export default class PrReview extends View {
         key: (e, cx) => this.changesKey(e, cx),
         head: () => { const c = this.changesPane.cur; return { name: c?.name, machine: c?.id.machine, busy: c?.lanes.list.busy, // its body says its branch
           ownBack: c?.level === "diff" && (this.width ?? NARROW) < NARROW }; },
+        worktree: true,
+      },
+      log: { // the worktree Changes shows or has pinned
+        show: (on, cx) => this.logShow(on, cx),
+        follow: (cx) => { if (!this.followOn) this.followWorktree(true, cx); this.logWake(cx); }, // followOn: a copy that started on it
+        body: (t, cx) => this.logBody(t, cx),
+        refresh: (cx) => { this.refreshChanges(cx); this.refreshLog(cx); },
+        key: (e, cx) => this.logKey(e, cx),
+        head: () => ({ busy: this.log?.loading }),
         worktree: true,
       },
       prs: {
@@ -776,4 +787,4 @@ export default class PrReview extends View {
   }
 }
 
-Object.assign(PrReview.prototype, diffView, commentsView, railView, prView, changesView);
+Object.assign(PrReview.prototype, diffView, commentsView, railView, prView, changesView, logView);
