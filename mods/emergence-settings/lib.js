@@ -81,14 +81,16 @@ function showRows(get) {
 }
 
 export function sections(get, known) {
-  const names = get("tabs.names") === true, system = get("status.system") !== false;
+  const names = get("tabs.names") === true, system = get("status.system") !== false, context = get("status.context") !== false;
   const split = get("pr-review.split") === true, big = get("skills.big") === true;
   return [
     ...(get("agent-graph.historyOffered") ? [{ title: "Agents", rows: [historyRow(get), patternRow(get), dotsRow(get), grainRow(get)] }] : []),
     { title: "Sidebar", rows: [...showRows(get), sizedRow(get)] },
     { title: "Window", rows: [
       flip("tabs.names", "Panel names", "Every panel button says its name, not only the open one.", names, [["tabs.names", !names]]),
-      flip("status.system", "System stats", "CPU, memory, disk and battery in the status bar. Off: not checked at all.", system, [["status.system", !system]])] },
+      flip("status.system", "System stats", "CPU, memory, disk and battery in the status bar. Off: not checked at all.", system, [["status.system", !system]]),
+      flip("status.context", "Agent context", "The focused agent's context used, and where it compacts (Claude Code, omp). Off: not read at all.",
+        context, [["status.context", !context]])] },
     { title: "Git", rows: [flip("prs.split", "Side by side diffs",
       "Old on the left, new on the right; a narrow panel stays unified.",
       split, [["pr-review.split", !split]])] },

@@ -40,6 +40,8 @@ jobs:
         run: python3 mods/usage/test_scan.py
       - name: Side sessions helper tests
         run: python3 mods/side/test_side.py
+      - name: Status bar context reader tests
+        run: python3 mods/status-plus/test_context.py
       - name: Agents graph sub-agent reader tests
         run: python3 mods/agent-graph/test_subagents.py
       - name: Excalidraw skill converter tests (skipped without Graphviz)
