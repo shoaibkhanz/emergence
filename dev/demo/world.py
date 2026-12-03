@@ -160,6 +160,9 @@ for n in range(6):
         "id": f"main{n}", "model": "claude-opus-5-5", "usage": turn, "content": [{"type": "tool_use", "id": f"toolu_main{n}", "name": "Read",
                                                                                  "input": {"file_path": os.path.join(checkout, "src/cart.ts")}}]}})
 write(os.path.join(HOME, ".claude/projects", project, f"{SID}.jsonl"), "\n".join(map(json.dumps, lines)) + "\n")
+# The model's window, for the status bar's context (Claude Code's model catalog cache).
+write(os.path.join(HOME, ".claude/cache/model-catalog/demo.json"),
+      json.dumps({"catalog": {"config": {"models": [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": 1_000_000}}]}}}))
 subprocess.run([sys.executable, os.path.join(HERE, "subagents.py"), SID, project, checkout], check=True, stdout=subprocess.DEVNULL)
 
 SKILLS = {"api-design": "Design an HTTP API people can guess: names, errors, paging and versions.", "code-review": "Review a branch for bugs, security and missing tests.",
