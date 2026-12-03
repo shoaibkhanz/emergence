@@ -182,8 +182,8 @@ export function segments({ cpu, mem, disk, battery }, width) {
 
 // ---- The focused agent's context (context.py reads it) ----
 
-const CTX_KEYS = { "claude-code": "claude", claude: "claude", omp: "omp" }; // side's harnessOf, for the two read
-const CTX_NAMES = { claude: "Claude", omp: "omp" };
+const CTX_KEYS = { "claude-code": "claude", claude: "claude", omp: "omp", codex: "codex", pi: "pi" }; // side's harnessOf, for those read
+const CTX_NAMES = { claude: "Claude", omp: "omp", codex: "Codex", pi: "pi" };
 export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by column
 export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
 const kTok = (n) => { const k = Math.round(n / 1000); return k >= 1000 ? `${+(k / 1000).toFixed(1)}M` : `${k}k`; };

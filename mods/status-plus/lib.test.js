@@ -175,11 +175,25 @@ test("chipPort: a chip only for a port Ports has a row for, so it never closes t
 const CLAUDE = { harness: "claude", model: "claude-opus-5-5", used: 182000, point: 367000, window: 1000000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
 const OMP = { harness: "omp", model: "claude-opus-5-5", used: 44000, point: 174400, window: 872000, estimate: false, source: "compaction.thresholdPercent 20%" };
 
-test("ctxHarness: Claude Code and omp, by the agent's report or the terminal's program", () => {
+test("ctxHarness: Claude Code, omp, Codex and pi, by the agent's report or the terminal's program", () => {
   expect(ctxHarness({ program: { key: "shell" } }, { app: "claude-code" })).toBe("claude");
   expect(ctxHarness({ program: { key: "omp" } }, null)).toBe("omp");
-  expect(ctxHarness({ program: { key: "codex" } }, { app: "codex" })).toBe(null);
+  expect(ctxHarness({ program: { key: "codex" } }, { app: "codex" })).toBe("codex");
+  expect(ctxHarness({ program: { key: "pi" } }, null)).toBe("pi");
+  expect(ctxHarness({ program: { key: "opencode" } }, { app: "opencode" })).toBe(null);
   expect(ctxHarness(undefined, undefined)).toBe(null);
+});
+
+test("ctxSegment: Codex and pi, exact; pi with compaction off or no window is the used figure alone", () => {
+  const codex = { harness: "codex", model: "gpt-6.2-sol", used: 305713, point: 427500, window: 475000, estimate: false, source: "Codex's default, 90% of the window" };
+  expect(ctxSegment(codex, 1200)).toMatchObject({ name: "Codex", text: "306k / 428k", of: "of 475k", level: "ok", line: 14 });
+  expect(ctxSegment({ ...codex, used: 420000 }, 1200).level).toBe("crit");
+  const pi = { harness: "pi", model: "gpt-5.5", used: 71347, point: 255616, window: 272000, estimate: false, source: "pi's default, 16k below the window" };
+  expect(ctxSegment(pi, 1200)).toMatchObject({ name: "pi", text: "71k / 256k", of: "of 272k", line: 15 });
+  expect(ctxSegment({ ...pi, point: null, source: "compaction is off (compaction.enabled: false)" }, 1200))
+    .toMatchObject({ lit: 0, line: null, text: "71k", tip: "pi, gpt-5.5. compaction is off (compaction.enabled: false)" });
+  expect(ctxSegment({ harness: "codex", error: "no Codex session file open in this pane" }, 1200))
+    .toMatchObject({ name: "Codex", text: "–", level: "off", tip: "Codex: no Codex session file open in this pane" });
 });
 
 test("ctxSegment: the agent, used / where it compacts ('~' on an estimate), 'of <window>' from WIDE, a bare share when narrow", () => {
