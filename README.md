@@ -290,9 +290,9 @@ full: macOS fills it with cache), disk under 10% / 5% free, battery under 20% / 
 each agent and the top processes use (click an agent to go to it; a port chip opens that port's card), and on Disk
 the size of every worktree of the repos you have open.
 
-Before them, the focused agent's context (Claude Code and omp): its name, a meter of dots and `182k / ~367k`, the
-tokens its last request held over where it compacts, amber from 80% of that point and red from 95%. Claude Code's
-point is an estimate (`~`).
+Before them, the focused agent's context (Claude Code and omp): its name, a meter of dots for the model's window
+with a line where it compacts, and `182k / ~367k`, the tokens its last request held over that point (on a wide bar,
+`of 1M`, the window), amber from 80% of the point and red from 95%. Claude Code's point is an estimate (`~`).
 
 ### Theme
 
