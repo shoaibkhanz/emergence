@@ -17,6 +17,7 @@ function drawn(answer, commands = []) {
   const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
   bar.ctx = { term: "t1", answer };
   stand.said = [];
+  stand.tips = [];
   stand.clicks = {};
   bar.render(cx);
   return opened;
@@ -97,4 +98,9 @@ test("Claude Code's popup says which setting in which file set it, and has no Co
   expect(stand.said).toEqual(expect.arrayContaining(["Set by", "autoCompactWindow in ~/.claude/settings.json"]));
   expect(stand.said.join(" ")).not.toMatch(/Compact at|\/autocompact/);
   expect(Object.keys(stand.clicks).filter((k) => k.startsWith("ctx-stop"))).toEqual([]);
+});
+
+test("the bar's items show no hover text", () => {
+  drawn(ANSWER);
+  expect(stand.tips).toEqual([]);
 });

@@ -16,6 +16,7 @@ const make = (...made) => {
     if (SIZED.test(k) && a[0] == null) throw new Error(`${k}() expected a number, got nil`);
     calls.push([k, ...a]);
     if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
+    if (k === "tooltip") stand.tips.push(a[0]);
     if (k === "id") lastId = a[0];
     if (k === "on_click") stand.clicks[lastId] = a[0];
     if (k === "when" && a[0]) return a[1](el); // a branch that forgets to return its element breaks the chain
@@ -37,7 +38,7 @@ const pathBuilder = (path) => new Proxy({}, { get: (_t, k) => (k === "build" ? (
   : k === "dash_array" ? (dash) => pathBuilder({ ...path, dash }) : (...a) => pathBuilder({ ...path, ops: [...path.ops, [k, ...a]] })) });
 export const paintPath = (path, color) => make("paint_path", path, color);
 export const colors = new Proxy({}, { get: () => "#808080" });
-export const stand = { herdr: {}, input: null, inputOptions: null, said: [], bars: [], clicks: {}, visible: null };
+export const stand = { herdr: {}, input: null, inputOptions: null, said: [], tips: [], bars: [], clicks: {}, visible: null };
 
 // exec's answers when asked for a count: count(n) is one; none of NO_COUNT is (git failed, odd output, too big).
 export const count = (n) => ({ code: 0, stdout: `${n}\n` });

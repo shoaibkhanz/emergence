@@ -11,6 +11,8 @@ test("a row draws its agent's context share; a row with none read draws none", (
   const agent = (id) => ({ id, name: `agent ${id}`, status: "working", agent: true, total: {}, children: [], program: { name: "Claude" } });
   const tree = [{ id: "r", kind: "repo", name: "app", worktrees: [{ id: "w", kind: "worktree", branch: "main", total: {}, agents: [agent("t1"), agent("t2")] }] }];
   stand.said = [];
+  stand.tips = [];
   list.call(view, colors, tree);
   expect(stand.said.filter((s) => s.endsWith("%"))).toEqual(["50%"]);
+  expect(stand.tips.filter((t) => /compacts/.test(t))).toEqual([]); // the meter shows no hover text
 });
