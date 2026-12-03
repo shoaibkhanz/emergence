@@ -187,6 +187,19 @@ class SettingTest(unittest.TestCase):
         self.put(os.path.join(self.proj, ".omp", "config.yml"), "compaction:\n  thresholdTokens: -1\n  thresholdPercent: 30\n")
         self.assertEqual(context.omp_setting(self.home, self.proj)[:2], ("thresholdTokens", 150000.0))  # -1 isn't a setting; the user's is the first positive
 
+    def test_settings_files_are_only_regular_files_read_to_1_mib(self):
+        # a cloned repo could link one to /dev/zero; a FIFO here stands in for it, as reading it would never end either
+        self.put(os.path.join(self.home, ".claude", "settings.json"), {"autoCompactWindow": 300000})
+        self.put(os.path.join(self.proj, ".claude", "settings.json"), '{"pad": "' + "x" * (1 << 20) + '", "autoCompactWindow": 500000}')
+        self.assertEqual(self.claude(), (300000, "autoCompactWindow in ~/.claude/settings.json"))
+        for name in (".omp/config.yml", ".codex/config.toml", ".pi/settings.json", ".claude/settings.local.json"):
+            os.makedirs(os.path.dirname(os.path.join(self.proj, name)), exist_ok=True)
+            os.mkfifo(os.path.join(self.proj, name))
+        self.assertEqual(self.claude(), (300000, "autoCompactWindow in ~/.claude/settings.json"))
+        self.assertEqual(context.omp_setting(self.home, self.proj), (None, None, "omp's default"))
+        self.assertIsNone(context.codex_limit(self.home, self.proj))
+        self.assertEqual(context.pi_point(self.home, self.proj, 272000)[0], 272000 - context.PI_RESERVE)
+
     def test_omp_reads_only_the_compaction_blocks_own_keys_past_blank_lines(self):
         user = os.path.join(self.home, ".omp", "agent", "config.yml")
         self.put(user, "compaction:\n  modelThresholds:\n    opus:\n      thresholdPercent: 80\n\n  thresholdPercent: 20\nretry:\n  x: 1\n")

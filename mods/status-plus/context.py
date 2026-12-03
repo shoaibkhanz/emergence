@@ -32,6 +32,7 @@ CLAUDE_USAGE = ("input_tokens", "cache_read_input_tokens", "cache_creation_input
 KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"compaction"'), "pi": (b'"usage"',),
         "codex": (b"token_count", b"turn_context")}
 PI_RESERVE = 16384  # pi's default compaction.reserveTokens
+SETTINGS_MAX = 1 << 20  # a settings file is read this far at most: a project's could be anything
 SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude Code session id: a path part, never a path
 JOB_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")  # a background job's (its form isn't documented): only ever compared
 
@@ -112,13 +113,28 @@ def scan(path: str, harness: str, chunk: int = CHUNK, limit: int = LIMIT) -> tup
     return used, None, None
 
 
-def _json(path: str) -> dict:
+def _text(path: str, limit: int = -1):
+    """A regular file's text, its first `limit` bytes when given; None for anything else (a device, a FIFO) or when it
+    can't be read."""
     try:
-        with open(path, encoding="utf-8") as f:
-            o = json.load(f)
-        return o if isinstance(o, dict) else {}
-    except (OSError, ValueError):
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as f:
+            return f.read(limit).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def _json(path: str, limit: int = -1) -> dict:
+    try:
+        o = json.loads(_text(path, limit) or "null")
+    except ValueError:
         return {}
+    return o if isinstance(o, dict) else {}
+
+
+def _settings(path: str) -> dict:
+    return _json(path, SETTINGS_MAX)
 
 
 def _catalog_models(home: str):
@@ -167,8 +183,8 @@ def claude_setting(home: str, cwd, model, environ) -> tuple:
     if tokens(environ.get(ENV_KEY)):
         return tokens(environ[ENV_KEY]), ENV_KEY
     names = [".claude/settings.local.json", ".claude/settings.json"] if _project(home, cwd) else []
-    files = [(f"the project's {n}", _json(os.path.join(cwd, n))) for n in names]
-    files.append(("~/.claude/settings.json", _json(os.path.join(home, ".claude", "settings.json"))))
+    files = [(f"the project's {n}", _settings(os.path.join(cwd, n))) for n in names]
+    files.append(("~/.claude/settings.json", _settings(os.path.join(home, ".claude", "settings.json"))))
     keys = ((f"env.{ENV_KEY}", lambda s: _dict(s, "env").get(ENV_KEY)),
             (f"modelSettings.{model}.autoCompactWindow", lambda s: _dict(_dict(s, "modelSettings"), model).get("autoCompactWindow")),
             ("autoCompactWindow", lambda s: s.get("autoCompactWindow")))
@@ -216,11 +232,7 @@ def omp_window(home: str, provider, model):
 def omp_value(path: str, key: str):
     """compaction.<key>'s number in an omp config.yml, or None: the block's own keys (two spaces in), never one nested
     deeper (modelThresholds); a blank line doesn't end the block."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            block = re.search(r"^compaction:[^\n]*\n((?:[ \t]*\n|[ \t]+[^\n]*\n?)*)", f.read(), re.M)
-    except OSError:
-        return None
+    block = re.search(r"^compaction:[^\n]*\n((?:[ \t]*\n|[ \t]+[^\n]*\n?)*)", _text(path, SETTINGS_MAX) or "", re.M)
     m = block and re.search(rf"^  {key}:[ \t]*(-?\d+(?:\.\d+)?)", block.group(1), re.M)
     return float(m.group(1)) if m else None
 
@@ -286,11 +298,7 @@ def codex_limit(home: str, cwd) -> int | None:
     """model_auto_compact_token_limit from the project's .codex/config.toml, else ~/.codex/config.toml: that key only,
     and only above the file's first [table]."""
     for f in ([os.path.join(cwd, ".codex", "config.toml")] if cwd else []) + [os.path.join(home, ".codex", "config.toml")]:
-        try:
-            with open(f, encoding="utf-8") as fh:
-                top = re.split(r"^[ \t]*\[", fh.read(), maxsplit=1, flags=re.M)[0]
-        except (OSError, ValueError):
-            continue
+        top = re.split(r"^[ \t]*\[", _text(f, SETTINGS_MAX) or "", maxsplit=1, flags=re.M)[0]
         m = re.search(r"^[ \t]*model_auto_compact_token_limit[ \t]*=[ \t]*(\d[\d_]*)[ \t]*(?:#.*)?$", top, re.M)
         if m:
             return int(m.group(1).replace("_", ""))
@@ -366,7 +374,7 @@ def pi_point(home: str, cwd, window) -> tuple:
     """(point, source): where pi compacts, exactly: window − compaction.reserveTokens, from ~/.pi/agent/settings.json
     with <project>/.pi/settings.json's keys over it. (None, why) when compaction is off."""
     files = [os.path.join(home, ".pi", "agent", "settings.json")] + ([os.path.join(cwd, ".pi", "settings.json")] if cwd else [])
-    c = {k: v for f in files for k, v in _dict(_json(f), "compaction").items()}
+    c = {k: v for f in files for k, v in _dict(_settings(f), "compaction").items()}
     if c.get("enabled") is False:
         return None, "compaction is off (compaction.enabled: false)"
     if not window:
