@@ -141,3 +141,52 @@ test("⌘⇧S while a chat is opening says so and starts nothing", async () => {
   await new Promise((ok) => setTimeout(ok, 5));
   expect({ said: ran.filter((r) => r.startsWith("notify")), asked }).toEqual({ said: ["notify A side chat is already opening"], asked: [] });
 });
+
+// ---- a slot's host that outlived a Herdr restart: Herdr doesn't list it as live yet, and hc run says its name is taken ----
+
+const TAKEN = (slot) => JSON.stringify({ error: { kind: "name_taken", message: `a live terminal is already named "${slot}"` } });
+// hc answers r to every run; -> the slots it was asked to start, the toasts, and the host.py commands sent.
+function hosting(r) {
+  const asked = [], said = [], py = [];
+  Object.assign(stand.herdr, { hc: async (a) => { asked.push(a[3]); return r; }, notify: (n) => said.push(n.title),
+    exec: async (_cmd, a) => { py.push(a.slice(2, 4).join(" ")); return { code: 0, stdout: "", stderr: "" }; },
+    home: () => "/h", appHome: () => "/a", setShared: (k, v) => { values[k] = v; } });
+  return { asked, said, py };
+}
+
+test("a slot whose host's name is taken already has its host: it's used, and nothing is said", async () => {
+  for (const r of [{ code: 1, stdout: TAKEN("side-2"), stderr: "" }, { code: 1, stdout: "", stderr: `${TAKEN("side-2")}\n` }]) {
+    const { said } = hosting(r);
+    expect(await new Side().host("side-2")).toBe(true);
+    expect(said).toEqual([]);
+  }
+});
+
+test("any other failure of hc run still says why", async () => {
+  const other = JSON.stringify({ error: { kind: "spawn_failed", message: "no python3" } });
+  for (const r of [{ code: 1, stdout: other, stderr: "" }, { code: 1, stdout: "", stderr: "name_taken" }, { code: 1, stdout: "", stderr: "{ not json" }]) {
+    const { said } = hosting(r);
+    expect(await new Side().host("side-2")).toBe(false);
+    expect(said).toEqual(["Side chat couldn't start"]);
+  }
+});
+
+test("warm() asks for a taken host once, not again each time its start window ends; a press still hands its chat to it", async () => {
+  slots.children = [{ id: "side-4" }]; // side-4: no live terminal that Herdr lists
+  const { asked, said, py } = hosting({ code: 1, stdout: TAKEN("side-4"), stderr: "" });
+  const view = new Side(), clock = Date.now;
+  let now = clock();
+  Date.now = () => now;
+  try {
+    for (let i = 0; i < 3; i++) {
+      view.warm();
+      await view.warming;
+      now += 11_000; // past the 10 s a starting host is left out of `missing` (lib withoutStarting)
+    }
+    expect({ asked, said }).toEqual({ asked: ["side-4"], said: [] });
+    expect(await view.start({ slot: "side-4", create: true }, { argv: [], cwd: "/" }, { harness: "claude", agent: "tA" })).toBe(true);
+    expect(py).toContain("send side-4");
+  } finally {
+    Date.now = clock;
+  }
+});
