@@ -19,7 +19,7 @@ const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "ba
 const TIP = { cpu: "CPU, last 10 s. Click for who's using it", mem: "Memory used of total; its colour follows memory pressure",
   disk: "Free space on your home volume", battery: "Battery" };
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
-const CTX_POPUP = { width: 560, height: 310 };
+export const CTX_POPUP = { width: 560, height: 310 };
 
 export const levelInk = (t) => ({ ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim });
 

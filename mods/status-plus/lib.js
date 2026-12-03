@@ -191,8 +191,8 @@ const kTok = (n) => { const k = Math.round(n / 1000); return k >= 1000 ? `${+(k 
 // The meter: with the window known, the dots stand for it and `line` is the column the point falls before (never the
 // first or last, so it shows). The dots before it light by used / point, the last only at the point; those after it,
 // by how far used is into the rest of the window. Without a window, all the dots stand for the point.
-function ctxDots(used, point, window, cols = CTX_DOTS / 2, rows = 2) {
-  const dots = cols * rows;
+function ctxDots(used, point, window) {
+  const cols = CTX_DOTS / 2, rows = 2, dots = CTX_DOTS;
   if (!window) return { lit: Math.min(dots, Math.round(dots * used / point)), line: null };
   const line = Math.min(cols - 1, Math.max(1, Math.round(cols * point / window))), before = rows * line, after = dots - before;
   const lit = used < point ? Math.min(before - 1, Math.round(before * used / point))
@@ -218,17 +218,37 @@ export function ctxSegment(c, width) {
 }
 
 const CTX_TITLES = { claude: "Claude Code", omp: "omp" };
-export const CTX_GRID = { cols: 25, rows: 8 }; // the popup's grid: 200 dots, each half a percent of the window
+export const CTX_BAR_GAP = 2;
 
-// context.py's answer -> the context popup: the agent and model, the grid (the bar's rules and colours) and its rows.
+// context.py's answer -> the context popup's text: the agent and model, used (large), of where it compacts and used's
+// share of that (the bar's level), what's left before it, the window, what set the point, and Claude Code's stops.
 export function ctxDetail(c) {
-  const about = c.estimate ? "about " : "", known = (v) => (c.point ? v : "unknown");
-  const share = c.window ? ` (${Math.round(100 * c.point / c.window)}%)` : "";
-  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level,
-    ...(c.point ? ctxDots(c.used, c.point, c.window, CTX_GRID.cols, CTX_GRID.rows) : { lit: 0, line: null }),
-    rows: [["Window", c.window ? kTok(c.window) : "unknown"], ["Used", kTok(c.used)],
-      ["Compacts at", known(`${about}${kTok(c.point)}${share}`)], ["Until it compacts", known(`${about}${kTok(Math.max(0, c.point - c.used))}`)],
-      ["Set by", c.set_by ?? "unknown"]], stops: c.harness === "claude" ? autocompactStops(c.window) : [] };
+  const about = c.estimate ? "~" : "", left = c.point ? c.point - c.used : c.window - c.used;
+  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level, used: kTok(c.used),
+    of: c.point ? `of ${about}${kTok(c.point)} before it compacts` : "where it compacts is unknown",
+    share: c.point ? `${Math.round(100 * c.used / c.point)}%` : null,
+    left: c.point ? `${about}${kTok(Math.max(0, left))} left` : c.window ? `${kTok(Math.max(0, left))} left in the window` : null,
+    window: c.window ? `${kTok(c.window)} window` : "window unknown",
+    setBy: c.set_by ?? "unknown", stops: c.harness === "claude" ? autocompactStops(c.window) : [] };
+}
+
+// The popup's bar, width px wide, for the window: used, what's left before the point, and past it, CTX_BAR_GAP apart
+// (an empty part isn't drawn), and the point's x for its tick. Without a point the rest is all left, without a window
+// the bar is the point, neither with a tick; with neither, no bar.
+export function ctxBar(c, width) {
+  const total = c.window || c.point;
+  if (!total) return null;
+  const point = c.point && c.window ? Math.min(c.point, total) : total, used = Math.min(c.used, total);
+  const shares = [["used", used], ["left", Math.max(0, point - used)], ["past", total - Math.max(point, used)]].filter(([, n]) => n > 0);
+  const room = width - CTX_BAR_GAP * (shares.length - 1);
+  let sum = 0, x = 0;
+  const parts = shares.map(([kind, n]) => {
+    sum += n;
+    const end = Math.round(room * sum / total), w = end - x;
+    x = end;
+    return { kind, w };
+  });
+  return { parts, tick: point < total ? Math.round(width * point / total) : null };
 }
 
 // Claude Code's "Compact at" stops: `/autocompact <tokens>` sets the window it compacts below, so a stop's tokens are
