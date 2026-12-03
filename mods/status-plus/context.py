@@ -2,8 +2,9 @@
 
 `python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, name, effort, used, point,
 window, estimate, source, set_by} or {harness, error}. Claude Code, omp, Codex and pi (set_by: Claude Code and omp
-only). The session is found exactly or not at all: by side's adapters (mods/side), and Codex's by the rollout its
-process holds open. Its file is read backwards from the end, at most LIMIT bytes. From it and the settings files only
+only). The session is found exactly or not at all: Claude Code's by ~/.claude/sessions/<pid>.json, omp's and pi's by
+side's adapters (mods/side), and Codex's by the rollout its process holds open. Its file is read backwards from the
+end, at most LIMIT bytes. From it, the settings files and the agent's own environment (one variable, ENV_KEY) only
 numbers, the model id and name, the effort and the deciding key's name leave this file.
 `--sessions '[{address, harness, session}]'`: the same for the Agents list (agent-graph), by the sessions its scan found,
 as {address: answer} (Claude Code and omp; no working folder, so no project settings).
@@ -373,34 +374,62 @@ def pi_point(home: str, cwd, window) -> tuple:
     return window - PI_RESERVE, f"pi's default, {PI_RESERVE // 1000}k below the window"
 
 
+def claude_owner(pid, env) -> tuple:
+    """(session id, the pid it belongs to) of the Claude Code under this pid, from ~/.claude/sessions/<pid>.json, or
+    (None, None)."""
+    for p in env.procs(int(pid)):
+        own = _json(os.path.join(env.home, ".claude", "sessions", f"{p.pid}.json"))
+        if own:
+            return own.get("sessionId"), p.pid
+    return None, None
+
+
+def claude_locate(req: dict, env) -> dict:
+    """The Claude Code session this pane shows, with the pid it belongs to (side's adapter has no owner)."""
+    sid, owner = claude_owner(req["pid"], env) if req.get("pid") else (None, None)
+    if not isinstance(sid, str):
+        return {"error": {"code": "not-found", "message": "no ~/.claude/sessions/<pid>.json under this pane"}}
+    path = claude_file(env.home, sid) if SESSION_ID.match(sid) else None
+    if not path:
+        return {"error": {"code": "not-found", "message": "this Claude session has no conversation yet"}}
+    return {"session": {"harness": "claude", "file": path}, "confidence": "exact", "owner": owner}
+
+
+def agent_environ(pid, env) -> dict:
+    """{ENV_KEY: value} when the agent's own process environment sets it (`ps eww`, as agent-graph reads it), else {}.
+    Nothing else of that environment is kept."""
+    code, out = env.run(["ps", "eww", "-o", "command=", "-p", str(pid)]) if pid else (1, "")
+    m = code == 0 and re.search(rf"(?:^|\s){ENV_KEY}=(\S+)", out)
+    return {ENV_KEY: m.group(1)} if m else {}
+
+
 def session_file(h: str, req: dict, env) -> tuple:
-    """(the pane's session file, None), or (None, why) when it isn't found exactly."""
-    found = codex_locate(req, env) if h == "codex" else \
+    """(the pane's session file, the pid it belongs to or None, None), or (None, None, why) when it isn't found exactly."""
+    found = codex_locate(req, env) if h == "codex" else claude_locate(req, env) if h == "claude" else \
         side.handle("locate", {"harness": h, "pid": req.get("pid"), "cwd": req.get("cwd")}, env)
     err = found.get("error")
     if err:
-        return None, "couldn't look up its session" if err.get("code") == "internal" else err.get("message")
+        return None, None, "couldn't look up its session" if err.get("code") == "internal" else err.get("message")
     if found.get("confidence") != "exact":
-        return None, f"its session isn't certain ({found.get('why')}): pi names it only when started with --session"
-    s = found["session"]
-    return s.get("file") or claude_file(env.home, s.get("id")), None
+        return None, None, f"its session isn't certain ({found.get('why')}): pi names it only when started with --session"
+    return found["session"].get("file"), found.get("owner"), None
 
 
 def claude_file(home: str, sid):
     return (glob.glob(os.path.join(home, ".claude", "projects", "*", f"{sid}.jsonl")) or [None])[0]
 
 
-def read(req: dict, env, environ=None) -> dict:
+def read(req: dict, env) -> dict:
     h = req.get("harness")
     if h not in KEYS:
         return {"harness": h, "error": "not read for this agent"}
     try:
-        path, err = session_file(h, req, env)
+        path, owner, err = session_file(h, req, env)
     except (OSError, TypeError, ValueError):
         return {"harness": h, "error": "couldn't read its session"}
     if err:
         return {"harness": h, "error": err}
-    return numbers(req, path, env, environ)
+    return numbers(req, path, env, agent_environ(owner, env))
 
 
 def model_names(home: str, h: str, model) -> tuple:
@@ -415,7 +444,8 @@ def model_names(home: str, h: str, model) -> tuple:
 
 
 def numbers(req: dict, path, env, environ=None) -> dict:
-    """The context in session file `path` of the agent req names ({harness, cwd}, as read's)."""
+    """The context in session file `path` of the agent req names ({harness, cwd}, as read's); environ is that agent's
+    own (agent_environ's)."""
     h = req.get("harness")
     try:
         if h == "codex":
@@ -458,7 +488,7 @@ def given_file(h, session, home: str):
     return session if h == "omp" and session.endswith(".jsonl") and os.path.realpath(session).startswith(root) else None
 
 
-def batch(reqs, env, environ=None) -> dict:
+def batch(reqs, env) -> dict:
     """The Agents list's (agent-graph): [{address, harness, session}] -> {address: read's answer}, by the session its scan
     found; nothing for an agent whose session isn't a file here, and one agent's failure is that agent's error."""
     out = {}
@@ -466,7 +496,7 @@ def batch(reqs, env, environ=None) -> dict:
         if not (path := given_file(r.get("harness"), r.get("session"), env.home)):
             continue
         try:
-            out[r["address"]] = numbers(r, path, env, environ)
+            out[r["address"]] = numbers(r, path, env)
         except Exception as e:  # noqa: BLE001 (a bad file is that agent's error, never the list's)
             out[r["address"]] = {"harness": r["harness"], "error": f"couldn't read its session ({type(e).__name__})"}
     return out
@@ -474,6 +504,6 @@ def batch(reqs, env, environ=None) -> dict:
 
 if __name__ == "__main__":
     if "--sessions" in sys.argv:
-        print(json.dumps(batch(json.loads(sys.argv[sys.argv.index("--sessions") + 1]), side.real_env(), os.environ)))
+        print(json.dumps(batch(json.loads(sys.argv[sys.argv.index("--sessions") + 1]), side.real_env())))
     else:
-        print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env(), os.environ)))
+        print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env())))

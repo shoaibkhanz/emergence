@@ -367,6 +367,21 @@ class ReadTest(unittest.TestCase):
            [{"fetchedAt": 1, "catalog": {"surface": "cc", "config": {"models": [{"id": "claude-opus-5-5", "name": "Opus 5.5"}]}}}])
         self.assertEqual(context.read({"harness": "claude", "pid": 1}, self.env)["name"], "Opus 5.5")
 
+    def test_the_env_var_is_the_claude_processs_own_never_herdrs(self):
+        jl(os.path.join(self.home, ".claude", "sessions", "300.json"), [{"sessionId": "abc"}])
+        jl(os.path.join(self.home, ".claude", "projects", "p", "abc.jsonl"), [claude_turn(182000)])
+        claude_files(self.home, {"autoCompactWindow": 400000}, 1000000)
+        calls = []
+        ps = f"/usr/bin/claude --x TERM=xterm {context.ENV_KEY}=300k API_TOKEN={SECRET} HOME=/h"
+        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (0, ps), procs=self.env.procs)
+        with unittest.mock.patch.dict(os.environ, {context.ENV_KEY: "500000"}):
+            out = context.read({"harness": "claude", "pid": 1}, env)
+            self.assertEqual((out["point"], out["set_by"]), (267000, context.ENV_KEY))
+            self.assertEqual(calls, [["ps", "eww", "-o", "command=", "-p", "300"]])  # the process that owns the session
+            self.assertNotIn(SECRET, json.dumps(out))
+            out = context.read({"harness": "claude", "pid": 1}, self.env)  # not in its environment: Herdr's doesn't count
+            self.assertEqual((out["point"], out["set_by"]), (367000, "autoCompactWindow in ~/.claude/settings.json"))
+
     def test_omp_name_is_the_id_without_its_provider(self):
         self.env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["omp"], "ttys009")])
         jl(os.path.join(self.home, "s.jsonl"), [omp_turn(9000)])
