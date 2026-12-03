@@ -122,6 +122,26 @@ describe("keys at 860 with a PR open", () => {
     expect([key("/"), searched]).toEqual([true, 1]);
   });
 
+  test.each([["Esc, Esc at 860", 860], ["Back under 760", 700]])("%s to the list, then the same PR: what's unsent stays; another PR drops it", async (_how, width) => {
+    await opened(width);
+    await press("talk-toggle");
+    view.talkBox.set_value("half a note");
+    view.composer.set_value("half a comment");
+    view.tag = "nit";
+    const leave = async () => { if (width < 760) await press("pr-back"); else { key("escape"); key("escape"); await show(); } };
+    const unsent = () => [view.cur.entry, view.talkBox.value(), view.composer.value(), view.tag];
+    await leave();
+    expect(unsent()).toEqual([null, "half a note", "half a comment", "nit"]);
+    await press("rail-1");
+    expect(unsent()).toEqual([7, "half a note", "half a comment", "nit"]);
+    await leave();
+    await press("rail-2");
+    expect(unsent()).toEqual([8, "", "", null]);
+    await leave();
+    await press("rail-1"); // the PR left was 8
+    expect(unsent()).toEqual([7, "", "", null]);
+  });
+
   test("Enter on the list at 860 opens the PR with its files beside the diff", async () => {
     await go({ width: 860 });
     key("down");

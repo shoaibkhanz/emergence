@@ -201,7 +201,7 @@ export default class PrReview extends View {
   isWide() { return Boolean(this.wideFrom) && shared("sidebar.shown") === this.wideFrom.shown; }
 
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.
-  back(s) { if (s.level === "diff") s.level = "pr"; else { s.level = "list"; s.entry = null; } if (this.finding) this.closeFind(); }
+  back(s) { if (s.level === "diff") s.level = "pr"; else { s.level = "list"; s.left = s.entry; s.entry = null; } if (this.finding) this.closeFind(); }
 
   // ---- tabs ----
 
@@ -430,7 +430,7 @@ export default class PrReview extends View {
   }
 
   open(s, entry, cx, reload) {
-    if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); }
+    if (s.entry !== entry) { if (s.left !== entry) { s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); } Object.assign(s, { entry, left: null }); } // left: the PR just left (Esc, Back) keeps what's unsent
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
     askHealth(this, s, entry, d, cx, reload);
@@ -549,7 +549,7 @@ export default class PrReview extends View {
     else if (s?.diffs.get(s.entry)?.pane) { s.diffs.get(s.entry).pane = null; this.unfocus(); }
     else if (this.narrow && s?.entry != null && (s.level ?? "list") !== "list") this.back(s);
     // Wide: back from a stacked diff to its tree, then out of the entry (the arrows walk the PR list again).
-    else if (!this.narrow && s?.entry != null) { const d = s.diffs.get(s.entry); if (!this.side() && d?.view === "diff") d.view = "files"; else s.entry = null; }
+    else if (!this.narrow && s?.entry != null) { const d = s.diffs.get(s.entry); if (!this.side() && d?.view === "diff") d.view = "files"; else { s.left = s.entry; s.entry = null; } }
     else return false;
     return true;
   }
