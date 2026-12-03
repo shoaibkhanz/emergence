@@ -44,7 +44,7 @@ test("with a message body, the head's other lines never shrink, and the body scr
   await open();
   await click(ID(2));
   const lines = inside(inside(byId(draw(), "log-detail"))[0]), message = lines.find((el) => val(el, "id") === "log-message");
-  expect(lines.map((el) => val(el, "id") ?? words(el)[0])).toEqual(["Subject line", "log-message", "log-by", "On main"]);
+  expect(lines.map((el) => val(el, "id") ?? words(el)[0])).toEqual(["Subject line", "log-message", "log-by", "log-on"]);
   expect(lines.filter((el) => el !== message).map((el) => calls(el, "flex_none").length)).toEqual([1, 1, 1]);
   expect([val(message, "max_h"), calls(message, "overflow_y_scrollbar").length, calls(message, "flex_none").length]).toEqual([160, 1, 0]);
 });
@@ -89,6 +89,15 @@ test("compare runs only when it's pressed: diff <ID> against the working tree, w
   expect([READ.every((option, i) => run.args[i] === option), detail()]).toEqual([true, expect.arrayContaining(["Working tree", "New files aren't compared", "diff 02"])]);
   await press("log-compare");
   expect(compared(before).length).toBe(2);
+});
+
+test.each([[1147, "under the log"], [700, "with the file alone"]])("at %i Compare's note is drawn once, %s", async (width) => {
+  await open({ status: status(1) }, { width });
+  await click(ID(2));
+  await press("log-compare");
+  if (width < 760) await press("tree-0");
+  expect(words(draw()).filter((text) => text === "New files aren't compared").length).toBe(1);
+  if (width >= 760) expect(detail()).toContain("New files aren't compared");
 });
 
 test("a draw never reads: picking by key starts nothing until after the draw", async () => {
