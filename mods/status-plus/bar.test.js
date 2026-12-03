@@ -31,9 +31,6 @@ test("a click on the context segment opens its popup with the bar's answer; not 
   const opened = drawn(ANSWER);
   stand.clicks["sys-ctx"]();
   expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 310, props: { popup: "context", answer: ANSWER } }]);
-  const omp = drawn({ ...ANSWER, harness: "omp" });
-  stand.clicks["sys-ctx"]();
-  expect(omp[0].height).toBe(240); // no row of stops
   drawn({ harness: "claude", error: "no ~/.claude/sessions/<pid>.json under this pane" });
   expect(stand.clicks["sys-ctx"]).toBe(undefined);
 });

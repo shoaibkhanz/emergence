@@ -184,7 +184,7 @@ def omp_value(path: str, key: str):
 
 def omp_setting(home: str, cwd) -> tuple:
     """(key, value, set_by): compaction.thresholdTokens, then thresholdPercent, each in the project's .omp/config.yml
-    then ~/.omp/agent/config.yml; a file that sets one to 0 or less unsets it. (None, None, "omp's default")."""
+    then ~/.omp/agent/config.yml, the first positive number. (None, None, "omp's default")."""
     files = ([("the project's .omp/config.yml", os.path.join(cwd, ".omp", "config.yml"))] if _project(home, cwd) else [])
     files.append(("~/.omp/agent/config.yml", os.path.join(home, ".omp", "agent", "config.yml")))
     for key in ("thresholdTokens", "thresholdPercent"):
@@ -192,18 +192,16 @@ def omp_setting(home: str, cwd) -> tuple:
             v = omp_value(path, key)
             if v is not None and v > 0:
                 return key, v, f"compaction.{key} in {label}"
-            if v is not None:
-                break
     return None, None, "omp's default"
 
 
 def omp_point(window, key, value) -> tuple:
-    """(point, source): where omp compacts, exactly: compaction.thresholdTokens (below the window), else window ×
+    """(point, source): where omp compacts, exactly: compaction.thresholdTokens, else window ×
     thresholdPercent, else omp's default."""
     if not window:
         return None, "no window for this model in ~/.omp/agent/models.db"
     if key == "thresholdTokens":
-        return min(window - 1, int(value)), f"compaction.thresholdTokens {int(value) // 1000}k"
+        return int(value), f"compaction.thresholdTokens {int(value) // 1000}k"
     if key:
         return int(window * value / 100), f"compaction.thresholdPercent {value:g}%"
     return window - max(window * 15 // 100, 16384), "omp's default, 15% below the window"

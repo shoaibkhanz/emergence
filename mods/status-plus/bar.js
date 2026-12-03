@@ -19,7 +19,9 @@ const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "ba
 const TIP = { cpu: "CPU, last 10 s. Click for who's using it", mem: "Memory used of total; its colour follows memory pressure",
   disk: "Free space on your home volume", battery: "Battery" };
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
-const CTX_POPUP = { width: 560, claude: 310, omp: 240 }; // Claude's has the row of stops
+const CTX_POPUP = { width: 560, height: 310 };
+
+export const levelInk = (t) => ({ ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim });
 
 // A context meter's dots (s: { lit, line }): cols × rows, filled column by column, cut by a line before column
 // s.line; unlit dots past it are fainter.
@@ -72,7 +74,7 @@ export class Bar {
   openContext() {
     const segs = this.segs(), answer = this.ctx?.answer;
     if (!segs.some((s) => s.id === "ctx") || !answer || answer.error) return;
-    openOverlay({ mod: "status-plus", kind: "window", key: "context-popup", width: CTX_POPUP.width, height: CTX_POPUP[answer.harness],
+    openOverlay({ mod: "status-plus", kind: "window", key: "context-popup", width: CTX_POPUP.width, height: CTX_POPUP.height,
       props: { popup: "context", answer } });
   }
 
@@ -167,7 +169,7 @@ export class Bar {
     const list = agents();
     const needs = list.filter((a) => a.status === "blocked").length;
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
-    const ink = { ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim };
+    const ink = levelInk(t);
     const segs = this.segs();
     const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
       .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])

@@ -112,7 +112,6 @@ class PointTest(unittest.TestCase):
         self.assertEqual(p, 174400)
         self.assertIn("thresholdPercent", why)
         self.assertEqual(context.omp_point(872000, "thresholdTokens", 150000.0)[0], 150000)
-        self.assertEqual(context.omp_point(100000, "thresholdTokens", 150000.0)[0], 99999)  # at most the window less one
         with open(os.path.join(self.home, ".omp", "agent", "config.yml"), "w") as f:
             f.write("compaction:\n  enabled: true\n")
         self.assertEqual(context.omp_setting(self.home, None), (None, None, "omp's default"))
@@ -163,7 +162,7 @@ class SettingTest(unittest.TestCase):
         self.put(os.path.join(self.home, ".omp", "agent", "config.yml"), "compaction:\n  thresholdTokens: 150000\n")
         self.assertEqual(context.omp_setting(self.home, self.proj), ("thresholdTokens", 150000.0, "compaction.thresholdTokens in ~/.omp/agent/config.yml"))
         self.put(os.path.join(self.proj, ".omp", "config.yml"), "compaction:\n  thresholdTokens: -1\n  thresholdPercent: 30\n")
-        self.assertEqual(context.omp_setting(self.home, self.proj)[:2], ("thresholdPercent", 30.0))  # -1 here unsets the user's
+        self.assertEqual(context.omp_setting(self.home, self.proj)[:2], ("thresholdTokens", 150000.0))  # -1 isn't a setting; the user's is the first positive
 
 
 class ReadTest(unittest.TestCase):
