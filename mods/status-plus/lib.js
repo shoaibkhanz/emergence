@@ -206,7 +206,8 @@ const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi"
 export const CTX_BAR_GAP = 2;
 
 // context.py's answer -> the context popup's text: the agent and model, used (large), of where it compacts and used's
-// share of that (the bar's level), what's left before it, the window, what set the point, and Claude Code's stops.
+// share of that (the bar's level), what's left before it, the window, what set the point, and Claude Code's stops with
+// `current`, the command that gives the current point (context.py's autocompact), or null.
 export function ctxDetail(c) {
   const about = c.estimate ? "~" : "", left = c.point ? c.point - c.used : c.window - c.used;
   return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level, used: kTok(c.used),
@@ -214,7 +215,8 @@ export function ctxDetail(c) {
     share: c.point ? `${Math.round(100 * c.used / c.point)}%` : null,
     left: c.point ? `${about}${kTok(Math.max(0, left))} left` : c.window ? `${kTok(Math.max(0, left))} left in the window` : null,
     window: c.window ? `${kTok(c.window)} window` : "window unknown",
-    setBy: c.set_by ?? c.source ?? "unknown", stops: c.harness === "claude" ? autocompactStops(c.window) : [] };
+    setBy: c.set_by ?? c.source ?? "unknown", stops: c.harness === "claude" ? autocompactStops(c.window) : [],
+    current: c.harness === "claude" && c.autocompact ? `/autocompact ${c.autocompact}` : null };
 }
 
 // The popup's bar, width px wide, for the window: used, what's left before the point, and past it, CTX_BAR_GAP apart

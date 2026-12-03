@@ -301,4 +301,6 @@ test("autocompactStops: /autocompact <stop × window + 33k, to 1k>; none below C
   expect(autocompactStops(null)).toEqual([]);
   expect(ctxDetail(CLAUDE).stops).toHaveLength(5);
   expect(ctxDetail(OMP).stops).toEqual([]);
+  expect([ctxDetail({ ...CLAUDE, autocompact: "400k" }).current, ctxDetail({ ...CLAUDE, autocompact: null }).current, ctxDetail(OMP).current])
+    .toEqual(["/autocompact 400k", null, null]); // the command that gives the current point, for Compact at
 });

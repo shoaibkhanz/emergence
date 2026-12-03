@@ -216,6 +216,16 @@ def claude_point(auto, used: int, window) -> tuple:
     return auto - BUFFER, why
 
 
+def claude_stop(auto, point, window):
+    """The `/autocompact` argument that gives this point, for the popup's Compact at: "auto" when the default decides,
+    "<k>k" when the setting does, else None (past it, on the full window; capped; or unknown)."""
+    if point is None:
+        return None
+    if not auto:
+        return "auto" if isinstance(window, int) and point == min(window, DEFAULT_AUTO) - BUFFER else None
+    return f"{auto // 1000}k" if point == auto - BUFFER and auto % 1000 == 0 else None
+
+
 def omp_window(home: str, provider, model):
     db = os.path.join(home, ".omp", "agent", "models.db")
     try:
@@ -487,11 +497,12 @@ def numbers(req: dict, path, env, environ=None) -> dict:
         return {"harness": h, "error": f"no usage in the last {LIMIT >> 20} MB of its session"}
     cwd = req.get("cwd") if isinstance(req.get("cwd"), str) else None
     full, name = model_names(env.home, h, model)
-    set_by = None
+    set_by = stop = None
     if h == "claude":
         window = claude_window(env.home, model)
         auto, set_by = claude_setting(env.home, cwd, model, environ or {})
         point, why = claude_point(auto, used, window)
+        stop = claude_stop(auto, point, window)
     if h == "codex":
         window = window or codex_window(env.home, model)
         point, why = codex_point(env.home, cwd, window)
@@ -503,7 +514,7 @@ def numbers(req: dict, path, env, environ=None) -> dict:
         window = pi_window(pi_models(), *model[:2]) if model else None
         point, why = pi_point(env.home, cwd, window)
     return {"harness": h, "model": full, "name": name, "effort": effort, "used": used, "point": point,
-            "window": window, "estimate": h == "claude", "source": why, "set_by": set_by}
+            "window": window, "estimate": h == "claude", "source": why, "set_by": set_by, "autocompact": stop}
 
 
 def given_file(h, session, home: str):
