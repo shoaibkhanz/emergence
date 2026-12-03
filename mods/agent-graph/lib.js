@@ -192,7 +192,7 @@ export const ctxDue = (view, last, now) => view === "list" && (last == null || n
 export const ctxRequests = (items, agents) => items.filter((i) => !i.machine && typeof agents[i.id]?.session === "string")
   .map((i) => ({ address: i.id, harness: i.harness, session: agents[i.id].session }));
 // A row's figure (shared/ctx-meter.js, 8 columns); nothing when its session or usage wasn't found.
-export const ctxFigure = (c, name) => (c && !c.error && Number.isInteger(c.used) ? ctxMeter(c, CTX_COLS, name) : null);
+export const ctxFigure = (c, name) => (Number.isInteger(c?.used) ? ctxMeter(c, CTX_COLS, name) : null);
 
 // The sessions of this computer's claude and omp agents (subagents.py gives each live one's), so an agent that ends
 // keeps its sub-agents in the graph for the Sub-agent history window (endedItems). sessions: { id: { session, harness,

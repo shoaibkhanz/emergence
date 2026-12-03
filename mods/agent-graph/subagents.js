@@ -6,8 +6,8 @@ import { exec, appHome } from "herdr";
 
 const TIMEOUT_MS = 20000, CTX_TIMEOUT_MS = 10000;
 
-async function ask(flag, req) {
-  const r = await exec("python3", ["-B", `${appHome()}/mods/agent-graph/subagents.py`, flag, JSON.stringify(req)], { timeout: TIMEOUT_MS })
+async function ask(flag, req, script = "agent-graph/subagents.py", timeout = TIMEOUT_MS) {
+  const r = await exec("python3", ["-B", `${appHome()}/mods/${script}`, flag, JSON.stringify(req)], { timeout })
     .catch((e) => ({ code: 1, stdout: "", stderr: String(e) }));
   try { return JSON.parse(r.stdout); } catch { return { error: { code: "failed", message: (r.stderr || "subagents.py gave no answer").trim().split("\n").pop() } }; }
 }
@@ -21,6 +21,6 @@ export const step = (req, call) => ask("--step", { ...req, call });
 
 // And status-plus's context.py, for the list's figures: lib ctxRequests -> {address: its answer}, or null when it failed.
 export async function contexts(req) {
-  const r = await exec("python3", ["-B", `${appHome()}/mods/status-plus/context.py`, "--sessions", JSON.stringify(req)], { timeout: CTX_TIMEOUT_MS }).catch(() => null);
-  try { return r?.code === 0 ? JSON.parse(r.stdout) : null; } catch { return null; }
+  const c = await ask("--sessions", req, "status-plus/context.py", CTX_TIMEOUT_MS);
+  return c.error ? null : c;
 }

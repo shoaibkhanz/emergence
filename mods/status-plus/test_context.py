@@ -167,8 +167,6 @@ class BatchTest(unittest.TestCase):
                        ("not text", {"harness": "claude", "session": 7}), ("another harness", {"harness": "codex", "session": "abc"})]:
             with self.subTest(why):
                 self.assertEqual(context.batch([{"address": "t", **r}], self.env), {})
-        self.assertEqual(context.batch([7, {"harness": "claude", "session": "abc"}], self.env), {})
-        self.assertEqual(context.batch({"address": "t"}, self.env), {})
 
     def test_one_agents_failure_is_that_agents_error(self):
         with unittest.mock.patch.object(context, "omp_point", side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")):

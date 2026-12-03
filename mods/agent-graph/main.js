@@ -225,7 +225,7 @@ export default class AgentGraph extends View {
   async readContext(cx, items, agents) {
     this.ctxAt = Date.now();
     const req = ctxRequests(items, agents), c = req.length ? await contexts(req) : {};
-    if (!c || JSON.stringify(c) === JSON.stringify(this.ctx ?? {})) return;
+    if (!c) return;
     this.ctx = c;
     cx.notify();
   }

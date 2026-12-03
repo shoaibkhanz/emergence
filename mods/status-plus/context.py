@@ -211,9 +211,8 @@ def batch(reqs, env) -> dict:
     """The Agents list's (agent-graph): [{address, harness, session}] -> {address: read's answer}, by the session its scan
     found; nothing for an agent whose session isn't a file here, and one agent's failure is that agent's error."""
     out = {}
-    for r in reqs if isinstance(reqs, list) else []:
-        path = isinstance(r, dict) and isinstance(r.get("address"), str) and given_file(r.get("harness"), r.get("session"), env.home)
-        if not path:
+    for r in reqs:
+        if not (path := given_file(r.get("harness"), r.get("session"), env.home)):
             continue
         try:
             out[r["address"]] = numbers(r, path, env)
