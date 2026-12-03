@@ -4,7 +4,7 @@
 // the graph keeps its last answer on a failed scan; a sub-agent's details say what went wrong (lib historyHint).
 import { exec, appHome } from "herdr";
 
-const TIMEOUT_MS = 20000;
+const TIMEOUT_MS = 20000, CTX_TIMEOUT_MS = 10000;
 
 async function ask(flag, req) {
   const r = await exec("python3", ["-B", `${appHome()}/mods/agent-graph/subagents.py`, flag, JSON.stringify(req)], { timeout: TIMEOUT_MS })
@@ -18,3 +18,9 @@ export const scan = (agents) => ask("--json", agents);
 export const detail = (req) => ask("--detail", req);
 // One step's input and the start of its output, read when opened -> {step} | {error}
 export const step = (req, call) => ask("--step", { ...req, call });
+
+// And status-plus's context.py, for the list's figures: lib ctxRequests -> {address: its answer}, or null when it failed.
+export async function contexts(req) {
+  const r = await exec("python3", ["-B", `${appHome()}/mods/status-plus/context.py`, "--sessions", JSON.stringify(req)], { timeout: CTX_TIMEOUT_MS }).catch(() => null);
+  try { return r?.code === 0 ? JSON.parse(r.stdout) : null; } catch { return null; }
+}

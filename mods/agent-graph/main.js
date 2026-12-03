@@ -7,10 +7,10 @@ import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, exec, run, theme, settings, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
 import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
-  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems } from "./lib.js";
+  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests } from "./lib.js";
 import { Detail } from "./detail.js";
 import { holder } from "./keyboard.js";
-import { scan } from "./subagents.js";
+import { scan, contexts } from "./subagents.js";
 import { list } from "./list.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
@@ -208,6 +208,7 @@ export default class AgentGraph extends View {
       if (!o.agents) return; // a failed run keeps the last answer
       agents = o.agents;
     }
+    if (ctxDue(this.shown() && this.pick, this.ctxAt, Date.now())) await this.readContext(cx, items, agents);
     // Sessions seen running are remembered; one that stops is an ended agent, kept for the Sub-agent history window.
     const t = trackSessions(this.sessions, items, agents, top, Date.now(), historySince(7, Date.now())); // kept the longest window; shown by the setting
     this.sessions = t.sessions;
@@ -216,6 +217,16 @@ export default class AgentGraph extends View {
     if (json === this.subsJSON) return;
     this.subsJSON = json;
     this.subs = agents;
+    cx.notify();
+  }
+
+  // Each live agent's context for the list's rows (list.js), in readSubs' task: one run for them all; a failed one keeps
+  // the last answer.
+  async readContext(cx, items, agents) {
+    this.ctxAt = Date.now();
+    const req = ctxRequests(items, agents), c = req.length ? await contexts(req) : {};
+    if (!c || JSON.stringify(c) === JSON.stringify(this.ctx ?? {})) return;
+    this.ctx = c;
     cx.notify();
   }
 
