@@ -33,6 +33,7 @@ const view = () => slotView(terminals(), layoutSlots(), shared("side.tabs") ?? {
 const onSide = () => !find(layout(), "panel")?.hidden && find(layout(), "panel-body")?.active === "side";
 const WATCHED_MS = 6000; // the header redraws at least every 5 s while shown (init's timer)
 const starting = {}; // slot -> when its host's start began (lib withoutStarting); one resident copy starts hosts
+const taken = new Set(); // slots whose hc run found the name taken: a host Herdr doesn't list as live (host)
 
 async function helper(op, req) {
   try {
@@ -156,20 +157,28 @@ export default class Side extends View {
     setShared("side.tabs", { ...(shared("side.tabs") ?? {}), [slot]: { ...about, at: Date.now() } });
   }
 
-  // A slot's host: its terminal runs host.py, which never ends (the slot's layout block depends on it).
+  // A slot's host: its terminal runs host.py, which never ends (the slot's layout block depends on it). A name already
+  // taken is the slot's host still running from before a Herdr restart, which terminals() may not list yet: it's used
+  // as it is (if it isn't a host, host.py send fails and says so).
   async host(slot) {
     starting[slot] = Date.now();
     const r = await hc(["run", "--bg", "--name", slot, "--cwd", home(), "--no-parent", "--no-notify", "--",
       "python3", "-B", `${appHome()}/mods/side/host.py`, "serve", slot, SLOT_DIR()]);
-    if (r.code !== 0) warn({ title: "Side chat couldn't start", body: (r.stderr || r.stdout).trim().split("\n").pop() });
-    return r.code === 0;
+    const said = (r.stderr || r.stdout).trim().split("\n").pop();
+    let kind = null;
+    try { kind = JSON.parse(said).error?.kind ?? null; } catch {} // not JSON: an error said in words
+    const reused = r.code !== 0 && kind === "name_taken";
+    if (reused) taken.add(slot);
+    else taken.delete(slot);
+    if (r.code !== 0 && !reused) warn({ title: "Side chat couldn't start", body: said });
+    return r.code === 0 || reused;
   }
 
   // Keep one idle host ready, so the next key press shows its slot at once (its terminal exists before it's shown).
   warm() {
     if (this.warming || this.busy || !find(layout(), "side-slots")) return; // a press claims its own slot
     const v = withoutStarting(view(), starting, Date.now());
-    if (v.idle.length || !v.missing.length) return;
+    if (v.idle.length || !v.missing.length || v.missing.some((s) => taken.has(s))) return; // a taken host is a warm one
     this.warming = this.host(v.missing[0]).catch(() => false).finally(() => { this.warming = null; });
   }
 
