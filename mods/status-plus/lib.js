@@ -189,15 +189,17 @@ export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by
 export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
 
 // context.py's answer -> the segment: the model's name (its effort from WIDE) in place of the agent's, the meter
-// (ctx-meter.js), used / where it compacts and, from WIDE, "of <window>"; a bare share below NARROW; no dots, "–" and
-// dim ("off") with the reason when it wasn't read.
+// (ctx-meter.js), used / where it compacts and, from WIDE, "of <window>"; a bare share below NARROW; a one-line tooltip
+// (the popup has the rest); no dots, "–" and dim ("off") with the reason when it wasn't read.
 export function ctxSegment(c, width) {
   if (!c) return null;
   const agent = CTX_NAMES[c.harness];
   if (c.error) return { id: "ctx", name: agent, lit: 0, text: "–", level: "off", tip: `${agent}: ${c.error}` };
   const seg = { id: "ctx", name: c.name ? (c.effort && width >= WIDE ? `${c.name} · ${c.effort}` : c.name) : agent, lit: 0 };
   const { short, long, win, ...meter } = ctxMeter(c, CTX_DOTS / 2, agent);
-  return { ...seg, ...meter, text: long && width >= NARROW ? long : short, of: win && width >= WIDE ? `of ${win}` : undefined };
+  const tip = c.point ? `${c.estimate ? "~" : ""}${kTok(Math.max(0, c.point - c.used))} left before it compacts` : "Where it compacts is unknown";
+  return { ...seg, ...meter, text: long && width >= NARROW ? long : short, of: win && width >= WIDE ? `of ${win}` : undefined,
+    tip: `${tip}. Click for details.` };
 }
 
 const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi" };
@@ -212,7 +214,7 @@ export function ctxDetail(c) {
     share: c.point ? `${Math.round(100 * c.used / c.point)}%` : null,
     left: c.point ? `${about}${kTok(Math.max(0, left))} left` : c.window ? `${kTok(Math.max(0, left))} left in the window` : null,
     window: c.window ? `${kTok(c.window)} window` : "window unknown",
-    setBy: c.set_by ?? "unknown", stops: c.harness === "claude" ? autocompactStops(c.window) : [] };
+    setBy: c.set_by ?? c.source ?? "unknown", stops: c.harness === "claude" ? autocompactStops(c.window) : [] };
 }
 
 // The popup's bar, width px wide, for the window: used, what's left before the point, and past it, CTX_BAR_GAP apart

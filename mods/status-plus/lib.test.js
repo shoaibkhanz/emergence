@@ -191,18 +191,19 @@ test("ctxSegment: Codex and pi, exact; pi with compaction off or no window is th
   const pi = { harness: "pi", model: "gpt-5.5", used: 71347, point: 255616, window: 272000, estimate: false, source: "pi's default, 16k below the window" };
   expect(ctxSegment(pi, 1200)).toMatchObject({ name: "pi", text: "71k / 256k", of: "of 272k", line: 15 });
   expect(ctxSegment({ ...pi, point: null, source: "compaction is off (compaction.enabled: false)" }, 1200))
-    .toMatchObject({ lit: 0, line: null, text: "71k", tip: "pi, gpt-5.5, as of the last reply. compaction is off (compaction.enabled: false)" });
+    .toMatchObject({ lit: 0, line: null, text: "71k", tip: "Where it compacts is unknown. Click for details." });
   expect(ctxSegment({ harness: "codex", error: "no Codex session file open in this pane" }, 1200))
     .toMatchObject({ name: "Codex", text: "–", level: "off", tip: "Codex: no Codex session file open in this pane" });
 });
 
 test("ctxSegment: the agent, used / where it compacts ('~' on an estimate), 'of <window>' from WIDE, a bare share when narrow", () => {
   expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Opus 5.5 · high", text: "182k / ~367k", of: "of 1M", level: "ok" });
-  expect(ctxSegment(CLAUDE, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5, effort high, as of the last reply. Compacts at ~367k of a 1M window: autoCompactWindow 400k, less 33k");
+  expect(ctxSegment(CLAUDE, 1200).tip).toBe("~185k left before it compacts. Click for details."); // one line; the popup has the rest
   expect(ctxSegment(CLAUDE, 900)).toMatchObject({ name: "Opus 5.5", text: "182k / ~367k", of: undefined });
-  expect(ctxSegment(CLAUDE, 900).tip).toContain("of a 1M window");
+  expect(ctxSegment(CLAUDE, 900).tip).toBe(ctxSegment(CLAUDE, 1200).tip);
   expect(ctxSegment(OMP, 1100)).toMatchObject({ name: "claude-opus-5-5", text: "44k / 174k", of: "of 872k" });
-  expect(ctxSegment(OMP, 1100).tip).toContain("omp, anthropic/claude-opus-5-5, as of the last reply.");
+  expect(ctxSegment(OMP, 1100).tip).toBe("130k left before it compacts. Click for details."); // exact: no "~"
+  expect(ctxSegment({ ...OMP, used: 200000 }, 1100).tip).toBe("0k left before it compacts. Click for details.");
   expect(ctxSegment(OMP, 700)).toMatchObject({ text: "25%", of: undefined });
   expect(ctxSegment({ ...OMP, window: 999600 }, 1200).of).toBe("of 1M"); // never "1000k"
   expect(ctxSegment({ ...OMP, window: 1500000 }, 1200).of).toBe("of 1.5M");
@@ -225,7 +226,7 @@ test("ctxSegment: dots are the window, a line at the point; lit by used / point 
   expect(dots({ ...OMP, point: 10000, used: 5000 })).toEqual([1, 1]); // the line always shows
   expect(dots({ ...CLAUDE, window: null })).toEqual([null, 16]); // no window: 32 dots for the point, no line
   expect(dots({ ...CLAUDE, window: null, used: 400000 })).toEqual([null, 32]);
-  expect(ctxSegment({ ...CLAUDE, window: null }, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5, effort high, as of the last reply. Compacts at ~367k: autoCompactWindow 400k, less 33k");
+  expect(ctxSegment({ ...CLAUDE, window: null }, 1200).tip).toBe("~185k left before it compacts. Click for details.");
 });
 
 test("ctxSegment: the model's name in place of the agent's at every width, with its effort from WIDE", () => {
@@ -233,9 +234,7 @@ test("ctxSegment: the model's name in place of the agent's at every width, with 
   expect([name(CLAUDE, 1100), name(CLAUDE, 1099), name(CLAUDE, 700)]).toEqual(["Opus 5.5 · high", "Opus 5.5", "Opus 5.5"]);
   expect(name(CLAUDE, 1057)).toBe("Opus 5.5");
   expect(name({ ...CLAUDE, effort: null }, 1200)).toBe("Opus 5.5");
-  expect(ctxSegment({ ...CLAUDE, effort: null }, 1200).tip).toContain("Claude, claude-opus-5-5, as of the last reply.");
   expect(name({ ...CLAUDE, name: null, model: null }, 1200)).toBe("Claude");
-  expect(ctxSegment({ ...CLAUDE, name: null, model: null }, 1200).tip).toContain("Claude, model unknown.");
   expect(name({ ...CLAUDE, point: null, window: null, source: "no window known for this model" }, 1200)).toBe("Opus 5.5 · high");
   expect(ctxSegment(CLAUDE, 1099).text).toBe(ctxSegment(CLAUDE, 1200).text); // the text keeps its form until NARROW
 });
@@ -260,7 +259,9 @@ test("barSegments: context first, each behind its own switch; kept while a panel
   expect(ids({ system: true, context: true }, null)).toEqual(["ctx", "cpu"]); // a panel or mod pane: the last figure stays
   expect(ids({ system: true, context: true }, "t2")).toEqual(["cpu"]); // another terminal, not read yet
   const sig = (answer) => JSON.stringify(barSegments({ system: true, context: true }, state, { term: "t1", answer }, "t1", 1200));
-  expect(sig(OMP)).not.toBe(sig({ ...OMP, source: "omp's default, 15% below the window" }));
+  const c = { ...OMP, used: 43600 }; // the same text as OMP's, 131k left in place of 130k
+  expect([ctxSegment(c, 1200).text, ctxSegment(c, 1200).tip === ctxSegment(OMP, 1200).tip]).toEqual([ctxSegment(OMP, 1200).text, false]);
+  expect(sig(OMP)).not.toBe(sig(c));
   const a = { ...OMP, used: 72800 }, b = { ...OMP, used: 72600 };
   expect(sig(a)).not.toBe(sig(b)); // same text, one dot fewer lit
   expect(ctxSegment(a, 1200).text).toBe(ctxSegment(b, 1200).text);
@@ -275,9 +276,11 @@ test("ctxDetail: the popup's header, the number first (used, of the point, its s
   expect(ctxDetail({ ...OMP, used: 200000 })).toMatchObject({ level: "crit", share: "115%", left: "0k left" });
   expect(ctxDetail({ ...CLAUDE, point: null })).toMatchObject({ of: "where it compacts is unknown", share: null,
     left: "818k left in the window", window: "1M window" });
-  expect(ctxDetail({ ...CLAUDE, point: null, window: null, model: null })).toMatchObject({ model: "model unknown", used: "182k",
+  expect(ctxDetail({ ...CLAUDE, point: null, window: null, model: null, source: null })).toMatchObject({ model: "model unknown", used: "182k",
     of: "where it compacts is unknown", share: null, left: null, window: "window unknown", setBy: "unknown" });
-  expect(ctxDetail({ ...OMP, harness: "codex", set_by: null })).toMatchObject({ title: "Codex", stops: [] });
+  // Codex and pi have no set_by: the popup shows the source, which names the key (the bar's tooltip no longer does)
+  expect(ctxDetail({ ...OMP, harness: "codex", set_by: null, source: "model_auto_compact_token_limit 300k" }))
+    .toMatchObject({ title: "Codex", stops: [], setBy: "model_auto_compact_token_limit 300k" });
   expect(ctxDetail({ ...OMP, harness: "pi", set_by: null }).title).toBe("pi");
 });
 

@@ -815,7 +815,9 @@ spaces in; `modelThresholds` isn't applied per model), and a `thresholdTokens` a
 default, as omp does. The stops' `/autocompact <tokens>` is
 from our research notes, which cite Claude Code's model-config docs; it wasn't run. `claude --help` 2.1.335 has only
 the flag, `--autocompact <auto|tokens>`, at least 100k. The 33k between the setting and the point is inferred.
-Codex and pi have no "Set by" yet (it says unknown); their source line in the bar's tooltip names the key.
+Codex and pi have no "Set by" of their own: the popup shows their source line, which names the key. The bar's
+tooltip is one line, what's left before it compacts (`~` on an estimate), or that where it compacts is unknown, then
+"Click for details."; the Agents list's rows keep the longer one (the model, its effort and the source).
 
 Limits: Codex's session is the rollout file its process holds open (`lsof`); that isn't tested against a running
 Codex, and the field names come from a finished 0.169.1 rollout. `CODEX_HOME` and Codex profiles aren't read. pi's
