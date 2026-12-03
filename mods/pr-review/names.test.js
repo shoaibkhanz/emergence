@@ -25,7 +25,7 @@ const tips = (el) => all(el).flatMap((e) => calls(e, "tooltip").map(([, tip]) =>
 const raw = (el) => [...words(el), ...tips(el)].filter((text) => typeof text === "string" && RAW.test(text));
 
 test("the Git log's details: the file tree (folders, files and their tooltips) and the file's header write names out", async () => {
-  await goLog({ width: 1000 }); // the details all in one box under the log
+  await goLog();
   w.logGit = { diff: PATCH };
   await pick("log");
   val(byId(draw(), "log-rows"), "on_item_click")(ID(2), cx);
@@ -33,7 +33,8 @@ test("the Git log's details: the file tree (folders, files and their tooltips) a
   const moved = all(byId(draw(), "files")).find((e) => calls(e, "tooltip").some(([, tip]) => [`a${LS}moved.js`, `a${out(0x2028)}moved.js`].includes(tip)));
   val(moved, "on_click")({}, cx); // the renamed file's header
   await show();
-  const box = byId(draw(), "log-detail");
+  const box = byId(draw(), "log-detail-diff"); // at 1,200 the files are under the log, the details beside it
+  expect(raw(byId(draw(), "log-detail"))).toEqual([]);
   expect(raw(box)).toEqual([]);
   expect(OUT.filter((name) => !words(box).includes(name))).toEqual([]);
   expect(tips(box)).toEqual(expect.arrayContaining([`readme${out(0x202e)}exe.txt`, `d${out(0x1b)}ir/x.js`]));

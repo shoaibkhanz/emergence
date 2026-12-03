@@ -314,13 +314,13 @@ describe("no Viewed tick outside a PR's own changes", () => {
   });
 
   test("the Git log's commit: none", async () => {
-    await lg.goLog({ width: 1000 }); // the details all in one box under the log
+    await lg.goLog();
     ch.w.logGit = {};
     await lg.pick("log");
     val(byId(live.draw(), "log-rows"), "on_item_click")(lg.ID(2), ch.cx);
     await lg.show();
     const drawn = live.draw();
-    expect(words(byId(drawn, "log-detail"))).toContain("a.js");
+    expect(words(byId(drawn, "log-detail-diff"))).toContain("a.js"); // at 1,200 the files are under the log, the details beside it
     expect([byId(drawn, "file-viewed"), words(drawn).filter((x) => /Viewed|viewed/.test(x))]).toEqual([undefined, []]);
   });
 });
