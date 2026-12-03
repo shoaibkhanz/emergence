@@ -1,7 +1,7 @@
 """The focused agent's context, for the status bar: the tokens its last request held, and where it compacts.
 
-`python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, used, point, window,
-estimate, source} or {harness, error}. Claude Code and omp only. The session is found by side's adapters (mods/side); its file
+`python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, name, effort, used,
+point, window, estimate, source} or {harness, error}. Claude Code and omp only. The session is found by side's adapters (mods/side); its file
 is read backwards from the end, at most LIMIT bytes, and only numbers and the model id leave this file.
 """
 from __future__ import annotations  # stock macOS python3 is 3.9
@@ -50,26 +50,27 @@ def claude_record(o: dict):
     if o.get("isSidechain"):
         return None
     if o.get("type") == "system" and o.get("subtype") == "compact_boundary":
-        return "compaction", _dict(o, "compactMetadata").get("postTokens"), None
+        return "compaction", _dict(o, "compactMetadata").get("postTokens"), None, None
     m = _dict(o, "message")
     u = _dict(m, "usage")
     n = sum(u[k] for k in CLAUDE_USAGE if isinstance(u.get(k), int))
-    return ("request", n, m.get("model")) if o.get("type") == "assistant" and n > 0 else None  # errors carry zeros
+    effort = o.get("effort") if isinstance(o.get("effort"), str) else None
+    return ("request", n, m.get("model"), effort) if o.get("type") == "assistant" and n > 0 else None  # errors carry zeros
 
 
 def omp_record(o: dict):
     if o.get("type") == "compaction":
-        return "compaction", o.get("tokensAfter"), None
+        return "compaction", o.get("tokensAfter"), None, None
     m = _dict(o, "message")
     if o.get("type") != "message" or m.get("role") != "assistant":
         return None
     n = _dict(m, "contextSnapshot").get("promptTokens") or _dict(m, "usage").get("totalTokens")
-    return ("request", n, [m.get("provider"), m.get("model")]) if isinstance(n, int) and n > 0 else None
+    return ("request", n, [m.get("provider"), m.get("model")], None) if isinstance(n, int) and n > 0 else None
 
 
 def scan(path: str, harness: str, chunk: int = CHUNK, limit: int = LIMIT) -> tuple:
-    """(used, model): the last request's tokens, or the size after a compaction that came after it; the model of that
-    last request either way. (None, None) when neither is within the limit."""
+    """(used, model, effort): the last request's tokens, or the size after a compaction that came after it; the model
+    and effort of that last request either way. (None, None, None) when neither is within the limit."""
     record, keys = (claude_record if harness == "claude" else omp_record), KEYS[harness]
     used, compacted = None, False
     for line in backwards(path, chunk, limit):
@@ -79,12 +80,12 @@ def scan(path: str, harness: str, chunk: int = CHUNK, limit: int = LIMIT) -> tup
             o = json.loads(line)
         except ValueError:
             continue
-        kind, n, model = (isinstance(o, dict) and record(o)) or (None, None, None)
+        kind, n, model, effort = (isinstance(o, dict) and record(o)) or (None, None, None, None)
         if kind == "request":
-            return (used if compacted else n), model
+            return (used if compacted else n), model, effort
         if kind == "compaction" and not compacted:
             used, compacted = n, True
-    return used, None
+    return used, None, None
 
 
 def _json(path: str) -> dict:
@@ -105,6 +106,21 @@ def claude_window(home: str, model: str):
             if isinstance(n, int) and n > 0:
                 return n
     return None
+
+
+def claude_name(home: str, model):
+    """The model's short name (e.g. Opus 5.5), from the newest of Claude Code's `cc` catalog files that names it, or
+    None. A newer `cc` file can list the ids without names."""
+    found = []
+    for f in glob.glob(os.path.join(home, ".claude", "cache", "model-catalog", "*.json")):
+        o = _json(f)
+        c, at = _dict(o, "catalog"), o.get("fetchedAt")
+        if c.get("surface") != "cc":
+            continue
+        for m in _dict(c, "config").get("models") or []:
+            if isinstance(m, dict) and m.get("id") == model and isinstance(m.get("name"), str):
+                found.append((at if isinstance(at, (int, float)) else 0, m["name"]))
+    return max(found)[1] if found else None
 
 
 def claude_point(home: str, model, used: int, window) -> tuple:
@@ -168,19 +184,22 @@ def read(req: dict, env) -> dict:
     s = found["session"]
     path = s.get("file") or (glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{s.get('id')}.jsonl")) or [None])[0]
     try:
-        used, model = scan(path, h)
+        used, model, effort = scan(path, h)
     except (OSError, TypeError):
         return {"harness": h, "error": "couldn't read its session"}
     if not isinstance(used, int):
         return {"harness": h, "error": f"no usage in the last {LIMIT >> 20} MB of its session"}
     if h == "claude":
-        name, window = model, claude_window(env.home, model)
+        full = model if isinstance(model, str) else None
+        name, window = full and (claude_name(env.home, full) or full), claude_window(env.home, model)
         point, why = claude_point(env.home, model, used, window)
     else:
-        provider, name = (model or [None, None])[:2]
-        window = omp_window(env.home, provider, name)
+        provider, mid = (model or [None, None])[:2]
+        name = mid.rsplit("/", 1)[-1] if isinstance(mid, str) else None
+        full = name and (f"{provider}/{mid}" if isinstance(provider, str) else mid)
+        window = omp_window(env.home, provider, mid)
         point, why = omp_point(env.home, window)
-    return {"harness": h, "model": name if isinstance(name, str) else None, "used": used, "point": point,
+    return {"harness": h, "model": full, "name": name, "effort": effort, "used": used, "point": point,
             "window": window, "estimate": h == "claude", "source": why}
 
 
