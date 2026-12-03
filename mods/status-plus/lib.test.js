@@ -172,8 +172,8 @@ test("chipPort: a chip only for a port Ports has a row for, so it never closes t
 
 // ---- The focused agent's context ----
 
-const CLAUDE = { harness: "claude", model: "claude-opus-5-5", used: 182000, point: 367000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
-const OMP = { harness: "omp", model: "claude-opus-5-5", used: 90000, point: 174400, estimate: false, source: "compaction.thresholdPercent 20% of a 872k window" };
+const CLAUDE = { harness: "claude", model: "claude-opus-5-5", used: 182000, point: 367000, window: 1000000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
+const OMP = { harness: "omp", model: "claude-opus-5-5", used: 44000, point: 174400, window: 872000, estimate: false, source: "compaction.thresholdPercent 20%" };
 
 test("ctxHarness: Claude Code and omp, by the agent's report or the terminal's program", () => {
   expect(ctxHarness({ program: { key: "shell" } }, { app: "claude-code" })).toBe("claude");
@@ -182,14 +182,35 @@ test("ctxHarness: Claude Code and omp, by the agent's report or the terminal's p
   expect(ctxHarness(undefined, undefined)).toBe(null);
 });
 
-test("ctxSegment: the agent, lit dots of 32, used / where it compacts ('~' on an estimate), a bare share when narrow", () => {
-  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Claude", lit: 16, text: "182k / ~367k", level: "ok" });
-  expect(ctxSegment(CLAUDE, 1200).tip).toBe("185k left before it compacts (about). Claude Code, claude-opus-5-5. Compacts at ~367k: autoCompactWindow 400k, less 33k");
-  expect(ctxSegment(OMP, 1200)).toMatchObject({ name: "omp", lit: 17, text: "90k / 174k" });
-  expect(ctxSegment(OMP, 700).text).toBe("52%");
-  expect(ctxSegment({ ...OMP, used: 400000 }, 1200).lit).toBe(32); // past the point: capped
-  expect(ctxSegment({ ...CLAUDE, point: null, source: "no window known for this model" }, 1200)).toMatchObject({ lit: 0, text: "182k", level: "ok" });
+test("ctxSegment: the agent, used / where it compacts ('~' on an estimate), 'of <window>' from WIDE, a bare share when narrow", () => {
+  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Claude", text: "182k / ~367k", of: "of 1M", level: "ok" });
+  expect(ctxSegment(CLAUDE, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5. Compacts at ~367k of a 1M window: autoCompactWindow 400k, less 33k");
+  expect(ctxSegment(CLAUDE, 900)).toMatchObject({ text: "182k / ~367k", of: undefined });
+  expect(ctxSegment(CLAUDE, 900).tip).toContain("of a 1M window");
+  expect(ctxSegment(OMP, 1100)).toMatchObject({ name: "omp", text: "44k / 174k", of: "of 872k" });
+  expect(ctxSegment(OMP, 700)).toMatchObject({ text: "25%", of: undefined });
+  expect(ctxSegment({ ...OMP, window: 999600 }, 1200).of).toBe("of 1M"); // never "1000k"
+  expect(ctxSegment({ ...OMP, window: 1500000 }, 1200).of).toBe("of 1.5M");
+  expect(ctxSegment({ ...CLAUDE, point: null, window: null, source: "no window known for this model" }, 1200))
+    .toMatchObject({ lit: 0, line: null, text: "182k", level: "ok" });
   expect(ctxSegment(null, 1200)).toBe(null);
+});
+
+test("ctxSegment: dots are the window, a line at the point; lit by used / point before it, past it by the rest of the window", () => {
+  const dots = (c) => { const s = ctxSegment(c, 1200); return [s.line, s.lit]; };
+  expect(dots(CLAUDE)).toEqual([6, 6]); // 12 dots before the line, half lit
+  expect(dots(OMP)).toEqual([3, 2]); // 6 before the line
+  expect(dots({ ...OMP, used: 174000 })).toEqual([3, 5]); // the last dot before the line waits for the point
+  expect(dots({ ...OMP, used: 174400 })).toEqual([3, 6]);
+  expect(dots({ ...OMP, used: 200000 })).toEqual([3, 7]); // past it: 26 dots for the 697.6k after the point
+  expect(dots({ ...OMP, used: 523200 })).toEqual([3, 19]);
+  expect(dots({ ...OMP, used: 900000 })).toEqual([3, 32]);
+  expect(ctxSegment({ ...OMP, used: 200000 }, 1200).level).toBe("crit");
+  expect(dots({ ...CLAUDE, used: 370000, point: 967000, source: "the model's full window, less 33k" })).toEqual([15, 11]); // past the estimate
+  expect(dots({ ...OMP, point: 10000, used: 5000 })).toEqual([1, 1]); // the line always shows
+  expect(dots({ ...CLAUDE, window: null })).toEqual([null, 16]); // no window: 32 dots for the point, no line
+  expect(dots({ ...CLAUDE, window: null, used: 400000 })).toEqual([null, 32]);
+  expect(ctxSegment({ ...CLAUDE, window: null }, 1200).tip).toBe("185k left before it compacts (about). Claude, claude-opus-5-5. Compacts at ~367k: autoCompactWindow 400k, less 33k");
 });
 
 test("ctxSegment: not read is no dots lit, '–', dim, with the reason", () => {
@@ -212,7 +233,8 @@ test("barSegments: context first, each behind its own switch; kept while a panel
   expect(ids({ system: true, context: true }, null)).toEqual(["ctx", "cpu"]); // a panel or mod pane: the last figure stays
   expect(ids({ system: true, context: true }, "t2")).toEqual(["cpu"]); // another terminal, not read yet
   const sig = (answer) => JSON.stringify(barSegments({ system: true, context: true }, state, { term: "t1", answer }, "t1", 1200));
-  expect(sig(OMP)).not.toBe(sig({ ...OMP, source: "omp's default, 15% below a 872k window" }));
-  expect(sig(OMP)).not.toBe(sig({ ...OMP, used: 89600 })); // same text, one dot fewer lit
-  expect(ctxSegment({ ...OMP, used: 89600 }, 1200).text).toBe(ctxSegment(OMP, 1200).text);
+  expect(sig(OMP)).not.toBe(sig({ ...OMP, source: "omp's default, 15% below the window" }));
+  const a = { ...OMP, used: 72800 }, b = { ...OMP, used: 72600 };
+  expect(sig(a)).not.toBe(sig(b)); // same text, one dot fewer lit
+  expect(ctxSegment(a, 1200).text).toBe(ctxSegment(b, 1200).text);
 });

@@ -32,9 +32,7 @@ const ctxOn = () => shared("status.context") !== false; // the same, for the age
 async function readContext(term) {
   const t = terminals().find((x) => x.address === term), h = ctxHarness(t, agents().find((a) => a.address === term));
   if (!t || !h || t.machine != null || term.includes("/")) return null;
-  const pid = t.foreground?.pid ?? t.pid;
-  if (!pid) return { harness: h, error: "this pane has no process" };
-  const req = JSON.stringify({ harness: h, pid, cwd: t.foreground?.cwd ?? null });
+  const req = JSON.stringify({ harness: h, pid: t.foreground?.pid ?? t.pid, cwd: t.foreground?.cwd ?? null });
   const r = await exec("python3", ["-B", `${appHome()}/mods/status-plus/context.py`, "--json", req], EXEC).catch(() => null);
   try {
     return r?.code === 0 ? JSON.parse(r.stdout) : { harness: h, error: "context.py didn't answer" };
@@ -148,14 +146,17 @@ export class Bar {
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     const ink = { ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim };
     const segs = this.segs();
-    const dots = (s) => h_flex().gap(2).children(Array.from({ length: CTX_DOTS / 2 }, (_, col) => v_flex().gap(2)
-      .children([0, 1].map((row) => div().size(3).rounded(1.5).bg(col * 2 + row < s.lit ? ink[s.level] : t.border)))));
+    const dot = (s, i, past) => div().size(3).rounded(1.5).bg(i < s.lit ? ink[s.level] : t.border).when(past && i >= s.lit, (el) => el.opacity(0.5));
+    const dots = (s) => h_flex().gap(2).items_center().children(Array.from({ length: CTX_DOTS / 2 }, (_, col) => [
+      ...(col === s.line ? [div().w(1).h(12).mx(2).bg(t.foreground)] : []),
+      v_flex().gap(2).children([0, 1].map((row) => dot(s, col * 2 + row, s.line != null && col >= s.line)))]).flat());
     const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
       .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])
       .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id)))
       .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), dots(s)]
         : [svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)])
-      .child(div().child(s.text));
+      .child(div().child(s.text))
+      .children(s.of ? [div().text_color(t.dim).child(s.of)] : []);
     return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .on_size_change((size, cx) => {
         const w = Math.round(size.width / (settings().zoom ?? 1));
