@@ -135,7 +135,8 @@ remotes and tags), **Author** (or **With an agent**), **Date** and **Path**, or 
 only the Branch filter keeps the lines. Pick a commit for its message, author and co-authors, the branches that have
 it and its changes, with a **Conflicts** view for a merge someone fixed by hand. Copy its ID, open it on
 GitHub or GitLab, or compare it with your files; ← and → go to its parent and child. In the panel, the log sits over
-the picked commit; under 760 px, one at a time. In its own window (⤢), a list beside the log has the worktrees,
+the picked commit; under 760 px, one at a time; from 1,100 px (Full size, usually), its message stands beside the log
+and the files under it. In its own window (⤢), a list beside the log has the worktrees,
 branches, open pull requests, remotes and tags, how far each is behind the default branch, and a mark on a worktree
 whose commits would conflict with it. It's read-only, works without GitHub or GitLab, and looks for changes every 5 s
 while it shows.

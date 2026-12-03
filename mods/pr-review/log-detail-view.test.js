@@ -17,7 +17,7 @@ const MERGE = row(1, [2, 3], "Merge side") + row(2, [4]) + row(3, [4]) + row(4, 
 const DETAIL = ["show", "holding", "diff", "status"];
 let copied, opened;
 async function open(git = {}, more = {}) {
-  await goLog(more);
+  await goLog({ width: 1000, ...more }); // the details all in one box under the log
   w.logGit = git;
   await pick("log");
   copied = []; opened = [];

@@ -123,7 +123,7 @@ const detail = async (git) => {
   await pick("log");
   val(byId(draw(), "log-rows"), "on_item_click")(ID(2), cx);
   await show();
-  return words(byId(draw(), "log-detail"));
+  return ["log-detail", "log-detail-diff"].flatMap((id) => words(byId(draw(), id))); // from 1,100 the diff is drawn apart
 };
 const WIDE = `${"b".repeat(400)}${RLO}`;
 const MESSAGE = `fix ${RLO}txt.exe${ESC}[2J${LS}x\n\nbody ${RLO}y${PS}${LRM}${NEL}${LRI}\n${WIDE}\n`;

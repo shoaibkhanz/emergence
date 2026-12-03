@@ -554,7 +554,7 @@ async function panel(width) {
 }
 const parentOf = (id) => all(draw()).find((el) => inside(el).some((child) => val(child, "id") === id));
 
-test.each([1200, 760])("the panel at %i: the log over the details, with no list and no checks", async (width) => {
+test.each([1099, 760])("the panel at %i: the log over the details, with no list and no checks", async (width) => {
   await panel(width);
   await click(ID(2));
   expect([parentOf("log-detail")?.calls[0][0], byId(draw(), "log-nav"), byId(draw(), "log-back"), checks.heads]).toEqual(["v_flex", undefined, undefined, []]);
@@ -576,6 +576,53 @@ test("the panel under 760 drills down as the window does, without the list: the 
   view.key({ key: "enter", modifiers: {} }, cx);
   await show();
   expect([Boolean(byId(frame(), "log-back")), checks.heads]).toEqual([true, []]);
+});
+
+test.each([[759, "commit"], [760, "over"], [1099, "over"], [1100, "three"], [null, "over"]])("the panel at %p (%s) is full height, and a row of columns stretches them", async (width, layout) => {
+  await panel(width ?? 1200);
+  if (width === null) Object.assign(view, { width: undefined }); // the first draw: no size yet
+  await click(ID(2));
+  expect([view.logLayout(), calls(frame(), "h_full").length, stretches(frame())]).toEqual([layout, 1, true]);
+});
+
+test("the panel from 1,100: the log over the diff that shares its height, beside the details (320); no list and no checks", async () => {
+  await panel(1147);
+  expect(val(frame(), "id")).toBe("log"); // the log has the room until a commit is picked
+  await click(ID(2));
+  const diff = byId(draw(), "log-detail-diff");
+  expect([parts(), val(byId(draw(), "log-detail"), "w"), Boolean(byId(byId(draw(), "log"), "log-detail-diff")), val(diff, "h"), calls(diff, "flex_1").length > 0])
+    .toEqual([["log", "log-detail"], 320, true, undefined, true]);
+  expect([byId(draw(), "log-nav"), byId(draw(), "log-back"), checks.heads]).toEqual([undefined, undefined, []]);
+  expect(words(byId(draw(), "log-detail"))).toEqual(expect.arrayContaining(["Subject line", "On main"]));
+  expect(words(diff)).toEqual(expect.arrayContaining(["Changes", "a.js"]));
+});
+
+test.each([[700, "list"], [860, "over"], [1147, "three"]])("Show in Git log in the panel at %i (%s): the head commit is picked, with its details from 760", async (width, layout) => {
+  await panel(width);
+  view.openLog({ id: view.changesPane.cur.id }, { ref: null, oid: ID(2) }, cx);
+  await show();
+  expect([view.tab, view.log.picked, view.logLayout()]).toEqual(["log", ID(2), layout]);
+  const details = byId(draw(), "log-detail");
+  if (width < 760) expect([val(frame(), "id"), details]).toEqual(["log", undefined]); // the list, its row picked
+  else expect(words(details)).toEqual(expect.arrayContaining(["Subject line"]));
+  if (width === 1147) expect(parts()).toEqual(["log", "log-detail"]);
+});
+
+const resize = async (width) => { val(byId(draw(), "pr-review"), "on_size_change")({ width }, cx); await show(); };
+test("after the panel's layout changes, the picked row scrolls back into view, never by a draw; a width in the same layout doesn't scroll", async () => {
+  await panel(860);
+  await click(ID(3));
+  const scrolled = [], list = view.logList;
+  let drawing = false;
+  view.logUi.scroll = { scroll_to_item: (i) => scrolled.push([i, drawing]) };
+  view.logList = function (...args) { drawing = true; try { return list.apply(this, args); } finally { drawing = false; } };
+  const at = view.log.data.rows.findIndex(({ oid }) => oid === ID(3));
+  await resize(900);
+  expect([view.logLayout(), scrolled]).toEqual(["over", []]);
+  await resize(1147);
+  expect([view.logLayout(), scrolled]).toEqual(["three", [[at, false]]]);
+  await resize(700);
+  expect([view.logLayout(), scrolled]).toEqual(["commit", [[at, false], [at, false]]]);
 });
 
 test("the window keeps the details' loading and error states, and Try again, in its own column", async () => {
