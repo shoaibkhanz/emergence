@@ -155,7 +155,7 @@ describe("a tab uses its own entry, and no other tab's", () => {
     asked = [];
     await pick("prs");
     for (let i = 0; i < 3; i++) await show();
-    expect([asked.slice(asked.indexOf("show false")), ours(then), forge(then).map((line) => line.split(" ")[1]).sort()]).toEqual([["show false"], [], ["graphql", "list"]]);
+    expect([asked.slice(asked.indexOf("show false")), ours(then), forge(then).map((line) => line.split(" ")[1]).sort()]).toEqual([["show false"], [], ["graphql", "list", "view"]]); // view: the open PR's checks, last asked for over 30 s ago
   });
 
   test("the first draw of a copy that starts on it, and each one after; nothing of the other tabs' is read", async () => {

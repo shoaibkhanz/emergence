@@ -44,6 +44,8 @@ export async function listPRs(id, info, state, search, timeout) {
   return lists.flat().map(mapMR).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 export const viewPR = async (id, info, number) => mapMR(await one(id, info, mr(number)));
+// None: no GitLab project has been tried with it yet, so nothing is asked, and no head means nothing shows.
+export const prHealth = async () => ({ oid: null, checks: null, conflicts: false });
 // None: no GitLab project has been tried with it yet, so nothing is asked.
 export const mergedPRs = async () => [];
 export const commitUrl = (info, oid) => webUrl(info, ["-", "commit", oid]);

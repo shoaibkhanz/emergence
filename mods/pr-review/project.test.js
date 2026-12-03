@@ -267,7 +267,7 @@ function tally(loaded, calls = world.calls) {
 }
 // In one panel's session below: the texts drawn that name their project (titles, lines of code, comments, commits), and
 // the commands run. A read that's dropped, or refused and hidden, changes these.
-const SHOWN = { github: 16, gitlab: 14 }, COUNT = { github: 42, gitlab: 54 };
+const SHOWN = { github: 16, gitlab: 14 }, COUNT = { github: 45, gitlab: 54 }; // GitHub: 3 checks asks too, PR 8 opened, PR 7 by link, and PR 7 again on Refresh
 const sent = (calls = world.calls) => calls.filter((c) => c.write).length;
 const shows = (s) => [...world.text].filter((x) => x.includes(s.key)).length;
 
@@ -386,12 +386,12 @@ const PLAIN = { github: [["10.0.0.5", "Own_1/a.b-c"], ["GHE.Example.com", "own/.
 const ID = { repo: "/w/forge", machine: null };
 const LINE = { body: "b", commit_id: "head0-7", path: "x.js", line: 3, side: "RIGHT", start_line: 2, start_side: "RIGHT", old_path: "x.js", anchor: { start: { old: null, new: 2, pos: [2, 2] }, end: { old: null, new: 3, pos: [2, 3] } } };
 // Every export but the lookup, with what main.js passes it after the folder and the lookup's answer.
-const USES = { listPRs: ["closed", "fix it"], viewPR: [7], prDiff: [7], prCommits: [7], commitDiff: ["c1"], compare: ["old1", "head0-7"], fileAt: ["src/a b.js", "to/pic"], threads: [7],
+const USES = { listPRs: ["closed", "fix it"], viewPR: [7], prHealth: [7], prDiff: [7], prCommits: [7], commitDiff: ["c1"], compare: ["old1", "head0-7"], fileAt: ["src/a b.js", "to/pic"], threads: [7],
   postComment: [7, "hello"], createComment: [7, LINE], reply: [7, 701, "hello", "d7-T1"], editComment: [701, "hello", "issues", 7], deleteComment: [701, "pulls", 7], mergedPRs: [] };
 // Calls one, for the folder `id`. A thread's id is its own project's (tag) on GitHub.
 const use = (forge, name, info, tag = "00", id = ID) => (name.endsWith("Thread") ? FORGE[forge][name](id, forge === "github" ? `T${tag}-7-1` : "d7-T1", info, 7) : FORGE[forge][name](id, info, ...USES[name]));
-// commitUrl starts nothing (find-forge.test.js), and nor does GitLab's mergedPRs, which is always empty.
-const exportsOf = (forge) => Object.keys(FORGE[forge]).filter((name) => !["repoInfo", "commitUrl"].includes(name) && !(forge === "gitlab" && ["compare", "mergedPRs"].includes(name)));
+// commitUrl starts nothing (find-forge.test.js), and nor do GitLab's mergedPRs, which is always empty, and prHealth, which asks for nothing.
+const exportsOf = (forge) => Object.keys(FORGE[forge]).filter((name) => !["repoInfo", "commitUrl"].includes(name) && !(forge === "gitlab" && ["compare", "mergedPRs", "prHealth"].includes(name)));
 const tried = async (run) => { try { await run(); return "ran"; } catch (e) { return e?.message; } };
 
 for (const forge of Object.keys(SITES)) {
@@ -400,7 +400,7 @@ for (const forge of Object.keys(SITES)) {
 
   test(`${forge}: every export but the lookup names the loaded host and project, whatever its folder is on`, async () => {
     const names = exportsOf(forge), hostOnly = [];
-    expect(names.toSorted()).toEqual([...Object.keys(USES), "resolveThread", "unresolveThread"].filter((name) => forge === "github" || !["compare", "mergedPRs"].includes(name)).toSorted());
+    expect(names.toSorted()).toEqual([...Object.keys(USES), "resolveThread", "unresolveThread"].filter((name) => forge === "github" || !["compare", "mergedPRs", "prHealth"].includes(name)).toSorted());
     for (const loaded of [SITES[forge][0], SITES[forge][2]]) for (const here of [SITES[forge][3 - SITES[forge].indexOf(loaded)], SITES[forge === "github" ? "gitlab" : "github"][0], undefined]) {
       world.folders.set(ID.repo, here);
       for (const name of names) {
@@ -470,7 +470,7 @@ for (const forge of Object.keys(SITES)) {
 
 const POSITION = JSON.stringify({ base_sha: "base", start_sha: "base", head_sha: "head0-7", position_type: "text", new_path: "x.js", old_path: "x.js", new_line: 3,
   line_range: { start: { line_code: `${"a".repeat(40)}_2_2`, type: "new", old_line: null, new_line: 2 }, end: { line_code: `${"a".repeat(40)}_2_3`, type: "new", old_line: null, new_line: 3 } } });
-const PR_FIELDS = "number,title,state,isDraft,author,additions,deletions,updatedAt,headRefName,baseRefName,headRefOid";
+const PR_FIELDS = "number,title,state,isDraft,author,additions,deletions,updatedAt,headRefName,baseRefName,headRefOid,isCrossRepository";
 const body = ["-f", "body=hello"];
 // What each export runs, for a project at host H. R: gh's -R. P: GitLab's projects/<number>. U: its address.
 const RUNS = {
@@ -478,6 +478,7 @@ const RUNS = {
     listPRs: [["pr", "list", "-R", R, "--state", "closed", "--limit", "100", "--search", "fix it", "--json", PR_FIELDS]],
     mergedPRs: [["pr", "list", "-R", R, "--state", "merged", "--limit", "100", "--json", "number,title,mergeCommit"]],
     viewPR: [["pr", "view", "-R", R, "7", "--json", PR_FIELDS]],
+    prHealth: [["pr", "view", "-R", R, "7", "--json", "headRefOid,mergeable,statusCheckRollup"]],
     prDiff: [["pr", "diff", "-R", R, "7"]],
     prCommits: [["pr", "view", "-R", R, "7", "--json", "commits"]],
     commitDiff: [[...api, "-H", "Accept: application/vnd.github.diff", `${P}/commits/c1`]],

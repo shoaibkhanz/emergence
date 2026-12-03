@@ -343,3 +343,35 @@ test("sidebarOf: open and its width as tabs-plus decides them; folded, gone or w
   }
   expect(sidebarOf({}, 330)).toEqual({ state: "hidden", sidebar: 330 });
 });
+
+import { agentOnPR, logRef } from "./lib.js";
+
+const ours = (more) => ({ state: "OPEN", headRefName: "feat/x", headRefOid: "H", isCrossRepository: false, ...more });
+
+test("agentOnPR: the most urgent agent in a worktree on an open PR's branch, and none for a fork, a closed or merged PR, or when it isn't known", () => {
+  const trees = [{ path: "/r/shop", branch: "main" }, { path: "/r/x", branch: "feat/x" }, { path: "/r/x-2", branch: "feat/x" }, { path: "/r/y", branch: null }];
+  const states = (byPath) => new Map(Object.entries(byPath));
+  expect(agentOnPR(ours(), trees, states({ "/r/x": "done", "/r/x-2": "working" }))).toBe("working");
+  expect(agentOnPR(ours(), trees, states({ "/r/x": "working", "/r/x-2": "blocked" }))).toBe("blocked");
+  expect(agentOnPR(ours(), trees, states({ "/r/x": "done", "/r/x-2": null }))).toBe("done");
+  expect(agentOnPR(ours(), trees, states({ "/r/shop": "blocked", "/r/y": "blocked" }))).toBe(null); // another branch's, and a detached one's
+  const all = states({ "/r/x": "blocked", "/r/x-2": "working" });
+  for (const pr of [ours({ isCrossRepository: true }), ours({ isCrossRepository: null }), ours({ isCrossRepository: undefined }), ours({ state: "CLOSED" }), ours({ state: "MERGED" })]) {
+    expect([pr, agentOnPR(pr, trees, all)]).toEqual([pr, null]);
+  }
+  expect(agentOnPR(ours(), [], all)).toBe(null);
+});
+
+test("logRef: origin's copy of a PR's branch, else the local one, and of the two the one at its head, as the Git log's Pull requests pick it; none for a fork or a missing branch", () => {
+  const R = "refs/remotes/origin/feat/x", L = "refs/heads/feat/x";
+  const refs = (...list) => list.map(([ref, oid]) => ({ ref, oid }));
+  expect(logRef(ours(), refs([L, "A"], [R, "B"]))).toBe(R); // neither at the head
+  expect(logRef(ours(), refs([R, "B"], [L, "A"]))).toBe(R);
+  expect(logRef(ours(), refs([L, "A"]))).toBe(L);
+  expect(logRef(ours(), refs([L, "A"], [R, "H"]))).toBe(R);
+  expect(logRef(ours(), refs([L, "H"], [R, "B"]))).toBe(L); // origin's is behind: the local one is at the head
+  expect(logRef(ours(), refs([R, "H"], [L, "H"]))).toBe(L); // both at it: the local one, as headsOf picks in refname order
+  expect(logRef(ours(), refs(["refs/heads/feat/x/y", "H"], ["refs/remotes/upstream/feat/x", "H"], ["refs/heads/feat", "H"], ["refs/tags/feat/x", "H"]))).toBe(null); // whole names only
+  expect(logRef(ours(), [])).toBe(null);
+  for (const fork of [true, null, undefined]) expect([fork, logRef(ours({ isCrossRepository: fork }), refs([L, "H"], [R, "H"]))]).toEqual([fork, null]);
+});

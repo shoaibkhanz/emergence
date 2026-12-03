@@ -30,10 +30,11 @@ const title = (base, { files }) => `Would conflict with ${shown(base?.name)}${fi
 const lists = new WeakMap(); // each read's list, and what else it was made from
 
 // Each worktree's agents' most urgent state (URGENT), or null, by its path. Herdr's agents and panes are read once, and
-// each worktree's agents are found once: the log's draw asks this once, for its list and the window's alike.
-export function agentStates(trees, machine) {
+// each worktree's agents are found once: the log's draw asks this once, for its list and the window's alike. roots: the
+// worktrees to answer for, if not all; every one in trees still counts, so an agent in one inside another is only there.
+export function agentStates(trees, machine, roots = trees) {
   const all = agents(), where = panes(), tops = trees.map(({ path }) => path);
-  return new Map(trees.map(({ path }) => {
+  return new Map(roots.map(({ path }) => {
     const here = agentsIn(path, machine, all, where, tops);
     return [path, Object.keys(URGENT).find((k) => here.some((a) => a.status === k)) ?? null];
   }));

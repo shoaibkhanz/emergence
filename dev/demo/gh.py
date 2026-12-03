@@ -42,11 +42,16 @@ def merge_of(oid):
     return next((l.split()[0] for l in git("log", "--merges", "--format=%H %P", "main").splitlines() if oid in l.split()[2:]), "")
 
 
+# 40 is from a fork: its branch has the name of a worktree here (whose agent mustn't show on it), and its head isn't here.
+# Its number is below 42's, so the Agents graph, which takes the newest PR of a branch's name, still shows 42.
+FORK, FORK_HEAD = 40, "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678"
 rows = [(42, "Validate the delivery address", "OPEN", BRANCH, "maya", 18, 2, "2026-11-29T00:50:00Z"),
         (41, "Round tax once, on the basket", "OPEN", "fix/tax-rounding", "sam", 24, 9, "2026-11-28T17:20:00Z"),
+        (FORK, "Let guests check out without an account", "OPEN", BRANCH, "dana", 31, 4, "2026-11-28T09:40:00Z"),
         (39, "Remember the basket for 30 days", "MERGED", "feat/basket", "maya", 61, 12, "2026-11-27T11:05:00Z")] if name == "acme-shop" else []
 prs = [{"number": n, "title": t, "state": s, "isDraft": False, "author": who(a), "additions": add, "deletions": rm, "updatedAt": at,
-        "headRefName": b, "baseRefName": "main", "headRefOid": git("rev-parse", "--verify", "-q", b).strip() or "0" * 40, "url": "", "reviewDecision": "",
+        "headRefName": b, "baseRefName": "main", "isCrossRepository": n == FORK, "url": "", "reviewDecision": "",
+        "headRefOid": FORK_HEAD if n == FORK else git("rev-parse", "--verify", "-q", b).strip() or "0" * 40,
         **({"mergeCommit": {"oid": merge_of(git("rev-parse", "--verify", "-q", b).strip())}} if s == "MERGED" else {})}
        for n, t, s, b, a, add, rm, at in rows]
 
@@ -71,7 +76,16 @@ if A[:2] == ["pr", "view"]:
     if A[-1] == "commits":
         out({"commits": [{"oid": l.split("\t")[0], "messageHeadline": l.split("\t")[1], "authors": [who("maya")], "committedDate": l.split("\t")[2]}
                          for l in git("log", "--reverse", "--format=%H%x09%s%x09%cI", f"main..{BRANCH}").splitlines()]})
-    out(next(p for p in prs if str(p["number"]) == A[2]))
+    p = next(p for p in prs if str(p["number"]) == A[2])
+    if A[-1] == "headRefOid,mergeable,statusCheckRollup":  # checks and conflicts: 40's running; 42's passed; 41's failed, and it conflicts with main
+        ok = p["number"] != 41
+        run = {"status": "IN_PROGRESS", "conclusion": None} if p["number"] == FORK else {"status": "COMPLETED", "conclusion": "SUCCESS" if ok else "FAILURE"}
+        out({"headRefOid": p["headRefOid"], "mergeable": "MERGEABLE" if ok else "CONFLICTING", "statusCheckRollup": [{"__typename": "CheckRun", **run}]})
+    out(p)
+asked = next((p for p in prs if f"number={p['number']}" in A), None)  # whose threads; only 42 (at `head`) has any
+if A[:2] == ["api", "graphql"] and asked and asked["headRefOid"] != head:
+    out({"data": {"repository": {"pullRequest": {"headRefOid": asked["headRefOid"], "body": asked["title"] + ".", "createdAt": asked["updatedAt"],
+                                                  "author": asked["author"], "comments": {"nodes": []}, "reviews": {"nodes": []}, "reviewThreads": {"nodes": []}}}}})
 if A[:2] == ["api", "graphql"]:
     out({"data": {"repository": {"pullRequest": {
         "headRefOid": head, "body": "An address now needs a first line and a valid postcode before payment.", "createdAt": "2026-11-28T16:00:00Z",

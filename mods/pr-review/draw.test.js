@@ -179,12 +179,14 @@ const NARROW = { width: 500 }, SPLIT = { "pr-review.split": true };
 // What many states say: the PR list, a PR's header and tree, its files' headers and lines, and so on.
 const LIST = ["[Changes on feat/7 against main]", "Compare branches", "feat/7 → main", "Pull requests", "Open", "Closed", "All"];
 const PR = ["[Hide pull requests  ⌘\\]", "#7", "Fix the tax", "Open", "feat/7 → main", "ann · 7h",
-  "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches"];
+  "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches", "[Show feat/7 in the Git log, at the PR's head commit]", "Show in Git log"];
 const PANES = ["[The conversation: the description, comments on the PR and reviews]", "2 comments", "[Commit history: review one commit at a time]", "2 commits"];
 const TREE = ["api/v1", "[api/v1/tax.js]", "tax.js", "+3", "−1", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", "+0", "−1", "web",
   "[web/new.js]", "new.js", "+1", "−0", "[logo.png]", "logo.png", "[rows.json]", "rows.json"];
-const TAX_HEAD = ["api/v1/tax.js", "+3", "−1", "[Show the whole file]", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]"];
-const NEW_HEAD = ["web/new.js", "Added", "+1", "−0", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]"];
+// A PR's own file that can be ticked has a Viewed box; 3 of the PR's 6 files can (not the binary, too large or renamed one).
+const BOX = ["[Mark as viewed, on this computer, until the file changes]", "Viewed"], SEEN = "0 of 3 files viewed";
+const TAX_HEAD = ["api/v1/tax.js", "+3", "−1", ...BOX, "[Show the whole file]", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]"];
+const NEW_HEAD = ["web/new.js", "Added", "+1", "−0", ...BOX, "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]"];
 const NEW_LINES = ["@@ -0,0 +1,1 @@", "1", "+", "hello"];
 const TAX_TOP = ["[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const RATE = 0.2;", "4", "−", "const tax = (n) => n * RATE;",
   "4", "+", "const tax = (n) =>", "5", "+"];
@@ -224,51 +226,51 @@ const STATES = {
     says: ["Pick a pull request, or Compare branches, to see its changes."],
     ids: "" },
   "a PR's files and the first one's diff": { go: () => press(...OPEN),
-    says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", ...PANES, ...TREE, ...TAX_HEAD, ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST],
-    ids: "rail-toggle pr-compare files-toggle talk-toggle commits-toggle files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8 expand-all " +
+    says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", SEEN, ...PANES, ...TREE, ...TAX_HEAD, ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST],
+    ids: "rail-toggle pr-compare pr-log files-toggle files-viewed talk-toggle commits-toggle files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8 file-viewed expand-all " +
       "find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
   "side by side": { of: under, shares: SPLIT, go: () => press(...OPEN, "files-toggle"),
-    says: ["api/v1/tax.js", "+3", "−1", "[Show the whole file]", "[Find  ⌘F]", "[Unified diff]", "[Previous file  ↑]", "[Next file  ↓]", "[Show 2 unchanged lines]",
+    says: ["api/v1/tax.js", "+3", "−1", ...BOX, "[Show the whole file]", "[Find  ⌘F]", "[Unified diff]", "[Previous file  ↑]", "[Next file  ↓]", "[Show 2 unchanged lines]",
       "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "const RATE = 0.2;", "3", "const RATE = 0.2;", "4", "−", "const tax = (n) => n * RATE;", "4", "+",
       "const tax = (n) =>", "5", "+", "    round(n * RATE);", "5", "export { tax };", "6", "export { tax };", "6", "// rates", "7", "// rates",
       "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "const a = 1;", "21", "const a = 1;", "22", "+", "const b = 2;", "21",
       "const c = 3;", "23", "const c = 3;", "[Show the rest of the file]", "Rest of the file"],
-    ids: "expand-all find-open split file--1 file-1 diff r-0-0 p-0-1-1 p-0-1-1-l p-0-1-1-r p-0-2-3 p-0-2-3-l p-0-2-3-r p-0-null-4 p-0-null-4-r p-0-5-5 p-0-5-5-l " +
+    ids: "file-viewed expand-all find-open split file--1 file-1 diff r-0-0 p-0-1-1 p-0-1-1-l p-0-1-1-r p-0-2-3 p-0-2-3-l p-0-2-3-r p-0-null-4 p-0-null-4-r p-0-5-5 p-0-5-5-l " +
       "p-0-5-5-r p-0-6-6 p-0-6-6-l p-0-6-6-r r-0-7 p-0-8-8 p-0-8-8-l p-0-8-8-r p-0-null-9 p-0-null-9-r p-0-10-10 p-0-10-10-l p-0-10-10-r tail-0" },
   "loading a PR": { answers: { "gh pr diff 7": never }, go: () => press(...OPEN),
     says: [...PR, ...PANES, "Loading diff…"],
-    ids: "rail-toggle pr-compare talk-toggle commits-toggle" },
+    ids: "rail-toggle pr-compare pr-log talk-toggle commits-toggle" },
   "a PR too large to show": { answers: { "gh pr diff 7": new Error("the diff exceeded 20000 lines") }, go: () => press(...OPEN),
     says: [...PR, ...PANES, "the diff exceeded 20000 lines"],
-    ids: "rail-toggle pr-compare talk-toggle commits-toggle" },
+    ids: "rail-toggle pr-compare pr-log talk-toggle commits-toggle" },
   "hidden lines, shown": { of: under, go: () => press(...OPEN, "files-toggle", "r-0-7", "expand-all"),
-    says: ["api/v1/tax.js", "+3", "−1", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "1", "1", "line 1", "2", "2", "line 2",
+    says: ["api/v1/tax.js", "+3", "−1", ...BOX, "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "1", "1", "line 1", "2", "2", "line 2",
       "@@ -3,4 +3,5 @@ import round", "3", "3", "const RATE = 0.2;", "4", "−", "const tax = (n) => n * RATE;", "4", "+", "const tax = (n) =>", "5", "+",
       "    round(n * RATE);", "5", "6", "export { tax };", "6", "7", "// rates", "7", "8", "line 8", "8", "9", "line 9", "9", "10", "line 10", "10", "11",
       "line 11", "11", "12", "line 12", "12", "13", "line 13", "13", "14", "line 14", "14", "15", "line 15", "15", "16", "line 16", "16", "17", "line 17", "17",
       "18", "line 18", "18", "19", "line 19", "19", "20", "line 20", "@@ -20,2 +21,3 @@ rates", "20", "21", "const a = 1;", "22", "+", "const b = 2;", "21", "23",
       "const c = 3;", "22", "24", "line 24", "23", "25", "line 25"],
-    ids: "find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 r-0-11 r-0-12 r-0-13 r-0-14 r-0-15 r-0-16 " +
+    ids: "file-viewed find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 r-0-11 r-0-12 r-0-13 r-0-14 r-0-15 r-0-16 " +
       "r-0-17 r-0-18 r-0-19 r-0-20 r-0-21 r-0-22 r-0-23 r-0-24 r-0-25 r-0-26 r-0-27" },
   "hidden lines that can't be shown": { of: under, answers: { "gh api -H Accept: application/vnd.github.raw": new Error("not found") }, go: () => press(...OPEN, "files-toggle", "r-0-7"),
-    says: ["api/v1/tax.js", "Couldn't show more: not found", "+3", "−1", "[Show the whole file]", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]",
+    says: ["api/v1/tax.js", "Couldn't show more: not found", "+3", "−1", ...BOX, "[Show the whole file]", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]",
       "[Next file  ↓]", ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST],
-    ids: "expand-all find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
+    ids: "file-viewed expand-all find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
   "threads: open, resolved and loose": { of: under, answers: WITH_THREADS, go: () => press(...OPEN, "files-toggle"),
     says: [...TAX_HEAD, ...LOOSE, ...TAX_TOP, "    round(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h", "Edit", "Delete", "Why round?", "ann", "2h",
       "[@bob](https://github.com/bob) cents", "Reply…", ...TAX_END, "Resolved", "cy", "Is b used?", "1 comment", ...TAX_LAST],
-    ids: "expand-all find-open split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 hunk-loose-2 md-c4 reply-loose r-0-0 r-0-1 r-0-2 r-0-3 " +
+    ids: "file-viewed expand-all find-open split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 hunk-loose-2 md-c4 reply-loose r-0-0 r-0-1 r-0-2 r-0-3 " +
       "r-0-4 th-open res-open edit-1 del-1 md-c1 md-c2 reply-open r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 th-done thr-done r-0-10 tail-0" },
   "a resolved thread, opened, with a comment to delete and a reply, side by side": { of: under, shares: SPLIT, answers: WITH_THREADS,
     go: () => press(...OPEN, "files-toggle", "thr-done", "del-1", "reply-open"),
-    says: ["api/v1/tax.js", "+3", "−1", "[Show the whole file]", "[Find  ⌘F]", "[Unified diff]", "[Previous file  ↑]", "[Next file  ↓]", ...LOOSE,
+    says: ["api/v1/tax.js", "+3", "−1", ...BOX, "[Show the whole file]", "[Find  ⌘F]", "[Unified diff]", "[Previous file  ↑]", "[Next file  ↓]", ...LOOSE,
       "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "const RATE = 0.2;", "3", "const RATE = 0.2;", "4", "−",
       "const tax = (n) => n * RATE;", "4", "+", "const tax = (n) =>", "5", "+", "    round(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h",
       "Delete this comment?", "Delete", "Keep", "Why round?", "ann", "2h", "[@bob](https://github.com/bob) cents", ...LABELS, "Cancel", "Reply", "5",
       "export { tax };", "6", "export { tax };", "6", "// rates", "7", "// rates", "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20",
       "const a = 1;", "21", "const a = 1;", "22", "+", "const b = 2;", "Line 22", "Resolved", "Unresolve", "cy", "3h", "Is b used?\nAnywhere?", "Reply…", "21",
       "const c = 3;", "23", "const c = 3;", "[Show the rest of the file]", "Rest of the file"],
-    ids: "expand-all find-open split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 hunk-loose-2 md-c4 reply-loose r-0-0 p-0-1-1 p-0-1-1-l " +
+    ids: "file-viewed expand-all find-open split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 hunk-loose-2 md-c4 reply-loose r-0-0 p-0-1-1 p-0-1-1-l " +
       "p-0-1-1-r p-0-2-3 p-0-2-3-l p-0-2-3-r p-0-null-4 p-0-null-4-r th-open res-open del-yes-1 del-no-1 md-c1 md-c2 reply-open-tag-statement " +
       "reply-open-tag-question reply-open-tag-nit reply-open-tag-minor reply-open-tag-major reply-open reply-cancel-open reply-send-open p-0-5-5 p-0-5-5-l " +
       "p-0-5-5-r p-0-6-6 p-0-6-6-l p-0-6-6-r r-0-7 p-0-8-8 p-0-8-8-l p-0-8-8-r p-0-null-9 p-0-null-9-r th-done thr-done res-done md-c3 reply-done p-0-10-10 " +
@@ -277,37 +279,37 @@ const STATES = {
     go: () => press(...OPEN, "files-toggle", "edit-1", "res-open"),
     says: [...TAX_HEAD, ...LOOSE, ...TAX_TOP, "    round(n * RATE);", "Lines 4–5", "Resolve", "bob", "1h", ...LABELS, "Cancel", "Save", "ann", "2h",
       "[@bob](https://github.com/bob) cents", "can't resolve", "Reply…", ...TAX_END, "Resolved", "cy", "Is b used?", "1 comment", ...TAX_LAST],
-    ids: "expand-all find-open split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 hunk-loose-2 md-c4 reply-loose r-0-0 r-0-1 r-0-2 r-0-3 " +
+    ids: "file-viewed expand-all find-open split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 hunk-loose-2 md-c4 reply-loose r-0-0 r-0-1 r-0-2 r-0-3 " +
       "r-0-4 th-open res-open edit-1-tag-statement edit-1-tag-question edit-1-tag-nit edit-1-tag-minor edit-1-tag-major edit-box-1 edit-cancel-1 edit-save-1 " +
       "md-c2 reply-open r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 th-done thr-done r-0-10 tail-0" },
   "comments that can't be loaded": { answers: { "gh api graphql": new Error("no scope") }, go: () => press(...OPEN, "tree-6", "files-toggle"),
-    says: [...PR, "+4", "−2", "[Show the file tree]", "6 files", "[Commit history: review one commit at a time]", "2 commits", "Comments unavailable: no scope",
+    says: [...PR, "+4", "−2", "[Show the file tree]", "6 files", SEEN, "[Commit history: review one commit at a time]", "2 commits", "Comments unavailable: no scope",
       ...NEW_HEAD, ...NEW_LINES],
-    ids: "rail-toggle pr-compare files-toggle commits-toggle find-open split file--1 file-1 diff r-1-0 r-1-1" },
+    ids: "rail-toggle pr-compare pr-log files-toggle files-viewed commits-toggle file-viewed find-open split file--1 file-1 diff r-1-0 r-1-1" },
   "the comment box and its tags": { of: under, go: async () => { await press(...OPEN, "tree-6", "files-toggle"); await select("r-1-1", "r-1-1"); await press("compose-tag-major"); },
     says: [...NEW_HEAD, ...NEW_LINES, "Comment on line 1", "⌘↵ post · Esc cancel", ...LABELS, "Cancel", "Comment"],
-    ids: "find-open split file--1 file-1 diff r-1-0 r-1-1 compose-tag-statement compose-tag-question compose-tag-nit compose-tag-minor compose-tag-major " +
+    ids: "file-viewed find-open split file--1 file-1 diff r-1-0 r-1-1 compose-tag-statement compose-tag-question compose-tag-nit compose-tag-minor compose-tag-major " +
       "composer compose-cancel compose-post" },
   "the comment box, posting": { of: under, answers: { "gh api -X": never }, go: async () => {
     await press(...OPEN, "files-toggle"); await select("r-0-3", "r-0-4"); view.composer.set_value("Hm"); await press("compose-post"); },
     says: [...TAX_HEAD, ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST, "Comment on lines 4–5", "⌘↵ post · Esc cancel", ...LABELS, "Cancel", "Posting…"],
-    ids: "expand-all find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0 compose-tag-statement " +
+    ids: "file-viewed expand-all find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0 compose-tag-statement " +
       "compose-tag-question compose-tag-nit compose-tag-minor compose-tag-major composer compose-cancel compose-post" },
   "the comment box, with an error": { of: under, answers: { "gh api -X": new Error("refused") }, go: async () => {
     await press(...OPEN, "tree-4", "files-toggle"); await select("r-2-1", "r-2-1"); view.composer.set_value("Hm"); await press("compose-post"); },
-    says: ["docs/old.md", "Deleted", "+0", "−1", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "@@ -1,1 +0,0 @@", "1", "−", "bye",
+    says: ["docs/old.md", "Deleted", "+0", "−1", ...BOX, "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "@@ -1,1 +0,0 @@", "1", "−", "bye",
       "Comment on old line 1", "⌘↵ post · Esc cancel", ...LABELS, "refused", "Cancel", "Comment"],
-    ids: "find-open split file--1 file-1 diff r-2-0 r-2-1 compose-tag-statement compose-tag-question compose-tag-nit compose-tag-minor compose-tag-major " +
+    ids: "file-viewed find-open split file--1 file-1 diff r-2-0 r-2-1 compose-tag-statement compose-tag-question compose-tag-nit compose-tag-minor compose-tag-major " +
       "composer compose-cancel compose-post" },
   "lines selected in Compare branches": { of: under, go: async () => { await press(...LOCAL, "files-toggle"); await select("r-0-1", "r-0-1"); },
     says: ["web/new.js", "Added", "+1", "−0", "[Find  ⌘F]", "[Side by side]", ...NEW_LINES,
       "Selected line 1. This branch is read-only here: comments need a pull request."],
     ids: "find-open split diff r-0-0 r-0-1" },
   "the Conversation": { go: () => press(...OPEN, "talk-toggle"),
-    says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", "[Back to the changes]", "2 comments", "[Commit history: review one commit at a time]",
+    says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", SEEN, "[Back to the changes]", "2 comments", "[Commit history: review one commit at a time]",
       "2 commits", "ann", "opened this", "2d", "Rounds it.", "bob", "Question", "5h", "Edit", "Delete", "Which rate?", "cy", "Approved", "1h", "No note.",
       ...LABELS, "Comment  ⌘↵"],
-    ids: "rail-toggle pr-compare files-toggle talk-toggle commits-toggle talk talk-body edit-5 del-5 talk-c5 talk-tag-statement talk-tag-question talk-tag-nit " +
+    ids: "rail-toggle pr-compare pr-log files-toggle files-viewed talk-toggle commits-toggle talk talk-body edit-5 del-5 talk-c5 talk-tag-statement talk-tag-question talk-tag-nit " +
       "talk-tag-minor talk-tag-major talk-box talk-post" },
   "the Conversation, editing a comment, with an error": { of: under, answers: { "gh api -X": new Error("refused") }, go: async () => {
     await press(...OPEN, "talk-toggle", "edit-5"); view.talkBox.set_value("Hm"); await press("talk-post"); },
@@ -316,19 +318,19 @@ const STATES = {
     ids: "talk talk-body edit-5-tag-statement edit-5-tag-question edit-5-tag-nit edit-5-tag-minor edit-5-tag-major edit-box-5 edit-cancel-5 edit-save-5 " +
       "talk-tag-statement talk-tag-question talk-tag-nit talk-tag-minor talk-tag-major talk-box talk-post" },
   "the Commits list": { go: () => press(...OPEN, "commits-toggle"),
-    says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", "[The conversation: the description, comments on the PR and reviews]", "2 comments",
+    says: [...PR, "+4", "−2", "[Hide the file tree]", "6 files", SEEN, "[The conversation: the description, comments on the PR and reviews]", "2 comments",
       "[Back to the changes]", "2 commits", "All changes", "2 commits, with comments", "1", "1111111", "Round it", "ann · 1d", "2", "2222222", "Add b", "bob · 3h"],
-    ids: "rail-toggle pr-compare files-toggle talk-toggle commits-toggle commits commit-all commit-1111111aaa commit-2222222bbb" },
+    ids: "rail-toggle pr-compare pr-log files-toggle files-viewed talk-toggle commits-toggle commits commit-all commit-1111111aaa commit-2222222bbb" },
   "one commit": { go: () => press(...OPEN, "commits-toggle", "commit-1111111aaa"),
     says: [...PR, "+1", "−0", "[Hide the file tree]", "1 file", ...PANES, "Commit 1 of 2", "1111111", "Round it", "[Next commit  ]]",
       "[The whole PR, with its comments]", "All changes", "web", "[web/new.js]", "new.js", "+1", "−0", "web/new.js", "Added", "+1", "−0", "[Find  ⌘F]",
       "[Side by side]", ...NEW_LINES],
-    ids: "rail-toggle pr-compare files-toggle talk-toggle commits-toggle commit-next commit-all files tree-0 tree-1 find-open split diff r-0-0 r-0-1" },
+    ids: "rail-toggle pr-compare pr-log files-toggle talk-toggle commits-toggle commit-next commit-all files tree-0 tree-1 find-open split diff r-0-0 r-0-1" },
   "a commit that can't be loaded": { answers: { "gh api -H Accept: application/vnd.github.diff": new Error("gone") },
     go: () => press(...OPEN, "files-toggle", "commits-toggle", "commit-2222222bbb"),
     says: [...PR, "+4", "−2", "[Show the file tree]", "6 files", ...PANES, "Commit 2 of 2", "2222222", "Couldn't load it: gone", "[Previous commit  []",
-      "[The whole PR, with its comments]", "All changes", ...TAX_HEAD, ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST],
-    ids: "rail-toggle pr-compare files-toggle talk-toggle commits-toggle commit-prev commit-all expand-all find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 " +
+      "[The whole PR, with its comments]", "All changes", ...TAX_HEAD.filter((x) => !BOX.includes(x)), ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST],
+    ids: "rail-toggle pr-compare pr-log files-toggle talk-toggle commits-toggle commit-prev commit-all expand-all find-open split file--1 file-1 diff r-0-0 r-0-1 r-0-2 " +
       "r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
   "a binary file": { of: under, go: () => press(...OPEN, "tree-7", "files-toggle"),
     says: ["logo.png", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "Binary file not shown."],
@@ -344,12 +346,12 @@ const STATES = {
       "[web/new.js]", "new.js", "+1", "−0", "[logo.png]", "logo.png", "[rows.json]", "rows.json", ...TAX_HEAD, "2 of 2", "All files", "This file", ...FIND,
       ...LOOSE, ...TAX_TOP, "    ", "round", "(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h", "Edit", "Delete", "Why round?", "ann", "2h",
       "[@bob](https://github.com/bob) cents", "Reply…", ...TAX_END, "Resolved", "cy", "Is b used?", "1 comment", ...TAX_LAST],
-    ids: "files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8 expand-all find-open split file--1 file-1 find-input find-all find-file find-prev " +
+    ids: "files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8 file-viewed expand-all find-open split file--1 file-1 find-input find-all find-file find-prev " +
       "find-next find-close diff th-loose res-loose hunk-loose-0 hunk-loose-1 hunk-loose-2 md-c4 reply-loose r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 th-open res-open " +
       "edit-1 del-1 md-c1 md-c2 reply-open r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 th-done thr-done r-0-10 tail-0" },
   "find in this file, with no match": { of: under, go: async () => { await press(...OPEN, "tree-6", "files-toggle", "find-open", "find-file"); view.findQ.type("tax"); },
     says: [...NEW_HEAD, "No results", "All files", "This file", ...FIND, ...NEW_LINES],
-    ids: "find-open split file--1 file-1 find-input find-all find-file find-prev find-next find-close diff r-1-0 r-1-1" },
+    ids: "file-viewed find-open split file--1 file-1 find-input find-all find-file find-prev find-next find-close diff r-1-0 r-1-1" },
   "find in the Conversation": { of: under, go: async () => { await press(...OPEN, "talk-toggle"); view.openFind(view.cur); view.findQ.type("rate"); },
     says: ["1 of 1", ...FIND, "ann", "opened this", "2d", "Rounds it.", "bob", "Question", "5h", "Edit", "Delete", "Which rate?", "cy", "Approved", "1h",
       "No note.", ...LABELS, "Comment  ⌘↵"],
@@ -394,19 +396,19 @@ const STATES = {
       "#8 ·", "feat/8", "→ main", "8h", "Set up", "Merged", "[feat/9 → main · by bob]", "#9 ·", "feat/9", "→ main", "9h"],
     ids: "rail-0 compare-pair pr-search st-open st-closed st-all pr-list rail-1 pr-pair-7 rail-2 pr-pair-8 rail-3 pr-pair-9" },
   "narrow: a PR": { ...NARROW, go: () => press(...OPEN),
-    says: ["Fix the tax", "Open", "#7", "ann · 7h", "+4", "−2", ...PANES, "feat/7 → main", "6 files changed", ...TREE],
-    ids: "talk-toggle commits-toggle files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8" },
+    says: ["Fix the tax", "Open", "#7", "ann · 7h", "+4", "−2", SEEN, ...PANES, "feat/7 → main", "6 files changed", ...TREE],
+    ids: "files-viewed talk-toggle commits-toggle files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8" },
   "narrow: the Commits list": { ...NARROW, go: () => press(...OPEN, "commits-toggle"),
-    says: ["Fix the tax", "Open", "#7", "ann · 7h", "+4", "−2", "[The conversation: the description, comments on the PR and reviews]", "2 comments",
+    says: ["Fix the tax", "Open", "#7", "ann · 7h", "+4", "−2", SEEN, "[The conversation: the description, comments on the PR and reviews]", "2 comments",
       "[Back to the changes]", "2 commits", "feat/7 → main", "All changes", "2 commits, with comments", "1", "1111111", "Round it", "ann · 1d", "2", "2222222",
       "Add b", "bob · 3h"],
-    ids: "talk-toggle commits-toggle commits commit-all commit-1111111aaa commit-2222222bbb" },
+    ids: "files-viewed talk-toggle commits-toggle commits commit-all commit-1111111aaa commit-2222222bbb" },
   "narrow: a file": { ...NARROW, go: () => press(...OPEN, "tree-6"),
-    says: ["web/new.js", "Added", "+1", "−0", "[Find  ⌘F]", "[Previous file  ↑]", "[Next file  ↓]", ...NEW_LINES],
-    ids: "find-open file--1 file-1 diff r-1-0 r-1-1" },
+    says: ["web/new.js", "Added", "+1", "−0", BOX[0], "[Find  ⌘F]", "[Previous file  ↑]", "[Next file  ↓]", ...NEW_LINES],
+    ids: "file-viewed find-open file--1 file-1 diff r-1-0 r-1-1" },
   "narrow, find": { ...NARROW, go: () => press(...OPEN, "tree-6", "find-open"),
-    says: ["web/new.js", "Added", "+1", "−0", "[Find  ⌘F]", "[Previous file  ↑]", "[Next file  ↓]", "All", "File", ...FIND, ...NEW_LINES],
-    ids: "find-open file--1 file-1 find-input find-all find-file find-prev find-next find-close diff r-1-0 r-1-1" },
+    says: ["web/new.js", "Added", "+1", "−0", BOX[0], "[Find  ⌘F]", "[Previous file  ↑]", "[Next file  ↓]", "All", "File", ...FIND, ...NEW_LINES],
+    ids: "file-viewed find-open file--1 file-1 find-input find-all find-file find-prev find-next find-close diff r-1-0 r-1-1" },
   "the header": { of: header,
     says: ["shop", "feat/7", "Changes", "Git log", "Pull requests", "[Refresh]", "[Full size, beside the agent]", "[Open in window]"],
     ids: "git-tabs git-tab-changes git-tab-log git-tab-prs pr-refresh pr-widen pr-expand" },
@@ -436,9 +438,10 @@ const STATES = {
     ids: "" },
   "a window": { panel: false, of: (root) => root, go: () => press(...OPEN, "tree-7", "files-toggle", "rail-toggle"),
     says: ["shop", "feat/7", "Changes", "Git log", "Pull requests", "[Refresh]", "[Close · Esc]", "[Show pull requests  ⌘\\]", "#7", "Fix the tax", "Open",
-      "feat/7 → main", "ann · 7h", "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches", "+4", "−2",
-      "[Show the file tree]", "6 files", ...PANES, "logo.png", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "Binary file not shown."],
-    ids: "pr-review git-tabs git-tab-changes git-tab-log git-tab-prs pr-refresh pr-close rail-toggle pr-compare files-toggle talk-toggle commits-toggle find-open split file--1 file-1 diff grip-r grip-b grip-rb" },
+      "feat/7 → main", "ann · 7h", "[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches",
+      "[Show feat/7 in the Git log, at the PR's head commit]", "Show in Git log", "+4", "−2",
+      "[Show the file tree]", "6 files", SEEN, ...PANES, "logo.png", "[Find  ⌘F]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "Binary file not shown."],
+    ids: "pr-review git-tabs git-tab-changes git-tab-log git-tab-prs pr-refresh pr-close rail-toggle pr-compare pr-log files-toggle files-viewed talk-toggle commits-toggle find-open split file--1 file-1 diff grip-r grip-b grip-rb" },
 };
 
 const drawn = (el) => ({
@@ -463,10 +466,14 @@ test("a PR's header: Compare branches is in the second row, and the left column 
   expect(calls(column, "overflow_hidden").length).toBe(1);
 });
 
-// The PR header's room is the panel less the 281 px list beside it. Under TIGHT the toggles and Compare branches draw
-// icons and numbers, their words moving into the tooltips.
-test.each([[920, 639, false], [921, 640, true]])("a PR's header at a panel of %i (room %i) draws words: %s", async (width, _room, words) => {
-  await start({ width });
+// The PR header's room is the panel less the 281 px list beside it. The toggles and Compare branches keep their words
+// while each fits beside the author, at a panel of 920 or 921 alike. In the smallest window (640 px, 359 px of room)
+// with a long login they draw icons and numbers, their words moving into the tooltips.
+const LONG = { ...PRS[0], author: { login: "samantha-reyes-okonkwo" } };
+test.each([["a panel of 920", { width: 920 }, true], ["a panel of 921", { width: 921 }, true],
+  ["the smallest window, with a long login", { panel: false, answers: { "gh pr list": [LONG, ...PRS.slice(1)], "gh pr view 7": LONG } }, false]])("a PR's header in %s draws words: %p", async (_name, size, words) => {
+  await start(size);
+  if (!size.width) view.W = 640;
   await press(...OPEN);
   const { says } = drawn(inside(rest(view.render(cx)))[0]);
   expect(["6 files", "2 comments", "2 commits", "Compare branches"].map((w) => says.includes(w))).toEqual([words, words, words, words]);

@@ -4,10 +4,13 @@
 export const forgeOrder = (url) => (/github/i.test(url ?? "") ? ["github", "gitlab"] : ["gitlab", "github"]);
 
 const STATE = { opened: "OPEN", merged: "MERGED", closed: "CLOSED", locked: "CLOSED" };
-// GitLab's list carries no line counts: null, and the panel shows none.
+// GitLab's list carries no line counts: null, and the panel shows none. From a fork: its source project isn't its target,
+// and unknown (null) unless both are numbers.
+const fromFork = ({ source_project_id: from, target_project_id: to }) => (Number.isSafeInteger(from) && Number.isSafeInteger(to) ? from !== to : null);
 export const mapMR = (mr) => ({
   number: mr.iid, title: mr.title, state: STATE[mr.state] ?? "OPEN", isDraft: Boolean(mr.draft), author: { login: mr.author?.username },
   additions: null, deletions: null, updatedAt: mr.updated_at, headRefName: mr.source_branch, baseRefName: mr.target_branch, headRefOid: mr.diff_refs?.head_sha ?? mr.sha ?? null, // the head threads() reports (mapThreads), so the two match
+  isCrossRepository: fromFork(mr),
 });
 
 // The panel's states are gh's; gh's "closed" includes merged, GitLab's doesn't.

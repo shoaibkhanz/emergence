@@ -247,7 +247,7 @@ describe("each tab needs only its own", () => {
     expect(says()).toContain("Loading repository…");
   });
 
-  test("on Changes the forge isn't asked anything; back on Pull requests, the list and comments are read once", async () => {
+  test("on Changes the forge isn't asked anything; back on Pull requests, the list, the comments and the open PR's checks are read once", async () => {
     await go();
     await press("rail-1");
     await later(5000); // the list isn't due again for 25 s
@@ -258,7 +258,7 @@ describe("each tab needs only its own", () => {
     const back = w.runs.length;
     await pick("prs");
     for (let i = 0; i < 3; i++) await show();
-    expect(forge(back).map((line) => line.split(" ").slice(0, 2).join(" ")).sort()).toEqual(["api graphql", "pr list"]);
+    expect(forge(back).map((line) => line.split(" ").slice(0, 2).join(" ")).sort()).toEqual(["api graphql", "pr list", "pr view"]); // pr view: its checks, last asked for over 30 s ago
     const then = w.runs.length;
     await later(10000);
     expect([forge(then).filter((l) => l.startsWith("api graphql")).length, forge(then).filter((l) => l.startsWith("pr list")).length]).toEqual([2, 0]);

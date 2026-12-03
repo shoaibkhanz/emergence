@@ -20,6 +20,8 @@ import { railView } from "./rail-view.js";
 import { prView } from "./pr-view.js";
 import { changesView } from "./changes-view.js";
 import { logView } from "./log-view.js";
+import { askHealth } from "./health.js";
+import { markFiles } from "./viewed.js";
 
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
@@ -122,6 +124,7 @@ export default class PrReview extends View {
   poll(s, cx) {
     if (!s?.info) return;
     if (this.ticks++ % 6 === 0) this.loadPRs(s, cx, true);
+    askHealth(this, s, s.entry, s.diffs.get(s.entry), cx); // the open PR's checks, every 30 s
     this.sync(s, cx);
   }
 
@@ -143,6 +146,7 @@ export default class PrReview extends View {
           }
         }
       } catch { /* the next poll tries again */ }
+      if (entry !== "local") markFiles(d, cx); // for Viewed (viewed.js): new files, or again after a run that failed
       d.polling = false;
       cx.notify();
     });
@@ -418,6 +422,7 @@ export default class PrReview extends View {
         const rank = (p) => (p.state === "OPEN" ? 0 : 1);
         s.prs = prs.sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt));
         s.prsError = null;
+        this.readHere(s, cx); // their worktrees and branches on this computer (rail-view.js)
       } catch (e) { s.prsError = e.message; }
       s.prsLoading = false;
       cx.notify();
@@ -428,6 +433,7 @@ export default class PrReview extends View {
     if (s.entry !== entry) { s.entry = entry; s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); }
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
+    askHealth(this, s, entry, d, cx, reload);
     if (s.diffs.has(entry) && !reload) return;
     d.loading = true;
     if (d.full) Object.assign(d, d.full); // never a commit's diff as the whole PR's while the new one loads
@@ -438,6 +444,7 @@ export default class PrReview extends View {
         const got = {}, text = await this.diffText(s, entry, got);
         if (got.commits) d.commits = got.commits;
         this.applyDiff(d, text, got.head);
+        if (entry !== "local") markFiles(d, cx);
       } catch (e) { d.error = e.message; }
       d.loading = false;
       cx.notify();

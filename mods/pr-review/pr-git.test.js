@@ -17,7 +17,7 @@ afterAll(real.remove);
 const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"], NO_GPG = "--no-show-signature", END = "--end-of-options";
 // The same command as it was before its options, whatever they are now: else, if they changed, it could be compared with itself.
 const plain = (args) => args.slice(args.findIndex((a) => COMMANDS.some(([command]) => command === a))).filter((a) => a !== NO_GPG && a !== END && !SAFE_DIFF.includes(a));
-const NONE = "This folder isn't a git repository.";
+const NONE = "This folder isn't a git repository.", BEHIND = "This branch here is behind the pull request. Fetch it to see the newest commit.";
 const REGULAR_CAT = '(cd -P . && top=$PWD && cd -P -- "${1%/*}" && case "$PWD/" in "$top"/*) ;; *) exit 1;; esac) && test -f "$1" && ! test -L "$1" || exit 3; exec cat -- "$1"';
 // Controls: round 2's command, which checks only the file; the folder check as first proposed, with dirname in $(…),
 // which drops a final newline from the folder's name; and round 2's with $1 unquoted.
@@ -71,7 +71,12 @@ async function useAll(dir, { who = home, as } = {}) {
   await settle();
   view.comparePR(s, { ...pr(7, "Two"), headRefName: s.branch }, cx);
   await show();
-  return { ...got, branches, two: [view.compareTitle(s), files(), d().commits?.map((c) => c.headline), await lines()] };
+  const here = { ...pr(8, "Here"), headRefName: "main", isCrossRepository: false, headRefOid: "f".repeat(40) }, at = { ...s, prs: [here], diffs: new Map([[8, {}]]) };
+  view.readHere(at, cx); // the worktrees and a PR's branches here
+  await settle();
+  view.showInLog(at, here, cx); // its head isn't here: which branch here holds it
+  await settle();
+  return { ...got, branches, two: [view.compareTitle(s), files(), d().commits?.map((c) => c.headline), await lines()], note: at.diffs.get(8).logNote };
 }
 
 const LINES = (n, changed) => Array.from({ length: n }, (_, i) => `${i === 4 ? changed : i}\n`).join("");
@@ -125,7 +130,9 @@ const COMMANDS = [["rev-parse", "--show-toplevel"], ["branch", "--show-current"]
   ["show", NO_GPG, "--format=", ...SAFE_DIFF, "--diff-merges=first-parent", END, "ID"], ["show", ...SAFE_DIFF, END, "ID:long"],
   ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:iso-strict)", "refs/heads", "refs/remotes"],
   ["rev-parse", "--verify", "--quiet", END, "origin/work-0"], ["rev-parse", "--verify", "--quiet", END, "origin/main"],
-  ["merge-base", END, "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, END, "ID..work-0"], ["diff", ...SAFE_DIFF, END, "ID", "work-0"], ["show", ...SAFE_DIFF, END, "work-0:long"]];
+  ["merge-base", END, "origin/main", "work-0"], ["log", NO_GPG, "--reverse", LOG, END, "ID..work-0"], ["diff", ...SAFE_DIFF, END, "ID", "work-0"], ["show", ...SAFE_DIFF, END, "work-0:long"],
+  ["worktree", "list", "--porcelain"], ["for-each-ref", "--format=%(objectname) %(refname)", END, "refs/heads/main", "refs/remotes/origin/main"],
+  ["for-each-ref", "--contains=ID", "--format=%(refname)", END, "refs/heads/main", "refs/remotes/origin/main"]];
 async function allCommands() {
   makePlaces();
   touch(top);
@@ -138,6 +145,13 @@ test("each command has the safe options, and the log and a commit's diff never c
   expect([...seen].sort()).toEqual(COMMANDS.map((args) => JSON.stringify([...SAFE, ...args])).sort());
 }, 20000);
 
+test("Show in Git log's read lists the branches here that hold the PR's head, none for a commit off them, and fails for one that isn't here", async () => {
+  const { commands } = await allCommands(), asked = commands.find(({ args }) => args.some((a) => a.startsWith("--contains="))).args;
+  const at = (oid) => run(top, asked.map((a) => (a.startsWith("--contains=") ? `--contains=${oid}` : a)));
+  const [base, off] = [["rev-list", "--max-parents=0", "main"], ["rev-parse", sides[top][0]]].map((args) => git(top, ...args).trim());
+  expect([at(base), at(off), at("f".repeat(40)).code > 0]).toEqual([{ code: 0, stdout: "refs/heads/main\nrefs/remotes/origin/main\n", stderr: "" }, { code: 0, stdout: "", stderr: "" }, true]);
+}, 20000);
+
 describe("each command gives the same output and code as it did without its options", () => {
   test.each([...Object.entries(PLACES), ["a repo with no commits", unborn]])("in %s", async (_place, dir) => {
     const { commands } = await allCommands();
@@ -145,7 +159,7 @@ describe("each command gives the same output and code as it did without its opti
     const shown = await useAll(dir);
     if (dir !== unborn) {
       const [work] = sides[dir], own = dir === top ? ["a submodule"] : [];
-      expect(shown).toMatchObject({ branch: work, base: "main", commits: [...own, `${work} one`, `${work} two`], hidden: [40, null] });
+      expect(shown).toMatchObject({ branch: work, base: "main", commits: [...own, `${work} one`, `${work} two`], hidden: [40, null], note: BEHIND });
       expect(shown.files).toEqual(expect.arrayContaining(["changed", "gone", "long", "staged"]));
       for (const name of ["newer", "untracked"]) expect(shown.files).not.toContain(name); // only its time changed; not tracked
       expect(shown.each.slice(-2)).toEqual([[["changed", "long"], [40, null]], [["clash"], null]]);
