@@ -111,3 +111,25 @@ test("a stop copies its /autocompact command and says so; one below the floor ca
   open({ ...ANSWER, harness: "omp", estimate: false });
   expect(stand.said).not.toContain("Compact at");
 });
+
+// The ids of the Compact at stops drawn as chosen (filled).
+const chosen = (el) => !el?.calls ? [] : [...(el.calls.some(([k, v]) => k === "id" && String(v).startsWith("ctx-stop-")) && el.calls.some(([k]) => k === "bg")
+  ? [el.calls.find(([k]) => k === "id")[1]] : []),
+  ...el.calls.flatMap(([k, a]) => (k === "child" ? chosen(a) : k === "children" ? a.flatMap(chosen) : []))];
+
+test("Compact at chooses the stop that gives the current point, default only when the default decides; a copy doesn't move it", () => {
+  const draw = (autocompact) => {
+    stand.herdr = { theme: () => colors, props: () => ({ popup: "context", answer: { ...ANSWER, autocompact } }), setShared() {} };
+    const cx = initCx(), popup = new ContextPopup(cx);
+    stand.clicks = {};
+    return { cx, popup, el: popup.render(cx) };
+  };
+  expect(chosen(draw("333k").el)).toEqual(["ctx-stop-30%"]);
+  expect(chosen(draw("auto").el)).toEqual(["ctx-stop-default"]);
+  expect(chosen(draw("400k").el)).toEqual([]); // a setting no stop gives
+  expect(chosen(draw(null).el)).toEqual([]); // past it, on the full window
+  const { cx, popup } = draw("333k");
+  cx.write_to_clipboard = () => {};
+  stand.clicks["ctx-stop-50%"]({}, cx);
+  expect(chosen(popup.render(cx))).toEqual(["ctx-stop-30%"]); // the copy changes nothing until it's pasted
+});

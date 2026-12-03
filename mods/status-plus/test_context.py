@@ -38,8 +38,8 @@ def omp_turn(prompt, total=None):
 def claude_files(home, settings, window):
     jl(os.path.join(home, ".claude", "settings.json"), [settings])
     cat = os.path.join(home, ".claude", "cache", "model-catalog")
-    jl(os.path.join(cat, "x-cc.badges.json"), [{"catalog": {"config": {"models": [{"id": "claude-opus-5-5"}]}}}])
-    jl(os.path.join(cat, "x-cc.json"), [{"catalog": {"config": {"models": [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": window}}]}}}])
+    jl(os.path.join(cat, "x-cc.badges.json"), [{"catalog": {"surface": "cc", "config": {"models": [{"id": "claude-opus-5-5"}]}}}])
+    jl(os.path.join(cat, "x-cc.json"), [{"catalog": {"surface": "cc", "config": {"models": [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": window}}]}}}])
 
 
 class ScanTest(unittest.TestCase):
@@ -98,11 +98,37 @@ class PointTest(unittest.TestCase):
         self.assertEqual(context.claude_name(self.home, "claude-opus-5-5"), "Opus 5.5")
         self.assertIsNone(context.claude_name(self.home, "claude-other"))
 
+    def test_claude_window_from_the_newest_cc_file_that_has_one_as_the_name(self):
+        win = lambda n: [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": n}}]
+        self.catalog("a-cc.json", 300, win(1000000))
+        self.catalog("0-cc.json", 100, win(200000))  # first by name, but older
+        self.catalog("c-cc.badges.json", 400, [{"id": "claude-opus-5-5"}])  # newest, but has no window
+        self.catalog("d-ccd.json", 500, win(5), surface="ccd")
+        self.assertEqual(context.claude_window(self.home, "claude-opus-5-5"), 1000000)
+
     def test_claude_estimate_from_the_setting_then_the_full_window(self):
         p, why = context.claude_point(400000, 182000, 1000000)
         self.assertEqual(p, 367000)
         self.assertIn("autoCompactWindow", why)
         self.assertEqual(context.claude_point(400000, 370000, 1000000)[0], 967000)
+
+    def test_claude_setting_past_the_models_window_is_capped_at_it(self):
+        # autoCompactWindow 400k on a 200k model: Claude Code compacts below the model's window, never at 367k
+        self.assertEqual(context.claude_point(400000, 1000, 200000), (167000, "autoCompactWindow 400k, capped at the window, less 33k"))
+        self.assertEqual(context.claude_point(400000, 180000, 200000)[0], 167000)
+        self.assertEqual(context.claude_point(400000, 1000, None)[0], 367000)  # no window known: the setting as it is
+
+    def test_claude_stop_is_the_autocompact_argument_that_gives_the_point(self):
+        stop = context.claude_stop
+        self.assertEqual(stop(433000, 400000, 1000000), "433k")  # a setting, as a stop copies it
+        self.assertEqual(stop(400000, 367000, 1000000), "400k")  # a setting no stop gives
+        self.assertEqual(stop(None, 367000, 1000000), "auto")  # the default decides
+        self.assertEqual(stop(None, 167000, 200000), "auto")
+        self.assertIsNone(stop(None, 967000, 1000000))  # past the default: the full window
+        self.assertIsNone(stop(400000, 967000, 1000000))  # past the setting
+        self.assertIsNone(stop(400000, 167000, 200000))  # capped at the window
+        self.assertIsNone(stop(433500, 400500, 1000000))  # no /autocompact <k>k gives it
+        self.assertIsNone(stop(None, None, None))
 
     def test_claude_default_and_unknown(self):
         self.assertEqual(context.claude_point(None, 1000, 200000)[0], 167000)
@@ -135,6 +161,11 @@ class PointTest(unittest.TestCase):
         self.assertEqual(context.omp_point(872000, None, None)[0], 872000 - 130800)
         self.assertIsNone(context.omp_point(None, None, None)[0])
         self.assertIsNone(context.omp_window(tempfile.mkdtemp(), "anthropic", "claude-opus-5-5"))  # no models.db
+        with open(os.path.join(self.home, ".omp", "agent", "config.yml"), "w") as f:
+            f.write("compaction:\n  thresholdTokens: 900000\n")
+        jl(os.path.join(self.home, "s.jsonl"), [omp_turn(9000)])
+        out = context.numbers({"harness": "omp"}, os.path.join(self.home, "s.jsonl"), side.Env(home=self.home, run=None, procs=None))
+        self.assertEqual((out["point"], out["set_by"]), (872000 - 130800, "omp's default"))  # 900k is past the window: not what set it
 
 
 class SettingTest(unittest.TestCase):
@@ -180,6 +211,30 @@ class SettingTest(unittest.TestCase):
         self.assertEqual(context.omp_setting(self.home, self.proj), ("thresholdTokens", 150000.0, "compaction.thresholdTokens in ~/.omp/agent/config.yml"))
         self.put(os.path.join(self.proj, ".omp", "config.yml"), "compaction:\n  thresholdTokens: -1\n  thresholdPercent: 30\n")
         self.assertEqual(context.omp_setting(self.home, self.proj)[:2], ("thresholdTokens", 150000.0))  # -1 isn't a setting; the user's is the first positive
+
+    def test_settings_files_are_only_regular_files_read_to_1_mib(self):
+        # a cloned repo could link one to /dev/zero; a FIFO here stands in for it, as reading it would never end either
+        self.put(os.path.join(self.home, ".claude", "settings.json"), {"autoCompactWindow": 300000})
+        self.put(os.path.join(self.proj, ".claude", "settings.json"), '{"pad": "' + "x" * (1 << 20) + '", "autoCompactWindow": 500000}')
+        self.assertEqual(self.claude(), (300000, "autoCompactWindow in ~/.claude/settings.json"))
+        for name in (".omp/config.yml", ".codex/config.toml", ".pi/settings.json", ".claude/settings.local.json"):
+            os.makedirs(os.path.dirname(os.path.join(self.proj, name)), exist_ok=True)
+            os.mkfifo(os.path.join(self.proj, name))
+        self.assertEqual(self.claude(), (300000, "autoCompactWindow in ~/.claude/settings.json"))
+        self.assertEqual(context.omp_setting(self.home, self.proj), (None, None, "omp's default"))
+        self.assertIsNone(context.codex_limit(self.home, self.proj))
+        self.assertEqual(context.pi_point(self.home, self.proj, 272000)[0], 272000 - context.PI_RESERVE)
+
+    def test_omp_reads_only_the_compaction_blocks_own_keys_past_blank_lines(self):
+        user = os.path.join(self.home, ".omp", "agent", "config.yml")
+        self.put(user, "compaction:\n  modelThresholds:\n    opus:\n      thresholdPercent: 80\n\n  thresholdPercent: 20\nretry:\n  x: 1\n")
+        self.assertEqual(context.omp_setting(self.home, None)[:2], ("thresholdPercent", 20.0))
+        self.put(user, "compaction:\n  modelThresholds:\n    opus:\n      thresholdPercent: 80\n")
+        self.assertEqual(context.omp_setting(self.home, None), (None, None, "omp's default"))
+
+    def test_omp_tokens_at_or_past_the_window_fall_back_to_the_default(self):
+        self.assertEqual(context.omp_point(872000, "thresholdTokens", 150000.0)[0], 150000)
+        self.assertEqual(context.omp_point(200000, "thresholdTokens", 250000.0)[0], 200000 - 30000)
 
 
 def codex_rollout(path, total=305713, window=475000, source="cli"):
@@ -266,6 +321,27 @@ class CodexTest(unittest.TestCase):
         env = side.Env(home=self.home, run=lambda argv: (0, "p300\nfcwd\nn/\n"), procs=lambda pid: [side.Proc(300, ["codex"])])
         self.assertEqual(context.codex_locate({"pid": 300}, env), {"error": {"code": "not-found", "message": "no Codex session file open in this pane"}})
 
+    def test_locate_asks_lsof_only_about_codex_processes(self):
+        # a tool Codex ran may have exited since ps, and lsof -p fails for the whole list when one pid is gone
+        codex_rollout(self.f)
+        calls = []
+        run = lambda argv: calls.append(argv) or ((1, "lsof: no process 302") if "302" in argv[-1] else (0, f"p301\nf9\nn{self.f}\n"))
+        tree = [side.Proc(300, ["-zsh"]), side.Proc(301, ["node", "/opt/homebrew/bin/codex"]), side.Proc(302, ["sh", "-c", "make"]),
+                side.Proc(303, ["python3", "agent.py", "codex", "done"])]
+        env = side.Env(home=self.home, run=run, procs=lambda pid: tree)
+        self.assertEqual(context.codex_locate({"pid": 300}, env)["session"]["file"], self.f)
+        self.assertEqual(calls, [["lsof", "-nP", "-Fn", "-p", "301,303"]])
+
+    def test_locate_needs_a_pid_and_a_rollout_under_codex_sessions(self):
+        calls, outside = [], os.path.join(self.cwd, "rollout-elsewhere.jsonl")
+        codex_rollout(outside)
+        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (0, f"p300\nf9\nn{outside}\n"),
+                       procs=lambda pid: [side.Proc(300, ["codex"])] if pid == 300 else [side.Proc(1, ["codex"])])
+        missing = {"error": {"code": "not-found", "message": "no process for this pane"}}
+        self.assertEqual([context.codex_locate({}, env), context.codex_locate({"pid": None}, env)], [missing, missing])
+        self.assertEqual(calls, [])  # never a walk from pid 0, which is every process here
+        self.assertEqual(context.codex_locate({"pid": 300}, env)["error"]["message"], "no Codex session file open in this pane")
+
     def test_read_end_to_end_prints_only_numbers_and_names(self):
         codex_rollout(self.f)
         self.config(self.home, f'token = "{SECRET}"\n')
@@ -273,7 +349,7 @@ class CodexTest(unittest.TestCase):
         out = context.read({"harness": "codex", "pid": 300, "cwd": self.cwd}, env)
         self.assertEqual(out, {"harness": "codex", "model": "gpt-6.2-sol", "name": "gpt-6.2-sol", "effort": None, "used": 305713,
                                "point": 427500, "window": 475000,
-                               "estimate": False, "source": "Codex's default, 90% of the window", "set_by": None})
+                               "estimate": False, "source": "Codex's default, 90% of the window", "set_by": None, "autocompact": None})
 
 
 class PiTest(unittest.TestCase):
@@ -335,10 +411,43 @@ class ReadTest(unittest.TestCase):
                          {"harness": "claude", "model": "claude-opus-5-5", "name": "claude-opus-5-5", "effort": "high", "used": 182000,
                           "point": 367000, "window": 1000000, "estimate": True,  # no catalog name: the id
                           "set_by": "modelSettings.claude-opus-5-5.autoCompactWindow in ~/.claude/settings.json"})
+        self.assertEqual(out["autocompact"], "400k")
         self.assertNotIn(SECRET, json.dumps(out))
         jl(os.path.join(self.home, ".claude", "cache", "model-catalog", "y-cc.json"),
            [{"fetchedAt": 1, "catalog": {"surface": "cc", "config": {"models": [{"id": "claude-opus-5-5", "name": "Opus 5.5"}]}}}])
         self.assertEqual(context.read({"harness": "claude", "pid": 1}, self.env)["name"], "Opus 5.5")
+
+    def test_the_env_var_is_the_claude_processs_own_never_herdrs(self):
+        jl(os.path.join(self.home, ".claude", "sessions", "300.json"), [{"sessionId": "abc"}])
+        jl(os.path.join(self.home, ".claude", "projects", "p", "abc.jsonl"), [claude_turn(182000)])
+        claude_files(self.home, {"autoCompactWindow": 400000}, 1000000)
+        calls = []
+        ps = f"/usr/bin/claude --x TERM=xterm {context.ENV_KEY}=300k API_TOKEN={SECRET} HOME=/h"
+        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (0, ps), procs=self.env.procs)
+        with unittest.mock.patch.dict(os.environ, {context.ENV_KEY: "500000"}):
+            out = context.read({"harness": "claude", "pid": 1}, env)
+            self.assertEqual((out["point"], out["set_by"]), (267000, context.ENV_KEY))
+            self.assertEqual(calls, [["ps", "eww", "-o", "command=", "-p", "300"]])  # the process that owns the session
+            self.assertNotIn(SECRET, json.dumps(out))
+            out = context.read({"harness": "claude", "pid": 1}, self.env)  # not in its environment: Herdr's doesn't count
+            self.assertEqual((out["point"], out["set_by"]), (367000, "autoCompactWindow in ~/.claude/settings.json"))
+
+    def test_a_pane_parked_on_a_background_session_reads_that_session_as_the_agents_list_does(self):
+        sessions = os.path.join(self.home, ".claude", "sessions")
+        jl(os.path.join(sessions, "300.json"), [{"sessionId": "own", "parkedJobId": "job-1"}])
+        jl(os.path.join(sessions, "310.json"), [{"kind": "bg", "jobId": "job-1", "pid": 310, "sessionId": "bgs"}])
+        jl(os.path.join(self.home, ".claude", "projects", "p", "own.jsonl"), [claude_turn(182000)])
+        jl(os.path.join(self.home, ".claude", "projects", "p", "bgs.jsonl"), [claude_turn(50000)])
+        claude_files(self.home, {}, 1000000)
+        calls, live = [], {300, 310}
+        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (1, ""),
+                       procs=lambda pid: [side.Proc(pid, ["claude"])] if pid in live else [])
+        self.assertEqual(context.read({"harness": "claude", "pid": 300}, env)["used"], 50000)
+        self.assertEqual(calls[-1][-1], "310")  # its env var is the background session's process's
+        listed = context.batch([{"address": "t1", "harness": "claude", "session": "bgs", "pid": 300}], env)["t1"]
+        self.assertEqual((listed["used"], calls[-1][-1]), (50000, "310"))  # the Agents list asks the same process
+        live.discard(310)  # that session's process is gone: the pane's own
+        self.assertEqual(context.read({"harness": "claude", "pid": 300}, env)["used"], 182000)
 
     def test_omp_name_is_the_id_without_its_provider(self):
         self.env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["omp"], "ttys009")])
@@ -377,6 +486,22 @@ class BatchTest(unittest.TestCase):
         out = context.batch([{"address": "t1", "harness": "claude", "session": "abc"}, {"address": "t2", "harness": "omp", "session": self.omp}], self.env)
         self.assertEqual((out["t1"]["used"], out["t1"]["point"], out["t2"]["used"]), (182000, 367000, 90000))
         self.assertNotIn(SECRET, json.dumps(out))
+
+    def test_with_the_bars_folder_and_pid_the_point_is_the_bars(self):
+        proj = os.path.realpath(tempfile.mkdtemp())
+        jl(os.path.join(proj, ".claude", "settings.json"), [{"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 500000}}}])
+        jl(os.path.join(self.home, ".claude", "sessions", "300.json"), [{"sessionId": "abc"}])
+        ps = f"claude {context.ENV_KEY}=300k"
+        env = side.Env(home=self.home, run=lambda argv: (0, ps) if argv[-1] == "300" else (1, ""),
+                       procs=lambda pid: [side.Proc(300, ["claude"])] if pid == 300 else [])
+        req = {"address": "t1", "harness": "claude", "session": "abc", "cwd": proj, "pid": None}
+        self.assertEqual(context.batch([req], env)["t1"]["set_by"], "modelSettings.claude-opus-5-5.autoCompactWindow in the project's .claude/settings.json")
+        for pid in (300, "300"):
+            self.assertEqual(context.batch([{**req, "pid": pid}], env)["t1"]["set_by"], context.ENV_KEY)
+            self.assertEqual(context.read({"harness": "claude", "pid": pid, "cwd": proj}, env)["set_by"], context.ENV_KEY)
+        other = {**req, "pid": 300, "session": "not-this-pane"}
+        jl(os.path.join(self.home, ".claude", "projects", "p", "not-this-pane.jsonl"), [claude_turn(1000)])
+        self.assertNotEqual(context.batch([other], env)["t1"]["set_by"], context.ENV_KEY)  # that pid's Claude shows another session
 
     def test_a_session_that_isnt_a_file_here_gives_nothing(self):
         outside = os.path.join(self.home, "elsewhere.jsonl")

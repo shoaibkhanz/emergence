@@ -46,9 +46,10 @@ export class ContextPopup {
   }
 
   // Claude Code's stops, one segmented control: each copies its /autocompact command, to paste into Claude Code
-  // (nothing is typed). The one copied is chosen, else the default.
+  // (nothing is typed). The one that gives the current point is chosen, else none; a copy changes nothing until it's
+  // pasted, so it doesn't move.
   stops(t, d) {
-    const chosen = this.copied ?? d.stops.at(-1).command;
+    const chosen = d.current;
     const stop = ({ label, command }) => h_flex().id(`ctx-stop-${label}`).h(24).px(10).items_center().rounded(6)
       .when(!command, (el) => el.text_color(t.dim).opacity(0.5).tooltip("Below Claude Code's lowest, 100k"))
       .when(!!command, (el) => el.cursor_pointer().text_color(chosen === command ? t.foreground : t.muted)
