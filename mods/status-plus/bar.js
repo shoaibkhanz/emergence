@@ -5,10 +5,11 @@
 // file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
 
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared, focused, terminals, appHome,
   nextCommand } from "herdr";
 import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
+import { ctxDots } from "./ctx-dots.js";
 
 const FAST_MS = 5000; // ps, vm_stat, sysctl; the agent's context
 const SLOW_MS = 60000; // df, pmset
@@ -22,15 +23,6 @@ const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as t
 export const CTX_POPUP = { width: 560, height: 332, noStops: 268 }; // omp has no Compact at stops
 
 export const levelInk = (t) => ({ ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim });
-
-// A context meter's dots (s: { lit, line }): cols × rows, filled column by column, cut by a line before column
-// s.line; unlit dots are `input`, at 60% past it.
-export function meter(t, s, ink, { cols, rows, size, gap }) {
-  const dot = (i, past) => div().size(size).rounded(size / 2).bg(i < s.lit ? ink : t.input).when(past && i >= s.lit, (el) => el.opacity(0.6));
-  return h_flex().gap(gap).items_center().children(Array.from({ length: cols }, (_, col) => [
-    ...(col === s.line ? [div().w(1).h(rows * size + (rows - 1) * gap + 4).mx(2).bg(t.foreground)] : []),
-    v_flex().gap(gap).children(Array.from({ length: rows }, (_, row) => dot(col * rows + row, s.line != null && col >= s.line)))]).flat());
-}
 
 // A command's stdout, or null when it's missing, failed or timed out (that number then isn't shown).
 async function run_(cmd, args) {
@@ -175,7 +167,7 @@ export class Bar {
       .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])
       .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id)))
       .when(s.id === "ctx" && s.level !== "off", (el) => el.cursor_pointer().on_click(() => this.openContext()))
-      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), meter(t, s, ink[s.level], { cols: CTX_DOTS / 2, rows: 2, size: 3, gap: 2 })]
+      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), ctxDots(t, s, CTX_DOTS / 2)]
         : [svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)])
       .child(div().child(s.text))
       .children(s.of ? [div().text_color(t.dim).child(s.of)] : []);

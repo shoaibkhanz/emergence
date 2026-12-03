@@ -3,7 +3,7 @@ import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_
 import harnesses from "./fixtures/harnesses.json"; // the harnesses it has an adapter for, pinned there too
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, offset, stepTarget, groupTarget, historySince, filePreview, historyHint } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -595,4 +595,34 @@ test("the details protocol: every field detail.js reads is in subagents.py's ans
   for (const k of ["call", "at", "tool", "kind", "label", "bare", "target", "ok", "ms"]) expect(d.steps[0]).toHaveProperty(k);
   expect(Object.keys(d.read[0]).sort()).toEqual(["path", "rel"]);
   expect(groupSteps(d.steps).map((r) => r.call)).toEqual(d.steps.map((s) => s.call)); // three kinds: nothing folds
+});
+
+// ---- Each agent's context in the list (status-plus context.py reads it) ----
+
+const CTX_CLAUDE = { harness: "claude", model: "claude-opus-5-5", used: 182000, point: 367000, window: 1000000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
+const CTX_OMP = { harness: "omp", model: "claude-opus-5-5", used: 44000, point: 174400, window: 872000, estimate: false, source: "compaction.thresholdPercent 20%" };
+
+test("ctxFigure: a row's meter is 2 rows of 8 with the line, the share of the point and the bar's tooltip; nothing when not found", () => {
+  expect(ctxFigure(CTX_CLAUDE, "Claude")).toMatchObject({ line: 3, lit: 3, short: "50%", level: "ok",
+    tip: "185k left before it compacts (about). Claude, claude-opus-5-5. Compacts at ~367k of a 1M window: autoCompactWindow 400k, less 33k" });
+  expect(ctxFigure(CTX_OMP, "omp")).toMatchObject({ line: 2, lit: 1, short: "25%", level: "ok" });
+  expect(ctxFigure({ ...CTX_OMP, used: 170000 }, "omp")).toMatchObject({ lit: 3, short: "97%", level: "crit" });
+  expect(ctxFigure({ ...CTX_CLAUDE, used: 360000 }, "Claude").level).toBe("warn"); // an estimate stops at amber
+  expect(ctxFigure({ ...CTX_OMP, used: 900000 }, "omp").lit).toBe(16);
+  expect(ctxFigure(undefined, "omp")).toBe(null);
+  expect(ctxFigure({ harness: "omp", error: "no usage in the last 4 MB of its session" }, "omp")).toBe(null);
+});
+
+test("ctxDue: the list reads its agents' context at once, then at most every 10 s; not in the graph or hidden", () => {
+  expect(ctxDue("list", undefined, 1000)).toBe(true);
+  expect(ctxDue("list", 1000, 10999)).toBe(false);
+  expect(ctxDue("list", 1000, 11000)).toBe(true);
+  expect(ctxDue("graph", undefined, 1000)).toBe(false);
+  expect(ctxDue(false, undefined, 1000)).toBe(false);
+});
+
+test("ctxRequests: each local agent the scan found a session for, by that session", () => {
+  const items = [{ id: "t1", harness: "claude" }, { id: "t2", harness: "omp" }, { id: "t3", harness: "claude" }, { id: "m/t4", machine: "m", harness: "claude" }];
+  const agents = { t1: { session: "abc" }, t2: { session: "/h/.omp/agent/s.jsonl" }, t3: {}, "m/t4": { session: "x" }, "ended:x": { session: "x" } };
+  expect(ctxRequests(items, agents)).toEqual([{ address: "t1", harness: "claude", session: "abc" }, { address: "t2", harness: "omp", session: "/h/.omp/agent/s.jsonl" }]);
 });

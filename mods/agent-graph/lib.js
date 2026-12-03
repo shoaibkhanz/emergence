@@ -1,4 +1,5 @@
 // Host-free logic: terminals + git facts -> tree, tree -> positioned nodes and edges.
+import { ctxMeter } from "./ctx-meter.js";
 
 export const RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
 const rank = (s) => RANK[s] ?? 3;
@@ -180,6 +181,18 @@ export const subRequests = (items, top, sessions = {}) => [
   ...items.filter((i) => !i.machine && i.agent && i.pid && READ.includes(i.harness)).map((i) => ({ address: i.id, pid: i.pid, harness: i.harness, top: top(i) })),
   ...Object.values(sessions).filter((e) => e.endedAt != null).map((e) => ({ address: `ended:${e.session}`, session: e.session, harness: e.harness, top: e.top ?? null, kind: e.kind ?? null })),
 ];
+
+// ---- Each live agent's context in the list (status-plus context.py, by the session subagents.py found) ----
+
+const CTX_MS = 10000;
+export const CTX_COLS = 8; // the list's meter: 2 rows of 8
+// Read now? In the list (view: "list" while it shows), at once, then at most every CTX_MS.
+export const ctxDue = (view, last, now) => view === "list" && (last == null || now - last >= CTX_MS);
+// What context.py is asked (agents: subagents.py's answer): this computer's live agents with a session.
+export const ctxRequests = (items, agents) => items.filter((i) => !i.machine && typeof agents[i.id]?.session === "string")
+  .map((i) => ({ address: i.id, harness: i.harness, session: agents[i.id].session }));
+// A row's figure (shared/ctx-meter.js, 8 columns); nothing when its session or usage wasn't found.
+export const ctxFigure = (c, name) => (Number.isInteger(c?.used) ? ctxMeter(c, CTX_COLS, name) : null);
 
 // The sessions of this computer's claude and omp agents (subagents.py gives each live one's), so an agent that ends
 // keeps its sub-agents in the graph for the Sub-agent history window (endedItems). sessions: { id: { session, harness,

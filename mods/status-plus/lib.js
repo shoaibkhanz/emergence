@@ -1,5 +1,6 @@
 // System's numbers, as pure functions over recorded command output: memory, pressure, swap, disk, battery, and CPU
 // from two `ps` samples. main.js runs the commands and draws; lib.test.js pins every parser and rule.
+import { ctxMeter, kTok } from "./ctx-meter.js";
 
 const MB = 1024 * 1024;
 const PRESSURE = { 1: "normal", 2: "warn", 4: "critical" };
@@ -186,35 +187,15 @@ const CTX_KEYS = { "claude-code": "claude", claude: "claude", omp: "omp", codex:
 const CTX_NAMES = { claude: "Claude", omp: "omp", codex: "Codex", pi: "pi" };
 export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by column
 export const ctxHarness = (term, agent) => CTX_KEYS[agent?.app] ?? CTX_KEYS[term?.program?.key] ?? null;
-const kTok = (n) => { const k = Math.round(n / 1000); return k >= 1000 ? `${+(k / 1000).toFixed(1)}M` : `${k}k`; };
 
-// The meter: with the window known, the dots stand for it and `line` is the column the point falls before (never the
-// first or last, so it shows). The dots before it light by used / point, the last only at the point; those after it,
-// by how far used is into the rest of the window. Without a window, all the dots stand for the point.
-function ctxDots(used, point, window) {
-  const cols = CTX_DOTS / 2, rows = 2, dots = CTX_DOTS;
-  if (!window) return { lit: Math.min(dots, Math.round(dots * used / point)), line: null };
-  const line = Math.min(cols - 1, Math.max(1, Math.round(cols * point / window))), before = rows * line, after = dots - before;
-  const lit = used < point ? Math.min(before - 1, Math.round(before * used / point))
-    : before + Math.min(after, Math.round(after * (used - point) / Math.max(1, window - point)));
-  return { lit, line };
-}
-
-// context.py's answer -> the segment: the agent, the meter, used / where it compacts ("~" when that's an estimate) and,
-// from WIDE, "of <window>", amber from 80% and red from 95% of the point (an estimate never past amber), a bare share
-// below NARROW; no dots, "–" and dim ("off") with the reason when it wasn't read.
+// context.py's answer -> the segment: the agent, the meter (ctx-meter.js), used / where it compacts and, from WIDE,
+// "of <window>"; a bare share below NARROW; no dots, "–" and dim ("off") with the reason when it wasn't read.
 export function ctxSegment(c, width) {
   if (!c) return null;
   const name = CTX_NAMES[c.harness], seg = { id: "ctx", name, lit: 0 };
   if (c.error) return { ...seg, text: "–", level: "off", tip: `${name}: ${c.error}` };
-  if (!c.point) return { ...seg, line: null, text: kTok(c.used), level: "ok", tip: `${name}, ${c.model ?? "model unknown"}. ${c.source}` };
-  const point = `${c.estimate ? "~" : ""}${kTok(c.point)}`, share = c.used / c.point, about = c.estimate ? " (about)" : "";
-  const win = c.window ? kTok(c.window) : null;
-  return { ...seg, ...ctxDots(c.used, c.point, c.window),
-    text: width >= NARROW ? `${kTok(c.used)} / ${point}` : `${Math.round(share * 100)}%`,
-    of: win && width >= WIDE ? `of ${win}` : undefined,
-    level: share >= 0.95 && !c.estimate ? "crit" : share >= 0.8 ? "warn" : "ok",
-    tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${about}. ${name}, ${c.model ?? "model unknown"}. Compacts at ${point}${win ? ` of a ${win} window` : ""}: ${c.source}` };
+  const { short, long, win, ...meter } = ctxMeter(c, CTX_DOTS / 2, name);
+  return { ...seg, ...meter, text: long && width >= NARROW ? long : short, of: win && width >= WIDE ? `of ${win}` : undefined };
 }
 
 const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi" };

@@ -55,7 +55,8 @@ Blocked in red, working in amber, done in green; **Active | All** at the top rig
 agent works or needs you, else on All. Every card shows its tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at
 API prices on a subscription), a worktree adds up everything under it, and ✎ counts the files a sub-agent edited.
 Finished sub-agents fold into "4 earlier sub-agents"; ← / → or the chevrons fold and unfold any card. **Graph | List**
-switches the view. Click an agent to jump to it, a PR to review it.
+switches the view; in the list, each Claude Code and omp agent also shows its context, the status bar's meter in small
+and how much of the way to compacting it is (`69%`). Click an agent to jump to it, a PR to review it.
 
 <table>
 <tr>
@@ -342,7 +343,8 @@ model provider, and agents use the network as they normally do.
 - **Agents**: `git rev-parse` per agent folder; `gh pr list` (or `glab mr list`) per repo each minute;
   `mods/agent-graph/subagents.py` (with an adapter per harness in `adapters/`) reads Claude Code's and omp's session logs for sub-agents, tool calls and cost
   (file paths, short labels and counts only, cached in Herdr's `data/agent-graph/`), and a sub-agent's whole
-  transcript only while its details are open (never cached).
+  transcript only while its details are open (never cached). While the list shows, the status bar's `context.py`
+  reads each agent's context from those sessions, at most every 10 s (numbers and the model's name only).
 - **Git**: Pull requests runs `git` and `gh` (or `glab`, by the repo's remote) in the focused repo; comments go through
   that forge's API. Each load of the PR list also runs `git worktree list` and `for-each-ref` (for agents on PRs and
   Show in Git log), and the open PR's checks are a `gh pr view` at most every 30 s. Changes runs only `git rev-parse` (in the focused terminal's folder), and `git status`, `git diff`
