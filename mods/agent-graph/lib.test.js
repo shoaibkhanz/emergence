@@ -621,8 +621,10 @@ test("ctxDue: the list reads its agents' context at once, then at most every 10 
   expect(ctxDue(false, undefined, 1000)).toBe(false);
 });
 
-test("ctxRequests: each local agent the scan found a session for, by that session", () => {
-  const items = [{ id: "t1", harness: "claude" }, { id: "t2", harness: "omp" }, { id: "t3", harness: "claude" }, { id: "m/t4", machine: "m", harness: "claude" }];
+test("ctxRequests: each local agent the scan found a session for, by that session, with its folder and pid as the bar's", () => {
+  const items = [{ id: "t1", harness: "claude", cwd: "/w/app", pid: 300 }, { id: "t2", harness: "omp" }, { id: "t3", harness: "claude" },
+    { id: "m/t4", machine: "m", harness: "claude" }];
   const agents = { t1: { session: "abc" }, t2: { session: "/h/.omp/agent/s.jsonl" }, t3: {}, "m/t4": { session: "x" }, "ended:x": { session: "x" } };
-  expect(ctxRequests(items, agents)).toEqual([{ address: "t1", harness: "claude", session: "abc" }, { address: "t2", harness: "omp", session: "/h/.omp/agent/s.jsonl" }]);
+  expect(ctxRequests(items, agents)).toEqual([{ address: "t1", harness: "claude", session: "abc", cwd: "/w/app", pid: 300 },
+    { address: "t2", harness: "omp", session: "/h/.omp/agent/s.jsonl", cwd: null, pid: null }]);
 });

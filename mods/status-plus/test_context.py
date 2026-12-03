@@ -467,6 +467,22 @@ class BatchTest(unittest.TestCase):
         self.assertEqual((out["t1"]["used"], out["t1"]["point"], out["t2"]["used"]), (182000, 367000, 90000))
         self.assertNotIn(SECRET, json.dumps(out))
 
+    def test_with_the_bars_folder_and_pid_the_point_is_the_bars(self):
+        proj = os.path.realpath(tempfile.mkdtemp())
+        jl(os.path.join(proj, ".claude", "settings.json"), [{"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 500000}}}])
+        jl(os.path.join(self.home, ".claude", "sessions", "300.json"), [{"sessionId": "abc"}])
+        ps = f"claude {context.ENV_KEY}=300k"
+        env = side.Env(home=self.home, run=lambda argv: (0, ps) if argv[-1] == "300" else (1, ""),
+                       procs=lambda pid: [side.Proc(300, ["claude"])] if pid == 300 else [])
+        req = {"address": "t1", "harness": "claude", "session": "abc", "cwd": proj, "pid": None}
+        self.assertEqual(context.batch([req], env)["t1"]["set_by"], "modelSettings.claude-opus-5-5.autoCompactWindow in the project's .claude/settings.json")
+        for pid in (300, "300"):
+            self.assertEqual(context.batch([{**req, "pid": pid}], env)["t1"]["set_by"], context.ENV_KEY)
+            self.assertEqual(context.read({"harness": "claude", "pid": pid, "cwd": proj}, env)["set_by"], context.ENV_KEY)
+        other = {**req, "pid": 300, "session": "not-this-pane"}
+        jl(os.path.join(self.home, ".claude", "projects", "p", "not-this-pane.jsonl"), [claude_turn(1000)])
+        self.assertNotEqual(context.batch([other], env)["t1"]["set_by"], context.ENV_KEY)  # that pid's Claude shows another session
+
     def test_a_session_that_isnt_a_file_here_gives_nothing(self):
         outside = os.path.join(self.home, "elsewhere.jsonl")
         jl(outside, [omp_turn(90000)])

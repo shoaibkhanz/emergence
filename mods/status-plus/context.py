@@ -6,8 +6,8 @@ only). The session is found exactly or not at all: Claude Code's by ~/.claude/se
 side's adapters (mods/side), and Codex's by the rollout its process holds open. Its file is read backwards from the
 end, at most LIMIT bytes. From it, the settings files and the agent's own environment (one variable, ENV_KEY) only
 numbers, the model id and name, the effort and the deciding key's name leave this file.
-`--sessions '[{address, harness, session}]'`: the same for the Agents list (agent-graph), by the sessions its scan found,
-as {address: answer} (Claude Code and omp; no working folder, so no project settings).
+`--sessions '[{address, harness, session, cwd, pid}]'`: the same for the Agents list (agent-graph), by the sessions its
+scan found, as {address: answer} (Claude Code and omp; cwd and pid as the bar sends them, so the points agree).
 """
 from __future__ import annotations  # stock macOS python3 is 3.9
 
@@ -517,15 +517,25 @@ def given_file(h, session, home: str):
     return session if h == "omp" and session.endswith(".jsonl") and os.path.realpath(session).startswith(root) else None
 
 
+def listed_environ(r: dict, env) -> dict:
+    """A listed Claude Code agent's own environment (agent_environ's), when its pid's Claude Code shows the session the
+    list read."""
+    if r.get("harness") != "claude" or not str(r.get("pid") or "").isdigit():
+        return {}
+    sid, owner = claude_owner(r["pid"], env)
+    return agent_environ(owner, env) if sid == r.get("session") else {}
+
+
 def batch(reqs, env) -> dict:
-    """The Agents list's (agent-graph): [{address, harness, session}] -> {address: read's answer}, by the session its scan
-    found; nothing for an agent whose session isn't a file here, and one agent's failure is that agent's error."""
+    """The Agents list's (agent-graph): [{address, harness, session, cwd, pid}] -> {address: read's answer}, by the
+    session its scan found; nothing for an agent whose session isn't a file here, and one agent's failure is that
+    agent's error."""
     out = {}
     for r in reqs:
         if not (path := given_file(r.get("harness"), r.get("session"), env.home)):
             continue
         try:
-            out[r["address"]] = numbers(r, path, env)
+            out[r["address"]] = numbers(r, path, env, listed_environ(r, env))
         except Exception as e:  # noqa: BLE001 (a bad file is that agent's error, never the list's)
             out[r["address"]] = {"harness": r["harness"], "error": f"couldn't read its session ({type(e).__name__})"}
     return out

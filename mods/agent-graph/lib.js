@@ -188,9 +188,10 @@ const CTX_MS = 10000;
 export const CTX_COLS = 8; // the list's meter: 2 rows of 8
 // Read now? In the list (view: "list" while it shows), at once, then at most every CTX_MS.
 export const ctxDue = (view, last, now) => view === "list" && (last == null || now - last >= CTX_MS);
-// What context.py is asked (agents: subagents.py's answer): this computer's live agents with a session.
+// What context.py is asked (agents: subagents.py's answer): this computer's live agents with a session, each with the
+// folder (its project settings) and pid (its own environment) the bar sends, so their points agree.
 export const ctxRequests = (items, agents) => items.filter((i) => !i.machine && typeof agents[i.id]?.session === "string")
-  .map((i) => ({ address: i.id, harness: i.harness, session: agents[i.id].session }));
+  .map((i) => ({ address: i.id, harness: i.harness, session: agents[i.id].session, cwd: i.cwd ?? null, pid: i.pid ?? null }));
 // A row's figure (shared/ctx-meter.js, 8 columns); nothing when its session or usage wasn't found.
 export const ctxFigure = (c, name) => (Number.isInteger(c?.used) ? ctxMeter(c, CTX_COLS, name) : null);
 
