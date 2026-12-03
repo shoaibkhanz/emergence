@@ -18,6 +18,8 @@ for v in overview compare output harnesses skills rhythm; do cut "usage-$v" 2040
 cut library 2040x1240+1144+100 library
 cut excalidraw 2040x1826+1144+100 excalidraw
 cut prs 2664x1700+536+84 prs 2000
+# The Git log's panel alone, down to its last commit (the rest of the panel is empty).
+cut git-log 2186x790+990+112 git-log 2000
 # The sidebar open, then the left part of the window with it hidden. The hidden one's right edge fades to black over
 # 300 px, so no word looks cut off by mistake.
 magick \( "$in/sidebar-open.png" -crop 643x2000+0+0 +repage \) \( -size 70x2000 xc:black \) \

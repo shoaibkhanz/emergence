@@ -6,7 +6,7 @@ leaving Herdr.
 
 ![Many agents. One clear picture. Emergence in Herdr, over an engraved map whose dotted trail leads to the Inbox, with its top row of icons named: Files, Changes, PR review, Agent graph, Side chats, Excalidraw, Skills, Usage, Shortcuts and Settings](preview.png)
 
-![Twelve parts of Emergence: the Inbox, agent graph, sub-agent steps, Jump, side chats, PR review, usage, harness comparison, CPU by agent, Excalidraw, the skills library and settings](docs/images/overview.png)
+![Twelve parts of Emergence: the Inbox, agent graph, sub-agent steps, Jump, side chats, the Git panel, usage, harness comparison, CPU by agent, Excalidraw, the skills library and settings](docs/images/overview.png)
 
 ## Install
 
@@ -55,8 +55,8 @@ Blocked in red, working in amber, done in green; **Active | All** at the top rig
 agent works or needs you, else on All. Every card shows its tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at
 API prices on a subscription), a worktree adds up everything under it, and ✎ counts the files a sub-agent edited.
 Finished sub-agents fold into "4 earlier sub-agents"; ← / → or the chevrons fold and unfold any card. **Graph | List**
-switches the view; in the list, each Claude Code and omp agent also shows its context, the status bar's meter in small
-and how much of the way to compacting it is (`69%`). Click an agent to jump to it, a PR to review it.
+switches the view. In the list, each Claude Code and omp agent also shows its context: the status bar's meter in small,
+and how far it is to compacting (`69%`). Click an agent to jump to it, a PR to review it.
 
 <table>
 <tr>
@@ -71,12 +71,12 @@ Click a sub-agent (or ↵) for **what it did**:
 - **Overview**: tool calls (and how many failed), how long it ran, tokens and model, cost, the kinds of work it did, its task and its result.
 - **Steps**: every tool call on a timeline with how long it took, failures in red. Runs of the same kind fold, and Space opens one to show its command and the start of its output.
 - **Files**: what it edited (uncommitted marked) and what it read. The selected file shows beside the list as it is
-  now, as in PR review: code highlighted with line numbers, Markdown rendered. ↑/↓ or a click switches file.
+  now, as in the Git panel's diffs: code highlighted with line numbers, Markdown rendered. ↑/↓ or a click switches file.
 
 It refreshes every 5 s while the sub-agent runs; **Go to agent** (↵) jumps to the agent that started it. Transcripts
 are read when you open them and never stored; Claude Code keeps them about 30 days. When an agent ends, its sub-agents
-stay under an **· ended** card where it worked, details and all, for Emergence settings' Sub-agent history (1 day,
-3 days or 1 week): the graph remembers each agent's session while the Agents panel is open.
+stay under an **· ended** card where it worked, details and all, for Settings' Sub-agent history (1 day, 3 days or
+1 week). The graph remembers each agent's session while the Agents panel is open.
 
 ### Jump (⌘E)
 
@@ -114,7 +114,7 @@ first one's conversation as background. Nothing you type there reaches the origi
 
 ### Git (⌘⇧R)
 
-![The Git panel's Pull requests tab, in its own window](docs/images/prs.png)
+![The Git panel's Pull requests tab, beside the agent's terminal](docs/images/prs.png)
 
 The Git button opens a panel with three tabs, **Changes**, **Git log** and **Pull requests**. It starts on Pull
 requests the first time, then on the tab you last used. ⌘⇧R opens it on Pull requests and ⌘⇧G on Changes; each
@@ -124,7 +124,7 @@ switches to its tab, or closes the panel if that tab is already showing. The Git
 top (which also says who's working in each), its changed files, and the picked file's diff with find (⌘F). It's
 read-only and works without GitHub or GitLab.
 
-<!-- picture: Git log -->
+![The Git log: every branch, worktree and tag of the repo in one tree, with a row for each worktree's uncommitted changes](docs/images/git-log.png)
 
 **Git log** draws every branch, remote branch, tag and worktree of that worktree's repo in one tree, newest first:
 1,000 commits, then **Load 1,000 more**, up to 10,000. The default branch keeps the first lane, and a merge is a ring.
@@ -135,9 +135,9 @@ small robot marks commits an agent co-authored. Filter by **Branch** (worktrees,
 remotes and tags), **Author** (or **With an agent**), **Date** and **Path**, or type text or a commit ID and **Go to**;
 only the Branch filter keeps the lines. Pick a commit for its message, author and co-authors, the branches that have
 it and its changes, with a **Conflicts** view for a merge someone fixed by hand. Copy its ID, open it on
-GitHub or GitLab, or compare it with your files; ← and → go to its parent and child. In the panel, the log sits over
-the picked commit; under 760 px, one at a time; from 1,100 px (Full size, usually), the picked file gets a full-height
-column beside the log, and the rest of the commit sits under it. In its own window (⤢), a list beside the log has the worktrees,
+GitHub or GitLab, or compare it with your files; ← and → go to its parent and child. In the panel: under 760 px, one at a
+time; above that, the log over the picked commit; from 1,100 px (usually Full size), the picked file in a full-height
+column beside the log, with the rest of the commit under it. In its own window (⤢), a list beside the log has the worktrees,
 branches, open pull requests, remotes and tags, how far each is behind the default branch, and a mark on a worktree
 whose commits would conflict with it. It's read-only, works without GitHub or GitLab, and looks for changes every 5 s
 while it shows.
@@ -145,19 +145,18 @@ while it shows.
 On **Pull requests**, the sidebar keeps its two kinds of comparison apart. **Compare two branches**: pick both sides (`branch ▾ vs main ▾`),
 your uncommitted changes included when the first is the branch you're on. **Pull requests**: the repo's GitHub PRs
 or GitLab merge requests (search, Open · Closed · All), each comparing its own branch with the one it merges into
-(`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. In the panel, under
-760 px, one at a time; from 760 px the files stand beside the diff and the list hides until ⌘\\ shows it; from
-1,040 px, all three. In the panel, side by side needs about 800 px of diff; a narrower one, such as the wide Git log's
-file column at zoom 1.2, stays unified. Comments carry a
-tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Find (⌘F) across code and comments, step
+(`feat/x → main`). Either opens a file tree and unified or side-by-side diffs with inline threads. In the panel: under
+760 px, one at a time; from 760 px, the files beside the diff, with the list behind ⌘\\; from 1,040 px, all three.
+Side by side needs about 800 px of diff there; narrower (such as the wide Git log's file column at zoom 1.2) stays
+unified. Comments carry a tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Find (⌘F) across code and comments, step
 through commits with [ ], reply, edit, resolve. Refreshes every 5 s. On GitHub, a PR's header shows whether its checks
 passed, failed or are running, and "Conflicts with main" (its base) when it conflicts. Tick a file's **Viewed** box to set it
 aside until its changes change; ticks stay on this computer, and the header counts them ("1 of 3 files viewed"). A PR's
 row shows the state of the agents working on its branch on this computer (never for a fork's PR). **Show in Git log**
-opens the Git log at the PR's head commit, or says "This branch isn't on this computer." or "This branch here is
-behind the pull request. Fetch it to see the newest commit." Full size hides the sidebar and keeps the
-agent's terminal beside the review. Press it again to go back, with the sidebar too if full size hid it. Showing the
-sidebar yourself also ends full size. A review also opens in its own window.
+opens the Git log at the PR's head commit, or says the branch isn't on this computer, or is behind the pull request
+(fetch it to see the newest commit). **Full size** hides the sidebar and keeps the agent's terminal beside the review.
+Press it again, or show the sidebar yourself, to go back, with the sidebar if full size hid it. A review also opens in
+its own window.
 
 ### Usage (⌘⇧U)
 
@@ -233,20 +232,25 @@ While a section has the keyboard, its heading says what the keys do on the selec
   **Other worktrees** (→ or ↵ lists them greyed, ↵ opens one); its **Clean up…** opens the bulk delete with the merged ones ticked.
   On a worktree, ← deletes it (`git worktree remove`; refused with uncommitted changes, any branch kept) and → archives it
   (hidden, still on disk; reopen from ⌘E). Right-click for the same. Both ask first (Cancel selected), then leave
-  the keyboard in Spaces.
+  the keyboard in Spaces. Deleting a clean worktree whose branch has commits nowhere else (not pushed or merged) says
+  so in amber; the branch keeps them. If they're on no branch or remote, deleting leaves them behind: it says that, or
+  that it couldn't check. ⇧← ticks several worktrees to delete at once. There, Delete skips any with uncommitted
+  changes that `git status` shows, a check that failed, or, if detached, commits on no branch or remote, and says how
+  many, and why; only the red **Delete all N permanently** (**Delete permanently** for one) can remove those. However
+  you delete a worktree, its git-ignored files (such as `.env`) go too, even if it says "clean".
 - **Find a space**: point at the Spaces heading for four buttons. **Filter** narrows the list as you type: "tax" finds
   `tax-rounding` and keeps its repo above it, even if that repo is folded. **Show the current space** unfolds what's
   hiding it and scrolls to it. **Expand all** and **Collapse all** open or fold every repo's worktrees. While the filter
-  box is open, ←, →, ⇧← and ↵ on "Clean up…" don't ask to delete or archive anything. Right-clicking or clicking "Clean up…" still can. In
-  the box, Esc closes it, and ↵ or ↓ goes to the first match. (If you press ← or → just before you click Filter, its dialog
-  can still open.)
+  box is open, ←, →, ⇧← and ↵ on **Clean up…** never delete or archive. Right-click and clicking **Clean up…** still
+  can, and ← or → just before clicking Filter can still open a dialog. Esc closes the box; ↵ or ↓ goes to the first
+  match.
 - **See a branch's Git state**: point at a space or worktree in a repo, and a small card opens beside it, so you can
   check its work without opening it. (It isn't shown if there's no room for it beside the sidebar.)
   It shows the branch and "1 to push", or "2 to pull" on the default branch;
   "Not committed: 2 changed, 1 new" or "2 conflicts to fix"; "3 behind main", or "Would conflict with main: 2 files"
-  before you try to merge; and what its working agent is on, or the last commit. Red only means a conflict or a possible one. Only
-  committed work is checked for possible conflicts. If that check, or the one for uncommitted changes, takes too long, its result is left out. There's
-  nothing to click: it closes when you move off the row or scroll the list, or after 12 seconds.
+  before you try to merge; and what its working agent is on, or the last commit. Red only means a conflict or a possible one;
+  only committed work is checked for possible ones. A check, or the read of uncommitted changes, that takes too long is left out. Nothing to
+  click: it closes when you leave the row, scroll the list, or after 12 s.
 
   ![Pointing at a worktree: its branch, 1 to push, 1 changed file, a possible conflict with main, and what its agent is on](docs/images/git-card.png)
 - **Inbox**: every agent waiting on you (and how many need an answer, the same number the tab bar shows), newest first, including a blocked sub-agent another agent started (click to
@@ -256,12 +260,6 @@ While a section has the keyboard, its heading says what the keys do on the selec
   still runs (amber past an hour); a half-strength icon means probably that agent (started in the background, matched
   by folder); a globe means your network can reach it. Click (or ↵) for its card: address, agent, command, uptime, CPU
   and memory, with Open, Go to agent and Stop (asks first, and checks the process still holds the port).
-  Deleting a clean worktree whose branch has commits nowhere else (not pushed or merged) says so in amber; the branch
-  keeps them. If they're on no branch or remote, deleting leaves them behind: it says that, or that it couldn't check. ⇧←
-  ticks several worktrees to delete at once. There, Delete skips any with uncommitted changes that
-  `git status` shows, a check that failed, or, if detached, commits on no branch or remote, and says how many, and why;
-  only the red **Delete all N permanently** (**Delete permanently** for one) can remove those. However you delete a
-  worktree, its git-ignored files (such as `.env`) go too, even if it says "clean".
 - **Side chats**: each open side chat and its state. Ports and Side chats take no room while they're empty.
 - **Show or hide** the Inbox, Ports and Side chats in Settings. With the Inbox hidden, ⌘⇧I goes straight to the first
   agent waiting on you (a hidden sidebar stays hidden); with Ports hidden, nothing checks for servers.
@@ -295,13 +293,12 @@ full: macOS fills it with cache), disk under 10% / 5% free, battery under 20% / 
 each agent and the top processes use (click an agent to go to it; a port chip opens that port's card), and on Disk
 the size of every worktree of the repos you have open.
 
-Before them, the focused agent's context (Claude Code, omp, Codex and pi): its model (`Opus 5.5`, as of its last
-reply; from 1100px with its effort, `Opus 5.5 · high`), else its name, a meter of dots for the model's window with a
-line where it compacts, and `182k / ~367k`, the tokens its last request held over that point (on a wide
-bar, `of 1M`, the window), amber from 80% of the point and red from 95%. Claude Code's point is an estimate (`~`).
-Click it for the detail: the tokens used, large, over a thin bar of the window with a tick where it compacts, and
-which setting in which file put it there; for Claude Code, a stop copies the `/autocompact` command that moves it,
-to paste in yourself.
+Before them, the focused agent's context (Claude Code, omp, Codex, pi). It shows the model as of the last reply
+(`Opus 5.5`, from 1,100 px with effort: `Opus 5.5 · high`), else the agent's name. Then a dot meter of the model's
+window, with a line where it compacts, and `182k / ~367k`: the tokens of the last request against that point (`of 1M`,
+the window, on a wide bar). Claude Code's point is an estimate (`~`). Amber from 80% of the point, red from 95% (amber
+only, for an estimate). Click it for the details: the tokens used, large, over a thin bar of the window, a tick where it
+compacts, and which setting in which file put it there.
 
 ### Theme
 
@@ -416,7 +413,7 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 
 | Path | What |
 |---|---|
-| `mods/agent-graph`, `pr-review`, `skills`, `usage`, `excalidraw` | the side panels |
+| `mods/agent-graph`, `pr-review` (Git), `skills`, `usage`, `excalidraw` | the side panels |
 | `mods/side`, `side-chats` | side chats beside an agent, and their rows in the sidebar |
 | `mods/inbox`, `spaces-plus`, `ports`, `emergence-brand` | the sidebar, and its top row |
 | `mods/port-card` | a port's card |
