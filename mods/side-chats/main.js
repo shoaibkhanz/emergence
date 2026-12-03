@@ -12,6 +12,7 @@ import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H } from "./lib.js";
+import { show as showSlot } from "./slots.js"; // shared/slots.js: the Side panel shows a slot the same way
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 const FOCUS_CHECK_MS = 250; // no blur event: the cursor ring follows the keyboard by polling is_focused
@@ -24,14 +25,7 @@ function back() {
   if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
 }
 
-// A copy of mods/side/main.js show(slot) with focus, kept identical: the slot in the panel's Side view.
-function show(slot) {
-  run("layout.show", { id: "panel" });
-  run("layout.select", { stack: "panel-body", child: "side" });
-  run("layout.select", { stack: "side-slots", child: slot });
-  run("layout.show", { id: "side-slots" });
-  run("pane.focus", { terminal: slot });
-}
+const show = (slot) => showSlot(run, slot);
 
 export default class SideChats extends View {
   init(_props, cx) {
