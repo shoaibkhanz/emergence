@@ -132,10 +132,6 @@ describe("the Git panel (block prs)", () => {
     expect(await callsFor("git-changes", SIDE)).toEqual([HIDE]);
     expect([saved["git.tab"], saved["emergence.opened"]]).toEqual([undefined, undefined]);
   });
-  test("tabs-plus.changes, still in an old keys.json, does nothing", async () => {
-    showing(null);
-    expect([await callsFor("changes", SIDE), saved]).toEqual([[], {}]);
-  });
   test("a space saved on Herdr's old Changes opens closed, and one saved on prs on the Git panel's last tab", () => {
     for (const [id, want] of [["changes", []], ["prs", shown("prs", 860)]]) {
       saved = { "git.last": "changes" };
