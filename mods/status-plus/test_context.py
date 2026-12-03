@@ -118,22 +118,16 @@ class PointTest(unittest.TestCase):
         self.assertIsNone(context.omp_window(tempfile.mkdtemp(), "anthropic", "claude-opus-5-5"))  # no models.db
 
 
-def compact(path, records):  # Codex writes its rollouts without spaces
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records))
-
-
 def codex_rollout(path, total=305713, window=475000, source="cli"):
     info = {"last_token_usage": {"input_tokens": total - 148, "output_tokens": 148, "total_tokens": total}}
     if window:
         info["model_context_window"] = window
-    compact(path, [{"type": "session_meta", "payload": {"source": source, "base_instructions": {"text": SECRET}}},
-                   {"type": "turn_context", "payload": {"model": "gpt-6.2-sol", "cwd": SECRET}},
-                   {"type": "event_msg", "payload": {"type": "token_count", "info": {**info, "last_token_usage": {"total_tokens": 9}}}},
-                   {"type": "response_item", "payload": {"type": "message", "content": SECRET}},
-                   {"type": "event_msg", "payload": {"type": "token_count", "info": info}},
-                   {"type": "event_msg", "payload": {"type": "token_count", "info": None, "rate_limits": {}}}])
+    jl(path, [{"type": "session_meta", "payload": {"source": source, "base_instructions": {"text": SECRET}}},
+          {"type": "turn_context", "payload": {"model": "gpt-6.2-sol", "cwd": SECRET}},
+          {"type": "event_msg", "payload": {"type": "token_count", "info": {**info, "last_token_usage": {"total_tokens": 9}}}},
+          {"type": "response_item", "payload": {"type": "message", "content": SECRET}},
+          {"type": "event_msg", "payload": {"type": "token_count", "info": info}},
+          {"type": "event_msg", "payload": {"type": "token_count", "info": None, "rate_limits": {}}}])
 
 
 def pi_turn(total, stop="stop"):

@@ -188,10 +188,11 @@ def codex_scan(path: str, chunk: int = CHUNK, limit: int = LIMIT) -> tuple:
         if used is None and p.get("type") == "token_count":
             info = _dict(p, "info")
             n = _dict(info, "last_token_usage").get("total_tokens")
-            used, window = (n, info.get("model_context_window")) if isinstance(n, int) and n > 0 else (None, None)
+            w = info.get("model_context_window")
+            used, window = (n, w if isinstance(w, int) else None) if isinstance(n, int) and n > 0 else (None, None)
         elif used is not None and o.get("type") == "turn_context":
-            return used, p.get("model") if isinstance(p.get("model"), str) else None, window if isinstance(window, int) else None
-    return used, None, window if isinstance(window, int) else None
+            return used, p.get("model") if isinstance(p.get("model"), str) else None, window
+    return used, None, window
 
 
 def codex_window(home: str, model) -> int | None:
@@ -225,9 +226,7 @@ def codex_point(home: str, cwd, window) -> tuple:
     cap, limit = window * 9 // 10, codex_limit(home, cwd)
     if limit is None:
         return cap, "Codex's default, 90% of the window"
-    if limit > cap:
-        return cap, f"model_auto_compact_token_limit {limit // 1000}k, capped at 90% of the window"
-    return limit, f"model_auto_compact_token_limit {limit // 1000}k"
+    return min(limit, cap), f"model_auto_compact_token_limit {limit // 1000}k" + (", capped at 90% of the window" if limit > cap else "")
 
 
 def codex_main(path: str) -> bool:
@@ -247,9 +246,9 @@ def codex_locate(req: dict, env) -> dict:
     code, out = env.run(["lsof", "-nP", "-Fn", "-p", pids]) if pids else (1, "")
     if code != 0:
         return {"error": {"code": "not-found", "message": "couldn't list the files open in this pane"}}
-    files = {line[1:] for line in out.splitlines()
-             if line.startswith("n") and re.fullmatch(r"rollout-.*\.jsonl", os.path.basename(line[1:]))}
-    mains = sorted(f for f in files if codex_main(f))
+    files = [line[1:] for line in out.splitlines()
+             if line.startswith("n") and os.path.basename(line).startswith("rollout-") and line.endswith(".jsonl")]
+    mains = sorted(set(f for f in files if codex_main(f)))
     if len(mains) != 1:
         return {"error": {"code": "not-found", "message": "several Codex sessions open in this pane" if mains else
                           "no Codex session file open in this pane"}}
@@ -291,7 +290,7 @@ def pi_point(home: str, cwd, window) -> tuple:
     if not window:
         return None, "no window for this model in pi's model list"
     r = c.get("reserveTokens")
-    if isinstance(r, int) and not isinstance(r, bool):
+    if isinstance(r, int):
         return window - r, f"compaction.reserveTokens {r // 1000}k"
     return window - PI_RESERVE, f"pi's default, {PI_RESERVE // 1000}k below the window"
 
@@ -326,12 +325,15 @@ def read(req: dict, env) -> dict:
     if h == "claude":
         window = claude_window(env.home, model)
         point, why = claude_point(env.home, model, used, window)
-    elif h == "codex":
+    if h == "codex":
         window = window or codex_window(env.home, model)
         point, why = codex_point(env.home, req.get("cwd"), window)
-    else:
-        window = (omp_window(env.home, *model[:2]) if h == "omp" else pi_window(pi_models(), *model[:2])) if model else None
-        point, why = omp_point(env.home, window) if h == "omp" else pi_point(env.home, req.get("cwd"), window)
+    if h == "omp":
+        window = omp_window(env.home, *model[:2]) if model else None
+        point, why = omp_point(env.home, window)
+    if h == "pi":
+        window = pi_window(pi_models(), *model[:2]) if model else None
+        point, why = pi_point(env.home, req.get("cwd"), window)
     return {"harness": h, "model": name if isinstance(name, str) else None, "used": used, "point": point,
             "window": window, "estimate": h == "claude", "source": why}
 
