@@ -25,6 +25,7 @@ function headerFit(s, d, pr, room, texts) {
   const top = textW(`#${s.entry}`, 13) + 8 + TITLE_FLOOR + 8 + CHIP + health.reduce((n, h) => n + 8 + 16 + textW(h.words, 12), 0);
   return { health: top <= col, line: Math.max(...texts.filter(Boolean).map(pillW)) <= col - 16 - author };
 }
+const RAIL_ROOM = 280 + 260 + 500; // the list, the file tree and a readable diff
 const NOT_HERE = "This branch isn't on this computer.", BEHIND = "This branch here is behind the pull request. Fetch it to see the newest commit.";
 
 export const prView = {
@@ -65,6 +66,11 @@ export const prView = {
     if (d) d.view = s.level = "diff";
   },
 
+  // The PR list beside an open PR: in a panel by its width (from RAIL_ROOM there's room for the list, the files and the
+  // diff), in a window always, until ⌘\ or its button is pressed, then by the press.
+  railOn() { return this.railOpen ?? (!this.panel || (this.width ?? Infinity) >= RAIL_ROOM); },
+  toggleRail() { this.railOpen = !this.railOn(); },
+
   // ---- main: entry header, files, diff ----
 
   // The selected entry's diff state, PR, files, title and branch line.
@@ -94,9 +100,9 @@ export const prView = {
     const { d, local, pr, files, title, sub, quiet } = this.entryInfo(s);
     const side = !bare && this.side();
     const treeOn = side ? this.filesOpen : !bare && d.view !== "diff";
-    const railBtn = this.iconBtn("rail-toggle", this.railOpen ? "panel-left-close" : "panel-left-open", this.railOpen ? "Hide pull requests  ⌘\\" : "Show pull requests  ⌘\\", () => (this.railOpen = !this.railOpen));
+    const rail = this.railOn(), railBtn = this.iconBtn("rail-toggle", rail ? "panel-left-close" : "panel-left-open", rail ? "Hide pull requests  ⌘\\" : "Show pull requests  ⌘\\", () => this.toggleRail());
     // the room the header has: the panel less the 281px list beside it
-    const room = (this.width ?? Infinity) - (this.railOpen && !bare ? 281 : 0), compact = !this.narrow && room < TIGHT;
+    const room = (this.width ?? Infinity) - (rail && !bare ? 281 : 0), compact = !this.narrow && room < TIGHT;
     const nFiles = `${files.length} file${files.length === 1 ? "" : "s"}`, seen = this.viewedOf(s, d);
     const fit = local ? null : headerFit(s, d, pr, room, ["Compare branches", nFiles, seen && `${seen.viewed} of ${seen.of} files viewed`,
       d.talk && `${d.talk.length - 1} comments`, d.commits?.length && `${d.commits.length} commits`]);

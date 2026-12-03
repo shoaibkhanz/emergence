@@ -14,9 +14,11 @@ const THREAD = { "api graphql": { data: { repository: { pullRequest: { headRefOi
   comments: { nodes: [] }, reviews: { nodes: [] }, reviewThreads: { nodes: [{ id: "t1", path: "a.js", diffSide: "RIGHT", line: 2, comments: { nodes: [note] } }] } } } } } };
 
 // PR 7 opened at Full size (1147), so no file was ever clicked in its tree (d.view unset), then what's half-written on it.
+// ⌘\ twice (hidden, shown) holds the list open at every width: with nothing pressed it hides under 1040 (pr-rail.test.js).
 async function opened(write) {
   await go({ width: 1147, gh: { ...ONE_COMMIT, ...THREAD } });
   await press("rail-1");
+  for (let i = 0; i < 2; i++) key("\\", { platform: true });
   view.diffH = 2000;
   write();
   await show();
