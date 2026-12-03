@@ -118,6 +118,150 @@ class PointTest(unittest.TestCase):
         self.assertIsNone(context.omp_window(tempfile.mkdtemp(), "anthropic", "claude-opus-5-5"))  # no models.db
 
 
+def compact(path, records):  # Codex writes its rollouts without spaces
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records))
+
+
+def codex_rollout(path, total=305713, window=475000, source="cli"):
+    info = {"last_token_usage": {"input_tokens": total - 148, "output_tokens": 148, "total_tokens": total}}
+    if window:
+        info["model_context_window"] = window
+    compact(path, [{"type": "session_meta", "payload": {"source": source, "base_instructions": {"text": SECRET}}},
+                   {"type": "turn_context", "payload": {"model": "gpt-6.2-sol", "cwd": SECRET}},
+                   {"type": "event_msg", "payload": {"type": "token_count", "info": {**info, "last_token_usage": {"total_tokens": 9}}}},
+                   {"type": "response_item", "payload": {"type": "message", "content": SECRET}},
+                   {"type": "event_msg", "payload": {"type": "token_count", "info": info}},
+                   {"type": "event_msg", "payload": {"type": "token_count", "info": None, "rate_limits": {}}}])
+
+
+def pi_turn(total, stop="stop"):
+    return {"type": "message", "message": {"role": "assistant", "provider": "openai-codex", "model": "gpt-5.5", "stopReason": stop,
+                                           "content": [{"type": "text", "text": SECRET}], "usage": {"totalTokens": total}}}
+
+
+PI_MODELS = """export const MODELS = {
+    "openai": {
+        "gpt-5.5": {
+            id: "gpt-5.5",
+            contextWindow: 400000,
+        },
+    },
+    "openai-codex": {
+        "gpt-5.4": {
+            id: "gpt-5.4",
+        },
+        "gpt-5.5": {
+            id: "gpt-5.5",
+            contextWindow: 272000,
+        },
+    },
+};
+"""
+
+
+class CodexTest(unittest.TestCase):
+    def setUp(self):
+        self.home, self.cwd = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.f = os.path.join(self.home, ".codex", "sessions", "2026", "12", "03", "rollout-x.jsonl")
+
+    def config(self, folder, text):
+        os.makedirs(os.path.join(folder, ".codex"), exist_ok=True)
+        with open(os.path.join(folder, ".codex", "config.toml"), "w") as f:
+            f.write(text)
+
+    def test_used_window_and_model_from_the_last_token_count(self):
+        codex_rollout(self.f)
+        self.assertEqual(context.codex_scan(self.f, chunk=64), (305713, "gpt-6.2-sol", 475000))
+
+    def test_window_from_the_model_list_when_the_session_has_none(self):
+        jl(os.path.join(self.home, ".codex", "models_cache.json"),
+           [{"models": [{"slug": "gpt-6.2-sol", "context_window": 500000, "effective_context_window_percent": 95}]}])
+        self.assertEqual(context.codex_window(self.home, "gpt-6.2-sol"), 475000)
+        self.assertIsNone(context.codex_window(self.home, "other"))
+
+    def test_point_is_the_default_without_the_key(self):
+        self.config(self.home, f'model = "{SECRET}"\n')
+        self.assertEqual(context.codex_point(self.home, self.cwd, 475000), (427500, "Codex's default, 90% of the window"))
+        self.assertEqual(context.codex_point(self.home, self.cwd, None)[0], None)
+
+    def test_point_from_the_key_capped_at_90_percent_project_first(self):
+        self.config(self.home, f'api = "{SECRET}"\nmodel_auto_compact_token_limit = 300_000\n[profiles.x]\nmodel_auto_compact_token_limit = 1\n')
+        self.assertEqual(context.codex_point(self.home, self.cwd, 475000), (300000, "model_auto_compact_token_limit 300k"))
+        self.config(self.cwd, "[profiles.y]\nmodel_auto_compact_token_limit = 2\n")  # only in a table: not this one
+        self.assertEqual(context.codex_point(self.home, self.cwd, 475000)[0], 300000)
+        self.config(self.cwd, "model_auto_compact_token_limit = 450000 # more than 90%\n")
+        self.assertEqual(context.codex_point(self.home, self.cwd, 475000),
+                         (427500, "model_auto_compact_token_limit 450k, capped at 90% of the window"))
+
+    def test_locate_is_the_main_rollout_its_process_holds_open(self):
+        sub = os.path.join(os.path.dirname(self.f), "rollout-sub.jsonl")
+        codex_rollout(self.f)
+        codex_rollout(sub, source={"subagent": {"thread_spawn": {}}})
+        lsof = f"p300\nfcwd\nn{self.cwd}\nf23\nn{sub}\np301\nf24\nn{self.f}\nf25\nn/dev/ttys009\n"
+        calls = []
+        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (0, lsof),
+                       procs=lambda pid: [side.Proc(300, ["codex"]), side.Proc(301, ["codex"])])
+        self.assertEqual(context.codex_locate({"pid": 300}, env)["session"]["file"], self.f)
+        self.assertEqual(calls, [["lsof", "-nP", "-Fn", "-p", "300,301"]])
+        env = side.Env(home=self.home, run=lambda argv: (0, "p300\nfcwd\nn/\n"), procs=lambda pid: [side.Proc(300, ["codex"])])
+        self.assertEqual(context.codex_locate({"pid": 300}, env), {"error": {"code": "not-found", "message": "no Codex session file open in this pane"}})
+
+    def test_read_end_to_end_prints_only_numbers_and_names(self):
+        codex_rollout(self.f)
+        self.config(self.home, f'token = "{SECRET}"\n')
+        env = side.Env(home=self.home, run=lambda argv: (0, f"p300\nf9\nn{self.f}\n"), procs=lambda pid: [side.Proc(300, ["codex"])])
+        out = context.read({"harness": "codex", "pid": 300, "cwd": self.cwd}, env)
+        self.assertEqual(out, {"harness": "codex", "model": "gpt-6.2-sol", "used": 305713, "point": 427500, "window": 475000,
+                               "estimate": False, "source": "Codex's default, 90% of the window"})
+
+
+class PiTest(unittest.TestCase):
+    def setUp(self):
+        self.home, self.cwd = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.models = os.path.join(self.home, "models.generated.js")
+        with open(self.models, "w") as f:
+            f.write(PI_MODELS)
+
+    def settings(self, path, s):
+        jl(path, [{**s, "apiKey": SECRET}])
+
+    def test_used_is_the_last_finished_assistant_record(self):
+        f = os.path.join(self.home, "s.jsonl")
+        jl(f, [pi_turn(71347), {"type": "compaction", "tokensBefore": 71347, "summary": SECRET}, pi_turn(5, stop="aborted"),
+               {"type": "message", "message": {"role": "toolResult", "content": SECRET}}])
+        self.assertEqual(context.scan(f, "pi"), (71347, ["openai-codex", "gpt-5.5"]))
+
+    def test_window_from_the_providers_block_of_pis_model_list(self):
+        self.assertEqual(context.pi_window(self.models, "openai-codex", "gpt-5.5"), 272000)
+        self.assertIsNone(context.pi_window(self.models, "openai-codex", "gpt-5.4"))  # no window: never the next model's
+        self.assertIsNone(context.pi_window(None, "openai-codex", "gpt-5.5"))
+
+    def test_point_default_custom_reserve_and_off(self):
+        self.assertEqual(context.pi_point(self.home, self.cwd, 272000), (255616, "pi's default, 16k below the window"))
+        self.settings(os.path.join(self.home, ".pi", "agent", "settings.json"), {"compaction": {"reserveTokens": 30000}})
+        self.assertEqual(context.pi_point(self.home, self.cwd, 272000), (242000, "compaction.reserveTokens 30k"))
+        self.settings(os.path.join(self.cwd, ".pi", "settings.json"), {"compaction": {"reserveTokens": 50000}})
+        self.assertEqual(context.pi_point(self.home, self.cwd, 272000)[0], 222000)
+        self.settings(os.path.join(self.cwd, ".pi", "settings.json"), {"compaction": {"enabled": False}})
+        self.assertEqual(context.pi_point(self.home, self.cwd, 272000), (None, "compaction is off (compaction.enabled: false)"))
+        self.assertEqual(context.pi_point(self.home, self.cwd, None)[0], None)
+
+    def test_read_needs_the_exact_session_never_the_newest_in_its_folder(self):
+        folder = os.path.join(self.home, ".pi", "agent", "sessions", "--" + self.cwd.strip("/").replace("/", "-") + "--")
+        jl(os.path.join(folder, "2026-12-03_abc.jsonl"), [pi_turn(71347)])
+        env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["pi"])])
+        self.assertEqual(context.read({"harness": "pi", "pid": 300, "cwd": self.cwd}, env),
+                         {"harness": "pi", "error": "its session isn't certain (newest in folder): pi names it only when started with --session"})
+        env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["pi", "--session", "abc"])])
+        self.settings(os.path.join(self.home, ".pi", "agent", "settings.json"), {})
+        out = context.read({"harness": "pi", "pid": 300, "cwd": self.cwd}, env)
+        self.assertEqual({k: out[k] for k in ("harness", "model", "used", "estimate")},
+                         {"harness": "pi", "model": "gpt-5.5", "used": 71347, "estimate": False})
+        self.assertNotIn(SECRET, json.dumps(out))
+
+
 class ReadTest(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
@@ -135,7 +279,7 @@ class ReadTest(unittest.TestCase):
     def test_not_found_gives_the_adapters_reason(self):
         out = context.read({"harness": "omp", "pid": 1}, self.env)
         self.assertEqual(out, {"harness": "omp", "error": "no ~/.omp/agent/terminal-sessions/<tty> for this pane"})
-        self.assertEqual(context.read({"harness": "codex", "pid": 1}, self.env)["error"], "not read for this agent")
+        self.assertEqual(context.read({"harness": "opencode", "pid": 1}, self.env)["error"], "not read for this agent")
 
     def test_command_line_finds_sides_adapters(self):
         r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "context.py"), "--json", json.dumps({"harness": "claude", "pid": 999999999})],

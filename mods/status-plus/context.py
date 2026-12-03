@@ -1,8 +1,9 @@
 """The focused agent's context, for the status bar: the tokens its last request held, and where it compacts.
 
 `python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, used, point, window,
-estimate, source} or {harness, error}. Claude Code and omp only. The session is found by side's adapters (mods/side); its file
-is read backwards from the end, at most LIMIT bytes, and only numbers and the model id leave this file.
+estimate, source} or {harness, error}. Claude Code, omp, Codex and pi. The session is found exactly or not at all: by side's
+adapters (mods/side), and Codex's by the rollout its process holds open. Its file is read backwards from the end, at most
+LIMIT bytes, and only numbers and the model id leave this file.
 """
 from __future__ import annotations  # stock macOS python3 is 3.9
 
@@ -10,6 +11,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import urllib.request
@@ -22,7 +24,9 @@ LIMIT = 4 << 20  # the last usage record has been seen 380 KB from the end; sing
 BUFFER = 33_000  # Claude Code compacts this far below its window
 DEFAULT_AUTO = 400_000  # Claude Code's documented default: a 1M window compacts near 400K, a 200K one at 200K
 CLAUDE_USAGE = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"compaction"')}
+KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"compaction"'), "pi": (b'"usage"',),
+        "codex": (b"token_count", b"turn_context")}
+PI_RESERVE = 16384  # pi's default compaction.reserveTokens
 
 
 def backwards(path: str, chunk: int = CHUNK, limit: int = LIMIT):
@@ -67,10 +71,22 @@ def omp_record(o: dict):
     return ("request", n, [m.get("provider"), m.get("model")]) if isinstance(n, int) and n > 0 else None
 
 
+def pi_record(o: dict):
+    """pi's compaction entry has no size after it, so it's passed over: the last request's figure stands until the next."""
+    m = _dict(o, "message")
+    if o.get("type") != "message" or m.get("role") != "assistant" or m.get("stopReason") in ("aborted", "error"):
+        return None
+    n = _dict(m, "usage").get("totalTokens")
+    return ("request", n, [m.get("provider"), m.get("model")]) if isinstance(n, int) and n > 0 else None
+
+
+RECORDS = {"claude": claude_record, "omp": omp_record, "pi": pi_record}
+
+
 def scan(path: str, harness: str, chunk: int = CHUNK, limit: int = LIMIT) -> tuple:
     """(used, model): the last request's tokens, or the size after a compaction that came after it; the model of that
     last request either way. (None, None) when neither is within the limit."""
-    record, keys = (claude_record if harness == "claude" else omp_record), KEYS[harness]
+    record, keys = RECORDS[harness], KEYS[harness]
     used, compacted = None, False
     for line in backwards(path, chunk, limit):
         if not any(k in line for k in keys):
@@ -157,29 +173,165 @@ def omp_point(home: str, window) -> tuple:
     return window - max(window * 15 // 100, 16384), "omp's default, 15% below the window"
 
 
+def codex_scan(path: str, chunk: int = CHUNK, limit: int = LIMIT) -> tuple:
+    """(used, model, window): the last token_count that has usage (some carry only rate limits), the model of the turn
+    it's in, and its window. Each None when it isn't within the limit."""
+    used = window = None
+    for line in backwards(path, chunk, limit):
+        if not any(k in line for k in KEYS["codex"]):
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        p = _dict(o, "payload") if isinstance(o, dict) else {}
+        if used is None and p.get("type") == "token_count":
+            info = _dict(p, "info")
+            n = _dict(info, "last_token_usage").get("total_tokens")
+            used, window = (n, info.get("model_context_window")) if isinstance(n, int) and n > 0 else (None, None)
+        elif used is not None and o.get("type") == "turn_context":
+            return used, p.get("model") if isinstance(p.get("model"), str) else None, window if isinstance(window, int) else None
+    return used, None, window if isinstance(window, int) else None
+
+
+def codex_window(home: str, model) -> int | None:
+    """The window as Codex counts it (its share of the model's), from Codex's model list, or None."""
+    for m in _json(os.path.join(home, ".codex", "models_cache.json")).get("models") or []:
+        if isinstance(m, dict) and m.get("slug") == model:
+            w, pct = m.get("context_window"), m.get("effective_context_window_percent")
+            return w * pct // 100 if isinstance(w, int) and isinstance(pct, int) else None
+    return None
+
+
+def codex_limit(home: str, cwd) -> int | None:
+    """model_auto_compact_token_limit from the project's .codex/config.toml, else ~/.codex/config.toml: that key only,
+    and only above the file's first [table]."""
+    for f in ([os.path.join(cwd, ".codex", "config.toml")] if cwd else []) + [os.path.join(home, ".codex", "config.toml")]:
+        try:
+            with open(f, encoding="utf-8") as fh:
+                top = re.split(r"^[ \t]*\[", fh.read(), maxsplit=1, flags=re.M)[0]
+        except (OSError, ValueError):
+            continue
+        m = re.search(r"^[ \t]*model_auto_compact_token_limit[ \t]*=[ \t]*(\d[\d_]*)[ \t]*(?:#.*)?$", top, re.M)
+        if m:
+            return int(m.group(1).replace("_", ""))
+    return None
+
+
+def codex_point(home: str, cwd, window) -> tuple:
+    """(point, source): where Codex compacts, exactly: model_auto_compact_token_limit, at most 90% of the window."""
+    if not window:
+        return None, "no window in its session or ~/.codex/models_cache.json"
+    cap, limit = window * 9 // 10, codex_limit(home, cwd)
+    if limit is None:
+        return cap, "Codex's default, 90% of the window"
+    if limit > cap:
+        return cap, f"model_auto_compact_token_limit {limit // 1000}k, capped at 90% of the window"
+    return limit, f"model_auto_compact_token_limit {limit // 1000}k"
+
+
+def codex_main(path: str) -> bool:
+    """Whether a rollout is a top-level session: its session_meta's source names no sub-agent."""
+    try:
+        with open(path, "rb") as f:
+            o = json.loads(f.readline())
+    except (OSError, ValueError):
+        return False
+    source = _dict(o, "payload").get("source") if isinstance(o, dict) else None
+    return not (isinstance(source, dict) and "subagent" in source)
+
+
+def codex_locate(req: dict, env) -> dict:
+    """The rollout file a Codex in this pane holds open, past its sub-agents' (side has no Codex adapter yet)."""
+    pids = ",".join(str(p.pid) for p in env.procs(int(req.get("pid") or 0)))
+    code, out = env.run(["lsof", "-nP", "-Fn", "-p", pids]) if pids else (1, "")
+    if code != 0:
+        return {"error": {"code": "not-found", "message": "couldn't list the files open in this pane"}}
+    files = {line[1:] for line in out.splitlines()
+             if line.startswith("n") and re.fullmatch(r"rollout-.*\.jsonl", os.path.basename(line[1:]))}
+    mains = sorted(f for f in files if codex_main(f))
+    if len(mains) != 1:
+        return {"error": {"code": "not-found", "message": "several Codex sessions open in this pane" if mains else
+                          "no Codex session file open in this pane"}}
+    return {"session": {"harness": "codex", "file": mains[0]}, "confidence": "exact", "why": "held open by its process"}
+
+
+def pi_models() -> str | None:
+    """pi-ai's generated model list for the pi on PATH: the copy pi loads, its own node_modules first."""
+    pi = shutil.which("pi")
+    pkg = pi and os.path.dirname(os.path.dirname(os.path.realpath(pi)))  # <package>/dist/cli.js
+    hits = pkg and (glob.glob(os.path.join(pkg, "node_modules", "*", "pi-ai", "dist", "models.generated.js"))
+                    + glob.glob(os.path.join(os.path.dirname(pkg), "pi-ai", "dist", "models.generated.js")))
+    return hits[0] if hits else None
+
+
+def pi_window(path, provider, model) -> int | None:
+    """contextWindow from pi-ai's generated model list, a JS file in a fixed layout: providers at 4 spaces, their
+    models at 8, the models' fields at 12. None when the layout or the model isn't there."""
+    if not (path and isinstance(provider, str) and isinstance(model, str)):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, ValueError):
+        return None
+    block = re.search(rf'^ {{4}}"{re.escape(provider)}": \{{\n(.*?)^ {{4}}\}}', text, re.M | re.S)
+    entry = block and re.search(rf'^ {{8}}"{re.escape(model)}": \{{\n(.*?)^ {{8}}\}}', block.group(1), re.M | re.S)
+    m = entry and re.search(r"^ {12}contextWindow: (\d+),", entry.group(1), re.M)
+    return int(m.group(1)) if m else None
+
+
+def pi_point(home: str, cwd, window) -> tuple:
+    """(point, source): where pi compacts, exactly: window − compaction.reserveTokens, from ~/.pi/agent/settings.json
+    with <project>/.pi/settings.json's keys over it. (None, why) when compaction is off."""
+    files = [os.path.join(home, ".pi", "agent", "settings.json")] + ([os.path.join(cwd, ".pi", "settings.json")] if cwd else [])
+    c = {k: v for f in files for k, v in _dict(_json(f), "compaction").items()}
+    if c.get("enabled") is False:
+        return None, "compaction is off (compaction.enabled: false)"
+    if not window:
+        return None, "no window for this model in pi's model list"
+    r = c.get("reserveTokens")
+    if isinstance(r, int) and not isinstance(r, bool):
+        return window - r, f"compaction.reserveTokens {r // 1000}k"
+    return window - PI_RESERVE, f"pi's default, {PI_RESERVE // 1000}k below the window"
+
+
+def session_file(h: str, req: dict, env) -> tuple:
+    """(the pane's session file, None), or (None, why) when it isn't found exactly."""
+    found = codex_locate(req, env) if h == "codex" else \
+        side.handle("locate", {"harness": h, "pid": req.get("pid"), "cwd": req.get("cwd")}, env)
+    err = found.get("error")
+    if err:
+        return None, "couldn't look up its session" if err.get("code") == "internal" else err.get("message")
+    if found.get("confidence") != "exact":
+        return None, f"its session isn't certain ({found.get('why')}): pi names it only when started with --session"
+    s = found["session"]
+    return s.get("file") or (glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{s.get('id')}.jsonl")) or [None])[0], None
+
+
 def read(req: dict, env) -> dict:
     h = req.get("harness")
     if h not in KEYS:
         return {"harness": h, "error": "not read for this agent"}
-    found = side.handle("locate", {"harness": h, "pid": req.get("pid"), "cwd": req.get("cwd")}, env)
-    err = found.get("error")
-    if err:
-        return {"harness": h, "error": "couldn't look up its session" if err.get("code") == "internal" else err.get("message")}
-    s = found["session"]
-    path = s.get("file") or (glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{s.get('id')}.jsonl")) or [None])[0]
     try:
-        used, model = scan(path, h)
-    except (OSError, TypeError):
+        path, err = session_file(h, req, env)
+        if err:
+            return {"harness": h, "error": err}
+        used, model, window = codex_scan(path) if h == "codex" else (*scan(path, h), None)
+    except (OSError, TypeError, ValueError):
         return {"harness": h, "error": "couldn't read its session"}
     if not isinstance(used, int):
         return {"harness": h, "error": f"no usage in the last {LIMIT >> 20} MB of its session"}
+    name = model if isinstance(model, str) or model is None else model[1]
     if h == "claude":
-        name, window = model, claude_window(env.home, model)
+        window = claude_window(env.home, model)
         point, why = claude_point(env.home, model, used, window)
+    elif h == "codex":
+        window = window or codex_window(env.home, model)
+        point, why = codex_point(env.home, req.get("cwd"), window)
     else:
-        provider, name = (model or [None, None])[:2]
-        window = omp_window(env.home, provider, name)
-        point, why = omp_point(env.home, window)
+        window = (omp_window(env.home, *model[:2]) if h == "omp" else pi_window(pi_models(), *model[:2])) if model else None
+        point, why = omp_point(env.home, window) if h == "omp" else pi_point(env.home, req.get("cwd"), window)
     return {"harness": h, "model": name if isinstance(name, str) else None, "used": used, "point": point,
             "window": window, "estimate": h == "claude", "source": why}
 
