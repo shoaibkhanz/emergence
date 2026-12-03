@@ -325,7 +325,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Drag a card to move it, empty space to pan; R resets the layout.
   - The wheel zooms, a trackpad scroll pans, ⌘-scroll zooms. The − / % / + control sits bottom-right, and the % fits.
   - A narrow panel shows the same tree as a list (indented rows, the same numbers, ▸/▾ to fold). Claude Code and omp rows
-    add the bar's meter (2 × 8 dots), share of the point and levels, and a longer tooltip: `context.py --sessions`
+    add the bar's meter (2 × 8 dots), share of the point and levels: `context.py --sessions`
     on the sessions `subagents.py` found, at most every 10 s while the list shows.
   - Keys: ↑/↓ select a card (worktrees and history cards too), ←/→ fold / open the selected one, A switches Active |
     All, ↵ focuses an agent (on a worktree or history card: folds it), F fits, R resets.
