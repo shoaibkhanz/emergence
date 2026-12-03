@@ -15,7 +15,8 @@ is() { [ "$(val "$1" "$2" "$3")" = "$4" ] || fail "$(basename "$1") $2 $3 is $(v
 mkdir "$t/bin" "$t/src"
 printf '#!/bin/sh\necho "$*" >> "%s/herdr.log"\nif [ "$1" = status ]; then echo \047  "layout": "emergence",\047; fi\n' "$t" > "$t/bin/herdr-app"
 chmod +x "$t/bin/herdr-app"
-export PATH="$t/bin:$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$t/gitconfig" EMERGENCE_UPDATE=1 CLAUDE_SKILLS_DIR="$t/claude skills"
+unset "${!GIT_@}"; mkdir "$t/home" # no Git setting of yours reaches the test, and Git's own files go in its temp home
+export PATH="$t/bin:$PATH" HOME="$t/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$t/gitconfig" EMERGENCE_UPDATE=1 CLAUDE_SKILLS_DIR="$t/claude skills"
 unset EMERGENCE_DIR HERDR_APP_HOME
 git config --global user.name test; git config --global user.email test@example.com
 git config --global init.defaultBranch main; git config --global advice.detachedHead false
@@ -92,6 +93,14 @@ for action in tabs-plus.thinner space.next; do
 done
 is "$t/tabs-plus.thinner/keys.json" layout:emergence cmd-alt-b -
 is "$t/space.next/keys.json" layout:emergence cmd-alt-b space.next
+
+# 4c. cmd-shift-g opened Herdr's Changes until it left the layout: now it opens the Git panel's; one of their own stays.
+for action in tabs-plus.changes tab.new; do
+  mkdir "$t/g-$action"; echo "{ \"layout:emergence\": { \"cmd-shift-g\": \"$action\" } }" > "$t/g-$action/keys.json"
+  HERDR_APP_HOME="$t/g-$action" bash "$clone/install.sh" >/dev/null 2>&1
+done
+is "$t/g-tabs-plus.changes/keys.json" layout:emergence cmd-shift-g tabs-plus.git-changes
+is "$t/g-tab.new/keys.json" layout:emergence cmd-shift-g tab.new
 
 # 5. A keys.json that isn't JSON stops the install with its name, untouched.
 echo '{ oops' > "$t/dotfiles/keys.json"

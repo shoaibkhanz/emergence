@@ -642,9 +642,10 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   ([below](#the-git-log)) and Pull requests. The panel starts on Pull requests the first time, then on the last tab picked (`shared("git.last")`); a window
   starts on the tab it was opened from, with Changes' worktree unless the pane has left it. ⌘⇧R (tabs-plus
   `gitKey`) opens the panel on Pull requests, switches to it (`shared("git.tab")`), or closes the panel if Pull
-  requests already shows. A tab keeps what it has while the other shows; only what a text box or a drag was doing ends. Keys go only to the tab that shows.
-- **Read-only.** Changes never asks Git to change anything. Herdr's own Changes (⌘⇧G, the layout's `changes` block)
-  is still how you commit, and it commits every file (`git add -A`). Changes needs no forge: it works in a repo with
+  requests already shows; ⌘⇧G (`tabs-plus.git-changes`) does the same for Changes. A tab keeps what it has while the other shows; only what a text box or a drag was doing ends. Keys go only to the tab that shows.
+- **Read-only.** Changes never asks Git to change anything. Herdr's own Changes, which commits every file
+  (`git add -A`), isn't in the layout: its block, button and ⌘⇧G went, and `install.sh` moves an old ⌘⇧G
+  (`RETIRED`) to this tab. Changes needs no forge: it works in a repo with
   no GitHub or GitLab remote, and never waits for one.
 - **What it reads.** Every command starts with `READ` (`shared/git-read.js`): no optional locks, no index refresh, no
   fsmonitor, and `safe.bareRepository=explicit`. `git rev-parse --show-toplevel` in the focused pane's folder finds

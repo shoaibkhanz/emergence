@@ -23,7 +23,7 @@ sets no theme. In the sidebar:
   - **Spaces** (`spaces-plus`), sized by the inbox (`fitSpaces`) to the height Spaces publishes in
     `shared("spaces.want")`: 31px header, 28px a row, 14px below, plus 36px for an open filter box (its results don't
     change it) and 26px a machine header once there are several. It gives way while the inbox below lacks room for
-    its content, but not below half the height the two share, never under 60px and never leaving the inbox under
+    its content, but not below half their shared height, never under 60px and never leaving the inbox under
     90px (folded: 31 and 41); before the inbox has measured, 285px at most. Rows past that scroll.
     - A row: 8px at each end and between parts, a 12px chevron slot (empty without one), a 14px `dim` icon
       (`folder-git-2` a repo, `git-branch` a worktree, else `folder`), the name (150px at most), a note, ↑/↓, "N
@@ -93,12 +93,12 @@ sets no theme. In the sidebar:
 - **Tab bar** (42px, `tabs-plus`, Herdr's tab bar): while the sidebar is hidden, a button to show it (its tooltip names
   the key) and, when any agent is blocked, a `blocked` dot and "1 needs you" / "2 need you" (runs
   `tabs-plus.attention`); the space's tabs (settled ones hidden unless shown), `+`, then
-  buttons for Files, Changes, Agents, Git, Library and Usage. When the Emergence clone is behind GitHub's `main`, an
+  buttons for Files, Agents, Git, Library and Usage. When the Emergence clone is behind GitHub's `main`, an
   "Update" chip (`accent` dot and text; "Update failed" in `blocked`) follows; clicking it pulls and reruns
   `install.sh`.
 - **Main**: the active tab's panes.
 - **Side panel** (368px, 280–4000, hidden until a button opens it; each panel keeps its own width: Agents 620, Git
-  860, Library 440, Usage 760): a stack of Files, Changes, `agent-graph`, `pr-review`, `skills`, `usage`, each with
+  860, Library 440, Usage 760): a stack of Files, `agent-graph`, `pr-review`, `skills`, `usage`, each with
   `{panel: true}`, in a 10px-radius bordered card.
 - **Status bar** (28px, `status-plus`, Herdr's `workspace-status` plus this Mac's numbers): left as Herdr's; on the
   right, before the commands hint, CPU (`–` until two samples, then the mean of the last two, 10 s), memory used/total
@@ -362,9 +362,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     (Settings → Grain, Off to 25%), fixed to the viewport); working and blocked cards are an opaque blend (`lib.js`
     `mix`). Header icon buttons have no box, as in every panel.
 - **Git panel** (`pr-review`): tabs Changes, Git log and Pull requests, on Pull requests at first, then the last picked
-  (`git.last`). ⌘⇧R (tabs-plus `gitKey`) opens it on Pull requests, switches to it, or closes it if that shows.
+  (`git.last`). ⌘⇧R and ⌘⇧G (tabs-plus `gitKey`) open it on Pull requests or Changes, switch to it, or close it if that shows.
   - Changes, read-only and with no forge: the focused pane's worktree or one from its picker, its changed files, and
-    the picked one's diff with find. Herdr's Changes (⌘⇧G) still commits, every file. Reads and limits: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-panels-changes).
+    the picked one's diff with find. Reads and limits: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-panels-changes).
   - Git log, read-only, no key or forge: Changes' worktree's repo, the newest 1,000 commits of every ref and
     worktree (Load more, to 10,000) as a tree (lane 0 the default branch, a merge a ring), a dashed row on each
     dirty worktree's HEAD (opens Changes), labels, and `bot` on agents' commits. Branch (PRs too), Author (With an
@@ -553,7 +553,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   binding for the key shadows it).
   `install.sh` drops the keys it used to add (`RETIRED`: ⌘⇧G, old ⌘⇧U, ⌘⇧M, and the panel keys in `global`) while
   they still hold its value, but only once that action's new key is theirs or free; then it adds the new ones.
-  ⌘⌥B goes at once if it's still exactly ours (`tabs-plus.thinner`), as nothing replaces it.
+  ⌘⌥B (`tabs-plus.thinner`) and ⌘⇧G's `tabs-plus.changes` (Herdr's Changes left the layout) go at once if still
+  exactly ours, as no key of ours holds their actions.
 
 ## Watch out
 
@@ -586,14 +587,14 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     already up (menu, then confirm). A 250 ms timer
     notices a lost keyboard (no blur event). Started from the terminal, nothing takes it.
   - A panel's own window or popup (skill window, PR window, Agents or Usage opened large) sets shared
-    `emergence.back` (a timestamp) in its `close()` when it goes for good (not when replaced); the side panel showing
+    `emergence.back` (a timestamp) in its `close()` on a final close (not a replacement); the visible side panel
     focuses itself on seeing a new one. Each panel reads the current value in `init`, so only later closes count.
-  - Not covered: Herdr's own dialogs (⌘⇧O worktrees, ⌘/ keys, a space's menu, a sub-agent's peek) and any dialog over
-    the Library, whose keyboard is in its search box (a handle can't see that, and the box fires no focus or blur):
+  - Not covered: Herdr's own dialogs (⌘⇧O worktrees, ⌘/ keys, a space's menu, a sub-agent's peek) and dialogs over
+    the Library, whose keyboard is in its search box (a handle can't see that: the box fires no focus or blur):
     those end in the terminal.
 - **Gotchas that bit the first build.**
   - `on_size_change` reports zoomed px: divide by `settings().zoom`.
-  - A hidden or collapsed column counts as not shown, so `<mod>.<command>` fails there (hidden, its mods still run).
+  - A hidden or collapsed column isn't shown, so `<mod>.<command>` fails there (hidden, its mods still run).
     So `nav-keys` lives in the work column, ⌘B in tabs-plus, and showing the sidebar uses shared values.
   - An invisible window takes every click: host resident mods in a 0px block.
   - `hc keys` presses keys only after ~3 s without a person's keypress (bound keys count), so nav-keys gives Neovim
