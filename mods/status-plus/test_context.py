@@ -33,6 +33,13 @@ def omp_turn(prompt, total=None):
     return {"type": "message", "message": m}
 
 
+def claude_files(home, settings, window):
+    jl(os.path.join(home, ".claude", "settings.json"), [settings])
+    cat = os.path.join(home, ".claude", "cache", "model-catalog")
+    jl(os.path.join(cat, "x-cc.badges.json"), [{"catalog": {"config": {"models": [{"id": "claude-opus-5-5"}]}}}])
+    jl(os.path.join(cat, "x-cc.json"), [{"catalog": {"config": {"models": [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": window}}]}}}])
+
+
 class ScanTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -67,21 +74,24 @@ class PointTest(unittest.TestCase):
         self.home = tempfile.mkdtemp()
 
     def claude_files(self, settings, window):
-        jl(os.path.join(self.home, ".claude", "settings.json"), [settings])
-        models = [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": window}}]
-        jl(os.path.join(self.home, ".claude", "cache", "model-catalog", "x-cc.json"), [{"catalog": {"config": {"models": models}}}])
+        claude_files(self.home, settings, window)
+
+    def test_claude_window_skips_a_catalog_entry_without_one(self):
+        self.claude_files({}, 1000000)  # x-cc.badges.json, read first, names the model with no max_input_tokens
+        self.assertEqual(context.claude_window(self.home, "claude-opus-5-5"), 1000000)
+        self.assertIsNone(context.claude_window(self.home, "claude-other"))
 
     def test_claude_estimate_from_the_setting_then_the_full_window(self):
         self.claude_files({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}, "apiKey": SECRET}, 1000000)
-        p, why = context.claude_point(self.home, "claude-opus-5-5", 182000)
+        p, why = context.claude_point(self.home, "claude-opus-5-5", 182000, 1000000)
         self.assertEqual(p, 367000)
         self.assertIn("autoCompactWindow", why)
-        self.assertEqual(context.claude_point(self.home, "claude-opus-5-5", 370000)[0], 967000)
+        self.assertEqual(context.claude_point(self.home, "claude-opus-5-5", 370000, 1000000)[0], 967000)
 
     def test_claude_default_and_unknown(self):
         self.claude_files({}, 200000)
-        self.assertEqual(context.claude_point(self.home, "claude-opus-5-5", 1000)[0], 167000)
-        self.assertIsNone(context.claude_point(self.home, "claude-other", 1000)[0])
+        self.assertEqual(context.claude_point(self.home, "claude-opus-5-5", 1000, 200000)[0], 167000)
+        self.assertIsNone(context.claude_point(self.home, "claude-other", 1000, None)[0])
 
     def omp_files(self, config):
         os.makedirs(os.path.join(self.home, ".omp", "agent"))
@@ -96,13 +106,16 @@ class PointTest(unittest.TestCase):
 
     def test_omp_threshold_and_default(self):
         self.omp_files("theme:\n  dark: x\ncompaction:\n  enabled: true\n  thresholdPercent: 20\nretry:\n  thresholdPercent: 99\n")
-        p, why = context.omp_point(self.home, ["anthropic", "claude-opus-5-5"])
+        self.assertEqual(context.omp_window(self.home, "anthropic", "claude-opus-5-5"), 872000)
+        self.assertIsNone(context.omp_window(self.home, "anthropic", "nope"))
+        p, why = context.omp_point(self.home, 872000)
         self.assertEqual(p, 174400)
         self.assertIn("thresholdPercent", why)
         with open(os.path.join(self.home, ".omp", "agent", "config.yml"), "w") as f:
             f.write("compaction:\n  enabled: true\n")
-        self.assertEqual(context.omp_point(self.home, ["anthropic", "claude-opus-5-5"])[0], 872000 - 130800)
-        self.assertIsNone(context.omp_point(self.home, ["anthropic", "nope"])[0])
+        self.assertEqual(context.omp_point(self.home, 872000)[0], 872000 - 130800)
+        self.assertIsNone(context.omp_point(self.home, None)[0])
+        self.assertIsNone(context.omp_window(tempfile.mkdtemp(), "anthropic", "claude-opus-5-5"))  # no models.db
 
 
 class ReadTest(unittest.TestCase):
@@ -113,10 +126,10 @@ class ReadTest(unittest.TestCase):
     def test_claude_end_to_end_prints_only_numbers_and_names(self):
         jl(os.path.join(self.home, ".claude", "sessions", "300.json"), [{"sessionId": "abc", "cwd": SECRET}])
         jl(os.path.join(self.home, ".claude", "projects", "p", "abc.jsonl"), [claude_turn(182000)])
-        jl(os.path.join(self.home, ".claude", "settings.json"), [{"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}, "env": {"KEY": SECRET}}])
+        claude_files(self.home, {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}, "env": {"KEY": SECRET}}, 1000000)
         out = context.read({"harness": "claude", "pid": 1, "cwd": SECRET}, self.env)
-        self.assertEqual({k: out[k] for k in ("harness", "model", "used", "point", "estimate")},
-                         {"harness": "claude", "model": "claude-opus-5-5", "used": 182000, "point": 367000, "estimate": True})
+        self.assertEqual({k: out[k] for k in ("harness", "model", "used", "point", "window", "estimate")},
+                         {"harness": "claude", "model": "claude-opus-5-5", "used": 182000, "point": 367000, "window": 1000000, "estimate": True})
         self.assertNotIn(SECRET, json.dumps(out))
 
     def test_not_found_gives_the_adapters_reason(self):

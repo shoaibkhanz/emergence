@@ -1,7 +1,7 @@
 """The focused agent's context, for the status bar: the tokens its last request held, and where it compacts.
 
-`python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, used, point, estimate,
-source} or {harness, error}. Claude Code and omp only. The session is found by side's adapters (mods/side); its file
+`python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, used, point, window,
+estimate, source} or {harness, error}. Claude Code and omp only. The session is found by side's adapters (mods/side); its file
 is read backwards from the end, at most LIMIT bytes, and only numbers and the model id leave this file.
 """
 from __future__ import annotations  # stock macOS python3 is 3.9
@@ -97,34 +97,33 @@ def _json(path: str) -> dict:
 
 
 def claude_window(home: str, model: str):
-    """The model's full window from Claude Code's model catalog cache (undocumented), or None."""
+    """The model's full window from Claude Code's model catalog cache (undocumented), or None. Some of its files name
+    the model without one."""
     for f in sorted(glob.glob(os.path.join(home, ".claude", "cache", "model-catalog", "*.json"))):
         for m in _dict(_dict(_json(f), "catalog"), "config").get("models") or []:
-            if isinstance(m, dict) and m.get("id") == model:
-                return _dict(m, "runtime").get("max_input_tokens")
+            n = isinstance(m, dict) and m.get("id") == model and _dict(m, "runtime").get("max_input_tokens")
+            if isinstance(n, int) and n > 0:
+                return n
     return None
 
 
-def claude_point(home: str, model, used: int) -> tuple:
+def claude_point(home: str, model, used: int, window) -> tuple:
     """(point, source): an estimate of where Claude Code compacts. Its autoCompactWindow (else the documented default)
     less the buffer; once used is past that, the model's full window less the buffer. (None, why) with neither."""
     s = _json(os.path.join(home, ".claude", "settings.json"))
-    window = claude_window(home, model)
     auto = _dict(_dict(s, "modelSettings"), model).get("autoCompactWindow") or s.get("autoCompactWindow")
     why = f"autoCompactWindow {auto // 1000}k, less {BUFFER // 1000}k" if isinstance(auto, int) else None
     if not why and isinstance(window, int):
-        auto, why = min(window, DEFAULT_AUTO), f"Claude Code's default for a {window // 1000}k window, less {BUFFER // 1000}k"
+        auto, why = min(window, DEFAULT_AUTO), f"Claude Code's default, less {BUFFER // 1000}k"
     if not why:
         return None, "no window known for this model"
     if used > auto - BUFFER and isinstance(window, int) and window > auto:
-        return window - BUFFER, f"the model's full {window // 1000}k window, less {BUFFER // 1000}k"
+        return window - BUFFER, f"the model's full window, less {BUFFER // 1000}k"
     return auto - BUFFER, why
 
 
 def omp_window(home: str, provider, model):
     db = os.path.join(home, ".omp", "agent", "models.db")
-    if not os.path.isfile(db):
-        return None
     try:
         con = sqlite3.connect(f"file:{urllib.request.pathname2url(db)}?mode=ro", uri=True, timeout=1)
         try:
@@ -148,16 +147,14 @@ def omp_threshold(home: str):
     return float(m.group(1)) if m else None
 
 
-def omp_point(home: str, model) -> tuple:
+def omp_point(home: str, window) -> tuple:
     """(point, source): where omp compacts, exactly: window × compaction.thresholdPercent, else omp's default."""
-    provider, mid = (model or [None, None])[:2]
-    window = omp_window(home, provider, mid)
     if not window:
         return None, "no window for this model in ~/.omp/agent/models.db"
     pct = omp_threshold(home)
     if pct:
-        return int(window * pct / 100), f"compaction.thresholdPercent {pct:g}% of a {window // 1000}k window"
-    return window - max(window * 15 // 100, 16384), f"omp's default, 15% below a {window // 1000}k window"
+        return int(window * pct / 100), f"compaction.thresholdPercent {pct:g}%"
+    return window - max(window * 15 // 100, 16384), "omp's default, 15% below the window"
 
 
 def read(req: dict, env) -> dict:
@@ -176,23 +173,16 @@ def read(req: dict, env) -> dict:
         return {"harness": h, "error": "couldn't read its session"}
     if not isinstance(used, int):
         return {"harness": h, "error": f"no usage in the last {LIMIT >> 20} MB of its session"}
-    point, why = claude_point(env.home, model, used) if h == "claude" else omp_point(env.home, model)
-    name = model if h == "claude" else (model or [None, None])[1]
+    if h == "claude":
+        name, window = model, claude_window(env.home, model)
+        point, why = claude_point(env.home, model, used, window)
+    else:
+        provider, name = (model or [None, None])[:2]
+        window = omp_window(env.home, provider, name)
+        point, why = omp_point(env.home, window)
     return {"harness": h, "model": name if isinstance(name, str) else None, "used": used, "point": point,
-            "estimate": h == "claude", "source": why}
-
-
-def main(argv: list) -> None:
-    try:
-        req = json.loads(argv[argv.index("--json") + 1])
-    except (ValueError, IndexError):
-        req = {}
-    try:
-        out = read(req if isinstance(req, dict) else {}, side.real_env())
-    except Exception:  # one answer the bar can read, never a traceback
-        out = {"harness": req.get("harness") if isinstance(req, dict) else None, "error": "couldn't read its context"}
-    print(json.dumps(out))
+            "window": window, "estimate": h == "claude", "source": why}
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env())))
