@@ -4,7 +4,7 @@ import { glyphs } from "./glyphs.js";
 export const GROUPS = [
   ["Panels", [
     [{ action: "tabs-plus.files" }, "Files: the repo's files"],
-    [{ action: "tabs-plus.changes" }, "Changes: what's changed in the repo"],
+    [{ action: "tabs-plus.git-changes" }, "Changes: what's changed in the repo, in the Git panel"],
     [{ action: "tabs-plus.graph" }, "Agents: every agent, its worktree and PR"],
     [{ action: "tabs-plus.excalidraw" }, "Excalidraw: the whiteboard, open or closed"],
     [{ action: "tabs-plus.prs" }, "Git: review pull requests and compare branches"],

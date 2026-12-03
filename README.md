@@ -116,12 +116,12 @@ first one's conversation as background. Nothing you type there reaches the origi
 ![The Git panel's Pull requests tab, in its own window](docs/images/prs.png)
 
 The Git button opens a panel with three tabs, **Changes**, **Git log** and **Pull requests**. It starts on Pull
-requests the first time, then on the tab you last used. ⌘⇧R opens it on Pull requests, switches to that tab, or closes
-the panel if that tab is already showing. The Git log has no key of its own.
+requests the first time, then on the tab you last used. ⌘⇧R opens it on Pull requests and ⌘⇧G on Changes; each
+switches to its tab, or closes the panel if that tab is already showing. The Git log has no key of its own.
 
 **Changes** shows what a worktree hasn't committed: the focused terminal's worktree, or another from the picker at the
 top (which also says who's working in each), its changed files, and the picked file's diff with find (⌘F). It's
-read-only and works without GitHub or GitLab. To commit, use Herdr's own Changes (⌘⇧G), which commits every file.
+read-only and works without GitHub or GitLab.
 
 <!-- picture: Git log -->
 
@@ -307,7 +307,7 @@ window or popup to the panel), and ctrl-h / ctrl-l move it between the terminal 
 | ⌘E | everywhere | Jump |
 | ⌘⇧/ | layout | every Emergence key (⌘/ is Herdr's) |
 | ⌘⌥, | layout | Emergence settings |
-| ⌘⇧F · ⌘⇧G · ⌘⇧A · ⌘⇧E · ⌘⇧R · ⌘⇧K · ⌘⇧U · ⌘⇧S | layout | the side panel's tabs, open or close: Files · Changes · Agents · Excalidraw · Git · Library · Usage · Side (⌘⇧R opens Git on Pull requests, or switches to it; ⌘⇧S opens it on the chat with the agent you're on, starting one if it has none; ⌘⌥/ always starts another) |
+| ⌘⇧F · ⌘⇧G · ⌘⇧A · ⌘⇧E · ⌘⇧R · ⌘⇧K · ⌘⇧U · ⌘⇧S | layout | the side panel's tabs, open or close: Files · Git's Changes · Agents · Excalidraw · Git · Library · Usage · Side (⌘⇧R opens Git on Pull requests and ⌘⇧G on Changes, or switches to that tab; ⌘⇧S opens it on the chat with the agent you're on, starting one if it has none; ⌘⌥/ always starts another) |
 | ⌘⇧I | layout | keyboard into the Inbox, shown and unfolded first if need be |
 | ⌘⇧O | layout | worktrees of this repo |
 | ⌘B | layout | hide the sidebar, or show it with the keyboard in Spaces (unless Spaces is folded) |

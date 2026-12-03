@@ -68,7 +68,7 @@ describe("the Git panel (block prs)", () => {
   beforeEach(() => {
     real = globalThis.window;
     globalThis.window = { viewport_size: () => ({ width: 2000, height: 1000 }) }; // GPUI's
-    body.children = ["files", "changes", "graph", "prs"].map((id) => ({ id }));
+    body.children = ["files", "graph", "prs"].map((id) => ({ id }));
   });
   afterEach(() => { globalThis.window = real; });
 
@@ -110,33 +110,39 @@ describe("the Git panel (block prs)", () => {
       expect([last, calls, saved["git.tab"], saved["git.last"]]).toEqual([last, on ? [HIDE] : shown("prs", 860), undefined, last]);
     }
   });
-  test("its button is Git, with Lucide's git-graph and its key in the tooltip; Herdr's Changes button is as it was", async () => {
+  test("its button is Git, with Lucide's git-graph and its key in the tooltip; Herdr's Changes has no button, even in a layout that has it", async () => {
     stand.herdr.keys = () => [{ action: "tabs-plus.prs", keys: "cmd-shift-r" }, { action: "tabs-plus.changes", keys: "cmd-shift-g" }];
+    body.children = ["files", "changes", "graph", "prs"].map((id) => ({ id }));
     showing("prs");
     const root = view().render(cx), button = (id) => byId(root, `panel-${id}`), icon = (id) => inside(button(id))[0].calls[0];
     expect([val(button("prs"), "tooltip"), words(button("prs")), icon("prs")]).toEqual(["Git (⌘⇧R)", ["Git"], ["svg", "mods/tabs-plus/git-graph.svg"]]);
-    expect([val(button("changes"), "tooltip"), icon("changes")]).toEqual(["Changes (⌘⇧G)", ["svg", "mods/changes/changes.svg"]]);
+    expect([button("files") !== undefined, button("changes")]).toEqual([true, undefined]);
     const svg = await Bun.file(new URL("./git-graph.svg", import.meta.url)).text();
     expect(svg).toContain('<circle cx="5" cy="6" r="3"/><path d="M5 9v6"/><circle cx="5" cy="18" r="3"/><path d="M12 3v18"/><circle cx="19" cy="6" r="3"/><path d="M16 15.7A9 9 0 0 0 19 9"/></svg>');
   });
-  test("tabs-plus.changes still opens and closes Herdr's own Changes, whatever the Git panel's tab", async () => {
-    for (const last of ["changes", "prs"]) for (const from of [null, "prs"]) {
+  test("tabs-plus.git-changes (⌘⇧G) opens it on Changes, switches to Changes from Pull requests, and closes it on Changes", async () => {
+    for (const [from, last, want] of [[null, "prs", shown("prs", 860)], ["files", undefined, shown("prs", 860)], ["prs", "prs", []]]) {
       saved = {};
       showing(from, last);
-      expect(await callsFor("changes", SIDE)).toEqual(shown("changes", 368));
-      expect([saved["emergence.opened"].id, saved["git.tab"], saved["git.last"]]).toEqual(["changes", undefined, last]);
-      showing("changes", last);
-      expect(await callsFor("changes", SIDE)).toEqual([HIDE]);
-      expect([saved["git.tab"], saved["git.last"]]).toEqual([undefined, last]);
+      expect(await callsFor("git-changes", SIDE)).toEqual(want);
+      expect([saved["git.tab"], saved["emergence.opened"].id]).toEqual([{ tab: "changes", at: expect.any(Number) }, "prs"]);
     }
+    saved = {};
+    showing("prs", "changes");
+    expect(await callsFor("git-changes", SIDE)).toEqual([HIDE]);
+    expect([saved["git.tab"], saved["emergence.opened"]]).toEqual([undefined, undefined]);
   });
-  test("a space saved on changes opens on Herdr's own, and one saved on prs on the Git panel's last tab", () => {
-    for (const [id, px] of [["changes", 368], ["prs", 860]]) {
+  test("tabs-plus.changes, still in an old keys.json, does nothing", async () => {
+    showing(null);
+    expect([await callsFor("changes", SIDE), saved]).toEqual([[], {}]);
+  });
+  test("a space saved on Herdr's old Changes opens closed, and one saved on prs on the Git panel's last tab", () => {
+    for (const [id, want] of [["changes", []], ["prs", shown("prs", 860)]]) {
       saved = { "git.last": "changes" };
       showing(null);
       stand.herdr.spaces = () => [{ id: "s", active: true, tabs: [] }];
       const v = Object.assign(view(), { space: "s0", panels: { s: id } });
-      expect([drawWith(SIDE, v), saved["git.tab"], saved["git.last"]]).toEqual([shown(id, px), undefined, "changes"]);
+      expect([drawWith(SIDE, v), saved["git.tab"], saved["git.last"]]).toEqual([want, undefined, "changes"]);
     }
   });
   test("both tabs have the panel's one saved width, and full size is never saved as it", () => {
@@ -149,11 +155,13 @@ describe("the Git panel (block prs)", () => {
       expect([last, v.widths]).toEqual([last, { prs: width }]);
     }
   });
-  test("keys.json and the layout still have Herdr's Changes, and the same keys", async () => {
+  test("keys.json: ⌘⇧G opens the Git panel's Changes; the layout has no Herdr Changes, and its other panels in order", async () => {
     const read = async (path) => JSON.parse(await Bun.file(new URL(`../../${path}`, import.meta.url)).text());
-    const keys = (await read("keys.json"))["layout:emergence"], blocks = JSON.stringify(await read("layouts/emergence.json"));
-    expect([keys["cmd-shift-g"], keys["cmd-shift-r"]]).toEqual(["tabs-plus.changes", "tabs-plus.prs"]);
-    expect([blocks.includes('"id":"changes"'), blocks.includes('"id":"prs","type":"block","content":{"mod":"pr-review","props":{"panel":true}}')]).toEqual([true, true]);
+    const keys = (await read("keys.json"))["layout:emergence"], layout = await read("layouts/emergence.json");
+    const blocks = JSON.stringify(layout), stack = (n) => n.id === "panel-body" ? n : (n.children ?? []).map(stack).find(Boolean);
+    expect([keys["cmd-shift-g"], keys["cmd-shift-r"]]).toEqual(["tabs-plus.git-changes", "tabs-plus.prs"]);
+    expect([blocks.includes('"changes"'), blocks.includes('"id":"prs","type":"block","content":{"mod":"pr-review","props":{"panel":true}}')]).toEqual([false, true]);
+    expect(stack(layout).children.map((c) => c.id)).toEqual(["files", "graph", "excalidraw", "prs", "skills", "usage", "side"]);
   });
 });
 

@@ -93,6 +93,7 @@ RETIRED = {"keys.json": [("global", k, "tabs-plus." + a) for k, a in (
     ("cmd-shift-u", "usage"), ("cmd-shift-j", "attention"), ("cmd-shift-o", "worktrees"))]
     + [("layout:emergence", "cmd-shift-j", "tabs-plus.attention")]  # ⌘⇧J -> ⌘⇧I: Homerow's scroll mode holds ⌘⇧J
     + [("layout:emergence", "cmd-alt-b", "tabs-plus.thinner")]  # the sidebar's narrow sizes went: it's open or hidden
+    + [("layout:emergence", "cmd-shift-g", "tabs-plus.changes")]  # Herdr's Changes left the layout: ⌘⇧G opens Git's Changes
     + [("mod:inbox", "ctrl-j", "ports.focus")]  # Side chats sat between the inbox and Ports for a while
     + [("mod:inbox", "ctrl-j", "side-chats.down"), ("mod:ports", "ctrl-k", "side-chats.up"),  # then moved after Ports
        ("mod:side-chats", "ctrl-k", "inbox.focus"), ("mod:side-chats", "ctrl-j", "ports.focus")]}
