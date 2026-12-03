@@ -147,21 +147,23 @@ def _catalog_models(home: str):
                 yield c.get("surface"), o.get("fetchedAt"), m
 
 
-def claude_window(home: str, model: str):
-    """The model's full window from the catalog cache, or None. Some of its files name the model without one."""
-    for _, _, m in _catalog_models(home):
-        n = m.get("id") == model and _dict(m, "runtime").get("max_input_tokens")
-        if isinstance(n, int) and n > 0:
-            return n
-    return None
+def _newest_cc(home: str, model, value):
+    """value(entry) for the model from the newest of Claude Code's `cc` catalog files where it isn't None, or None. A
+    newer `cc` file can list the ids without names or windows."""
+    found = [(at if isinstance(at, (int, float)) else 0, v) for surface, at, m in _catalog_models(home)
+             if model and surface == "cc" and m.get("id") == model and (v := value(m)) is not None]
+    return max(found, key=lambda f: f[0])[1] if found else None
+
+
+def claude_window(home: str, model):
+    """The model's full window, from the catalog cache, or None."""
+    n = lambda m: _dict(m, "runtime").get("max_input_tokens")
+    return _newest_cc(home, model, lambda m: n(m) if isinstance(n(m), int) and n(m) > 0 else None)
 
 
 def claude_name(home: str, model):
-    """The model's short name (e.g. Opus 5.5), from the newest of Claude Code's `cc` catalog files that names it, or
-    None. A newer `cc` file can list the ids without names."""
-    found = [(at if isinstance(at, (int, float)) else 0, m["name"]) for surface, at, m in _catalog_models(home)
-             if model and surface == "cc" and m.get("id") == model and isinstance(m.get("name"), str)]
-    return max(found)[1] if found else None
+    """The model's short name (e.g. Opus 5.5), from the catalog cache, or None."""
+    return _newest_cc(home, model, lambda m: m["name"] if isinstance(m.get("name"), str) else None)
 
 
 def tokens(v):

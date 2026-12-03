@@ -38,8 +38,8 @@ def omp_turn(prompt, total=None):
 def claude_files(home, settings, window):
     jl(os.path.join(home, ".claude", "settings.json"), [settings])
     cat = os.path.join(home, ".claude", "cache", "model-catalog")
-    jl(os.path.join(cat, "x-cc.badges.json"), [{"catalog": {"config": {"models": [{"id": "claude-opus-5-5"}]}}}])
-    jl(os.path.join(cat, "x-cc.json"), [{"catalog": {"config": {"models": [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": window}}]}}}])
+    jl(os.path.join(cat, "x-cc.badges.json"), [{"catalog": {"surface": "cc", "config": {"models": [{"id": "claude-opus-5-5"}]}}}])
+    jl(os.path.join(cat, "x-cc.json"), [{"catalog": {"surface": "cc", "config": {"models": [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": window}}]}}}])
 
 
 class ScanTest(unittest.TestCase):
@@ -97,6 +97,14 @@ class PointTest(unittest.TestCase):
         self.catalog("d-ccd.json", 500, [{"id": "claude-opus-5-5", "name": "Desktop name"}], surface="ccd")
         self.assertEqual(context.claude_name(self.home, "claude-opus-5-5"), "Opus 5.5")
         self.assertIsNone(context.claude_name(self.home, "claude-other"))
+
+    def test_claude_window_from_the_newest_cc_file_that_has_one_as_the_name(self):
+        win = lambda n: [{"id": "claude-opus-5-5", "runtime": {"max_input_tokens": n}}]
+        self.catalog("a-cc.json", 300, win(1000000))
+        self.catalog("0-cc.json", 100, win(200000))  # first by name, but older
+        self.catalog("c-cc.badges.json", 400, [{"id": "claude-opus-5-5"}])  # newest, but has no window
+        self.catalog("d-ccd.json", 500, win(5), surface="ccd")
+        self.assertEqual(context.claude_window(self.home, "claude-opus-5-5"), 1000000)
 
     def test_claude_estimate_from_the_setting_then_the_full_window(self):
         p, why = context.claude_point(400000, 182000, 1000000)
