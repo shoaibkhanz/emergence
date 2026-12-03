@@ -47,11 +47,11 @@ test("the meter's dots: lit in the level's ink, empty ones in the input colour, 
 test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", async () => {
   const opened = drawn(ANSWER);
   stand.clicks["sys-ctx"]();
-  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 332, props: { popup: "context", answer: ANSWER } }]);
+  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 268, props: { popup: "context", answer: ANSWER } }]);
   const omp = { ...ANSWER, harness: "omp", estimate: false };
   const ompOpened = drawn(omp, ["context"]);
   await new Promise((r) => setTimeout(r, 0));
-  expect(ompOpened.map((o) => o.height)).toEqual([268]); // no stops
+  expect(ompOpened.map((o) => o.height)).toEqual([268]);
   drawn({ harness: "claude", error: "no ~/.claude/sessions/<pid>.json under this pane" });
   expect(stand.clicks["sys-ctx"]).toBe(undefined);
 });
@@ -88,48 +88,13 @@ test("the context popup draws the number first, the bar with its tick, what's le
   expect(ids(unknown.el)).not.toContain("ctx-tick");
 });
 
-test("a stop copies its /autocompact command and says so; one below the floor can't be clicked; omp has none", () => {
-  const open = (answer) => {
-    stand.herdr = { theme: () => colors, props: () => ({ popup: "context", answer, overlay: "o1" }), setShared() {} };
-    const cx = initCx(), popup = new ContextPopup(cx);
-    stand.said = [];
-    stand.clicks = {};
-    popup.render(cx);
-    return { cx, popup };
-  };
-  const { cx, popup } = open(ANSWER), copied = [];
-  cx.write_to_clipboard = (text) => copied.push(text);
-  expect(stand.said).toEqual(expect.arrayContaining(["Compact at", "20%", "30%", "50%", "70%", "default"]));
-  stand.clicks["ctx-stop-30%"]({}, cx);
-  expect(copied).toEqual(["/autocompact 333k"]);
+test("Claude Code's popup says which setting in which file set it, and has no Compact at or /autocompact", () => {
+  stand.herdr = { theme: () => colors, props: () => ({ popup: "context", answer: ANSWER }), setShared() {} };
   stand.said = [];
-  popup.render(cx);
-  expect(stand.said).toContain("Copied: paste it into Claude Code");
-  open({ ...ANSWER, window: 200000, point: 167000 });
-  expect(stand.clicks["ctx-stop-20%"]).toBe(undefined);
-  expect(typeof stand.clicks["ctx-stop-50%"]).toBe("function");
-  open({ ...ANSWER, harness: "omp", estimate: false });
-  expect(stand.said).not.toContain("Compact at");
-});
-
-// The ids of the Compact at stops drawn as chosen (filled).
-const chosen = (el) => !el?.calls ? [] : [...(el.calls.some(([k, v]) => k === "id" && String(v).startsWith("ctx-stop-")) && el.calls.some(([k]) => k === "bg")
-  ? [el.calls.find(([k]) => k === "id")[1]] : []),
-  ...el.calls.flatMap(([k, a]) => (k === "child" ? chosen(a) : k === "children" ? a.flatMap(chosen) : []))];
-
-test("Compact at chooses the stop that gives the current point, default only when the default decides; a copy doesn't move it", () => {
-  const draw = (autocompact) => {
-    stand.herdr = { theme: () => colors, props: () => ({ popup: "context", answer: { ...ANSWER, autocompact } }), setShared() {} };
-    const cx = initCx(), popup = new ContextPopup(cx);
-    stand.clicks = {};
-    return { cx, popup, el: popup.render(cx) };
-  };
-  expect(chosen(draw("333k").el)).toEqual(["ctx-stop-30%"]);
-  expect(chosen(draw("auto").el)).toEqual(["ctx-stop-default"]);
-  expect(chosen(draw("400k").el)).toEqual([]); // a setting no stop gives
-  expect(chosen(draw(null).el)).toEqual([]); // past it, on the full window
-  const { cx, popup } = draw("333k");
-  cx.write_to_clipboard = () => {};
-  stand.clicks["ctx-stop-50%"]({}, cx);
-  expect(chosen(popup.render(cx))).toEqual(["ctx-stop-30%"]); // the copy changes nothing until it's pasted
+  stand.clicks = {};
+  const cx = initCx();
+  new ContextPopup(cx).render(cx);
+  expect(stand.said).toEqual(expect.arrayContaining(["Set by", "autoCompactWindow in ~/.claude/settings.json"]));
+  expect(stand.said.join(" ")).not.toMatch(/Compact at|\/autocompact/);
+  expect(Object.keys(stand.clicks).filter((k) => k.startsWith("ctx-stop"))).toEqual([]);
 });

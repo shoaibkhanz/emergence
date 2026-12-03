@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.1 (2026-12-03)
+
+- **Context popup, simpler:** the Compact at choice is gone; it only copied a command to paste into Claude Code. The popup still shows the tokens used, the window with a tick where the agent compacts, and which setting in which file sets that point, so you change it in your harness's own settings ([#74](https://github.com/shoaibkhanz/emergence/pull/74)).
+- **README:** every picture retaken for v0.4, a new Git log picture and one of the context popup, and the wording brought up to date: the Git panel in place of PR review, Herdr's own Changes gone ([#75](https://github.com/shoaibkhanz/emergence/pull/75), [#76](https://github.com/shoaibkhanz/emergence/pull/76)).
+- **Settings:** the Side by side diffs hint says what v0.4.0 does: in a panel it needs about 800 px of diff ([#75](https://github.com/shoaibkhanz/emergence/pull/75)).
+
 ## v0.4.0 (2026-12-03)
 
 - **Git log, wide:** from about 1,100 px (Full size, or the sidebar hidden) the picked commit's file gets its own full-height column on the right; the commit's message, branches and file tree sit under the log. Long branch lists wrap instead of being cut ([#64](https://github.com/shoaibkhanz/emergence/pull/64), [#70](https://github.com/shoaibkhanz/emergence/pull/70)).

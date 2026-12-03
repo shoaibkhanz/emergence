@@ -92,7 +92,7 @@ export function sections(get, known) {
       flip("status.context", "Agent context", "The focused agent's context used, and where it compacts (Claude Code, omp, Codex, pi). Off: not read at all.",
         context, [["status.context", !context]])] },
     { title: "Git", rows: [flip("prs.split", "Side by side diffs",
-      "Old on the left, new on the right; a narrow panel stays unified.",
+      "Old on the left, new on the right; in a panel, it needs about 800 px of diff.",
       split, [["pr-review.split", !split]])] },
     { title: "Library", rows: [flip("skills.big", "Large skill window",
       "Skills open almost screen-sized; dragging an edge keeps your size.",

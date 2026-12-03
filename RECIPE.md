@@ -111,7 +111,7 @@ sets no theme. In the sidebar:
   past it), `used / point`, from 1100px `of <window>` (`dim`), by `context.py` each 5 s and on focus (a
   panel keeps it), amber at 80%, red at 95%; Claude's point is a guess (`~`, amber at most); `–`, dim, says why.
   - Click it (or `status-plus.context`): **Context** (`props: { popup: "context", answer }`): used at 30px
-    of the point, a 6px window bar ticked at it, Set by; Claude's stops copy `/autocompact <stop × window + 33k>`.
+    of the point, a 6px window bar ticked at it, Set by.
   - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs: each
     agent's share (click goes to it) and the top processes, or every worktree's size (`du -sk`): [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
 - A 0px `nav-keys` block in the work column.

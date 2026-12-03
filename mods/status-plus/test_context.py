@@ -118,18 +118,6 @@ class PointTest(unittest.TestCase):
         self.assertEqual(context.claude_point(400000, 180000, 200000)[0], 167000)
         self.assertEqual(context.claude_point(400000, 1000, None)[0], 367000)  # no window known: the setting as it is
 
-    def test_claude_stop_is_the_autocompact_argument_that_gives_the_point(self):
-        stop = context.claude_stop
-        self.assertEqual(stop(433000, 400000, 1000000), "433k")  # a setting, as a stop copies it
-        self.assertEqual(stop(400000, 367000, 1000000), "400k")  # a setting no stop gives
-        self.assertEqual(stop(None, 367000, 1000000), "auto")  # the default decides
-        self.assertEqual(stop(None, 167000, 200000), "auto")
-        self.assertIsNone(stop(None, 967000, 1000000))  # past the default: the full window
-        self.assertIsNone(stop(400000, 967000, 1000000))  # past the setting
-        self.assertIsNone(stop(400000, 167000, 200000))  # capped at the window
-        self.assertIsNone(stop(433500, 400500, 1000000))  # no /autocompact <k>k gives it
-        self.assertIsNone(stop(None, None, None))
-
     def test_claude_default_and_unknown(self):
         self.assertEqual(context.claude_point(None, 1000, 200000)[0], 167000)
         self.assertIsNone(context.claude_point(None, 1000, None)[0])
@@ -349,7 +337,7 @@ class CodexTest(unittest.TestCase):
         out = context.read({"harness": "codex", "pid": 300, "cwd": self.cwd}, env)
         self.assertEqual(out, {"harness": "codex", "model": "gpt-6.2-sol", "name": "gpt-6.2-sol", "effort": None, "used": 305713,
                                "point": 427500, "window": 475000,
-                               "estimate": False, "source": "Codex's default, 90% of the window", "set_by": None, "autocompact": None})
+                               "estimate": False, "source": "Codex's default, 90% of the window", "set_by": None})
 
 
 class PiTest(unittest.TestCase):
@@ -411,7 +399,6 @@ class ReadTest(unittest.TestCase):
                          {"harness": "claude", "model": "claude-opus-5-5", "name": "claude-opus-5-5", "effort": "high", "used": 182000,
                           "point": 367000, "window": 1000000, "estimate": True,  # no catalog name: the id
                           "set_by": "modelSettings.claude-opus-5-5.autoCompactWindow in ~/.claude/settings.json"})
-        self.assertEqual(out["autocompact"], "400k")
         self.assertNotIn(SECRET, json.dumps(out))
         jl(os.path.join(self.home, ".claude", "cache", "model-catalog", "y-cc.json"),
            [{"fetchedAt": 1, "catalog": {"surface": "cc", "config": {"models": [{"id": "claude-opus-5-5", "name": "Opus 5.5"}]}}}])

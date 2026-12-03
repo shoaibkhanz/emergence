@@ -67,7 +67,7 @@ up() {
   safe python3 "$here/dev/demo/world.py" "$D" > "$D/places.json" || exit 1
   mkdir -p "$H/data/excalidraw"
   safe python3 "$C/skills/herdr-excalidraw/dot2excalidraw.py" "$D/checkout.dot" -o "$H/data/excalidraw/checkout.excalidraw" --open >/dev/null
-  echo '{"frame.welcomed": "finished", "workspace.panels": ["files", "changes"]}' > "$H/shared.json"
+  echo '{"frame.welcomed": "finished", "workspace.panels": ["files"]}' > "$H/shared.json"
   echo '{"zoom": 1.2, "appearance": "dark"}' > "$H/settings.json"
   cp "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/update-notes.json" "$H/" 2>/dev/null || true # which version's notes were seen: no "Updated to" note
   echo '{"state": "windowed", "bounds": [60.0, 50.0, 1600.0, 1000.0]}' > "$H/window.json"
@@ -105,6 +105,7 @@ shoot() {
     drive "[[\"open\",{\"mod\":\"status-plus\",\"kind\":\"window\",\"key\":\"status-popup\",\"width\":560,\"height\":640,\"props\":{\"popup\":true,\"tab\":\"$v\"}}]]"
     nap 12; shot "system-$v"; drive '[["close"]]'; sleep 1.5
   done
+  h status-plus.context; nap 3; shot context; h overlay.close; sleep 1.5 # the checkout agent's context popup
   h spaces-plus.focus; sleep 1.5; shot sidebar-open; h pane.focus --terminal "$(term acme-shop-checkout)"; sleep 1
   h tabs-plus.hide; nap 2.5; shot sidebar-hidden; h tabs-plus.show; nap 2
   h pane.focus --terminal "$(term acme-shop-checkout)"
@@ -118,6 +119,7 @@ shoot() {
   panel skills 1020; shot library
   panel excalidraw 1020 6; shot excalidraw
   drive "[[\"shared\",\"pr-review.open\",{\"repo\":\"$(place checkout)\",\"machine\":null,\"number\":42,\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot prs
+  drive "[[\"shared\",\"git.tab\",{\"tab\":\"log\",\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot git-log
   h layout.hide --id panel; h app.zoom_in; h app.zoom_in; sleep 1
   safe herdr-app status | python3 -c "import json,sys; d=json.load(sys.stdin); print('demo: shot, errors', d['errors'], 'overlays', d['overlays'])"
 }
