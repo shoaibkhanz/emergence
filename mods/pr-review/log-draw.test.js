@@ -148,15 +148,17 @@ test("at 370 px with five lanes, as in the demo, a row has room for its subject 
   expect(words(top).slice(1, -2)).toEqual(["+1"]);
 });
 
-test("a row's width is the panel's, less the details beside it from 1,100 while a commit is picked, or the window's less the list and the details beside the log", async () => {
+test("a row's width is the panel's, less the file column beside it from 1,100 while a commit is picked, or the window's less the list and the details beside the log", async () => {
   await open();
   Object.assign(view, { width: 370 });
   expect(view.logRowWidth()).toBe(368);
   Object.assign(view, { width: 1147 });
-  expect(view.logRowWidth()).toBe(1145); // nothing picked: no details beside it
+  expect(view.logRowWidth()).toBe(1145); // nothing picked: no file column
   view.logOpened(ID(1), cx);
   await show();
-  expect(view.logRowWidth()).toBe(1147 - 2 - 320);
+  expect(view.logRowWidth()).toBe(440); // the file column takes the rest, up to 840
+  Object.assign(view, { width: 1500 });
+  expect(view.logRowWidth()).toBe(1500 - 2 - 840);
   Object.assign(view, { width: 1099 });
   expect(view.logRowWidth()).toBe(1097); // the details are under the log
   Object.assign(view, { panel: false, W: 900 });

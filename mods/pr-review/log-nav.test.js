@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { w, view, cx, hold, begin, end } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { draw, forge, key } from "./tabs-setup.js";
-import { ID, commits, record, status, logRuns, goLog, show, press, pick, later } from "./log-live-setup.js";
+import { ID, commits, record, status, logRuns, goLog, show, press, pick, later, patch } from "./log-live-setup.js";
 import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { fingerprint } from "./log-read.js";
 import { colors } from "../stand-ins.js";
@@ -578,26 +578,50 @@ test("the panel under 760 drills down as the window does, without the list: the 
   expect([Boolean(byId(frame(), "log-back")), checks.heads]).toEqual([true, []]);
 });
 
-test.each([[759, "commit"], [760, "over"], [1099, "over"], [1100, "three"], [null, "over"]])("the panel at %p (%s) is full height, and a row of columns stretches them", async (width, layout) => {
+test.each([[759, "commit"], [760, "over"], [1099, "over"], [1100, "beside"], [null, "over"]])("the panel at %p (%s) is full height, and a row of columns stretches them", async (width, layout) => {
   await panel(width ?? 1200);
   if (width === null) Object.assign(view, { width: undefined }); // the first draw: no size yet
   await click(ID(2));
   expect([view.logLayout(), calls(frame(), "h_full").length, stretches(frame())]).toEqual([layout, 1, true]);
 });
 
-test("the panel from 1,100: the log over the diff that shares its height, beside the details (320); no list and no checks", async () => {
-  await panel(1147);
+const fileColumn = () => byId(draw(), "log-file");
+test.each([[1100, 658, 440], [1147, 705, 440], [1433, 840, 591]])("the panel at %i: the log with the commit and its files under it, beside the file alone (%i px), rows %i px; no list and no checks", async (width, file, row) => {
+  await panel(width);
   expect(val(frame(), "id")).toBe("log"); // the log has the room until a commit is picked
   await click(ID(2));
-  const diff = byId(draw(), "log-detail-diff");
-  expect([parts(), val(byId(draw(), "log-detail"), "w"), Boolean(byId(byId(draw(), "log"), "log-detail-diff")), val(diff, "h"), calls(diff, "flex_1").length > 0])
-    .toEqual([["log", "log-detail"], 320, true, undefined, true]);
+  const log = byId(draw(), "log"), right = fileColumn();
+  expect([parts(), val(right, "w"), calls(right, "border_l").length, view.logRowWidth()]).toEqual([["log", "log-file"], file, 1, row]);
+  expect([Boolean(byId(log, "files")), byId(log, "diff"), byId(right, "files"), Boolean(byId(right, "diff"))]).toEqual([true, undefined, undefined, true]);
   expect([byId(draw(), "log-nav"), byId(draw(), "log-back"), checks.heads]).toEqual([undefined, undefined, []]);
-  expect(words(byId(draw(), "log-detail"))).toEqual(expect.arrayContaining(["Subject line", "On main"]));
-  expect(words(diff)).toEqual(expect.arrayContaining(["Changes", "a.js"]));
+  expect(words(byId(log, "log-detail"))).toEqual(expect.arrayContaining(["Subject line", "On main", "Changes", "a.js"]));
 });
 
-test.each([[700, "list"], [860, "over"], [1147, "three"]])("Show in Git log in the panel at %i (%s): the head commit is picked, with its details from 760", async (width, layout) => {
+test.each([["loads", { hold: true }, "Loading the commit…"], ["fails", { diff: { code: 128, stdout: "", stderr: "fatal: bad diff" } }, "fatal: bad diff"], ["has no changes", { diff: "" }, "No changes"]])(
+  "the panel at 1,147: a commit that %s keeps the log 440 wide and says so once, under it; the file column stays, blank", async (_what, { hold: held, ...git }, said) => {
+    await panel(1147);
+    Object.assign(w.logGit, git);
+    const wait = hold();
+    if (held) w.logHold = (name) => (name === "show" ? wait : undefined);
+    await click(ID(2));
+    expect([view.logRowWidth(), val(fileColumn(), "w"), inside(fileColumn()).length, words(draw()).filter((x) => x === said).length]).toEqual([440, 705, 0, 1]);
+    w.logHold = undefined;
+    wait.answer();
+    await show();
+  });
+
+test("the panel at 1,147: a click in the tree on the left changes the file on the right; ↓ picks the next commit and the column stays", async () => {
+  await panel(1147);
+  w.logGit.diff = patch("x") + patch("y").replaceAll("a.js", "b.js");
+  await click(ID(2));
+  await press("tree-1");
+  expect([words(fileColumn()).includes("b.js"), words(fileColumn()).includes("a.js")]).toEqual([true, false]);
+  view.key({ key: "down", modifiers: {} }, cx);
+  await show();
+  expect([view.log.picked, view.logLayout(), parts(), view.logRowWidth()]).toEqual([ID(3), "beside", ["log", "log-file"], 440]);
+});
+
+test.each([[700, "list"], [860, "over"], [1147, "beside"]])("Show in Git log in the panel at %i (%s): the head commit is picked, with its details from 760", async (width, layout) => {
   await panel(width);
   view.openLog({ id: view.changesPane.cur.id }, { ref: null, oid: ID(2) }, cx);
   await show();
@@ -605,7 +629,7 @@ test.each([[700, "list"], [860, "over"], [1147, "three"]])("Show in Git log in t
   const details = byId(draw(), "log-detail");
   if (width < 760) expect([val(frame(), "id"), details]).toEqual(["log", undefined]); // the list, its row picked
   else expect(words(details)).toEqual(expect.arrayContaining(["Subject line"]));
-  if (width === 1147) expect(parts()).toEqual(["log", "log-detail"]);
+  if (width === 1147) expect(parts()).toEqual(["log", "log-file"]);
 });
 
 const resize = async (width) => { val(byId(draw(), "pr-review"), "on_size_change")({ width }, cx); await show(); };
@@ -620,7 +644,7 @@ test("after the panel's layout changes, the picked row scrolls back into view, n
   await resize(900);
   expect([view.logLayout(), scrolled]).toEqual(["over", []]);
   await resize(1147);
-  expect([view.logLayout(), scrolled]).toEqual(["three", [[at, false]]]);
+  expect([view.logLayout(), scrolled]).toEqual(["beside", [[at, false]]]);
   await resize(700);
   expect([view.logLayout(), scrolled]).toEqual(["commit", [[at, false], [at, false]]]);
 });

@@ -135,6 +135,14 @@ test("the details write out the subject, each branch and the body, and never cut
     "body \\u202ey\\u2029\\u200e\\u0085\\u2066", `${"b".repeat(400)}\\u202e`]));
 });
 
+test("six long branch names aren't cut: the line wraps to at most three lines, and its tooltip has every name", async () => {
+  const names = Array.from({ length: 7 }, (_, i) => `feature/${"long-name-".repeat(8)}${i}`);
+  await detail({ holding: names.map((name) => `refs/heads/${name}\0\n`).join("") });
+  const on = byId(draw(), "log-on"), said = `On ${names.slice(0, 6).join(", ")} and 1 more`;
+  expect([words(on), calls(on, "truncate").length, val(on, "max_h"), calls(on, "overflow_hidden").length, val(on, "line_height"), val(on, "tooltip")])
+    .toEqual([[said], 0, 48, 1, "16px", said]);
+});
+
 test("the details show the author and the co-authors' names, written out: an agent and a hostile name, six then how many more", async () => {
   const co = ["Claude Opus 5.5 <noreply@anthropic.com>", `Bo${ESC}[2J${RLO}b <bo@x.org>`, "<only@mail.org>", "c4 <c4@x>", "c5", "c6 <c6@x>", "c7", "c8"].join("\x1d");
   const one = (oid, parents, author, coAuthors) => `${[oid, parents, author, AT, AT, "", coAuthors, "s"].join("\0")}\0`;

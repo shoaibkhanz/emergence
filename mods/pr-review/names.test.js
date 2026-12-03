@@ -33,11 +33,12 @@ test("the Git log's details: the file tree (folders, files and their tooltips) a
   const moved = all(byId(draw(), "files")).find((e) => calls(e, "tooltip").some(([, tip]) => [`a${LS}moved.js`, `a${out(0x2028)}moved.js`].includes(tip)));
   val(moved, "on_click")({}, cx); // the renamed file's header
   await show();
-  const box = byId(draw(), "log-detail-diff"); // at 1,200 the files are under the log, the details beside it
-  expect(raw(byId(draw(), "log-detail"))).toEqual([]);
+  const tree = byId(draw(), "log-detail"), box = byId(draw(), "log-detail-diff"); // at 1,200 the files are under the log, the file beside it
+  expect(raw(tree)).toEqual([]);
   expect(raw(box)).toEqual([]);
-  expect(OUT.filter((name) => !words(box).includes(name))).toEqual([]);
-  expect(tips(box)).toEqual(expect.arrayContaining([`readme${out(0x202e)}exe.txt`, `d${out(0x1b)}ir/x.js`]));
+  expect(OUT.filter((name) => ![...words(tree), ...words(box)].includes(name))).toEqual([]);
+  expect([words(box), tips(tree)]).toEqual([expect.arrayContaining([`a${out(0x2028)}moved.js`, `from z${out(0x202e)}old.js`]),
+    expect.arrayContaining([`readme${out(0x202e)}exe.txt`, `d${out(0x1b)}ir/x.js`])]);
 });
 
 test("Changes' diff: the picked file's header writes its name out", async () => {
