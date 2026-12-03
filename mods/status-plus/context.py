@@ -5,6 +5,8 @@ estimate, source, set_by} or {harness, error}. Claude Code, omp, Codex and pi (s
 session is found exactly or not at all: by side's adapters (mods/side), and Codex's by the rollout its process holds
 open. Its file is read backwards from the end, at most LIMIT bytes. From it and the settings files only numbers, the
 model id and the deciding key's name leave this file.
+`--sessions '[{address, harness, session}]'`: the same for the Agents list (agent-graph), by the sessions its scan found,
+as {address: answer} (Claude Code and omp; no working folder, so no project settings).
 """
 from __future__ import annotations  # stock macOS python3 is 3.9
 
@@ -29,6 +31,7 @@ CLAUDE_USAGE = ("input_tokens", "cache_read_input_tokens", "cache_creation_input
 KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"compaction"'), "pi": (b'"usage"',),
         "codex": (b"token_count", b"turn_context")}
 PI_RESERVE = 16384  # pi's default compaction.reserveTokens
+SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude Code session id: a path part, never a path
 
 
 def backwards(path: str, chunk: int = CHUNK, limit: int = LIMIT):
@@ -355,7 +358,11 @@ def session_file(h: str, req: dict, env) -> tuple:
     if found.get("confidence") != "exact":
         return None, f"its session isn't certain ({found.get('why')}): pi names it only when started with --session"
     s = found["session"]
-    return s.get("file") or (glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{s.get('id')}.jsonl")) or [None])[0], None
+    return s.get("file") or claude_file(env.home, s.get("id")), None
+
+
+def claude_file(home: str, sid):
+    return (glob.glob(os.path.join(home, ".claude", "projects", "*", f"{sid}.jsonl")) or [None])[0]
 
 
 def read(req: dict, env, environ=None) -> dict:
@@ -364,8 +371,17 @@ def read(req: dict, env, environ=None) -> dict:
         return {"harness": h, "error": "not read for this agent"}
     try:
         path, err = session_file(h, req, env)
-        if err:
-            return {"harness": h, "error": err}
+    except (OSError, TypeError, ValueError):
+        return {"harness": h, "error": "couldn't read its session"}
+    if err:
+        return {"harness": h, "error": err}
+    return numbers(req, path, env, environ)
+
+
+def numbers(req: dict, path, env, environ=None) -> dict:
+    """The context in session file `path` of the agent req names ({harness, cwd}, as read's)."""
+    h = req.get("harness")
+    try:
         used, model, window = codex_scan(path) if h == "codex" else (*scan(path, h), None)
     except (OSError, TypeError, ValueError):
         return {"harness": h, "error": "couldn't read its session"}
@@ -392,5 +408,33 @@ def read(req: dict, env, environ=None) -> dict:
             "window": window, "estimate": h == "claude", "source": why, "set_by": set_by}
 
 
+def given_file(h, session, home: str):
+    """A session as agent-graph's scan names it -> its file: Claude Code's by its id, omp's by its path, only under
+    ~/.omp/agent. None for anything else."""
+    if not isinstance(session, str):
+        return None
+    if h == "claude":
+        return claude_file(home, session) if SESSION_ID.match(session) else None
+    root = os.path.realpath(os.path.join(home, ".omp", "agent")) + os.sep
+    return session if h == "omp" and session.endswith(".jsonl") and os.path.realpath(session).startswith(root) else None
+
+
+def batch(reqs, env, environ=None) -> dict:
+    """The Agents list's (agent-graph): [{address, harness, session}] -> {address: read's answer}, by the session its scan
+    found; nothing for an agent whose session isn't a file here, and one agent's failure is that agent's error."""
+    out = {}
+    for r in reqs:
+        if not (path := given_file(r.get("harness"), r.get("session"), env.home)):
+            continue
+        try:
+            out[r["address"]] = numbers(r, path, env, environ)
+        except Exception as e:  # noqa: BLE001 (a bad file is that agent's error, never the list's)
+            out[r["address"]] = {"harness": r["harness"], "error": f"couldn't read its session ({type(e).__name__})"}
+    return out
+
+
 if __name__ == "__main__":
-    print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env(), os.environ)))
+    if "--sessions" in sys.argv:
+        print(json.dumps(batch(json.loads(sys.argv[sys.argv.index("--sessions") + 1]), side.real_env(), os.environ)))
+    else:
+        print(json.dumps(read(json.loads(sys.argv[sys.argv.index("--json") + 1]), side.real_env(), os.environ)))

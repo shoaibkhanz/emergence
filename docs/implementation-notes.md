@@ -825,3 +825,11 @@ the agent replies after a compaction. Not tested: whether `~/.claude/sessions/<p
 terminal) keeps the last figure. pi's `compaction.enabled: false` drops the line and says so; Claude Code's
 `autoCompactEnabled: false` and omp's `compaction.enabled: false` aren't read yet: the line is still drawn where it
 would compact.
+
+The Agents list shows the same figure per agent (`context.py --sessions`, by the sessions agent-graph's
+`subagents.py` found; the meter is `shared/ctx-meter.js` and `ctx-dots.js`). It reads inside the sub-agent scan's
+task, so it runs at most every 10 s while the list shows: every 10 s while something works, else with each 30 s
+refresh. Just after you switch to List, the figures can take that long to appear. An agent whose session or usage
+isn't found shows nothing (the bar's `–` says why), as do sub-agents, ended agents and other machines. It reads
+Claude Code and omp only, and with no working folder, so a project's own settings file isn't seen there: under one,
+the list's point can differ from the bar's.
