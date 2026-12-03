@@ -238,9 +238,9 @@ export default class Tabs extends View {
     else {
       if (want) setShared("git.tab", { tab: want, at: Date.now() }); // before it shows: its first draw may be a new copy's
       if (act === "open") this.show(id);
-      // Side's key may start a chat, so it's a command (heard once), never shared state (seen again by a later draw or
-      // a new copy), and instead of the signal, so one press does one thing.
-      if (key && id === "side") run("side.open");
+      // Side's key and button may start a chat, so it's a command (heard once), never shared state (seen again by a
+      // later draw or a new copy), and instead of the signal, so one press does one thing.
+      if (id === "side") run("side.open");
       else setShared("emergence.opened", { id, at: Date.now() }); // opened on purpose: the panel takes the keyboard
     }
   }

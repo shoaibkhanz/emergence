@@ -80,6 +80,7 @@ export default class Spaces extends View {
     this.fh = cx.focus_handle();
     this.kb = holder({ id: "spaces-plus", panel: false, focus: () => this.takeKeys(), held: () => this.fh.is_focused() }); // dialogs give the keyboard back (shared/keyboard.js)
     this.cur = null; // the cursor's row key
+    this.mouse = false; // a click gave the list the keyboard: no ring
     this.keys = [];
     this.list = ScrollHandle.new();
     this.initTools();
@@ -117,6 +118,7 @@ export default class Spaces extends View {
   // Every way Spaces takes the keyboard back (focus, dialogs, timers): to the filter box if it's open (one not drawn yet
   // is left to that draw), else to the list. A late fold (tools.js watchFold) closes the box first. Folded, it opens.
   takeKeys() {
+    this.mouse = false;
     if (this.sectionFolded() && !this.opening()) this.closeBox();
     if (this.filtering) return this.focusBox();
     this.unfold();
@@ -132,6 +134,7 @@ export default class Spaces extends View {
     if (due.size) this.refreshGit(due, cx);
     // No blur event: the cursor ring goes when the keyboard has left (a click elsewhere, pane.go). Hidden with the sidebar
     // it isn't drawn, so this asks for no redraw (the next draw finds out; ringed is only updated there).
+    this.mouse &&= this.fh.is_focused();
     if ((sp.some((s) => !this.seen.has(s.id)) || this.orderingDue(now) || this.fh.is_focused() !== this.ringed) && !sidebarHidden()) cx.notify();
   }
 
@@ -607,7 +610,7 @@ export default class Spaces extends View {
         if (from !== null && over === w.id && from !== w.id) {
           const index = spaces().findIndex(s => s.id === w.id);
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) run("space.select", { id: w.id });
+        } else if (from === w.id) { this.cur = `s:${w.id}`; run("space.select", { id: w.id }); }
         cx.notify();
       })
       .on_mouse_down("right", () => { const a = actionTarget({ kind: "space", g, w }); a ? this.worktreeMenu(a) : this.menu(w); })
@@ -686,7 +689,7 @@ export default class Spaces extends View {
   }
 
   ring(key) {
-    return this.cur === key && this.ringed;
+    return this.cur === key && this.shows;
   }
 
   // The Agents graph rings where this cursor is (agent-graph lib's ringed): shared only while this list has the
@@ -706,6 +709,7 @@ export default class Spaces extends View {
   // Accepted: just after Filter's click the list may still act on ↑, ↓, j, k, h and a new Enter (it can open a space or worktree).
   key(k, cx, held = false) {
     if (!this.fh.is_focused()) return;
+    this.mouse = false;
     const rows = this.rows ?? [], i = rows.findIndex((r) => r.key === this.cur), r = rows[i];
     if (this.filtering && (["left", "right", "shift-left"].includes(k) || (k === "enter" && (held || r?.kind === "clean")))) return;
     const vim = k === "h" || k === "l";
@@ -751,8 +755,9 @@ export default class Spaces extends View {
     if (changed) setShared("space.colors", kept);
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
+    this.shows = this.ringed && !this.mouse; // the ring, its hint and the Agents graph's ring
     if (this.ringed && shared("sidebar.keys") !== "spaces") setShared("sidebar.keys", "spaces"); // which way a switched-off inbox passes the keyboard
-    this.shareCursor("spaces.cursor", this.ringed ? cursorOf((this.rows ?? []).find((r) => r.key === this.cur)) : null);
+    this.shareCursor("spaces.cursor", this.shows ? cursorOf((this.rows ?? []).find((r) => r.key === this.cur)) : null);
     const sectionFolded = this.sectionFolded(), showTools = this.onHeading || this.filtering;
     const section = v_flex().id("spaces").size_full().min_h(0).bg(t.chrome).text_size(13).on_size_change((size) => this.shown(size)) // the id: on_size_change needs one
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx, e.is_held))
@@ -760,7 +765,7 @@ export default class Spaces extends View {
         .child(foldTitle(t, { id: "spaces-fold", label: "Spaces", folded: sectionFolded, toggle: () => this.toggleSection() }))
         .child(div().flex_1())
         .when(showTools, (el) => el.children(this.toolButtons(t)))
-        .when(this.ringed && !sectionFolded && !showTools, (el) => { const r = (this.rows ?? []).find((x) => x.key === this.cur); return el.child(div().flex_none().pr(6).text_size(11).text_color(t.muted).child(hintOf(r, Boolean(r?.w && this.foldedSpaces.has(r.w.id))))); })
+        .when(this.shows && !sectionFolded && !showTools, (el) => { const r = (this.rows ?? []).find((x) => x.key === this.cur); return el.child(div().flex_none().pr(6).text_size(11).text_color(t.muted).child(hintOf(r, Boolean(r?.w && this.foldedSpaces.has(r.w.id))))); })
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => { this.next = null; run("space.new"); }).child(svg("mods/workspace-chrome/plus.svg").size(14))));
     const rows = this.grouped(t, sectionFolded);
@@ -770,6 +775,7 @@ export default class Spaces extends View {
     return section.when(this.filtering, (el) => el.child(this.filterBox(t)))
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("spaces-list").size_full().px(LIST_SIDE).pb(LIST_PAD).overflow_y_scroll().track_scroll(this.list)
+          .on_mouse_down("left", () => { this.mouse = true; })
           .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
           .children(rows))
         // Herdr's bar, cut to about 2px by the strip it's in; it still drags.

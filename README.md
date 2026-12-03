@@ -103,7 +103,7 @@ first one's conversation as background. Nothing you type there reaches the origi
 
 ![A side chat beside the agent it was started from](docs/images/side.png)
 
-- **⌘⇧S** goes to the chat of the agent you're on, or starts one. If Side is already showing, it closes the panel.
+- **⌘⇧S** or the **Side** button goes to the chat of the agent you're on, or starts one. If Side is already showing, it closes the panel.
   **⌘⌥/** always starts a new chat.
 - Works with Claude Code, OpenCode, pi and omp (not Codex yet). Claude Code and omp find the exact session; OpenCode
   and pi may have to use the folder's newest.
