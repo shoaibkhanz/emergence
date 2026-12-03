@@ -89,6 +89,18 @@ test("the list shown again with ⌘\\ at 900 is a step too: the tree goes over t
   expect([view.railOpen, Boolean(byId(draw(), "composer")), kept()]).toEqual([true, true, was]);
 });
 
+test("lines selected in one repo, a step crossed while another repo shows, then back: the box is drawn with its text", async () => {
+  const { s, kept, was } = await opened(lines);
+  w.cwd = "/r/other";
+  await show();
+  await show();
+  expect(view.cur.name).toBe("other");
+  await resize(700);
+  w.cwd = "/r/shop";
+  await show();
+  expect([view.cur === s, s.level, Boolean(byId(draw(), "composer")), kept()]).toEqual([true, "diff", true, was]);
+});
+
 test("with nothing half-written, a crossing leaves the tree as it was", async () => {
   const { s, d } = await opened(() => {});
   await resize(860);
