@@ -161,6 +161,11 @@ class PointTest(unittest.TestCase):
         self.assertEqual(context.omp_point(872000, None, None)[0], 872000 - 130800)
         self.assertIsNone(context.omp_point(None, None, None)[0])
         self.assertIsNone(context.omp_window(tempfile.mkdtemp(), "anthropic", "claude-opus-5-5"))  # no models.db
+        with open(os.path.join(self.home, ".omp", "agent", "config.yml"), "w") as f:
+            f.write("compaction:\n  thresholdTokens: 900000\n")
+        jl(os.path.join(self.home, "s.jsonl"), [omp_turn(9000)])
+        out = context.numbers({"harness": "omp"}, os.path.join(self.home, "s.jsonl"), side.Env(home=self.home, run=None, procs=None))
+        self.assertEqual((out["point"], out["set_by"]), (872000 - 130800, "omp's default"))  # 900k is past the window: not what set it
 
 
 class SettingTest(unittest.TestCase):
@@ -439,6 +444,8 @@ class ReadTest(unittest.TestCase):
                        procs=lambda pid: [side.Proc(pid, ["claude"])] if pid in live else [])
         self.assertEqual(context.read({"harness": "claude", "pid": 300}, env)["used"], 50000)
         self.assertEqual(calls[-1][-1], "310")  # its env var is the background session's process's
+        listed = context.batch([{"address": "t1", "harness": "claude", "session": "bgs", "pid": 300}], env)["t1"]
+        self.assertEqual((listed["used"], calls[-1][-1]), (50000, "310"))  # the Agents list asks the same process
         live.discard(310)  # that session's process is gone: the pane's own
         self.assertEqual(context.read({"harness": "claude", "pid": 300}, env)["used"], 182000)
 

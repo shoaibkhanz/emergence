@@ -510,6 +510,7 @@ def numbers(req: dict, path, env, environ=None) -> dict:
         window = omp_window(env.home, *model[:2]) if model else None
         key, value, set_by = omp_setting(env.home, cwd)
         point, why = omp_point(window, key, value)
+        set_by = "omp's default" if why.startswith("omp's default") else set_by  # thresholdTokens past the window
     if h == "pi":
         window = pi_window(pi_models(), *model[:2]) if model else None
         point, why = pi_point(env.home, cwd, window)
