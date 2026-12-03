@@ -27,6 +27,26 @@ export class ContextPopup {
     cx.stop_propagation();
   }
 
+  copy(command, cx) {
+    cx.write_to_clipboard(command);
+    this.copied = command;
+    cx.notify();
+  }
+
+  // Claude Code's row of stops: each copies its /autocompact command, to paste into Claude Code (nothing is typed).
+  stops(t, d) {
+    const stop = ({ label, command }) => h_flex().id(`ctx-stop-${label}`).h(24).px(10).items_center().rounded(5)
+      .when(!command, (el) => el.text_color(t.dim).opacity(0.5).tooltip("Below Claude Code's lowest, 100k"))
+      .when(!!command, (el) => el.cursor_pointer().text_color(this.copied === command ? t.foreground : t.muted)
+        .when(this.copied === command, (x) => x.bg(t.background)).hover((x) => x.text_color(t.foreground))
+        .tooltip(`Copy ${command}`).on_click((_e, cx) => this.copy(command, cx)))
+      .child(label);
+    return v_flex().flex_none().gap(8).pt(12).border_t_1().border_color(t.border)
+      .child(h_flex().gap(12).items_center().child(div().text_color(t.foreground).child("Compact at")).child(div().flex_1())
+        .child(h_flex().p(2).gap(2).rounded(7).bg(t.raised).children(d.stops.map(stop))))
+      .child(div().text_color(t.dim).child(this.copied ? "Copied: paste it into Claude Code" : "A stop copies its /autocompact command; nothing is changed here"));
+  }
+
   render() {
     const t = theme(), d = this.detail;
     const ink = { ok: t.muted, warn: t.working, crit: t.blocked };
@@ -43,6 +63,7 @@ export class ContextPopup {
           .child(meter(t, d, ink[d.level], { ...CTX_GRID, size: 6, gap: 4 }))
           .child(v_flex().flex_1().min_w(0).gap(6).children(d.rows.slice(0, 4).map(pair))),
         pair(d.rows[4]),
+        ...(d.stops.length ? [this.stops(t, d)] : []),
       ] : [div().text_color(t.dim).child("Nothing read for this pane")]);
   }
 }

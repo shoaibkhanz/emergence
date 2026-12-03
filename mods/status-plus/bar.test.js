@@ -56,3 +56,27 @@ test("the context popup draws its header, grid and rows, and Esc closes it", () 
   popup.key({ key: "escape" }, { stop_propagation() {} });
   expect(closed).toEqual(["o1"]);
 });
+
+test("a stop copies its /autocompact command and says so; one below the floor can't be clicked; omp has none", () => {
+  const open = (answer) => {
+    stand.herdr = { theme: () => colors, props: () => ({ popup: "context", answer, overlay: "o1" }), setShared() {} };
+    const cx = initCx(), popup = new ContextPopup(cx);
+    stand.said = [];
+    stand.clicks = {};
+    popup.render(cx);
+    return { cx, popup };
+  };
+  const { cx, popup } = open(ANSWER), copied = [];
+  cx.write_to_clipboard = (text) => copied.push(text);
+  expect(stand.said).toEqual(expect.arrayContaining(["Compact at", "20%", "30%", "50%", "70%", "default"]));
+  stand.clicks["ctx-stop-30%"]({}, cx);
+  expect(copied).toEqual(["/autocompact 333k"]);
+  stand.said = [];
+  popup.render(cx);
+  expect(stand.said).toContain("Copied: paste it into Claude Code");
+  open({ ...ANSWER, window: 200000, point: 167000 });
+  expect(stand.clicks["ctx-stop-20%"]).toBe(undefined);
+  expect(typeof stand.clicks["ctx-stop-50%"]).toBe("function");
+  open({ ...ANSWER, harness: "omp", estimate: false });
+  expect(stand.said).not.toContain("Compact at");
+});

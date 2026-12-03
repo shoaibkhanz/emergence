@@ -228,7 +228,16 @@ export function ctxDetail(c) {
     ...(c.point ? ctxDots(c.used, c.point, c.window, CTX_GRID.cols, CTX_GRID.rows) : { lit: 0, line: null }),
     rows: [["Window", c.window ? kTok(c.window) : "unknown"], ["Used", kTok(c.used)],
       ["Compacts at", known(`${about}${kTok(c.point)}${share}`)], ["Until it compacts", known(`${about}${kTok(Math.max(0, c.point - c.used))}`)],
-      ["Set by", c.set_by ?? "unknown"]] };
+      ["Set by", c.set_by ?? "unknown"]], stops: c.harness === "claude" ? autocompactStops(c.window) : [] };
+}
+
+// Claude Code's "Compact at" stops: `/autocompact <tokens>` sets the window it compacts below, so a stop's tokens are
+// its share of the model's window plus context.py's 33k buffer, to the nearest 1k. Below Claude Code's 100k floor a
+// stop has no command.
+export function autocompactStops(window) {
+  if (!window) return [];
+  const stop = (pct) => { const k = Math.round((pct / 100 * window + 33000) / 1000); return { label: `${pct}%`, command: k >= 100 ? `/autocompact ${k}k` : null }; };
+  return [...[20, 30, 50, 70].map(stop), { label: "default", command: "/autocompact auto" }];
 }
 
 // The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or

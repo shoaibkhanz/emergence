@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample,
   localTerminals, chainOwner, byAgent, visibleAgents, topProcs, level, segments, fmtBytes,
-  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail } from "./lib.js";
+  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, autocompactStops } from "./lib.js";
 import { VM_STAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
 test("parseVmStat + memUsed: (active + wired + compressor) pages at the stated page size", () => {
@@ -248,4 +248,14 @@ test("ctxDetail: the popup's header, a 25 × 8 grid of the window cut at the poi
   expect(ctxDetail({ ...OMP, used: 200000 })).toMatchObject({ level: "crit", rows: expect.arrayContaining([["Until it compacts", "0k"]]) });
   expect(ctxDetail({ ...CLAUDE, point: null, window: null, model: null })).toMatchObject({ model: "model unknown", lit: 0, line: null,
     rows: [["Window", "unknown"], ["Used", "182k"], ["Compacts at", "unknown"], ["Until it compacts", "unknown"], ["Set by", "unknown"]] });
+});
+
+test("autocompactStops: /autocompact <stop × window + 33k, to 1k>; none below Claude Code's 100k floor; default is auto", () => {
+  expect(autocompactStops(1000000)).toEqual([{ label: "20%", command: "/autocompact 233k" }, { label: "30%", command: "/autocompact 333k" },
+    { label: "50%", command: "/autocompact 533k" }, { label: "70%", command: "/autocompact 733k" }, { label: "default", command: "/autocompact auto" }]);
+  expect(autocompactStops(200000).map((s) => s.command)).toEqual([null, null, "/autocompact 133k", "/autocompact 173k", "/autocompact auto"]);
+  expect(autocompactStops(2000000)[3].command).toBe("/autocompact 1433k"); // never rounded to "1.4M"
+  expect(autocompactStops(null)).toEqual([]);
+  expect(ctxDetail(CLAUDE).stops).toHaveLength(5);
+  expect(ctxDetail(OMP).stops).toEqual([]);
 });
