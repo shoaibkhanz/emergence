@@ -55,7 +55,8 @@ Blocked in red, working in amber, done in green; **Active | All** at the top rig
 agent works or needs you, else on All. Every card shows its tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at
 API prices on a subscription), a worktree adds up everything under it, and ✎ counts the files a sub-agent edited.
 Finished sub-agents fold into "4 earlier sub-agents"; ← / → or the chevrons fold and unfold any card. **Graph | List**
-switches the view. Click an agent to jump to it, a PR to review it.
+switches the view; in the list, each Claude Code and omp agent also shows its context, the status bar's meter in small
+and how much of the way to compacting it is (`69%`). Click an agent to jump to it, a PR to review it.
 
 <table>
 <tr>
@@ -116,12 +117,12 @@ first one's conversation as background. Nothing you type there reaches the origi
 ![The Git panel's Pull requests tab, in its own window](docs/images/prs.png)
 
 The Git button opens a panel with three tabs, **Changes**, **Git log** and **Pull requests**. It starts on Pull
-requests the first time, then on the tab you last used. ⌘⇧R opens it on Pull requests, switches to that tab, or closes
-the panel if that tab is already showing. The Git log has no key of its own.
+requests the first time, then on the tab you last used. ⌘⇧R opens it on Pull requests and ⌘⇧G on Changes; each
+switches to its tab, or closes the panel if that tab is already showing. The Git log has no key of its own.
 
 **Changes** shows what a worktree hasn't committed: the focused terminal's worktree, or another from the picker at the
 top (which also says who's working in each), its changed files, and the picked file's diff with find (⌘F). It's
-read-only and works without GitHub or GitLab. To commit, use Herdr's own Changes (⌘⇧G), which commits every file.
+read-only and works without GitHub or GitLab.
 
 <!-- picture: Git log -->
 
@@ -272,7 +273,7 @@ While a section has the keyboard, its heading says what the keys do on the selec
 
 Every switch the mods keep, in one dialog, saved as you change it: how far back Agents lists finished sub-agents
 (1 day, 3 days or 1 week), what's behind the Agents graph (sparse dots by default; gravity, fading or isometric dots, graph paper, topographic lines, or none), how strongly it shows and how much film grain sits over it, which sidebar sections show (Inbox, Ports, Side chats) and whether they keep the heights you dragged them to, whether every
-panel button says its name, whether the status bar shows system stats, side-by-side diffs, the Library's window size, and which harnesses a
+panel button says its name, whether the status bar shows system stats and the agent's context, side-by-side diffs, the Library's window size, and which harnesses a
 side chat (⌘⌥/) opens for.
 
 ### Status bar
@@ -289,6 +290,14 @@ CPU, memory, free disk and (on battery) battery, amber or red when high: CPU at 
 full: macOS fills it with cache), disk under 10% / 5% free, battery under 20% / 10%. Click one for **System**: what
 each agent and the top processes use (click an agent to go to it; a port chip opens that port's card), and on Disk
 the size of every worktree of the repos you have open.
+
+Before them, the focused agent's context (Claude Code, omp, Codex and pi): its model (`Opus 5.5`, as of its last
+reply; from 1100px with its effort, `Opus 5.5 · high`), else its name, a meter of dots for the model's window with a
+line where it compacts, and `182k / ~367k`, the tokens its last request held over that point (on a wide
+bar, `of 1M`, the window), amber from 80% of the point and red from 95%. Claude Code's point is an estimate (`~`).
+Click it for the detail: the tokens used, large, over a thin bar of the window with a tick where it compacts, and
+which setting in which file put it there; for Claude Code, a stop copies the `/autocompact` command that moves it,
+to paste in yourself.
 
 ### Theme
 
@@ -307,7 +316,7 @@ window or popup to the panel), and ctrl-h / ctrl-l move it between the terminal 
 | ⌘E | everywhere | Jump |
 | ⌘⇧/ | layout | every Emergence key (⌘/ is Herdr's) |
 | ⌘⌥, | layout | Emergence settings |
-| ⌘⇧F · ⌘⇧G · ⌘⇧A · ⌘⇧E · ⌘⇧R · ⌘⇧K · ⌘⇧U · ⌘⇧S | layout | the side panel's tabs, open or close: Files · Changes · Agents · Excalidraw · Git · Library · Usage · Side (⌘⇧R opens Git on Pull requests, or switches to it; ⌘⇧S opens it on the chat with the agent you're on, starting one if it has none; ⌘⌥/ always starts another) |
+| ⌘⇧F · ⌘⇧G · ⌘⇧A · ⌘⇧E · ⌘⇧R · ⌘⇧K · ⌘⇧U · ⌘⇧S | layout | the side panel's tabs, open or close: Files · Git's Changes · Agents · Excalidraw · Git · Library · Usage · Side (⌘⇧R opens Git on Pull requests and ⌘⇧G on Changes, or switches to that tab; ⌘⇧S opens it on the chat with the agent you're on, starting one if it has none; ⌘⌥/ always starts another) |
 | ⌘⇧I | layout | keyboard into the Inbox, shown and unfolded first if need be |
 | ⌘⇧O | layout | worktrees of this repo |
 | ⌘B | layout | hide the sidebar, or show it with the keyboard in Spaces (unless Spaces is folded) |
@@ -335,7 +344,8 @@ model provider, and agents use the network as they normally do.
 - **Agents**: `git rev-parse` per agent folder; `gh pr list` (or `glab mr list`) per repo each minute;
   `mods/agent-graph/subagents.py` (with an adapter per harness in `adapters/`) reads Claude Code's and omp's session logs for sub-agents, tool calls and cost
   (file paths, short labels and counts only, cached in Herdr's `data/agent-graph/`), and a sub-agent's whole
-  transcript only while its details are open (never cached).
+  transcript only while its details are open (never cached). While the list shows, the status bar's `context.py`
+  reads each agent's context from those sessions, at most every 10 s (numbers and the model's name only).
 - **Git**: Pull requests runs `git` and `gh` (or `glab`, by the repo's remote) in the focused repo; comments go through
   that forge's API. Each load of the PR list also runs `git worktree list` and `for-each-ref` (for agents on PRs and
   Show in Git log), and the open PR's checks are a `gh pr view` at most every 30 s. Changes runs only `git rev-parse` (in the focused terminal's folder), and `git status`, `git diff`
@@ -358,7 +368,10 @@ model provider, and agents use the network as they normally do.
 - **Tab bar**: an hourly `git fetch` of `main` into your clone, for the [Update](#update-or-remove) chip.
 - **Excalidraw**: reads and writes drawings in `~/.config/herdr-app/data/excalidraw`; the agent skill runs `dot`.
 - **Inbox**: nothing outside Herdr.
-- **Status bar**: `ps`, `vm_stat`, `sysctl` every 5 s; `df` and `pmset` each minute. System, while open: the same, plus
+- **Status bar**: `ps`, `vm_stat`, `sysctl` every 5 s; `df` and `pmset` each minute. Context: `context.py` every 5 s
+  and when focus moves, reading at most the last 4 MB of the focused agent's session, two keys of
+  `~/.claude/settings.json`, Claude Code's model catalog cache, and omp's `config.yml` and `models.db` (numbers and the
+  model's name only). System, while open: the same, plus
   `lsof` once and, on Disk, `git worktree list` and `du -sk` per worktree (kept 5 minutes).
 - **Ports**: `lsof` and `ps` every 5 s while the sidebar is open, `git rev-parse --show-toplevel` once per agent
   folder; the card runs `ps` on its one process, and Stop runs `lsof` on it, then `kill` (SIGTERM).

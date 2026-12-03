@@ -3,7 +3,8 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
-import { subState, metricLine } from "./lib.js";
+import { subState, metricLine, ctxFigure, CTX_COLS } from "./lib.js";
+import { ctxDots } from "./ctx-dots.js";
 
 const MAX_FILES = 8; // a selected sub-agent's edited files listed under its row
 const WORD = { blocked: "Blocked", done: "Done", working: "Working", idle: "Idle" };
@@ -19,6 +20,7 @@ export function list(t, tree) {
     const loud = a.status === "blocked", tone = loud ? t.blocked : a.status === "working" ? t.working : null, sel = this.sel === a.id, p = a.program;
     const ic = p?.icon ? (p.tint ? svg(p.icon).size(14).flex_none().text_color(t.foreground) : image(p.icon).w(14).h(14).flex_none()) : null;
     const sub = a.sub, warn = this.cardConflicts(a), tip = this.tip(a), line = metricLine(a.history ? a.total : a.m ?? a.total);
+    const c = this.ctx?.[a.id], fig = ctxFigure(c, p?.name ?? c?.harness); // live agents only: none is read for the others
     rows.push(row(`l:${a.id}`, depth).border_1().border_color(a.here ? t.accent : alpha(t.border, 0)).cursor_pointer()
       .when(!!tone, (el) => el.bg(alpha(tone, 0.08))).when(sel && !tone, (el) => el.bg(t.selected))
       .hover((s) => s.bg(tone ? alpha(tone, 0.14) : t.hover))
@@ -34,6 +36,8 @@ export function list(t, tree) {
         ? div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(subState(sub, this.now))
         : div().flex_none().text_size(11).text_color(loud ? t.blocked : t.dim).when(loud, (el) => el.font_semibold())
           .child(a.agent ? WORD[a.status] : a.kind)))
+      .when(!!fig, (el) => el.child(h_flex().id(`lc-${a.id}`).flex_none().gap(6).items_center().tooltip(fig.tip).child(ctxDots(t, fig, CTX_COLS))
+        .child(div().text_size(11).text_color({ warn: t.working, crit: t.blocked }[fig.level] ?? t.dim).child(fig.short))))
       .when(!!sub?.edited.length, (el) => el.child(dim(`✎ ${sub.edited.length}`)))
       .when(!!line, (el) => el.child(dim(line)))
       .when(a.folded && !a.history, (el) => el.child(this.summaryChip(t, a, 1))));

@@ -40,6 +40,8 @@ def locate(req: dict, env) -> dict:
             continue
         path = s if os.path.isabs(s) else os.path.join(cwd, s)
         hits = [path] if os.path.isfile(path) else glob.glob(os.path.join(root, "*", f"*_{glob.escape(s)}*.jsonl"))
+        if len(hits) > 1:  # an id prefix that names no one session
+            return {"error": {"code": "not-found", "message": "several pi sessions match its --session"}}
         if hits:
             return _found(hits[0], cwd, "exact", "started with --session")
     folder = "--" + re.sub(r"[/\\:]", "-", re.sub(r"^[/\\]", "", cwd)) + "--"  # pi's own naming (session-manager.js)
