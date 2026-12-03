@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A made-up agent for the demo: agent.py <app> <state> <title> <screen file> [session id]. It prints its screen, tells
-Herdr what it is and its state (docs/platform-notes.md), and waits. With a session id it's found as a Claude session."""
+Herdr what it is and its state (docs/platform-notes.md), and waits. With a session id it's found as a Claude session;
+a Codex one is given its rollout file instead, and holds it open as Codex does."""
 import json
 import os
 import subprocess
@@ -18,7 +19,9 @@ def say(s):
     sys.stdout.flush()
 
 
-if len(sys.argv) > 5:
+if len(sys.argv) > 5 and app == "codex":
+    rollout = open(sys.argv[5], "a")  # open until it ends: context.py finds it with lsof
+elif len(sys.argv) > 5:
     d = os.path.join(home, ".claude", "sessions")
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, f"{os.getpid()}.json"), "w") as f:

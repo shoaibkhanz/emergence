@@ -89,7 +89,7 @@ export function sections(get, known) {
     { title: "Window", rows: [
       flip("tabs.names", "Panel names", "Every panel button says its name, not only the open one.", names, [["tabs.names", !names]]),
       flip("status.system", "System stats", "CPU, memory, disk and battery in the status bar. Off: not checked at all.", system, [["status.system", !system]]),
-      flip("status.context", "Agent context", "The focused agent's context used, and where it compacts (Claude Code, omp). Off: not read at all.",
+      flip("status.context", "Agent context", "The focused agent's context used, and where it compacts (Claude Code, omp, Codex, pi). Off: not read at all.",
         context, [["status.context", !context]])] },
     { title: "Git", rows: [flip("prs.split", "Side by side diffs",
       "Old on the left, new on the right; a narrow panel stays unified.",

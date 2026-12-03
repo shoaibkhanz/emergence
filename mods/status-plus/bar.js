@@ -41,7 +41,7 @@ async function run_(cmd, args) {
 const isOn = () => shared("status.system") !== false; // Emergence settings: off, nothing is shown or polled
 const ctxOn = () => shared("status.context") !== false; // the same, for the agent's context
 
-// context.py's answer for a terminal: null for a pane with no Claude Code or omp, or on another machine (its pids are
+// context.py's answer for a terminal: null for a pane with no Claude Code, omp, Codex or pi, or on another machine (its pids are
 // that machine's); { harness, error } when it couldn't be read.
 async function readContext(term) {
   const t = terminals().find((x) => x.address === term), h = ctxHarness(t, agents().find((a) => a.address === term));

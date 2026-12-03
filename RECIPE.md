@@ -105,7 +105,7 @@ sets no theme. In the sidebar:
   (GB), disk free (home volume) and battery (only on battery), each a 13px Lucide icon and 11.8px text, `muted`,
   `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
-  them when the space is on another machine. First, the focused agent's context (Claude Code, omp; `status.context`):
+  them when the space is on another machine. First, the focused agent's context (Claude Code, omp, Codex, pi; `status.context`):
   its name (`dim`), 2 × 16 3px dots (gap 2, by column) for the model's window, cut by a 1px `foreground` line at
   column 16 × point / window (1–15; before it lit by used / point, then `input`; after it `input` at 60%), `used / point` and
   from 1100px `of <window>` (`dim`), from `context.py` every 5 s and on a focus change (a panel keeps it), amber
