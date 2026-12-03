@@ -559,7 +559,7 @@ export default class PrReview extends View {
     const s = this.cur?.info ? this.cur : null;
     const k = e.key;
     if (k === "f" && e.modifiers.platform && s && this.findable(s)) this.openFind(s);
-    else if (k === "\\" && e.modifiers.platform && s) this.toggleRail(); // ⌘\: the PR list beside the diff
+    else if (k === "\\" && e.modifiers.platform && s && s.entry != null && !this.narrow) this.toggleRail(); // ⌘\: the PR list beside the diff
     else if (k === "escape") {
       if (!this.prEscape(s)) return;
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret

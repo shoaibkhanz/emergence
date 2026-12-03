@@ -78,6 +78,16 @@ describe("railOn", () => {
     expect([has("rail-1"), has("composer"), view.composer.value()]).toEqual([false, true, "half a comment"]);
   });
 
+  test.each([["under 760 with a PR open", 700, true], ["at 860 with no PR open", 860, false]])("⌘\\ %s does nothing, and the list still follows the width", async (_where, width, pr) => {
+    await (pr ? opened(width) : go({ width }));
+    expect([key("\\", { platform: true }), view.railOpen]).toEqual([false, null]);
+    if (!pr) await press("rail-1");
+    for (const [at, on] of [[860, false], [1147, true], [860, false]]) {
+      await resize(at);
+      expect([at, view.railOn(), has("rail-1")]).toEqual([at, on, on]);
+    }
+  });
+
   test("a press records nothing beyond railOpen", async () => {
     await opened(860);
     const saved = structuredClone(w.saved);
