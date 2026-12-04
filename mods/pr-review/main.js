@@ -93,9 +93,9 @@ export default class PrReview extends View {
     // The panel leaves polling to the window while one is open on top (one set of GitHub calls, not two).
     cx.timer.every(5000, (cx) => (!this.shown() || this.yields() ? (this.stale = true) : this.tab === "prs" && this.poll(this.cur, cx)));
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
-      this.kb = holder({ id: BLOCK, panel: true, focus: () => this.handle.focus(), held: () => this.handle.is_focused(), shown: () => this.shown() });
+      this.kb = holder({ id: BLOCK, panel: true, handle: this.handle, shown: () => this.shown() }, cx);
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
-      return void cx.timer.every(250, (cx) => { if (this.handle.is_focused() !== this.held) cx.notify(); }); // no blur event: a frame per change
+      return;
     }
     this.handle.focus();
     cx.timer.after(150, () => this.handle.focus());
@@ -283,7 +283,7 @@ export default class PrReview extends View {
   follow(cx) {
     this.takeRequests(cx);
     this.tabEntry(this.tab).follow?.(cx);
-    if (this.panel) { this.kb.tick(cx); this.held = this.handle.is_focused(); } // the keyboard (shared/keyboard.js)
+    if (this.panel) this.kb.tick(cx); // the keyboard (shared/keyboard.js)
   }
 
   // Pull requests' repo is followed, and read, only while that tab shows.

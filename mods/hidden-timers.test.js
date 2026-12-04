@@ -2,7 +2,7 @@
 // for a redraw then (every redraw redraws the whole window), and must still ask while it is showing. Each section's
 // real init() and timer are run, with stand-ins for Herdr's modules (mods/stand-ins.js).
 import { describe, test, expect, beforeEach } from "bun:test";
-import { stand, initCx, colors } from "./stand-ins.js";
+import { stand, initCx, colors, textBox } from "./stand-ins.js";
 
 const SECTIONS = { inbox: "./inbox/main.js", ports: "./ports/main.js", "side-chats": "./side-chats/main.js", "spaces-plus": "./spaces-plus/main.js" };
 let sidebar;
@@ -64,6 +64,27 @@ test("spaces-plus, folded: a space made then is asked for once drawn, and not ag
   for (let checks = 0; checks < 3; checks++) cx.every(250);
   expect([cx.notified, view.rows.map((r) => r.w.id)]).toEqual([1, ["new", "newer"]]);
 });
+
+// A side panel hidden (or showing another panel) isn't drawn either: its copy's ring check, which shared/keyboard.js's
+// holder runs, must not ask for a redraw then (not yet drawn, it would ask on every check).
+const PANELS = { "agent-graph": ["./agent-graph/main.js", "graph"], usage: ["./usage/main.js", "usage"], "pr-review": ["./pr-review/main.js", "prs"] };
+for (const [name, [file, block]] of Object.entries(PANELS)) {
+  test(`${name}'s panel copy: one ring check, which never asks while hidden, and no keyboard as it loads`, async () => {
+    const { default: View } = await import(file);
+    Object.assign(stand.herdr, { props: () => ({ panel: true }), exec: () => new Promise(() => {}), // what it reads never answers
+      layout: () => ({ id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: block }] }] }) });
+    const view = Object.create(View.prototype), cx = initCx(), real = globalThis.window;
+    let took = 0; // a panel copy loading doesn't take the keyboard (only the holder hands it over)
+    cx.focus_handle = () => ({ is_focused: () => cx.focus, focus: () => { took++; } });
+    globalThis.window = { viewport_size: () => ({ width: 2000, height: 1000 }) }; // GPUI's: pr-review sizes its window
+    stand.input = textBox(cx); // pr-review's comment boxes
+    try { view.init({}, cx); } finally { globalThis.window = real; stand.input = null; }
+    await new Promise((r) => setTimeout(r, 0));
+    cx.notified = 0;
+    for (let checks = 0; checks < 8; checks++) cx.every(250); // 2 s
+    expect([cx.timers.filter((t) => t.ms === 250).length, cx.notified, took]).toEqual([1, 0, 0]);
+  });
+}
 
 for (const name of Object.keys(SECTIONS)) {
   describe(name, () => {
