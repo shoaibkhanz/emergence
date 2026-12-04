@@ -688,7 +688,10 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - **Its dividers** (`log-sizes.js`). In a window: the list (224 px until dragged, 160 to 400), the details (320, from
   240 to 560 while the log keeps 400) and the diff under the log (290, from 120 to the window's height less 300); in a
   panel from 1,100 px, the log beside the file (440, or the panel less 842, until dragged; then 320 to the panel less
-  322, the file's least). Each is a 4 px strip just inside the log's edge, with the resize cursor. The drag follows
+  322, the file's least). Elsewhere (the window's two columns, a panel's over and beside), the pane under the log:
+  the height the log leaves it until dragged, then 120 to the split's measured height (`on_size_change`) less 120.
+  Each is a 4 px strip just inside the log's edge, with the resize cursor and a 24 × 3 px handle in the border colour,
+  the muted text colour while hovered (`on_hover`, which can miss a departure) or dragged. The drag follows
   `on_window_mouse_move` anywhere in the window and ends on release, or at the next move with no button (a release
   outside the window). Only dragged sizes are kept, in shared `pr-review.log-sizes`, merged with what's there, so a
   panel never undoes a window's. Layouts still change at the defaults' widths (1,184 and 1,100 px), so a drag never

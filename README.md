@@ -132,7 +132,7 @@ the top switches worktree and says who's working in each.
   its ID, open it on GitHub or GitLab, or compare it with your files. In a wide panel (usually **Full size**), the picked
   file gets its own column.
 - Its own window (⤢) lists each worktree and branch, how far behind the default branch it is, and which would conflict.
-- Drag a divider between the columns to resize them; the sizes are kept.
+- Drag a divider (each has a small handle) between the columns, or over the pane under the log, to resize them; the sizes are kept.
 
 **Pull requests** compares two branches you pick (`branch ▾ vs main ▾`; the branch you're on includes its uncommitted
 changes), or searches the repo's GitHub PRs or GitLab merge requests (Open · Closed · All). Either opens a file tree
