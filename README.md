@@ -213,8 +213,8 @@ A focused section's heading names the keys for the selected row, such as **← d
   The bulk delete lists all the worktrees of the repo you open it from, open and archived ones too, and no other repo's.
 - **Delete or archive a worktree**: ← deletes it (`git worktree remove`), → archives it (hidden, still on disk; reopen
   from `⌘E`). Both ask first, with Cancel selected, and right-click does the same.
-  - Delete is refused with uncommitted changes and keeps the branch. It warns when commits aren't pushed or merged,
-    and when commits on no branch would be lost.
+  - Delete keeps the branch. With uncommitted changes it offers only the red **Delete permanently**, which loses them.
+    It warns when commits aren't pushed or merged, and when commits on no branch would be lost.
   - `⇧←` ticks several. Delete skips any with uncommitted changes, a failed check or commits on no branch, and says
     why; only the red **Delete all N permanently** removes those.
   - Deleting a worktree also deletes its git-ignored files, such as `.env`, even when it says "clean".

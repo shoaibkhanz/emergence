@@ -15,7 +15,8 @@ const { default: ConfirmSafe } = await import("./main.js");
 test("a double-click never confirms: each button ignores a click counted above 1; a first, late or uncounted click works", () => {
   const command = { name: "spaces-plus.delete" }, extra = { action: "Delete permanently", warn: "It loses changes.", command: { name: "spaces-plus.force-delete" } };
   // Its props, and what each button runs, left to right (null: Cancel).
-  const dialogs = [[{ action: "Delete", danger: true, command }, [null, command]], [{ action: "Archive", command, extra }, [extra.command, null, command]]];
+  const dialogs = [[{ action: "Delete", danger: true, command }, [null, command]], [{ action: "Archive", command, extra }, [extra.command, null, command]],
+    [{ action: null, danger: true, command, extra }, [extra.command, null]]]; // no action: only Cancel and the extra
   for (const [props, runs] of dialogs) for (const [i, ran] of runs.entries()) {
     // No count, or 0: a click that isn't the mouse's, such as a key's or a screen reader's.
     for (const late of [{ click_count: 1 }, { click_count: 0 }, {}, undefined]) {

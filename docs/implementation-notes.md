@@ -461,7 +461,7 @@ and has the limits about remotes, symbolic refs, submodules and inner worktrees:
 - **"On a remote" means this computer's last copy of it.** If the server's branch is gone, a later `fetch --prune` can
   remove the last thing that kept those commits.
 - **A branch that's a symbolic ref** to `HEAD`, or to a ref that goes with the worktree, counts as keeping them.
-- **Submodules:** a red button that uses `--force` (the archive's Delete permanently always does, and the bulk
+- **Submodules:** a red button that uses `--force` (the delete confirm's Delete permanently always does, and the bulk
   delete's does for those with changes or a failed `status`) also removes a submodule's own commits, even if the main
   repo's branch names them. The dialog says nothing about them.
 - **A worktree inside another's ignored folder:** deleting the outer one also deletes the inner one, with its unsaved files.

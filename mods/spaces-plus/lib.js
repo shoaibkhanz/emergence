@@ -121,7 +121,7 @@ export function changeCount(st) {
   return st.code === 0 ? st.stdout.split("\n").filter(Boolean).length : null;
 }
 
-// The red line under the archive confirm's Delete permanently (`git worktree remove --force`): what it loses.
+// The red line under the delete confirm's Delete permanently (`git worktree remove --force`): what it loses.
 export function forceWarn(n) {
   if (n === 0) return "Delete permanently removes the folder now. Can't be undone.";
   const what = n === null ? "any uncommitted changes" : `its ${n} uncommitted change${n === 1 ? "" : "s"}`;

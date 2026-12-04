@@ -316,10 +316,10 @@ export default class Spaces extends View {
 
   // ← deletes, → archives the worktree under the cursor, each after a confirm dialog (confirm-safe: Cancel selected; it
   // runs spaces-plus.<kind> on OK; a mod command carries no args, so the target waits in this.asked).
-  // Delete is `git worktree remove`: never with uncommitted changes, never the branch. Archive hides it from the
-  // sidebar (shared "spaces.archived"), on disk still; ⌘E Jump opens it, and that brings it back. The archive confirm
-  // also offers Delete permanently (red, at its left, never selected first): `git worktree remove --force`, which
-  // loses the folder's uncommitted changes and untracked files, still never the branch.
+  // Delete is `git worktree remove`, never the branch. With uncommitted changes (or a status that failed) its confirm
+  // offers only Delete permanently instead (red, at its left, never selected first): `git worktree remove --force`,
+  // which loses the folder's uncommitted changes and untracked files. Archive hides it from the sidebar (shared
+  // "spaces.archived"), on disk still; ⌘E Jump opens it, and that brings it back.
   // The branch is read first, from the folder it acts on: the row's can be old, or another folder's (a committed Git
   // folder names its own). An open space goes by that name, else its folder's, here and in what follows (act).
   async ask(kind, target, cx) {
@@ -330,27 +330,23 @@ export default class Spaces extends View {
       exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
       head.known ? exec("git", [...SAFE, "-C", path, ...onlyHereArgs(head.branch)], { on }).catch(() => ({ code: 1 })) : { code: null }]);
     const n = onlyHereCount(only), note = keptNote(n, head.branch); // where unshared commits stay, or that it couldn't check
-    if (kind === "delete") {
-      if (st.code !== 0) return notify({ title: `Couldn't check ${label}`, body: st.stderr.trim(), level: "error" });
-      if (st.stdout.trim()) return notify({ title: `${label} has uncommitted changes`, body: "Not deleted. → archives it, or deletes it permanently.", level: "warning" });
-    }
     if (turn < this.askShown) return; // slow: a newer ask's dialog has opened, and this one mustn't replace it
     this.askShown = turn;
     this.asked = { kind, target: { ...target, label }, keys: this.kb.resume || this.ringed }; // asked from the keyboard (or its menu), not a click from the terminal
-    const del = kind === "delete";
+    const del = kind === "delete", force = del && (st.code !== 0 || !!st.stdout.trim()); // plain Delete would be refused
     // Every close (Confirm, Cancel, Esc) gives the keyboard back to Spaces if it was here (shared/keyboard.js).
-    openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (del ? 0 : 50) + (note ? 40 : 0), props: {
+    openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (force ? 50 : 0) + (note ? 40 : 0), props: {
       title: `${del ? "Delete" : "Archive"} worktree?`, name: label,
       detail: del ? removes(head, n) : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
-      path, warn: space ? "Its open space and terminals close." : null, note, action: del ? "Delete" : "Archive", danger: del,
+      path, warn: space ? "Its open space and terminals close." : null, note, action: force ? null : del ? "Delete" : "Archive", danger: del,
       command: { name: `spaces-plus.${kind}` },
-      extra: del ? null : { action: "Delete permanently", warn: forceWarn(changeCount(st)), command: { name: "spaces-plus.force-delete" } } } });
+      extra: force ? { action: "Delete permanently", warn: forceWarn(changeCount(st)), command: { name: "spaces-plus.force-delete" } } : null } });
   }
 
   async act(kind, cx) {
     const a = this.asked;
     this.asked = null;
-    if (a?.kind !== (kind === "force-delete" ? "archive" : kind)) return; // Delete permanently is the archive confirm's
+    if (a?.kind !== (kind === "force-delete" ? "delete" : kind)) return; // Delete permanently is the delete confirm's
     const { on, path, label, space } = a.target;
     if (kind === "archive") setShared("spaces.archived", { ...(shared("spaces.archived") ?? {}), [JSON.stringify([on, path])]: space });
     if (space) { run("space.close", { id: space, confirmed: true }); if (a.keys) cx.timer.after(300, (cx) => { this.takeKeys(); cx.notify(); }); } // the next space's terminal takes the keyboard
