@@ -132,6 +132,7 @@ the top switches worktree and says who's working in each.
   its ID, open it on GitHub or GitLab, or compare it with your files. In a wide panel (usually **Full size**), the picked
   file gets its own column.
 - Its own window (⤢) lists each worktree and branch, how far behind the default branch it is, and which would conflict.
+- Drag a divider between the columns to resize them; the sizes are kept.
 
 **Pull requests** compares two branches you pick (`branch ▾ vs main ▾`; the branch you're on includes its uncommitted
 changes), or searches the repo's GitHub PRs or GitLab merge requests (Open · Closed · All). Either opens a file tree
@@ -209,6 +210,7 @@ A focused section's heading names the keys for the selected row, such as **← d
 - **Fold a section**: click its heading. Folds are remembered.
 - **Spaces**: every worktree under its repo, with ↑/↓ commits and agent status. Worktrees with no open space fold into
   **Other worktrees**, whose **Clean up…** ticks the merged ones for a bulk delete.
+  The bulk delete lists all the worktrees of the repo you open it from, open and archived ones too, and no other repo's.
 - **Delete or archive a worktree**: ← deletes it (`git worktree remove`), → archives it (hidden, still on disk; reopen
   from `⌘E`). Both ask first, with Cancel selected, and right-click does the same.
   - Delete is refused with uncommitted changes and keeps the branch. It warns when commits aren't pushed or merged,

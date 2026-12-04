@@ -238,7 +238,31 @@ test("a right-click opens the space's menu, or a worktree's own with archive and
   expect(opened.map((o) => [o.mod, o.props.target?.id ?? o.props.items.map(([label]) => label)])).toEqual([["menu", "shop"],
     ["row-menu", ["Rename", "Close space", "Archive worktree…", "Delete worktree…", "Delete worktrees…"]],
     ["row-menu", ["Open", "Archive worktree…", "Delete worktree…", "Delete worktrees…"]]]);
-  expect(view.menuFor).toEqual({ on: null, path: "/w/tax", label: "feat/tax", branch: "feat/tax", space: null });
+  expect(view.menuFor).toEqual({ repo: SHOP, on: null, path: "/w/tax", label: "feat/tax", branch: "feat/tax", space: null });
+});
+
+test("Delete worktrees, however it's opened, lists every worktree of its space's repo, open and archived too, and no other's", async () => {
+  const BILLING = key("/r/billing/.git"), GONE = key("/w/gone"), shop = view.trees[SHOP];
+  view.trees = { [SHOP]: { ...shop, list: [...shop.list, { path: "/w/gone", branch: "gone" }], merged: new Set(["feat/tax", "feat/checkout", "gone"]) },
+    [key("/r/api/.git", "box")]: { list: [{ path: "/r/api", branch: "main" }, { path: "/w/old", branch: "old" }], track: {}, merged: new Set(["old"]) } };
+  saved["spaces.archived"] = { [GONE]: null };
+  const ALL = ["/r/checkout", "/w/tax", "/w/gone"];
+  const asked = () => opened.splice(0).filter((o) => o.mod === "worktree-sweep").map((o) => [o.props.items.map((it) => it.path), o.props.ticked]);
+  const on = (cur, k) => { cx.focus = true; view.cur = cur; view.render(cx); view.key(k, cx); return asked(); };
+  const menu = async (id) => { press(row(id), "on_mouse_down", "right"); next("ask-sweep"); await Promise.resolve(); return asked(); };
+  val(row(CLEAN), "on_click")();
+  expect(asked()).toEqual([[ALL, [TAX]]]); // it ticks only merged ones with no space
+  expect(on("c:shop", "enter")).toEqual([[ALL, [TAX]]]);
+  for (const [cur, ticked] of [["s:shop", []], ["s:checkout", [key("/r/checkout")]], ["o:shop", []], [`p:${TAX}`, [TAX]], ["c:shop", []]])
+    expect([cur, on(cur, "shift-left")]).toEqual([cur, [[ALL, ticked]]]);
+  expect(await menu("checkout")).toEqual([[ALL, [key("/r/checkout")]]]);
+  expect(await menu(WT)).toEqual([[ALL, [TAX]]]);
+  expect(on("s:api", "shift-left")).toEqual([[["/w/old"], []]]);
+  expect(on("s:notes", "shift-left")).toEqual([[[], []]]); // not a repo
+  // its main checkout isn't open, so its list isn't known: still the one it was asked on
+  expect(BILLING in view.trees).toBe(false);
+  expect(on("s:hotfix", "shift-left")).toEqual([[["/r/hotfix"], [key("/r/hotfix")]]]);
+  expect(await menu("hotfix")).toEqual([[["/r/hotfix"], [key("/r/hotfix")]]]);
 });
 
 test("what else a row shows hasn't changed: colours, tooltips, the name's limit, the arrows and the keyboard ring", () => {
