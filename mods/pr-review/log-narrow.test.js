@@ -53,10 +53,10 @@ test("across 480 (600, 470, 600): it drills down to the commit, then wider shows
   expect(state()).toEqual(["commit", ID(2), false, true, true]);
   await resize(600);
   expect(state()).toEqual(["over", ID(2), true, false, false]);
-  expect([key("down"), view.log.picked]).toEqual([true, ID(3)]); // the list has the keys
-  await click(ID(2));
   await resize(470);
-  expect(state()).toEqual(["commit", ID(2), false, true, true]);
+  expect(state()).toEqual(["commit", ID(2), false, true, true]); // straight back to it
+  await resize(600);
+  expect([key("down"), view.log.picked]).toEqual([true, ID(3)]); // the list has the keys
 });
 
 test("across 480 after drilling into a file: wider shows the log over the commit, the list has the keys; narrower drills back to the commit", async () => {
@@ -67,10 +67,10 @@ test("across 480 after drilling into a file: wider shows the log over the commit
   expect([...state(), file()]).toEqual(["file", ID(2), false, true, true, 1]);
   await resize(600);
   expect([...state(), file()]).toEqual(["over", ID(2), true, false, false, 1]);
-  expect([key("down"), view.log.picked, file()]).toEqual([true, ID(3), undefined]);
-  await click(ID(2));
   await resize(470);
-  expect(state()).toEqual(["commit", ID(2), false, true, true]);
+  expect(state()).toEqual(["commit", ID(2), false, true, true]); // the commit, not the file
+  await resize(600);
+  expect([key("down"), view.log.picked, file()]).toEqual([true, ID(3), undefined]);
 });
 
 test("a file picked in the stacked view keeps the keys through a drill-down and back: ↑ ↓ still move the files", async () => {
@@ -82,6 +82,19 @@ test("a file picked in the stacked view keeps the keys through a drill-down and 
   expect(state()).toEqual(["file", ID(2), false, true, true]);
   await resize(600);
   expect([...state(), key("down"), view.log.picked, file()]).toEqual(["over", ID(2), true, false, true, true, ID(2), 1]);
+});
+
+test("a stacked-view file left by Back under 480, then another opened there: wider gives the keys to the list", async () => {
+  await panel(600);
+  await click(ID(2));
+  await press("tree-0");
+  await resize(470);
+  view.key({ key: "escape", modifiers: {} }, cx); // back to the commit
+  await show();
+  await press("tree-2");
+  expect(state()).toEqual(["file", ID(2), false, true, true]);
+  await resize(600);
+  expect(state()).toEqual(["over", ID(2), true, false, false]);
 });
 
 test("backed out to the list under 480, wider keeps the commit picked and the list's keys; narrower shows the list", async () => {

@@ -136,7 +136,7 @@ export const logNav = {
       this.logUi.level = "commit";
       return true;
     }
-    this.logUi.level = layout === "file" ? "commit" : "list";
+    Object.assign(this.logUi, { level: layout === "file" ? "commit" : "list", held: false }); // a file opened after it is the drill-down's
     if (this.logDiff.finding) this.logDiff.closeFind();
     return true;
   },
