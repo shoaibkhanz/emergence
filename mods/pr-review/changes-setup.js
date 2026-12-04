@@ -26,15 +26,18 @@ export const TREES = [["/r/shop", "main"], ["/r/shop/.claude/worktrees/tax", "fe
 // What Herdr answers, and what it's asked. git: what each kind of command answers. As in Herdr, a command or a watch
 // started before the copy's first frame (framed) never answers. That frame comes once the code that made the copy is done.
 // holds: how long the sleeps are that wait for wake(), besides those over 16 ms. late: a list to keep tasks in, to start later.
+// over: the test has ended (end()). As in Herdr once a copy is closed, its commands and sleeps never answer: every copy
+// reaches the one stand.herdr, so a read still running would go on in the next test's world.
 export let w, view, cx, real;
+const never = () => new Promise(() => {});
 export const ran = (kind) => w.runs.filter((r) => kindOf(r.args) === kind);
 export async function start({ width = 1200, ...more } = {}) {
-  w = { cwd: "/r/shop", space: "s1", saved: {}, body: "prs", hidden: false, visible: true, agents: [], panes: [], runs: [], watches: [], sleeps: [], holds: [], framed: false, exec: null, ...more };
+  w = { cwd: "/r/shop", space: "s1", saved: {}, body: "prs", hidden: false, visible: true, agents: [], panes: [], runs: [], watches: [], sleeps: [], holds: [], framed: false, over: false, exec: null, ...more };
   const world = w;
   setTimeout(() => { world.framed = true; }, 0);
   w.git = { "rev-parse": ({ cwd }) => ok(`${/^\/r\/[^/]+(\/\.claude\/worktrees\/[^/]+)?/.exec(cwd)[0]}\n`), status: () => ok(listed(...FILES)),
     worktree: () => ok(TREES), diff: ({ args }) => ok(patch(args.at(-1), "x")), ...more.git };
-  cx = Object.assign(initCx(), { stop_propagation() {}, spawn: (task) => (w.late ? void w.late.push(() => task(cx)) : task(cx)), sleep: (ms) => new Promise((wake) => ([0, 16].includes(ms) && !w.holds.includes(ms) ? setTimeout(wake, 0) : w.sleeps.push({ ms, wake }))) });
+  cx = Object.assign(initCx(), { stop_propagation() {}, spawn: (task) => (w.late ? void w.late.push(() => task(cx)) : task(cx)), sleep: (ms) => new Promise((wake) => ([0, 16].includes(ms) && !world.holds.includes(ms) ? setTimeout(() => world.over || wake(), 0) : world.sleeps.push({ ms, wake }))) });
   stand.herdr = {
     props: () => (w.window ? { placed: true, overlay: "o1" } : { panel: true }), shared: (k) => w.saved[k], setShared: (k, v) => { w.saved[k] = v; },
     layout: () => ({ id: "root", children: [{ id: "panel", ...(w.hidden && { hidden: true }), children: [{ id: "panel-body", active: w.body }] }] }),
@@ -42,7 +45,7 @@ export async function start({ width = 1200, ...more } = {}) {
     panes: () => w.panes, agents: () => w.agents, theme: () => colors, settings: () => ({ zoom: 1 }), window: () => ({ visible: w.visible }),
     nextCommand: () => new Promise(() => {}), run() {}, openOverlay: () => "o2", closeOverlay() {},
     watchFolder: (path) => { let done; const { framed } = w, watch = new Promise((r) => { done = framed ? r : () => {}; }); w.watches.push(Object.assign(watch, { path, live: true, end: (v) => { watch.live = false; done(v); }, cancel: () => watch.end([]) })); return watch; },
-    exec: async (program, args, options) => { w.runs.push({ args, ...options }); if (!w.framed) await new Promise(() => {}); try { return await (w.exec ? w.exec(args, options, program) : w.git[kindOf(args)]({ args, ...options })); } finally { await tick(); } },
+    exec: async (program, args, options) => { world.runs.push({ args, ...options }); if (!world.framed) await never(); try { return await (world.exec ? world.exec(args, options, program) : world.git[kindOf(args)]({ args, ...options })); } finally { await tick(); if (world.over) await never(); } },
   };
   view = Object.create(PrReview.prototype);
   view.init({}, cx);
@@ -120,6 +123,7 @@ export function begin() {
   InputState.new = TextareaState.new = () => Object.assign(textBox(cx ?? initCx()), { release() {}, set_selected_range() {} });
 }
 export function end() {
+  if (w) w.over = true;
   setSystemTime(); globalThis.window = real.window; InputState.new = real.input; TextareaState.new = real.textarea;
   stand.visible = null;
   const [first] = refused.splice(0);
