@@ -9,7 +9,7 @@ const { InputState, TextareaState, TextView } = await import("gpui-base");
 const { default: PrReview } = await import("./main.js");
 const { SAFE } = await import("./ui.js");
 
-const METHODS = ["init", "close", "yields", "shown", "poll", "sync", "textarea", "dismiss", "popOut", "widen", "isWide", "back", "focusInfo", "syncTarget", "loadRepo", "loadPRs",
+const METHODS = ["init", "close", "yields", "shown", "poll", "sync", "textarea", "dismiss", "popOut", "back", "focusInfo", "syncTarget", "loadRepo", "loadPRs",
   "open", "baseOf", "headOf", "compareTitle", "diffText", "openBase", "pickBase", "closeBase", "bases", "baseRow", "basePicker", "sideChip", "comparePR",
   "swapSides", "applyDiff", "pickCommit", "fetchThreads", "loadThreads", "catchUp", "refresh", "leave", "enter", "dropWork", "unfocus", "post", "act", "startDraft",
   "dropDraft", "saveDraft", "key", "listShows", "openFiles", "side", "pickFile", "stepFile", "findable", "openFind", "closeFind", "hits", "jump", "findBar",
@@ -418,7 +418,7 @@ const STATES = {
   "the header, narrow, with a file": { ...NARROW, of: header, go: () => press(...OPEN, "tree-6"),
     says: ["[Back]", "new.js", "[Refresh]", "[Full size, beside the agent]", "[Open in window]"],
     ids: "pr-back pr-refresh pr-widen pr-expand" },
-  "the header, at full size": { of: header, go: () => press("pr-widen"),
+  "the header, at full size": { of: header, shares: { "tabs-plus.wide": true },
     says: ["shop", "feat/7", "Changes", "Git log", "Pull requests", "[Refresh]", "[Back to the panel]", "[Open in window]"],
     ids: "git-tabs git-tab-changes git-tab-log git-tab-prs pr-refresh pr-widen pr-expand" },
   "the header, on another machine": { of: header, over: { spaces: () => [{ id: "s1", machine: "box" }] },

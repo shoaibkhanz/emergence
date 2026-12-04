@@ -398,18 +398,19 @@ describe("the window, and full size", () => {
     expect([view.tab, view.cur.entry, w.saved["git.last"], ours()]).toEqual(["prs", 8, "changes", []]);
   });
 
-  test("full size is the same on both tabs, and switching tabs resizes nothing and keeps it", async () => {
+  test("full size is the same on both tabs: the press asks tabs-plus, and switching tabs sends nothing more and keeps it", async () => {
     const widened = async (tab) => {
       await go();
       await pick(tab);
       await press("pr-widen");
-      const full = [...did.sent], wide = w.saved["pr-review.wide"];
+      const full = [...did.sent];
+      w.saved["tabs-plus.wide"] = true; // tabs-plus went full size
       await pick(tab === "prs" ? "changes" : "prs");
-      expect([did.sent, w.saved["pr-review.wide"], val(byId(header(), "pr-widen"), "tooltip")]).toEqual([full, true, "Back to the panel"]);
-      return [full, wide];
+      expect([did.sent, val(byId(header(), "pr-widen"), "tooltip")]).toEqual([full, "Back to the panel"]);
+      return full;
     };
     const on = await widened("prs");
-    expect(on).toEqual([[["layout.resize", { id: "panel", px: 2000 - 25 - 268 }]], true]);
+    expect(on).toEqual([["tabs-plus.wide"]]);
     expect(await widened("changes")).toEqual(on);
   });
 });

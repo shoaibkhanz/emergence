@@ -1,7 +1,7 @@
-// Showing the sidebar ends PR review's full size: the real tabs-plus (its init(), commands and draws) with the real
-// widen() and its button, and stand-ins for Herdr's modules (mods/stand-ins.js). Every run() and setShared() counts at
-// once, in order, but layout() and shared() can each be some draws behind (late), as in Herdr. Except for the order in
-// which things are done, only where it all ends is checked.
+// Showing the sidebar ends the Git panel's full size: the real tabs-plus (its init(), commands and draws) with PR
+// review's real button, which sends tabs-plus.wide, and stand-ins for Herdr's modules (mods/stand-ins.js). Every run()
+// and setShared() counts at once, in order, but layout() and shared() can each be some draws behind (late), as in
+// Herdr. Except for the order in which things are done, only where it all ends is checked.
 import { describe, test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
 import { stand, colors, initCx } from "./stand-ins.js";
 import { byId, val, tick } from "./sidebar-setup.js";
@@ -33,7 +33,7 @@ const startTabs = () => { tabs = Object.create(Tabs.prototype); tabs.init({}, cx
 const startPr = () => { pr = Object.assign(Object.create(PrReview.prototype), { zoom: 1, panel: true }); };
 
 async function start({ behind = { layout: 0, shared: 0 }, w = 2000, wide = false, ...over } = {}) {
-  now = { sidebar: { px: SIDE }, panel: { px: DRAGGED }, body: { active: "prs" }, shared: { "sidebar.width": SIDE, "pr-review.wide": wide }, ...over };
+  now = { sidebar: { px: SIDE }, panel: { px: DRAGGED }, body: { active: "prs" }, shared: { "sidebar.width": SIDE, "tabs-plus.wide": wide }, ...over };
   past = [now]; late = behind; width = w; log = []; sent = [];
   stand.herdr = { layout, shared: (k) => seen(late.shared).shared[k], setShared: (k, v) => { log.push(k); put("shared", { [k]: v }); },
     run: (name, args) => { log.push([name, args]); COMMANDS[name]?.(args); if (name.startsWith("tabs-plus.")) sent.push(name.slice(10)); },
@@ -42,6 +42,7 @@ async function start({ behind = { layout: 0, shared: 0 }, w = 2000, wide = false
     settings: () => ({ zoom: 1 }), keys: () => [], agents: () => [], terminals: () => [] };
   cx = Object.assign(initCx(), { sleep: () => new Promise(() => {}) });
   startTabs();
+  if (wide) { tabs.wideFrom = { px: OWN, hid: true }; put("shared", { "tabs-plus.wide": true }); } // full size since (init() ends it)
   startPr();
   await settle();
   log = [];
@@ -55,7 +56,7 @@ const settle = async () => {
 };
 const button = () => byId(pr.header(colors, null, "list"), "pr-widen");
 const press = async () => { val(button(), "on_click")({}, cx); await arrive(); await settle(); };
-const ends = () => ({ panel: now.panel.px, sidebar: now.sidebar.hidden ? "hidden" : "shown", wide: now.shared["pr-review.wide"], button: val(button(), "tooltip") });
+const ends = () => ({ panel: now.panel.px, sidebar: now.sidebar.hidden ? "hidden" : "shown", wide: now.shared["tabs-plus.wide"], button: val(button(), "tooltip") });
 const terminal = () => width - 25 - now.panel.px - (now.sidebar.hidden ? 0 : now.sidebar.px);
 const resizes = () => log.filter(([name, a]) => name === "layout.resize" && a.id === "panel").map(([, a]) => a.px);
 const atFull = (w = width) => ({ panel: w - 25 - SIDE, sidebar: "hidden", wide: true, button: BACK_TIP });
@@ -73,9 +74,9 @@ test.each(WAYS)("%s: it ends full size and makes the panel smaller before anythi
   await start(FULL_SIZE);
   tabs.widths = { prs: 700 };
   await command(name);
-  expect(log).toEqual(["sidebar.shown", "pr-review.wide", ["layout.resize", { id: "panel", px: 700 }], "emergence.opened",
+  expect(log).toEqual(["sidebar.shown", "tabs-plus.wide", ["layout.resize", { id: "panel", px: 700 }], "emergence.opened",
     ...["brand", "spaces", "sidebar-footer"].map((id) => ["layout.show", { id }]), ["layout.resize", { id: "sidebar", px: SIDE }], ["layout.show", { id: "sidebar" }]]);
-  expect([now.shared["pr-review.wide"], now.shared["emergence.opened"].id]).toEqual([false, section]);
+  expect([now.shared["tabs-plus.wide"], now.shared["emergence.opened"].id]).toEqual([false, section]);
 });
 
 test.each([
@@ -86,7 +87,7 @@ test.each([
 ])("%s, the panel isn't resized as the sidebar is shown", async (_when, name, over, ended) => {
   await start({ ...FULL_SIZE, ...over });
   await command(name);
-  expect([resizes(), log.includes("pr-review.wide"), now.shared["pr-review.wide"], now.sidebar.hidden]).toEqual([[], ended, false, false]);
+  expect([resizes(), log.includes("tabs-plus.wide"), now.shared["tabs-plus.wide"], now.sidebar.hidden]).toEqual([[], ended, false, false]);
 });
 
 test.each(["changes", "prs"])("with the Git panel on %s: its key from Changes leaves it full size, and showing the sidebar ends that", async (tab) => {
@@ -157,25 +158,24 @@ describe("where it ends, with layout() and shared() each 0, 1 or 3 draws late", 
   });
 });
 
-describe("a reload at full size is as it was", () => {
-  test("tabs-plus: it's still full size, and the next press goes back", async () => {
+describe("a reload at full size", () => {
+  test("tabs-plus, which ends it as it starts: the width stays until the sidebar is shown", async () => {
     await start();
     await press();
     startTabs();
-    await settle();
-    expect(ends()).toEqual(atFull());
-    await press();
-    expect(ends()).toEqual({ panel: DRAGGED, sidebar: "shown", wide: false, button: FULL_TIP });
-  });
-  test("PR review, which ends it as it starts: the width stays until the sidebar is shown", async () => {
-    await start();
-    await press();
-    stand.herdr.setShared("pr-review.wide", false); // its init()
-    startPr();
     await settle();
     expect(ends()).toEqual({ ...atFull(), wide: false, button: FULL_TIP });
     await command("rail");
     await settle();
     expect(ends()).toEqual({ panel: OWN, sidebar: "shown", wide: false, button: FULL_TIP });
+  });
+  test("PR review: it's still full size, and the next press goes back", async () => {
+    await start();
+    await press();
+    startPr();
+    await settle();
+    expect(ends()).toEqual(atFull());
+    await press();
+    expect(ends()).toEqual({ panel: DRAGGED, sidebar: "shown", wide: false, button: FULL_TIP });
   });
 });
