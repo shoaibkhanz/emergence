@@ -122,11 +122,12 @@ export const logView = {
     return notes;
   },
 
-  // The list, and under it what of a picked commit's details the layout puts there (log-nav.js), with the diff's divider.
+  // The list, and under it what of a picked commit's details the layout puts there, with its divider (log-nav.js). Its
+  // height is the room a drag of that divider has (log-sizes.js).
   logSplit(t, log, states) {
-    const layout = this.logLayout(), detail = this.navUnder(t, layout);
-    return v_flex().flex_1().min_w(0).min_h(0).child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail))
-      .when(Boolean(detail) && layout === "three", (el) => el.relative().child(this.sizeUnder()));
+    const detail = this.navUnder(t, this.logLayout());
+    return v_flex().id("log-split").flex_1().min_w(0).min_h(0).on_size_change((size, cx) => this.sizeMeasured("room", size, cx))
+      .child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail));
   },
 
   logMore(t, log) {

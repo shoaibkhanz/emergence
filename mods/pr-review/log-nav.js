@@ -207,22 +207,26 @@ export const logNav = {
     }
     if (layout === "beside" && this.detailWanted()) {
       const file = v_flex().id("log-file").w(sizes.file).flex_none().min_h(0).border_l(1).border_color(t.border).relative()
-        .when(Boolean(this.detailShown()?.got?.s), (el) => el.child(this.detailPane(t, "file"))).child(this.sizeSide("log"));
+        .when(Boolean(this.detailShown()?.got?.s), (el) => el.child(this.detailPane(t, "file"))).child(this.sizeSide(t, "log"));
       return h_flex().flex_1().min_w(0).min_h(0).h_full().items_stretch().child(body).child(file);
     }
     if (this.panel) return body;
     const details = layout === "three" ? this.detailPane(t, "head") : null, list = this.navList(t, log, states);
     if (layout === "list") return v_flex().flex_1().min_w(0).min_h(0).h_full().child(list.h(LIST_H).border_b(1)).child(body);
-    return h_flex().flex_1().min_w(0).min_h(0).h_full().items_stretch().child(list.w(sizes.list).border_r(1)).child(body.relative().child(this.sizeSide("list")))
-      .when(Boolean(details), (el) => el.child(details.w(sizes.details).flex_none().relative().child(this.sizeSide("details"))));
+    return h_flex().flex_1().min_w(0).min_h(0).h_full().items_stretch().child(list.w(sizes.list).border_r(1)).child(body.relative().child(this.sizeSide(t, "list")))
+      .when(Boolean(details), (el) => el.child(details.w(sizes.details).flex_none().relative().child(this.sizeSide(t, "details"))));
   },
 
-  // What's under the log: the window's diff, 290 px high until dragged (three columns), a panel's commit and its files (beside), the
-  // details (two, or a panel's over), or nothing.
+  // What's under the log, with its divider's strip on its top border: the window's diff, 290 px high until dragged (three
+  // columns); a panel's commit and its files (beside) or the details (two, or a panel's over), with the height the log
+  // leaves them until dragged; or nothing.
   navUnder(t, layout) {
-    if (layout === "three") return this.detailPane(t, "diff")?.h(this.sizesNow().diff).flex_none() ?? null;
-    if (layout === "beside") return this.detailPane(t, "tree")?.border_t(1) ?? null;
-    return layout === "two" || layout === "over" ? this.detailPane(t) : null;
+    if (layout === "three") return this.detailPane(t, "diff")?.h(this.sizesNow().diff).flex_none().relative().child(this.sizeUnder(t, "diff")) ?? null;
+    const pane = layout === "beside" ? this.detailPane(t, "tree")?.border_t(1) : layout === "two" || layout === "over" ? this.detailPane(t) : null;
+    if (!pane) return null;
+    const { under } = this.sizesNow();
+    return pane.relative().on_size_change((size, cx) => this.sizeMeasured("underH", size, cx))
+      .when(under != null, (el) => el.h(under).flex_none()).child(this.sizeUnder(t, "under"));
   },
 
   // The list, drawn only where it's on screen, and why there are no pull requests in it if the forge couldn't list them.
