@@ -119,7 +119,7 @@ export const detailView = {
   // logDiff: the diff's own state (diffPane), for the view that shows. Its expand would run Git without READ.
   initDetail() {
     this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), forging: null, forgeGit: 0, opened: null, chosen: null, compares: 0 };
-    const pane = (this.logDiff = diffPane(this, { readOnly: true, afterPick: () => { this.logUi.level = "file"; } })); // the file shows under 760 px, and has the keys
+    const pane = (this.logDiff = diffPane(this, { readOnly: true, afterPick: () => { this.logUi.level = "file"; } })); // the file shows drilled down, and has the keys
     Object.defineProperties(pane, { cur: { get: () => this.detailShown()?.got?.s ?? null }, narrow: { get: () => this.narrow },
       keysAway: { get: () => !this.logInFiles() } });
   },
@@ -247,7 +247,7 @@ export const detailView = {
 
   // For a commit a person picked: what's read so far, where the layout puts it (log-nav.js). "all" under the log; or a
   // part: "head" (its message and branches, beside the log), "diff" (the views and the diff, under it), "tree" (all but
-  // the file, its files standing alone) or "file": each alone under 760 px, or "tree" under a panel's log and "file"
+  // the file, its files standing alone) or "file": each alone drilled down, or "tree" under a panel's log and "file"
   // beside it from 1,100. All but "diff" say that the commit is loading or failed; "file" is drawn there only once its
   // files are read, and draws Compare's note only alone.
   detailPane(t, part = "all") {
@@ -313,7 +313,7 @@ export const detailView = {
     const { s } = got, d = s.diffs.get("log");
     const file = part === "tree" ? pane.treeColumn(t, s, d, true)
       : v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
-    const tree = !["tree", "file"].includes(part) && !this.narrow && d.files.length > 1;
+    const tree = !["tree", "file"].includes(part) && !this.logNarrow() && d.files.length > 1;
     return v_flex().flex_1().min_h(0)
       .when(Boolean(got.note) && (part !== "file" || this.logLayout() === "file"), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
       .child(h_flex().flex_1().min_h(0).items_stretch().when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));

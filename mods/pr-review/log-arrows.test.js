@@ -58,7 +58,7 @@ test("/ still opens the search box while the files have the keys", async () => {
   expect([key("/"), view.logUi.searching]).toEqual([true, true]);
 });
 
-test.each([["panel", () => panel(700)], ["window", () => win(700)]])("under 760 (%s): a commit's files have the keys at its levels: ↓ highlights, Enter opens, ↓ moves the file; Esc twice, then ↓ moves the commit", async (_where, opening) => {
+test.each([["panel", () => panel(470)], ["window", () => win(700)]])("under 760 (%s): a commit's files have the keys at its levels: ↓ highlights, Enter opens, ↓ moves the file; Esc twice, then ↓ moves the commit", async (_where, opening) => {
   await opening();
   await click(ID(2));
   expect([view.logLayout(), ...keys("down")]).toEqual(["commit", ["down", true, ID(2), 1]]);
