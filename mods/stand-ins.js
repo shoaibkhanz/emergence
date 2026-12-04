@@ -52,7 +52,7 @@ mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) 
   if (inRows) throw new Error(`${name}() in a virtual list's row: read it once, before the list`);
   return stand.herdr[name]?.(...a);
 }])));
-mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image"),
+mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: () => make("image"), Background: {},
   PathBuilder: { stroke: (stroke) => pathBuilder({ stroke, ops: [] }), fill: () => pathBuilder({ fill: true, ops: [] }) } }));
 mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: (options) => { stand.inputOptions = options; return stand.input ?? textBox(initCx()); } },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) },

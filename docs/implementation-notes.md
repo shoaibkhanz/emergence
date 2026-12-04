@@ -24,7 +24,8 @@ over 64 KB. The recipe says what each part does; some details of what it shows, 
   to the terminal. A hidden list can't clear its own cursor, so `tabs-plus` clears both. Otherwise the Agents graph would keep ringing their rows.
 - **The 250 ms checks don't keep asking for redraws while hidden.** A section's 250 ms check asks for a redraw when its
   ring is out of date. Only a draw brings it up to date, so a hidden section would have kept asking. `sidebarHidden`
-  stops that. A layout with no sidebar counts as showing.
+  stops that. A layout with no sidebar counts as showing. A side panel's check is the holder's (given `handle` and `cx`),
+  and it stops the same way while its `shown()` is false.
 - **The agent order.** The Inbox sets the ⌘] / ⌘[ order when it's drawn. While it's hidden, `tabs-plus` sets it, once
   for the same agents. It forgets that order when the sidebar is shown, as the Inbox may set another before the next hide.
 - **Under 200 px.** Someone's saved width can still be an old 48 or 20 px, and the sidebar's edge can be dragged in. Either

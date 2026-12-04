@@ -53,9 +53,8 @@ export default class Usage extends View {
     this.panel = props()?.panel === true;
     this.handle = cx.focus_handle(); // a press anywhere takes the keyboard: ← / → walk the view tabs, as every panel's arrows do
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
-      this.kb = holder({ id: "usage", panel: true, focus: () => this.handle.focus(), held: () => this.handle.is_focused(), shown: () => this.shown() });
+      this.kb = holder({ id: "usage", panel: true, handle: this.handle, shown: () => this.shown() }, cx);
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
-      cx.timer.every(250, (cx) => { if (this.handle.is_focused() !== this.held) cx.notify(); }); // no blur event: a frame per change
     }
     // Every minute while it shows: a rescan reads only the logs that changed (about 1.5 s); Output's git and gh every 15.
     cx.timer.every(60000, (cx) => { if (this.shown() && Date.now() - scanned > 50000) this.scan(cx, true); });
@@ -216,7 +215,7 @@ export default class Usage extends View {
   render(cx) {
     const t = theme(), vis = this.shown();
     if (vis && !this.wasShown) this.scan(cx, true); // shown again: don't wait up to a minute for the timer (busy guards a running scan)
-    if (this.panel) { this.kb.tick(cx); this.held = this.handle.is_focused(); }
+    if (this.panel) this.kb.tick(cx);
     this.wasShown = vis;
     const root = (this.panel
       ? v_flex().size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)

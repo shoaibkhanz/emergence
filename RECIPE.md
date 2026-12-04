@@ -289,7 +289,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     `shared/keyboard.js` (+ `keyboard-lib.js`, tested by `bun test shared`), copied by
     `scripts/sync-shared.sh` into every mod that has a file of that name (side and side-chats share `slots.js` this
     way, Skills and agent-graph `code-view.js`; CI fails on a stale copy; never edit a copy). A mod makes
-    `holder({ id, panel, focus, held, shown })`, calls `tick(cx)` when it renders and `command(c)` with its
+    `holder({ id, panel, handle, shown }, cx)`, calls `tick(cx)` as it renders and `command(c)` on its
     `nextCommand()`s. Panels are `focusable` (pane.go sends them `focus`: ctrl-l from the terminal); a panel that
     focused itself isn't where pane.go starts, so keys.json `mod:<panel>` binds ctrl-h to `tabs-plus.back`. Inside every panel the same arrows: ↑/↓ walk the list (PRs and their
     files, skills, agents), ←/→ walk the tabs along the top, only while ↑/↓ walk that list and no text field has the

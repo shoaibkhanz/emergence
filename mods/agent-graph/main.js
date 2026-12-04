@@ -97,9 +97,8 @@ export default class AgentGraph extends View {
     this.subsLoop = false;
     this.h = cx.focus_handle();
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
-      this.kb = holder({ id: "graph", panel: true, focus: () => this.h.focus(), held: () => this.h.is_focused(), shown: () => this.shown() });
+      this.kb = holder({ id: "graph", panel: true, handle: this.h, shown: () => this.shown() }, cx);
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
-      cx.timer.every(250, (cx) => { if (this.h.is_focused() !== this.held) cx.notify(); }); // no blur event: a frame per change
     }
     if (!this.panel) {
       this.h.focus();
@@ -340,7 +339,7 @@ export default class AgentGraph extends View {
     const opening = shown && !this.wasShown; // a popup's first render, or a hidden panel shown again
     if (opening) this.refresh(cx);
     if (opening) this.folds = refold(this.folds); // earlier sub-agents start folded every time (lib refold)
-    if (this.panel) { this.kb.tick(cx); this.held = this.h.is_focused(); }
+    if (this.panel) this.kb.tick(cx);
     this.wasShown = shown;
     const items = this.items();
     if (opening || this.activeOnly === null) this.activeOnly = openOnActive(items); // however it was opened: the same rule
