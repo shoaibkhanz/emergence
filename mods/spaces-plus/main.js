@@ -327,13 +327,13 @@ export default class Spaces extends View {
     const head = headOf(await exec("git", [...SAFE, "-C", path, "symbolic-ref", "-q", "HEAD"], { on }).catch(() => ({ code: null })));
     const label = space ? head.branch ?? base(path) : target.label;
     const [st, only] = await Promise.all([
-      exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch((e) => ({ code: 1, stderr: String(e) })), // a machine away
+      exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch(() => ({ code: 1 })), // a machine away
       head.known ? exec("git", [...SAFE, "-C", path, ...onlyHereArgs(head.branch)], { on }).catch(() => ({ code: 1 })) : { code: null }]);
     const n = onlyHereCount(only), note = keptNote(n, head.branch); // where unshared commits stay, or that it couldn't check
     if (turn < this.askShown) return; // slow: a newer ask's dialog has opened, and this one mustn't replace it
     this.askShown = turn;
     this.asked = { kind, target: { ...target, label }, keys: this.kb.resume || this.ringed }; // asked from the keyboard (or its menu), not a click from the terminal
-    const del = kind === "delete", force = del && (st.code !== 0 || !!st.stdout.trim()); // plain Delete would be refused
+    const del = kind === "delete", force = del && (st.code !== 0 || st.stdout.trim()); // plain Delete would be refused
     // Every close (Confirm, Cancel, Esc) gives the keyboard back to Spaces if it was here (shared/keyboard.js).
     openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (force ? 50 : 0) + (note ? 40 : 0), props: {
       title: `${del ? "Delete" : "Archive"} worktree?`, name: label,
