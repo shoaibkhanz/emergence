@@ -141,7 +141,7 @@ GitHub or GitLab, or compare it with your files; ← and → go to its parent an
 time; above that, the log over the picked commit; from 1,100 px (usually Full size), the picked file in a full-height
 column beside the log, with the rest of the commit under it. In its own window (⤢), a list beside the log has the worktrees,
 branches, open pull requests, remotes and tags, how far each is behind the default branch, and a mark on a worktree
-whose commits would conflict with it. It's read-only, works without GitHub or GitLab, and looks for changes every 5 s
+whose commits would conflict with it. Drag a divider between the columns to resize them; the sizes are kept. It's read-only, works without GitHub or GitLab, and looks for changes every 5 s
 while it shows.
 
 On **Pull requests**, the sidebar keeps its two kinds of comparison apart. **Compare two branches**: pick both sides (`branch ▾ vs main ▾`),

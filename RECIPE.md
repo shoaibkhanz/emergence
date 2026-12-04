@@ -368,8 +368,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Git log, read-only, no key or forge: Changes' worktree's repo, the newest 1,000 commits of every ref and
     worktree (Load more, to 10,000) as a tree (lane 0 the default branch, a merge a ring), a dashed row on each
     dirty worktree's HEAD (opens Changes), labels, and `bot` on agents' commits. Branch (PRs too), Author (With an
-    agent), Date, Path, text and Go to; a pick's message, author, co-authors, branches and diffs (a merge's Conflicts).
-    A window adds the refs with "N behind" and conflict marks. Looks every 5 s while shown: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-log).
+    agent), Date, Path, text and Go to; a pick's message, authors, branches and diffs (a merge's Conflicts).
+    A window adds refs with "N behind" and conflict marks. Its dividers drag. Looks every 5 s while shown: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-log).
 - **Pull requests** (the Git panel's).
   - GitHub or GitLab, the likelier by origin first (`forgeOrder`: a `github` host → GitHub), else the other (a GitHub
     Enterprise host or ssh alias needn't say "github"); main.js calls `s.api`. The Agents graph likewise runs
