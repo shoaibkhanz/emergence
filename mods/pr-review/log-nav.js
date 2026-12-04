@@ -18,12 +18,12 @@ import { FULL_ID, filterable, folderName, headsOf } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive, remember } from "./log-live.js";
 import { ROW_H, shown, tip } from "./log-draw.js";
 import { NARROW, URGENT, icon, mark, thousands } from "./ui.js";
+import { DETAILS_W, LIST_W } from "./log-sizes.js";
 
-const LIST_W = 224, DETAILS_W = 320, DIFF_H = 290, LIST_H = 200; // LIST_H: the list's height over the log, under 760 px
+// The columns' sizes are log-sizes.js's (dragged, or their defaults); the layouts change at the defaults' widths.
+const LIST_H = 200; // the list's height over the log, under 760 px
 const THREE = LIST_W + DETAILS_W + 640; // the window's width from which the log keeps 640 px between the other two
-const LOG_W = 440, FILE_MAX = 840; // the panel's log column from 1,100 px, and the most its file column takes: the rest goes to the log
-const WIDE = LOG_W + 660; // the panel's width from which the file has a column of its own
-const fileW = (width) => Math.min(FILE_MAX, width - 2 - LOG_W);
+const WIDE = 440 + 660; // the panel's width from which the file has a column of its own
 const CHECKS = 2; // at once
 const KEPT = 200; // pairs' answers kept, and those Git couldn't give
 // A check's command as it's run: what's really stored, as the log reads it, and for its merge-tree calls no download in
@@ -104,9 +104,9 @@ export const logNav = {
   // A log row's width: the panel's less the file column, or the window's less the list and the details beside the log,
   // and their borders.
   logRowWidth() {
-    const layout = this.logLayout(), picked = Boolean(this.detailWanted());
-    if (this.panel) return (this.width ?? NARROW) - 2 - (layout === "beside" && picked ? fileW(this.width) : 0);
-    return this.W - 2 - (layout === "three" || layout === "two" ? LIST_W + 1 + (layout === "three" && picked ? DETAILS_W : 0) : 0);
+    const layout = this.logLayout(), picked = Boolean(this.detailWanted()), { list, details, file } = this.sizesNow();
+    if (this.panel) return (this.width ?? NARROW) - 2 - (layout === "beside" && picked ? file : 0);
+    return this.W - 2 - (layout === "three" || layout === "two" ? list + 1 + (layout === "three" && picked ? details : 0) : 0);
   },
 
   // A panel's new size (main.js). If the log's layout changes, the list's height does too: the picked row is scrolled
@@ -196,9 +196,9 @@ export const logNav = {
 
   // The log around logBody's own (`body`: the bar, notes, list and Load more): a commit or a file under 760 px, else the
   // window's list beside it, and in three columns a picked commit's details; a panel's picked commit's file beside it from
-  // 1,100 px, blank until the view's files are read. states: agentStates'.
+  // 1,100 px, blank until the view's files are read. states: agentStates'. The log has the dividers' strips (log-sizes.js).
   navFrame(t, log, body, states) {
-    const layout = this.logLayout();
+    const layout = this.logLayout(), sizes = this.sizesNow();
     if (layout === "commit" || layout === "file") {
       return v_flex().flex_1().min_w(0).min_h(0).h_full()
         .child(h_flex().id("log-drill").flex_none().h(36).px(8).items_center().border_b(1).border_color(t.border)
@@ -206,21 +206,21 @@ export const logNav = {
         .child(this.detailPane(t, layout === "commit" ? "tree" : "file"));
     }
     if (layout === "beside" && this.detailWanted()) {
-      const file = v_flex().id("log-file").w(fileW(this.width)).flex_none().min_h(0).border_l(1).border_color(t.border)
-        .when(Boolean(this.detailShown()?.got?.s), (el) => el.child(this.detailPane(t, "file")));
+      const file = v_flex().id("log-file").w(sizes.file).flex_none().min_h(0).border_l(1).border_color(t.border).relative()
+        .when(Boolean(this.detailShown()?.got?.s), (el) => el.child(this.detailPane(t, "file"))).child(this.sizeSide("log"));
       return h_flex().flex_1().min_w(0).min_h(0).h_full().items_stretch().child(body).child(file);
     }
     if (this.panel) return body;
     const details = layout === "three" ? this.detailPane(t, "head") : null, list = this.navList(t, log, states);
     if (layout === "list") return v_flex().flex_1().min_w(0).min_h(0).h_full().child(list.h(LIST_H).border_b(1)).child(body);
-    return h_flex().flex_1().min_w(0).min_h(0).h_full().items_stretch().child(list.w(LIST_W).border_r(1)).child(body)
-      .when(Boolean(details), (el) => el.child(details.w(DETAILS_W).flex_none()));
+    return h_flex().flex_1().min_w(0).min_h(0).h_full().items_stretch().child(list.w(sizes.list).border_r(1)).child(body.relative().child(this.sizeSide("list")))
+      .when(Boolean(details), (el) => el.child(details.w(sizes.details).flex_none().relative().child(this.sizeSide("details"))));
   },
 
-  // What's under the log: the window's diff, 290 px high (three columns), a panel's commit and its files (beside), the
+  // What's under the log: the window's diff, 290 px high until dragged (three columns), a panel's commit and its files (beside), the
   // details (two, or a panel's over), or nothing.
   navUnder(t, layout) {
-    if (layout === "three") return this.detailPane(t, "diff")?.h(DIFF_H).flex_none() ?? null;
+    if (layout === "three") return this.detailPane(t, "diff")?.h(this.sizesNow().diff).flex_none() ?? null;
     if (layout === "beside") return this.detailPane(t, "tree")?.border_t(1) ?? null;
     return layout === "two" || layout === "over" ? this.detailPane(t) : null;
   },

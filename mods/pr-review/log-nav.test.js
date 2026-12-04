@@ -608,7 +608,8 @@ test.each([["loads", { hold: true }, "Loading the commit…"], ["fails", { diff:
     const wait = hold();
     if (held) w.logHold = (name) => (name === "show" ? wait : undefined);
     await click(ID(2));
-    expect([view.logRowWidth(), val(fileColumn(), "w"), inside(fileColumn()).length, words(draw()).filter((x) => x === said).length]).toEqual([440, 705, 0, 1]);
+    const blank = inside(fileColumn()).every((el) => val(el, "id") === "log-size-log"); // only its divider's strip
+    expect([view.logRowWidth(), val(fileColumn(), "w"), blank, words(draw()).filter((x) => x === said).length]).toEqual([440, 705, true, 1]);
     w.logHold = undefined;
     wait.answer();
     await show();
@@ -713,4 +714,88 @@ test("a merge driver of the person's own, named by the repo's .gitattributes: it
   const without = (args) => asChecked(dir)(args.filter((arg) => !arg.startsWith("--attr-source=")));
   const control = await conflictsWith((args) => (isMergeCheck(args) ? without(args) : asChecked(dir)(args)), main, side, new Map());
   expect([control, existsSync(ran)]).toEqual([null, true]); // so the test can fail
+});
+
+// ---- the dividers ----
+
+// A drag on a divider's strip: pressed at (100, 100), moved by dx, dy with the button held, then let go in the window (or
+// with `out`, outside it: the next move comes with no button).
+const strip = (which) => byId(draw(), `log-size-${which}`);
+const handler = (el, name) => calls(el, name).find(([, b]) => b === "left").at(-1);
+function drag(which, dx, dy = 0, out = false) {
+  handler(strip(which), "on_mouse_down")({ position: { x: 100, y: 100 } }, cx);
+  val(strip(which), "on_window_mouse_move")({ position: { x: 100 + dx, y: 100 + dy }, pressed_button: "left" }, cx);
+  if (out) val(strip(which), "on_window_mouse_move")({ position: { x: 0, y: 0 } }, cx);
+  else handler(strip(which), "on_window_mouse_up")({}, cx);
+}
+const sizes = () => [val(nav(), "w"), val(byId(draw(), "log-detail"), "w"), val(byId(draw(), "log-detail-diff"), "h"), view.logRowWidth()];
+
+test("the window's three dividers drag: the list wider, the details wider, the diff taller; the log takes what's left, and each is kept once let go", async () => {
+  await win(1300);
+  await click(ID(2));
+  expect(sizes()).toEqual([224, 320, 290, 753]);
+  expect(["list", "details", "diff"].map((which) => [which, calls(strip(which), "cursor_ew_resize").length, calls(strip(which), "cursor_ns_resize").length]))
+    .toEqual([["list", 1, 0], ["details", 1, 0], ["diff", 0, 1]]);
+  // each at its column's left edge, beside the log (the log's scrollbar is on its right edge)
+  expect(["list", "details"].map((which) => [val(parentOf(`log-size-${which}`), "id"), val(strip(which), "w"), val(strip(which), "left")]))
+    .toEqual([["log", 4, 0], ["log-detail", 4, 0]]);
+  drag("list", 50);
+  expect([sizes(), w.saved["pr-review.log-sizes"]]).toEqual([[274, 320, 290, 703], { list: 274 }]);
+  drag("details", -40); // to the left: the details grow
+  drag("diff", 0, -60); // up: the diff grows
+  expect([sizes(), w.saved["pr-review.log-sizes"]]).toEqual([[274, 360, 350, 663], { list: 274, details: 360, diff: 350 }]);
+  await win(1300, { saved: { "pr-review.wsize": [1300, 800], "pr-review.log-sizes": { list: 274, details: 360, diff: 350 } } }); // the next window
+  await click(ID(2));
+  expect(sizes()).toEqual([274, 360, 350, 663]);
+});
+
+test("a drag stops at each limit: the list 160 to 400, the details from 240 while the log keeps 400, the diff 120 to the window's height less 300", async () => {
+  await win(1300);
+  await click(ID(2));
+  drag("list", 500);
+  drag("details", -500);
+  drag("diff", 0, -900);
+  expect(sizes()).toEqual([400, 497, 500, 400]);
+  drag("list", -900);
+  drag("details", 900);
+  drag("diff", 0, 900);
+  expect([sizes(), w.saved["pr-review.log-sizes"]]).toEqual([[160, 240, 120, 897], { list: 160, details: 240, diff: 120 }]);
+});
+
+test("a drag let go outside the window ends at the next move and is kept; a move with no drag changes nothing", async () => {
+  await win(1300);
+  await click(ID(2));
+  val(strip("list"), "on_window_mouse_move")({ position: { x: 300, y: 0 }, pressed_button: "left" }, cx);
+  expect([sizes()[0], w.saved["pr-review.log-sizes"]]).toEqual([224, undefined]);
+  drag("list", 30, 0, true);
+  expect([view.logSizes.drag, sizes()[0], w.saved["pr-review.log-sizes"]]).toEqual([null, 254, { list: 254 }]);
+  delete w.saved["pr-review.log-sizes"];
+  drag("details", 0); // a click: nothing to keep
+  expect([view.logSizes.drag, w.saved["pr-review.log-sizes"]]).toEqual([null, undefined]);
+});
+
+test("a kept size that isn't a number is no size: the default", async () => {
+  await win(1300, { saved: { "pr-review.wsize": [1300, 800], "pr-review.log-sizes": { list: null, details: "wide", diff: Number.NaN } } });
+  await click(ID(2));
+  expect(sizes()).toEqual([224, 320, 290, 753]);
+});
+
+test("the panel's divider between the log and the file drags, from 320 to the panel less 322 for the file; a panel saves only its own", async () => {
+  await panel(1147);
+  w.saved["pr-review.log-sizes"] = { list: 300 }; // a window's, saved since this panel opened
+  await click(ID(2));
+  expect([view.logRowWidth(), val(fileColumn(), "w"), val(parentOf("log-size-log"), "id"), val(strip("log"), "left")]).toEqual([440, 705, "log-file", 0]);
+  drag("log", 100);
+  expect([view.logRowWidth(), val(fileColumn(), "w"), w.saved["pr-review.log-sizes"]]).toEqual([540, 605, { list: 300, log: 540 }]);
+  drag("log", 900);
+  expect([view.logRowWidth(), val(fileColumn(), "w")]).toEqual([825, 320]);
+  drag("log", -900);
+  expect([view.logRowWidth(), val(fileColumn(), "w")]).toEqual([320, 825]);
+});
+
+test.each([[700, "list"], [1000, "two"]])("in the window at %i (%s) only the list's divider shows; under 760 the list is over the log, so none", async (width, layout) => {
+  await win(width);
+  await click(ID(2));
+  if (layout === "list") view.navBack();
+  expect([view.logLayout(), ...["list", "details", "diff", "log"].map((which) => Boolean(strip(which)))]).toEqual([layout, layout === "two", false, false, false]);
 });
