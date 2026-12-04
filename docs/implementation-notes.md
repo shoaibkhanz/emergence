@@ -683,6 +683,14 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 
 - **What it is.** The Git panel's middle tab, read-only, with no key or forge: the repo of the worktree Changes shows.
   The newest 1,000 commits of every branch, remote branch, tag and worktree HEAD, in `--topo-order`, to 10,000.
+- **Its dividers** (`log-sizes.js`). In a window: the list (224 px until dragged, 160 to 400), the details (320, from
+  240 to 560 while the log keeps 400) and the diff under the log (290, from 120 to the window's height less 300); in a
+  panel from 1,100 px, the log beside the file (440, or the panel less 842, until dragged; then 320 to the panel less
+  322, the file's least). Each is a 4 px strip just inside the log's edge, with the resize cursor. The drag follows
+  `on_window_mouse_move` anywhere in the window and ends on release, or at the next move with no button (a release
+  outside the window). Only dragged sizes are kept, in shared `pr-review.log-sizes`, merged with what's there, so a
+  panel never undoes a window's. Layouts still change at the defaults' widths (1,184 and 1,100 px), so a drag never
+  changes the layout.
 - **How it reads Git** (`log-read.js`). Every command starts with `READ`, as Changes' do, then `--no-replace-objects`, so
   it shows what's stored, not what `git replace` puts in its place. (A grafts file still counts: no option turns it off.)
   - The log is `git log -z --topo-order --decorate=full` with one format (`LOG_FORMAT`: ID, parents, author, dates,

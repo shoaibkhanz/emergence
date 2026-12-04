@@ -20,6 +20,7 @@ import { detailView } from "./log-detail.js";
 import { agentStates, logNav } from "./log-nav.js";
 import { ROW_H, laneColors, logRow, shown, tip, treeWidth } from "./log-draw.js";
 import { reason } from "./ui.js";
+import { logSizesView } from "./log-sizes.js";
 
 const TYPING_MS = 350; // typed text filters once typing pauses this long
 const ID_TEXT = /^[0-9a-f]{4,64}$/i; // text that could be a commit ID, which findCommit checks
@@ -30,11 +31,13 @@ export const logView = {
   ...logMenus,
   ...detailView,
   ...logNav,
+  ...logSizesView,
 
   // Once, in init(): the reading's state, then the log's own boxes and list, and a picked commit's details.
   initLog(cx) {
     logLive.initLog.call(this, cx);
     this.initDetail();
+    this.initSizes();
     const lu = (this.logUi = { menu: null, searching: false, seq: 0, find: null, goto: null, error: null, reveal: null, level: "list",
       query: InputState.new({ placeholder: "Text or commit ID" }), menuQ: InputState.new({ placeholder: "Filter" }), scroll: VirtualListScrollHandle.new() });
     this.initNav();
@@ -117,10 +120,11 @@ export const logView = {
     return notes;
   },
 
-  // The list, and under it what of a picked commit's details the layout puts there (log-nav.js).
+  // The list, and under it what of a picked commit's details the layout puts there (log-nav.js), with the diff's divider.
   logSplit(t, log, states) {
-    const detail = this.navUnder(t, this.logLayout());
-    return v_flex().flex_1().min_w(0).min_h(0).child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail));
+    const layout = this.logLayout(), detail = this.navUnder(t, layout);
+    return v_flex().flex_1().min_w(0).min_h(0).child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail))
+      .when(Boolean(detail) && layout === "three", (el) => el.relative().child(this.sizeUnder()));
   },
 
   logMore(t, log) {
