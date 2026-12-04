@@ -6,7 +6,8 @@
 # Install once: ln -s ../../scripts/pre-push .git/hooks/pre-push   Skip once: git push --no-verify
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-bun test mods shared >/dev/null 2>&1 || { bun test mods shared; exit 1; }
+log=$(mktemp); trap 'rm -f "$log"' EXIT
+bun test mods shared >"$log" 2>&1 || { cat "$log"; exit 1; } # the failing run's own output: a rerun can pass a flaky test
 bash scripts/sync-shared.sh --check
 command -v herdr-app >/dev/null || { echo "pre-push: no herdr-app here, herdr-app check skipped" >&2; exit 0; }
 version=$(herdr-app --version)
