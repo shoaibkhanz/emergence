@@ -35,6 +35,17 @@ test("at 600 the log is over the commit with its tree, with no back arrow; Pull 
   expect([...state(), Boolean(byId(draw(), "log-detail")), Boolean(byId(draw(), "files")), view.narrow]).toEqual(["over", ID(2), true, false, false, true, true, true]);
 });
 
+test("at 600 a commit with several files draws its file list beside the diff; at 470 the drill-down shows them alone, then the file alone", async () => {
+  await panel(600);
+  await click(ID(2));
+  const detail = byId(draw(), "log-detail");
+  expect([Boolean(byId(detail, "files")), Boolean(byId(detail, "diff"))]).toEqual([true, true]);
+  await resize(470);
+  expect([Boolean(byId(draw(), "files")), Boolean(byId(draw(), "diff"))]).toEqual([true, false]);
+  await press("tree-1");
+  expect([Boolean(byId(draw(), "files")), Boolean(byId(draw(), "diff"))]).toEqual([false, true]);
+});
+
 test("a drag across 760 (900, 700, 900) never drills down: the commit stays picked and the log on screen", async () => {
   await panel(900);
   await click(ID(2));
