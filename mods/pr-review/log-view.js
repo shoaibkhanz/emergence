@@ -11,7 +11,7 @@
 // ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed; while the picked
 // commit's files have the keys, ↑ ↓ move between those instead (logFileKey). Only a click or Enter on
 // an uncommitted row opens Changes, and only on a worktree's top. A click, an arrow or Go to opens a commit's details
-// (log-detail.js); drilled down, a click or Enter shows them.
+// (log-detail.js); drilled down, a click or Enter shows them, and otherwise Enter gives its files the keys (logEnter).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { labelsOf } from "./log-lib.js";
@@ -169,9 +169,21 @@ export const logView = {
     else if (row) { this.logOpened(oid, cx); this.logUi.level = "commit"; }
   },
 
+  // A key's pick. A level kept from a commit that's no longer shown (a filter or Refresh dropped it) goes back to the list.
   logPick(i, cx) {
+    if (!this.detailWanted()) this.logUi.level = "list";
     this.logOpened(this.log.data.rows[i].oid, cx);
     this.logUi.scroll.scroll_to_item(i);
+  },
+
+  // Enter on a commit: drilled down, its details show; else they open, if they weren't, and its files take the keys,
+  // unless they've answered with none. Whether it was used.
+  logEnter(oid, cx) {
+    if (this.logLayout() === "list") { this.logClick(oid, cx); return true; }
+    if (this.detailWanted() && this.detailNoFiles()) return false;
+    this.logClick(oid, cx);
+    if (!this.detailNoFiles()) this.logUi.level = "file";
+    return true;
   },
 
   // A person's pick, whose details are read (log-detail.js).
@@ -209,7 +221,7 @@ export const logView = {
     else if (key === "left" && row) to = rows.findIndex(({ oid }) => oid === row.parents[0]);
     else if (key === "right" && row) to = rows.findIndex(({ parents }) => parents.includes(row.oid));
     else if (key === "enter" && row?.uncommitted && !row.elsewhere) { this.logClick(row.oid, cx); return true; }
-    else if (key === "enter" && row && !row.uncommitted && this.logLayout() === "list") { this.logClick(row.oid, cx); return true; }
+    else if (key === "enter" && row && !row.uncommitted) return this.logEnter(row.oid, cx);
     if (to < 0 || to >= rows.length || to === i) return false;
     this.logPick(to, cx);
     return true;

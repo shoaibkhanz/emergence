@@ -131,6 +131,15 @@ export const detailView = {
     return row ? { repo, row, print: this.logPane.looks.get(repo)?.print } : null;
   },
 
+  // Whether the picked commit's details have answered without files: its error, or its view's ("No changes", too
+  // large, an error).
+  detailNoFiles() {
+    const want = this.detailWanted(), info = want && this.logDetails.infos.get(keyOf(want.repo, want.row.oid));
+    if (info && !info.views) return true;
+    const got = this.detailShown()?.got;
+    return Boolean(got && !got.s);
+  },
+
   // Its chosen view, with the key it's kept by. Compare's is new each time it's pressed.
   detailView(want, info) {
     const { chosen, compares } = this.logDetails, at = chosen?.oid === want.row.oid ? chosen.at : 0;

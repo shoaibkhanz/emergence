@@ -293,8 +293,8 @@ lists them all.
 | ← → · ↑ ↓ · Space · ↵ | sub-agent details | tabs · move · open a step · go to its agent |
 | ↑ ↓ · ← → · ↵ · Esc | panels | list · tabs · open · step back, then back to the terminal |
 | ⌘F · [ ] · ⌘\\ | Git: Pull requests | find · previous / next commit · hide / show the pull requests |
-| ↑ ↓ · ← → · ↵ · / or ⌘F | Git: Git log | move · parent / child · open · search |
-| ↑ ↓ · Esc | Git: Git log, a file clicked | previous / next file · back to the commits |
+| ↑ ↓ · ← → · ↵ · / or ⌘F | Git: Git log | move · parent / child · into the commit's files (an uncommitted row: Changes) · search |
+| ↑ ↓ · Esc | Git: Git log, in a commit's files (↵ or a click) | previous / next file · back to the commits |
 | ctrl-h · ctrl-l | side panel · terminal | to the terminal · into the side panel |
 | ctrl-h/j/k/l | terminals | between panes ([optional](#optional-ctrl-hjkl-between-panes)) |
 
