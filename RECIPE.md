@@ -234,20 +234,19 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     `space.close` if open, then `git worktree remove --force` (no branch is deleted; the folder's uncommitted changes
     and untracked files go). Its red line counts them from the same `git status --porcelain` (`lib.js` `forceWarn`).
   - ⇧← in Spaces, right-click's Delete worktrees…, or Clean up… opens `worktree-sweep`, a dialog 70% of the window wide
-    listing every linked worktree of that row's repo only (open and archived ones too; never a main checkout, a bare or
-    a prunable one: `lib.js` `sweepItems`), the row's own ticked (Clean up…: merged ones with no space). A 32px row:
-    checkbox, branch (13/500; its tooltip adds the path), repo · open · archived (12 `dim`), then its uncommitted
-    changes from `git status --porcelain` (a 6px `blocked` dot and "3 changes" in `blocked`, else its commits ("1 on no
-    branch") or "clean" `dim`; "couldn't check" counts as changed; changes and commits show together; "…" for a check
-    that hasn't ended, as in "1 change · …", and never "clean" before both end). ↑/↓ move, Space or a click ticks, ↵
-    asks once both checks of each ticked one end: the line under the list becomes the question ("Delete 3? Delete skips
-    1: 1 with changes.") and the buttons Back (selected), Delete the other N, and far left in red Delete all N
-    permanently (one: Delete permanently; ←/→/Tab; as confirm-safe's, ignore a double-click's rest). Delete skips any
-    with changes, a failed check or, detached, commits on no branch or remote (`lib.js` `plan`, `choices`). The plan
-    goes back in shared `spaces.sweep` and `spaces-plus.sweep` runs it (the dialog is gone by then): `space.close` for
-    open ones, then `git worktree remove` one at a time, `--force` only for a changed one on the red choice, dropping
-    removed ones from `spaces.archived`; a notice says what went, what was skipped, what git refused (`sweepReport`).
-    Never a branch.
+    listing that row's repo's linked worktrees (open and archived too; never a main checkout, a bare or a prunable one:
+    `lib.js` `sweepItems`), the row's ticked (Clean up…: merged ones). A 32px row: checkbox, branch (13/500; its tooltip
+    adds the path), repo · open · archived (12 `dim`), then its uncommitted changes from `git status --porcelain` (a 6px
+    `blocked` dot and "3 changes" in `blocked`, else its commits ("1 on no branch") or "clean" `dim`; "couldn't check"
+    counts as changed; changes and commits show together; "…" for a check that hasn't ended, as in "1 change · …", and
+    never "clean" before both end). ↑/↓ move, Space or a click ticks, ↵ asks once both checks of each ticked one end:
+    the line under the list becomes the question ("Delete 3? Delete skips 1: 1 with changes.") and the buttons Back
+    (selected), Delete the other N, and far left in red Delete all N permanently (one: Delete permanently; ←/→/Tab; as
+    confirm-safe's, ignore a double-click's rest). Delete skips any with changes, a failed check or, detached, commits
+    on no branch or remote (`lib.js` `plan`, `choices`). The plan goes back in shared `spaces.sweep` and
+    `spaces-plus.sweep` runs it (the dialog is gone by then): `space.close` for open ones, then `git worktree remove`
+    one at a time, `--force` only for a changed one on the red choice, dropping removed ones from `spaces.archived`; a
+    notice says what went, what was skipped, what git refused (`sweepReport`). Never a branch.
   - Right-click on a worktree opens `row-menu` (Herdr's `menu` has fixed items): Open (greyed) or Rename and Close
     space (open), then Archive worktree… (→), Delete worktree… (←) and Delete worktrees… (⇧←), which run
     `spaces-plus.ask-archive` / `ask-delete` / `ask-sweep`; the target waits in `menuFor`. Main checkouts keep Herdr's space menu.
