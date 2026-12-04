@@ -14,9 +14,9 @@ afterEach(end);
 const host = () => ({ ...diffView, handle: { focus() {} }, zoom: 1, panel: false, side: () => false, iconBtn: () => "button", chip: () => "chip", counts: () => "counts" });
 const file = (path, text) => ({ path, status: "modified", additions: 0, deletions: 0,
   rows: [{ kind: "hunk", old: null, new: null, text: "@@ -1,1 +1,1 @@", hunk: 0 }, { kind: "context", old: 1, new: 1, text, hunk: 0 }] });
-// A commit's entry (no Viewed) of two files, the first shown in the tree, scrolled down.
+// A commit's entry (no Viewed) of two files, the second renamed with a line added, the first shown in the tree, scrolled down.
 const entry = () => {
-  const d = { files: [file("a.js", "one"), file("b.js", "needle")], order: [0, 1], fi: 0, commit: "abc" };
+  const d = { files: [file("a.js", "one"), { ...file("b.js", "needle"), status: "renamed", oldPath: "c.js", additions: 1 }], order: [0, 1], fi: 0, commit: "abc" };
   return { d, s: { entry: "log", info: {}, diffs: new Map([["log", d]]), scroll: { log: 50 }, level: "commit" } };
 };
 // A pane whose afterPick says what was set when it ran.
@@ -62,8 +62,12 @@ test("afterPick: once, on a direct call", () => {
 test("a pane given neither option opens hidden lines, draws lines and picks files as its host does", () => {
   const { s, d } = entry(), plain = host(), pane = diffPane(host());
   pane.pickFile(s, d, 1);
-  expect([pane.canExpand(d.files[0]), cursors(drawLine(pane, s, d)), cursors(drawLine(plain, s, d)), d.fi, d.view, s.level, s.scroll.log])
-    .toEqual([plain.canExpand(d.files[0]), ["cursor_pointer"], ["cursor_pointer"], 1, "diff", "diff", 0]);
+  // The file's header, find's bar and the diff (measured once) draw with only the host's members above.
+  pane.fileHead(colors, s, d);
+  pane.findBar(colors, d);
+  val(byId(pane.diff(colors, s, d, pane.layout(s, d)), "diff"), "on_size_change")({ width: 900, height: 400 }, { notify() {} });
+  expect([pane.canExpand(d.files[0]), cursors(drawLine(pane, s, d)), cursors(drawLine(plain, s, d)), d.fi, d.view, s.level, s.scroll.log, pane.diffW])
+    .toEqual([plain.canExpand(d.files[0]), ["cursor_pointer"], ["cursor_pointer"], 1, "diff", "diff", 0, 900]);
 });
 
 test("the real view: Changes and the Git log pass options, with no line(), canExpand() or pickFile() of their own", async () => {

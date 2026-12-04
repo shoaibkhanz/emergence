@@ -23,8 +23,7 @@ const REGULAR_CAT = '(cd -P . && top=$PWD && cd -P -- "${1%/*}" && case "$PWD/" 
 
 // A diff drawn by these methods outside PR review: an object that inherits from the view, with its own copy of each
 // field they write on `this` (heights and expanded are only for comments), its own find box and file list's scroll.
-// more: the caller's own fields and methods, which win, and options: readOnly (no hidden lines, no hand cursor) and
-// afterPick() (once a file is picked).
+// more: the caller's own fields and methods, which win; options: readOnly (no hidden lines, no hand cursor), afterPick().
 export function diffPane(view, more) {
   const pane = Object.assign(Object.create(view), {
     cur: null, finding: false, findQ: InputState.new({ placeholder: "Find in this file" }), findHit: null, findMemo: null, findEvery: false, inFind: false, typing: false,
