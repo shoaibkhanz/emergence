@@ -23,11 +23,11 @@ const REGULAR_CAT = '(cd -P . && top=$PWD && cd -P -- "${1%/*}" && case "$PWD/" 
 
 // A diff drawn by these methods outside PR review: an object that inherits from the view, with its own copy of each
 // field they write on `this` (heights and expanded are only for comments), its own find box and file list's scroll.
-// more: the caller's own fields and methods, which win.
+// more: the caller's own fields and methods, which win; options: readOnly (no hidden lines, no hand cursor), afterPick().
 export function diffPane(view, more) {
   const pane = Object.assign(Object.create(view), {
     cur: null, finding: false, findQ: InputState.new({ placeholder: "Find in this file" }), findHit: null, findMemo: null, findEvery: false, inFind: false, typing: false,
-    marks: null, hx: 0, codeW: undefined, diffW: undefined, diffH: undefined, bar: null, reveal: false, dragging: false,
+    marks: null, hx: 0, codeW: undefined, diffW: undefined, diffH: undefined, drewSplit: undefined, bar: null, reveal: false, dragging: false,
     narrow: false, railOpen: false, treeScroll: VirtualListScrollHandle.new(),
   }, more);
   pane.findQ.on("focus", () => { pane.typing = pane.inFind = true; });
@@ -51,6 +51,7 @@ export const diffView = {
     d.fi = fi;
     d.view = s.level = "diff";
     s.scroll[s.entry] = 0;
+    this.afterPick?.();
   },
 
   // The previous / next file in tree order: shown at once, or just highlighted while the tree stands alone.
@@ -201,7 +202,7 @@ export const diffView = {
   // The new side has them: added files are whole already, deleted ones have none. A link or a submodule (mode) isn't
   // a file: its one line shows already, and reading it would follow the link. Nor is what's found there once the diff
   // was read, if it isn't a regular file, or isn't in a folder inside the repo's top (notFile).
-  canExpand(f) { return !f.binary && !f.mode && !f.notFile && f.rows.length > 0 && f.status !== "added" && f.status !== "deleted"; },
+  canExpand(f) { return !this.readOnly && !f.binary && !f.mode && !f.notFile && f.rows.length > 0 && f.status !== "added" && f.status !== "deleted"; },
   gapAt(f, at) { const g = gapBefore(f.rows, at); return g.to == null ? (f.lines ? f.lines.length - g.from + 1 : Infinity) : g.to - g.from + 1; },
   tailLeft(f) { return this.canExpand(f) && this.gapAt(f, f.rows.length) > 0; },
 
@@ -458,6 +459,7 @@ export const diffView = {
       .when(tall, (el) => el.child(h_flex().h(H.row).flex_none().items_center().children(nums.map(num)).child(sign)).child(this.pieces(t, r, ri)))
       .when(!tall, (el) => el.children(nums.map(num)).child(sign)
         .child(div().flex_1().min_w(0).pr(16).whitespace_nowrap().overflow_hidden().when(Boolean(r.extra), (x) => x.text_color(t.muted))
-          .child(div().relative().left(-(this.hx ?? 0)).child(this.marks?.has(ri) ? this.marked(t, shown(r.text), this.marks.get(ri)) : shown(r.text)))));
+          .child(div().relative().left(-(this.hx ?? 0)).child(this.marks?.has(ri) ? this.marked(t, shown(r.text), this.marks.get(ri)) : shown(r.text)))))
+      .when(Boolean(this.readOnly), (el) => el.cursor_default());
   },
 };

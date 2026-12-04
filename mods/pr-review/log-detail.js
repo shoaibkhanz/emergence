@@ -119,7 +119,7 @@ export const detailView = {
   // logDiff: the diff's own state (diffPane), for the view that shows. Its expand would run Git without READ.
   initDetail() {
     this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), forging: null, forgeGit: 0, opened: null, chosen: null, compares: 0 };
-    const view = this, pane = (this.logDiff = diffPane(this, { canExpand: () => false, line(...args) { return view.line.apply(this, args).cursor_default(); } }));
+    const pane = (this.logDiff = diffPane(this, { readOnly: true, afterPick: () => { this.logUi.level = "file"; } })); // the file shows under 760 px, and has the keys
     Object.defineProperties(pane, { cur: { get: () => this.detailShown()?.got?.s ?? null }, narrow: { get: () => this.narrow },
       keysAway: { get: () => !this.logInFiles() } });
   },
