@@ -67,6 +67,21 @@ test("Enter while the commit's details load takes the keys: its files have them 
   expect(keys("down")).toEqual([["down", true, ID(2), 1]]);
 });
 
+test("Enter while the commit's details load, and they say no files: the keys go back to the list, ↓ moves the commit", async () => {
+  await goLog({ saved: {}, width: 1147 });
+  w.logGit = { diff: "" };
+  await pick("log");
+  const gate = hold();
+  w.logHold = (name) => (name === "holding" ? gate : undefined);
+  key("down");
+  await show();
+  expect([view.logDiff.cur, key("enter"), view.logInFiles()]).toEqual([null, true, true]);
+  w.logHold = null;
+  gate.answer();
+  await show();
+  expect([view.detailShown()?.got, view.logInFiles(), key("down"), view.log.picked]).toEqual([{ say: "No changes" }, false, true, ID(3)]);
+});
+
 test("Enter on a commit whose details have no files isn't used: ↓ still moves the commit", async () => {
   await goLog({ saved: {}, width: 1147 });
   w.logGit = { diff: "" };
