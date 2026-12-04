@@ -17,8 +17,6 @@ const FOCUS_MS = 500; // how soon a change of focused terminal reads that agent'
 const CPU_SAMPLES = 2; // the bar's CPU is the mean of the last two samples (10 s)
 const EXEC = { timeout: 4000 };
 const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "battery-medium" };
-const TIP = { cpu: "CPU, last 10 s. Click for who's using it", mem: "Memory used of total; its colour follows memory pressure",
-  disk: "Free space on your home volume", battery: "Battery" };
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
 export const CTX_POPUP = { width: 560, height: 268 };
 
@@ -164,7 +162,7 @@ export class Bar {
     const ink = levelInk(t);
     const segs = this.segs();
     const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
-      .hover((x) => x.bg(t.hover)).tooltip(s.tip ?? TIP[s.id])
+      .hover((x) => x.bg(t.hover))
       .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id)))
       .when(s.id === "ctx" && s.level !== "off", (el) => el.cursor_pointer().on_click(() => this.openContext()))
       .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), ctxDots(t, s, CTX_DOTS / 2)]

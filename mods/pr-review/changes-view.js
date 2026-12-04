@@ -55,10 +55,9 @@ export const changesView = {
       states: new Map(), lanes: { folder: newLane() }, folder: null, asked: null, home: null, homeOf: null, pin: null, visit: null,
       picking: false, pickPath: null, pickScroll: ScrollHandle.new(),
       // expand() would ask the forge for an uncommitted file's lines, or the branch being compared: no hidden lines here.
-      canExpand: () => false,
+      readOnly: true,
       // Only the picked file is read, so there's no "All files" (the conversation's find has none either).
       findBar(t, d) { return view.findBar.call(this, t, { ...d, pane: "talk" }); },
-      line(...args) { return view.line.apply(this, args).cursor_default(); },
       stepFile(s, d, by) {
         const fi = d.fi < 0 ? 0 : Math.max(0, Math.min(d.fi + by, d.files.length - 1));
         if (fi === d.fi) return;

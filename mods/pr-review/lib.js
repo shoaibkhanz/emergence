@@ -199,6 +199,23 @@ export function firstVisible(tops, heights, y) {
 // A diff line as drawn: tabs as four spaces.
 export const shown = (text) => text.replace(/\t/g, "    ");
 
+// A line as drawn, wrapped: its pieces of at most `cols` columns, as [{ start, end }], cut by columns, not at spaces. At
+// most `most` pieces: a last one that ends before the text does is where it was cut. An empty line is one piece.
+// ponytail: a unit at or above U+1100 counts two columns (CJK, emoji); other fallback glyphs (Arabic, Thai, some
+// symbols) can still run a few px past a piece's end. Measure each glyph if that shows.
+export function wrapped(text, cols, most) {
+  const out = [];
+  let start = 0, used = 0, i = 0;
+  while (i < text.length && out.length < most) {
+    const code = text.charCodeAt(i), width = code >= 0x1100 ? 2 : 1, units = code >= 0xd800 && code < 0xdc00 && i + 1 < text.length ? 2 : 1;
+    if (used + width > cols && i > start) { out.push({ start, end: i }); start = i; used = 0; continue; }
+    used += width;
+    i += units;
+  }
+  if (out.length < most) out.push({ start, end: text.length });
+  return out;
+}
+
 // Find in a diff: every match of q in the lines as drawn, files in `order` (the tree's), hunk headers skipped,
 // and each review comment whose author or text has q, where its card sits (loose ones first, as drawn).
 // Smart case: an upper-case letter in q makes it exact. → [{ fi, ri, start, end } | { fi, th, ci }].
@@ -349,16 +366,3 @@ export function webUrl(info, more) {
   const host = typeof info?.url === "string" && info.url.startsWith("https://") ? webHost(info.url, info.nwo) : null;
   return host && `https://${host}/${[...info.nwo.split("/"), ...more].map(encodeURIComponent).join("/")}`;
 }
-
-// The sidebar for full size, by tabs-plus' rules (its lib sidebarState and openWidth: mods can't import each other, so
-// lib.test.js holds them together). Open: there, showing, and at least OPEN_MIN wide. Anything else counts as hidden,
-// a folded one too (tabs-plus is about to hide it). sidebar: its open width, or the one it opens at (saved, or OPEN_W).
-const OPEN_W = 268, OPEN_MIN = 200;
-export function sidebarOf(node, saved) {
-  if (node && !node.hidden && node.size?.px >= OPEN_MIN) return { state: "open", sidebar: node.size.px };
-  return { state: "hidden", sidebar: Number.isFinite(saved) && saved >= OPEN_MIN ? saved : OPEN_W };
-}
-
-// Full size: hides an open sidebar; the terminal keeps the sidebar's width and the panel takes the rest of the window
-// (layout px), less 25 (the divider, the work row's padding and its gap).
-export const fullSize = ({ sidebar, state, window, zoom }) => ({ hide: state === "open", px: Math.round(window / zoom) - 25 - sidebar });

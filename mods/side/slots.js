@@ -1,4 +1,4 @@
-// Side chats' slots and which of them are open: one rule for the Side panel (mods/side) and the sidebar's Side chats
+// Side chats' slots, which of them are open and how one is shown: one rule for the Side panel (mods/side) and the sidebar's Side chats
 // (mods/side-chats), so a row is never shown for a chat the panel counts as closed (a click on it would open and
 // close the panel at once). Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI.
 
@@ -19,4 +19,14 @@ export function slotView(terminals, layoutSlots, tabs, now) {
   const handed = (s) => !tabs[s]?.started && now - (tabs[s]?.at ?? -Infinity) < PENDING_MS;
   const open = ordered.filter((s) => live.has(s) && (chatting(live.get(s)) || handed(s)));
   return { open, idle: ordered.filter((s) => live.has(s) && !open.includes(s)), missing: ordered.filter((s) => !live.has(s)) };
+}
+
+// Show a slot in the panel's Side view; `focus` gives it the keyboard (a person's choice, not an automatic move).
+// `run` is Herdr's: taken, not imported, so the pure rules above still load in bun test.
+export function show(run, slot, focus = true) {
+  run("layout.show", { id: "panel" });
+  run("layout.select", { stack: "panel-body", child: "side" });
+  run("layout.select", { stack: "side-slots", child: slot });
+  run("layout.show", { id: "side-slots" });
+  if (focus) run("pane.focus", { terminal: slot });
 }

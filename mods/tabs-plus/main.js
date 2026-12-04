@@ -1,7 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, machines, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, agents, terminals, focused, exec, appHome, keys, setAgentOrder, notify } from "herdr";
-import { panelOnSwitch, sidebarState, openWidth, needsLabel, gitKey } from "./lib.js";
+import { panelOnSwitch, sidebarState, openWidth, needsLabel, gitKey, fullSize } from "./lib.js";
 import { glyphs } from "./glyphs.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 import { isFolded, withFold } from "./fold.js";
@@ -19,6 +19,7 @@ const PANELS = [
   ["side", "Side", "mods/tabs-plus/side.svg", 620], // side chats (mods/side): a tab per copy of an agent's conversation
 ];
 const OURS = PANELS.slice(1).map(([id]) => id);
+const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (wide)
 const GROUPS = [["files", "prs"], ["graph", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
 
 function find(node, id) {
@@ -35,7 +36,7 @@ function find(node, id) {
 // commands, so showing writes shared emergence.opened and the section takes the keyboard when it is drawn again.
 
 // The widest a panel may be: the window (layout px) less the sidebar, the work row's gaps (25) and 200 for the
-// terminal beside it. pr-review's full size leaves the terminal the sidebar's open width (≥ 200), so it fits.
+// terminal beside it. The Git panel's full size (wide) leaves the terminal the sidebar's open width (≥ 200), so it fits.
 // (`window` here is herdr's; the size is GPUI's.)
 function maxPanel() {
   const s = find(layout(), "sidebar"), side = !s || s.hidden ? 0 : s.size?.px ?? 0;
@@ -63,16 +64,11 @@ function hideSidebar() {
 }
 
 // id: the section that takes the keyboard ("spaces-plus" | "inbox"), or null to leave it where it is.
-// It ends PR review's full size (its isWide() reads sidebar.shown), which would leave the terminal no width. PRs' own
-// width is asked for before anything shows, and render's check brings it in if it's too wide beside the sidebar.
-// view: the Tabs, for that width. None for pr-review's own show: it has put the width back, and shared() may be behind.
-function showSidebar(id, view) {
+// view: the Tabs, whose full size it ends (endWide; none for wide's own show, which has ended it); resize: and asks
+// for PRs' own width (not tabs-plus.show).
+function showSidebar(id, view, resize = true) {
   setShared("sidebar.shown", Date.now()); // before the first show: the lists forget what they missed while hidden (shared/keyboard-lib.js)
-  if (shared("pr-review.wide")) {
-    const root = layout(), panel = find(root, "panel");
-    setShared("pr-review.wide", false);
-    if (view && panel && !panel.hidden && find(root, "panel-body")?.active === "prs") run("layout.resize", { id: "panel", px: view.widthOf("prs") });
-  }
+  view?.endWide(resize);
   if (id) setShared("emergence.opened", { id, at: Date.now() });
   for (const block of ["brand", "spaces", "sidebar-footer"]) run("layout.show", { id: block });
   run("layout.resize", { id: "sidebar", px: openWidth(shared("sidebar.width")) });
@@ -154,12 +150,16 @@ export default class Tabs extends View {
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     this.widths = JSON.parse(localStorage.getItem("widths") ?? "{}");
     // keyboard (layout:emergence): "cmd-shift-a": "tabs-plus.graph" toggles that panel; "tabs-plus.attention" goes to the Inbox (⌘⇧I); "tabs-plus.rail" (⌘B)
-    // hides or shows the sidebar; "tabs-plus.hide" and "tabs-plus.show" do each alone, never moving the keyboard (pr-review's full size);
-    // "tabs-plus.worktrees" (⌘⇧O) lists every worktree of the repo you're in, in Herdr's own dialog (Enter opens one as a space);
+    // hides or shows the sidebar; "tabs-plus.hide" and "tabs-plus.show" do each alone, never moving the keyboard;
+    // "tabs-plus.wide" is the Git panel's full size (its button, no key); "tabs-plus.worktrees" (⌘⇧O) lists every worktree
+    // of the repo you're in, in Herdr's own dialog (Enter opens one as a space);
     // "tabs-plus.update" applies a pending update (the chip's click); "tabs-plus.git-changes" (⌘⇧G) is the Git panel's Changes tab's key.
     const commands = { attention: () => attention(this), rail: () => rail(this), back, "git-changes": () => this.toggle("prs", true, "changes"),
-      hide: () => { if (sidebarNow() === "open") hideSidebar(); },
-      show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null); } };
+      hide: () => { if (sidebarNow() === "open") hideSidebar(); }, wide: () => this.wide(),
+      show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null, this, false); } };
+    // Full size's way back (wide): on the view, as module state outlives the copy, and never saved (see remember).
+    this.wideFrom = null;
+    if (shared("tabs-plus.wide")) setShared("tabs-plus.wide", false); // only to clear the icon: full size goes by wideFrom
     // A dialog signal saved open (Herdr crashed with one up) would stop every list taking the keyboard when shown: our
     // dialogs are closed by a restart or layout switch, so close it, as moved on (no list takes the keyboard back).
     if (shared(OVER)?.open) setShared(OVER, overSignal(false, true));
@@ -203,11 +203,11 @@ export default class Tabs extends View {
   }
 
   // Each panel keeps its own width: what the person last dragged it to, else its default. Not PRs gone full size
-  // (pr-review's widen() sets shared "pr-review.wide"): that width is the window's, not a choice. Nor any width the
-  // window can't hold (maxPanel): saved before that guard, or by a stale flag, it reopened every panel over the terminal.
+  // (wide): that width is the window's, not a choice. Nor any width the window can't hold (maxPanel): saved before
+  // that guard, or by a stale flag, it reopened every panel over the terminal.
   remember(panel, body) {
     const px = panel?.size?.px;
-    if (panel && !panel.hidden && body?.active && px && px <= maxPanel() && !(body.active === "prs" && shared("pr-review.wide"))) {
+    if (panel && !panel.hidden && body?.active && px && px <= maxPanel() && !(body.active === "prs" && this.wideFrom)) {
       this.widths[body.active] = px;
       localStorage.setItem("widths", JSON.stringify(this.widths));
     }
@@ -223,6 +223,39 @@ export default class Tabs extends View {
     run("layout.select", { stack: "panel-body", child: id });
     run("layout.resize", { id: "panel", px: this.widthOf(id) });
     run("layout.show", { id: "panel" });
+  }
+
+  // The Git panel's full size, for reviewing beside an agent: an open sidebar is hidden (the keyboard stays where it
+  // is), the terminal keeps its width on the left, the panel takes the rest. Again: the panel's old width, and the
+  // sidebar if this hid it and it's still hidden. Showing the sidebar ends it (endWide), even if you then hide it.
+  // layout() lags a little behind run(), so a press within WIDEN_MS of the last one that counted (a double-click) is
+  // ignored: every other press finds layout() caught up. Only with the panel showing Git.
+  wide() {
+    const root = layout(), panel = find(root, "panel"), s = find(root, "sidebar"), from = this.wideFrom;
+    if (!panel || panel.hidden || find(root, "panel-body")?.active !== "prs") return;
+    if (Math.abs(Date.now() - this.widenedAt) < WIDEN_MS) return; // none yet: NaN, so it counts; abs: the clock may be set back
+    this.widenedAt = Date.now();
+    setShared("tabs-plus.wide", !from); // for pr-review's button: never decided by here, as shared() can be behind
+    if (from) {
+      this.wideFrom = null;
+      run("layout.resize", { id: "panel", px: from.px });
+      if (from.hid && s?.hidden) showSidebar(null);
+      return;
+    }
+    const { hide, px } = fullSize({ node: s, saved: shared("sidebar.width"), window: globalThis.window.viewport_size().width, zoom: settings().zoom ?? 1 });
+    this.wideFrom = { px: panel.size?.px ?? 860, hid: hide };
+    if (hide) hideSidebar();
+    run("layout.resize", { id: "panel", px });
+  }
+
+  // Together with the sidebar, full size would leave the terminal no width. resize: PRs' own width is asked for
+  // before anything shows, and render's check brings it in if it's too wide beside the sidebar.
+  endWide(resize) {
+    if (!this.wideFrom) return;
+    const root = layout(), panel = find(root, "panel");
+    this.wideFrom = null;
+    setShared("tabs-plus.wide", false);
+    if (resize && panel && !panel.hidden && find(root, "panel-body")?.active === "prs") run("layout.resize", { id: "panel", px: this.widthOf("prs") });
   }
 
   // key: by its ⌘⇧ key, not its button. The Git panel has a key per tab (⌘⇧R Pull requests, ⌘⇧G Changes): git.last is
@@ -386,8 +419,8 @@ export default class Tabs extends View {
     const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id));
     this.syncPanel(space, panel, body, enabled);
     // A panel wider than the window can hold (the layout's saved state, another window's width) comes back in.
-    // Not PRs at full size: widen() hides the sidebar as it resizes, and the old sidebar width would undo it.
-    const wide = body?.active === "prs" && shared("pr-review.wide");
+    // Not PRs at full size: wide() hides the sidebar as it resizes, and the old sidebar width would undo it.
+    const wide = body?.active === "prs" && this.wideFrom;
     if (panel && !panel.hidden && !wide && (panel.size?.px ?? 0) > maxPanel()) run("layout.resize", { id: "panel", px: this.widthOf(body?.active) });
     const bound = keys();
     const panelButton = ([id, label, icon]) => {

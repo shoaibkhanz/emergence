@@ -6,8 +6,10 @@
 // menu: the open filter menu; searching: the search box has the keyboard, as its focus and blur say. While either is so,
 // its box keeps every key but Esc. A menu that opens takes the keyboard from the search box. Esc closes the menu (the
 // view takes the keyboard), then leaves the search, then closes the details' find, then steps back in a window or panel
-// under 760 px (level: "list", "commit" or "file"), then isn't the log's.
-// ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed. Only a click or Enter on
+// under 760 px (level: "list", "commit" or "file"), or from 760 px gives the keys back from a commit's files to the
+// list (logInFiles, log-nav.js), then isn't the log's.
+// ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed; while the picked
+// commit's files have the keys, ↑ ↓ move between those instead (logFileKey). Only a click or Enter on
 // an uncommitted row opens Changes, and only on a worktree's top. A click, an arrow or Go to opens a commit's details
 // (log-detail.js); under 760 px, a click or Enter shows them.
 import { div } from "gpui-kit";
@@ -139,14 +141,14 @@ export const logView = {
     const known = (worktrees ?? []).filter(({ files }) => files !== null);
     const at = { colors: laneColors(t), width: treeWidth(lanes), rowWidth: this.logRowWidth(), now: Date.now() }, merged = this.logMerged();
     const prs = (this.logDetails.forges.get(this.logRepo())?.open ?? []).map(({ number, headRefOid }) => ({ number, oid: headRefOid }));
-    const picked = rows.findIndex(({ oid }) => oid === log.picked);
+    const picked = rows.findIndex(({ oid }) => oid === log.picked), away = this.logInFiles();
     const draw = ({ start, end }) => {
       const onScreen = new Set(rows.slice(start, end).flatMap((r) => (r.uncommitted ? [r.path]
         : [r.oid, ...r.refs.filter(({ kind }) => kind === "branch").map(({ name }) => `refs/heads/${name}`)])));
       const trees = known.map((w) => (onScreen.has(w.path) || onScreen.has(w.head) || onScreen.has(w.ref) ? { ...w, state: states.get(w.path) ?? null } : w));
       return rows.slice(start, end).map((row, k) => {
         const i = start + k;
-        return logRow(t, row, lanes[i], { ...at, picked: i === picked, above: i > 0 ? { row: rows[i - 1], lane: lanes[i - 1] } : null,
+        return logRow(t, row, lanes[i], { ...at, picked: i === picked, away, above: i > 0 ? { row: rows[i - 1], lane: lanes[i - 1] } : null,
           labels: labelsOf(row, { worktrees: trees, prs, unpushed, merged }) });
       });
     };
@@ -199,6 +201,7 @@ export const logView = {
     const bar = !["commit", "file"].includes(this.logLayout()); // the search box is drawn
     if (bar && (key === "/" || (key === "f" && modifiers?.platform))) { lu.searching = true; lu.query.focus(); return true; }
     if (modifiers?.platform) return false;
+    if (this.logInFiles()) return this.logFileKey(key);
     const i = rows.findIndex(({ oid }) => oid === this.log.picked), row = rows[i];
     let to = -1;
     if (STEP[key]) to = i < 0 ? 0 : i + STEP[key];
@@ -208,6 +211,17 @@ export const logView = {
     else if (key === "enter" && row && !row.uncommitted && this.logLayout() === "list") { this.logClick(row.oid, cx); return true; }
     if (to < 0 || to >= rows.length || to === i) return false;
     this.logPick(to, cx);
+    return true;
+  },
+
+  // A key while the picked commit's files have the keys, as Changes takes it in its files: ↑ ↓ step through them in
+  // the tree's order, and under 760 px Enter opens the highlighted one. The commit never moves.
+  logFileKey(key) {
+    const pane = this.logDiff, s = pane.cur, d = s?.diffs.get("log");
+    if (!d?.files.length) return false;
+    if (key === "up" || key === "down") pane.stepFile(s, d, key === "down" ? 1 : -1);
+    else if (key === "enter" && this.logLayout() === "commit") pane.pickFile(s, d, Math.max(0, d.fi));
+    else return false;
     return true;
   },
 

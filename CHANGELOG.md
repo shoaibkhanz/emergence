@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.4 (2026-12-04)
+
+v0.4.3 was never tagged; its changes are here.
+
+- **Long lines wrap** in every diff (Pull requests, Changes and the Git log's file view), on by default. A button after Find turns it off for all three, and lines scroll sideways again ([#87](https://github.com/shoaibkhanz/emergence/pull/87)).
+- **Git log arrows:** with a file open under a commit, ↑ and ↓ move between the files, not the commits ([#85](https://github.com/shoaibkhanz/emergence/pull/85)).
+- **Git log dividers drag:** the four dividers between its columns resize them, and the sizes are kept ([#89](https://github.com/shoaibkhanz/emergence/pull/89)).
+- **Delete worktrees** (Clean up…, ⇧← and right-click) lists only the worktrees of the repo it's opened from ([#86](https://github.com/shoaibkhanz/emergence/pull/86)).
+- **No hover text** on the status bar's items or the Agents list's context; the top row's buttons still show their shortcuts ([#82](https://github.com/shoaibkhanz/emergence/pull/82)).
+- **README:** shorter and clearer, and preview.png shows today's buttons and sidebar ([#83](https://github.com/shoaibkhanz/emergence/pull/83), [#81](https://github.com/shoaibkhanz/emergence/pull/81)).
+- **Under the hood:** a hidden panel stops asking to redraw four times a second; Full size moved into the tab bar's mod; code that was copied by hand between mods is now shared; the Git log's and Changes' diffs take options instead of patches; a test setup that let one test's reads reach the next is fixed ([#91](https://github.com/shoaibkhanz/emergence/pull/91), [#88](https://github.com/shoaibkhanz/emergence/pull/88), [#84](https://github.com/shoaibkhanz/emergence/pull/84), [#92](https://github.com/shoaibkhanz/emergence/pull/92), [#90](https://github.com/shoaibkhanz/emergence/pull/90)).
+
 ## v0.4.2 (2026-12-03)
 
 - **README:** pictures of the context in the Agents list and in the status bar; pictures of features that didn't change are back to their earlier versions ([#79](https://github.com/shoaibkhanz/emergence/pull/79)).

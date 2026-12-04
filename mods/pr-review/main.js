@@ -10,7 +10,7 @@ import { v_flex, h_flex, InputState, TextareaState, ScrollHandle } from "gpui-ba
 import { focused, panes, spaces, theme, settings, props, shared, setShared, openOverlay, closeOverlay, run, layout, nextCommand } from "herdr";
 import { holder } from "./keyboard.js";
 import { findForge } from "./find-forge.js";
-import { parseDiff, fileTree, TABS, isTab, tabArrows, settle, sidebarOf, fullSize } from "./lib.js";
+import { parseDiff, fileTree, TABS, isTab, tabArrows, settle } from "./lib.js";
 import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason, PICKER_ROWS } from "./ui.js";
 import { sameShows, dropParked } from "./places.js";
 import { SAFE_DIFF } from "./changes-lib.js";
@@ -23,7 +23,6 @@ import { logView } from "./log-view.js";
 import { askHealth } from "./health.js";
 import { markFiles } from "./viewed.js";
 
-const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (widen)
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
 const CLEAR_MS = 1000; // how long after the panel takes a git.tab it's cleared: shared() can be a few draws behind (takeRequests)
 
@@ -91,13 +90,12 @@ export default class PrReview extends View {
     this.startTab(props(), cx);
     // A hidden panel skips polling and catches up when shown again.
     this.ticks = 0;
-    if (this.panel) setShared("pr-review.wide", false); // full size doesn't outlive the copy (widen's wideFrom)
     // The panel leaves polling to the window while one is open on top (one set of GitHub calls, not two).
     cx.timer.every(5000, (cx) => (!this.shown() || this.yields() ? (this.stale = true) : this.tab === "prs" && this.poll(this.cur, cx)));
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
-      this.kb = holder({ id: BLOCK, panel: true, focus: () => this.handle.focus(), held: () => this.handle.is_focused(), shown: () => this.shown() });
+      this.kb = holder({ id: BLOCK, panel: true, handle: this.handle, shown: () => this.shown() }, cx);
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
-      return void cx.timer.every(250, (cx) => { if (this.handle.is_focused() !== this.held) cx.notify(); }); // no blur event: a frame per change
+      return;
     }
     this.handle.focus();
     cx.timer.after(150, () => this.handle.focus());
@@ -174,31 +172,6 @@ export default class PrReview extends View {
     setShared("pr-review.wsize", null); // a hand-made size stays with the window it was made in: ⤢ opens big
     openWindow({ tab: this.tab, ...(shows && { root: shows.repo, machine: shows.machine }) });
   }
-
-  // Panel: full size for reviewing beside an agent. An open sidebar is hidden (tabs-plus.hide and show: the keyboard
-  // stays here), the terminal keeps its width on the left, the PR takes the rest. Again: the panel's old width, and
-  // the sidebar if this hid it and it's still hidden. Showing it ends full size (isWide), even if you then hide it.
-  // layout() lags a little behind run(), so a press within WIDEN_MS of the last one that counted (a double-click) is
-  // ignored: every other press finds layout() caught up.
-  widen() {
-    if (Math.abs(Date.now() - this.widenedAt) < WIDEN_MS) return; // none yet: NaN, so it counts; abs: the clock may be set back
-    this.widenedAt = Date.now();
-    const s = find(layout(), "sidebar"), from = this.isWide() ? this.wideFrom : null, shown = shared("sidebar.shown");
-    setShared("pr-review.wide", !from); // tabs-plus doesn't remember the PRs width while it's full size
-    if (from) {
-      run("layout.resize", { id: "panel", px: from.px });
-      if (from.hid && s?.hidden) run("tabs-plus.show");
-      return void (this.wideFrom = null);
-    }
-    const { hide, px } = fullSize({ ...sidebarOf(s, shared("sidebar.width")), window: window.viewport_size().width, zoom: this.zoom });
-    this.wideFrom = { px: find(layout(), "panel")?.size?.px ?? 860, hid: hide, shown };
-    if (hide) run("tabs-plus.hide");
-    run("layout.resize", { id: "panel", px });
-  }
-
-  // Full size is on until a press goes back or tabs-plus shows the sidebar, which writes a new sidebar.shown. Not by
-  // pr-review.wide: just after a press, shared() can still say what it was before.
-  isWide() { return Boolean(this.wideFrom) && shared("sidebar.shown") === this.wideFrom.shown; }
 
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.
   back(s) { if (s.level === "diff") s.level = "pr"; else { s.level = "list"; s.left = s.entry; s.entry = null; } if (this.finding) this.closeFind(); }
@@ -310,7 +283,7 @@ export default class PrReview extends View {
   follow(cx) {
     this.takeRequests(cx);
     this.tabEntry(this.tab).follow?.(cx);
-    if (this.panel) { this.kb.tick(cx); this.held = this.handle.is_focused(); } // the keyboard (shared/keyboard.js)
+    if (this.panel) this.kb.tick(cx); // the keyboard (shared/keyboard.js)
   }
 
   // Pull requests' repo is followed, and read, only while that tab shows.
@@ -712,14 +685,14 @@ export default class PrReview extends View {
     const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => entry.refresh?.(cx), Boolean(busy));
     const start = (el, size) => el.child(this.repoLine(t, size, name, branch, machine)).when(!ownBack, (el) => el.child(this.tabBar(t)));
     if (this.panel) {
-      const wide = this.isWide();
+      const wide = Boolean(shared("tabs-plus.wide")); // full size is tabs-plus' (its wide)
       return h_flex().h(42).flex_none().pl(back ? 8 : 14).pr(8).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(back), (el) => el.child(btn("pr-back", "chevron-left", "Back", back.press))
           .child(div().min_w(0).truncate().font_semibold().child(back.title))
           .child(div().flex_1()))
         .when(!back, (el) => start(el, 13))
         .child(refresh)
-        .child(btn("pr-widen", wide ? "chevrons-right" : "chevrons-left", wide ? "Back to the panel" : "Full size, beside the agent", () => this.widen()))
+        .child(btn("pr-widen", wide ? "chevrons-right" : "chevrons-left", wide ? "Back to the panel" : "Full size, beside the agent", () => run("tabs-plus.wide")))
         .child(btn("pr-expand", "maximize-2", "Open in window", () => this.popOut()));
     }
     return start(h_flex().h(40).flex_none().pl(16).pr(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border)

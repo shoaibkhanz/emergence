@@ -73,8 +73,6 @@ export const logNav = {
   // many of their commands are running. seq: how many answers were kept.
   initNav() {
     this.logNav = { cache: new Map(), marks: new Map(), tried: new Map(), running: new Map(), git: 0, seq: 0 };
-    const pane = this.logDiff, pickFile = pane.pickFile;
-    pane.pickFile = (...args) => { pickFile.apply(pane, args); this.logUi.level = "file"; }; // under 760 px, the file shows
   },
 
   gitBusy() { return logLive.gitBusy.call(this) + this.logNav.git; },
@@ -93,6 +91,14 @@ export const logNav = {
     if (!this.panel && this.W >= NARROW) return this.W >= THREE ? "three" : "two";
     const { level } = this.logUi;
     return level !== "list" && this.detailWanted() ? level : "list";
+  },
+
+  // Whether the picked commit's files have the keys, not the list. Under 760 px, while they show; else once one of its
+  // files or lines is clicked (level "file"), until Esc or a click on a row.
+  logInFiles() {
+    const layout = this.logLayout();
+    if (layout === "commit" || layout === "file") return true;
+    return layout !== "list" && this.logUi.level === "file" && Boolean(this.detailWanted());
   },
 
   // A log row's width: the panel's less the file column, or the window's less the list and the details beside the log,
@@ -115,10 +121,14 @@ export const logNav = {
   navShows() { return !this.panel && ["three", "two", "list"].includes(this.logLayout()) && this.logWanted(); },
 
   // Back from a file to its commit, and from a commit to the list, closing the diff's find: it's drawn only with the
-  // file. Whether there was one.
+  // file. From 760 px, the keys go back from the files to the list. Whether there was one.
   navBack() {
     const layout = this.logLayout();
-    if (layout !== "commit" && layout !== "file") return false;
+    if (layout !== "commit" && layout !== "file") {
+      if (!this.logInFiles()) return false;
+      this.logUi.level = "commit";
+      return true;
+    }
     this.logUi.level = layout === "file" ? "commit" : "list";
     if (this.logDiff.finding) this.logDiff.closeFind();
     return true;

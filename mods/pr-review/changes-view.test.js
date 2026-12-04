@@ -26,6 +26,22 @@ describe("what's read, and when", () => {
     for (const { args } of w.runs) expect(args.slice(0, READ.length)).toEqual(READ);
   });
 
+  // As in Herdr, a test's copy is closed when the test ends: what it still had running never answers (changes-setup.js).
+  test("a test that ends with a read running (this one) ...", async () => {
+    await open();
+    await pick("a.js");
+    view.showChanges(false, cx);
+    view.showChanges(true, cx);
+    draw(); // shown again: its folder is checked, and it's still being checked when the test ends
+    expect(picked().file).toBe("a.js");
+  });
+  test("... adds nothing to the next one's commands", async () => {
+    await open();
+    expect(w.runs.map((r) => kindOf(r.args))).toEqual(["rev-parse", "status", "worktree"]);
+    await settle();
+    expect(w.runs.map((r) => kindOf(r.args))).toEqual(["rev-parse", "status", "worktree"]);
+  });
+
   const HIDE = {
     "the panel is hidden": () => { w.hidden = true; return () => { w.hidden = false; }; },
     "another panel shows": () => { w.body = "files"; return () => { w.body = "prs"; }; },
@@ -435,11 +451,11 @@ describe("the worktree picker", () => {
 
   test("pinWorktree before it's ever shown, or while it's hidden, isn't undone by the pane it was opened from", async () => {
     await start();
-    expect(w.saved).toEqual({ "pr-review.wide": false }); // init()'s own: full size ends with the copy
-    w.saved["pr-review.wide"] = true; // full size since
+    expect(w.saved).toEqual({});
+    w.saved["tabs-plus.wide"] = true; // full size since
     view.pinWorktree({ root: "/r/shop-2", machine: "box" }, cx);
     await settle();
-    expect([w.runs, view.tab, w.saved]).toEqual([[], "prs", { "pr-review.wide": true }]); // it only sets which worktree Changes shows
+    expect([w.runs, view.tab, w.saved]).toEqual([[], "prs", { "tabs-plus.wide": true }]); // it only sets which worktree Changes shows
     view.showChanges(true, cx);
     draw();
     await settle();
@@ -549,7 +565,7 @@ describe("what it draws", () => {
 });
 
 test("nothing in Changes changes anything of PR review's, a half-written comment included", async () => {
-  await start();
+  await start({ saved: { "pr-review.wrap": false } }); // one line each: it scrolls sideways
   const file = (path) => ({ path, status: "modified", binary: false, additions: 1, deletions: 0, hx: 12, rows: [{ kind: "hunk", text: "@@ -1 +1 @@", hunk: 0 }, { kind: "add", new: 1, text: "x x", hunk: 0 }] });
   const pr = { id: { repo: "/r/shop", machine: null }, name: "shop", info: { nwo: "a/b", defaultBranch: "main" }, state: "open", search: "tax", entry: 7, cursor: 2, level: "diff", scroll: { 7: 99, changes: 5 },
     sel: { fi: 1, anchor: 1, focus: 1 }, diffs: new Map([[7, { files: [file("a.js"), file("b.js")], order: [0, 1], fi: 1, view: "diff", threads: [], talk: [], commits: [] }]]) };

@@ -16,7 +16,7 @@ over 64 KB. The recipe says what each part does; some details of what it shows, 
   that open and close. When it was drawn again, an old change could look new, and it could take the keyboard back for
   no reason. On its first draw after a new `sidebar.shown`, it starts again from what's true now. It keeps only which
   `opened` it has already used, so one written with this show still counts. Panels ignore `sidebar.shown`. It's written
-  on every show, never on a hide. Full size uses it too.
+  on every show, never on a hide.
 - **A dialog left open by a crash.** If Herdr stops with a dialog up, `emergence.over` stays open, and no section
   would take the keyboard when shown until another of our dialogs had closed. A restart or layout switch closes our dialogs, so `tabs-plus` closes the
   signal as it starts, as "moved on", so nothing takes the keyboard back.
@@ -24,7 +24,8 @@ over 64 KB. The recipe says what each part does; some details of what it shows, 
   to the terminal. A hidden list can't clear its own cursor, so `tabs-plus` clears both. Otherwise the Agents graph would keep ringing their rows.
 - **The 250 ms checks don't keep asking for redraws while hidden.** A section's 250 ms check asks for a redraw when its
   ring is out of date. Only a draw brings it up to date, so a hidden section would have kept asking. `sidebarHidden`
-  stops that. A layout with no sidebar counts as showing.
+  stops that. A layout with no sidebar counts as showing. A side panel's check is the holder's (given `handle` and `cx`),
+  and it stops the same way while its `shown()` is false.
 - **The agent order.** The Inbox sets the ⌘] / ⌘[ order when it's drawn. While it's hidden, `tabs-plus` sets it, once
   for the same agents. It forgets that order when the sidebar is shown, as the Inbox may set another before the next hide.
 - **Under 200 px.** Someone's saved width can still be an old 48 or 20 px, and the sidebar's edge can be dragged in. Either
@@ -36,22 +37,23 @@ over 64 KB. The recipe says what each part does; some details of what it shows, 
 - **Why `sidebar.folds` and never `sidebar.folded`.** `sidebar.folded` was the old choice of rail or dots. It can still
   be in people's saved values as text, so nothing reads, writes or clears it. `fold.js` counts only `true` in a plain
   object as a fold, so any other saved value folds nothing.
-- **Full size and the 500 ms rule.** `layout()` lags a little behind `run()`, so a quick second press saw the sidebar
-  from before the first. Full size used to keep its own record for that gap. But its own show could still be on its
-  way, so a later show was taken as its own too, even if it was yours, and going back could show a sidebar you had
-  hidden. Counting only a show within a second as its own still needed that record. Now there's no record:
-  a press within 500 ms of the last one that counted does nothing, and any other goes by `layout()`. An ignored press
-  doesn't start the 500 ms again, and a clock set back doesn't block the next press. Going back shows the sidebar only
-  if full size hid it and it's still hidden. Showing it yourself ends full size, so if you then hide it, it stays hidden.
+- **Full size and the 500 ms rule.** The Git panel's button sends `tabs-plus.wide`; full size is `tabs-plus`'s.
+  `layout()` lags a little behind `run()`, so a quick second press saw the sidebar from before the first (keeping a
+  record of its own show took a later show of yours for it). A press within 500 ms of the last one that counted does
+  nothing, any other goes by `layout()`. An ignored press doesn't start the 500 ms again, nor does a clock set back
+  block the next press. Going back shows the sidebar only if full size hid it
+  and it's still hidden. Showing it yourself ends full size, so if you then hide it, it stays hidden.
 - **Showing the sidebar ends full size.** Together they'd leave the terminal no width, and the tab bar's "needs you"
-  button shows the sidebar. `showSidebar` writes `sidebar.shown`, then sets `pr-review.wide` to false. If PRs is showing,
-  it then asks for PRs' usual width. All of that comes before anything is shown, as going back already resizes before it
-  shows the sidebar, so the terminal shouldn't run out of width. That width is worked out with the sidebar still hidden.
-  In a narrow window it can be too wide beside the sidebar, so the terminal can be short of width until the panel's
-  check for being too wide brings it in. `tabs-plus.show` doesn't resize: going back has already put the width back, and `shared()` may still say full size. PR review counts full size
-  as over once `sidebar.shown` changes. It doesn't go by `pr-review.wide`, because `shared()` can be behind just after a
-  press. A longer version waited for `layout()` to show the sidebar before it resized the panel. It was dropped because
-  it left the terminal no width from when the sidebar landed until the resize did (worked out, not seen live), and had to keep state.
+  button shows the sidebar. The way back (the panel's old width, and whether full size hid the sidebar) is on the
+  `tabs-plus` view, never saved, so a `tabs-plus` reload ends full size (the width stays until the sidebar is shown).
+  `showSidebar` writes `sidebar.shown`, then clears the way back and sets `tabs-plus.wide` (the button's icon) to false.
+  If PRs is showing, it then asks for PRs' usual width. All of that comes before anything is shown, as going back already
+  resizes before it shows the sidebar. That width is worked out with the sidebar still hidden. In a narrow window it
+  can be too wide beside the sidebar, so the terminal can be short of width until the panel's check for being too wide
+  brings it in. `tabs-plus.show` ends full size without a resize. `tabs-plus` never reads `tabs-plus.wide` back:
+  `shared()` can be behind just after a press. A longer version waited for `layout()` to show the sidebar before it
+  resized the panel. It was dropped because it left the terminal no width from when the sidebar landed until the
+  resize did (worked out, not seen live), and had to keep state.
 
 ## Sidebar sizes and folds
 

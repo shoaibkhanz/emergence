@@ -36,7 +36,7 @@ export function list(t, tree) {
         ? div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(subState(sub, this.now))
         : div().flex_none().text_size(11).text_color(loud ? t.blocked : t.dim).when(loud, (el) => el.font_semibold())
           .child(a.agent ? WORD[a.status] : a.kind)))
-      .when(!!fig, (el) => el.child(h_flex().id(`lc-${a.id}`).flex_none().gap(6).items_center().tooltip(fig.tip).child(ctxDots(t, fig, CTX_COLS))
+      .when(!!fig, (el) => el.child(h_flex().id(`lc-${a.id}`).flex_none().gap(6).items_center().child(ctxDots(t, fig, CTX_COLS))
         .child(div().text_size(11).text_color({ warn: t.working, crit: t.blocked }[fig.level] ?? t.dim).child(fig.short))))
       .when(!!sub?.edited.length, (el) => el.child(dim(`✎ ${sub.edited.length}`)))
       .when(!!line, (el) => el.child(dim(line)))

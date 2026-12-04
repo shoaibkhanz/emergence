@@ -207,7 +207,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Hidden, its sections still run but aren't drawn and get no commands: their 250ms checks don't keep asking for redraws
     (`shared/keyboard.js` `sidebarHidden`), Ports stops polling, and `tabs-plus` sets the ⌘] / ⌘[ order when it changes.
     A list drawn after a new `sidebar.shown` forgets what it missed (`decide`).
-  - `tabs-plus.hide` and `tabs-plus.show` each do one half, and never ask to move the keyboard (Git's full size).
+  - `tabs-plus.hide` and `tabs-plus.show` each do one half, and never ask to move the keyboard. `tabs-plus.wide`: Git's full size.
 - **Sidebar keyboard** (`"focusable": true` in both mod.json files, so `pane.go` reaches them too).
   - Spaces: ↑/↓ move an `accent` 1px ring (it stops at both ends; it stays on its row across refreshes, or moves to
     the nearest row above when its row goes), → unfolds and ← folds the repo under it, ↵ selects the space or opens
@@ -289,7 +289,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     `shared/keyboard.js` (+ `keyboard-lib.js`, tested by `bun test shared`), copied by
     `scripts/sync-shared.sh` into every mod that has a file of that name (side and side-chats share `slots.js` this
     way, Skills and agent-graph `code-view.js`; CI fails on a stale copy; never edit a copy). A mod makes
-    `holder({ id, panel, focus, held, shown })`, calls `tick(cx)` when it renders and `command(c)` with its
+    `holder({ id, panel, handle, shown }, cx)`, calls `tick(cx)` as it renders and `command(c)` on its
     `nextCommand()`s. Panels are `focusable` (pane.go sends them `focus`: ctrl-l from the terminal); a panel that
     focused itself isn't where pane.go starts, so keys.json `mod:<panel>` binds ctrl-h to `tabs-plus.back`. Inside every panel the same arrows: ↑/↓ walk the list (PRs and their
     files, skills, agents), ←/→ walk the tabs along the top, only while ↑/↓ walk that list and no text field has the
@@ -325,7 +325,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Drag a card to move it, empty space to pan; R resets the layout.
   - The wheel zooms, a trackpad scroll pans, ⌘-scroll zooms. The − / % / + control sits bottom-right, and the % fits.
   - A narrow panel shows the same tree as a list (indented rows, the same numbers, ▸/▾ to fold). Claude Code and omp rows
-    add the bar's meter (2 × 8 dots), share of the point and levels, and a longer tooltip: `context.py --sessions`
+    add the bar's meter (2 × 8 dots), share of the point and levels: `context.py --sessions`
     on the sessions `subagents.py` found, at most every 10 s while the list shows.
   - Keys: ↑/↓ select a card (worktrees and history cards too), ←/→ fold / open the selected one, A switches Active |
     All, ↵ focuses an agent (on a worktree or history card: folds it), F fits, R resets.
@@ -384,8 +384,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Changed files form a folder tree with +/− and comment counts; one file's diff shows at a time; ↑/↓ steps files.
   - Unified or side by side (the file header's columns button, for every copy; panel diffs under 800 px: unified):
     old left, new right, a deletion run paired line for line with the additions after it (`pairRows` in lib.js), blank (`surface`) where a side has none, a 1px divider between.
-  - Long lines scroll sideways (trackpad, shift-wheel, or a 6px bar along the bottom); line numbers and comment cards
-    stay put; a Find match past the edge scrolls into view.
+  - Long lines wrap, up to 50 lines (the header's wrap button, for every copy); off, they scroll sideways (trackpad,
+    shift-wheel, a 6px bar at the bottom), line numbers and comment cards staying put; a Find match scrolls into view.
   - Select lines by click, shift-click or drag; the comment box docks under the diff with tag chips: Statement
     (green), Question (blue), Nit (purple), Minor (yellow), Major (red). A tag posts as
     `![tag](https://img.shields.io/badge/<tag>-<color>)` on its own line, then the comment.
@@ -415,10 +415,10 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Hidden lines: "N lines", "Rest of the file" and the unfold button show them, as rows that can't be commented on
     (the same notes).
   - Room: the panel-left button by the PR title hides or brings back the PR list; the header's « goes full
-    size: an open sidebar hides (`tabs-plus.hide`), the terminal keeps the sidebar's width on the left and the panel takes
-    the rest; » puts the panel's width back, and the sidebar (`tabs-plus.show`) only if « hid it and it's still
-    hidden; a new `sidebar.shown` ends full size. A press within 500 ms of the last counted is ignored (`layout()` lags
-    `run()`). ⤢ opens the same PR in a window.
+    size (`tabs-plus.wide`): an open sidebar hides, the terminal keeps the sidebar's width on the left and the panel
+    takes the rest; » puts the panel's width back, and the sidebar only if « hid it and it's still hidden; showing
+    the sidebar ends full size. A press within 500 ms of the last counted is ignored (`layout()` lags `run()`). ⤢ opens
+    the same PR in a window.
   - The window opens unkeyed, centred, 94% × 90% of the screen each time, resizes from its right and bottom edges
     (min 640×420) and closes on Esc: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-pr-window).
 - **Excalidraw panel.**
