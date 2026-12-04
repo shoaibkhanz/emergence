@@ -99,7 +99,7 @@ export const logNav = {
   logInFiles() {
     const layout = this.logLayout();
     if (layout === "commit" || layout === "file") return true;
-    return layout !== "list" && this.logUi.level === "file" && Boolean(this.detailWanted());
+    return layout !== "list" && this.logUi.level === "file" && Boolean(this.detailWanted()) && !this.detailNoFiles();
   },
 
   // A log row's width: the panel's less the file column, or the window's less the list and the details beside the log,
