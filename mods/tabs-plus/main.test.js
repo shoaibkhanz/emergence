@@ -28,9 +28,10 @@ beforeEach(() => {
 });
 const view = () => { const v = Object.create(Tabs.prototype); v.init({}, cx); return v; };
 const drawWith = (side, v = view()) => { sidebar = side; calls.length = 0; v.render(cx); return [...calls]; };
-const callsFor = async (command, side) => {
+let made; // the view callsFor started, with `more` set before the command arrives
+const callsFor = async (command, side, more = {}) => {
   sidebar = side; queue = [command]; calls.length = 0;
-  view();
+  made = Object.assign(view(), more);
   await new Promise((r) => setTimeout(r, 0));
   return [...calls];
 };
@@ -84,11 +85,11 @@ describe("the Git panel (block prs)", () => {
     }
   });
   test("its key on Changes asks for Pull requests and gives the panel the keyboard, resizing nothing, at full size too", async () => {
-    for (const wide of [false, true]) {
-      saved = { "pr-review.wide": wide };
+    for (const wide of [null, { px: 640, hid: true }]) {
+      saved = {};
       showing("prs", "changes");
-      expect(await callsFor("prs", SIDE)).toEqual([]);
-      expect([saved["git.tab"], saved["emergence.opened"].id, saved["pr-review.wide"], saved["git.last"]]).toEqual([{ tab: "prs", at: expect.any(Number) }, "prs", wide, "changes"]);
+      expect(await callsFor("prs", SIDE, { wideFrom: wide })).toEqual([]);
+      expect([saved["git.tab"], saved["emergence.opened"].id, made.wideFrom, saved["git.last"]]).toEqual([{ tab: "prs", at: expect.any(Number) }, "prs", wide, "changes"]);
     }
   });
   test("its key on Pull requests closes it, and asks for nothing", async () => {
@@ -143,10 +144,10 @@ describe("the Git panel (block prs)", () => {
   });
   test("both tabs have the panel's one saved width, and full size is never saved as it", () => {
     for (const last of ["changes", "prs"]) for (const [wide, width] of [[false, 640], [true, 700]]) for (const key of [false, true]) {
-      saved = { "pr-review.wide": wide };
+      saved = {};
       showing("prs", last);
       panel.size = { px: 640 };
-      const v = Object.assign(view(), { widths: { prs: 700 } });
+      const v = Object.assign(view(), { widths: { prs: 700 }, wideFrom: wide ? { px: 640, hid: true } : null });
       v.toggle("prs", key);
       expect([last, v.widths]).toEqual([last, { prs: width }]);
     }

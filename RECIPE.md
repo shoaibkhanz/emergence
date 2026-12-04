@@ -207,7 +207,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Hidden, its sections still run but aren't drawn and get no commands: their 250ms checks don't keep asking for redraws
     (`shared/keyboard.js` `sidebarHidden`), Ports stops polling, and `tabs-plus` sets the ⌘] / ⌘[ order when it changes.
     A list drawn after a new `sidebar.shown` forgets what it missed (`decide`).
-  - `tabs-plus.hide` and `tabs-plus.show` each do one half, and never ask to move the keyboard (Git's full size).
+  - `tabs-plus.hide` and `tabs-plus.show` each do one half, and never ask to move the keyboard. `tabs-plus.wide`: Git's full size.
 - **Sidebar keyboard** (`"focusable": true` in both mod.json files, so `pane.go` reaches them too).
   - Spaces: ↑/↓ move an `accent` 1px ring (it stops at both ends; it stays on its row across refreshes, or moves to
     the nearest row above when its row goes), → unfolds and ← folds the repo under it, ↵ selects the space or opens
@@ -415,10 +415,10 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Hidden lines: "N lines", "Rest of the file" and the unfold button show them, as rows that can't be commented on
     (the same notes).
   - Room: the panel-left button by the PR title hides or brings back the PR list; the header's « goes full
-    size: an open sidebar hides (`tabs-plus.hide`), the terminal keeps the sidebar's width on the left and the panel takes
-    the rest; » puts the panel's width back, and the sidebar (`tabs-plus.show`) only if « hid it and it's still
-    hidden; a new `sidebar.shown` ends full size. A press within 500 ms of the last counted is ignored (`layout()` lags
-    `run()`). ⤢ opens the same PR in a window.
+    size (`tabs-plus.wide`): an open sidebar hides, the terminal keeps the sidebar's width on the left and the panel
+    takes the rest; » puts the panel's width back, and the sidebar only if « hid it and it's still hidden; showing
+    the sidebar ends full size. A press within 500 ms of the last counted is ignored (`layout()` lags `run()`). ⤢ opens
+    the same PR in a window.
   - The window opens unkeyed, centred, 94% × 90% of the screen each time, resizes from its right and bottom edges
     (min 640×420) and closes on Esc: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-pr-window).
 - **Excalidraw panel.**
