@@ -165,7 +165,7 @@ describe("one switch for Pull requests, Changes and the Git log", () => {
       return [pr, heightOf(drawChanges(), "r-0-1"), heightOf(logRows(), "r-0-1")];
     };
     expect(heights()).toEqual([3 * H.row, 3 * H.row, 3 * H.row]);
-    expect(calls(byId(logRows(), "r-0-1"), "cursor_default")).toHaveLength(1); // the Git log's own line() drew it
+    expect(calls(byId(logRows(), "r-0-1"), "cursor_default")).toHaveLength(1); // the Git log's readOnly pane drew it
     await click("wrap");
     expect([w.saved["pr-review.wrap"], ...heights()]).toEqual([false, H.row, H.row, H.row]);
   });

@@ -73,8 +73,6 @@ export const logNav = {
   // many of their commands are running. seq: how many answers were kept.
   initNav() {
     this.logNav = { cache: new Map(), marks: new Map(), tried: new Map(), running: new Map(), git: 0, seq: 0 };
-    const pane = this.logDiff, pickFile = pane.pickFile;
-    pane.pickFile = (...args) => { pickFile.apply(pane, args); this.logUi.level = "file"; }; // the file shows under 760 px, and has the keys
   },
 
   gitBusy() { return logLive.gitBusy.call(this) + this.logNav.git; },
