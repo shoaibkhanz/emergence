@@ -549,7 +549,7 @@ describe("what it draws", () => {
 });
 
 test("nothing in Changes changes anything of PR review's, a half-written comment included", async () => {
-  await start();
+  await start({ saved: { "pr-review.wrap": false } }); // one line each: it scrolls sideways
   const file = (path) => ({ path, status: "modified", binary: false, additions: 1, deletions: 0, hx: 12, rows: [{ kind: "hunk", text: "@@ -1 +1 @@", hunk: 0 }, { kind: "add", new: 1, text: "x x", hunk: 0 }] });
   const pr = { id: { repo: "/r/shop", machine: null }, name: "shop", info: { nwo: "a/b", defaultBranch: "main" }, state: "open", search: "tax", entry: 7, cursor: 2, level: "diff", scroll: { 7: 99, changes: 5 },
     sel: { fi: 1, anchor: 1, focus: 1 }, diffs: new Map([[7, { files: [file("a.js"), file("b.js")], order: [0, 1], fi: 1, view: "diff", threads: [], talk: [], commits: [] }]]) };
