@@ -14,7 +14,7 @@ import { foldTitle } from "./fold-title.js";
 import { parseWorktrees } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
 import { hover } from "./hover.js";
-import { parseTrack,mergedBranches, machineOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, headOf, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
+import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, headOf, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
 export function back() {
@@ -92,7 +92,7 @@ export default class Spaces extends View {
         else if (c === "back") { if (this.next?.to === "box") this.next = null; back(); } // ctrl-l (keys.json mod:spaces-plus: a binding beats on_key_down)
         else if (c === "archive" || c === "delete" || c === "force-delete") this.act(c, cx); // the confirm dialog's choice (see ask)
         else if (c === "ask-archive" || c === "ask-delete") { if (this.menuFor) this.ask(c.slice(4), this.menuFor, cx); } // row-menu
-        else if (c === "ask-sweep") this.askSweep(this.menuFor); // row-menu
+        else if (c === "ask-sweep") this.askSweep(repoOf(this.menuFor), this.menuFor); // row-menu
         else if (c === "sweep") this.sweep(cx); // the bulk delete dialog's choice (see askSweep)
         cx.notify();
       }
@@ -377,15 +377,17 @@ export default class Spaces extends View {
     openOverlay({ mod: "row-menu", kind: "popup", width: 230, height: 190, props: { items } });
   }
 
-  // ⇧← (or the row menu): tick several worktrees to delete at once (worktree-sweep), every repo's in one list, `target`
-  // ticked. The dialog sends its plan back in shared "spaces.sweep" and runs spaces-plus.sweep.
-  askSweep(target, ticks = []) {
+  // ⇧←, the row menu or Clean up: tick several of one repo's worktrees to delete at once (worktree-sweep), `target` and
+  // `ticks` ticked. No repo: none. A repo whose list isn't known (its main checkout isn't open): only `target`. The
+  // dialog sends its plan back in shared "spaces.sweep" and runs spaces-plus.sweep.
+  askSweep(repo, target = null, ticks = []) {
     const ps = panes(), opens = [];
     for (const s of spaces()) {
       const g = this.git[where(s, ps)];
       if (g?.linked) opens.push({ repo: g.repo, top: g.top, branch: g.branch, id: s.id });
     }
-    const items = sweepItems(this.trees, opens, shared("spaces.archived") ?? {});
+    const list = this.trees[repo]?.list ?? [null, ...(target ? [target] : [])]; // sweepItems skips the first, the main checkout
+    const items = repo ? sweepItems(repo, list, opens, shared("spaces.archived") ?? {}) : [];
     this.sweepKeys = this.kb.resume || this.ringed; // asked from the keyboard (or its menu), as ask's
     // a large window, to read the whole list (it scrolls past what fits)
     openOverlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep", width: 0.7, height: 0.85,
@@ -673,12 +675,12 @@ export default class Spaces extends View {
       .child(div().flex_none().text_size(12).child(String(r.n)));
   }
 
-  // Clean up: the Delete worktrees dialog with this repo's merged ones ticked; it shows changes and asks.
+  // Clean up: the Delete worktrees dialog for this repo, the merged ones above it ticked; it shows changes and asks.
   cleanRow(r, t) {
     return h_flex().id(`clean-${r.key}`).px(PAD).h(ROW_H).flex_none().rounded(8).items_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
-      .on_click(() => this.askSweep(null, r.ticks))
+      .on_click(() => this.askSweep(r.repo, null, r.ticks))
       .child(div().ml(INDENT + SLOT + GAP).text_size(13).child("Clean up\u2026"));
   }
 
@@ -717,13 +719,13 @@ export default class Spaces extends View {
     if (k === "ctrl-j") return run("inbox.focus");
     if (k === "ctrl-l" || k === "escape") return back();
     if (["up", "down", "left", "right", "enter", "shift-left"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
-    if (k === "shift-left") return this.askSweep(r && actionTarget(r)); // ← deletes one; ⇧← ticks several
+    if (k === "shift-left") return this.askSweep(repoOf(r), r && actionTarget(r)); // ← deletes one; ⇧← ticks several
     if (k === "up" || k === "down") this.cur = rows[Math.max(0, Math.min(rows.length - 1, i + (k === "up" ? -1 : 1)))]?.key ?? null;
     else if (!r) return;
     else if (vim && this.filtering) this.cur = (k === "left" && r.parent) || this.cur; // no saved fold changes
     else if (!vim && (k === "left" || k === "right") && actionTarget(r)) this.ask(k === "left" ? "delete" : "archive", actionTarget(r), cx);
     else if (r.kind === "others" && (k === "enter" || (k === "right" && !r.open) || (k === "left" && r.open))) this.toggleOthers(r.id, cx); // → opens, ← closes
-    else if (r.kind === "clean" && k === "enter") this.askSweep(null, r.ticks);
+    else if (r.kind === "clean" && k === "enter") this.askSweep(r.repo, null, r.ticks);
     else if (k === "right" && r.kids && this.foldedSpaces.has(r.w.id)) this.fold(r.w.id, cx);
     else if (k === "left" && r.parent) this.cur = r.parent;
     else if (k === "left" && r.kids && !this.foldedSpaces.has(r.w.id)) this.fold(r.w.id, cx);

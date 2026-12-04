@@ -232,6 +232,7 @@ While a section has the keyboard, its heading says what the keys do on the selec
   a worktree or a folder. Agent statuses line up at the end of the rows, and when there isn't much room, the repo and
   branch beside a name give way first. Worktrees with no space open fold into
   **Other worktrees** (→ or ↵ lists them greyed, ↵ opens one); its **Clean up…** opens the bulk delete with the merged ones ticked.
+  The bulk delete lists all the worktrees of the repo you open it from, open and archived ones too, and no other repo's.
   On a worktree, ← deletes it (`git worktree remove`; refused with uncommitted changes, any branch kept) and → archives it
   (hidden, still on disk; reopen from ⌘E). Right-click for the same. Both ask first (Cancel selected), then leave
   the keyboard in Spaces. Deleting a clean worktree whose branch has commits nowhere else (not pushed or merged) says
