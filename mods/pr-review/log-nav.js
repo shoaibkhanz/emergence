@@ -3,7 +3,7 @@
 // commits would conflict with it. A click on a row sets the Branch filter, as the Branch menu does. Then the columns:
 // the list, the log over the diff, and the details; the details under the log when there's less room; and under 760
 // px one at a time (logLayout). The panel has no list: from 1,100 px the log with a picked commit under it, beside the
-// commit's file; then the log over the details, and under 760 px the same drill-down.
+// commit's file; then the log over the details, and under 480 px the same drill-down.
 //
 // The conflict checks are a task of their own beside the log's read, as the forge lookup is (log-detail.js): only for
 // worktrees, only while the window's list shows, at most two at a time, and once per pair of commits. Each command
@@ -21,7 +21,8 @@ import { NARROW, URGENT, icon, mark, thousands } from "./ui.js";
 import { DETAILS_W, LIST_W } from "./log-sizes.js";
 
 // The columns' sizes are log-sizes.js's (dragged, or their defaults); the layouts change at the defaults' widths.
-const LIST_H = 200; // the list's height over the log, under 760 px
+const LIST_H = 200; // the list's height over the log, in a window under 760 px
+export const LOG_NARROW = 480; // the panel's width below which the log drills down (Pull requests and Changes: NARROW)
 const THREE = LIST_W + DETAILS_W + 640; // the window's width from which the log keeps 640 px between the other two
 const WIDE = 440 + 660; // the panel's width from which the file has a column of its own
 const CHECKS = 2; // at once
@@ -84,16 +85,16 @@ export const logNav = {
 
   // What the log shows. A window: "three" (the list, the log over the diff, the details) or "two" (the list, then the log
   // over the details); a panel: "beside" from 1,100 px (the log over the commit and its files, beside the file) or "over"
-  // (the log over the details), and "over" before its first size. Under 760 px, either drills down: "list" (a window's
-  // list over the log; a panel's log), "commit" (its details and files) or "file".
+  // (the log over the details), and "over" before its first size. A window under 760 px, or a panel under 480, drills
+  // down: "list" (a window's list over the log; a panel's log), "commit" (its details and files) or "file".
   logLayout() {
-    if (this.panel && !this.narrow) return (this.width ?? 0) >= WIDE ? "beside" : "over";
+    if (this.panel && !this.logNarrow()) return (this.width ?? 0) >= WIDE ? "beside" : "over";
     if (!this.panel && this.W >= NARROW) return this.W >= THREE ? "three" : "two";
     const { level } = this.logUi;
     return level !== "list" && this.detailWanted() ? level : "list";
   },
 
-  // Whether the picked commit's files have the keys, not the list. Under 760 px, while they show; else once one of its
+  // Whether the picked commit's files have the keys, not the list. Drilled down, while they show; else once one of its
   // files or lines is clicked (level "file"), until Esc or a click on a row.
   logInFiles() {
     const layout = this.logLayout();
@@ -109,11 +110,17 @@ export const logNav = {
     return this.W - 2 - (layout === "three" || layout === "two" ? list + 1 + (layout === "three" && picked ? details : 0) : 0);
   },
 
+  // A panel's under LOG_NARROW: the log drills down there.
+  logNarrow() { return Boolean(this.panel) && (this.width ?? Infinity) < LOG_NARROW; },
+
   // A panel's new size (main.js). If the log's layout changes, the list's height does too: the picked row is scrolled
-  // back into view.
+  // back into view. Made narrower than LOG_NARROW, it keeps whether a file had the keys; made wider again, a file opened
+  // only in the drill-down gives them back to the list, and the level is the commit's, so narrower drills back to it.
   navResize(width) {
-    const was = this.tab === "log" && this.logLayout();
+    const was = this.tab === "log" && this.logLayout(), drilled = this.logNarrow(), lu = this.logUi;
     Object.assign(this, { width, narrow: width < NARROW }); // as render() works it out
+    if (!drilled && this.logNarrow()) lu.held = lu.level === "file";
+    else if (drilled && !this.logNarrow() && lu.level === "file" && !lu.held) lu.level = "commit";
     const i = was && was !== this.logLayout() ? this.log?.data?.rows.findIndex(({ oid }) => oid === this.log.picked) ?? -1 : -1;
     if (i >= 0) this.logUi.scroll.scroll_to_item(i);
   },
@@ -121,7 +128,7 @@ export const logNav = {
   navShows() { return !this.panel && ["three", "two", "list"].includes(this.logLayout()) && this.logWanted(); },
 
   // Back from a file to its commit, and from a commit to the list, closing the diff's find: it's drawn only with the
-  // file. From 760 px, the keys go back from the files to the list. Whether there was one.
+  // file. Not drilled down, the keys go back from the files to the list. Whether there was one.
   navBack() {
     const layout = this.logLayout();
     if (layout !== "commit" && layout !== "file") {
@@ -194,7 +201,7 @@ export const logNav = {
 
   // ---- drawing ----
 
-  // The log around logBody's own (`body`: the bar, notes, list and Load more): a commit or a file under 760 px, else the
+  // The log around logBody's own (`body`: the bar, notes, list and Load more): a commit or a file drilled down, else the
   // window's list beside it, and in three columns a picked commit's details; a panel's picked commit's file beside it from
   // 1,100 px, blank until the view's files are read. states: agentStates'. The log has the dividers' strips (log-sizes.js).
   navFrame(t, log, body, states) {
