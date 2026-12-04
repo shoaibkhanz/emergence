@@ -26,6 +26,22 @@ describe("what's read, and when", () => {
     for (const { args } of w.runs) expect(args.slice(0, READ.length)).toEqual(READ);
   });
 
+  // As in Herdr, a test's copy is closed when the test ends: what it still had running never answers (changes-setup.js).
+  test("a test that ends with a read running (this one) ...", async () => {
+    await open();
+    await pick("a.js");
+    view.showChanges(false, cx);
+    view.showChanges(true, cx);
+    draw(); // shown again: its folder is checked, and it's still being checked when the test ends
+    expect(picked().file).toBe("a.js");
+  });
+  test("... adds nothing to the next one's commands", async () => {
+    await open();
+    expect(w.runs.map((r) => kindOf(r.args))).toEqual(["rev-parse", "status", "worktree"]);
+    await settle();
+    expect(w.runs.map((r) => kindOf(r.args))).toEqual(["rev-parse", "status", "worktree"]);
+  });
+
   const HIDE = {
     "the panel is hidden": () => { w.hidden = true; return () => { w.hidden = false; }; },
     "another panel shows": () => { w.body = "files"; return () => { w.body = "prs"; }; },
