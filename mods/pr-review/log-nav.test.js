@@ -565,8 +565,8 @@ test.each([1099, 760])("the panel at %i: the log over the details, with no list 
   expect(words(byId(draw(), "log-detail"))).toEqual(expect.arrayContaining(["Subject line", "a.js"]));
 });
 
-test("the panel under 760 drills down as the window does, without the list: the log, a commit with its files, then a file; Back and Esc step out", async () => {
-  await panel(700);
+test("the panel under 480 drills down as the window does, without the list: the log, a commit with its files, then a file; Back and Esc step out", async () => {
+  await panel(470);
   expect([val(frame(), "id"), byId(draw(), "log-detail")]).toEqual(["log", undefined]);
   await click(ID(2));
   expect([Boolean(byId(frame(), "log-back")), Boolean(byId(frame(), "files")), byId(frame(), "diff"), byId(draw(), "log-nav")]).toEqual([true, true, undefined, undefined]);
@@ -582,7 +582,7 @@ test("the panel under 760 drills down as the window does, without the list: the 
   expect([Boolean(byId(frame(), "log-back")), checks.heads]).toEqual([true, []]);
 });
 
-test.each([[759, "commit"], [760, "over"], [1099, "over"], [1100, "beside"], [null, "over"]])("the panel at %p (%s) is full height, and a row of columns stretches them", async (width, layout) => {
+test.each([[479, "commit"], [760, "over"], [1099, "over"], [1100, "beside"], [null, "over"]])("the panel at %p (%s) is full height, and a row of columns stretches them", async (width, layout) => {
   await panel(width ?? 1200);
   if (width === null) Object.assign(view, { width: undefined }); // the first draw: no size yet
   await click(ID(2));
@@ -627,13 +627,13 @@ test("the panel at 1,147: a click in the tree on the left changes the file on th
   expect([view.log.picked, view.logLayout(), parts(), view.logRowWidth()]).toEqual([ID(3), "beside", ["log", "log-file"], 440]);
 });
 
-test.each([[700, "list"], [860, "over"], [1147, "beside"]])("Show in Git log in the panel at %i (%s): the head commit is picked, with its details from 760", async (width, layout) => {
+test.each([[470, "list"], [860, "over"], [1147, "beside"]])("Show in Git log in the panel at %i (%s): the head commit is picked, with its details from 480", async (width, layout) => {
   await panel(width);
   view.openLog({ id: view.changesPane.cur.id }, { ref: null, oid: ID(2) }, cx);
   await show();
   expect([view.tab, view.log.picked, view.logLayout()]).toEqual(["log", ID(2), layout]);
   const details = byId(draw(), "log-detail");
-  if (width < 760) expect([val(frame(), "id"), details]).toEqual(["log", undefined]); // the list, its row picked
+  if (width < 480) expect([val(frame(), "id"), details]).toEqual(["log", undefined]); // the list, its row picked
   else expect(words(details)).toEqual(expect.arrayContaining(["Subject line"]));
   if (width === 1147) expect(parts()).toEqual(["log", "log-file"]);
 });
@@ -651,7 +651,7 @@ test("after the panel's layout changes, the picked row scrolls back into view, n
   expect([view.logLayout(), scrolled]).toEqual(["over", []]);
   await resize(1147);
   expect([view.logLayout(), scrolled]).toEqual(["beside", [[at, false]]]);
-  await resize(700);
+  await resize(470);
   expect([view.logLayout(), scrolled]).toEqual(["commit", [[at, false], [at, false]]]);
 });
 

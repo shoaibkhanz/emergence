@@ -17,8 +17,9 @@ const changes = () => { const c = view.changesPane; return [c.finding, c.picking
 const changesRan = (n = 0) => ours(n).filter(({ args }) => args[READ.length] !== "--no-replace-objects").map(({ args }) => kindOf(args));
 const body = () => inside(inside(byId(draw(), "pr-review"))[1]);
 
-// Which of KEYS the log uses, on its three rows with the first picked: ↓ ← →, / (the search), then Esc leaves the search.
-const USED = [false, false, false, true, true, true, false, false, true, false, false, false, false, true, false, false, false];
+// Which of KEYS the log uses, on its three rows with the first picked: Enter (into its files, which are still loading,
+// so ↑ ↓ ← → do nothing), / (the search), then Esc leaves the search and gives the keys back to the list.
+const USED = [true, false, false, false, false, false, false, false, true, false, false, false, false, true, true, false, false];
 test.each(["reply-t1", "edit-1"].flatMap((button) => [[button, "panel", false], [button, "window", true]]))(
   "no key on the log reaches Pull requests, with %s's box open, in a %s: Esc only steps out, and nothing is lost", async (button, _where, window) => {
     const [kept, was] = await writing(button, { window });
@@ -26,7 +27,8 @@ test.each(["reply-t1", "edit-1"].flatMap((button) => [[button, "panel", false], 
     const had = changes();
     Object.assign(did, { sent: [], closed: [] });
     KEYS.forEach(([k, more], i) => expect([k, key(k, more), kept(), changes()]).toEqual([k, USED[i], was, had]));
-    expect([did.sent, did.closed]).toEqual(window ? [[], Array(3).fill("o1")] : [Array(3).fill(["tabs-plus.back"]), []]);
+    expect([key("down"), key("left"), key("right"), kept(), changes()]).toEqual([true, true, true, was, had]); // back in the list
+    expect([did.sent, did.closed]).toEqual(window ? [[], Array(2).fill("o1")] : [Array(2).fill(["tabs-plus.back"]), []]);
     await press("pr-refresh");
     await later(60000);
     expect(kept()).toEqual(was);

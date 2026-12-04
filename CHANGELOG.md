@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.5 (2026-12-04)
+
+- **Git log divider handles:** every divider in the Git log, the one between the log and the commit under it included, shows a small handle and drags; the sizes are kept ([#95](https://github.com/shoaibkhanz/emergence/pull/95)).
+- **Git log in a narrower panel:** it stays stacked (the log over the picked commit, its file list beside the diff) down to 480 px instead of 760 px, and drills down only under that; widening the panel again undoes the drill-down. Pull requests and Changes still drill down under 760 px ([#96](https://github.com/shoaibkhanz/emergence/pull/96)).
+- **Enter into a commit's files:** in the Git log, ↵ on a commit moves the keys into its files at every width, where ↑ ↓ move between files; Esc brings them back to the commit ([#97](https://github.com/shoaibkhanz/emergence/pull/97)).
+
 ## v0.4.4 (2026-12-04)
 
 v0.4.3 was never tagged; its changes are here.

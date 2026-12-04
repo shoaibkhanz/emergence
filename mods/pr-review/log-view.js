@@ -6,12 +6,12 @@
 // menu: the open filter menu; searching: the search box has the keyboard, as its focus and blur say. While either is so,
 // its box keeps every key but Esc. A menu that opens takes the keyboard from the search box. Esc closes the menu (the
 // view takes the keyboard), then leaves the search, then closes the details' find, then steps back in a window or panel
-// under 760 px (level: "list", "commit" or "file"), or from 760 px gives the keys back from a commit's files to the
+// drilled down (level: "list", "commit" or "file"), or otherwise gives the keys back from a commit's files to the
 // list (logInFiles, log-nav.js), then isn't the log's.
 // ↑ ↓ move between rows, and ← → to the first parent and the newest child, when they're listed; while the picked
 // commit's files have the keys, ↑ ↓ move between those instead (logFileKey). Only a click or Enter on
 // an uncommitted row opens Changes, and only on a worktree's top. A click, an arrow or Go to opens a commit's details
-// (log-detail.js); under 760 px, a click or Enter shows them.
+// (log-detail.js); drilled down, a click or Enter shows them, and otherwise Enter gives its files the keys (logEnter).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { labelsOf } from "./log-lib.js";
@@ -40,7 +40,7 @@ export const logView = {
     logLive.initLog.call(this, cx);
     this.initDetail();
     this.initSizes();
-    const lu = (this.logUi = { menu: null, searching: false, seq: 0, find: null, goto: null, error: null, reveal: null, level: "list",
+    const lu = (this.logUi = { menu: null, searching: false, seq: 0, find: null, goto: null, error: null, reveal: null, level: "list", held: false,
       query: InputState.new({ placeholder: "Text or commit ID" }), menuQ: InputState.new({ placeholder: "Filter" }), scroll: VirtualListScrollHandle.new() });
     this.initNav();
     lu.query.on("change", (_e, cx) => { const seq = ++lu.seq; lu.find = null; cx.timer.after(TYPING_MS, (cx) => seq === lu.seq && this.logSearch(cx)); });
@@ -122,11 +122,12 @@ export const logView = {
     return notes;
   },
 
-  // The list, and under it what of a picked commit's details the layout puts there (log-nav.js), with the diff's divider.
+  // The list, and under it what of a picked commit's details the layout puts there, with its divider (log-nav.js). Its
+  // height is the room a drag of that divider has (log-sizes.js).
   logSplit(t, log, states) {
-    const layout = this.logLayout(), detail = this.navUnder(t, layout);
-    return v_flex().flex_1().min_w(0).min_h(0).child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail))
-      .when(Boolean(detail) && layout === "three", (el) => el.relative().child(this.sizeUnder()));
+    const detail = this.navUnder(t, this.logLayout());
+    return v_flex().id("log-split").flex_1().min_w(0).min_h(0).on_size_change((size, cx) => this.sizeMeasured("room", size, cx))
+      .child(this.logList(t, log, states)).when(Boolean(detail), (el) => el.child(detail));
   },
 
   logMore(t, log) {
@@ -168,9 +169,21 @@ export const logView = {
     else if (row) { this.logOpened(oid, cx); this.logUi.level = "commit"; }
   },
 
+  // A key's pick. A level kept from a commit that's no longer shown (a filter or Refresh dropped it) goes back to the list.
   logPick(i, cx) {
+    if (!this.detailWanted()) this.logUi.level = "list";
     this.logOpened(this.log.data.rows[i].oid, cx);
     this.logUi.scroll.scroll_to_item(i);
+  },
+
+  // Enter on a commit: drilled down, its details show; else they open, if they weren't, and its files take the keys,
+  // unless they've answered with none. Whether it was used.
+  logEnter(oid, cx) {
+    if (this.logLayout() === "list") { this.logClick(oid, cx); return true; }
+    if (this.detailWanted() && this.detailNoFiles()) return false;
+    this.logClick(oid, cx);
+    if (!this.detailNoFiles()) this.logUi.level = "file";
+    return true;
   },
 
   // A person's pick, whose details are read (log-detail.js).
@@ -208,14 +221,14 @@ export const logView = {
     else if (key === "left" && row) to = rows.findIndex(({ oid }) => oid === row.parents[0]);
     else if (key === "right" && row) to = rows.findIndex(({ parents }) => parents.includes(row.oid));
     else if (key === "enter" && row?.uncommitted && !row.elsewhere) { this.logClick(row.oid, cx); return true; }
-    else if (key === "enter" && row && !row.uncommitted && this.logLayout() === "list") { this.logClick(row.oid, cx); return true; }
+    else if (key === "enter" && row && !row.uncommitted) return this.logEnter(row.oid, cx);
     if (to < 0 || to >= rows.length || to === i) return false;
     this.logPick(to, cx);
     return true;
   },
 
   // A key while the picked commit's files have the keys, as Changes takes it in its files: ↑ ↓ step through them in
-  // the tree's order, and under 760 px Enter opens the highlighted one. The commit never moves.
+  // the tree's order, and drilled down Enter opens the highlighted one. The commit never moves.
   logFileKey(key) {
     const pane = this.logDiff, s = pane.cur, d = s?.diffs.get("log");
     if (!d?.files.length) return false;

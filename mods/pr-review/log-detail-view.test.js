@@ -91,13 +91,13 @@ test("compare runs only when it's pressed: diff <ID> against the working tree, w
   expect(compared(before).length).toBe(2);
 });
 
-test.each([[1147, "under the log"], [700, "with the file alone"]])("at %i Compare's note is drawn once, %s", async (width) => {
+test.each([[1147, "under the log"], [470, "with the file alone"]])("at %i Compare's note is drawn once, %s", async (width) => {
   await open({ status: status(1) }, { width });
   await click(ID(2));
   await press("log-compare");
-  if (width < 760) await press("tree-0");
+  if (width < 480) await press("tree-0");
   expect(words(draw()).filter((text) => text === "New files aren't compared").length).toBe(1);
-  if (width >= 760) expect(detail()).toContain("New files aren't compared");
+  if (width >= 480) expect(detail()).toContain("New files aren't compared");
 });
 
 test("a draw never reads: picking by key starts nothing until after the draw", async () => {

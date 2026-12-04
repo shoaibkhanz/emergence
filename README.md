@@ -132,7 +132,7 @@ the top switches worktree and says who's working in each.
   its ID, open it on GitHub or GitLab, or compare it with your files. In a wide panel (usually **Full size**), the picked
   file gets its own column.
 - Its own window (⤢) lists each worktree and branch, how far behind the default branch it is, and which would conflict.
-- Drag a divider between the columns to resize them; the sizes are kept.
+- Drag a divider (each has a small handle) between the columns, or over the pane under the log, to resize them; the sizes are kept.
 
 **Pull requests** compares two branches you pick (`branch ▾ vs main ▾`; the branch you're on includes its uncommitted
 changes), or searches the repo's GitHub PRs or GitLab merge requests (Open · Closed · All). Either opens a file tree
@@ -293,8 +293,8 @@ lists them all.
 | ← → · ↑ ↓ · Space · ↵ | sub-agent details | tabs · move · open a step · go to its agent |
 | ↑ ↓ · ← → · ↵ · Esc | panels | list · tabs · open · step back, then back to the terminal |
 | ⌘F · [ ] · ⌘\\ | Git: Pull requests | find · previous / next commit · hide / show the pull requests |
-| ↑ ↓ · ← → · ↵ · / or ⌘F | Git: Git log | move · parent / child · open · search |
-| ↑ ↓ · Esc | Git: Git log, a file clicked | previous / next file · back to the commits |
+| ↑ ↓ · ← → · ↵ · / or ⌘F | Git: Git log | move · parent / child · into the commit's files (an uncommitted row: Changes) · search |
+| ↑ ↓ · Esc | Git: Git log, in a commit's files (↵ or a click) | previous / next file · back to the commits |
 | ctrl-h · ctrl-l | side panel · terminal | to the terminal · into the side panel |
 | ctrl-h/j/k/l | terminals | between panes ([optional](#optional-ctrl-hjkl-between-panes)) |
 

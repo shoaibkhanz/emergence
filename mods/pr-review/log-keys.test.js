@@ -37,8 +37,8 @@ test("↑ ↓ move between rows, ← to the first parent, → to the newest list
   expect(steps).toEqual([["up", true, WIP], ["up", false, WIP], ["down", true, ID(1)], ["down", true, ID(2)], ["left", true, ID(3)], ["left", false, ID(3)],
     ["right", true, ID(2)], ["right", true, ID(1)], ["right", true, WIP], ["down", true, ID(1)], ["left", true, ID(2)]]);
   expect([view.tab, view.changesPane.pin]).toEqual(["log", pin]);
-  expect(key("enter")).toBe(false); // on a commit
-  key("up"); key("up"); key("up");
+  expect([key("enter"), view.logInFiles()]).toEqual([true, true]); // on a commit: into its files
+  key("escape"); key("up"); key("up"); key("up");
   expect([picked(), view.tab]).toEqual([WIP, "log"]);
   expect([key("enter"), view.tab, view.changesPane.pin?.root]).toEqual([true, "changes", "/r/shop"]);
 });

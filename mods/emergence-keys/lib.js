@@ -38,7 +38,7 @@ export const GROUPS = [
     [{ keys: "⌘F" }, "Find across the PR"],
     [{ keys: "[ ]" }, "Previous · next commit"],
     [{ keys: "⌘\\" }, "Hide · show the pull requests beside the diff"],
-    [{ keys: "↑ ↓ · ← → · ↵ · / or ⌘F" }, "Git log: move · parent / child · open · search"],
+    [{ keys: "↑ ↓ · ← → · ↵ · / or ⌘F" }, "Git log: move · parent / child · into the commit's files (an uncommitted row: Changes) · search"],
   ]],
   ["Jump and worktrees", [
     [{ action: "mod.open:jump" }, "Jump: every session and worktree"],
