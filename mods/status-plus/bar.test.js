@@ -48,11 +48,11 @@ test("the meter's dots: lit in the level's ink, empty ones in the input colour, 
 test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", async () => {
   const opened = drawn(ANSWER);
   stand.clicks["sys-ctx"]();
-  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 268, props: { popup: "context", answer: ANSWER } }]);
+  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 282, props: { popup: "context", answer: ANSWER } }]);
   const omp = { ...ANSWER, harness: "omp", estimate: false };
   const ompOpened = drawn(omp, ["context"]);
   await new Promise((r) => setTimeout(r, 0));
-  expect(ompOpened.map((o) => o.height)).toEqual([268]);
+  expect(ompOpened.map((o) => o.height)).toEqual([282]);
   drawn({ harness: "claude", error: "no ~/.claude/sessions/<pid>.json under this pane" });
   expect(stand.clicks["sys-ctx"]).toBe(undefined);
 });
@@ -63,10 +63,8 @@ test("the command status-plus.context opens the same popup", async () => {
   expect(opened.map((o) => o.props)).toEqual([{ popup: "context", answer: ANSWER }]);
 });
 
-// The ids drawn in a view's tree.
-const ids = (el) => (el?.calls ?? []).flatMap(([k, a]) => (k === "id" ? [a] : k === "child" ? ids(a) : k === "children" ? a.flatMap(ids) : []));
 
-test("the context popup draws the number first, the bar with its tick, what's left and the window; Esc closes it", () => {
+test("the context popup draws a grid of dots with a legend (used and its share, left, past the point); Esc closes it", () => {
   const closed = [], drawPopup = (answer) => {
     stand.herdr = { theme: () => colors, props: () => ({ popup: "context", answer, overlay: "o1" }), setShared() {},
       closeOverlay: (o) => closed.push(o) };
@@ -74,19 +72,16 @@ test("the context popup draws the number first, the bar with its tick, what's le
     stand.said = [];
     return { popup, el: popup.render(cx) };
   };
-  const { popup, el } = drawPopup(ANSWER);
-  expect(stand.said).toEqual(expect.arrayContaining(["Context", "Claude Code, m", "182k", "of ~367k before it compacts", "50%",
-    "~185k left", "1M window", "Set by", ANSWER.set_by]));
-  expect(ids(el)).toEqual(expect.arrayContaining(["ctx-used", "ctx-left", "ctx-past", "ctx-tick"]));
+  const { popup } = drawPopup(ANSWER);
+  expect(stand.said).toEqual(expect.arrayContaining(["Context", "Claude Code, m", "Used", "182k · 50%", "Left before it compacts", "~185k",
+    "Past the compaction point", "~633k", "Set by", ANSWER.set_by]));
   popup.key({ key: "escape" }, { stop_propagation() {} });
   expect(closed).toEqual(["o1"]);
-  const omp = drawPopup({ ...ANSWER, harness: "omp", estimate: false, used: 44000, point: 174400, window: 872000 });
-  expect(stand.said).toEqual(expect.arrayContaining(["omp, m", "44k", "of 174k before it compacts", "25%", "130k left", "872k window"]));
-  expect(ids(omp.el)).toContain("ctx-tick");
-  const unknown = drawPopup({ ...ANSWER, point: null });
-  expect(stand.said).toEqual(expect.arrayContaining(["where it compacts is unknown", "818k left in the window", "1M window"]));
-  expect(ids(unknown.el)).toEqual(expect.arrayContaining(["ctx-used", "ctx-left"]));
-  expect(ids(unknown.el)).not.toContain("ctx-tick");
+  drawPopup({ ...ANSWER, harness: "omp", estimate: false, used: 44000, point: 174400, window: 872000 });
+  expect(stand.said).toEqual(expect.arrayContaining(["omp, m", "44k · 25%", "130k", "698k"]));
+  drawPopup({ ...ANSWER, point: null });
+  expect(stand.said).toEqual(expect.arrayContaining(["182k", "Left in the window", "818k"]));
+  expect(stand.said).not.toContain("Past the compaction point");
 });
 
 test("Claude Code's popup says which setting in which file set it, and has no Compact at or /autocompact", () => {

@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample,
   localTerminals, chainOwner, byAgent, visibleAgents, topProcs, level, segments, fmtBytes,
-  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, ctxBar } from "./lib.js";
+  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, ctxLegend, ctxGrid, CTX_GRID } from "./lib.js";
 import { VM_STAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
 test("parseVmStat + memUsed: (active + wired + compressor) pages at the stated page size", () => {
@@ -269,28 +269,34 @@ test("barSegments: context first, each behind its own switch; kept while a panel
   expect(ctxSegment(a, 1200).text).toBe(ctxSegment(b, 1200).text);
 });
 
-test("ctxDetail: the popup's header, the number first (used, of the point, its share), what's left and the window", () => {
+test("ctxDetail: the popup's header (harness and model), its level and what set the point", () => {
   const set_by = "modelSettings.claude-opus-5-5.autoCompactWindow in ~/.claude/settings.json";
-  expect(ctxDetail({ ...CLAUDE, set_by })).toEqual(expect.objectContaining({ title: "Claude Code", model: "claude-opus-5-5", level: "ok",
-    used: "182k", of: "of ~367k before it compacts", share: "50%", left: "~185k left", window: "1M window", setBy: set_by }));
-  expect(ctxDetail({ ...OMP, set_by: "omp's default" })).toEqual(expect.objectContaining({ title: "omp", level: "ok",
-    used: "44k", of: "of 174k before it compacts", share: "25%", left: "130k left", window: "872k window", setBy: "omp's default" }));
-  expect(ctxDetail({ ...OMP, used: 200000 })).toMatchObject({ level: "crit", share: "115%", left: "0k left" });
-  expect(ctxDetail({ ...CLAUDE, point: null })).toMatchObject({ of: "where it compacts is unknown", share: null,
-    left: "818k left in the window", window: "1M window" });
-  expect(ctxDetail({ ...CLAUDE, point: null, window: null, model: null, source: null })).toMatchObject({ model: "model unknown", used: "182k",
-    of: "where it compacts is unknown", share: null, left: null, window: "window unknown", setBy: "unknown" });
+  expect(ctxDetail({ ...CLAUDE, set_by })).toEqual({ title: "Claude Code", model: "claude-opus-5-5", level: "ok", setBy: set_by });
+  expect(ctxDetail({ ...OMP, set_by: "omp's default" })).toEqual({ title: "omp", model: "anthropic/claude-opus-5-5", level: "ok", setBy: "omp's default" });
+  expect(ctxDetail({ ...OMP, used: 200000 }).level).toBe("crit");
+  expect(ctxDetail({ ...CLAUDE, point: null, window: null, model: null, source: null }))
+    .toEqual({ title: "Claude Code", model: "model unknown", level: "ok", setBy: "unknown" });
   // Codex and pi have no set_by: the popup shows the source, which names the key (the bar's tooltip no longer does)
   expect(ctxDetail({ ...OMP, harness: "codex", set_by: null, source: "model_auto_compact_token_limit 300k" }))
     .toMatchObject({ title: "Codex", setBy: "model_auto_compact_token_limit 300k" });
   expect(ctxDetail({ ...OMP, harness: "pi", set_by: null }).title).toBe("pi");
 });
 
-test("ctxBar: used, left before the point and past it, 2px apart, filling the width; the tick at the point", () => {
-  expect(ctxBar(CLAUDE, 512)).toEqual({ parts: [{ kind: "used", w: 92 }, { kind: "left", w: 94 }, { kind: "past", w: 322 }], tick: 188 });
-  expect(ctxBar({ ...OMP, used: 200000 }, 512)).toEqual({ parts: [{ kind: "used", w: 117 }, { kind: "past", w: 393 }], tick: 102 });
-  expect(ctxBar({ ...CLAUDE, used: 1200000 }, 512)).toEqual({ parts: [{ kind: "used", w: 512 }], tick: 188 });
-  expect(ctxBar({ ...CLAUDE, point: null }, 512)).toEqual({ parts: [{ kind: "used", w: 93 }, { kind: "left", w: 417 }], tick: null });
-  expect(ctxBar({ ...CLAUDE, window: null }, 512)).toEqual({ parts: [{ kind: "used", w: 253 }, { kind: "left", w: 257 }], tick: null });
-  expect(ctxBar({ ...CLAUDE, point: null, window: null }, 512)).toBe(null);
+test("ctxLegend: used with its share, left before the point, the window past it; no point: what's left in the window", () => {
+  expect(ctxLegend(CLAUDE)).toEqual([["used", "Used", "182k · 50%"], ["left", "Left before it compacts", "~185k"], ["past", "Past the compaction point", "~633k"]]);
+  expect(ctxLegend({ ...OMP, used: 200000 })).toEqual([["used", "Used", "200k · 115%"], ["left", "Left before it compacts", "0k"], ["past", "Past the compaction point", "698k"]]);
+  expect(ctxLegend({ ...CLAUDE, point: null })).toEqual([["used", "Used", "182k"], ["left", "Left in the window", "818k"]]);
+  expect(ctxLegend({ ...CLAUDE, window: null })).toEqual([["used", "Used", "182k · 50%"], ["left", "Left before it compacts", "~185k"]]);
+  expect(ctxLegend({ ...CLAUDE, point: null, window: null })).toEqual([["used", "Used", "182k"]]);
 });
+
+test("ctxGrid: the popup's 4 rows of dots cut at the point; no point: used of the window, no line; neither: no grid", () => {
+  expect(ctxGrid(CLAUDE)).toMatchObject({ lit: 42, line: 21 });
+  expect(ctxGrid({ ...OMP, used: 200000 })).toMatchObject({ lit: 51, line: 11 }); // past it: 7 dots after the line
+  expect(ctxGrid({ ...CLAUDE, point: null })).toMatchObject({ lit: 41, line: null });
+  expect(ctxGrid({ ...CLAUDE, point: null, window: null })).toBe(null);
+  // cols dots, a gap after each (the line adds one) and the line with its margins, inside the popup: an overfull row
+  // would shrink the line away
+  expect(CTX_GRID.cols * (CTX_GRID.size + CTX_GRID.gap) + 5).toBeLessThanOrEqual(560 - 48 - 10);
+});
+

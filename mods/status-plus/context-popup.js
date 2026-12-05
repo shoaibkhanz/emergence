@@ -1,16 +1,15 @@
-// The context popup: the focused agent's tokens used, large, over one thin bar of the model's window cut where it
-// compacts, then which setting put it there. The bar (bar.js) opens this mod with its last answer from context.py
-// (props { popup: "context", answer }); it reads and writes nothing itself. Esc closes it and gives the keyboard back
-// (dialog.js).
+// The context popup: the status bar's meter as a compact grid of dots (4 rows, the line where it compacts),
+// a legend that gives the numbers, then which setting put the point there. The bar (bar.js) opens this mod with its
+// last answer from context.py (props { popup: "context", answer }); it reads and writes nothing itself. Esc closes it
+// and gives the keyboard back (dialog.js).
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, theme } from "herdr";
 import { holdKeyboard, DIALOG } from "./dialog.js";
-import { ctxDetail, ctxBar, CTX_BAR_GAP } from "./lib.js";
-import { levelInk, CTX_POPUP } from "./bar.js";
-
-const BAR = { width: CTX_POPUP.width - 2 * DIALOG.pad, height: 6, tick: 14 };
+import { ctxDetail, ctxLegend, ctxGrid, CTX_GRID } from "./lib.js";
+import { levelInk } from "./bar.js";
+import { ctxDots } from "./ctx-dots.js";
 
 export class ContextPopup {
   constructor(cx) {
@@ -18,7 +17,8 @@ export class ContextPopup {
     this.dialog = holdKeyboard(cx, () => this.handle.focus());
     const a = props()?.answer;
     this.detail = a ? ctxDetail(a) : null;
-    this.bar = a ? ctxBar(a, BAR.width) : null;
+    this.legend = a ? ctxLegend(a) : [];
+    this.grid = a ? ctxGrid(a) : null;
   }
 
   async close() { this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook
@@ -29,25 +29,20 @@ export class ContextPopup {
     cx.stop_propagation();
   }
 
-  // Used in the level's ink, the rest of the window in `input`, fainter past the point; a `foreground` tick at it.
-  windowBar(t, ink) {
-    const { parts, tick } = this.bar, fill = { used: ink, left: t.input, past: t.input };
-    return div().relative().flex_none().w(BAR.width).h(BAR.height)
-      .child(h_flex().gap(CTX_BAR_GAP).children(parts.map((p) => div().id(`ctx-${p.kind}`).w(p.w).h(BAR.height)
-        .rounded(BAR.height / 2).bg(fill[p.kind]).when(p.kind === "past", (el) => el.opacity(0.5)))))
-      .children(tick == null ? [] : [div().id("ctx-tick").absolute().left(tick - 0.75).top((BAR.height - BAR.tick) / 2)
-        .w(1.5).h(BAR.tick).rounded(1).bg(t.foreground)]);
+  // One legend row: a swatch in its part's fill (as the grid draws it), the label, the value at the right.
+  row(t, ink, [kind, label, value]) {
+    const fill = { used: ink, left: t.input, past: t.input }[kind];
+    return h_flex().gap(10).items_center()
+      .child(div().size(8).flex_none().rounded(4).bg(fill).when(kind === "past", (el) => el.opacity(0.6)))
+      .child(div().text_color(t.muted).child(label)).child(div().flex_1())
+      .child(div().text_color(kind === "used" ? ink : t.foreground).child(value));
   }
 
   body(t, d) {
     const ink = levelInk(t)[d.level];
     return [
-      h_flex().flex_none().gap(8).items_baseline()
-        .child(div().text_size(30).font_weight(500).text_color(t.foreground).child(d.used))
-        .child(div().text_color(t.muted).child(d.of)).child(div().flex_1())
-        .children(d.share ? [div().text_color(ink).child(d.share)] : []),
-      v_flex().flex_none().gap(10).children(this.bar ? [this.windowBar(t, ink)] : [])
-        .child(h_flex().justify_between().text_color(t.dim).child(div().child(d.left ?? "")).child(div().child(d.window))),
+      ...(this.grid ? [ctxDots(t, { ...this.grid, level: d.level }, CTX_GRID.cols, CTX_GRID)] : []),
+      v_flex().flex_none().gap(8).children(this.legend.map((l) => this.row(t, ink, l))),
       v_flex().flex_none().gap(4).pt(14).border_t_1().border_color(t.border)
         .child(div().text_size(11).text_color(t.dim).child("Set by")).child(div().text_color(t.muted).child(d.setBy)),
     ];

@@ -207,37 +207,27 @@ export function ctxSegment(c, width) {
 }
 
 const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi" };
-export const CTX_BAR_GAP = 2;
 
-// context.py's answer -> the context popup's text: the agent and model, used (large), of where it compacts and used's
-// share of that (the bar's level), what's left before it, the window, what set the point.
+// context.py's answer -> the context popup's header: the harness and model, the level (the bar's) and what set the point.
 export function ctxDetail(c) {
-  const about = c.estimate ? "~" : "", left = c.point ? c.point - c.used : c.window - c.used;
-  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level, used: kTok(c.used),
-    of: c.point ? `of ${about}${kTok(c.point)} before it compacts` : "where it compacts is unknown",
-    share: c.point ? `${Math.round(100 * c.used / c.point)}%` : null,
-    left: c.point ? `${about}${kTok(Math.max(0, left))} left` : c.window ? `${kTok(Math.max(0, left))} left in the window` : null,
-    window: c.window ? `${kTok(c.window)} window` : "window unknown",
-    setBy: c.set_by ?? c.source ?? "unknown" };
+  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level, setBy: c.set_by ?? c.source ?? "unknown" };
 }
 
-// The popup's bar, width px wide, for the window: used, what's left before the point, and past it, CTX_BAR_GAP apart
-// (an empty part isn't drawn), and the point's x for its tick. Without a point the rest is all left, without a window
-// the bar is the point, neither with a tick; with neither, no bar.
-export function ctxBar(c, width) {
-  const total = c.window || c.point;
-  if (!total) return null;
-  const point = c.point && c.window ? Math.min(c.point, total) : total, used = Math.min(c.used, total);
-  const shares = [["used", used], ["left", Math.max(0, point - used)], ["past", total - Math.max(point, used)]].filter(([, n]) => n > 0);
-  const room = width - CTX_BAR_GAP * (shares.length - 1);
-  let sum = 0, x = 0;
-  const parts = shares.map(([kind, n]) => {
-    sum += n;
-    const end = Math.round(room * sum / total), w = end - x;
-    x = end;
-    return { kind, w };
-  });
-  return { parts, tick: point < total ? Math.round(width * point / total) : null };
+// The popup's legend, a [kind, label, value] for each part of the grid: used (with its share of the point), what's left
+// before the point and the window past it ("~" on an estimate). Without a point, what's left in the window.
+export function ctxLegend(c) {
+  const about = c.estimate ? "~" : "", used = ["used", "Used", c.point ? `${kTok(c.used)} · ${Math.round(100 * c.used / c.point)}%` : kTok(c.used)];
+  if (!c.point) return [used, ...(c.window ? [["left", "Left in the window", kTok(Math.max(0, c.window - c.used))]] : [])];
+  return [used, ["left", "Left before it compacts", `${about}${kTok(Math.max(0, c.point - c.used))}`],
+    ...(c.window > c.point ? [["past", "Past the compaction point", `${about}${kTok(c.window - c.point)}`]] : [])];
+}
+
+// The popup's grid: the status bar's meter in 4 rows of slightly bigger dots, kept compact (it doesn't fill the popup).
+// Without a point, the dots stand for the window, with no line; with neither, no grid.
+export const CTX_GRID = { rows: 4, cols: 56, size: 5, gap: 2 };
+export function ctxGrid(c) {
+  const g = c.point ? c : c.window ? { ...c, point: c.window, window: null } : null;
+  return g && ctxMeter(g, CTX_GRID.cols, "", CTX_GRID.rows);
 }
 
 // The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or

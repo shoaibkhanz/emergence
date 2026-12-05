@@ -18,7 +18,7 @@ const CPU_SAMPLES = 2; // the bar's CPU is the mean of the last two samples (10 
 const EXEC = { timeout: 4000 };
 const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "battery-medium" };
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
-export const CTX_POPUP = { width: 560, height: 268 };
+export const CTX_POPUP = { width: 560, height: 282 };
 
 export const levelInk = (t) => ({ ok: t.muted, warn: t.working, near: t.accent, crit: t.blocked, off: t.dim }); // near: the context meter's orange
 
