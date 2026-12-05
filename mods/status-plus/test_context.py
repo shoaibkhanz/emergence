@@ -106,11 +106,15 @@ class PointTest(unittest.TestCase):
         self.catalog("d-ccd.json", 500, win(5), surface="ccd")
         self.assertEqual(context.claude_window(self.home, "claude-opus-5-5"), 1000000)
 
-    def test_claude_estimate_from_the_setting_then_the_full_window(self):
+    def test_claude_estimate_from_the_setting_stays_there_past_it(self):
         p, why = context.claude_point(400000, 182000, 1000000)
         self.assertEqual(p, 367000)
         self.assertIn("autoCompactWindow", why)
-        self.assertEqual(context.claude_point(400000, 370000, 1000000)[0], 967000)
+        self.assertEqual(context.claude_point(400000, 370000, 1000000), (367000, why))  # the set point: past it is red
+
+    def test_claude_default_moves_to_the_full_window_once_past_it(self):
+        self.assertEqual(context.claude_point(None, 182000, 1000000)[0], 367000)
+        self.assertEqual(context.claude_point(None, 370000, 1000000), (967000, "the model's full window, less 33k"))
 
     def test_claude_setting_past_the_models_window_is_capped_at_it(self):
         # autoCompactWindow 400k on a 200k model: Claude Code compacts below the model's window, never at 367k
