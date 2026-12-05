@@ -3,8 +3,10 @@
 and print one JSON document of per-session usage records to stdout.
 
 Only counters, model ids, timestamps, repo paths and folder names leave this script: never
-prompt text, titles, tool arguments or outputs. Parsed records are cached per
-source file so warm runs only re-read files that changed, and records whose
+prompt text or titles. For `git commit` and `gh pr create` calls only, the command's
+message and the call's output are read, and the commit's subject, SHA, branch, folder
+and PR links are kept. Local `git log` runs in the folders agents committed in, to pin SHAs.
+Parsed records are cached per source file so warm runs only re-read files that changed, and records whose
 source file disappeared (Claude prunes history after ~30 days) stay cached.
 """
 import argparse
@@ -20,14 +22,15 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
 
-CACHE_VERSION = 7  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one
+from commits import Log, commit_calls
+from pin import carry, pin_cache
+
+CACHE_VERSION = 8  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')
-# A session's commits are the `git commit` calls its agent ran (git's global -C/-c options allowed): read from the
-# transcript, so they survive a removed worktree and never include another session's work.
-# ponytail: counts calls, not their results; a commit whose hook failed still counts (rare: 4 in 1,245 here).
-GIT_COMMIT = re.compile(r"(?:^|[;&|(\s])git(?:\s+-[Cc]\s+\S+)*\s+commit(?![-\w])")
+# A session's commits are the `git commit` calls its agent ran (see commits.py): read from the transcript, so they
+# survive a removed worktree and never include another session's work.
 TOOL_CATS = {
     **dict.fromkeys(("edit", "write", "multiedit", "notebookedit", "apply_patch", "patch", "ast_edit",
                      "create_file"), "edit"),
@@ -44,6 +47,14 @@ def norm_effort(v):
     v = str(v or "").lower()
     v = {"none": "off", "x-high": "xhigh"}.get(v, v)
     return v if v in EFFORTS else None
+
+
+def ms(s):
+    """Epoch ms of an ISO timestamp, 0 when absent or unreadable."""
+    try:
+        return iso_ms(s)
+    except (TypeError, ValueError, AttributeError):
+        return 0
 
 
 def iso_ms(s):
@@ -74,20 +85,21 @@ def skill_read(tool, path):
     return m and skill_name(m.group(1))
 
 
+def text_of(content):
+    """The text of a tool result's content: a string, or a list of {"text"} blocks."""
+    if isinstance(content, list):
+        return "\n".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
+    return str(content or "")
+
+
 def add_skill(r, name):
     if name:
         r["skills"][name] = r["skills"].get(name, 0) + 1
 
 
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\s*(?:\n|$)", re.S)
-QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
-
-
 def git_commits(cmd):
-    """How many `git commit`s a shell command runs; a Codex command comes as an argv list. Heredoc bodies and quoted
-    strings are dropped first: a script or message that mentions `git commit` doesn't run one."""
-    text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")
-    return len(GIT_COMMIT.findall(QUOTED.sub("''", HEREDOC.sub("\n", text))))
+    """How many `git commit`s a shell command runs (a Codex command comes as an argv list)."""
+    return len(commit_calls(cmd, None))
 
 
 def blank(h, sid, sub):
@@ -95,7 +107,8 @@ def blank(h, sid, sub):
             "models": {}, "effort": None, "tok": 0, "tin": 0, "tout": 0, "tcr": 0, "tcw": 0,
             "cost": 0.0, "req": 0, "tools": 0, "toolErr": 0,
             "tc": dict.fromkeys(("edit", "read", "bash", "web", "agent", "other"), 0),
-            "aborts": 0, "apiErr": 0, "compactions": 0, "skills": {}, "commits": 0}
+            "aborts": 0, "apiErr": 0, "compactions": 0, "skills": {}, "commits": 0,
+            "commitLog": [], "prs": [], "logComplete": True}
 
 
 def add_tool(r, name):
@@ -132,7 +145,7 @@ def span(r, lo, hi):
 def parse_pi(path, h, sub):
     """omp and pi share the pi session format; pi just records fewer fields."""
     r = blank(h, os.path.basename(path)[:-6], sub)
-    eff, level, lo, hi = Counter(), None, None, None
+    eff, level, lo, hi, log = Counter(), None, None, None, Log()
     with open(path, "rb") as f:
         for line in f:
             m = TS.search(line, 0, 400)
@@ -144,7 +157,8 @@ def parse_pi(path, h, sub):
             try:
                 if line.startswith(b'{"type":"message"'):
                     if b'"role":"assistant"' in head:
-                        msg = json.loads(line).get("message") or {}
+                        o = json.loads(line)
+                        msg = o.get("message") or {}
                         u = msg.get("usage") or {}
                         add_usage(r, msg.get("model"), u.get("input"), u.get("output"),
                                   u.get("cacheRead"), u.get("cacheWrite"), (u.get("cost") or {}).get("total"))
@@ -161,9 +175,13 @@ def parse_pi(path, h, sub):
                                 args = c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
                                 add_skill(r, skill_read(c.get("name"), args.get("path") or args.get("file_path")))
                                 r["commits"] += git_commits(args.get("command"))
+                                log.call(c.get("id"), args.get("command"), args.get("cwd") or r["cwd"], ms(o.get("timestamp")))
                     elif b'"role":"toolResult"' in head:
                         # isError sits after content/details, near the end of the line
                         r["toolErr"] += b'"isError":true' in line[-300:]
+                        if log.waits(line):
+                            msg = json.loads(line).get("message") or {}
+                            log.result(msg.get("toolCallId"), text_of(msg.get("content")), msg.get("isError"))
                 elif b'"type":"session"' in head[:40]:
                     o = json.loads(line)
                     r["id"] = o.get("id") or r["id"]
@@ -179,6 +197,7 @@ def parse_pi(path, h, sub):
                               u.get("cacheRead"), u.get("cacheWrite"), (u.get("cost") or {}).get("total"))
             except ValueError:
                 continue
+    log.into(r)
     span(r, lo, hi)
     return [finish(r, eff)]
 
@@ -194,7 +213,7 @@ INTERRUPT = "[Request interrupted by user"  # fixed marker Claude writes on Esc;
 def parse_claude(path, sub):
     sid = os.path.basename(path)[:-6]
     r = blank("claude", sid, sub)
-    msgs, tools, skills, commits, cost, lo, hi = {}, {}, {}, {}, None, None, None
+    msgs, tools, skills, commits, cost, lo, hi, log = {}, {}, {}, {}, None, None, None, Log()
     # resuming copies earlier records (keeping their old sessionId) into the new session file;
     # those belong to the original session, so a top-level file only counts its own records
     own = None if sub else f'"sessionId":"{sid}"'.encode()
@@ -207,7 +226,7 @@ def parse_claude(path, sub):
                 ts = m.group(1)
                 lo = ts if lo is None or ts < lo else lo
                 hi = ts if hi is None or ts > hi else hi
-            if not any(k in line for k in CLAUDE_KEYS):
+            if not any(k in line for k in CLAUDE_KEYS) and not (b'"tool_result"' in line and log.waits(line)):
                 continue
             try:
                 o = json.loads(line)
@@ -226,12 +245,17 @@ def parse_claude(path, sub):
                         if c.get("name") == "Skill":  # keyed by call id: a streamed repeat counts once
                             skills[c.get("id")] = skill_name((c.get("input") or {}).get("skill"))
                         commits[c.get("id")] = git_commits((c.get("input") or {}).get("command"))
+                        log.call(c.get("id"), (c.get("input") or {}).get("command"), o.get("cwd"), ms(o.get("timestamp")))
             elif t == "user":
                 content = (o.get("message") or {}).get("content")
                 content = content if isinstance(content, list) else ()
                 r["toolErr"] += sum(1 for c in content if isinstance(c, dict)
                                     and c.get("type") == "tool_result" and c.get("is_error") is True)
                 tur = o.get("toolUseResult")
+                for c in content:
+                    if isinstance(c, dict) and c.get("type") == "tool_result":
+                        log.result(c.get("tool_use_id"), text_of(c.get("content")), c.get("is_error") is True,
+                                   tur.get("gitOperation") if isinstance(tur, dict) else None)
                 r["aborts"] += (isinstance(tur, dict) and tur.get("interrupted") is True) or any(
                     isinstance(c, dict) and c.get("type") == "text" and str(c.get("text")).startswith(INTERRUPT)
                     for c in content)
@@ -252,6 +276,7 @@ def parse_claude(path, sub):
     for name in skills.values():
         add_skill(r, name)
     r["req"], r["cost"], r["commits"] = len(msgs), cost or 0, sum(commits.values())
+    log.into(r)
     span(r, lo, hi)
     return [finish(r, eff)]
 
@@ -261,6 +286,7 @@ def parse_claude(path, sub):
 CODEX_KEYS = (b'"type":"token_count"', b'"type":"function_call"', b'"type":"custom_tool_call"',
               b'"type":"local_shell_call"', b'"type":"web_search_call"', b'"type":"turn_aborted"',
               b'"type":"compacted"')
+CODEX_EXIT = re.compile(r"(?:exit code:?|exited with code) (-?\d+)", re.I)
 CODEX_TOOLS = ("function_call", "custom_tool_call", "local_shell_call", "web_search_call")
 
 
@@ -274,6 +300,20 @@ def rollout_lines(path):
         return f.read().splitlines()
 
 
+def codex_output(out):
+    """(text, failed) of a function_call_output: plain text, or JSON {"output", "metadata": {"exit_code"}}."""
+    code = None
+    if isinstance(out, str) and out.startswith("{"):
+        try:
+            o = json.loads(out)
+            out, code = o.get("output"), (o.get("metadata") or {}).get("exit_code")
+        except (ValueError, AttributeError):
+            pass
+    text = text_of(out)
+    m = CODEX_EXIT.search(text) if code is None else None  # the exit code, when given, beats the text
+    return text, bool(code) or (m is not None and m.group(1) != "0")
+
+
 def codex_record(row, path):
     tid, start, end, source, model, effort, tokens, cwd = row
     sub = "subagent" in (source or "")
@@ -284,10 +324,11 @@ def codex_record(row, path):
         r["models"] = {model: tokens}
     lines = rollout_lines(path) if path and os.path.exists(path) else None
     if lines is None:
+        r["logComplete"] = False  # no rollout, so no results to read
         return [r]
-    usage, r["commits"] = None, 0
+    usage, r["commits"], log = None, 0, Log()
     for line in lines:
-        if not any(k in line for k in CODEX_KEYS):
+        if not any(k in line for k in CODEX_KEYS) and not log.waits(line):
             continue
         try:
             o = json.loads(line)
@@ -308,11 +349,16 @@ def codex_record(row, path):
                 args = {}
             args = args if isinstance(args, dict) else {}
             add_skill(r, skill_read(p.get("name"), args.get("path") or args.get("file_path")))
-            r["commits"] += git_commits(args.get("command") or args.get("cmd") or (p.get("action") or {}).get("command"))
+            cmd = args.get("command") or args.get("cmd") or (p.get("action") or {}).get("command")
+            r["commits"] += git_commits(cmd)
+            log.call(p.get("call_id"), cmd, args.get("workdir") or cwd, ms(o.get("timestamp")))
+        elif pt == "function_call_output":
+            log.result(p.get("call_id"), *codex_output(p.get("output")))
         elif pt == "turn_aborted":
             r["aborts"] += 1
         elif pt == "compacted":
             r["compactions"] += 1
+    log.into(r)
     if usage:
         cached, cw = usage.get("cached_input_tokens") or 0, usage.get("cache_write_input_tokens") or 0
         r.update(tin=max((usage.get("input_tokens") or 0) - cached - cw, 0), tout=usage.get("output_tokens") or 0,
@@ -366,8 +412,10 @@ def parse_opencode(db):
             "select session_id, json_extract(data,'$.tool'), json_extract(data,'$.state.input.filePath') from part"
             " where json_extract(data,'$.type') = 'tool' and data like '%SKILL.md%'").fetchall()
         shells = con.execute(
-            "select session_id, json_extract(data,'$.state.input.command') from part"
-            " where json_extract(data,'$.type') = 'tool' and data like '%commit%'").fetchall()
+            "select session_id, id, json_extract(data,'$.state.input.command'), json_extract(data,'$.state.output'),"
+            " json_extract(data,'$.state.status') = 'error' or coalesce(json_extract(data,'$.state.metadata.exit'), 0) != 0,"
+            " json_extract(data,'$.state.time.start') from part"
+            " where json_extract(data,'$.type') = 'tool' and (data like '%commit%' or data like '%pr%create%')").fetchall()
     finally:
         con.close()
     recs, effs = {}, {}
@@ -400,9 +448,14 @@ def parse_opencode(db):
     for sid, tool, path in reads:
         if sid in recs:
             add_skill(recs[sid], skill_read(tool, path))
-    for sid, cmd in shells:
+    logs = {sid: Log() for sid in recs}
+    for sid, pid, cmd, out, failed, t0 in shells:
         if sid in recs:
             recs[sid]["commits"] += git_commits(cmd)
+            logs[sid].call(pid, cmd, recs[sid]["cwd"], t0 or 0)
+            logs[sid].result(pid, out, failed)
+    for sid, log in logs.items():
+        log.into(recs[sid])
     return [finish(r, effs[sid]) for sid, r in recs.items()]
 
 
@@ -420,7 +473,7 @@ def cached(cache, seen, key, st, parse):
         st = st()
         e = cache.get(key)
         if not e or e["st"] != st:
-            cache[key] = {"st": st, "r": parse()}
+            cache[key] = {"st": st, "r": carry(e, parse())}
     except Exception as ex:  # one bad file must not drop the rest
         print(f"usage scan: {key}: {type(ex).__name__}: {ex}", file=sys.stderr)
 
@@ -460,7 +513,7 @@ def scan_tree(root, cache, seen, h):
         results = [safe_parse(j) for j in jobs]
     for (p, st, _), r in zip(stale, results):
         if r is not None:  # one bad file must not drop the rest (safe_parse said why)
-            cache[p] = {"st": st, "r": r}
+            cache[p] = {"st": st, "r": carry(cache.get(p), r)}
 
 
 def safe_parse(job):
@@ -492,8 +545,14 @@ def load_cache(path):
     try:
         with open(path) as f:
             c = json.load(f)
-        return c["files"] if c.get("v") == CACHE_VERSION else {}
-    except (OSError, ValueError, KeyError, AttributeError):
+        files = c["files"]
+        if c.get("v") == CACHE_VERSION:
+            return files
+        v = c.get("v")
+        if isinstance(v, int) and 7 <= v < CACHE_VERSION:  # no commit logs: no stamp makes each live source re-parse,
+            return {k: {**e, "st": None} for k, e in files.items()}  # and a failed re-parse keeps the old record
+        return {}
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return {}
 
 
@@ -501,7 +560,7 @@ def save_cache(path, files):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w") as f:
-        json.dump({"v": CACHE_VERSION, "files": files}, f, separators=(",", ":"))
+        f.write(json.dumps({"v": CACHE_VERSION, "files": files}, separators=(",", ":")))
     os.replace(tmp, path)
 
 
@@ -564,6 +623,10 @@ def scan(home):
             seen.update(k for k, e in cache.items() if any(r["h"] == name for r in e["r"]))  # keep its sessions
     # keep vanished sources (pruned history); drop entries whose source still exists but was not seen
     cache = {k: v for k, v in cache.items() if k in seen or not os.path.exists(k.split("#")[0])}
+    try:
+        cache = pin_cache(cache)  # SHAs, while git still has them
+    except Exception as ex:  # unpinned entries are tried again next scan
+        print(f"usage scan: pin: {type(ex).__name__}: {ex}", file=sys.stderr)
     save_cache(cache_path, cache)
 
     # forks copy Claude sub-agent transcripts verbatim into the new session's folder: keep one per id
@@ -602,7 +665,7 @@ def scan(home):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--home", default=os.path.expanduser("~"), help="replaces ~ for all sources (tests)")
-    json.dump(scan(ap.parse_args().home), sys.stdout, separators=(",", ":"))
+    sys.stdout.write(json.dumps(scan(ap.parse_args().home), separators=(",", ":")))
 
 
 if __name__ == "__main__":

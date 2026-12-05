@@ -543,7 +543,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   tree and handles tag bodies.
 - **`mods/skills`**: finds skills with `find` and reads `~/.claude/plugins/installed_plugins.json`.
 - **`mods/usage`**:
-  - `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one cached record per session;
+  - `scan.py` (+ `commits.py`, `pin.py`; python3 stdlib, `git`, optional `zstd`) caches a record per session;
     `output.py` (`git`, and `gh` or `glab`) adds your commits, their line counts, PRs or MRs, and worktrees. Every copy
     shares one scan: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#usages-scripts).
   - `lib.js` does the maths: Wilson intervals, quartile levels, cost anatomy, rhythm.
@@ -571,9 +571,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     costs come out, never commands or prompts. It reads a Claude agent's environment (`ps eww`) only to tell whether
     an approved API key bills it: just yes / no leaves, never any part of the key.
   - `skills`: reads the skill folders.
-  - `usage`: runs `python3` on its own scripts, which read `~/.omp`, `~/.claude`, `~/.codex`, `~/.local/share/opencode`
-    and `~/.pi` session logs and run `git`, `gh` and `glab`. Only counts, models and timestamps are read, never prompt
-    text.
+  - `usage`: runs its `python3` scripts, which read `~/.omp`, `~/.claude`, `~/.codex`, `~/.local/share/opencode`
+    and `~/.pi` logs and run `git`, `gh` and `glab`. They read counts, models, times and `git commit` and `gh pr
+    create` calls with their output, never prompts.
 - **Focus rule: closing something gives the keyboard back to where it was.** Herdr does this only for a keyboard
   `pane.go` gave; one a mod took itself (⌘B, ⌘⇧I, a panel's key) goes to the terminal when a dialog closes. So:
   - The **keyboard handoff**: every **Dialog** of ours (each dialog, menu and palette: Jump, the keys, settings,
