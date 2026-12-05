@@ -24,7 +24,7 @@ function age(ms) {
   return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
 }
 
-const clean = (s) => clip(typeof s === "string" ? s : ""); // "" when there is nothing left to show
+export const clean = (s) => clip(typeof s === "string" ? s : ""); // "" when there is nothing left to show
 
 function filesPart(f) {
   if (!f.status) return null; // too slow: left out, never a "Loading"

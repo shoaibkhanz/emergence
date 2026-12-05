@@ -454,10 +454,11 @@ async function pointedAt(folder) {
   draw();
   return { found: Boolean(view.git[place]), reads: commands.length - checked, branch: shown()?.[0] ?? null, tooltip: val(rowOf("shop"), "tooltip") };
 }
-test("a real bare repo: Spaces finds no work tree there, so its row has no card, read or tooltip (the same as before)", async () => {
+test("a real bare repo: Spaces finds no work tree there, so its row gets a space's card (its folder only: Git didn't say no repo), and no read or tooltip", async () => {
   const { main, bare } = withBare("bare");
   try {
-    expect(await pointedAt(bare)).toEqual({ found: false, reads: 0, branch: null, tooltip: undefined });
+    expect(await pointedAt(bare)).toEqual({ found: false, reads: 0, branch: bare, tooltip: undefined });
+    expect(shown()).toEqual([bare]);
     expect(await pointedAt(main)).toMatchObject({ found: true, branch: "main" }); // the control: a row with a card
   } finally { stop(); }
 }, 60000);

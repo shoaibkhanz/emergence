@@ -191,3 +191,10 @@ test("the card does not change its parts, and the same parts draw the same card"
   expect(JSON.stringify(parts)).toBe(before);
   expect(second).toEqual(first);
 });
+
+test("a space's card (spaceParts) draws its folder where the branch goes, then its agents, the task and its note", () => {
+  const rows = draw({ folder: "~/notes", agents: "1 needs you", latest: { text: "Add a search", kind: "task" }, note: { text: "Not a Git repo", kind: "quiet" } }).kids;
+  expect(rows.map(shows)).toEqual([["folder.svg", "t.dim", "~/notes", "t.foreground"], ["bot.svg", "t.dim", "1 needs you", "t.foreground"],
+    ["bot.svg", "t.dim", "Add a search", "t.dim"], ["folder-git-2.svg", "t.muted", "Not a Git repo", "t.muted"]]);
+  expect(draw({ folder: "~/notes", agents: null, latest: null, note: null }).kids.map(shows)).toEqual([["folder.svg", "t.dim", "~/notes", "t.foreground"]]);
+});
