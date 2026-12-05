@@ -58,7 +58,7 @@ def pin(entries_by_dir):
         for i, e in enumerate(out):
             if not e.get("resolved") and (e.get("ok") is False or len(_sha(e) or "") == 40):
                 out[i] = {**e, "resolved": True}  # no commit made / already complete: git has nothing to add
-        todo = [i for i, e in enumerate(out) if not e.get("resolved") and e.get("t") is not None]
+        todo = [i for i, e in enumerate(out) if not e.get("resolved") and e.get("t")]  # t 0 would list nothing
         if todo and os.path.isdir(folder):
             work[folder] = todo
         result[folder] = out

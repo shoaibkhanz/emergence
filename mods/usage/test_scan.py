@@ -631,6 +631,12 @@ class CommitLogTest(unittest.TestCase):
         self.assertTrue(r["logComplete"])
         self.assertFalse(scan.codex_record(row, None)[0]["logComplete"])
 
+    def test_codex_exit_code_wins_over_its_text(self):  # S2
+        out = json.dumps({"output": "hook: exited with code 1 once\n[main 1a2b3c4] x", "metadata": {"exit_code": 0}})
+        self.assertFalse(scan.codex_output(out)[1])
+        self.assertTrue(scan.codex_output(json.dumps({"output": "x", "metadata": {"exit_code": 1}}))[1])
+        self.assertTrue(scan.codex_output("Exit code: 1\nOutput: x")[1])  # plain text: read from the text
+
     def test_opencode(self):
         db = os.path.join(self.d, "o.db")
         con = sqlite3.connect(db)
@@ -762,6 +768,11 @@ class PinTest(unittest.TestCase):
         self.commit("other", 10)
         [e] = self.run_pin(self.entry(s="fix: x", t=(self.T0 + 600) * 1000))
         self.assertEqual((e["sha"], e["resolved"]), (full, True))
+
+    def test_entry_without_a_time_leaves_the_rest(self):  # S3
+        full = self.commit("fix: x")
+        zero, real = self.run_pin(self.entry(s="other", t=0), self.entry(s="fix: x"))
+        self.assertEqual((real["sha"], real["resolved"], zero["resolved"]), (full, True, False))
 
     def test_subject_outside_hour_not_pinned(self):
         self.commit("fix: x")

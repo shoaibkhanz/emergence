@@ -310,7 +310,7 @@ def codex_output(out):
         except (ValueError, AttributeError):
             pass
     text = text_of(out)
-    m = CODEX_EXIT.search(text)
+    m = CODEX_EXIT.search(text) if code is None else None  # the exit code, when given, beats the text
     return text, bool(code) or (m is not None and m.group(1) != "0")
 
 
