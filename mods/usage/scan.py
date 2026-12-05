@@ -23,7 +23,7 @@ from datetime import datetime
 from commits import Log, commit_calls
 from pin import pin_cache
 
-CACHE_VERSION = 7  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one
+CACHE_VERSION = 8  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')
@@ -543,7 +543,12 @@ def load_cache(path):
     try:
         with open(path) as f:
             c = json.load(f)
-        return c["files"] if c.get("v") == CACHE_VERSION else {}
+        files = c["files"]
+        if c.get("v") == CACHE_VERSION:
+            return files
+        if c.get("v") == CACHE_VERSION - 1:  # v7 lacks commit logs: re-parse what still has a source, keep the pruned
+            return {k: e for k, e in files.items() if not os.path.exists(k.split("#")[0])}
+        return {}
     except (OSError, ValueError, KeyError, AttributeError):
         return {}
 

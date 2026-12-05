@@ -228,6 +228,30 @@ class ScanTest(unittest.TestCase):
         self.assertIn("omp-new", r)
         self.assertNotIn("omp-main", r)
 
+    def test_v7_cache_migrates(self):
+        self.by_id()
+        path = os.path.join(os.environ["HERDR_APP_HOME"], "data", "usage", "cache.json")
+        with open(path) as f:
+            files = json.load(f)["files"]
+        self.assertTrue(any("#" in k for k in files))  # a Codex db#tid key is among them
+        for e in files.values():
+            for r in e["r"]:
+                for f in ("commitLog", "prs", "logComplete"):
+                    r.pop(f, None)
+        ghost = json.loads(json.dumps(files[self.claude_main]))
+        ghost["r"][0]["id"] = "ghost"
+        files["/gone/ghost.jsonl"] = ghost
+        with open(path, "w") as f:
+            json.dump({"v": 7, "files": files}, f)
+        r = self.by_id()
+        self.assertEqual(r["ghost"]["req"], ghost["r"][0]["req"])  # pruned session kept, old counts
+        with open(path) as f:
+            saved = json.load(f)
+        self.assertEqual(saved["v"], 8)
+        for k, e in saved["files"].items():
+            for rec in e["r"]:
+                self.assertEqual("commitLog" in rec, k != "/gone/ghost.jsonl", k)
+
     def test_parallel_parse_matches_sequential(self):
         cache = os.path.join(os.environ["HERDR_APP_HOME"], "data", "usage", "cache.json")
         runs = []
