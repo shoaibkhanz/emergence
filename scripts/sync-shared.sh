@@ -5,8 +5,7 @@
 # git-read.js: reading a worktree's Git state, for the sidebar's Git card and for Changes;
 # fold.js and fold-title.js: which sidebar sections are folded, and the part of a heading that folds one;
 # ctx-meter.js and ctx-dots.js: an agent's context meter, in the status bar and the Agents list;
-# harness.js: which harness an agent runs, for Side sessions, the Agents list's sub-agents and the status bar's context;
-# lsof.js: reading lsof and ps text, for Ports and its port card).
+# harness.js: which harness an agent runs, for Side sessions, the Agents list's sub-agents and the status bar's context).
 #   scripts/sync-shared.sh          write the copies
 #   scripts/sync-shared.sh --check  exit 1 if any copy differs from shared/ (CI)
 set -euo pipefail
