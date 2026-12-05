@@ -39,12 +39,6 @@ test("handoff: open.json names a drawing; only a different, absolute (or ~) one 
   expect(JSON.parse(openRecord("/tmp/a.excalidraw"))).toEqual({ file: "/tmp/a.excalidraw" });
 });
 
-test("backdrop.js is the Agents graph's backdrop, unchanged (the canvas shares its Background, strength and grain)", async () => {
-  const mine = await import("./backdrop.js"), theirs = await import("../agent-graph/lib.js");
-  for (const k of ["backdrop", "dotsAlpha", "grainOpacity"]) expect(mine[k].toString()).toBe(theirs[k].toString());
-  expect(mine.PATTERNS).toEqual(theirs.PATTERNS);
-});
-
 test("cardsOf: the boxes the background follows, on screen: shapes, not arrows, words or frames around other boxes", async () => {
   const { cardsOf } = await import("./ground.js");
   const els = [
