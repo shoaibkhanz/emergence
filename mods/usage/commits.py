@@ -175,11 +175,14 @@ def commit_calls(cmd, cwd):
     return calls
 
 
-def _brackets(calls, brackets, skip):
+def _brackets(calls, brackets, skip, op_sha):
     """The `[branch sha] subject` line each call made, by index, or None. A call with a subject takes the first unused
     line with that subject (cherry-pick and revert print one too); one without (`-F file`, `--no-edit`) goes by order,
-    only when there is one line per call. skip: the call Claude's gitOperation already answers."""
-    picks, used = [None] * len(calls), set()
+    only when there is one line per call. skip: the call Claude's gitOperation already answers (op_sha: its line is
+    taken)."""
+    op = (op_sha or "").lower()
+    used = {j for j, b in enumerate(brackets) if op and (op.startswith(b[1]) or b[1].startswith(op))}
+    picks = [None] * len(calls)
     for i, call in enumerate(calls):
         if call.get("s") and i != skip:
             j = next((j for j, b in enumerate(brackets) if j not in used and b[2] == call["s"]), None)
@@ -204,7 +207,7 @@ def read_result(calls, output, err, git_op):
     op_sha = op.get("sha") if isinstance(op.get("sha"), str) and op.get("sha") else None
     skip = len(calls) - 1 if op_sha else -1
     brackets = BRACKET.findall(text)
-    picks = _brackets(calls, brackets, skip)
+    picks = _brackets(calls, brackets, skip, op_sha)
     nothing = bool(NOTHING.search(text))
     oneline = [] if nothing else ONELINE.findall(text)
     changed = bool(CHANGED.search(text))

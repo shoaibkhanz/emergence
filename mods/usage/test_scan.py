@@ -475,6 +475,11 @@ class CommitCallsTest(unittest.TestCase):
         got = commits.read_result(calls, "", False, {"sha": "bbbbbbb", "branch": "main", "kind": "commit"})
         self.assertEqual([c["sha"] for c in got], [None, "bbbbbbb"])
 
+    def test_git_op_commit_line_goes_to_no_other_call(self):  # a hook stopped the first try; the retry landed
+        calls = commits.commit_calls("git commit -m a; git add . && git commit -m a", "/r")
+        got = commits.read_result(calls, "hook failed\n[main 1111111] a\n", False, {"sha": "1111111abc", "branch": "main"})
+        self.assertEqual([c["sha"] for c in got], [None, "1111111abc"])
+
     def test_detached_head_has_no_branch(self):
         one = commits.commit_calls("git commit -m a", "/r")
         got = commits.read_result(one, "[detached HEAD abc1234] a", False, None)[0]
