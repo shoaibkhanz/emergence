@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from output import SAFE_GIT  # a repo's committed Git folder runs none of its author's programs
@@ -73,6 +74,43 @@ def pin(entries_by_dir):
             for i in work[folder]:
                 result[folder][i] = {**pin_entry(result[folder][i], commits), "resolved": True}
     return {f: [{**e, "resolved": bool(e.get("resolved"))} for e in out] for f, out in result.items()}
+
+
+def _key(r, e):
+    return r.get("id"), e.get("t"), e.get("dir"), e.get("s"), e.get("amend")
+
+
+def _kept(e, o):
+    """e with what pin found for o (the same call, parsed before), where it agrees with e's own evidence."""
+    if not o or not o.get("resolved") or e.get("ok") is False:
+        return e
+    old, sha = _sha(o), _sha(e)
+    if old is None:  # git was asked and couldn't place it: again only if the result changed since
+        return {**e, "resolved": True} if sha is None and o.get("ok") == e.get("ok") else e
+    if sha is None or old.startswith(sha.lower()):
+        return {**e, "sha": old, "resolved": True}
+    return e  # a different commit's: never overwritten
+
+
+def carry(old, new):
+    """new, a source's re-parsed records, keeping the SHAs pin found for its old entry's (git may have lost them since:
+    a removed worktree or branch). Matched on (record id, t, dir, subject, amend); a key twice on either side carries
+    nothing."""
+    olds, found = Counter(), {}
+    for r in (old or {}).get("r") or ():
+        for e in r.get("commitLog") or ():
+            k = _key(r, e)
+            olds[k] += 1
+            if e.get("resolved"):
+                found[k] = e
+    if not found:
+        return new
+    news = Counter(_key(r, e) for r in new for e in r.get("commitLog") or ())
+
+    def keep(r, e):
+        k = _key(r, e)
+        return _kept(e, found.get(k)) if olds[k] == news[k] == 1 else e
+    return [{**r, "commitLog": [keep(r, e) for e in r["commitLog"]]} if r.get("commitLog") else r for r in new]
 
 
 def pin_cache(cache):

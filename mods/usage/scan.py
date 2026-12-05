@@ -23,7 +23,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
 
 from commits import Log, commit_calls
-from pin import pin_cache
+from pin import carry, pin_cache
 
 CACHE_VERSION = 8  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -473,7 +473,7 @@ def cached(cache, seen, key, st, parse):
         st = st()
         e = cache.get(key)
         if not e or e["st"] != st:
-            cache[key] = {"st": st, "r": parse()}
+            cache[key] = {"st": st, "r": carry(e, parse())}
     except Exception as ex:  # one bad file must not drop the rest
         print(f"usage scan: {key}: {type(ex).__name__}: {ex}", file=sys.stderr)
 
@@ -513,7 +513,7 @@ def scan_tree(root, cache, seen, h):
         results = [safe_parse(j) for j in jobs]
     for (p, st, _), r in zip(stale, results):
         if r is not None:  # one bad file must not drop the rest (safe_parse said why)
-            cache[p] = {"st": st, "r": r}
+            cache[p] = {"st": st, "r": carry(cache.get(p), r)}
 
 
 def safe_parse(job):
@@ -548,10 +548,11 @@ def load_cache(path):
         files = c["files"]
         if c.get("v") == CACHE_VERSION:
             return files
-        if c.get("v") == CACHE_VERSION - 1:  # v7 lacks commit logs: re-parse what still has a source, keep the pruned
-            return {k: e for k, e in files.items() if not os.path.exists(k.split("#")[0])}
+        v = c.get("v")
+        if isinstance(v, int) and 7 <= v < CACHE_VERSION:  # no commit logs: no stamp makes each live source re-parse,
+            return {k: {**e, "st": None} for k, e in files.items()}  # and a failed re-parse keeps the old record
         return {}
-    except (OSError, ValueError, KeyError, AttributeError):
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return {}
 
 

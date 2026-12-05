@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -229,7 +230,8 @@ class ScanTest(unittest.TestCase):
         self.assertIn("omp-new", r)
         self.assertNotIn("omp-main", r)
 
-    def test_v7_cache_migrates(self):
+    def v7_cache(self):
+        """The scan's cache as v7 wrote it (no commit logs), plus a pruned session's: its path and the pruned record."""
         self.by_id()
         path = os.path.join(os.environ["HERDR_APP_HOME"], "data", "usage", "cache.json")
         with open(path) as f:
@@ -244,14 +246,31 @@ class ScanTest(unittest.TestCase):
         files["/gone/ghost.jsonl"] = ghost
         with open(path, "w") as f:
             json.dump({"v": 7, "files": files}, f)
+        return path, ghost
+
+    def saved(self, path):
+        with open(path) as f:
+            return json.load(f)
+
+    def test_v7_cache_migrates(self):
+        path, ghost = self.v7_cache()
         r = self.by_id()
         self.assertEqual(r["ghost"]["req"], ghost["r"][0]["req"])  # pruned session kept, old counts
-        with open(path) as f:
-            saved = json.load(f)
+        saved = self.saved(path)
         self.assertEqual(saved["v"], 8)
         for k, e in saved["files"].items():
+            self.assertEqual(e["st"] is None, k == "/gone/ghost.jsonl", k)  # every live source was re-parsed
             for rec in e["r"]:
                 self.assertEqual("commitLog" in rec, k != "/gone/ghost.jsonl", k)
+
+    def test_v7_session_kept_when_its_reparse_fails(self):  # I4
+        path, _ = self.v7_cache()
+        with mock.patch.object(scan, "parse_claude", side_effect=RuntimeError("boom")), mock.patch("sys.stderr"):
+            r = self.by_id()
+        self.assertIn("uuid-1", r)
+        self.assertNotIn("commitLog", self.saved(path)["files"][self.claude_main]["r"][0])  # the v7 record, kept
+        self.by_id()  # parsing works again: re-parsed this time
+        self.assertIn("commitLog", self.saved(path)["files"][self.claude_main]["r"][0])
 
     def test_parallel_parse_matches_sequential(self):
         cache = os.path.join(os.environ["HERDR_APP_HOME"], "data", "usage", "cache.json")
@@ -810,6 +829,50 @@ class PinTest(unittest.TestCase):
             self.run_pin(*es)
         self.assertEqual(run.call_count, 1)
         self.assertEqual(es, before)
+
+    def test_rescan_keeps_a_pinned_sha_when_the_folder_is_gone(self):  # I3
+        full = self.commit("feat: x")
+        home = os.path.realpath(tempfile.mkdtemp())
+        path = os.path.join(home, ".claude/projects/-s/sess.jsonl")
+        at = iso(self.T0 + 30)  # near the commit: pin lists commits around the call's time
+        jsonl(path, [
+            {"type": "assistant", "timestamp": at, "cwd": self.d, "message": {"id": "m", "model": "o", "content": [
+                {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "git commit -m 'feat: x'"}}]}},
+            {"type": "user", "timestamp": at, "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "a", "content": f"[main {full[:7]}] feat: x\n"}]}}])
+        app = os.path.join(home, "app")
+
+        def log():
+            with open(os.path.join(app, "data/usage/cache.json")) as f:
+                return json.load(f)["files"][path]["r"][0]["commitLog"]
+        with mock.patch.dict(os.environ, HERDR_APP_HOME=app):
+            scan.scan(home)
+            self.assertEqual(log()[0]["sha"], full)
+            shutil.rmtree(self.d)  # the worktree is removed, then the session goes on
+            with open(path, "a") as f:
+                f.write("unrelated\n")
+            scan.scan(home)
+            self.assertEqual((log()[0]["sha"], log()[0]["resolved"]), (full, True))
+
+    def test_carry_keeps_only_what_agrees(self):
+        e = lambda s, **kw: {"s": s, "amend": False, "dir": "/d", "t": 1, "sha": None, "ok": True, **kw}
+        old = {"r": [{"id": "s", "commitLog": [
+            e("a", sha="a" * 40, resolved=True), e("b", sha="b" * 40, resolved=True), e("c", sha="c" * 40, resolved=True),
+            e("c", sha="d" * 40, resolved=True), e("d", sha="e" * 40, resolved=True), e("e", resolved=True),
+            e("f", ok=None, resolved=True), e("g", sha="f" * 40, resolved=False)]}]}
+        new = [{"id": "s", "commitLog": [
+            e("a", sha="aaaaaaa"), e("b", sha="1234567"), e("c"), e("c"), e("d", ok=False), e("e"), e("f"), e("g")]}]
+        got = [(x["sha"], x.get("resolved")) for x in pin.carry(old, new)[0]["commitLog"]]
+        self.assertEqual(got, [
+            ("a" * 40, True),  # the short sha it was pinned from
+            ("1234567", None),  # a different commit's: never overwritten
+            (None, None), (None, None),  # the same key twice: can't tell which is which
+            (None, None),  # didn't land this time
+            (None, True),  # git was asked already
+            (None, None),  # asked before its result came: ask again
+            (None, None)])  # never pinned
+        self.assertEqual(pin.carry(None, new), new)
+        self.assertIsNone(new[0]["commitLog"][0].get("resolved"))  # input untouched
 
     def test_pin_cache_puts_entries_back(self):
         full = self.commit("one")
