@@ -457,6 +457,92 @@ import output  # noqa: E402
 SINCE = 1_000_000_000_000  # Sep 2001, in ms
 
 
+class CommitLogTest(unittest.TestCase):
+    """Each harness's parser keeps one entry per commit call, with what its result said."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = os.path.realpath(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_claude(self):
+        use = lambda sec, i, cmd, **kw: {"type": "assistant", "timestamp": iso(sec), "cwd": "/w", "message": {
+            "id": f"m{i}", "model": "o", "content": [{"type": "tool_use", "id": i, "name": "Bash",
+                                                       "input": {"command": cmd, **kw}}]}}
+        res = lambda sec, i, text, tur=None, err=False: {"type": "user", "timestamp": iso(sec), "toolUseResult": tur, "message": {
+            "content": [{"type": "tool_result", "tool_use_id": i, "content": text, "is_error": err}]}}
+        path = os.path.join(self.d, "sess-1.jsonl")
+        jsonl(path, [
+            use(T + 1, "a", "cd sub && git commit -m first"), use(T + 1, "a", "cd sub && git commit -m first"),
+            res(T + 2, "a", "[main 1111111] first\n 1 file changed", {"gitOperation": {"commit": {"sha": "1111111aaa", "branch": "main"}}}),
+            use(T + 3, "b", "git commit -m bg", run_in_background=True),
+            res(T + 4, "b", "Command running in background with ID: x"),
+            use(T + 5, "c", "git commit -m c"),
+            res(T + 6, "c", "hook said no\n[main 3333333] c", err=True),
+            use(T + 7, "p", "gh pr create --fill"),
+            res(T + 8, "p", "https://github.com/o/r/pull/12", {"gitOperation": {"pr": {"number": 12, "url": "https://github.com/o/r/pull/12"}}}),
+            use(T + 9, "q", "ls"), res(T + 10, "q", "x"),
+        ])
+        r = scan.parse_claude(path, False)[0]
+        log = r["commitLog"]
+        self.assertEqual([(e["s"], e["sha"], e["branch"], e["ok"], e["dir"], e["t"]) for e in log], [
+            ("first", "1111111aaa", "main", True, "/w/sub", (T + 1) * 1000),
+            ("bg", None, None, None, "/w", (T + 3) * 1000),
+            ("c", "3333333", "main", True, "/w", (T + 5) * 1000)])
+        self.assertEqual(r["prs"], [{"n": 12, "url": "https://github.com/o/r/pull/12"}])
+        self.assertEqual((r["commits"], r["logComplete"]), (3, True))
+
+    def test_pi(self):
+        m = lambda sec, x: {"type": "message", "id": "x", "timestamp": iso(sec), "message": x}
+        path = os.path.join(self.d, "s.jsonl")
+        jsonl(path, [{"type": "session", "id": "pi1", "timestamp": iso(T), "cwd": "/w"},
+                     m(T + 1, {"role": "assistant", "content": [{"type": "toolCall", "id": "k1", "name": "bash", "arguments": {
+                         "command": "git commit -m a && git commit --amend -m b", "cwd": "/other"}}]}),
+                     m(T + 2, {"role": "toolResult", "toolCallId": "k1", "content": [{"type": "text", "text": "[dev aaaaaaa] a\n[dev bbbbbbb] b"}], "isError": False})])
+        r = scan.parse_pi(path, "pi", False)[0]
+        self.assertEqual([(e["s"], e["amend"], e["sha"], e["branch"], e["dir"]) for e in r["commitLog"]],
+                         [("a", False, "aaaaaaa", "dev", "/other"), ("b", True, "bbbbbbb", "dev", "/other")])
+        self.assertEqual(r["commits"], 2)
+
+    def test_codex(self):
+        path = os.path.join(self.d, "r.jsonl")
+        out = lambda sec, i, o: {"timestamp": iso(sec), "type": "response_item", "payload": {"type": "function_call_output", "call_id": i, "output": o}}
+        jsonl(path, [{"timestamp": iso(T + 1), "type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": "c1",
+                      "arguments": json.dumps({"command": ["bash", "-lc", "git commit -m x"], "workdir": "/wd"})}},
+                     out(T + 2, "c1", "[feat/x 1a2b3c4] x\n 1 file changed"),
+                     {"timestamp": iso(T + 3), "type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": "c2",
+                      "arguments": json.dumps({"command": ["bash", "-lc", "git commit -m y"]})}},
+                     out(T + 4, "c2", "nothing to commit, working tree clean")])
+        row = ("c9", T * 1000, (T + 9) * 1000, "cli", "gpt", None, 5, "/cwd")
+        r = scan.codex_record(row, path)[0]
+        self.assertEqual([(e["sha"], e["branch"], e["ok"], e["dir"], e["t"]) for e in r["commitLog"]],
+                         [("1a2b3c4", "feat/x", True, "/wd", (T + 1) * 1000), (None, None, False, "/cwd", (T + 3) * 1000)])
+        self.assertTrue(r["logComplete"])
+        self.assertFalse(scan.codex_record(row, None)[0]["logComplete"])
+
+    def test_opencode(self):
+        db = os.path.join(self.d, "o.db")
+        con = sqlite3.connect(db)
+        con.execute("create table session (id, parent_id, directory, time_created, time_updated, title)")
+        con.execute("create table message (id, session_id, data)")
+        con.execute("create table part (id, session_id, data)")
+        con.execute("insert into session values ('s',NULL,'/w',1,2,'t')")
+        tool = lambda cmd, out, start, exit=0: json.dumps({"type": "tool", "tool": "bash", "state": {
+            "status": "completed", "input": {"command": cmd}, "output": out, "metadata": {"exit": exit}, "time": {"start": start, "end": start + 5}}})
+        con.executemany("insert into part values (?,?,?)", [
+            ("p2", "s", tool("git commit -m y", "no changes added to commit", 2000, 1)),
+            ("p1", "s", tool("git commit -m x", "[main 5555555] x", 1000)),
+            ("p3", "s", tool("gh pr create", "https://github.com/o/r/pull/7\n", 3000))])
+        con.commit()
+        con.close()
+        r = scan.parse_opencode(db)[0]
+        self.assertEqual([(e["s"], e["sha"], e["ok"], e["t"], e["dir"]) for e in r["commitLog"]],
+                         [("x", "5555555", True, 1000, "/w"), ("y", None, False, 2000, "/w")])
+        self.assertEqual(r["prs"], [{"n": 7, "url": "https://github.com/o/r/pull/7"}])
+        self.assertEqual(r["commits"], 2)
+
+
 class OutputTest(unittest.TestCase):
     """Commit line counts: listed cheaply, diffed once per commit (a commit's diff never changes), lockfiles skipped."""
 

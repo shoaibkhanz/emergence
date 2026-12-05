@@ -190,3 +190,44 @@ def pr_links(output, git_op):
     for url, n in PR_URL.findall(str(output or "")):
         seen.setdefault(url, {"n": int(n), "url": url})
     return list(seen.values())
+
+
+PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
+
+
+class Log:
+    """One session file's commit and PR calls, by call id, with their results. A repeat of a call (streamed records)
+    changes nothing; a call whose result never came stays in with ok None."""
+
+    def __init__(self):
+        self.calls, self.results = {}, {}
+
+    def call(self, cid, cmd, cwd, t):
+        """Note a tool call's command; only a `git commit` or `gh pr create` is kept."""
+        calls = commit_calls(cmd, cwd)
+        pr = bool(PR_CREATE.search(" ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")))
+        if (calls or pr) and cid not in self.calls:
+            for c in calls:
+                c["dir"] = c["dir"] or cwd  # the commit ran there when the command doesn't say otherwise
+            self.calls[cid] = {"calls": calls, "pr": pr, "t": t}
+
+    def waits(self, line):
+        """True when a raw (bytes) line may be the result of a call noted so far."""
+        return any(cid.encode() in line for cid in self.calls if isinstance(cid, str))
+
+    def result(self, cid, output, err, git_op=None):
+        """The result of call cid; git_op is Claude's toolUseResult.gitOperation."""
+        if cid in self.calls:
+            self.results[cid] = (output, bool(err), git_op if isinstance(git_op, dict) else {})
+
+    def into(self, r):
+        """Set r's commitLog (ordered by time) and prs."""
+        log, prs = [], {}
+        for cid, c in self.calls.items():
+            output, err, op = self.results.get(cid, ("", False, {}))
+            log += [{**e, "t": c["t"]} for e in read_result(c["calls"], output, err, op.get("commit"))]
+            if c["pr"] and cid in self.results:
+                for p in pr_links(output, op):
+                    prs.setdefault(p["url"], p)
+        r["commitLog"] = sorted(log, key=lambda e: e["t"])
+        r["prs"] = list(prs.values())
