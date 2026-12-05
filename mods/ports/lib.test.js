@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseLsof, parseCwds, parsePs, parseEtime, slug, scratchSlug, ownerContext, owner,
-  urlFor, isWeb, servers, sortServers, ago, blockHeight, subAgents, cardHeight, isLocal, rootOf, kindOf, startedBy, byLine, ownerLines, stopFact, folderLabel } from "./lib.js";
+  urlFor, isWeb, servers, sortServers, holds, ago, blockHeight, subAgents, cardHeight, isLocal, rootOf, kindOf, startedBy, byLine, ownerLines, stopFact, folderLabel } from "./lib.js";
 import { LSOF, CWDS, PS, SCRATCH } from "./fixtures.js";
 
 test("parseLsof: one entry per pid+host+port; IPv4/IPv6 sockets of one pid kept apart by host", () => {
@@ -244,6 +244,13 @@ test("sortServers: owned by port, then orphans oldest first; input not mutated",
   const copy = [...input];
   expect(sortServers(input).map((x) => x.port)).toEqual([3000, 5432, 8000, 9001, 9000]);
   expect(input).toEqual(copy);
+});
+
+test("holds: true only while that pid holds that port (Review Focus 3)", () => {
+  const l = parseLsof(LSOF);
+  expect(holds(l, 1093, 24543)).toBe(true);
+  expect(holds(l, 1093, 5173)).toBe(false);
+  expect(holds(l, 99999, 24543)).toBe(false);
 });
 
 test("ago: now, minutes, hours, days", () => {

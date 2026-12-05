@@ -13,7 +13,7 @@ test("parseStat: `ps -o etime=,rss=,%cpu=` line, CPU shown from the first sample
   expect(parseStat("")).toBe(null);
 });
 
-test("holds: only while that pid holds that port", () => {
+test("holds (copied from ports): only while that pid holds that port", () => {
   const l = parseLsof("p22073\ncPython\nf3\nn127.0.0.1:8765\n");
   expect(holds(l, 22073, 8765)).toBe(true);
   expect(holds(l, 22073, 8766)).toBe(false);

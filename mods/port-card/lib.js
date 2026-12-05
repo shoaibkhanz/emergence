@@ -1,4 +1,4 @@
-// The port card's arithmetic: its one process's live numbers from `ps`, and the Stop recheck. parseLsof and
+// The port card's arithmetic: its one process's live numbers from `ps`, and the Stop recheck. parseLsof, holds and
 // parseEtime are copies of mods/ports/lib.js (mods don't import across folders), kept identical.
 
 const KB_PER_MB = 1024, KB_PER_GB = 1024 * 1024;
@@ -55,7 +55,7 @@ export function parseLsof(text) {
   return out;
 }
 
-// Whether that pid still holds that port (the Stop recheck).
+// From mods/ports/lib.js.
 export const holds = (listeners, pid, port) => listeners.some((l) => l.pid === pid && l.port === port);
 
 // `ps -o args=` with the program's absolute path replaced by its name (`command`, ps's comm basename). The path may

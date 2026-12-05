@@ -238,6 +238,8 @@ export function kindOf({ port, command, owner }) {
 
 export const isWeb = (port, comm) => kindOf({ port, command: comm }) === "web";
 
+export const holds = (listeners, pid, port) => listeners.some((l) => l.pid === pid && l.port === port);
+
 export function ago(seconds) {
   const m = Math.floor(seconds / 60);
   return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
