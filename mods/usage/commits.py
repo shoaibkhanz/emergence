@@ -204,6 +204,8 @@ class Log:
 
     def call(self, cid, cmd, cwd, t):
         """Note a tool call's command; only a `git commit` or `gh pr create` is kept."""
+        if not isinstance(cid, str) or not cid:  # a malformed line must not crash or merge calls
+            return
         calls = commit_calls(cmd, cwd)
         pr = bool(PR_CREATE.search(" ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")))
         if (calls or pr) and cid not in self.calls:
@@ -217,7 +219,7 @@ class Log:
 
     def result(self, cid, output, err, git_op=None):
         """The result of call cid; git_op is Claude's toolUseResult.gitOperation."""
-        if cid in self.calls:
+        if isinstance(cid, str) and cid in self.calls:
             self.results[cid] = (output, bool(err), git_op if isinstance(git_op, dict) else {})
 
     def into(self, r):

@@ -22,7 +22,7 @@ from datetime import datetime
 
 from commits import Log, commit_calls
 
-CACHE_VERSION = 8  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit log
+CACHE_VERSION = 7  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')

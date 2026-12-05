@@ -486,12 +486,21 @@ class CommitLogTest(unittest.TestCase):
         ])
         r = scan.parse_claude(path, False)[0]
         log = r["commitLog"]
-        self.assertEqual([(e["s"], e["sha"], e["branch"], e["ok"], e["dir"], e["t"]) for e in log], [
-            ("first", "1111111aaa", "main", True, "/w/sub", (T + 1) * 1000),
-            ("bg", None, None, None, "/w", (T + 3) * 1000),
-            ("c", "3333333", "main", True, "/w", (T + 5) * 1000)])
+        self.assertEqual([(e["s"], e["sha"], e["branch"], e["ok"], e["err"], e["dir"], e["t"]) for e in log], [
+            ("first", "1111111aaa", "main", True, False, "/w/sub", (T + 1) * 1000),
+            ("bg", None, None, None, False, "/w", (T + 3) * 1000),
+            ("c", "3333333", "main", True, True, "/w", (T + 5) * 1000)])
         self.assertEqual(r["prs"], [{"n": 12, "url": "https://github.com/o/r/pull/12"}])
         self.assertEqual((r["commits"], r["logComplete"]), (3, True))
+
+    def test_odd_call_ids_are_skipped(self):
+        log = scan.Log()
+        for cid in (None, "", ["a"], {"a": 1}, 5):
+            log.call(cid, "git commit -m x", "/w", 1)
+            log.result(cid, "[main 1111111] x", False)
+        r = {}
+        log.into(r)
+        self.assertEqual((r["commitLog"], r["prs"]), ([], []))
 
     def test_pi(self):
         m = lambda sec, x: {"type": "message", "id": "x", "timestamp": iso(sec), "message": x}
