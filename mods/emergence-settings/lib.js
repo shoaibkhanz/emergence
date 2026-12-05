@@ -24,44 +24,34 @@ function sideRows(get, known) {
   });
 }
 
+// One choice row over [value, label] pairs, writing shared `key`; a saved value it doesn't offer reads as `fallback`.
+function choice(get, key, id, name, about, pairs, fallback) {
+  const v = get(key), value = pairs.some(([k]) => k === v) ? v : fallback;
+  return { id, name, kind: "choice", value, about, options: pairs.map(([k, label]) => ({ value: k, label, writes: [[key, k]] })) };
+}
+
 // How far back the Agents graph lists finished sub-agents, every harness alike: a week at most (a month was too much;
 // Claude Code keeps transcripts ~30 days, so a week always reads). Shown once agent-graph says it reads it
 // (agent-graph.historyOffered).
 const HISTORY = [[1, "1 day"], [3, "3 days"], [7, "1 week"]];
-function historyRow(get) {
-  const v = get("agent-graph.history"), value = HISTORY.some(([d]) => d === v) ? v : 7;
-  return { id: "agents.history", name: "Sub-agent history", kind: "choice", value,
-    about: "How far back Agents lists finished sub-agents (a week at most).",
-    options: HISTORY.map(([d, label]) => ({ value: d, label, writes: [["agent-graph.history", d]] })) };
-}
+const historyRow = (get) => choice(get, "agent-graph.history", "agents.history", "Sub-agent history",
+  "How far back Agents lists finished sub-agents (a week at most).", HISTORY, 7);
 
 // What's drawn behind the Agents graph and the Excalidraw canvas: agent-graph lib PATTERNS, by name (a test keeps the
 // two lists equal). agent-graph and excalidraw read agent-graph.pattern. More than a few options show as a ‹ name › stepper.
 export const PATTERN = [["none", "None"], ["sparse", "Sparse dots"], ["gravity", "Gravity"], ["fade", "Fading dots"],
   ["iso", "Isometric dots"], ["graph", "Graph paper"], ["topo", "Topographic"]];
-function patternRow(get) {
-  const v = get("agent-graph.pattern"), value = PATTERN.some(([k]) => k === v) ? v : "sparse";
-  return { id: "agents.pattern", name: "Background", kind: "choice", value,
-    about: "What's drawn behind the Agents graph and the Excalidraw canvas.",
-    options: PATTERN.map(([k, label]) => ({ value: k, label, writes: [["agent-graph.pattern", k]] })) };
-}
+const patternRow = (get) => choice(get, "agent-graph.pattern", "agents.pattern", "Background",
+  "What's drawn behind the Agents graph and the Excalidraw canvas.", PATTERN, "sparse");
 
-// The film grain under the Agents graph's and the Excalidraw canvas's background, 0 (off) to 25%. Both read agent-graph.filmGrain.
-const PERCENTS = [0, 5, 10, 15, 20, 25]; // Grain and Background strength, off to 25%
-function grainRow(get) {
-  const v = get("agent-graph.filmGrain"), value = PERCENTS.includes(v) ? v : 10;
-  return { id: "agents.grain", name: "Grain", kind: "choice", value, about: "Fine film grain over the Agents graph and the Excalidraw canvas.",
-    options: PERCENTS.map((p) => ({ value: p, label: p ? `${p}%` : "Off", writes: [["agent-graph.filmGrain", p]] })) };
-}
-
-// How strongly the background behind the Agents graph and the Excalidraw canvas shows, 0 (off) to 25%. Both read agent-graph.dots.
+// Grain and Background strength, off to 25%. Both the Agents graph and the Excalidraw canvas read agent-graph.filmGrain
+// (the film grain under their background) and agent-graph.dots (how strongly the background shows).
+const PERCENTS = [0, 5, 10, 15, 20, 25].map((p) => [p, p ? `${p}%` : "Off"]);
+const grainRow = (get) => choice(get, "agent-graph.filmGrain", "agents.grain", "Grain",
+  "Fine film grain over the Agents graph and the Excalidraw canvas.", PERCENTS, 10);
 export const DOTS_DEFAULT = 25;
-function dotsRow(get) {
-  const v = get("agent-graph.dots"), value = PERCENTS.includes(v) ? v : DOTS_DEFAULT;
-  return { id: "agents.dots", name: "Background strength", kind: "choice", value,
-    about: "How strongly the background shows.",
-    options: PERCENTS.map((p) => ({ value: p, label: p ? `${p}%` : "Off", writes: [["agent-graph.dots", p]] })) };
-}
+const dotsRow = (get) => choice(get, "agent-graph.dots", "agents.dots", "Background strength",
+  "How strongly the background shows.", PERCENTS, DOTS_DEFAULT);
 
 // The sizes the person dragged sidebar sections to (shared sidebar.sized, kept by mods/inbox): off puts every
 // section back to fitting its content. Nothing dragged: a note, no switch.
