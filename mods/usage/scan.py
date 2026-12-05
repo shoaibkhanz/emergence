@@ -20,14 +20,14 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
 
+from commits import commit_calls
+
 CACHE_VERSION = 7  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')
-# A session's commits are the `git commit` calls its agent ran (git's global -C/-c options allowed): read from the
-# transcript, so they survive a removed worktree and never include another session's work.
-# ponytail: counts calls, not their results; a commit whose hook failed still counts (rare: 4 in 1,245 here).
-GIT_COMMIT = re.compile(r"(?:^|[;&|(\s])git(?:\s+-[Cc]\s+\S+)*\s+commit(?![-\w])")
+# A session's commits are the `git commit` calls its agent ran (see commits.py): read from the transcript, so they
+# survive a removed worktree and never include another session's work.
 TOOL_CATS = {
     **dict.fromkeys(("edit", "write", "multiedit", "notebookedit", "apply_patch", "patch", "ast_edit",
                      "create_file"), "edit"),
@@ -79,15 +79,9 @@ def add_skill(r, name):
         r["skills"][name] = r["skills"].get(name, 0) + 1
 
 
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\s*(?:\n|$)", re.S)
-QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
-
-
 def git_commits(cmd):
-    """How many `git commit`s a shell command runs; a Codex command comes as an argv list. Heredoc bodies and quoted
-    strings are dropped first: a script or message that mentions `git commit` doesn't run one."""
-    text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")
-    return len(GIT_COMMIT.findall(QUOTED.sub("''", HEREDOC.sub("\n", text))))
+    """How many `git commit`s a shell command runs (a Codex command comes as an argv list)."""
+    return len(commit_calls(cmd, None))
 
 
 def blank(h, sid, sub):

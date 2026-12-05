@@ -359,6 +359,66 @@ class GitCommitsTest(unittest.TestCase):
         self.assertEqual(n("git commit -q -F - <<'EOF'\nfeat: x\n\ngit commit in the body\nEOF"), 1)
 
 
+import commits  # noqa: E402
+
+
+class CommitCallsTest(unittest.TestCase):
+    """One tool call's `git commit`s, and what its result says became of each."""
+
+    def subjects(self, cmd):
+        return [(c["s"], c["amend"]) for c in commits.commit_calls(cmd, "/r/a")]
+
+    def test_subjects(self):
+        sub = self.subjects
+        self.assertEqual(sub('git commit -m "feat: add x"'), [("feat: add x", False)])
+        self.assertEqual(sub("git commit -am 'fix: y' -m body"), [("fix: y", False)])
+        self.assertEqual(sub("git commit --message=chore:z"), [("chore:z", False)])
+        self.assertEqual(sub('git commit -m "$(cat <<\'EOF\'\nfeat: heredoc\n\nbody\nEOF\n)"'), [("feat: heredoc", False)])
+        self.assertEqual(sub("git commit -q -F - <<'EOF'\nfeat: from stdin\n\nbody\nEOF"), [("feat: from stdin", False)])
+        self.assertEqual(sub("git commit -F msg.txt"), [(None, False)])
+        self.assertEqual(sub("git commit --amend --no-edit"), [(None, True)])
+        self.assertEqual(sub(["bash", "-lc", "git add . && git commit -m a; git commit -m b"]), [("a", False), ("b", False)])
+        self.assertEqual(sub("git log --oneline -1"), [])
+
+    def test_dir_follows_cd_and_git_C(self):
+        d = lambda cmd, cwd="/r/a": [c["dir"] for c in commits.commit_calls(cmd, cwd)]
+        self.assertEqual(d("cd /r/b && git commit -m x"), ["/r/b"])
+        self.assertEqual(d("git -C sub commit -m x"), ["/r/a/sub"])
+        self.assertEqual(d("cd ../c; git commit -m x"), ["/r/c"])
+        self.assertEqual(d("git commit -m x"), ["/r/a"])
+        self.assertEqual(d("git commit -m x", None), [None])
+        self.assertEqual(d("cd ~/x && git commit -m x"), [None])
+
+    def test_read_result(self):
+        r = commits.read_result
+        one = [{"s": "feat: add x", "amend": False, "dir": "/r"}]
+        self.assertEqual(r(one, "", False, {"sha": "1a2b3c4d", "branch": "feat/x", "kind": "commit"})[0],
+                         {**one[0], "sha": "1a2b3c4d", "branch": "feat/x", "ok": True, "err": False})
+        self.assertEqual(r(one, "[main 1a2b3c4] feat: add x\n 1 file changed", False, None)[0]["branch"], "main")
+        self.assertEqual(r(one, "OK\n1a2b3c4 feat: add x\n", False, None)[0]["sha"], "1a2b3c4")
+        self.assertIsNone(r(one, "9f9f9f9 other\n", False, None)[0]["sha"])
+        self.assertTrue(r(one, "hook failed\n[main 1a2b3c4] feat: add x", True, None)[0]["ok"])  # evidence wins
+        self.assertFalse(r(one, "nothing to commit, working tree clean", False, None)[0]["ok"])
+        self.assertFalse(r(one, "Permission denied by classifier", True, None)[0]["ok"])
+        self.assertIsNone(r(one, "Command running in background with ID: b1", False, None)[0]["ok"])
+        self.assertIsNone(r(one, None, None, None)[0]["ok"])
+        self.assertEqual(one, [{"s": "feat: add x", "amend": False, "dir": "/r"}])  # input untouched
+
+    def test_two_calls_take_git_lines_in_order(self):
+        calls = commits.commit_calls("git commit -m a && git commit -m b", "/r")
+        out = "[main (root-commit) aaaaaaa] a\n[feat/x bbbbbbb] b\n"
+        self.assertEqual([(c["sha"], c["branch"]) for c in commits.read_result(calls, out, False, None)],
+                         [("aaaaaaa", "main"), ("bbbbbbb", "feat/x")])
+
+    def test_pr_links(self):
+        p = commits.pr_links
+        url = "https://github.com/o/r/pull/12"
+        self.assertEqual(p("", {"number": 12, "url": url}), [{"n": 12, "url": url}])
+        self.assertEqual(p("Creating pull request\n" + url + "\n", None), [{"n": 12, "url": url}])
+        self.assertEqual(p("see " + url + " for more", None), [])
+        self.assertEqual(p(None, None), [])
+
+
 import output  # noqa: E402
 
 
