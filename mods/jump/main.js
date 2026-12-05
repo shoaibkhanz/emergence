@@ -9,7 +9,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, openOverlay, home } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 

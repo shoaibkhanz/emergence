@@ -8,9 +8,10 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar, v_virtual_list } from "gpui-base";
 import { agents, panes } from "herdr";
 import { agentsIn, firstWith } from "./changes-lib.js";
-import { ENTRY, baseName, oneLine, picked, newLane, changesReads } from "./changes-read.js";
-import { icon, mark, shown, URGENT, NARROW, PICKER_ROWS, thousands } from "./ui.js";
+import { ENTRY, picked, newLane, changesReads } from "./changes-read.js";
+import { icon, mark, shown, writtenOut, URGENT, NARROW, PICKER_ROWS, thousands } from "./ui.js";
 import { diffPane } from "./diff-view.js";
+import { folderName } from "./log-lib.js";
 
 const CHECK_MS = 1000;
 const LIST_W = 330, ROW_H = 30;
@@ -171,10 +172,10 @@ export const changesView = {
     return v_flex().flex_none().px(8).py(8).gap(4).border_b(1).border_color(t.border)
       .child(h_flex().min_w(0).gap(8).items_center()
         .child(h_flex().id("changes-worktree").min_w(0).h(26).px(8).gap(6).items_center().rounded(6).cursor_pointer()
-          .bg(c.picking ? t.selected : t.raised).hover((x) => x.bg(t.hover)).tooltip(`${oneLine(repo)}\nShow another worktree`)
+          .bg(c.picking ? t.selected : t.raised).hover((x) => x.bg(t.hover)).tooltip(`${writtenOut(repo)}\nShow another worktree`)
           .on_click((_e, cx) => { this.toggleWorktrees(cx); cx.notify(); })
           .child(this.treeIcon(t, s, repo))
-          .child(div().min_w(0).truncate().font_medium().child(oneLine(s.name)))
+          .child(div().min_w(0).truncate().font_medium().child(writtenOut(s.name)))
           .child(icon("chevron-down").size(12).flex_none().text_color(t.dim)))
         .when(s.read, (el) => el.child(quiet(s.oid ? shown(s.branch ?? "detached HEAD") : "No commits yet"))))
       .when(s.read || working.length > 0, (el) => el.child(h_flex().min_w(0).px(8).gap(12).items_center()
@@ -190,12 +191,12 @@ export const changesView = {
     const listed = pickerRows(s.worktrees, s.id.repo), more = s.treesTotal - listed.length, lit = pickIndex(listed, c.pickPath, s.id.repo);
     const row = (w, i) => {
       const here = agentsIn(w.path, s.id.machine, all, where, tops), state = Object.keys(URGENT).find((k) => here.some((a) => a.status === k));
-      return h_flex().id(`changes-worktree-${i}`).h(ROW_H).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().tooltip(oneLine(w.path))
+      return h_flex().id(`changes-worktree-${i}`).h(ROW_H).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().tooltip(writtenOut(w.path))
         .when(i === lit, (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
         .on_click((_e, cx) => { this.pickWorktree(w, cx); cx.notify(); })
         .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(w.path === s.id.repo ? "✓" : ""))
         .child(this.treeIcon(t, s, w.path))
-        .child(div().min_w(0).truncate().child(oneLine(baseName(w.path))))
+        .child(div().min_w(0).truncate().child(writtenOut(folderName(w.path))))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(shown(w.branch ?? "detached HEAD")))
         .when(Boolean(state), (el) => el.child(mark(t, state)).child(div().flex_none().text_size(12).text_color(t.muted).child(URGENT[state])));
     };

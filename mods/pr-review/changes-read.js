@@ -8,15 +8,14 @@
 import { exec, focused, watchFolder, window as herdrWindow } from "herdr";
 import { READ, parseWorktrees } from "./git-read.js";
 import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine, firstWith } from "./changes-lib.js";
-import { AT_ONCE } from "./log-live.js";
+import { AT_ONCE, FRAME_MS, LOST } from "./log-live.js";
 import { writtenOut } from "./ui.js";
+import { folderName } from "./log-lib.js";
 
 export const ENTRY = "changes"; // a worktree's one entry, where PR review's states have each PR's
 const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
 const WORKTREES = ["worktree", "list", "--porcelain"];
 const LIMIT_MS = 10000, LOST_MS = LIMIT_MS + 5000, EVERY_MS = 10000, SOON_MS = 150;
-const FRAME_MS = 16; // host calls started before a copy's first frame never answer
-const LOST = "Git didn't answer. Try again.";
 const MAX_TREES = 1000; // worktrees kept: each draw asks which agents are in each
 
 // ---- reading ----
@@ -49,12 +48,10 @@ async function topOf(current, { dir, machine }) {
 // ---- a worktree's state ----
 
 const keyOf = (machine, path) => JSON.stringify([machine ?? null, path]);
-export const baseName = (path) => path.split("/").filter(Boolean).pop() ?? path;
-export const oneLine = writtenOut;
 const blank = (letter) => ({ status: { A: "added", D: "deleted" }[letter] ?? "modified", rows: [], binary: false, additions: 0, deletions: 0,
   colsAt: null, text: null, say: null, error: null });
 // A listed file: `file` is its path exactly, `path` is that as it's shown.
-const listedFile = ({ path, letter, untracked }) => ({ file: path, path: oneLine(path), letter, untracked, ...blank(letter) });
+const listedFile = ({ path, letter, untracked }) => ({ file: path, path: writtenOut(path), letter, untracked, ...blank(letter) });
 
 // One kind of read, one at a time (inLane). again: another waits. token: the one that's running, since `since`.
 export const newLane = () => ({ busy: false, again: false, token: null, since: 0 });
@@ -62,7 +59,7 @@ export const newLane = () => ({ busy: false, again: false, token: null, since: 0
 // The fields diff-view.js reads, and Changes' own. info: jump() needs it set. sel: lines can't be selected here.
 // Hiding Changes keeps its lanes: a read that's stuck still holds its own.
 const worktreeState = ({ root, machine }) => ({
-  id: { repo: root, machine }, name: baseName(root), info: {}, entry: ENTRY, level: "list", scroll: {},
+  id: { repo: root, machine }, name: folderName(root), info: {}, entry: ENTRY, level: "list", scroll: {},
   get sel() { return null; }, set sel(_lines) {},
   diffs: new Map([[ENTRY, { files: [], order: [], fi: -1 }]]),
   read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], treesTotal: 0, mainTree: null, treesError: null,
