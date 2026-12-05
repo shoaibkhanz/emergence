@@ -15,24 +15,6 @@ SHORT = re.compile(r"[0-9a-fA-F]{7,39}")
 GIT_TIMEOUT = 5
 
 
-def listing(folder, lo_ms, hi_ms):
-    """{full sha: (commit time ms, subject)} for commits near the window, or None when git can't say."""
-    cmd = [*SAFE_GIT, "log", "--all", "--reflog", "--format=%H%x00%ct%x00%s",
-           f"--since={lo_ms // 1000 - DAY}", f"--until={hi_ms // 1000 + DAY}"]
-    try:
-        p = subprocess.run(cmd, cwd=folder, capture_output=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if p.returncode != 0:
-        return None
-    out = {}
-    for line in p.stdout.splitlines():
-        parts = line.split("\0", 2)
-        if len(parts) == 3 and parts[1].isdigit():
-            out[parts[0]] = (int(parts[1]) * 1000, parts[2])
-    return out
-
-
 def _git(repo, args, lines):
     try:
         p = subprocess.run([*SAFE_GIT, *args], cwd=repo, input="".join(f"{x}\n" for x in lines), capture_output=True,
@@ -40,6 +22,20 @@ def _git(repo, args, lines):
     except (OSError, subprocess.SubprocessError):
         return None
     return p.stdout if p.returncode == 0 else None
+
+
+def listing(folder, lo_ms, hi_ms):
+    """{full sha: (commit time ms, subject)} for commits near the window, or None when git can't say."""
+    text = _git(folder, ["log", "--all", "--reflog", "--format=%H%x00%ct%x00%s",
+                         f"--since={lo_ms // 1000 - DAY}", f"--until={hi_ms // 1000 + DAY}"], ())
+    if text is None:
+        return None
+    out = {}
+    for line in text.splitlines():
+        parts = line.split("\0", 2)
+        if len(parts) == 3 and parts[1].isdigit():
+            out[parts[0]] = (int(parts[1]) * 1000, parts[2])
+    return out
 
 
 def expand(repo, shorts):
