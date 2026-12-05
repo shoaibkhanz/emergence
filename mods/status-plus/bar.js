@@ -20,7 +20,7 @@ const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "ba
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
 export const CTX_POPUP = { width: 560, height: 268 };
 
-export const levelInk = (t) => ({ ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim });
+export const levelInk = (t) => ({ ok: t.muted, warn: t.working, near: t.accent, crit: t.blocked, off: t.dim }); // near: the context meter's orange
 
 // A command's stdout, or null when it's missing, failed or timed out (that number then isn't shown).
 async function run_(cmd, args) {

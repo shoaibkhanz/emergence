@@ -109,7 +109,8 @@ sets no theme. In the sidebar:
   `status.context`): its model (`dim`, `Opus 5.5`; ` · high` at 1100px), 2 × 16 3px dots (gap 2, by column), the
   window, cut by a 1px `foreground` line at column 16 × point / window (1–15; lit by used / point, else `input`, 60%
   past it), `used / point`, from 1100px `of <window>` (`dim`), by `context.py` each 5 s and on focus (a
-  panel keeps it), amber at 80%, red at 95%; Claude's point is a guess (`~`, amber at most); `–`, dim, says why.
+  panel keeps it), `working` at 80%, `accent` at 95%, `blocked` past the point; Claude's point is a guess (`~`);
+  `–`, dim, says why.
   - Click it (or `status-plus.context`): **Context** (`props: { popup: "context", answer }`): used at 30px
     of the point, a 6px window bar ticked at it, Set by.
   - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs: each

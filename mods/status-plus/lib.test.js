@@ -187,7 +187,7 @@ test("ctxHarness: Claude Code, omp, Codex and pi, by the agent's report or the t
 test("ctxSegment: Codex and pi, exact; pi with compaction off or no window is the used figure alone", () => {
   const codex = { harness: "codex", model: "gpt-6.2-sol", used: 305713, point: 427500, window: 475000, estimate: false, source: "Codex's default, 90% of the window" };
   expect(ctxSegment(codex, 1200)).toMatchObject({ name: "Codex", text: "306k / 428k", of: "of 475k", level: "ok", line: 14 });
-  expect(ctxSegment({ ...codex, used: 420000 }, 1200).level).toBe("crit");
+  expect(ctxSegment({ ...codex, used: 420000 }, 1200).level).toBe("near");
   const pi = { harness: "pi", model: "gpt-5.5", used: 71347, point: 255616, window: 272000, estimate: false, source: "pi's default, 16k below the window" };
   expect(ctxSegment(pi, 1200)).toMatchObject({ name: "pi", text: "71k / 256k", of: "of 272k", line: 15 });
   expect(ctxSegment({ ...pi, point: null, source: "compaction is off (compaction.enabled: false)" }, 1200))
@@ -244,10 +244,12 @@ test("ctxSegment: not read is no dots lit, '–', dim, with the reason", () => {
     .toEqual({ id: "ctx", name: "omp", lit: 0, text: "–", level: "off", tip: "omp: no ~/.omp/agent/terminal-sessions/<tty> for this pane" });
 });
 
-test("ctxSegment: amber from 80% and red from 95% of the point; an estimate stops at amber", () => {
+test("ctxSegment: yellow from 80% of the point, orange from 95% up to it, red past it; an estimate too", () => {
   const at = (c, share) => ctxSegment({ ...c, used: Math.round(c.point * share) }, 1200).level;
-  expect([at(OMP, 0.79), at(OMP, 0.8), at(OMP, 0.95), at(OMP, 1.1)]).toEqual(["ok", "warn", "crit", "crit"]);
-  expect([at(CLAUDE, 0.79), at(CLAUDE, 0.8), at(CLAUDE, 0.99)]).toEqual(["ok", "warn", "warn"]);
+  for (const c of [OMP, CLAUDE]) {
+    expect([at(c, 0.79), at(c, 0.8), at(c, 0.94), at(c, 0.95), at(c, 1)]).toEqual(["ok", "warn", "warn", "near", "near"]);
+    expect([at(c, 1.01), at(c, 1.5)]).toEqual(["crit", "crit"]);
+  }
 });
 
 test("barSegments: context first, each behind its own switch; kept while a panel has focus; the tooltip is in the sig", () => {
