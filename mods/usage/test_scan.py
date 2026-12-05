@@ -720,6 +720,11 @@ class PinTest(unittest.TestCase):
         run.assert_not_called()
         self.assertEqual(again, first)
 
+    def test_command_without_commit_gives_no_calls(self):
+        from commits import commit_calls
+        self.assertEqual(commit_calls("git status && ls", "/x"), [])
+        self.assertEqual(len(commit_calls("git commit -m x", "/x")), 1)
+
     def test_second_run_costs_no_git_call_even_when_sha_stayed_none(self):
         self.commit("fix: x")
         first = self.run_pin(self.entry(s="no such subject"))

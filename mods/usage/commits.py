@@ -128,6 +128,8 @@ def commit_calls(cmd, cwd):
     """The `git commit`s a shell command runs, in order: {"s": subject or None, "amend", "dir"}. A Codex command comes
     as an argv list. Quoted text and heredoc bodies never count: a script or message that mentions one doesn't run it."""
     text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")
+    if "commit" not in text:  # a `git commit` always spells it out; skip tokenising the rest
+        return []
     calls, cur = [], cwd
     for words, bodies in _segments(text):
         if words[:1] == ["cd"]:
@@ -208,7 +210,8 @@ class Log:
         if not isinstance(cid, str) or not cid:  # a malformed line must not crash or merge calls
             return
         calls = commit_calls(cmd, cwd)
-        pr = bool(PR_CREATE.search(" ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")))
+        text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")
+        pr = "pr" in text and bool(PR_CREATE.search(text))
         if (calls or pr) and cid not in self.calls:
             for c in calls:
                 c["dir"] = c["dir"] or cwd  # the commit ran there when the command doesn't say otherwise
