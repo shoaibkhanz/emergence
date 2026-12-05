@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -10,6 +11,7 @@ from output import SAFE_GIT  # a repo's committed Git folder runs none of its au
 
 DAY = 86400
 HOUR_MS = 3600 * 1000
+SHORT = re.compile(r"[0-9a-fA-F]{7,39}")
 GIT_TIMEOUT = 5
 
 
@@ -31,6 +33,33 @@ def listing(folder, lo_ms, hi_ms):
     return out
 
 
+def _git(repo, args, lines):
+    try:
+        p = subprocess.run([*SAFE_GIT, *args], cwd=repo, input="".join(f"{x}\n" for x in lines), capture_output=True,
+                           encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return p.stdout if p.returncode == 0 else None
+
+
+def expand(repo, shorts):
+    """{short sha: (full sha, commit time ms)} for each that names exactly one commit in repo's objects (a deleted
+    branch's too, until git prunes them), or None when git can't say."""
+    out = _git(repo, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], [f"{s}^{{commit}}" for s in shorts])
+    if out is None:
+        return None
+    fulls = {}
+    for short, line in zip(shorts, out.splitlines()):  # one line per sha asked: "<asked> missing|ambiguous" or not
+        full, _, kind = line.partition(" ")
+        if kind == "commit" and full.startswith(short.lower()):
+            fulls[short] = full
+    times = _git(repo, ["log", "--no-walk=unsorted", "--stdin", "--format=%H %ct"], sorted(set(fulls.values()))) if fulls else ""
+    if times is None:
+        return None
+    at = dict(line.split(" ", 1) for line in times.splitlines() if " " in line)
+    return {s: (f, int(at[f]) * 1000) for s, f in fulls.items() if at.get(f, "").isdigit()}
+
+
 def _sha(e):
     """An entry's sha; anything but a string (a malformed record) is none."""
     sha = e.get("sha")
@@ -48,11 +77,13 @@ def pin_entry(e, commits):
     return {**e, "sha": hits[0], "resolved": True} if len(hits) == 1 else {**e, "resolved": False}
 
 
-def pin(entries_by_dir):
+def pin(entries_by_dir, repos=None):
     """New entries per folder, each with "resolved": checked against a git listing that answered (an entry git can't
-    place keeps its sha, even None: never guessed), or needing no check. A folder that is gone, not a repo, or whose
-    git call fails or times out stays unresolved and is tried again next scan. One git call per folder with work."""
-    result, work = {}, {}
+    place keeps its sha, even None: never guessed), or needing no check. A folder that is not a repo, or whose git call
+    fails or times out stays unresolved and is tried again next scan. One git call per folder with work. A folder
+    that is gone is looked up in its repo (`repos`: {folder: repo}) by short sha only: the repo may hold a rebased
+    copy under the same subject."""
+    result, work, gone = {}, {}, {}
     for folder, entries in entries_by_dir.items():
         out = [dict(e) for e in entries]
         for i, e in enumerate(out):
@@ -61,18 +92,33 @@ def pin(entries_by_dir):
         todo = [i for i, e in enumerate(out) if not e.get("resolved") and e.get("t")]  # t 0 would list nothing
         if todo and os.path.isdir(folder):
             work[folder] = todo
+        elif todo and os.path.isdir((repos or {}).get(folder) or ""):
+            for i in todo:
+                if SHORT.fullmatch(_sha(out[i]) or ""):
+                    gone.setdefault(repos[folder], []).append((folder, i))
         result[folder] = out
 
     def ask(folder):
         ts = [result[folder][i]["t"] for i in work[folder]]
         return listing(folder, min(ts), max(ts))
 
+    def ask_repo(repo):
+        return expand(repo, sorted({_sha(result[f][i]) for f, i in gone[repo]}))
+
     with ThreadPoolExecutor(8) as ex:
         listings = dict(zip(work, ex.map(ask, work)))
+        found = dict(zip(gone, ex.map(ask_repo, gone)))
     for folder, commits in listings.items():
         if commits is not None:
             for i in work[folder]:
                 result[folder][i] = {**pin_entry(result[folder][i], commits), "resolved": True}
+    for repo, fulls in found.items():
+        if fulls is not None:
+            for f, i in gone[repo]:
+                e = result[f][i]
+                full, ct = fulls.get(_sha(e), (None, None))
+                near = full and abs(ct - e["t"]) <= DAY * 1000  # else a later commit with its prefix, the first pruned
+                result[f][i] = {**e, "sha": full if near else _sha(e), "resolved": True}
     return {f: [{**e, "resolved": bool(e.get("resolved"))} for e in out] for f, out in result.items()}
 
 
@@ -113,7 +159,7 @@ def carry(old, new):
     return [{**r, "commitLog": [keep(r, e) for e in r["commitLog"]]} if r.get("commitLog") else r for r in new]
 
 
-def pin_cache(cache):
+def pin_cache(cache, repos=None):
     """The cache with every record's unresolved commitLog entries pinned (new dicts; input untouched)."""
     where, by_dir = [], {}
     for k, e in cache.items():
@@ -122,7 +168,7 @@ def pin_cache(cache):
                 if not c.get("resolved") and c.get("dir"):
                     where.append((k, ri, ei, c["dir"], len(by_dir.setdefault(c["dir"], []))))
                     by_dir[c["dir"]].append(c)
-    pinned = pin(by_dir)
+    pinned = pin(by_dir, repos)
     new = dict(cache)
     for k, ri, ei, d, n in where:
         e = new[k] = dict(new[k])

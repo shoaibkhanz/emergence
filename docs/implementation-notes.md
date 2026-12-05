@@ -316,7 +316,11 @@ included); the rest is side requests Claude Code doesn't write to the transcript
   worktree keeps them, and another session's commits never count). New or changed logs are parsed across processes once
   there are 32 or more (a first scan: about 8 s for 8 GB of logs, was 27 s on one). `commits.py` reads each commit
   call and its result (subject, SHA, branch, folder, PRs: what isn't shown stays empty); `pin.py` then finds each full
-  SHA with one `git log --all --reflog` per folder, and a re-parse keeps what it found.
+  SHA with one `git log --all --reflog` per folder, and a re-parse keeps what it found. `repos.py` asks git each
+  folder's repo and keeps git's answers in `data/usage/repos.json`, so a session keeps its repo after its folder is
+  removed (a removed `<repo>/.claude/worktrees/<name>` is also matched to `<repo>` while that's still a repo). For a
+  removed folder, `pin.py` expands short SHAs in its repo with one `git cat-file --batch-check` (never by subject: the
+  repo may hold a rebased copy under the same one).
 - `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
   --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
@@ -332,7 +336,7 @@ folder. Git run there uses the author's committed config, so some commands run t
 fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
 ahead/behind and branch reads, Jump's branch dates, `status` and the "commits only here" check before a delete or
 archive (Spaces and the bulk delete), the branch that both read before them, the graph's ahead/behind and
-`subagents.py`'s `status`, `output.py`'s `log` and `show`, and Usage's `pin.py` `log`.
+`subagents.py`'s `status`, `output.py`'s `log` and `show`, and Usage's `pin.py` `log` and `cat-file`.
 
 The other commands don't have it, because they ran nothing:
 - **The committed tests** (`shared/hostile_repo.py`) run the protected commands, and the `rev-parse`,

@@ -24,6 +24,7 @@ from datetime import datetime
 
 from commits import Log, commit_calls
 from pin import carry, pin_cache
+import repos as repo_memory
 
 CACHE_VERSION = 8  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -566,20 +567,20 @@ def save_cache(path, files):
 
 # ---------- git ----------
 
-def git(*args):
-    p = subprocess.run(["git", *args], capture_output=True, text=True)
-    return p.stdout if p.returncode == 0 else None
-
-
-def repo_of(cwd):
-    if not cwd or not os.path.isdir(cwd):
-        return None
-    out = git("-C", cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
-    if not out or len(out.split("\n")) < 2:
-        return None
-    top, common = out.split("\n")[:2]
-    # worktrees share <main>/.git as common dir: report the main checkout
-    return os.path.dirname(common) if os.path.basename(common) == ".git" else top
+def known_repos(cache, path):
+    """{folder: repo} for every folder a session ran or committed in (repos.py), the memory saved when git said more."""
+    recs = [r for e in cache.values() for r in e["r"]]
+    folders = {r.get("cwd") for r in recs} | {c.get("dir") for r in recs for c in r.get("commitLog") or ()
+                                              if isinstance(c, dict)}
+    folders = {f for f in folders if isinstance(f, str) and f}
+    known = repo_memory.load(path)
+    got, learned = repo_memory.resolve(folders, known)
+    if learned != known:
+        try:
+            repo_memory.save(path, learned)
+        except Exception as ex:  # learned again next scan, while git can still say
+            print(f"usage scan: repos: {type(ex).__name__}: {ex}", file=sys.stderr)
+    return got
 
 
 def place_of(repo, cwd):
@@ -624,7 +625,12 @@ def scan(home):
     # keep vanished sources (pruned history); drop entries whose source still exists but was not seen
     cache = {k: v for k, v in cache.items() if k in seen or not os.path.exists(k.split("#")[0])}
     try:
-        cache = pin_cache(cache)  # SHAs, while git still has them
+        repos = known_repos(cache, os.path.join(app, "data", "usage", "repos.json"))
+    except Exception as ex:  # sessions show without repos this time
+        print(f"usage scan: repos: {type(ex).__name__}: {ex}", file=sys.stderr)
+        repos = {}
+    try:
+        cache = pin_cache(cache, repos)  # SHAs, while git still has them
     except Exception as ex:  # unpinned entries are tried again next scan
         print(f"usage scan: pin: {type(ex).__name__}: {ex}", file=sys.stderr)
     save_cache(cache_path, cache)
@@ -644,12 +650,9 @@ def scan(home):
         p = r["sub"] and r.get("commits") and parent_of(key, r, cache)
         if p:
             from_subs[p] += r["commits"]
-    cwds = {r["cwd"] for r in recs}
-    with ThreadPoolExecutor(8) as ex:
-        repos = dict(zip(cwds, ex.map(repo_of, cwds)))
     out = []
     for r in recs:
-        repo, commits = repos[r["cwd"]], r.get("commits")
+        repo, commits = repos.get(r["cwd"]), r.get("commits")
         if commits is not None:
             commits += from_subs[(r["h"], r["id"])]
         out.append({"h": r["h"], "id": r["id"], "start": r["start"], "end": r["end"], "repo": repo,

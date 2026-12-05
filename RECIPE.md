@@ -543,8 +543,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   tree and handles tag bodies.
 - **`mods/skills`**: finds skills with `find` and reads `~/.claude/plugins/installed_plugins.json`.
 - **`mods/usage`**:
-  - `scan.py` (+ `commits.py`, `pin.py`; python3 stdlib, `git`, optional `zstd`) caches a record per session;
-    `output.py` (`git`, and `gh` or `glab`) adds your commits, their line counts, PRs or MRs, and worktrees. Every copy
+  - `scan.py` (+ `commits.py`, `pin.py`, `repos.py`; python3 stdlib, `git`, optional `zstd`) caches a record per session;
+    `output.py` (`git`, and `gh` or `glab`) adds your commits, line counts, PRs or MRs, worktrees. Every copy
     shares one scan: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#usages-scripts).
   - `lib.js` does the maths: Wilson intervals, quartile levels, cost anatomy, rhythm.
   - `main.js` draws with divs only.

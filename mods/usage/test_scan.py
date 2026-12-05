@@ -19,6 +19,7 @@ os.environ.update(GIT_CONFIG_GLOBAL=GITCONFIG, GIT_CONFIG_NOSYSTEM="1")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan  # noqa: E402
+import repos  # noqa: E402
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
 from hostile_repo import ABSENT, programs_run  # noqa: E402
 
@@ -713,7 +714,7 @@ class CommittedGitFolderTest(unittest.TestCase):
 
     def test_output_lists_commits_without_running_its_programs(self) -> None:
         def read(kit: str) -> None:
-            self.assertEqual(scan.repo_of(kit), kit)  # so Output is given it
+            self.assertEqual(repos.repo_of(kit), kit)  # so Output is given it
             output.repo_facts(kit, SINCE, {})
         self.assertEqual(programs_run(read, True), {"ran": ["log"], "refused": []})
         self.assertEqual(programs_run(read), {"ran": [], "refused": ["log"]})
@@ -732,6 +733,10 @@ class CommittedGitFolderTest(unittest.TestCase):
         read = lambda kit: pin.pin({kit: [{"s": "one", "dir": kit, "t": now, "sha": None, "ok": True}]})
         self.assertEqual(programs_run(read, True), {"ran": ["log"], "refused": []})
         self.assertEqual(programs_run(read), {"ran": [], "refused": ["log"]})
+
+    def test_pin_expands_short_shas_without_running_its_programs(self) -> None:
+        read = lambda kit: pin.expand(kit, [ABSENT[:12]])
+        self.assertEqual(programs_run(read), {"ran": [], "refused": ["cat-file"]})
 
 
 import pin  # noqa: E402
@@ -821,6 +826,75 @@ class PinTest(unittest.TestCase):
         run.assert_not_called()
         self.assertEqual((e["sha"], e["resolved"]), (None, False))
 
+    def test_gone_folder_expands_a_short_sha_in_its_repo(self):  # worktrees share their repo's commits
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "side")
+        full = self.commit("feat: side")
+        self.git("checkout", "-q", "main")
+        self.git("branch", "-q", "-D", "side")  # its branch deleted too: the commit is still in the repo
+        gone = os.path.join(self.d, ".claude/worktrees/x")
+        [e] = pin.pin({gone: [self.entry(dir=gone, sha=full[:9])]}, {gone: self.d})[gone]
+        self.assertEqual((e["sha"], e["resolved"]), (full, True))
+
+    def test_gone_folder_rejects_a_tag_and_a_far_commit(self):
+        old = self.commit("old", dt=-5 * 86400)  # its prefix asked for a call five days later
+        self.commit("near")
+        self.git("tag", "-a", "v1", "-m", "v1")
+        tag = self.git("rev-parse", "v1")  # peels to the commit, whose sha doesn't start with the tag's
+        gone = os.path.join(self.d, ".claude/worktrees/x")
+        got = pin.pin({gone: [self.entry(dir=gone, sha=old[:9]), self.entry(dir=gone, sha=tag[:9])]}, {gone: self.d})
+        self.assertEqual([(e["sha"], e["resolved"]) for e in got[gone]], [(old[:9], True), (tag[:9], True)])
+
+    def test_scan_pins_a_removed_worktrees_commit_in_its_repo(self):
+        self.commit("base")
+        wt = os.path.join(self.d, ".claude/worktrees/w")
+        self.git("worktree", "add", "-q", "-b", "w", wt)
+        when = f"{self.T0} +0000"
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "feat: w"], cwd=wt, check=True,
+                       env={**self.env, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+        full = self.git("rev-parse", "w")
+        shutil.rmtree(wt)  # removed before Usage ever scanned it
+        self.git("worktree", "prune")
+        self.git("branch", "-q", "-D", "w")
+        home = os.path.realpath(tempfile.mkdtemp())
+        path = os.path.join(home, ".claude/projects/-s/sess.jsonl")
+        at = iso(self.T0 + 30)
+        jsonl(path, [
+            {"type": "assistant", "timestamp": at, "cwd": wt, "message": {"id": "m", "model": "o", "content": [
+                {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "git commit -m 'feat: w'"}}]}},
+            {"type": "user", "timestamp": at, "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "a", "content": f"[w {full[:7]}] feat: w\n"}]}}])
+        app = os.path.join(home, "app")
+        with mock.patch.dict(os.environ, HERDR_APP_HOME=app):
+            [s] = scan.scan(home)["sessions"]
+            with open(os.path.join(app, "data/usage/cache.json")) as f:
+                [e] = json.load(f)["files"][path]["r"][0]["commitLog"]
+        self.assertEqual(s["repo"], self.d)
+        self.assertEqual((e["sha"], e["resolved"]), (full, True))
+
+    def test_gone_folder_never_matches_by_subject(self):  # main may hold a rebased copy with the same subject
+        self.commit("feat: x")
+        gone = os.path.join(self.d, ".claude/worktrees/x")
+        with mock.patch("pin.subprocess.run") as run:
+            [e] = pin.pin({gone: [self.entry(dir=gone, s="feat: x")]}, {gone: self.d})[gone]
+        run.assert_not_called()
+        self.assertEqual((e["sha"], e["resolved"]), (None, False))
+
+    def test_gone_folder_unknown_short_sha_asked_once(self):
+        self.commit("one")
+        gone = os.path.join(self.d, ".claude/worktrees/x")
+        [e] = pin.pin({gone: [self.entry(dir=gone, sha="abcdef1")]}, {gone: self.d})[gone]
+        self.assertEqual((e["sha"], e["resolved"]), ("abcdef1", True))  # git answered: kept as recorded
+        with mock.patch("pin.subprocess.run") as run:
+            pin.pin({gone: [e]}, {gone: self.d})
+        run.assert_not_called()
+
+    def test_gone_folder_git_failure_tried_again(self):
+        gone = os.path.join(self.d, ".claude/worktrees/x")
+        with mock.patch("pin.subprocess.run", side_effect=OSError):
+            [e] = pin.pin({gone: [self.entry(dir=gone, sha="abcdef1")]}, {gone: self.d})[gone]
+        self.assertEqual(e["resolved"], False)
+
     def test_not_a_repo_unchanged(self):
         plain = tempfile.mkdtemp()
         [e] = pin.pin({plain: [self.entry(dir=plain, s="x")]})[plain]
@@ -907,6 +981,95 @@ class PinTest(unittest.TestCase):
         new = pin.pin_cache(cache)
         self.assertEqual(new["k"]["r"][0]["commitLog"][0]["sha"], full)
         self.assertIsNone(cache["k"]["r"][0]["commitLog"][0].get("resolved"))
+
+
+class RepoMemoryTest(unittest.TestCase):
+    """A folder's repo, from git while the folder is there, remembered after (a removed worktree's sessions keep it)."""
+
+    def setUp(self):
+        self.home = os.path.realpath(tempfile.mkdtemp())
+        self.repo = os.path.join(self.home, "code/app")
+        git_repo(self.repo)
+        self.mem = os.path.join(self.home, "repos.json")
+
+    def tearDown(self):
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def test_live_then_remembered(self):
+        wt = os.path.join(self.home, "app-wt")
+        subprocess.run(["git", "-C", self.repo, "commit", "-q", "--allow-empty", "-m", "a"], check=True,
+                       env={**os.environ, "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@x",
+                            "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@x"})
+        subprocess.run(["git", "-C", self.repo, "worktree", "add", "-q", wt], check=True)
+        got, learned = repos.resolve({wt, self.repo}, {})
+        self.assertEqual(got, {wt: self.repo, self.repo: self.repo})  # a worktree is its main checkout's
+        self.assertEqual(learned, got)
+        shutil.rmtree(wt)
+        self.assertEqual(repos.resolve({wt}, learned), ({wt: self.repo}, learned))
+
+    def test_memory_only_for_a_folder_that_is_gone(self):
+        plain = os.path.join(self.home, "plain")  # a removed worktree's path, made again as a plain folder
+        os.makedirs(plain)
+        self.assertEqual(repos.resolve({plain}, {plain: self.repo})[0], {plain: None})
+        gone = os.path.join(self.repo, ".claude/worktrees/x")  # memory before the path rule
+        self.assertEqual(repos.resolve({gone}, {gone: "/remembered"})[0], {gone: "/remembered"})
+
+    def test_live_beats_a_changed_memory(self):  # a moved repo: the dead path is never kept over git's answer
+        got, learned = repos.resolve({self.repo}, {self.repo: "/old/place"})
+        self.assertEqual((got, learned), ({self.repo: self.repo}, {self.repo: self.repo}))
+
+    def test_not_a_repo_is_not_remembered(self):  # so a later `git init` is picked up
+        plain = os.path.join(self.home, "plain")
+        os.makedirs(plain)
+        self.assertEqual(repos.resolve({plain}, {}), ({plain: None}, {}))
+        subprocess.run(["git", "-C", plain, "init", "-q"], check=True)
+        self.assertEqual(repos.resolve({plain}, {})[0], {plain: plain})
+
+    def test_removed_claude_worktree_finds_its_repo(self):
+        gone = os.path.join(self.repo, ".claude/worktrees/feat-x")
+        nested = os.path.join(gone, "src/.claude/worktrees/y")
+        got, learned = repos.resolve({gone, nested}, {})
+        self.assertEqual(got, {gone: self.repo, nested: self.repo})
+        self.assertEqual(learned, {})  # worked out from the path, not said by git: never saved
+
+    def test_worktree_rule_needs_the_repo_itself(self):
+        outer = os.path.join(self.home, "dots")
+        git_repo(outer)
+        lost = os.path.join(outer, "proj")  # lost its .git; the folder git answers for is the outer repo
+        os.makedirs(lost)
+        gone_repo = os.path.join(self.home, "gone")
+        herdr = os.path.join(self.home, ".herdr/worktrees/app/wt")
+        got, _ = repos.resolve({f"{lost}/.claude/worktrees/a", f"{gone_repo}/.claude/worktrees/a", herdr}, {})
+        self.assertEqual(set(got.values()), {None})  # unknown, never guessed
+
+    def test_load_and_save(self):
+        self.assertEqual(repos.load(self.mem), {})
+        repos.save(self.mem, {"/a": "/r"})
+        self.assertEqual(repos.load(self.mem), {"/a": "/r"})
+        for bad in ("not json", "[1]", '{"/a": null, "/b": 3, "/c": "/r"}'):
+            with open(self.mem, "w") as f:
+                f.write(bad)
+            self.assertEqual(repos.load(self.mem), {"/c": "/r"} if "/c" in bad else {})
+
+    def test_scan_keeps_a_removed_folders_repo(self):
+        wt = os.path.join(self.home, "app-wt")
+        os.makedirs(wt)
+        subprocess.run(["git", "-C", wt, "init", "-q"], check=True)
+        jsonl(os.path.join(self.home, ".pi/agent/sessions/--x--/2026_pi.jsonl"), omp_entries(wt, "pi-1"))
+        app = os.path.join(self.home, "app")
+        with mock.patch.dict(os.environ, HERDR_APP_HOME=app):
+            first = scan.scan(self.home)["sessions"][0]
+            shutil.rmtree(wt)
+            again = scan.scan(self.home)["sessions"][0]
+        self.assertEqual((again["repo"], again["where"]), (wt, first["where"]))
+        self.assertEqual(first["repo"], wt)
+
+    def test_a_failed_save_keeps_the_scan(self):
+        jsonl(os.path.join(self.home, ".pi/agent/sessions/--x--/2026_pi.jsonl"), omp_entries(self.repo, "pi-1"))
+        with mock.patch.dict(os.environ, HERDR_APP_HOME=os.path.join(self.home, "app")), \
+                mock.patch.object(repos, "save", side_effect=OSError("disk full")), \
+                mock.patch("sys.stderr", new=__import__("io").StringIO()):
+            self.assertEqual(scan.scan(self.home)["sessions"][0]["repo"], self.repo)
 
 
 if __name__ == "__main__":
