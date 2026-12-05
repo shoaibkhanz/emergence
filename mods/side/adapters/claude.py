@@ -2,7 +2,7 @@
 be a shell above it, so the process tree is walked. A side chat is a fresh session (empty screen, original untouched)
 given the conversation as background: `--append-system-prompt-file` with the side-chat instruction, the latest
 compaction summary and the most recent exchanges, plus the path of a plain-text digest of the whole conversation it
-can read when asked about something older. Files, never argv: argv shows in `ps`. Answer-only adds plan mode."""
+can read when asked about something older. Files, never argv: argv shows in `ps`. Always plan mode: a side chat never edits."""
 from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` must not evaluate at import
 
 import glob
@@ -11,12 +11,7 @@ import os
 
 from .chat import carried, digest, recent, write_chat  # noqa: F401 (digest, recent: tests)
 
-NAME = "Claude Code"
 CARRY = ("--model", "--effort")  # the copy talks to the same model; every other flag is dropped
-
-
-def caps() -> dict:
-    return {"locate": "exact", "full": True, "before": None, "answerOnly": "enforced"}
 
 
 def _owner(req: dict, env) -> tuple:
@@ -30,14 +25,11 @@ def _owner(req: dict, env) -> tuple:
 
 
 def locate(req: dict, env) -> dict:
-    p, s = _owner(req, env)
+    _, s = _owner(req, env)
     if not s or not s.get("sessionId"):
         return {"error": {"code": "not-found", "message": "no ~/.claude/sessions/<pid>.json under this pane"}}
-    # The pid file exists from start, the transcript only from the first prompt: before that there is nothing to copy.
-    if not glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{s['sessionId']}.jsonl")):
-        return {"error": {"code": "not-found", "message": "this Claude session has no conversation yet"}}
     return {"session": {"harness": "claude", "id": s["sessionId"], "cwd": s.get("cwd") or req.get("cwd")},
-            "confidence": "exact", "why": f"~/.claude/sessions/{p.pid}.json"}
+            "confidence": "exact"}
 
 
 def entries(lines) -> tuple:
@@ -76,11 +68,10 @@ def copy(req: dict, env) -> dict:
     prog = args[0] if "/" not in args[0] or os.path.exists(args[0]) else "claude"
     sid = req["session"]["id"]
     found = glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{sid}.jsonl"))
-    if not found:
+    if not found:  # the pid file exists from start, the transcript only from the first prompt
         return {"error": {"code": "not-found", "message": "this Claude session has no conversation yet"}}
     with open(found[0], encoding="utf-8") as f:
         es, summary = entries(f)
     bg = write_chat(sid, es, summary, req["dataDir"])
-    mode = ["--permission-mode", "plan"] if req.get("answerOnly") else []
-    argv = [prog, *mode, "--append-system-prompt-file", bg, *carried(args, CARRY)]
-    return {"launch": {"argv": argv, "cwd": req["session"]["cwd"]}, "note": None if req.get("answerOnly") else "can-edit"}
+    argv = [prog, "--permission-mode", "plan", "--append-system-prompt-file", bg, *carried(args, CARRY)]
+    return {"launch": {"argv": argv, "cwd": req["session"]["cwd"]}}

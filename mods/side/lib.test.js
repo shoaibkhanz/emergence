@@ -1,24 +1,22 @@
 import { expect, test } from "bun:test";
-import { harnessOf, decide, noticeFor, tabsOf, started, claim, bannerOf, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
+import { harnessOf, decide, noticeFor, tabsOf, started, claim, BANNER, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
 import { SLOTS, slotView } from "./slots.js";
 
-const installed = { claude: true, opencode: true, codex: true, pi: false, omp: true };
 const supported = ["claude", "opencode"];
 
-test("decide: not an agent, coming, then choose, not installed, off, open", () => {
-  expect(decide(null, {}, installed, supported)).toEqual({ action: "notice", notice: { title: "Side chat works on an agent's pane" } });
-  expect(decide("claude", null, installed, supported)).toEqual({ action: "choose" });
-  expect(decide("opencode", {}, { ...installed, opencode: false }, supported)).toEqual({ action: "notice", notice: { title: "OpenCode isn't installed" } });
-  expect(decide("claude", { claude: false }, installed, supported)).toEqual({
+test("decide: not an agent, coming, then choose, off, open", () => {
+  expect(decide(null, {}, supported)).toEqual({ action: "notice", notice: { title: "Side chat works on an agent's pane" } });
+  expect(decide("claude", null, supported)).toEqual({ action: "choose" });
+  expect(decide("claude", { claude: false }, supported)).toEqual({
     action: "notice",
     notice: { title: "Side sessions are off for Claude Code", body: "Click to choose harnesses", action: { name: "side.harnesses" } },
   });
-  expect(decide("codex", {}, installed, supported)).toEqual({ action: "notice", notice: { title: "Side chat for Codex is coming" } });
+  expect(decide("codex", {}, supported)).toEqual({ action: "notice", notice: { title: "Side chat for Codex is coming" } });
   // No adapter yet: "coming", never "off" (a leftover switch) and never the chooser, which can't help.
-  expect(decide("omp", { omp: false }, installed, supported)).toEqual({ action: "notice", notice: { title: "Side chat for omp is coming" } });
-  expect(decide("omp", null, installed, supported)).toEqual({ action: "notice", notice: { title: "Side chat for omp is coming" } });
-  expect(decide("claude", { claude: true }, installed, supported)).toEqual({ action: "open" });
-  expect(decide("opencode", {}, installed, supported)).toEqual({ action: "open" }); // installed and never switched: on
+  expect(decide("omp", { omp: false }, supported)).toEqual({ action: "notice", notice: { title: "Side chat for omp is coming" } });
+  expect(decide("omp", null, supported)).toEqual({ action: "notice", notice: { title: "Side chat for omp is coming" } });
+  expect(decide("claude", { claude: true }, supported)).toEqual({ action: "open" });
+  expect(decide("opencode", {}, supported)).toEqual({ action: "open" }); // installed and never switched: on
 });
 
 test("harnessOf: the agent's app, else the pane's program", () => {
@@ -32,17 +30,16 @@ test("noticeFor: a guess, a copy that can edit, not found, any other error", () 
   const guess = { v: 1, session: { harness: "opencode", id: "s", cwd: "/w/margo" }, confidence: "guess" };
   expect(noticeFor(guess, "opencode")).toEqual({ title: "Copied the newest OpenCode session in margo" });
   expect(noticeFor({ v: 1, session: { cwd: "/w" }, confidence: "exact" }, "claude")).toBe(null);
-  expect(noticeFor({ v: 1, launch: {}, note: "can-edit" }, "opencode")).toEqual({ title: "This copy can edit files" });
   expect(noticeFor({ v: 1, error: { code: "not-found", message: "x" } }, "claude")).toEqual({ title: "Couldn't find this Claude Code session" });
   expect(noticeFor({ v: 1, error: { code: "copy-failed", message: "HTTP 400" } }, "opencode")).toEqual({ title: "Side chat couldn't start", body: "HTTP 400" });
 });
 
-test("tabsOf: open slots in order, with what was saved about each", () => {
+test("tabsOf: each open slot with the label saved for it", () => {
   expect(SLOTS).toEqual(["side-1", "side-2", "side-3", "side-4", "side-5", "side-6"]);
   const saved = { "side-3": { harness: "claude", label: "Claude Code · herdr-mods" } };
-  expect(tabsOf(["side-3", "side-1"], saved)).toEqual([
-    { slot: "side-1", harness: null, label: "side-1" },
-    { slot: "side-3", harness: "claude", label: "Claude Code · herdr-mods" },
+  expect(tabsOf(["side-1", "side-3"], saved)).toEqual([
+    { slot: "side-1", label: "side-1" },
+    { slot: "side-3", label: "Claude Code · herdr-mods" },
   ]);
 });
 
@@ -83,9 +80,8 @@ test("noticeFor: a guess with no folder doesn't say undefined", () => {
   expect(noticeFor({ v: 1, session: { cwd: null }, confidence: "guess" }, "opencode")).toEqual({ title: "Copied the newest OpenCode session" });
 });
 
-test("bannerOf: one short line, key words first, so a narrow panel never cuts 'nothing here reaches it'", () => {
-  expect(bannerOf({ from: "feat/a-very-long-branch-name", label: "Claude Code · x" })).toBe("Has the agent's conversation · nothing here reaches it");
-  expect(bannerOf(undefined)).toBe("Has the agent's conversation · nothing here reaches it");
+test("BANNER: one short line, key words first, so a narrow panel never cuts 'nothing here reaches it'", () => {
+  expect(BANNER).toBe("Has the agent's conversation · nothing here reaches it");
 });
 
 test("withoutTab: a failed press leaves no pending tab behind (so the panel moves off the idle slot)", () => {

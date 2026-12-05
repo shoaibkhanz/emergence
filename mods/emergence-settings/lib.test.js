@@ -47,10 +47,10 @@ test("side chats: a flip writes only supported harnesses, and side's decide foll
   expect(key).toBe("side.harnesses");
   expect(value).toEqual({ claude: false });
   expect(withoutStale(value, OFFER.supported)).toEqual(value);
-  expect(decide("claude", value, known, OFFER.supported).action).toBe("notice");
-  expect(decide("opencode", value, known, OFFER.supported).action).toBe("open"); // never switched: on, no chooser
+  expect(decide("claude", value, OFFER.supported).action).toBe("notice");
+  expect(decide("opencode", value, OFFER.supported).action).toBe("open"); // never switched: on, no chooser
   const back = row(sections(of({ ...store, "side.harnesses": value }), known), "side.claude").writes[0][1];
-  expect(decide("claude", back, known, OFFER.supported).action).toBe("open");
+  expect(decide("claude", back, OFFER.supported).action).toBe("open");
 });
 
 test("toggles: the rows the keyboard walks, in drawn order", () => {

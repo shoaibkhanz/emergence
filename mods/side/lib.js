@@ -1,21 +1,19 @@
 // Side sessions' decisions, kept pure for bun test: which harness a pane runs, what a key press does, what to tell
 // the person, and the panel's six named terminal slots (layouts/emergence.json: side-slots).
 
-import { SLOTS } from "./slots.js"; // shared/slots.js: slotView there is the sidebar's Side chats rule too
 import { harnessOf as harnessFor } from "./harness.js"; // shared/harness.js
 
 export const NAMES = { claude: "Claude Code", opencode: "OpenCode", codex: "Codex", pi: "pi", omp: "omp" };
 export const harnessOf = (pane, agent) => harnessFor(agent?.app, pane?.program?.key);
 
 // choices: the person's switches (shared "side.harnesses"), null before the first choice; a harness never switched
-// is on. installed: knownAgents() by program key. supported: harnesses with an adapter.
-export function decide(harness, choices, installed, supported) {
+// is on. supported: harnesses with an adapter. A running agent's harness is installed, so there's no install check.
+export function decide(harness, choices, supported) {
   const name = NAMES[harness];
   if (!harness) return { action: "notice", notice: { title: "Side chat works on an agent's pane" } };
   // No adapter yet: say so before anything a switch could change (the chooser shows it as "coming", no switch).
   if (!supported.includes(harness)) return { action: "notice", notice: { title: `Side chat for ${name} is coming` } };
   if (!choices) return { action: "choose" };
-  if (!installed[harness]) return { action: "notice", notice: { title: `${name} isn't installed` } };
   if (choices[harness] === false) {
     // Herdr's palette doesn't list mod commands: clicking the notice is the way back to the switches.
     return { action: "notice", notice: { title: `Side sessions are off for ${name}`, body: "Click to choose harnesses", action: { name: "side.harnesses" } } };
@@ -40,7 +38,6 @@ export function noticeFor(answer, harness) {
     const folder = (answer.session?.cwd ?? "").split("/").filter(Boolean).pop();
     return { title: `Copied the newest ${name} session${folder ? ` in ${folder}` : ""}` };
   }
-  if (answer?.note === "can-edit") return { title: "This copy can edit files" };
   return null;
 }
 
@@ -85,9 +82,8 @@ const STARTING_MS = 10000;
 export const withoutStarting = (view, starting, now) =>
   ({ ...view, missing: view.missing.filter((s) => !(now - (starting[s] ?? -Infinity) < STARTING_MS)) });
 
-// The open slots in order, each with what the panel saved about it (shared "side.tabs").
-export const tabsOf = (open, saved) => SLOTS.filter((s) => open.includes(s))
-  .map((slot) => ({ slot, harness: saved[slot]?.harness ?? null, label: saved[slot]?.label ?? slot }));
+// The open slots (already in slot order: slotView), each with the label the panel saved for it (shared "side.tabs").
+export const tabsOf = (open, saved) => open.map((slot) => ({ slot, label: saved[slot]?.label ?? slot }));
 
 // A tabs object without one slot (a press that failed after its slot was shown, or a tab's ✕).
 export const withoutTab = (tabs, slot) => Object.fromEntries(Object.entries(tabs).filter(([s]) => s !== slot));
@@ -97,4 +93,4 @@ export const withoutTab = (tabs, slot) => Object.fromEntries(Object.entries(tabs
 export const INTRO = "  Side chat · it has this agent's conversation as background, so carry on here. Nothing you type here reaches the agent.";
 // Claude clears the slot's intro line on its first draw, so the banner is the line that stays: short, key words first
 // (which agent is in the tab's label and the sidebar's row; a long branch here would cut "nothing here reaches it").
-export const bannerOf = () => "Has the agent's conversation · nothing here reaches it";
+export const BANNER = "Has the agent's conversation · nothing here reaches it";

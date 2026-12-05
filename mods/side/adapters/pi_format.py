@@ -74,8 +74,8 @@ def session_id(file: str) -> str:
 
 
 def copy(req: dict, env, prog: str, read_only: list[str]) -> dict:
-    """A fresh `prog` session beside the agent with its conversation as background; answer-only adds the read_only
-    flags. --no-session: the side chat saves nothing, so it's never mistaken for the agent's session, and omp's
+    """A fresh `prog` session beside the agent with its conversation as background, limited by
+    the read_only flags. --no-session: the side chat saves nothing, so it's never mistaken for the agent's session, and omp's
     autoResume can't open the agent's file. The model and thinking level come from the session (model_flags), omp's
     --profile from the agent's process (the one running `prog`)."""
     s = req["session"]
@@ -89,7 +89,6 @@ def copy(req: dict, env, prog: str, read_only: list[str]) -> dict:
         return {"error": {"code": "not-found", "message": f"this {prog} session has no conversation yet"}}
     bg = write_chat(s["id"], es, summary, req["dataDir"])
     owner = next((p for p in env.procs(int(req["pid"])) if prog in map(os.path.basename, p.args[:2])), None)
-    tools = read_only if req.get("answerOnly") else []
-    argv = [prog, "--no-session", "--append-system-prompt", bg, *tools, *model_flags(lines),
+    argv = [prog, "--no-session", "--append-system-prompt", bg, *read_only, *model_flags(lines),
             *carried(owner.args if owner else [], CARRY)]
-    return {"launch": {"argv": argv, "cwd": s["cwd"]}, "note": None if req.get("answerOnly") else "can-edit"}
+    return {"launch": {"argv": argv, "cwd": s["cwd"]}}
