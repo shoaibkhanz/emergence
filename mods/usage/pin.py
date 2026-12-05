@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 
 DAY = 86400
 HOUR_MS = 3600 * 1000
@@ -39,24 +40,31 @@ def pin_entry(e, commits):
 
 
 def pin(entries_by_dir):
-    """New entries per folder, each with "resolved". One git call per folder that still has work to do."""
-    result = {}
+    """New entries per folder, each with "resolved": checked against a git listing that answered (an entry git can't
+    place keeps its sha, even None: never guessed), or needing no check. A folder that is gone, not a repo, or whose
+    git call fails or times out stays unresolved and is tried again next scan. One git call per folder with work."""
+    result, work = {}, {}
     for folder, entries in entries_by_dir.items():
         out = [dict(e) for e in entries]
-        todo = [i for i, e in enumerate(out) if not e.get("resolved")]
-        for i in todo:
-            e = out[i]
-            if e.get("ok") is False or len(e.get("sha") or "") == 40:
+        for i, e in enumerate(out):
+            if not e.get("resolved") and (e.get("ok") is False or len(e.get("sha") or "") == 40):
                 out[i] = {**e, "resolved": True}  # no commit made / already complete: git has nothing to add
-        todo = [i for i in todo if not out[i].get("resolved") and out[i].get("t") is not None]
+        todo = [i for i, e in enumerate(out) if not e.get("resolved") and e.get("t") is not None]
         if todo and os.path.isdir(folder):
-            ts = [out[i]["t"] for i in todo]
-            commits = listing(folder, min(ts), max(ts))
-            if commits is not None:
-                for i in todo:
-                    out[i] = pin_entry(out[i], commits)
-        result[folder] = [{**e, "resolved": bool(e.get("resolved"))} for e in out]
-    return result
+            work[folder] = todo
+        result[folder] = out
+
+    def ask(folder):
+        ts = [result[folder][i]["t"] for i in work[folder]]
+        return listing(folder, min(ts), max(ts))
+
+    with ThreadPoolExecutor(8) as ex:
+        listings = dict(zip(work, ex.map(ask, work)))
+    for folder, commits in listings.items():
+        if commits is not None:
+            for i in work[folder]:
+                result[folder][i] = {**pin_entry(result[folder][i], commits), "resolved": True}
+    return {f: [{**e, "resolved": bool(e.get("resolved"))} for e in out] for f, out in result.items()}
 
 
 def pin_cache(cache):

@@ -559,7 +559,7 @@ def save_cache(path, files):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w") as f:
-        json.dump({"v": CACHE_VERSION, "files": files}, f, separators=(",", ":"))
+        f.write(json.dumps({"v": CACHE_VERSION, "files": files}, separators=(",", ":")))
     os.replace(tmp, path)
 
 
@@ -661,7 +661,7 @@ def scan(home):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--home", default=os.path.expanduser("~"), help="replaces ~ for all sources (tests)")
-    json.dump(scan(ap.parse_args().home), sys.stdout, separators=(",", ":"))
+    sys.stdout.write(json.dumps(scan(ap.parse_args().home), separators=(",", ":")))
 
 
 if __name__ == "__main__":

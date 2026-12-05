@@ -192,6 +192,7 @@ def pr_links(output, git_op):
     return list(seen.values())
 
 
+RESULT_ID = re.compile(rb'"(?:tool_use_id|call_id|toolCallId)"\s*:\s*"([^"\\]+)"')  # Claude, Codex, omp
 PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
 
 
@@ -200,7 +201,7 @@ class Log:
     changes nothing; a call whose result never came stays in with ok None."""
 
     def __init__(self):
-        self.calls, self.results = {}, {}
+        self.calls, self.results, self.waiting = {}, {}, set()
 
     def call(self, cid, cmd, cwd, t):
         """Note a tool call's command; only a `git commit` or `gh pr create` is kept."""
@@ -212,14 +213,16 @@ class Log:
             for c in calls:
                 c["dir"] = c["dir"] or cwd  # the commit ran there when the command doesn't say otherwise
             self.calls[cid] = {"calls": calls, "pr": pr, "t": t}
+            self.waiting.add(cid)
 
     def waits(self, line):
-        """True when a raw (bytes) line may be the result of a call noted so far."""
-        return any(cid.encode() in line for cid in self.calls if isinstance(cid, str))
+        """True when a raw (bytes) line names the id of a call noted so far that has no result yet."""
+        return bool(self.waiting) and any(m.decode("utf-8", "replace") in self.waiting for m in RESULT_ID.findall(line))
 
     def result(self, cid, output, err, git_op=None):
         """The result of call cid; git_op is Claude's toolUseResult.gitOperation."""
         if isinstance(cid, str) and cid in self.calls:
+            self.waiting.discard(cid)
             self.results[cid] = (output, bool(err), git_op if isinstance(git_op, dict) else {})
 
     def into(self, r):

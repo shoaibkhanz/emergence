@@ -667,7 +667,7 @@ class PinTest(unittest.TestCase):
     def test_unknown_short_sha_kept(self):
         self.commit("one")
         [e] = self.run_pin(self.entry(sha="deadbee"))
-        self.assertEqual((e["sha"], e["resolved"]), ("deadbee", False))
+        self.assertEqual((e["sha"], e["resolved"]), ("deadbee", True))
 
     def test_subject_match_in_span(self):
         full = self.commit("fix: x")
@@ -678,13 +678,13 @@ class PinTest(unittest.TestCase):
     def test_subject_outside_hour_not_pinned(self):
         self.commit("fix: x")
         [e] = self.run_pin(self.entry(s="fix: x", t=(self.T0 + 7200) * 1000))
-        self.assertEqual((e["sha"], e["resolved"]), (None, False))
+        self.assertEqual((e["sha"], e["resolved"]), (None, True))
 
     def test_same_subject_twice_stays_none(self):
         self.commit("fix: x")
         self.commit("fix: x", 60)
         [e] = self.run_pin(self.entry(s="fix: x"))
-        self.assertEqual((e["sha"], e["resolved"]), (None, False))
+        self.assertEqual((e["sha"], e["resolved"]), (None, True))
 
     def test_deleted_branch_still_pinned(self):
         self.commit("base")
@@ -719,6 +719,14 @@ class PinTest(unittest.TestCase):
             again = self.run_pin(*first)
         run.assert_not_called()
         self.assertEqual(again, first)
+
+    def test_second_run_costs_no_git_call_even_when_sha_stayed_none(self):
+        self.commit("fix: x")
+        first = self.run_pin(self.entry(s="no such subject"))
+        self.assertEqual((first[0]["sha"], first[0]["resolved"]), (None, True))
+        with mock.patch("pin.subprocess.run") as run:
+            self.run_pin(*first)
+        run.assert_not_called()
 
     def test_one_git_call_per_folder_and_inputs_untouched(self):
         self.commit("a")
