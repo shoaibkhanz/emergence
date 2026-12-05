@@ -12,7 +12,8 @@ import { isMergeCheck } from "./git-read.js";
 import { sidebarHidden } from "./keyboard.js";
 import { OVER } from "./keyboard-lib.js";
 import { card } from "./card.js";
-import { hoverKey, isOutside, hasRoom, agentIn, agentTask, CARD_GAP } from "./lib.js";
+import { hoverKey, isOutside, hasRoom, agentIn, CARD_GAP } from "./lib.js";
+import { taskOf } from "./task.js"; // shared/task.js
 
 const READ_AFTER = 150, OPEN_AFTER = 400; // how long the pointer has been on the row (ms)
 const KEEP = 10000; // how long an answer is used, a failed one too (ms)
@@ -90,7 +91,7 @@ export const hover = {
     const worktrees = [...Object.entries(this.trees).flatMap(([repo, { list }]) => list.map((wt) => [JSON.parse(repo)[0], wt.path])),
       ...Object.values(this.git).filter(Boolean).map((g) => [JSON.parse(g.repo)[0], g.top])];
     const sp = spaces(), a = agentIn(h.key, worktrees, { agents: agents(), panes: panes(), spaces: sp });
-    const agent = a && { task: agentTask(a, sp.flatMap((s) => s.tabs ?? []).find((tab) => tab.id === a.tab), shared("tabs.auto")) };
+    const agent = a && { task: taskOf(a, sp.flatMap((s) => s.tabs ?? []).find((tab) => tab.id === a.tab), shared("tabs.auto")) };
     return card(cardParts({ ...h.answer.facts, agent }, Date.now()), t, logo(a?.program, t));
   },
 

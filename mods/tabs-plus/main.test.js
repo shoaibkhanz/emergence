@@ -4,7 +4,7 @@ import { test, expect, beforeEach, afterEach, describe } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
 import { byId, inside, val, words } from "../sidebar-setup.js";
 import { OVER } from "./keyboard-lib.js";
-import { taskOf } from "../inbox/lib.js";
+import { taskOf } from "../inbox/task.js";
 const { default: Tabs } = await import("./main.js");
 
 // saved: what shared()/setShared() use. calls: every run() as [name] or [name, args]. orders: every setAgentOrder().

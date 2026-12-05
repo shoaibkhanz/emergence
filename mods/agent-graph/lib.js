@@ -7,11 +7,7 @@ const rank = (s) => RANK[s] ?? 3;
 const byRank = (a, b) => a.rank - b.rank || (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name);
 const tail = (p, n = 1) => (p ?? "").split("/").filter(Boolean).slice(-n).join("/") || "/";
 
-// A terminal title without its harness marks: leading status glyphs and a short prompt or name before
-// one (pi's "π > ", "π ⁂"), then private-use glyphs (nerd-font icons) anywhere.
-export const cleanTitle = (s) =>
-  (s ?? "").replace(/^(?:[^\p{L}\p{N}\p{Ps}~/]+|\p{L}{1,2}\s*>\s*|\p{L}{1,2}\s+(?=[\p{S}\p{Co}\u2042]))+/u, "")
-    .replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim();
+export { cleanTitle } from "./task.js"; // shared/task.js
 
 // `git rev-parse --path-format=absolute --show-toplevel --git-common-dir --abbrev-ref HEAD` -> facts.
 // git facts for a folder that no longer exists (a deleted worktree): its terminals draw no card.
