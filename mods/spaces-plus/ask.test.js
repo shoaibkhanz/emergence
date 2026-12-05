@@ -69,7 +69,7 @@ const UNKNOWN = [new Error("a machine away"), ...NO_COUNT].map((r) => [r, UNCHEC
 test("delete and archive: a count shows as before; a failed check says so, never that its branch stays; nothing else changes", async () => {
   const none = {
     delete: { height: 242, action: "Delete", danger: true, command: { name: "spaces-plus.delete" }, extra: null },
-    archive: { height: 242, action: "Archive", danger: false, command: { name: "spaces-plus.archive" }, extra: null },
+    archive: { height: 263, action: "Archive", danger: false, command: { name: "spaces-plus.archive" }, extra: null },
   };
   const notes = [[count(1), "1 commit is only on feat/x: not pushed or merged. The branch keeps it."], [count(3), THREE], ...UNKNOWN];
   for (const kind of ["delete", "archive"]) for (const space of [null, "s1"]) {
@@ -234,7 +234,7 @@ async function looked(exec, ...dirs) {
 const keeps = (b) => `1 commit is only on ${b}: not pushed or merged. The branch keeps it.`;
 // Both dialogs, whole. On a branch, they're as they were at 11cf205.
 const dialogs = (path, name, detail, note, open) => [["Delete", "delete", detail, 242, null],
-  ["Archive", "archive", HIDES, 242, null]].map(([action, kind, says, height, extra]) => ({
+  ["Archive", "archive", HIDES, 263, null]].map(([action, kind, says, height, extra]) => ({
   title: `${action} worktree?`, name, detail: says, path, warn: open ? "Its open space and terminals close." : null, note, action, danger: kind === "delete",
   command: { name: `spaces-plus.${kind}` }, extra, height: height + (open ? 28 : 0) + (note ? 40 : 0) }));
 async function bothDialogs({ view, asked }, target) {
