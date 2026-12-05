@@ -21,6 +21,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
 
 from commits import Log, commit_calls
+from pin import pin_cache
 
 CACHE_VERSION = 7  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -614,6 +615,7 @@ def scan(home):
             seen.update(k for k, e in cache.items() if any(r["h"] == name for r in e["r"]))  # keep its sessions
     # keep vanished sources (pruned history); drop entries whose source still exists but was not seen
     cache = {k: v for k, v in cache.items() if k in seen or not os.path.exists(k.split("#")[0])}
+    cache = pin_cache(cache)  # SHAs, while git still has them
     save_cache(cache_path, cache)
 
     # forks copy Claude sub-agent transcripts verbatim into the new session's folder: keep one per id

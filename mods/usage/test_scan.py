@@ -606,5 +606,113 @@ class CommittedGitFolderTest(unittest.TestCase):
         self.assertEqual(programs_run(read), {"ran": [], "refused": ["show"]})
 
 
+import pin  # noqa: E402
+
+
+class PinTest(unittest.TestCase):
+    T0 = 1_700_000_000  # seconds
+
+    def setUp(self):
+        self.d = os.path.realpath(tempfile.mkdtemp())
+        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@x", "GIT_COMMITTER_NAME": "a",
+                    "GIT_COMMITTER_EMAIL": "a@x"}
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *a, **env):
+        return subprocess.run(["git", *a], cwd=self.d, env={**self.env, **env}, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, subject, dt=0):
+        when = f"{self.T0 + dt} +0000"
+        self.git("commit", "-q", "--allow-empty", "-m", subject, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+        return self.git("rev-parse", "HEAD")
+
+    def entry(self, **kw):
+        return {"s": None, "amend": False, "dir": self.d, "t": self.T0 * 1000, "sha": None,
+                "branch": None, "ok": True, "err": None, **kw}
+
+    def run_pin(self, *entries):
+        return pin.pin({self.d: list(entries)})[self.d]
+
+    def test_short_sha_expands(self):
+        full = self.commit("one")
+        [e] = self.run_pin(self.entry(sha=full[:7]))
+        self.assertEqual((e["sha"], e["resolved"]), (full, True))
+
+    def test_unknown_short_sha_kept(self):
+        self.commit("one")
+        [e] = self.run_pin(self.entry(sha="deadbee"))
+        self.assertEqual((e["sha"], e["resolved"]), ("deadbee", False))
+
+    def test_subject_match_in_span(self):
+        full = self.commit("fix: x")
+        self.commit("other", 10)
+        [e] = self.run_pin(self.entry(s="fix: x", t=(self.T0 + 600) * 1000))
+        self.assertEqual((e["sha"], e["resolved"]), (full, True))
+
+    def test_subject_outside_hour_not_pinned(self):
+        self.commit("fix: x")
+        [e] = self.run_pin(self.entry(s="fix: x", t=(self.T0 + 7200) * 1000))
+        self.assertEqual((e["sha"], e["resolved"]), (None, False))
+
+    def test_same_subject_twice_stays_none(self):
+        self.commit("fix: x")
+        self.commit("fix: x", 60)
+        [e] = self.run_pin(self.entry(s="fix: x"))
+        self.assertEqual((e["sha"], e["resolved"]), (None, False))
+
+    def test_deleted_branch_still_pinned(self):
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "tmp")
+        full = self.commit("on tmp", 5)
+        self.git("checkout", "-q", "main")
+        self.git("branch", "-D", "tmp")
+        by_sha, by_subject = self.run_pin(self.entry(sha=full[:7]), self.entry(s="on tmp"))
+        self.assertEqual((by_sha["sha"], by_subject["sha"]), (full, full))
+
+    def test_not_ok_entry_never_pinned(self):
+        self.commit("fix: x")
+        [e] = self.run_pin(self.entry(s="fix: x", ok=False))
+        self.assertEqual((e["sha"], e["resolved"]), (None, True))
+
+    def test_folder_gone_unchanged(self):
+        gone = os.path.join(self.d, "nope")
+        with mock.patch("pin.subprocess.run") as run:
+            [e] = pin.pin({gone: [self.entry(dir=gone, s="x")]})[gone]
+        run.assert_not_called()
+        self.assertEqual((e["sha"], e["resolved"]), (None, False))
+
+    def test_not_a_repo_unchanged(self):
+        plain = tempfile.mkdtemp()
+        [e] = pin.pin({plain: [self.entry(dir=plain, s="x")]})[plain]
+        self.assertEqual((e["sha"], e["resolved"]), (None, False))
+
+    def test_resolved_entries_cost_no_git_call(self):
+        full = self.commit("one")
+        first = self.run_pin(self.entry(sha=full[:7]))
+        with mock.patch("pin.subprocess.run") as run:
+            again = self.run_pin(*first)
+        run.assert_not_called()
+        self.assertEqual(again, first)
+
+    def test_one_git_call_per_folder_and_inputs_untouched(self):
+        self.commit("a")
+        es = [self.entry(s="a"), self.entry(s="b")]
+        before = [dict(e) for e in es]
+        with mock.patch("pin.subprocess.run", wraps=subprocess.run) as run:
+            self.run_pin(*es)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(es, before)
+
+    def test_pin_cache_puts_entries_back(self):
+        full = self.commit("one")
+        rec = {"id": "s", "commitLog": [self.entry(sha=full[:7])]}
+        cache = {"k": {"r": [rec]}}
+        new = pin.pin_cache(cache)
+        self.assertEqual(new["k"]["r"][0]["commitLog"][0]["sha"], full)
+        self.assertIsNone(cache["k"]["r"][0]["commitLog"][0].get("resolved"))
+
+
 if __name__ == "__main__":
     unittest.main()

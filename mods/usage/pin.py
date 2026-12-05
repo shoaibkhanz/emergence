@@ -1,0 +1,79 @@
+"""Pin each agent commit's full SHA while git can still find it (reflog keeps deleted branches a while)."""
+from __future__ import annotations
+
+import os
+import subprocess
+
+DAY = 86400
+HOUR_MS = 3600 * 1000
+GIT_TIMEOUT = 5
+
+
+def listing(folder, lo_ms, hi_ms):
+    """{full sha: (commit time ms, subject)} for commits near the window, or None when git can't say."""
+    cmd = ["git", "log", "--all", "--reflog", "--format=%H%x00%ct%x00%s",
+           f"--since={lo_ms // 1000 - DAY}", f"--until={hi_ms // 1000 + DAY}"]
+    try:
+        p = subprocess.run(cmd, cwd=folder, capture_output=True, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if p.returncode != 0:
+        return None
+    out = {}
+    for line in p.stdout.decode("utf-8", errors="replace").splitlines():
+        parts = line.split("\0", 2)
+        if len(parts) == 3 and parts[1].isdigit():
+            out[parts[0]] = (int(parts[1]) * 1000, parts[2])
+    return out
+
+
+def pin_entry(e, commits):
+    sha = e.get("sha")
+    if sha:
+        hits = [h for h in commits if h.startswith(sha.lower())]
+        return {**e, "sha": hits[0], "resolved": True} if len(hits) == 1 else {**e, "resolved": False}
+    t = e.get("t")
+    hits = [h for h, (ct, s) in commits.items()
+            if e.get("s") is not None and s == e["s"] and t is not None and abs(ct - t) <= HOUR_MS]
+    return {**e, "sha": hits[0], "resolved": True} if len(hits) == 1 else {**e, "resolved": False}
+
+
+def pin(entries_by_dir):
+    """New entries per folder, each with "resolved". One git call per folder that still has work to do."""
+    result = {}
+    for folder, entries in entries_by_dir.items():
+        out = [dict(e) for e in entries]
+        todo = [i for i, e in enumerate(out) if not e.get("resolved")]
+        for i in todo:
+            e = out[i]
+            if e.get("ok") is False or len(e.get("sha") or "") == 40:
+                out[i] = {**e, "resolved": True}  # no commit made / already complete: git has nothing to add
+        todo = [i for i in todo if not out[i].get("resolved") and out[i].get("t") is not None]
+        if todo and os.path.isdir(folder):
+            ts = [out[i]["t"] for i in todo]
+            commits = listing(folder, min(ts), max(ts))
+            if commits is not None:
+                for i in todo:
+                    out[i] = pin_entry(out[i], commits)
+        result[folder] = [{**e, "resolved": bool(e.get("resolved"))} for e in out]
+    return result
+
+
+def pin_cache(cache):
+    """The cache with every record's unresolved commitLog entries pinned (new dicts; input untouched)."""
+    where, by_dir = [], {}
+    for k, e in cache.items():
+        for ri, r in enumerate(e["r"]):
+            for ei, c in enumerate(r.get("commitLog") or []):
+                if not c.get("resolved") and c.get("dir"):
+                    where.append((k, ri, ei, c["dir"], len(by_dir.setdefault(c["dir"], []))))
+                    by_dir[c["dir"]].append(c)
+    pinned = pin(by_dir)
+    new = dict(cache)
+    for k, ri, ei, d, n in where:
+        e = new[k] = dict(new[k])
+        e["r"] = list(e["r"])
+        r = e["r"][ri] = dict(e["r"][ri])
+        r["commitLog"] = list(r["commitLog"])
+        r["commitLog"][ei] = pinned[d][n]
+    return new
