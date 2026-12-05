@@ -8,6 +8,7 @@
 // forge's lookup, for Open and the pull requests' labels, is a task of its own (forgeWake).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
+import { shared, setShared } from "herdr";
 import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete } from "./changes-lib.js";
 import { diffPane } from "./diff-view.js";
 import { findForge } from "./find-forge.js";
@@ -19,6 +20,7 @@ import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS, remember } from "./log-live
 import { DETAILS, ask, asStored, failure } from "./log-read.js";
 import { git as runGit, reason } from "./ui.js";
 
+const MESSAGE = "pr-review.log-message"; // the picked commit's message open over its changes (true), else one line
 const NAMES = 6; // branches named, and co-authors
 const NO_LIST = "GitHub or GitLab didn't answer. Refresh to ask again."; // the open pull requests
 const MAX_TEXT = 2000000; // characters of a diff that are drawn
@@ -271,13 +273,15 @@ export const detailView = {
     if (!info) return box.child(this.quiet(t, "Loading the commit…"));
     if (!info.views) return box.child(this.quiet(t, shown(info.error), this.button(t, "log-detail-retry", "Try again", (cx) => this.detailAgain(d.infos, key, cx))));
     const view = this.detailView(want, info);
-    return box.when(head, (el) => el.child(this.detailHead(t, want, info)))
+    return box.when(head, (el) => el.child(this.detailHead(t, want, info, part)))
       .when(part !== "head" && part !== "file", (el) => el.child(this.detailTabs(t, want, info, view)))
       .when(part !== "head", (el) => el.child(this.detailDiff(t, view, d.views.get(view.key), part)));
   },
 
   // Its message, ID and branches, and what can be done with it. Copy and Open call Herdr only when they're pressed.
-  detailHead(t, { repo, row }, info) {
+  // Over the changes it's one line (subject, ID, buttons) until the chevron or the subject opens the rest, for every
+  // repo (shared MESSAGE); beside the log ("head") it has its own column and is always open.
+  detailHead(t, { repo, row }, info, part) {
     const [subject, ...rest] = info.message.slice(0, SHOWN).split("\n"), body = rest.join("\n").trim();
     const forge = this.logDetails.forges.get(repo), url = forge?.api?.commitUrl(forge.info, row.oid) ?? null;
     const on = info.names.length ? `On ${info.names.map(shown).join(", ")}${info.more ? ` and ${info.more} more` : ""}` : "On no branch";
@@ -285,18 +289,21 @@ export const detailView = {
     const names = info.names.map(shown), bits = names.length ? [...names.map((n, i) => `${i ? "" : "On "}${n}${i < names.length - 1 ? "," : ""}`), ...(info.more ? [`and ${info.more} more`] : [])] : ["On no branch"];
     const co = row.coAuthors ?? [], named = co.slice(0, NAMES).map((value) => shown(value.split("<", 1)[0].trim() || value)); // a name, else its email
     const by = `${shown(row.author)}${co.length ? ` with ${named.join(", ")}${co.length > NAMES ? ` and ${co.length - NAMES} more` : ""}` : ""}`;
+    const fold = part !== "head", open = !fold || shared(MESSAGE) === true, flip = (cx) => { setShared(MESSAGE, !open); cx.notify(); };
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
       .child(h_flex().flex_none().gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().font_medium().child(shown(subject) || "No message"))
+        .child(div().id("log-subject").flex_1().min_w(0).truncate().font_medium().when(fold, (el) => el.cursor_pointer().on_click((_e, cx) => flip(cx)))
+          .child(shown(subject) || "No message"))
         .child(div().flex_none().text_size(12).text_color(t.dim).child(row.oid.slice(0, 7)))
         .child(this.iconBtn("log-copy", "copy", "Copy the commit's ID", (cx) => cx.write_to_clipboard(row.oid)))
         .when(Boolean(url), (el) => el.child(this.iconBtn("log-open", "external-link", "Open on the web", (cx) => cx.open_url(url))))
-        .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx))))
-      .when(Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
+        .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx)))
+        .when(fold, (el) => el.child(this.iconBtn("log-more", open ? "chevron-up" : "chevron-down", open ? "Hide the message" : "Show the message", flip))))
+      .when(open && Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
-      .child(div().id("log-by").flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(by))
-      .child(h_flex().id("log-on").flex_none().min_w(0).max_h(48).overflow_hidden().flex_wrap().gap_x(4).text_size(12).line_height("16px").text_color(t.dim).tooltip(on) // three lines
-        .children(bits.map((bit) => div().min_w(0).truncate().child(bit))));
+      .when(open, (el) => el.child(div().id("log-by").flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(by)))
+      .when(open, (el) => el.child(h_flex().id("log-on").flex_none().min_w(0).max_h(48).overflow_hidden().flex_wrap().gap_x(4).text_size(12).line_height("16px").text_color(t.dim).tooltip(on) // three lines
+        .children(bits.map((bit) => div().min_w(0).truncate().child(bit)))));
   },
 
   detailTabs(t, want, info, view) {

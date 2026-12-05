@@ -39,6 +39,19 @@ test("nothing is read for the commit the log picks by itself; a person's pick sh
   expect([READ.every((option, i) => diff[i] === option), diff.slice(-3)]).toEqual([true, [ID(3), ID(2), "--"]]);
 });
 
+test("over its changes the message is one line until the chevron or its subject opens it, and it stays open for every repo", async () => {
+  await open();
+  delete w.saved["pr-review.log-message"]; // as a new person has it
+  await click(ID(2));
+  const parts = () => ["log-message", "log-by", "log-on"].map((id) => Boolean(byId(draw(), id)));
+  expect([detail().includes("Subject line"), parts(), Boolean(byId(draw(), "log-copy")), Boolean(byId(draw(), "a.js") ?? detail().includes("a.js"))])
+    .toEqual([true, [false, false, false], true, true]);
+  val(byId(draw(), "log-more"), "on_click")(null, cx);
+  expect([w.saved["pr-review.log-message"], parts()]).toEqual([true, [true, true, true]]);
+  val(byId(draw(), "log-subject"), "on_click")(null, cx);
+  expect([w.saved["pr-review.log-message"], parts()]).toEqual([false, [false, false, false]]);
+});
+
 // Only the message's body may give way: its subject, author and branches keep their height.
 test("with a message body, the head's other lines never shrink, and the body scrolls under 160 px", async () => {
   await open();
