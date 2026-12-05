@@ -100,7 +100,7 @@ def _cd(base, to):
         return None
     if to.startswith("/"):
         return posixpath.normpath(to)
-    return posixpath.normpath(posixpath.join(base, to)) if base else None
+    return posixpath.normpath(posixpath.join(base, to)) if isinstance(base, str) and base else None
 
 
 def _paragraph(text):
@@ -259,12 +259,12 @@ class Log:
         """Note a tool call's command; only a `git commit` or `gh pr create` is kept."""
         if not isinstance(cid, str) or not cid:  # a malformed line must not crash or merge calls
             return
+        cwd = cwd if isinstance(cwd, str) else None  # a malformed cwd or workdir is no folder
         calls = commit_calls(cmd, cwd)
         text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")
         pr = "pr" in text and bool(PR_CREATE.search(text))
         if (calls or pr) and cid not in self.calls:
-            for c in calls:
-                c["dir"] = c["dir"] or cwd  # the commit ran there when the command doesn't say otherwise
+            calls = [{**c, "dir": c["dir"] or cwd} for c in calls]  # it ran there when the command doesn't say otherwise
             self.calls[cid] = {"calls": calls, "pr": pr, "t": t}
             self.waiting.add(cid)
 

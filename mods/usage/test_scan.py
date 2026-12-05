@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from datetime import datetime, timezone
@@ -272,6 +273,12 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(ids.count("c1"), 1)
         c = self.by_id()["c1"]
         self.assertEqual((c["tok"], c["tin"], c["req"]), (120, None, 0))
+
+    def test_failing_pin_keeps_the_scan(self):  # I2
+        with mock.patch.object(scan, "pin_cache", side_effect=RuntimeError("boom")), mock.patch("sys.stderr") as err:
+            r = self.by_id()
+        self.assertIn("uuid-1", r)
+        self.assertIn("usage scan: pin: RuntimeError: boom", "".join(str(c.args[0]) for c in err.write.call_args_list))
 
     def test_failing_harness_keeps_cached_sessions(self):
         self.by_id()
@@ -562,6 +569,21 @@ class CommitLogTest(unittest.TestCase):
         log.into(r)
         self.assertEqual((r["commitLog"], r["prs"]), ([], []))
 
+    def test_odd_cwd_is_no_folder(self):  # I2: a malformed cwd or workdir must not crash the scan
+        for cwd in ({"a": 1}, ["/w"], 5):
+            log = scan.Log()
+            log.call("c", "cd sub && git commit -m x", cwd, 1)
+            log.call("d", "git commit -m y", cwd, 2)
+            r = {}
+            log.into(r)
+            self.assertEqual([e["dir"] for e in r["commitLog"]], [None, None], cwd)
+        self.assertIsNone(commits._cd({"a": 1}, "sub"))
+        path = os.path.join(self.d, "r.jsonl")
+        jsonl(path, [{"timestamp": iso(T + 1), "type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": "c1",
+                      "arguments": json.dumps({"command": ["bash", "-lc", "cd sub && git commit -m x"], "workdir": {"a": 1}})}}])
+        r = scan.codex_record(("c9", T * 1000, (T + 9) * 1000, "cli", "gpt", None, 5, "/cwd"), path)[0]
+        self.assertEqual(([e["dir"] for e in r["commitLog"]], r["commits"]), ([None], 1))
+
     def test_pi(self):
         m = lambda sec, x: {"type": "message", "id": "x", "timestamp": iso(sec), "message": x}
         path = os.path.join(self.d, "s.jsonl")
@@ -665,6 +687,12 @@ class CommittedGitFolderTest(unittest.TestCase):
         self.assertEqual(programs_run(read, True), {"ran": ["show"], "refused": []})
         self.assertEqual(programs_run(read), {"ran": [], "refused": ["show"]})
 
+    def test_pin_lists_commits_without_running_its_programs(self) -> None:
+        now = int(time.time() * 1000)
+        read = lambda kit: pin.pin({kit: [{"s": "one", "dir": kit, "t": now, "sha": None, "ok": True}]})
+        self.assertEqual(programs_run(read, True), {"ran": ["log"], "refused": []})
+        self.assertEqual(programs_run(read), {"ran": [], "refused": ["log"]})
+
 
 import pin  # noqa: E402
 
@@ -699,6 +727,11 @@ class PinTest(unittest.TestCase):
         full = self.commit("one")
         [e] = self.run_pin(self.entry(sha=full[:7]))
         self.assertEqual((e["sha"], e["resolved"]), (full, True))
+
+    def test_odd_sha_is_no_sha(self):  # I2
+        full = self.commit("one")
+        a, b = self.run_pin(self.entry(sha=1234567, s="one"), self.entry(sha=["x"] * 40))
+        self.assertEqual((a["sha"], a["resolved"], b["resolved"]), (full, True, True))
 
     def test_unknown_short_sha_kept(self):
         self.commit("one")

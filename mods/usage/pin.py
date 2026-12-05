@@ -5,6 +5,8 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
+from output import SAFE_GIT  # a repo's committed Git folder runs none of its author's programs
+
 DAY = 86400
 HOUR_MS = 3600 * 1000
 GIT_TIMEOUT = 5
@@ -12,24 +14,30 @@ GIT_TIMEOUT = 5
 
 def listing(folder, lo_ms, hi_ms):
     """{full sha: (commit time ms, subject)} for commits near the window, or None when git can't say."""
-    cmd = ["git", "log", "--all", "--reflog", "--format=%H%x00%ct%x00%s",
+    cmd = [*SAFE_GIT, "log", "--all", "--reflog", "--format=%H%x00%ct%x00%s",
            f"--since={lo_ms // 1000 - DAY}", f"--until={hi_ms // 1000 + DAY}"]
     try:
-        p = subprocess.run(cmd, cwd=folder, capture_output=True, timeout=GIT_TIMEOUT)
+        p = subprocess.run(cmd, cwd=folder, capture_output=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
     if p.returncode != 0:
         return None
     out = {}
-    for line in p.stdout.decode("utf-8", errors="replace").splitlines():
+    for line in p.stdout.splitlines():
         parts = line.split("\0", 2)
         if len(parts) == 3 and parts[1].isdigit():
             out[parts[0]] = (int(parts[1]) * 1000, parts[2])
     return out
 
 
-def pin_entry(e, commits):
+def _sha(e):
+    """An entry's sha; anything but a string (a malformed record) is none."""
     sha = e.get("sha")
+    return sha if isinstance(sha, str) else None
+
+
+def pin_entry(e, commits):
+    sha = _sha(e)
     if sha:
         hits = [h for h in commits if h.startswith(sha.lower())]
         return {**e, "sha": hits[0], "resolved": True} if len(hits) == 1 else {**e, "resolved": False}
@@ -47,7 +55,7 @@ def pin(entries_by_dir):
     for folder, entries in entries_by_dir.items():
         out = [dict(e) for e in entries]
         for i, e in enumerate(out):
-            if not e.get("resolved") and (e.get("ok") is False or len(e.get("sha") or "") == 40):
+            if not e.get("resolved") and (e.get("ok") is False or len(_sha(e) or "") == 40):
                 out[i] = {**e, "resolved": True}  # no commit made / already complete: git has nothing to add
         todo = [i for i, e in enumerate(out) if not e.get("resolved") and e.get("t") is not None]
         if todo and os.path.isdir(folder):

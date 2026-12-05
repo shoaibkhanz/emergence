@@ -622,7 +622,10 @@ def scan(home):
             seen.update(k for k, e in cache.items() if any(r["h"] == name for r in e["r"]))  # keep its sessions
     # keep vanished sources (pruned history); drop entries whose source still exists but was not seen
     cache = {k: v for k, v in cache.items() if k in seen or not os.path.exists(k.split("#")[0])}
-    cache = pin_cache(cache)  # SHAs, while git still has them
+    try:
+        cache = pin_cache(cache)  # SHAs, while git still has them
+    except Exception as ex:  # unpinned entries are tried again next scan
+        print(f"usage scan: pin: {type(ex).__name__}: {ex}", file=sys.stderr)
     save_cache(cache_path, cache)
 
     # forks copy Claude sub-agent transcripts verbatim into the new session's folder: keep one per id

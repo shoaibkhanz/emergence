@@ -321,7 +321,7 @@ folder. Git run there uses the author's committed config, so some commands run t
 fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
 ahead/behind and branch reads, Jump's branch dates, `status` and the "commits only here" check before a delete or
 archive (Spaces and the bulk delete), the branch that both read before them, the graph's ahead/behind and
-`subagents.py`'s `status`, and `output.py`'s `log` and `show`.
+`subagents.py`'s `status`, `output.py`'s `log` and `show`, and Usage's `pin.py` `log`.
 
 The other commands don't have it, because they ran nothing:
 - **The committed tests** (`shared/hostile_repo.py`) run the protected commands, and the `rev-parse`,
