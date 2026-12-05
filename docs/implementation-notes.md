@@ -696,6 +696,9 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   outside the window). Only dragged sizes are kept, in shared `pr-review.log-sizes`, merged with what's there, so a
   panel never undoes a window's. Layouts still change at the defaults' widths (1,184 and 1,100 px), so a drag never
   changes the layout.
+- **The picked commit's message** over its changes is one line (subject, short ID, Copy, Open, Compare, a chevron) until
+  the chevron or the subject opens the body, author and branches; open or not is kept for every repo in shared
+  `pr-review.log-message`. Beside the log (a window's three columns) it has its own column and is always open.
 - **How it reads Git** (`log-read.js`). Every command starts with `READ`, as Changes' do, then `--no-replace-objects`, so
   it shows what's stored, not what `git replace` puts in its place. (A grafts file still counts: no option turns it off.)
   - The log is `git log -z --topo-order --decorate=full` with one format (`LOG_FORMAT`: ID, parents, author, dates,

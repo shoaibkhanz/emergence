@@ -74,7 +74,9 @@ export async function logExec(args, options, program) {
 // The names of the log's reads since the nth command, or each with what else it was run with.
 export const logRan = (n = 0) => w.runs.slice(n).filter(({ args }) => isLog(args)).map(({ args }) => nameOf(args.slice(READ.length)));
 export const logRuns = (n = 0) => w.runs.slice(n).filter(({ args }) => isLog(args));
-export const goLog = async (more = {}) => { await go({ exec: logExec, ...more }); await calm(); };
+// The picked commit's message starts open (its default is one line: log-detail-view.test.js says so), so the tests
+// that read its body, author and branches see them.
+export const goLog = async (more = {}) => { await go({ exec: logExec, ...more }); w.saved["pr-review.log-message"] = true; await calm(); };
 
 // Until no command has started for 15 ticks: a whole read takes more than settle() gives it. A read takes no time, as
 // the clock only moves when a test moves it.
