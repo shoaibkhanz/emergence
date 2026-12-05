@@ -305,7 +305,9 @@ included); the rest is side requests Claude Code doesn't write to the transcript
   cost, effort, tool calls by kind, errors, aborts, commits) and caches them in `data/usage/cache.json`. A session's
   commits are the `git commit` calls its agent and its sub-agents ran, counted from the transcript (so a removed
   worktree keeps them, and another session's commits never count). New or changed logs are parsed across processes once
-  there are 32 or more (a first scan: about 8 s for 8 GB of logs, was 27 s on one).
+  there are 32 or more (a first scan: about 8 s for 8 GB of logs, was 27 s on one). `commits.py` reads each commit
+  call and its result (subject, SHA, branch, folder, PRs: what isn't shown stays empty); `pin.py` then finds each full
+  SHA with one `git log --all --reflog` per folder, and a re-parse keeps what it found.
 - `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
   --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
