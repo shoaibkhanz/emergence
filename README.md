@@ -263,7 +263,7 @@ red once it's past the point. Click it to see which setting puts the compaction 
 
 ![The right end of the status bar: the model, the context meter with its compaction line, and 254k / ~367k, then CPU, memory and disk](docs/images/status-context.png)
 
-![The context popup: 254k tokens used of about 367k before it compacts, the window bar with its tick, and the setting that put it there](docs/images/context.png)
+![The context popup: a grid of dots cut where it compacts, 254k used (69%), about 113k left before it compacts, and the setting that put it there](docs/images/context.png)
 
 ### Theme
 
