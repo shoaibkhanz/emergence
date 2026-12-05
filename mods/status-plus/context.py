@@ -201,19 +201,19 @@ def claude_setting(home: str, cwd, model, environ) -> tuple:
 
 
 def claude_point(auto, used: int, window) -> tuple:
-    """(point, source): an estimate of where Claude Code compacts. Its auto-compact window, at most the model's (else
-    the documented default) less the buffer; once used is past that, the model's full window less the buffer. (None,
-    why) with neither."""
+    """(point, source): an estimate of where Claude Code compacts. Its auto-compact window, at most the model's, less
+    the buffer: a set point stays put, so past it reads as past it. Without one, the documented default less the
+    buffer; once used is past that, the model's full window less the buffer. (None, why) with neither."""
     capped = bool(auto) and isinstance(window, int) and auto > window
     why = f"autoCompactWindow {auto // 1000}k{', capped at the window' if capped else ''}, less {BUFFER // 1000}k" if auto else None
-    auto = window if capped else auto
-    if not why and isinstance(window, int):
-        auto, why = min(window, DEFAULT_AUTO), f"Claude Code's default, less {BUFFER // 1000}k"
-    if not why:
+    if why:
+        return (window if capped else auto) - BUFFER, why
+    if not isinstance(window, int):
         return None, "no window known for this model"
-    if used > auto - BUFFER and isinstance(window, int) and window > auto:
+    auto = min(window, DEFAULT_AUTO)
+    if used > auto - BUFFER and window > auto:
         return window - BUFFER, f"the model's full window, less {BUFFER // 1000}k"
-    return auto - BUFFER, why
+    return auto - BUFFER, f"Claude Code's default, less {BUFFER // 1000}k"
 
 
 def omp_window(home: str, provider, model):

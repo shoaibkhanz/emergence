@@ -16,13 +16,13 @@ function dots(used, point, window, cols) {
 }
 
 // An answer with `used` -> { lit, line, level, tip, short, long, win }: short, the share of the point ("50%"); long,
-// used / point ("182k / ~367k", "~" on an estimate); win, the window ("1M"). Amber from 80% and red from 95% of the
-// point, an estimate never past amber. With no point known: used alone, no dots lit, calm.
+// used / point ("182k / ~367k", "~" on an estimate); win, the window ("1M"). Yellow (warn) from 80% of the point,
+// orange (near) from 95% up to it, red (crit) past it, an estimate too. With no point known: used alone, no dots lit, calm.
 export function ctxMeter(c, cols, name) {
   const model = c.model ? `${c.model}${c.effort ? `, effort ${c.effort}` : ""}, as of the last reply` : "model unknown";
   if (!c.point) return { lit: 0, line: null, level: "ok", short: kTok(c.used), tip: `${name}, ${model}. ${c.source}` };
   const point = `${c.estimate ? "~" : ""}${kTok(c.point)}`, share = c.used / c.point, win = c.window ? kTok(c.window) : undefined;
   return { ...dots(c.used, c.point, c.window, cols), win, short: `${Math.round(share * 100)}%`, long: `${kTok(c.used)} / ${point}`,
-    level: share >= 0.95 && !c.estimate ? "crit" : share >= 0.8 ? "warn" : "ok",
+    level: share > 1 ? "crit" : share >= 0.95 ? "near" : share >= 0.8 ? "warn" : "ok",
     tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${c.estimate ? " (about)" : ""}. ${name}, ${model}. Compacts at ${point}${win ? ` of a ${win} window` : ""}: ${c.source}` };
 }

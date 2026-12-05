@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 
 export function ctxDots(t, s, cols) {
-  const ink = { ok: t.muted, warn: t.working, crit: t.blocked, off: t.dim }[s.level];
+  const ink = { ok: t.muted, warn: t.working, near: t.accent, crit: t.blocked, off: t.dim }[s.level];
   const dot = (i, past) => div().size(3).rounded(1.5).bg(i < s.lit ? ink : t.input).when(past && i >= s.lit, (el) => el.opacity(0.6));
   return h_flex().gap(2).items_center().children(Array.from({ length: cols }, (_, col) => [
     ...(col === s.line ? [div().w(1).h(12).mx(2).bg(t.foreground)] : []),

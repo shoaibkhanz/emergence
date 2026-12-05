@@ -258,8 +258,8 @@ the top processes use (click an agent to go to it, or a port chip for its card),
 worktree.
 
 Before them, the focused agent's model and context (Claude Code, omp, Codex, pi): a meter with a line where it
-compacts, and `182k / ~367k`, the tokens used against that point (`~` is an estimate). Amber from 80%, red from 95%;
-an estimate stays amber. Click it to see which setting puts the compaction point there.
+compacts, and `182k / ~367k`, the tokens used against that point (`~` is an estimate). Yellow from 80%, orange from 95%,
+red once it's past the point. Click it to see which setting puts the compaction point there.
 
 ![The right end of the status bar: the model, the context meter with its compaction line, and 254k / ~367k, then CPU, memory and disk](docs/images/status-context.png)
 
