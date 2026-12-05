@@ -159,8 +159,10 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   opens it closes a card, if Herdr sends it, but pointing at another row while it's up can open one. Dragging a row out
   of the list and letting go there leaves Spaces thinking a row is still pressed, so no card opens until the next left
   mouse release in the list. Spaces already kept that press before it had the card.
-- **When it opens:** at least 400 ms after the pointer arrives, once its facts are in. If there's no answer to use yet,
-  reading starts after 150 ms, or once a read in its way ends. So a hover that ends sooner reads nothing. It never opens
+- **When it opens:** at least 250 ms after the pointer arrives, once its facts are in. If there's no answer to use yet,
+  reading starts after 50 ms, or once a read in its way ends. So a hover that ends sooner reads nothing. (It was 400 and
+  150 ms: measured in the demo, the answer was in about 40–70 ms after the read started, and the card opened at 457 ms,
+  so the wait was the delay.) It never opens
   with the filter box, a drag, our row menu or one of our dialogs open, with Spaces folded or the sidebar hidden, or
   with too little room. A dialog's signal from before Spaces loaded doesn't count.
 - **Room:** from the row's right edge (8 px inside the sidebar's), it needs the 24 px gap, the 300 px card and 8 px at

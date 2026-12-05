@@ -7,6 +7,8 @@ import { stand, initCx, textBox } from "../stand-ins.js";
 import { READ, isMergeCheck } from "./git-read.js";
 export const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // the empty tree's ID that hash-object gives here
 const { default: Spaces } = await import("./main.js");
+export const { READ_AFTER, OPEN_AFTER, KEEP, LIMIT } = await import("./hover.js"); // the card's waits, which the tests count from
+export const LEFT = KEEP - (OPEN_AFTER - READ_AFTER); // how long open()'s card still uses its answer: it came at READ_AFTER, and it opened at OPEN_AFTER
 
 // shop is a repo with a worktree in a space (checkout) and one in none (/w/tax). hotfix is a worktree, and twin a second
 // space in it. notes isn't a repo. api and site are repos on two other machines.
@@ -134,7 +136,7 @@ export const card = () => (val(popup(), "content") ? all(val(popup(), "content")
 export const cardRow = () => having("on_hover").find((e) => card() && all(e).includes(popup())) && val(having("on_hover").find((e) => all(e).includes(popup())), "id");
 export const reads = (cwd) => world.execs.filter((e) => e.args.join(" ") === "symbolic-ref -q HEAD" && (!cwd || e.cwd === cwd)).map((e) => e.cwd);
 export const arrive = (id) => { point(id); draw(); };
-export const open = async (id = "shop") => { arrive(id); await pass(400); draw(); expect([id, cardRow()]).toEqual([id, id.includes(":") ? id : `space-${id}`]); };
+export const open = async (id = "shop") => { arrive(id); await pass(OPEN_AFTER); draw(); expect([id, cardRow()]).toEqual([id, id.includes(":") ? id : `space-${id}`]); };
 export const gone = async () => { // the card and all that came with it, and it doesn't come back by itself
   draw();
   expect([watcher(), popup(), having("on_mouse_down_out"), booked()]).toEqual([undefined, undefined, [], []]);

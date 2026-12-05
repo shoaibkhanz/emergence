@@ -4,7 +4,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { stand } from "../stand-ins.js";
 import { isMergeCheck } from "./git-read.js";
-import { arrive, at, booked, card, cardRow, cx, draw, facts, gone, move, now, open, pass, point, popup, pressARow, quiet, reads, rowOf,
+import { KEEP, LEFT, LIMIT, OPEN_AFTER, READ_AFTER, arrive, at, booked, card, cardRow, cx, draw, facts, gone, move, now, open, pass, point, popup, pressARow, quiet, reads, rowOf,
   shut, tick, val, view, wait, watcher, world, zero, start, stop } from "./hover-setup.js";
 
 let errors, release;
@@ -36,19 +36,20 @@ test("the list's scroll can't be read at the open card's 10 s: it's not left ope
 });
 
 // Up to just before each step, then what makes it happen.
-const at400 = async () => { arrive("shop"); await pass(399); return () => pass(1); };
+const atOpen = async () => { arrive("shop"); await pass(OPEN_AFTER - 1); return () => pass(1); };
 const STEPS = {
   "a first arrival": async () => () => point("shop"),
   "a repeated arrival": async () => { await open(); return () => point("shop"); },
   "another row's arrival": async () => { await open(); return () => point("checkout"); },
-  "150 ms": async () => { arrive("shop"); await pass(149); return () => pass(1); },
-  "400 ms": at400,
-  "400 ms, when its answer has got too old": async () => { await open(); point("shop", false); draw(); await pass(9450); return at400(); },
-  "the wait's end": async () => { release = shut("/r/shop"); arrive("shop"); await pass(11999); return () => pass(1); },
-  "the open card's 10 s": async () => { await open(); await pass(9749); return () => pass(1); },
-  "the open card's 12 s": async () => { await open(); await pass(11999); return () => pass(1); },
+  "the end of the read's wait": async () => { arrive("shop"); await pass(READ_AFTER - 1); return () => pass(1); },
+  "the end of the open wait": atOpen,
+  // Its answer is KEEP - READ_AFTER old when the read's wait ends, so not read, but too old when the open wait ends.
+  "the end of the open wait, when its answer has got too old": async () => { await open(); point("shop", false); draw(); await pass(KEEP - READ_AFTER - OPEN_AFTER); return atOpen(); },
+  "the wait's end": async () => { release = shut("/r/shop"); arrive("shop"); await pass(LIMIT - 1); return () => pass(1); },
+  "the open card's 10 s": async () => { await open(); await pass(LEFT - 1); return () => pass(1); },
+  "the open card's 12 s": async () => { await open(); await pass(LIMIT - 1); return () => pass(1); },
   "a read's answer": async () => { const answer = shut("/r/shop"); arrive("shop"); await pass(1000); return answer; },
-  "an open card's new answer": async () => { await open(); facts["/r/shop"] = { subject: "newer" }; const answer = shut("/r/shop"); await pass(9750); return answer; },
+  "an open card's new answer": async () => { await open(); facts["/r/shop"] = { subject: "newer" }; const answer = shut("/r/shop"); await pass(LEFT); return answer; },
   "a read's end, with another row waiting": async () => { const status = shut("/r/shop status"); arrive("shop"); await pass(1000); arrive("checkout"); await pass(1000); return status; },
   "the 250 ms check": async () => { await open(); return tick; },
 };
@@ -62,15 +63,15 @@ for (const step of Object.keys(STEPS)) for (const check of ["layout", "shared", 
 
 // What a step does itself: the call that fails, which one it is, the step, and the one timer left (ms; 0: no hover).
 const WORK = [
-  ["after", 1, "a first arrival", 0], ["notify", 1, "a first arrival", 150],
+  ["after", 1, "a first arrival", 0], ["notify", 1, "a first arrival", READ_AFTER],
   ["after", 1, "another row's arrival", 0], ["notify", 1, "another row's arrival", 0],
-  ["after", 1, "150 ms", 0], ["spawn", 1, "150 ms", 250],
-  ["after", 1, "400 ms", 0], ["after", 2, "400 ms", 11600], ["notify", 1, "400 ms", 9750],
-  ["spawn", 1, "400 ms, when its answer has got too old", 11600],
-  ["after", 1, "a read's answer", 11600], ["notify", 1, "a read's answer", 10000], ["notify", 1, "an open card's new answer", 2250],
-  ["after", 1, "the open card's 10 s", 0], ["spawn", 1, "the open card's 10 s", 2250],
+  ["after", 1, "the end of the read's wait", 0], ["spawn", 1, "the end of the read's wait", OPEN_AFTER - READ_AFTER],
+  ["after", 1, "the end of the open wait", 0], ["after", 2, "the end of the open wait", LIMIT - OPEN_AFTER], ["notify", 1, "the end of the open wait", LEFT],
+  ["spawn", 1, "the end of the open wait, when its answer has got too old", LIMIT - OPEN_AFTER],
+  ["after", 1, "a read's answer", LIMIT - OPEN_AFTER], ["notify", 1, "a read's answer", KEEP], ["notify", 1, "an open card's new answer", LIMIT - LEFT],
+  ["after", 1, "the open card's 10 s", 0], ["spawn", 1, "the open card's 10 s", LIMIT - LEFT],
   ["notify", 1, "the open card's 12 s", 0], ["notify", 1, "the wait's end", 0], ["notify", 1, "the 250 ms check", 0],
-  ["spawn", 1, "a read's end, with another row waiting", 11600],
+  ["spawn", 1, "a read's end, with another row waiting", LIMIT - OPEN_AFTER],
 ];
 for (const [what, nth, step, left] of WORK) test(`${what}() fails at ${step} (its call ${nth}): ${left ? `its ${left} ms timer is still booked` : "no hover is left"}`, async () => {
   const act = await STEPS[step]();
@@ -79,7 +80,7 @@ for (const [what, nth, step, left] of WORK) test(`${what}() fails at ${step} (it
   await tried(act);
   view.pressed = null;
   expect([errors, Boolean(view.hovered), booked()]).toEqual([[`${what} failed`], left > 0, left ? [left] : []]);
-  if (left) await pass(24000); // at most a 12 s wait, then 12 s open
+  if (left) await pass(2 * LIMIT); // at most a 12 s wait, then 12 s open
   expect(view.hovered).toBe(null);
   await works();
 });
@@ -112,11 +113,11 @@ describe("and", () => {
     arrive("shop");
     await pass(1000);
     arrive("checkout");
-    await pass(399); // waiting for the place
+    await pass(OPEN_AFTER - 1); // waiting for the place
     cx.spawn = (f) => { later.push(f); }; // Herdr runs the body some time after spawn
     await status();
     await pass(1);
-    expect(later.length).toBe(2); // the read's end, and the 400 ms step
+    expect(later.length).toBe(2); // the read's end, and the open wait's step
     later.forEach((f) => f(cx).catch((e) => errors.push(e.message)));
     await quiet();
     expect([errors, reads("/r/checkout").length]).toEqual([[], 1]);
@@ -130,15 +131,15 @@ describe("and", () => {
     await tried(() => point("shop", false));
     expect([errors, view.hovered, cx.notified]).toEqual([["cancel failed"], null, 1]);
     await open("hotfix");
-    await pass(11999);
+    await pass(LIMIT - 1);
     expect(view.hovered).not.toBe(null);
   });
   test("an answer's check fails while status is running: its place is kept until that ends, then the row waiting gets it", async () => {
     const status = shut("/r/shop status");
     arrive("shop");
-    await pass(549);
+    await pass(READ_AFTER + 400 - 1);
     fails("layout");
-    await tried(() => pass(1)); // readHover gives up on status
+    await tried(() => pass(1)); // readHover gives up on status, 400 ms into the read
     expect([view.hovered, view.reading.size]).toEqual([null, 1]);
     arrive("checkout");
     await pass(1000);
