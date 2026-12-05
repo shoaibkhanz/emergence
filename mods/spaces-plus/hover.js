@@ -7,7 +7,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, Popup } from "gpui-base";
 import { agents, exec, layout, panes, settings, shared, spaces } from "herdr";
-import { cardParts, readHover, readArgs } from "./git-hover.js";
+import { cardParts, unreadParts, readHover, readArgs } from "./git-hover.js";
 import { isMergeCheck } from "./git-read.js";
 import { sidebarHidden } from "./keyboard.js";
 import { OVER } from "./keyboard-lib.js";
@@ -41,6 +41,9 @@ function logo(p, t) {
   return p.tint ? svg(p.icon).size(ICON).flex_none().text_color(t.foreground) : image(p.icon).w(ICON).h(ICON).flex_none().rounded(5);
 }
 
+// A worktree's or linked space's name, for the card when its Git can't be read, and the tooltip of a row with no place.
+const nameOf = (r) => (r.kind === "wt" ? r.label : r.g?.linked ? r.g.branch ?? r.w.name : null);
+
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 
 // Whether the card fits beside the sidebar (hasRoom). `window` is GPUI's global, not herdr's window(). Herdr 0.1.18 gave
@@ -62,13 +65,11 @@ export const hover = {
     this.reading = new Set(); // true: a read on this computer; false: one on any other machine
   },
 
-  // A row as drawn, with what's for the pointer: its card if it's the hovered row, and its tooltip only if its place
-  // couldn't be read.
+  // A row as drawn, with what's for the pointer: its card if it's the hovered row, and a tooltip only if it has no place
+  // to read (a place whose Git can't be read gets a card that says so).
   withHover(el, r, t) {
-    const key = hoverKey(r), h = this.hovered, mine = h?.row === r.key && this.mayDraw(h);
-    const name = r.kind === "wt" ? r.label : r.g?.linked ? r.g.branch ?? r.w.name : null;
-    const tip = name && !(mine && h.answer) && (!key || this.answers.get(key)?.failed);
-    el = el.on_hover((on, cx) => this.hoverRow(on, r, cx)).when(Boolean(tip), (row) => row.tooltip(`${name}. Right-click to archive or delete`));
+    const h = this.hovered, mine = h?.row === r.key && this.mayDraw(h), name = nameOf(r);
+    el = el.on_hover((on, cx) => this.hoverRow(on, r, cx)).when(Boolean(name && !hoverKey(r)), (row) => row.tooltip(`${name}. Right-click to archive or delete`));
     return mine ? this.withCard(el, h, t) : el;
   },
 
@@ -88,6 +89,7 @@ export const hover = {
 
   // The agent and its task are read at each draw; Git's facts are the answer's.
   drawCard(h, t) {
+    if (h.answer.failed) return card(unreadParts(h.name), t);
     const worktrees = [...Object.entries(this.trees).flatMap(([repo, { list }]) => list.map((wt) => [JSON.parse(repo)[0], wt.path])),
       ...Object.values(this.git).filter(Boolean).map((g) => [JSON.parse(g.repo)[0], g.top])];
     const sp = spaces(), a = agentIn(h.key, worktrees, { agents: agents(), panes: panes(), spaces: sp });
@@ -127,10 +129,10 @@ export const hover = {
     }
     if (h?.row === row && this.keepHover(cx)) return; // Herdr said it again
     this.endHover(cx);
-    if (!key || this.freshAnswer(key)?.failed || !this.mayShow({ row, key })) return;
+    if (!key || !this.mayShow({ row, key })) return;
     // A worktree with no space is in the repo of the row it's under.
     const repo = r.g?.repo ?? this.rows.find((p) => p.key === r.parent)?.g?.repo ?? key;
-    const hovered = { turn: ++this.turns, row, key, repo, at: Date.now(), top: this.list.offset().y, phase: "arrived", answer: null };
+    const hovered = { turn: ++this.turns, row, key, repo, at: Date.now(), top: this.list.offset().y, phase: "arrived", answer: null, name: nameOf(r) ?? r.g?.branch ?? r.w?.name };
     this.bookHover(READ_AFTER, (cx) => {
       this.hoverTo({ phase: "reading" });
       this.bookHover(OPEN_AFTER - READ_AFTER, (cx) => {
@@ -193,7 +195,7 @@ export const hover = {
   // answer is KEEP old, it's read once more.
   openCard(cx) {
     const h = this.hovered, answer = this.freshAnswer(h.key);
-    if (h.phase !== "due" || !answer?.facts) return;
+    if (h.phase !== "due" || !answer) return;
     if (Date.now() - h.at >= LIMIT) return this.endHover(cx);
     this.hoverTo({ phase: "open", answer });
     const left = Math.min(KEEP, Math.max(0, answer.at + KEEP - Date.now()));
@@ -236,8 +238,7 @@ export const hover = {
       if (this.reading.has(here)) return; // Herdr may start this body late: another task has taken the place meanwhile
       this.reading.add(here); // in the task, so that it's only taken if the task starts
       try {
-        // It rejects only if the branch can't be read (the machine is away, the folder has gone): then there's no card,
-        // and the row's tooltip comes back.
+        // It rejects only if the branch can't be read (the machine is away, the folder has gone): then the card says so.
         const answer = await readHover(git, { cache, sleep: (ms) => cx.sleep(ms) }).then((facts) => ({ facts }), () => ({ failed: true }));
         failed = Boolean(answer.failed);
         keep(this.answers, key, { ...answer, at: Date.now() });
@@ -256,7 +257,7 @@ export const hover = {
     const h = this.hovered, answer = this.answers.get(key);
     if (h?.key !== key) return;
     if (!this.keepHover(cx)) return;
-    if (!h.answer) return answer.failed ? this.endHover(cx) : this.openCard(cx);
+    if (!h.answer) return this.openCard(cx);
     if (answer.failed) return;
     this.hoverTo({ phase: "open", answer });
     if (JSON.stringify(answer.facts) !== JSON.stringify(h.answer.facts)) cx.notify();

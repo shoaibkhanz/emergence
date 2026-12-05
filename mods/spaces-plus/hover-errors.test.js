@@ -97,7 +97,7 @@ describe("and", () => {
     const merges = () => world.execs.filter((e) => isMergeCheck(e.args)).length;
     arrive("checkout");
     await pass(1000);
-    expect([view.hovered, [...view.answers.values()].map((a) => Boolean(a.failed)), view.reading.size, merges()]).toEqual([null, [true], 1, 0]); // the first merge-tree is held in the stand-in, not yet recorded
+    expect([Boolean(view.hovered?.answer?.failed), [...view.answers.values()].map((a) => Boolean(a.failed)), view.reading.size, merges()]).toEqual([true, [true], 1, 0]); // the first merge-tree is held in the stand-in, not yet recorded
     const { length } = world.execs;
     await pass(1000);
     expect([view.reading.size, merges(), world.execs.slice(length).map((e) => e.args[1])]).toEqual([0, 2, ["merge-tree", "merge-tree"]]);

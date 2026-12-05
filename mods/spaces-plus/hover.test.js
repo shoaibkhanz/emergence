@@ -3,7 +3,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { stand } from "../stand-ins.js";
 import { READ, isMergeCheck } from "./git-read.js";
 import * as lib from "./lib.js";
-import { BOUNDS, CLEAN, OTHERS, SHOP, SPACES, TIP, WT, all, arrive, at, booked, calls, card, cardRow, cx, draw, facts, gone,
+import { BOUNDS, CLEAN, OTHERS, SHOP, SPACES, WT, all, arrive, at, booked, calls, card, cardRow, cx, draw, facts, gone,
   having, inside, key, move, moveTo, now, open, pass, point, popup, pressARow, reads, reply, root, rowOf, saved, shut,
   tick, val, view, wait, watcher, world, zero, start, stop } from "./hover-setup.js";
 const { div } = await import("gpui-kit");
@@ -393,26 +393,32 @@ describe("reads", () => {
     for (const s of world.list) { arrive(s.id); await pass(150); point(s.id, false); draw(); }
     expect([view.answers.size, view.answers.has(key("/w/0")), view.answers.has(key("/w/1")), view.answers.has(key("/w/50"))]).toEqual([50, false, true, true]);
   });
-  test("a failed read: no card, its tooltip comes back, and it isn't tried again for 10 s; a later answer takes the tooltip away", async () => {
+  test("a failed read: a card with the name says Git can't be read, never a tooltip; it isn't read again for 10 s, then a later answer fills the card", async () => {
+    const UNREAD = ["fix/totals", "Can't read its Git: the folder may be gone"];
     facts["/r/hotfix"] = { fail: true };
-    arrive("hotfix");
-    await pass(149);
-    draw();
-    expect(val(rowOf("hotfix"), "tooltip")).toBe(undefined);
-    await pass(1);
-    draw();
-    expect([val(rowOf("hotfix"), "tooltip"), val(rowOf("checkout"), "tooltip"), watcher(), booked()]).toEqual([TIP.hotfix, undefined, undefined, []]);
-    for (const ms of [0, 5000, 4999]) { await pass(ms); point("hotfix", false); arrive("hotfix"); expect([booked(), reads().length]).toEqual([[], 1]); }
-    facts["/r/hotfix"] = {};
-    await pass(1);
-    const answer = shut("/r/hotfix");
     arrive("hotfix");
     await pass(400);
     draw();
-    expect([reads().length, val(rowOf("hotfix"), "tooltip")]).toEqual([2, TIP.hotfix]); // until it's read again
-    await answer();
+    expect([cardRow(), card(), val(rowOf("hotfix"), "tooltip"), reads().length]).toEqual(["space-hotfix", UNREAD, undefined, 1]);
+    point("hotfix", false);
+    await pass(5000);
+    arrive("hotfix");
+    await pass(400);
     draw();
-    expect([cardRow(), val(rowOf("hotfix"), "tooltip")]).toEqual(["space-hotfix", undefined]);
+    expect([card(), reads().length]).toEqual([UNREAD, 1]); // the same answer, not read again
+    point("hotfix", false);
+    facts["/r/hotfix"] = {};
+    await pass(5000);
+    arrive("hotfix");
+    await pass(400);
+    draw();
+    expect([reads().length, cardRow(), card().includes(UNREAD[1]), val(rowOf("hotfix"), "tooltip")]).toEqual([2, "space-hotfix", false, undefined]);
+  });
+  test("a failed read on a space that isn't a linked worktree: its card has a name, not \"detached\"", async () => {
+    facts["/r/shop"] = { fail: true };
+    await open("shop");
+    expect(card()[0]).not.toBe("detached");
+    expect(card()[1]).toBe("Can't read its Git: the folder may be gone");
   });
   test("with nothing hovered, a read that ends asks for no redraw, answered or failed", async () => {
     for (const fail of [false, true]) {
@@ -426,7 +432,7 @@ describe("reads", () => {
       await answer();
       expect([cx.notified, view.answers.size]).toEqual([0, 1]);
       draw();
-      expect(val(rowOf("checkout"), "tooltip")).toBe(fail ? TIP.checkout : undefined);
+      expect(val(rowOf("checkout"), "tooltip")).toBe(undefined);
     }
   });
   test("the sidebar hidden with a read running: nothing opens, one redraw is asked for, and the answer is kept", async () => {
@@ -512,7 +518,7 @@ describe("reads", () => {
     stand.herdr.exec = () => { throw new Error("no git"); };
     arrive("shop");
     await pass(150);
-    expect([view.hovered, view.reading.size]).toEqual([null, 0]);
+    expect([Boolean(view.hovered), view.reading.size]).toEqual([true, 0]); // its card says Git can't be read
     stand.herdr.exec = exec;
     await open("checkout");
   });
@@ -597,7 +603,7 @@ describe("reads", () => {
       draw();
       expect(card()).not.toBe(null);
     });
-    test("the same facts ask for no redraw, and a failure keeps what's shown, with no tooltip until it closes", async () => {
+    test("the same facts ask for no redraw, and a failure keeps what's shown, with no tooltip then or after it closes", async () => {
       await open("checkout");
       const shown = card();
       cx.notified = 0;
@@ -617,7 +623,7 @@ describe("reads", () => {
       expect([reads().length, cx.notified, card().slice(0, 3), val(rowOf("checkout"), "tooltip")]).toEqual([4, 0, shown.slice(0, 3), undefined]);
       point("checkout", false);
       draw();
-      expect(val(rowOf("checkout"), "tooltip")).toBe(TIP.checkout);
+      expect(val(rowOf("checkout"), "tooltip")).toBe(undefined);
     });
   });
 });
