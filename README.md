@@ -20,8 +20,8 @@ Or run it yourself:
 curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/emergence/main/install.sh | bash
 ```
 
-It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod, the optional theme and the agent skill
-(into `~/.claude/skills`), adds the [keys](#keys) and switches to the `emergence` layout (`⌘⇧L` cycles back). Old
+It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod, the optional theme and the [agent skills](#agent-skills)
+(into `~/.claude/skills` and `~/.agents/skills`), adds the [keys](#keys) and switches to the `emergence` layout (`⌘⇧L` cycles back). Old
 copies of its mods move to `~/.config/herdr-app/replaced/`.
 
 Needs Herdr 0.1.15+, `git` and `python3`. Pull requests need `gh` or `glab`; agents' Excalidraw drawings need Graphviz
@@ -42,6 +42,7 @@ Needs Herdr 0.1.15+, `git` and `python3`. Pull requests need `gh` or `glab`; age
 | Something is using a port | [Ports](#sidebar) shows what started it, which agent if it was one, and can stop it |
 | You want to know how a branch stands without opening it | Point at it in the [sidebar](#sidebar): what's not committed or pushed, and whether it would conflict |
 | You want the whole window for the work | **⌘B** hides the [sidebar](#sidebar), and the tab bar still says how many agents need you |
+| You want another agent's take, or several at once | Ask your agent: it [starts them in a tab you can watch](#agent-skills), waits, and reads what they did |
 | It's easier to draw it | **⌘⇧E** opens a [whiteboard](#excalidraw-e) you and your agents both draw on |
 
 ## What you get
@@ -192,6 +193,18 @@ A whiteboard in the side panel, drawn by Herdr itself, no browser. Agents draw o
 - Drag from a shape's edge dots to connect it. `⌘` and an arrow key adds connected copies; `⌥` and an arrow key moves
   to the connected shape.
 
+### Agent skills
+
+Install links two skills where your agents find them, so you can ask in plain words:
+- **`herdr-orchestrate`**: "have Codex review this branch, read-only", "have three agents look into these bugs". Your
+  agent starts the others as panes in one new tab named after the job, without taking your focus; gives each the whole task; waits for whichever finishes next; and reads their work before it tells you. With
+  more than one agent installed and none named, it asks which to use. It never answers a helper's trust or permission
+  prompt: it tells you which tab is asking. It defers to your own instructions or orchestration skill when you have one.
+- **`herdr-excalidraw`**: drawing on the [whiteboard](#excalidraw-e).
+
+A skill of your own with the same name is kept, and so is a skills folder inside a git repo (your dotfiles): nothing is
+added there. To leave one out for good, put its name on a line in `~/.config/herdr-app/emergence-skip`.
+
 ### Library (⌘⇧K)
 
 ![Library panel](docs/images/library.png)
@@ -335,7 +348,7 @@ Click it to pull, relink new mods and keys, and reload the layout. It appears on
 commits of its own; otherwise pull yourself and rerun the install command.
 
 **Remove**: `herdr-app do layout.switch --name main`, delete the links
-(`find ~/.config/herdr-app/mods ~/.config/herdr-app/layouts ~/.config/herdr-app/themes ~/.claude/skills -maxdepth 1 -lname "$HOME/code/emergence/*" -delete`,
+(`find -H ~/.config/herdr-app/mods ~/.config/herdr-app/layouts ~/.config/herdr-app/themes ~/.claude/skills ~/.agents/skills -maxdepth 1 -lname "$HOME/code/emergence/*" -delete 2>/dev/null`,
 with your `EMERGENCE_DIR` if you moved it), then remove the `tabs-plus.*`, `side.chat`, `mod.open:jump`,
 `mod.open:emergence-keys`, `mod.open:emergence-settings`, `mod:spaces-plus`, `mod:inbox`, `mod:ports` and
 `mod:side-chats` entries from `~/.config/herdr-app/keys.json` and `omp` from `programs.json`, and delete the clone.
@@ -375,7 +388,7 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 | `mods/emergence-settings` | ⌘⌥, |
 | `mods/confirm-safe`, `row-menu`, `worktree-sweep` | Cancel-first confirm; right-click menu; bulk worktree delete |
 | `mods/nav-keys` | ctrl-h/j/k/l |
-| `skills/herdr-excalidraw` | the agent skill for drawing on Excalidraw |
+| `skills/herdr-orchestrate`, `herdr-excalidraw` | the [agent skills](#agent-skills): running other agents; drawing on Excalidraw |
 | `layouts/emergence.json` | the layout |
 | `themes/emergence.json` | the optional theme |
 | `dev/demo` | the made-up world the screenshots are taken in (`demo.sh`, then `images.sh` cuts them) |

@@ -65,18 +65,30 @@ for file in "$repo"/themes/*.json; do
   [ -e "$file" ] || continue
   name="$(basename "$file")"; offer "$file" "$home/themes/$name" "themes/$name"
 done
-# Agent skills (skills/*: how an agent works with a mod, e.g. herdr-excalidraw) go where Claude Code finds them, when
-# it's installed. A skill of the same name that isn't this clone's link is the person's: left alone.
-skills="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
-if [ -n "${CLAUDE_SKILLS_DIR:-}" ] || [ -d "$HOME/.claude" ]; then
+# Agent skills (skills/*: how an agent works with Herdr, e.g. herdr-orchestrate) go where Claude Code finds them, and
+# where Codex, pi and others do (~/.agents/skills), when those exist. A skill of the same name that isn't this clone's
+# link is the person's: left alone. So is a skills folder inside a git repo (their dotfiles): nothing is added there.
+# Names listed in <home>/emergence-skip, one per line, aren't linked, and our link to one goes.
+skip="$home/emergence-skip"
+claude_skills="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"; agents_skills="${AGENTS_SKILLS_DIR:-$HOME/.agents/skills}"
+skill_dirs=()
+{ [ -n "${CLAUDE_SKILLS_DIR:-}" ] || [ -d "$HOME/.claude" ]; } && skill_dirs+=("$claude_skills")
+{ [ -n "${AGENTS_SKILLS_DIR:-}" ] || [ -d "$HOME/.agents" ]; } && skill_dirs+=("$agents_skills")
+for skills in ${skill_dirs[@]+"${skill_dirs[@]}"}; do # bash 3.2: an empty array is unbound under set -u
+  probe="$skills"; [ -d "$probe" ] || probe="$(dirname "$skills")" # checked before anything is made there
+  if git -C "$probe" rev-parse --show-toplevel >/dev/null 2>&1; then echo "skipped $skills (in a git repo: yours to manage)"; continue; fi
   mkdir -p "$skills"
   for dir in "$repo"/skills/*/; do
-    [ -d "$dir" ] || continue
-    name="$(basename "$dir")"; offer "${dir%/}" "$skills/$name" "skills/$name"
+    name="$(basename "$dir")"
+    if [ -f "$skip" ] && grep -qxF "$name" "$skip"; then
+      [ "$(readlink "$skills/$name")" = "${dir%/}" ] && rm "$skills/$name" && echo "removed $skills/$name (in emergence-skip)"
+      continue
+    fi
+    offer "${dir%/}" "$skills/$name" "skills/$name"
   done
-fi
+done
 # Our links to files this repo no longer has (a renamed mod, layout, theme or skill) go.
-for l in "$home"/mods/* "$home"/layouts/* "$home"/themes/* "$skills"/*; do
+for l in "$home"/mods/* "$home"/layouts/* "$home"/themes/* "$claude_skills"/* "$agents_skills"/*; do
   if [ -L "$l" ] && [ ! -e "$l" ]; then case "$(readlink "$l")" in "$repo"/*) rm "$l" && echo "removed $(basename "$l") (no longer in the repo)";; esac; fi
 done
 
