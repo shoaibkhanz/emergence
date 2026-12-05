@@ -197,12 +197,16 @@ export function branchNote({ name, repo, branch, tree }) {
   return [tree || same(repo) ? "" : repo, said ? "" : on].filter(Boolean).join(" \u00b7 ");
 }
 
-// What the card beside a row is about: JSON [machine, folder] of its worktree, the same for a space's row and a greyed
-// worktree's at one place. null: not in a Git repo (or not a place at all), so there's no card.
+// The Git a row's card reads: JSON [machine, folder] of its worktree, the same for a space's row and a greyed worktree's
+// at one place. null: not in a Git repo (or not a place at all), so nothing to read.
 export function hoverKey(r) {
   const path = r.kind === "wt" ? r.path : r.kind === "space" ? r.g?.top : null;
   return path ? JSON.stringify([machineOf(r), path]) : null;
 }
+
+// What a row's card is about: its hoverKey, else for a space that isn't a Git repo (or not known to be one) JSON
+// ["space", id], a card that reads nothing. null: no card ("others", "clean").
+export const cardKeyOf = (r) => hoverKey(r) ?? (r.kind === "space" ? JSON.stringify(["space", r.w.id]) : null);
 
 // Whether a pointer move is past the edges of the element that heard it. On an edge is inside, and so is a move that
 // can't be judged (no box yet). It uses local_position and the box's size, as they are: Herdr's docs give positions in

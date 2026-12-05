@@ -199,7 +199,7 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   `.git/modules/`. Filters people set up themselves still run too, and so does a merge driver of theirs that their own
   `.git/info/attributes` names (the conflict check ignores the repo's `.gitattributes`, below). `status` and `log` can still
   download in a partial clone. The cost: a Git folder opened directly has no card any more if its own `core.worktree` is
-  that folder or one inside it. A real bare repo has no work tree, so it never had a card, and the card never reads it.
+  that folder or one inside it. A real bare repo has no work tree, so it never had a Git card, and the card never reads it: it gets a space's card (below).
 - **Conflicts:** it runs `git merge-tree --write-tree`, on committed work only, and only when the branch is behind the
   default branch. It ignores the repo's own `.gitattributes`, committed or only in the work tree: it first asks
   `git hash-object` for the empty tree's ID (so it's in the repo's own hash), and gives that tree as `--attr-source`. So
@@ -232,6 +232,13 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   distance changes with the zoom, so it can't line up at every zoom. At 24 px, measured from pictures of a demo Herdr
   0.1.18 on one Mac, it's 6 px inside at zoom 1.0 and 6.7 px at 1.2. Near the bottom of the window, Herdr moves it up to
   stay inside. `card.js` draws it 300 px wide on `raised`, with a 1 px `border`, radius 10, a shadow, 12 px text, 22 px lines and 14 px icons (the ↑ is 12 px).
+- **A space that isn't a Git repo** (a plain folder, or one that was deleted, which Herdr lists as a plain folder) gets a
+  card too (`space-card.js`), from what's already in memory: it runs no command, so it opens at 250 ms and closes as the
+  Git card does. Its key is `["space", id]` (`cardKeyOf`), and only a Git key (`hoverKey`) is ever read. It shows the
+  space's folder (`~` for this computer's home only), its agents by state, most urgent first, in the Ports card's words
+  ("1 needs you · 2 working"), the most urgent one's task, and "Not a Git repo" only when Git said so for the folder
+  shown. Not when Git couldn't be asked (the machine was away), when it hasn't been asked yet, or when the first terminal
+  is in another folder than the space's. No name (the row has it), tabs, machine or ports.
 
 ## Previewing a worktree
 

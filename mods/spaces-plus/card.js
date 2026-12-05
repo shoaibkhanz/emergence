@@ -1,4 +1,5 @@
-// The card for a space's Git work: draws what cardParts (git-hover.js) says, and nothing more. Pure, and not clickable:
+// The card beside a row: draws what cardParts or unreadParts (git-hover.js) says, or spaceParts (space-card.js) for a
+// space that isn't a Git repo, and nothing more. Pure, and not clickable:
 // no id, tooltip, key handling or shortcut. Text that doesn't fit is cut with an ellipsis, but "1 to push" never is.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -31,13 +32,16 @@ function status(part, calm, t) {
 
 const latest = (part, t, logo) => line(part.kind === "task" ? logo ?? icon("bot", t.dim) : icon("git-commit-horizontal", t.dim), text(part.text, t.dim));
 
-// `logo` is the working agent's logo, already drawn at 14 px; a task without one gets a bot.
+// `logo` is the working agent's logo, already drawn at 14 px; a task without one gets a bot. A space's card (spaceParts)
+// has its folder where the branch goes, its agents, and its note last.
 export function card(parts, t, logo = null) {
   const lines = [
-    branch(parts, t),
+    "folder" in parts ? line(icon("folder", t.dim), text(parts.folder, t.foreground)) : branch(parts, t),
+    parts.agents && line(icon("bot", t.dim), text(parts.agents, t.foreground)),
     parts.files && status(parts.files, "pencil", t),
     parts.main && status(parts.main, "git-merge", t),
     parts.latest && latest(parts.latest, t, logo),
+    parts.note && status(parts.note, "folder-git-2", t),
   ].filter(Boolean);
   return v_flex().w(CARD_W).flex_none().px(12).py(8).bg(t.raised).border_1().border_color(t.border).rounded(10).shadow_lg().text_size(12).children(lines);
 }

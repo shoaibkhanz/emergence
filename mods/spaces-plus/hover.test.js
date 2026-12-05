@@ -37,7 +37,7 @@ describe("opening", () => {
   test("moving across the list reads nothing, whether or not the departures are reported", async () => {
     for (const leaves of [true, false]) {
       for (const id of ["shop", "checkout", WT, "hotfix", "twin", "api", "site"]) { arrive(id); await pass(READ_AFTER - 1); if (leaves) { point(id, false); draw(); } }
-      arrive("notes");
+      arrive(OTHERS);
       await gone();
     }
     expect(world.execs).toEqual([]);
@@ -105,8 +105,8 @@ describe("opening", () => {
     draw();
     expect(card()).not.toBe(null);
   });
-  test("rows that aren't in a repo never open one, and pointing at them does nothing", async () => {
-    for (const id of ["notes", OTHERS, CLEAN]) { arrive(id); point(id, false); arrive(id); await pass(500); expect([id, watcher(), booked(), cx.notified, world.execs]).toEqual([id, undefined, [], 0, []]); }
+  test("rows that aren't a place never open one, and pointing at them does nothing", async () => {
+    for (const id of [OTHERS, CLEAN]) { arrive(id); point(id, false); arrive(id); await pass(500); expect([id, watcher(), booked(), cx.notified, world.execs]).toEqual([id, undefined, [], 0, []]); }
   });
   const REASONS = { "the filter box is open": [() => { view.filtering = true; }, () => { view.filtering = false; }], "there's a drag": [() => { view.pressed = "notes"; }, () => { view.pressed = null; }],
     "a dialog or our row menu is open": [() => { saved["emergence.over"] = { at: now, open: true }; }, () => { saved["emergence.over"] = { at: now, open: false }; }],
@@ -171,7 +171,7 @@ describe("opening", () => {
 describe("closing", () => {
   const ONE = {
     "its departure": () => point("shop", false),
-    "another row's arrival": () => point("notes"),
+    "another row's arrival": () => point(OTHERS),
     "a press on any row": () => pressARow(),
     "the pointer moving off the row": () => move(20, 33.7),
     "the list scrolling (the 250 ms check)": () => { world.scroll = 12; tick(); },

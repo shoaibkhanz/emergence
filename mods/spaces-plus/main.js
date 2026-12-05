@@ -254,7 +254,6 @@ export default class Spaces extends View {
   async check(key, cx) {
     const [on, cwd] = JSON.parse(key);
     this.checked[key] = Date.now();
-    this.unsure.delete(key);
     try {
       // Ref-only reads avoid scanning the worktree or waking its index watch.
       // Two reads: a folder name may itself contain a newline.
@@ -262,6 +261,7 @@ export default class Spaces extends View {
         exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel"], { cwd, on }),
         exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on }),
       ]);
+      this.unsure.delete(key); // only once Git answers: till then a "couldn't ask" stands (the card's "Not a Git repo")
       if (r.code !== 0 || common.code !== 0) {
         // Only git's own "no" is remembered as no repo; anything else is asked again.
         if (!/not a git repository/i.test(r.code !== 0 ? r.stderr : common.stderr)) this.unsure.add(key);
@@ -427,7 +427,11 @@ export default class Spaces extends View {
     const sp = spaces(), ps = panes();
     const ready = (w) => this.seen.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.seen.has(w.id) && ready(w)) this.seen.add(w.id);
-    const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
+    // noGit: Git said for sure that the folder the space shows is no repo (not "couldn't ask", nor not asked yet).
+    const list = sp.map((w, i) => {
+      const k = where(w, ps);
+      return { w, i, g: this.git[k] ?? null, noGit: this.git[k] === null && !this.unsure.has(k) && JSON.parse(k)[1] === w.folder };
+    });
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
     const out = [];

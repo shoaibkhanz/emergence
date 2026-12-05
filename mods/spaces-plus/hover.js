@@ -1,18 +1,20 @@
 // The card beside a row: when it opens and closes, its reads, and whose agent it shows (card.js draws it). Methods of
 // Spaces (main.js adds them), as tools.js's are. Herdr can repeat an arrival, miss a departure, and say nothing more once
 // the pointer leaves the window, so each thing that closes the card does so without the others.
+// A space that isn't a Git repo gets a card too (space-card.js), from what's known already: it reads nothing.
 // Their own state: hovered (the row whose card is waiting or open, else null: replaced, never changed, so `turn` tells
 // one hover from the next), turns (how many there have been), hoverTimer (its only timer), ending (the turn a draw has
 // booked the end of), loaded (when this began), and answers, conflicts and reading (see startRead).
 import { div, svg, image } from "gpui-kit";
 import { h_flex, Popup } from "gpui-base";
-import { agents, exec, layout, panes, settings, shared, spaces } from "herdr";
+import { agents, exec, home, layout, panes, settings, shared, spaces } from "herdr";
 import { cardParts, unreadParts, readHover, readArgs } from "./git-hover.js";
 import { isMergeCheck } from "./git-read.js";
 import { sidebarHidden } from "./keyboard.js";
 import { OVER } from "./keyboard-lib.js";
 import { card } from "./card.js";
-import { hoverKey, isOutside, hasRoom, agentIn, CARD_GAP } from "./lib.js";
+import { spaceParts, busiest } from "./space-card.js";
+import { hoverKey, cardKeyOf, isOutside, hasRoom, agentIn, CARD_GAP } from "./lib.js";
 import { taskOf } from "./task.js"; // shared/task.js
 
 export const READ_AFTER = 50, OPEN_AFTER = 250; // how long the pointer has been on the row (ms): the read starts almost at once, and the card opens at OPEN_AFTER or when the answer is in, whichever is later
@@ -70,7 +72,7 @@ export const hover = {
   withHover(el, r, t) {
     const h = this.hovered, mine = h?.row === r.key && this.mayDraw(h), name = nameOf(r);
     el = el.on_hover((on, cx) => this.hoverRow(on, r, cx)).when(Boolean(name && !hoverKey(r)), (row) => row.tooltip(`${name}. Right-click to archive or delete`));
-    return mine ? this.withCard(el, h, t) : el;
+    return mine ? this.withCard(el, h, t, r) : el;
   },
 
   // Three plain elements, while the card waits or is open. The first covers the row (and its ring's 1 px border) and only
@@ -78,23 +80,31 @@ export const hover = {
   // that before anything can stop the press. The third is where the card goes: it's there first, to be measured.
   // If drawing the card throws, only the card is left out, not the whole list, and what closes it still does. That isn't
   // reported: only a draw's own error is, which would lose the list, and a draw mustn't start anything to report it later.
-  withCard(el, h, t) {
+  withCard(el, h, t, r) {
     const edge = this.ring(h.row) ? -1 : 0, end = (cx) => { if (this.hovered?.turn === h.turn) this.endHover(cx); };
     return el.relative()
       .child(div().absolute().top(edge).bottom(edge).left(edge).right(edge).on_window_mouse_move((e, cx) => { if (isOutside(e)) end(cx); }))
       .child(div().absolute().top(0).left(edge - 1).size(1).on_mouse_down_out((_e, cx) => end(cx)))
       .child(div().absolute().top(0).right(0).child(Popup.new("spaces-card", div().size(1)).anchor("top_left")
-        .when(Boolean(h.answer), (popup) => { try { return popup.content(div().pl(CARD_GAP).child(this.drawCard(h, t))); } catch { return popup; } })));
+        .when(Boolean(h.answer), (popup) => { try { return popup.content(div().pl(CARD_GAP).child(this.drawCard(h, t, r))); } catch { return popup; } })));
   },
 
   // The agent and its task are read at each draw; Git's facts are the answer's.
-  drawCard(h, t) {
+  drawCard(h, t, r) {
+    if (h.plain) return this.drawSpaceCard(r, t);
     if (h.answer.failed) return card(unreadParts(h.name), t);
     const worktrees = [...Object.entries(this.trees).flatMap(([repo, { list }]) => list.map((wt) => [JSON.parse(repo)[0], wt.path])),
       ...Object.values(this.git).filter(Boolean).map((g) => [JSON.parse(g.repo)[0], g.top])];
     const sp = spaces(), a = agentIn(h.key, worktrees, { agents: agents(), panes: panes(), spaces: sp });
     const agent = a && { task: taskOf(a, sp.flatMap((s) => s.tabs ?? []).find((tab) => tab.id === a.tab), shared("tabs.auto")) };
     return card(cardParts({ ...h.answer.facts, agent }, Date.now()), t, logo(a?.program, t));
+  },
+
+  // A space that isn't a Git repo: its folder, and its agents (the most urgent one's task), read at each draw.
+  drawSpaceCard(r, t) {
+    const mine = agents().filter((a) => a.space === r.w.id), a = busiest(mine);
+    const task = a && taskOf(a, (r.w.tabs ?? []).find((tab) => tab.id === a.tab), shared("tabs.auto"));
+    return card(spaceParts({ folder: r.w.folder, machine: r.w.machine, agents: mine, task, noGit: r.noGit, home: home() }), t, logo(a?.program, t));
   },
 
   // Whether this hover's card may show, or wait to: decided only here, for draws too. Its row must be listed and still be
@@ -104,7 +114,7 @@ export const hover = {
   mayShow({ row, key }) {
     const over = shared(OVER);
     if (this.filtering || this.pressed !== null || this.sectionFolded() || sidebarHidden() || (over?.open && over.at >= this.loaded)) return false;
-    return (this.rows ?? []).some((r) => r.key === row && hoverKey(r) === key) && roomBeside();
+    return (this.rows ?? []).some((r) => r.key === row && cardKeyOf(r) === key) && roomBeside();
   },
 
   // mayShow() for a draw, which asks layout() only for this. If it throws, only the card is left out, not the whole
@@ -121,8 +131,9 @@ export const hover = {
   },
 
   // The pointer reached or left a row. Once its hover has ended, only another arrival starts one, even on the same row.
+  // A plain space's card (no hoverKey: nothing to read) opens when the open wait is up, and stays as long as a Git card.
   hoverRow(on, r, cx) {
-    const h = this.hovered, key = hoverKey(r), row = r.key;
+    const h = this.hovered, key = cardKeyOf(r), row = r.key, plain = !hoverKey(r);
     if (!on) {
       if (h?.row === row) this.endHover(cx);
       return;
@@ -132,8 +143,13 @@ export const hover = {
     if (!key || !this.mayShow({ row, key })) return;
     // A worktree with no space is in the repo of the row it's under.
     const repo = r.g?.repo ?? this.rows.find((p) => p.key === r.parent)?.g?.repo ?? key;
-    const hovered = { turn: ++this.turns, row, key, repo, at: Date.now(), top: this.list.offset().y, phase: "arrived", answer: null, name: nameOf(r) ?? r.g?.branch ?? r.w?.name };
-    this.bookHover(READ_AFTER, (cx) => {
+    const hovered = { turn: ++this.turns, row, key, repo, plain, at: Date.now(), top: this.list.offset().y, phase: "arrived", answer: null, name: nameOf(r) ?? r.g?.branch ?? r.w?.name };
+    if (plain) this.bookHover(OPEN_AFTER, (cx) => {
+      this.bookHover(LIMIT, (cx) => this.endHover(cx), cx);
+      this.hoverTo({ phase: "open", answer: { plain } });
+      cx.notify();
+    }, cx);
+    else this.bookHover(READ_AFTER, (cx) => {
       this.hoverTo({ phase: "reading" });
       this.bookHover(OPEN_AFTER - READ_AFTER, (cx) => {
         this.hoverTo({ phase: "due" });
@@ -208,7 +224,8 @@ export const hover = {
   },
 
   needsRead() {
-    const { phase, key, answer } = this.hovered ?? {};
+    const { phase, key, answer, plain } = this.hovered ?? {};
+    if (plain) return false; // a plain space has no Git: never read
     if (phase === "again") return this.answers.get(key) === answer;
     return (phase === "reading" || phase === "due") && !this.freshAnswer(key);
   },
