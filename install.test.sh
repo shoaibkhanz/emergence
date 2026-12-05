@@ -16,7 +16,7 @@ mkdir "$t/bin" "$t/src"
 printf '#!/bin/sh\necho "$*" >> "%s/herdr.log"\nif [ "$1" = status ]; then echo \047  "layout": "emergence",\047; fi\n' "$t" > "$t/bin/herdr-app"
 chmod +x "$t/bin/herdr-app"
 unset "${!GIT_@}"; mkdir "$t/home" # no Git setting of yours reaches the test, and Git's own files go in its temp home
-export PATH="$t/bin:$PATH" HOME="$t/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$t/gitconfig" EMERGENCE_UPDATE=1 CLAUDE_SKILLS_DIR="$t/claude skills"
+export PATH="$t/bin:$PATH" HOME="$t/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$t/gitconfig" EMERGENCE_UPDATE=1 CLAUDE_SKILLS_DIR="$t/claude skills" AGENTS_SKILLS_DIR="$t/agents skills"
 unset EMERGENCE_DIR HERDR_APP_HOME
 git config --global user.name test; git config --global user.email test@example.com
 git config --global init.defaultBranch main; git config --global advice.detachedHead false
@@ -34,6 +34,20 @@ EMERGENCE_DIR="$clone" HERDR_APP_HOME="$home" bash < "$here/install.sh" >/dev/nu
 for m in "$clone"/mods/*/; do [ "$(readlink "$home/mods/$(basename "$m")")" = "${m%/}" ] || fail "mods/$(basename "$m") not linked"; done
 for k in "$clone"/skills/*/; do [ "$(readlink "$t/claude skills/$(basename "$k")")" = "${k%/}" ] || fail "skills/$(basename "$k") not linked"; done
 mkdir -p "$t/claude skills/mine"; install >/dev/null; [ -d "$t/claude skills/mine" ] && [ ! -L "$t/claude skills/mine" ] || fail "someone's own skill was touched"
+for k in "$clone"/skills/*/; do [ "$(readlink "$t/agents skills/$(basename "$k")")" = "${k%/}" ] || fail "skills/$(basename "$k") not linked for other agents"; done
+# A skill named in emergence-skip goes, and stays gone after updates; taken off the list, it comes back.
+echo herdr-orchestrate > "$home/emergence-skip"; install >/dev/null
+[ ! -e "$t/claude skills/herdr-orchestrate" ] && [ ! -e "$t/agents skills/herdr-orchestrate" ] || fail "a skipped skill is still linked"
+[ -L "$t/claude skills/herdr-excalidraw" ] || fail "skipping one skill dropped another"
+mkdir "$t/agents skills/mine"; echo mine > "$home/emergence-skip"; install >/dev/null; [ -d "$t/agents skills/mine" ] || fail "a skipped name that is the person's own was removed"
+rm -r "$t/agents skills/mine" "$home/emergence-skip"; install >/dev/null; [ -L "$t/agents skills/herdr-orchestrate" ] || fail "an unskipped skill didn't come back"
+# No ~/.claude and no ~/.agents (a Mac with only Codex, say), under macOS's own bash 3.2: the install still finishes.
+out="$(env -u CLAUDE_SKILLS_DIR -u AGENTS_SKILLS_DIR HERDR_APP_HOME="$home" /bin/bash "$clone/install.sh" 2>&1)" || fail "no skills folders: $out"
+# A skills folder inside a git repo is the person's to manage (a dotfiles repo): nothing is added to it.
+mkdir -p "$t/dots/skills"; git -C "$t/dots" init -q
+out="$(AGENTS_SKILLS_DIR="$t/dots/skills" install)"; [ -z "$(ls -A "$t/dots/skills")" ] || fail "linked into a git repo"
+echo "$out" | grep -q "in a git repo" || fail "no word about the skipped folder"
+AGENTS_SKILLS_DIR="$t/dots/new" install >/dev/null; [ ! -e "$t/dots/new" ] || fail "made a skills folder inside a git repo"
 [ "$(readlink "$home/layouts/emergence.json")" = "$clone/layouts/emergence.json" ] || fail "layout not linked"
 [ "$(readlink "$home/themes/emergence.json")" = "$clone/themes/emergence.json" ] || fail "theme not linked"
 python3 -c 'import json, sys; sys.exit("theme" in json.load(open(sys.argv[1])))' "$clone/layouts/emergence.json" || fail "the layout sets a theme: it's the person's choice"
