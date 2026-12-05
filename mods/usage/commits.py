@@ -164,11 +164,16 @@ def read_result(calls, output, err, git_op):
             sha, branch = op["sha"], op.get("branch")
         elif i < len(brackets):
             branch, sha = brackets[i]
+            branch = None if branch == "detached HEAD" else branch
         elif call.get("s"):
             sha = next((s for s, subj in reversed(oneline) if subj == call["s"]), None)
-        if sha or changed:
+        if sha:
             ok = True
-        elif NOTHING.search(text) or err:
+        elif NOTHING.search(text):
+            ok = False
+        elif changed and len(calls) == 1:
+            ok = True
+        elif err:
             ok = False
         else:
             ok = None

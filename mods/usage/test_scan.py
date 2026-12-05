@@ -410,6 +410,37 @@ class CommitCallsTest(unittest.TestCase):
         self.assertEqual([(c["sha"], c["branch"]) for c in commits.read_result(calls, out, False, None)],
                          [("aaaaaaa", "main"), ("bbbbbbb", "feat/x")])
 
+    def test_ok_is_judged_per_call(self):
+        calls = commits.commit_calls("git commit -m a && git commit -m b", "/r")
+        out = "[main aaaaaaa] a\n 1 file changed\nnothing to commit, working tree clean"
+        got = commits.read_result(calls, out, False, None)
+        self.assertEqual([(c["sha"], c["ok"]) for c in got], [("aaaaaaa", True), (None, False)])
+        got = commits.read_result(calls, "[main aaaaaaa] a\n 1 file changed", False, None)
+        self.assertEqual([c["ok"] for c in got], [True, None])
+        one = commits.commit_calls("git commit -m a", "/r")
+        self.assertTrue(commits.read_result(one, " 2 files changed, 3 insertions(+)", False, None)[0]["ok"])
+
+    def test_git_op_sha_goes_to_the_last_call_only(self):
+        calls = commits.commit_calls("git commit -m a && git commit -m b", "/r")
+        got = commits.read_result(calls, "", False, {"sha": "bbbbbbb", "branch": "main", "kind": "commit"})
+        self.assertEqual([c["sha"] for c in got], [None, "bbbbbbb"])
+
+    def test_detached_head_has_no_branch(self):
+        one = commits.commit_calls("git commit -m a", "/r")
+        got = commits.read_result(one, "[detached HEAD abc1234] a", False, None)[0]
+        self.assertEqual((got["sha"], got["branch"]), ("abc1234", None))
+
+    def test_each_harness_shape(self):
+        one = commits.commit_calls("git commit -m 'feat: x'", "/r")
+        r = lambda out: commits.read_result(one, out, False, None)[0]
+        # Codex function_call_output text, pi/omp plain text with git's summary, OpenCode state.output
+        codex = r("Chunk ID: 1\nOutput:\n[feat/x 1a2b3c4] feat: x\n 1 file changed, 2 insertions(+)\n")
+        self.assertEqual((codex["sha"], codex["branch"], codex["ok"]), ("1a2b3c4", "feat/x", True))
+        pi = r("[main 2b3c4d5] feat: x\n 2 files changed, 4 insertions(+), 1 deletion(-)\n create mode 100644 a.py")
+        self.assertEqual((pi["sha"], pi["branch"]), ("2b3c4d5", "main"))
+        opencode = r("[main 3c4d5e6] feat: x\n 1 file changed, 1 insertion(+)\n3c4d5e6 feat: x\n")
+        self.assertEqual((opencode["sha"], opencode["ok"]), ("3c4d5e6", True))
+
     def test_pr_links(self):
         p = commits.pr_links
         url = "https://github.com/o/r/pull/12"
