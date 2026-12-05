@@ -3,8 +3,10 @@
 and print one JSON document of per-session usage records to stdout.
 
 Only counters, model ids, timestamps, repo paths and folder names leave this script: never
-prompt text, titles, tool arguments or outputs. Parsed records are cached per
-source file so warm runs only re-read files that changed, and records whose
+prompt text or titles. For `git commit` and `gh pr create` calls only, the command's
+message and the call's output are read, and the commit's subject, SHA, branch, folder
+and PR links are kept. Local `git log` runs in the folders agents committed in, to pin SHAs.
+Parsed records are cached per source file so warm runs only re-read files that changed, and records whose
 source file disappeared (Claude prunes history after ~30 days) stay cached.
 """
 import argparse
