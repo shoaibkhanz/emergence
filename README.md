@@ -312,7 +312,8 @@ What it reads, and what it writes:
   The list reads each agent's context from the same sessions (numbers and the model's name only).
 - **Usage** reads session logs for counts, models, timestamps and, for `git commit` and `gh pr create` calls only,
   the command's message and output (keeping the commit's subject, SHA, branch, folder and PR links), never prompts,
-  and caches them in Herdr's `data/usage/`. It runs local `git log` in the folders agents committed in.
+  and caches them in Herdr's `data/usage/`. It runs local `git log` in the folders agents committed in
+  (`git cat-file` in a removed worktree's repo), and remembers each folder's repo there.
 - **Status bar** context reads the last 4 MB of the focused agent's session, two keys of `~/.claude/settings.json`,
   Claude Code's model catalog cache, and omp's `config.yml` and `models.db`, keeping numbers and model names only.
 - **Side chats** copy the conversation to Herdr's `data/side/chats/` (the last 20) for Claude Code, pi and omp, and
