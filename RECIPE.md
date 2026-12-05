@@ -226,13 +226,13 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     buttons ignore the rest of a double-click, a click counted above 1). Every close gives the keyboard back to Spaces
     if it was there (the Focus rule below; asked by a click from the terminal, it stays there), and after a
     `space.close` Spaces takes it again 300 ms later (the next space's terminal grabs it).
-    Delete: `git symbolic-ref -q HEAD` (its branch), then `git status --porcelain` (dirty: a warning toast pointing
-    at →, no dialog), then `space.close` if open and `git worktree remove` (no branch is deleted). Archive:
+    Delete: `git symbolic-ref -q HEAD` (its branch), then `git status --porcelain`, then `space.close` if open and
+    `git worktree remove` (no branch is deleted). Archive:
     shared `spaces.archived` (JSON [machine, path] → the space it closed), skipped by `addWorktrees`; reopening it in
     another space drops it from the archive (`reopened`).
-    The archive confirm also offers Delete permanently (red, at its left: ← from Cancel, then ↵), dirty or not:
-    `space.close` if open, then `git worktree remove --force` (no branch is deleted; the folder's uncommitted changes
-    and untracked files go). Its red line counts them from the same `git status --porcelain` (`lib.js` `forceWarn`).
+    Dirty, or its status failed, the delete confirm has no Delete button: only Cancel and Delete permanently (red, at
+    its left: ← from Cancel, then ↵): `space.close` if open, then `git worktree remove --force` (no branch is
+    deleted; the folder's uncommitted changes and untracked files go). Its red line counts them from the same `git status --porcelain` (`lib.js` `forceWarn`).
   - ⇧← in Spaces, right-click's Delete worktrees…, or Clean up… opens `worktree-sweep`, a dialog 70% of the window wide
     listing that row's repo's linked worktrees (open and archived too; never a main checkout, a bare or a prunable one:
     `lib.js` `sweepItems`), the row's ticked (Clean up…: merged ones). A 32px row: checkbox, branch (13/500; its tooltip

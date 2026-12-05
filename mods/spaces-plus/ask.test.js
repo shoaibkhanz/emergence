@@ -28,7 +28,7 @@ test("a repo's committed Git folder: looking at it runs none of its programs", a
   expect(await programsRun(look, true)).toEqual({ ran: reads, refused: [] }); // they would, without the option
 }, 30000);
 
-const UNCHECKED = "Couldn't check for commits that are only here.";
+const UNCHECKED = "Couldn't check for commits that are only here.", ANY = "Delete permanently loses any uncommitted changes. Can't be undone.";
 
 test("a repo's committed Git folder: delete and archive run none of its programs, and a failed check never looks safer", async () => {
   let shown; // in kit/refs: in kit itself, Git 2.54 stops at its HEAD file ("ambiguous argument") before rev-list reads anything
@@ -41,9 +41,9 @@ test("a repo's committed Git folder: delete and archive run none of its programs
     for (const kind of ["delete", "archive"]) expect(await programsRun(ask(kind), true, ssh)).toEqual({ ran: ["status", "rev-list"], refused: [] }); // they would, without the option
     for (const [head, name, refused] of [[null, "refs", ["symbolic-ref", "status"]], [{ code: 0, stdout: "refs/heads/main\n", stderr: "" }, "main", ["status", "rev-list"]]]) {
       expect(await programsRun(ask("delete", head), false, ssh)).toEqual({ ran: [], refused });
-      expect({ said: shown.said, asked: shown.asked }).toEqual({ said: [`Couldn't check ${name}`], asked: [] });
+      expect({ said: shown.said, asked: shown.asked.map((p) => [p.name, p.action, p.extra.warn, p.note]) }).toEqual({ said: [], asked: [[name, null, ANY, UNCHECKED]] });
       expect(await programsRun(ask("archive", head), false, ssh)).toEqual({ ran: [], refused });
-      expect(shown.asked.map((p) => [p.name, p.extra.warn, p.note])).toEqual([[name, "Delete permanently loses any uncommitted changes. Can't be undone.", UNCHECKED]]);
+      expect(shown.asked.map((p) => [p.name, p.extra, p.note])).toEqual([[name, null, UNCHECKED]]);
     }
   }
 }, 30000);
@@ -69,8 +69,7 @@ const UNKNOWN = [new Error("a machine away"), ...NO_COUNT].map((r) => [r, UNCHEC
 test("delete and archive: a count shows as before; a failed check says so, never that its branch stays; nothing else changes", async () => {
   const none = {
     delete: { height: 242, action: "Delete", danger: true, command: { name: "spaces-plus.delete" }, extra: null },
-    archive: { height: 292, action: "Archive", danger: false, command: { name: "spaces-plus.archive" }, extra: { action: "Delete permanently",
-      warn: "Delete permanently removes the folder now. Can't be undone.", command: { name: "spaces-plus.force-delete" } } },
+    archive: { height: 263, action: "Archive", danger: false, command: { name: "spaces-plus.archive" }, extra: null },
   };
   const notes = [[count(1), "1 commit is only on feat/x: not pushed or merged. The branch keeps it."], [count(3), THREE], ...UNKNOWN];
   for (const kind of ["delete", "archive"]) for (const space of [null, "s1"]) {
@@ -84,13 +83,14 @@ test("delete and archive: a count shows as before; a failed check says so, never
   }
 });
 
-test("delete and archive: a failed status, or changes, still stop delete, and archive says both", async () => {
+test("delete and archive: a failed status, or changes: delete offers only Delete permanently, saying what it loses; archive is as before", async () => {
   const failed = { code: 128, stdout: "", stderr: "fatal" }, changed = { code: 0, stdout: " M a\n" };
+  const force = { action: "Delete permanently", command: { name: "spaces-plus.force-delete" } };
   for (const [only, note] of [[count(0), null], [count(3), THREE], ...UNKNOWN]) {
-    expect(await askWith("delete", only, { status: failed })).toMatchObject({ said: ["Couldn't check x"], asked: [] });
-    expect(await askWith("delete", only, { status: changed })).toMatchObject({ said: ["x has uncommitted changes"], asked: [] });
     for (const [status, lost] of [[failed, "any uncommitted changes"], [changed, "its 1 uncommitted change"]]) {
-      expect((await askWith("archive", only, { status })).asked.map((p) => [p.extra.warn, p.note])).toEqual([[`Delete permanently loses ${lost}. Can't be undone.`, note]]);
+      expect((await askWith("delete", only, { status })).asked.map((p) => [p.action, p.extra, p.note, p.height]))
+        .toEqual([[null, { ...force, warn: `Delete permanently loses ${lost}. Can't be undone.` }, note, 292 + (note ? 40 : 0)]]);
+      expect((await askWith("archive", only, { status })).asked.map((p) => [p.action, p.extra, p.note])).toEqual([["Archive", null, note]]);
     }
   }
 });
@@ -100,7 +100,7 @@ const NO_HEAD = [new Error("a machine away"), { code: 1 }, { code: null, stdout:
   { code: 1, stdout: "refs/heads/feat/x\n", stderr: "" }, { code: 1, stdout: "", stderr: "odd" }, { code: 0, stdout: "", stderr: "" },
   { code: 0, stdout: "refs/heads/a\nrefs/heads/b\n", stderr: "" }, { code: 0, stdout: "refs/remotes/origin/main\n", stderr: "" }];
 const STAYS = "Removes this folder from disk. Its branch stays.", LOOSE = "Removes this folder from disk. It isn't on a branch.", REMOVES = "Removes this folder from disk.";
-const HIDES = "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.", FORCE = "Delete permanently removes the folder now. Can't be undone.";
+const HIDES = "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.";
 const lost = (n) => (n === 1 ? "1 commit here is on no branch or remote: deleting leaves it behind." : `${n} commits here are on no branch or remote: deleting leaves them behind.`);
 
 test("delete and archive go by the branch just read, never the row's: detached has none, and unknown says nothing about one", async () => {
@@ -110,7 +110,6 @@ test("delete and archive go by the branch just read, never the row's: detached h
     const open = { head, space: "s1", label: was, branch: was };
     const { asked: [shown], ran, waits } = await askWith(kind, only, open);
     expect([head, shown.name, shown.detail, shown.note]).toEqual([head, name, kind === "delete" ? detail : HIDES, note]);
-    if (kind === "archive") expect(shown.extra.warn).toBe(FORCE); // beside the note, never instead of it
     expect(ran).toEqual(["symbolic-ref", "status", ...([ON, DETACHED].includes(head) ? ["rev-list"] : [])]);
     expect(waits).toEqual({ kind, target: { on: null, path: "/nowhere/x", label: name, space: "s1", branch: was }, keys: undefined });
     const [grey] = (await askWith(kind, only, { head, label: "its label", branch: was })).asked; // a greyed row keeps its label
@@ -118,16 +117,18 @@ test("delete and archive go by the branch just read, never the row's: detached h
   }
 });
 
-test("delete's notices have the dialog's name, and a machine that's away never looks safe or mentions a branch", async () => {
+test("delete's Delete permanently dialog has the name just read, and a machine that's away never looks safe or mentions a branch", async () => {
   for (const [head, name] of [[ON, "feat/x"], [DETACHED, "x"], ...NO_HEAD.map((h) => [h, "x"])]) {
     const row = { head, space: "s1", label: "(detached)", branch: "(detached)" };
-    expect(await askWith("delete", count(0), { ...row, status: { code: 128, stdout: "", stderr: "fatal" } })).toMatchObject({ said: [`Couldn't check ${name}`], asked: [] });
-    expect(await askWith("delete", count(0), { ...row, status: { code: 0, stdout: "?? f\n" } })).toMatchObject({ said: [`${name} has uncommitted changes`], asked: [] });
+    for (const status of [{ code: 128, stdout: "", stderr: "fatal" }, { code: 0, stdout: "?? f\n" }]) {
+      expect(await askWith("delete", count(0), { ...row, status })).toMatchObject({ said: [], asked: [{ name, action: null }] });
+    }
   }
   const gone = new Error("away"), away = { head: gone, status: gone, space: "s1", label: "old", branch: "old" };
-  expect(await askWith("delete", gone, away)).toMatchObject({ said: ["Couldn't check x"], asked: [] });
+  const { asked: [del] } = await askWith("delete", gone, away);
+  expect([del.name, del.detail, del.note, del.action, del.extra.warn]).toEqual(["x", REMOVES, UNCHECKED, null, ANY]);
   const { asked: [shown] } = await askWith("archive", gone, away);
-  expect([shown.name, shown.detail, shown.note, shown.extra.warn]).toEqual(["x", HIDES, UNCHECKED, "Delete permanently loses any uncommitted changes. Can't be undone."]);
+  expect([shown.name, shown.detail, shown.note, shown.extra]).toEqual(["x", HIDES, UNCHECKED, null]);
 });
 
 test("every read and delete runs on the worktree's own machine", async () => {
@@ -138,11 +139,11 @@ test("every read and delete runs on the worktree's own machine", async () => {
     return { code: 0, stdout: out[word] ?? "", stderr: "" };
   });
   const onBox = (...all) => all.map((word) => [word, "box"]), asks = ["symbolic-ref", "status", "rev-list"];
-  for (const [kind, then] of [["delete", "delete"], ["archive", "force-delete"]]) {
+  for (const [kind, then] of [["delete", "delete"], ["delete", "force-delete"], ["archive", "force-delete"]]) {
     await view.ask(kind, { on: "box", path: "/w", label: "w", space: null, branch: "x" }, {});
     await view.act(then, {});
   }
-  expect(ran.splice(0)).toEqual(onBox(...asks, "remove", ...asks, "remove"));
+  expect(ran.splice(0)).toEqual(onBox(...asks, "remove", ...asks, "remove", ...asks)); // the archive confirm has no Delete permanently
   stand.herdr.shared = (key) => (key === "spaces.sweep" ? { at: Date.now(), remove: [{ key: "k", on: "box", path: "/w", label: "w", space: null, force: false }], skip: [] } : undefined);
   await view.sweep({});
   expect(ran.splice(0)).toEqual(onBox("remove"));
@@ -233,7 +234,7 @@ async function looked(exec, ...dirs) {
 const keeps = (b) => `1 commit is only on ${b}: not pushed or merged. The branch keeps it.`;
 // Both dialogs, whole. On a branch, they're as they were at 11cf205.
 const dialogs = (path, name, detail, note, open) => [["Delete", "delete", detail, 242, null],
-  ["Archive", "archive", HIDES, 292, { action: "Delete permanently", warn: FORCE, command: { name: "spaces-plus.force-delete" } }]].map(([action, kind, says, height, extra]) => ({
+  ["Archive", "archive", HIDES, 263, null]].map(([action, kind, says, height, extra]) => ({
   title: `${action} worktree?`, name, detail: says, path, warn: open ? "Its open space and terminals close." : null, note, action, danger: kind === "delete",
   command: { name: `spaces-plus.${kind}` }, extra, height: height + (open ? 28 : 0) + (note ? 40 : 0) }));
 async function bothDialogs({ view, asked }, target) {

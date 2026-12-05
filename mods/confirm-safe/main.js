@@ -2,7 +2,7 @@
 // action takes a deliberate → (or Tab) then Enter, or a click on its button. Esc cancels.
 // Props: { title, detail, command: { name, args } } as confirm's, plus
 //   name, path: what it acts on (a branch) and where, in a mono box (the path with home as ~, shortened in the middle);
-//   action: the button's verb ("Delete"); danger: draw it in the blocked colour;
+//   action: the button's verb ("Delete"; none: no such button, only Cancel and extra); danger: draw it in the blocked colour;
 //   warn (optional): a second consequence, on its own line with an amber dot; note (optional): another such line
 //   (Spaces: commits only on its branch, which keeps them, or on no branch, or that it couldn't check);
 //   extra (optional): { action, warn, command }, a destructive third choice: a red button at the far left, reached by
@@ -34,7 +34,7 @@ export default class ConfirmSafe extends View {
 
   // The buttons left to right: [label, command (null: Cancel), red].
   buttons(p) {
-    return [...(p.extra ? [[p.extra.action, p.extra.command, true]] : []), ["Cancel", null, false], [p.action, p.command, !!p.danger]];
+    return [...(p.extra ? [[p.extra.action, p.extra.command, true]] : []), ["Cancel", null, false], ...(p.action ? [[p.action, p.command, !!p.danger]] : [])];
   }
 
   // Herdr closes a dialog on Esc itself (and on a click outside), past key(): this still runs.

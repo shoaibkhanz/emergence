@@ -183,7 +183,6 @@ test("changeCount: files git status --porcelain lists (null: couldn't tell)", ()
 test("forceWarn: what Delete permanently loses", () => {
   expect(forceWarn(2)).toBe("Delete permanently loses its 2 uncommitted changes. Can't be undone.");
   expect(forceWarn(1)).toBe("Delete permanently loses its 1 uncommitted change. Can't be undone.");
-  expect(forceWarn(0)).toBe("Delete permanently removes the folder now. Can't be undone.");
   expect(forceWarn(null)).toBe("Delete permanently loses any uncommitted changes. Can't be undone.");
 });
 

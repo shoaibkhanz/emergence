@@ -525,7 +525,7 @@ describe("delete and archive dialogs, with the box and the cursor", () => {
   const removed = (s) => s.ran.filter(([c, a]) => c === "git" && a.includes("remove")).map(([, a]) => a);
 
   test("the dialog's worktree is acted on, not the one the cursor has moved to", async () => {
-    for (const [ask, choice] of [["ask-delete", "delete"], ["ask-archive", "archive"], ["ask-archive", "force-delete"]]) {
+    for (const [ask, choice] of [["ask-delete", "delete"], ["ask-archive", "archive"], ["ask-delete", "force-delete"]]) {
       const s = await section({ from: "list" }), shown = confirms();
       press(s, `wt-${XY}`, "on_mouse_down", "right");
       s.view.cur = "s:s2"; // the worktree in space x, another one
