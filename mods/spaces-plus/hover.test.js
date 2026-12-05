@@ -3,7 +3,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { stand } from "../stand-ins.js";
 import { READ, isMergeCheck } from "./git-read.js";
 import * as lib from "./lib.js";
-import { BOUNDS, CLEAN, OTHERS, SHOP, SPACES, WT, all, arrive, at, booked, calls, card, cardRow, cx, draw, facts, gone,
+import { KEEP, LEFT, LIMIT, OPEN_AFTER, READ_AFTER, BOUNDS, CLEAN, OTHERS, SHOP, SPACES, WT, all, arrive, at, booked, calls, card, cardRow, cx, draw, facts, gone,
   having, inside, key, move, moveTo, now, open, pass, point, popup, pressARow, reads, reply, root, rowOf, saved, shut,
   tick, val, view, wait, watcher, world, zero, start, stop } from "./hover-setup.js";
 const { div } = await import("gpui-kit");
@@ -12,13 +12,13 @@ beforeEach(start);
 afterEach(stop);
 
 describe("opening", () => {
-  test("it reads after 150 ms on the row, and opens after 400 ms with that row's facts", async () => {
+  test("it reads once the read's wait is up, and opens once the open wait is up, with that row's facts", async () => {
     arrive("shop");
-    await pass(149);
+    await pass(READ_AFTER - 1);
     expect(world.execs).toEqual([]);
     await pass(1);
     expect([reads(), world.execs.every((e) => e.command === "git" && e.cwd === "/r/shop" && e.on === null)]).toEqual([["/r/shop"], true]);
-    await pass(249);
+    await pass(OPEN_AFTER - READ_AFTER - 1);
     draw();
     expect(card()).toBe(null); // the answer is in
     await pass(1);
@@ -36,30 +36,30 @@ describe("opening", () => {
   });
   test("moving across the list reads nothing, whether or not the departures are reported", async () => {
     for (const leaves of [true, false]) {
-      for (const id of ["shop", "checkout", WT, "hotfix", "twin", "api", "site"]) { arrive(id); await pass(149); if (leaves) { point(id, false); draw(); } }
+      for (const id of ["shop", "checkout", WT, "hotfix", "twin", "api", "site"]) { arrive(id); await pass(READ_AFTER - 1); if (leaves) { point(id, false); draw(); } }
       arrive("notes");
       await gone();
     }
     expect(world.execs).toEqual([]);
   });
-  for (const [ms, read] of [[149, 0], [151, 1], [399, 1]]) test(`leaving after ${ms} ms: ${read ? "its read finishes and is kept, but" : "no read, and"} no card opens`, async () => {
+  for (const [ms, read] of [[READ_AFTER - 1, 0], [READ_AFTER + 1, 1], [OPEN_AFTER - 1, 1]]) test(`leaving after ${ms} ms: ${read ? "its read finishes and is kept, but" : "no read, and"} no card opens`, async () => {
     arrive("shop");
     await pass(ms);
     point("shop", false);
     await gone();
     expect([reads().length, view.answers.size]).toEqual([read, read]);
   });
-  test("leaving after 401 ms closes it", async () => { arrive("shop"); await pass(401); draw(); expect(card()).not.toBe(null); point("shop", false); await gone(); });
+  test("leaving just after the open wait closes it", async () => { arrive("shop"); await pass(OPEN_AFTER + 1); draw(); expect(card()).not.toBe(null); point("shop", false); await gone(); });
   test("a late answer opens it as soon as it's in, up to 12 s after the arrival, and it then stays its whole 12 s", async () => {
     const answer = shut("/r/shop");
     arrive("shop");
-    await pass(11999);
+    await pass(LIMIT - 1);
     draw();
     expect([card(), Boolean(watcher()), booked().length]).toEqual([null, true, 1]);
     await answer();
     draw();
     expect(card()).not.toBe(null);
-    await pass(11999);
+    await pass(LIMIT - 1);
     draw();
     expect(card()).not.toBe(null);
     await pass(1);
@@ -68,30 +68,30 @@ describe("opening", () => {
   for (const timer of [true, false]) test(`an answer 12 s after the arrival doesn't open it${timer ? "" : ", even if the timer is late"}`, async () => {
     const answer = shut("/r/shop");
     arrive("shop");
-    await pass(6000);
+    await pass(LIMIT / 2);
     point("shop"); // neither of these gives it longer
     move(5, 5);
-    await pass(timer ? 6000 : 5999);
+    await pass(timer ? LIMIT / 2 : LIMIT / 2 - 1);
     if (!timer) { world.timers = []; at(now + 1); }
     await answer();
     draw();
     expect(card()).toBe(null);
     await gone();
   });
-  test("a repeated arrival or a move in the row never starts the 150 ms, the 400 ms or the open card's 12 s again", async () => {
+  test("a repeated arrival or a move in the row never starts the read's wait, the open wait or the open card's 12 s again", async () => {
     arrive("shop");
-    for (const ms of [140, 10]) { await pass(ms); point("shop"); move(5, 5); }
+    for (const ms of [READ_AFTER - 10, 10]) { await pass(ms); point("shop"); move(5, 5); }
     expect(reads().length).toBe(1);
-    await pass(240);
+    await pass(OPEN_AFTER - READ_AFTER - 10);
     point("shop");
     await pass(10);
     draw();
     expect(card()).not.toBe(null);
-    for (const _ of "12") { await pass(5950); point("shop"); move(9, 9); draw(); expect(card()).not.toBe(null); }
+    for (const _ of "12") { await pass((LIMIT - 100) / 2); point("shop"); move(9, 9); draw(); expect(card()).not.toBe(null); }
     await pass(100);
     await gone();
     arrive("shop"); // its departure was never reported, but this is a new arrival
-    await pass(400);
+    await pass(OPEN_AFTER);
     draw();
     expect(card()).not.toBe(null);
   });
@@ -101,7 +101,7 @@ describe("opening", () => {
     arrive("shop");
     tick();
     expect([card(), Boolean(watcher())]).toEqual([null, true]);
-    await pass(400);
+    await pass(OPEN_AFTER);
     draw();
     expect(card()).not.toBe(null);
   });
@@ -118,7 +118,7 @@ describe("opening", () => {
     expect([booked(), cx.notified]).toEqual([[], 0]);
     stop();
     arrive("shop");
-    await pass(399);
+    await pass(OPEN_AFTER - 1);
     start(); // no draw and no tick
     await pass(1);
     stop();
@@ -188,7 +188,7 @@ describe("closing", () => {
   });
   test("12 s after it opened, and not before", async () => {
     await open();
-    await pass(11900);
+    await pass(LIMIT - 100);
     draw();
     expect([card() !== null, Boolean(watcher())]).toEqual([true, true]);
     await pass(100);
@@ -255,32 +255,32 @@ describe("only for its own hover", () => {
   test("an earlier hover's timers never act on a newer one, even on the same row and even if cancelling them fails", async () => {
     world.cancels = false;
     arrive("shop");
-    await pass(100);
+    await pass(READ_AFTER / 2);
     point("shop", false);
-    arrive("shop"); // again, 100 ms later
-    await pass(149); // the first would have read by now
+    arrive("shop"); // again, halfway through the first one's read's wait
+    await pass(READ_AFTER - 1); // the first would have read by now
     expect(world.execs).toEqual([]);
     await pass(1);
     expect(reads().length).toBe(1);
-    await pass(249); // the first would have opened
+    await pass(OPEN_AFTER - READ_AFTER - 1); // the first would have opened
     draw();
     expect(card()).toBe(null);
     await pass(1);
     draw();
     expect(card()).not.toBe(null);
-    await pass(11950); // and the first wait's 12 s end, and this one's
+    await pass(LIMIT - 50); // and the first wait's 12 s end, and this one's
     draw();
     expect(card()).not.toBe(null);
   });
-  test("its answer isn't in, and the pointer leaves and comes back: one read, and it opens 400 ms after the new arrival", async () => {
+  test("its answer isn't in, and the pointer leaves and comes back: one read, and it opens the open wait after the new arrival", async () => {
     const answer = shut("/r/shop");
     arrive("shop");
-    await pass(300);
+    await pass(OPEN_AFTER - 100); // its read has started
     point("shop", false);
     arrive("shop");
-    await pass(200);
+    await pass(READ_AFTER + 50); // this one's read's wait is up
     await answer();
-    await pass(199);
+    await pass(OPEN_AFTER - READ_AFTER - 51);
     draw();
     expect([card(), reads()]).toEqual([null, ["/r/shop"]]);
     await pass(1);
@@ -327,7 +327,7 @@ describe("only for its own hover", () => {
     await open("hotfix");
     arrive("twin");
     expect(card()).toBe(null);
-    await pass(400);
+    await pass(OPEN_AFTER);
     draw();
     expect([cardRow(), having("on_window_mouse_move").length, card()[0], reads()]).toEqual(["space-twin", 1, "on-/r/hotfix", ["/r/hotfix"]]);
   });
@@ -342,7 +342,7 @@ describe("only for its own hover", () => {
     moved(moveTo(-50, -50), cx);
     pressed({ button: "left" }, cx);
     zero();
-    await pass(400);
+    await pass(OPEN_AFTER);
     draw();
     expect(card()).not.toBe(null);
   });
@@ -350,12 +350,12 @@ describe("only for its own hover", () => {
 
 describe("reads", () => {
   test("an answer is used for 10 s, by later hovers too; then it's read again", async () => {
-    await open(); // its answer came 150 ms after the arrival
+    await open(); // its answer came at READ_AFTER, and it opened at OPEN_AFTER
     point("shop", false);
     draw();
-    await pass(9349); // 9.599 s old
+    await pass(KEEP - 1 - 2 * OPEN_AFTER + READ_AFTER); // KEEP - 1 - OPEN_AFTER old
     arrive("shop");
-    await pass(400); // 9.999 s
+    await pass(OPEN_AFTER); // KEEP - 1
     draw();
     expect([card() !== null, reads().length]).toEqual([true, 1]);
     point("shop", false);
@@ -363,18 +363,18 @@ describe("reads", () => {
     await pass(1);
     const answer = shut("/r/shop");
     arrive("shop");
-    await pass(400);
+    await pass(OPEN_AFTER);
     draw();
     expect([card(), reads().length]).toEqual([null, 2]); // never opened with the old one
     await answer();
     draw();
     expect(card()).not.toBe(null);
   });
-  test("an answer that gets 10 s old between 150 ms and 400 ms is read again, and the card still opens", async () => {
+  test("an answer that gets 10 s old between the read's wait and the open wait is read again, and the card still opens", async () => {
     await open();
     point("shop", false);
     draw();
-    await pass(9450); // 9.7 s old: 9.85 s when a read would start, 10.1 s when it would open
+    await pass(KEEP - READ_AFTER - OPEN_AFTER); // KEEP - READ_AFTER old when a read would start, KEEP + OPEN_AFTER - 2 * READ_AFTER when it would open
     await open();
     expect(reads().length).toBe(2);
   });
@@ -390,27 +390,27 @@ describe("reads", () => {
     world.list = Array.from({ length: 51 }, (_, i) => ({ ...world.list[2], id: `n${i}`, folder: `/r/${i}`, tabs: [] }));
     view.seen = new Set(world.list.map((s) => s.id));
     draw();
-    for (const s of world.list) { arrive(s.id); await pass(150); point(s.id, false); draw(); }
+    for (const s of world.list) { arrive(s.id); await pass(READ_AFTER); point(s.id, false); draw(); }
     expect([view.answers.size, view.answers.has(key("/w/0")), view.answers.has(key("/w/1")), view.answers.has(key("/w/50"))]).toEqual([50, false, true, true]);
   });
   test("a failed read: a card with the name says Git can't be read, never a tooltip; it isn't read again for 10 s, then a later answer fills the card", async () => {
     const UNREAD = ["fix/totals", "Can't read its Git: the folder may be gone"];
     facts["/r/hotfix"] = { fail: true };
     arrive("hotfix");
-    await pass(400);
+    await pass(OPEN_AFTER);
     draw();
     expect([cardRow(), card(), val(rowOf("hotfix"), "tooltip"), reads().length]).toEqual(["space-hotfix", UNREAD, undefined, 1]);
     point("hotfix", false);
     await pass(5000);
     arrive("hotfix");
-    await pass(400);
+    await pass(OPEN_AFTER);
     draw();
     expect([card(), reads().length]).toEqual([UNREAD, 1]); // the same answer, not read again
     point("hotfix", false);
     facts["/r/hotfix"] = {};
     await pass(5000);
     arrive("hotfix");
-    await pass(400);
+    await pass(OPEN_AFTER);
     draw();
     expect([reads().length, cardRow(), card().includes(UNREAD[1]), val(rowOf("hotfix"), "tooltip")]).toEqual([2, "space-hotfix", false, undefined]);
   });
@@ -465,7 +465,7 @@ describe("reads", () => {
   test("a slow status check leaves its line out, and the next read here waits for it", async () => {
     const status = shut("/r/shop status");
     arrive("shop");
-    await pass(549); // readHover gives up on it 400 ms into the read
+    await pass(READ_AFTER + 400 - 1); // readHover gives up on it 400 ms into the read
     draw();
     expect(card()).toBe(null);
     await pass(1);
@@ -490,7 +490,7 @@ describe("reads", () => {
       return fail && o.cwd === "/r/shop" ? { code: 128, stdout: "", stderr: "" } : exec(command, args, o);
     };
     arrive("shop");
-    await pass(160);
+    await pass(READ_AFTER + 10);
     arrive("checkout"); // it waits for the place
     await pass(8000);
     draw();
@@ -517,7 +517,7 @@ describe("reads", () => {
     const { exec } = stand.herdr;
     stand.herdr.exec = () => { throw new Error("no git"); };
     arrive("shop");
-    await pass(150);
+    await pass(READ_AFTER);
     expect([Boolean(view.hovered), view.reading.size]).toEqual([true, 0]); // its card says Git can't be read
     stand.herdr.exec = exec;
     await open("checkout");
@@ -546,29 +546,30 @@ describe("reads", () => {
       await open("checkout");
       expect([checks(), reads().length]).toEqual([1, 1]);
       expect(card()).toContain("2 behind main");
-      for (let i = 0; i < 38; i++) { await pass(250); point("checkout"); move(5, 5); tick(); draw(); } // 9.75 s after its answer
+      const due = now + LEFT; // when its answer is KEEP old
+      while (now + 250 < due) { await pass(250); point("checkout"); move(5, 5); tick(); draw(); } // up to just before
       expect([checks(), reads().length]).toEqual([1, 1]);
-      await pass(250); // 10 s
+      await pass(due - now);
       expect([checks(), reads().length]).toEqual([2, 2]);
       for (let i = 0; i < 240; i++) { await pass(250); tick(); draw(); } // the pointer's departure is never reported
       expect([checks(), reads().length]).toEqual([2, 2]);
       facts["/r/checkout"] = { ...missing, merge: 1 }; // the files have arrived
       await open("checkout");
       expect([checks(), card()]).toEqual([3, expect.arrayContaining(["Would conflict with main: 2 files"])]);
-      await pass(10000); // read again, with nothing left to check
+      await pass(KEEP); // read again, with nothing left to check
       expect([checks(), reads().length]).toEqual([3, 4]);
     }, 30000);
     test("however slow, each starts at least 10 s after the one before, and only while someone keeps pointing at the row", async () => {
       const { exec } = stand.herdr, started = [];
       facts["/r/checkout"] = missing;
       stand.herdr.exec = async (command, args, o) => {
-        if (args.includes("merge-tree")) { started.push(now); await new Promise((done) => wait(10500, done, true)); }
+        if (args.includes("merge-tree")) { started.push(now); await new Promise((done) => wait(KEEP + 500, done, true)); }
         return exec(command, args, o);
       };
       for (let i = 0; i < 240; i++) { arrive("checkout"); await pass(250); tick(); }
       const gaps = started.slice(1).map((at, i) => at - started[i]);
       expect(gaps.length).toBeGreaterThan(3);
-      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(10000);
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(KEEP);
       point("checkout", false);
       const { length } = started;
       for (let i = 0; i < 240; i++) { await pass(250); tick(); draw(); }
@@ -577,16 +578,16 @@ describe("reads", () => {
   });
   describe("while it's open, when its answer is 10 s old", () => {
     test("it's read again, once; new facts show and the 12 s don't start again", async () => {
-      await open(); // 0.25 s after its answer
+      await open(); // OPEN_AFTER - READ_AFTER after its answer
       facts["/r/shop"] = { subject: "newer" };
-      await pass(9749);
+      await pass(LEFT - 1);
       expect(reads().length).toBe(1);
       cx.notified = 0;
       await pass(1);
       expect([reads().length, cx.notified]).toEqual([2, 1]);
       draw();
       expect(card()).toContain("newer, 1h ago");
-      await pass(2249);
+      await pass(LIMIT - LEFT - 1);
       draw();
       expect([card() !== null, reads().length]).toEqual([true, 2]);
       await pass(1);
@@ -596,9 +597,9 @@ describe("reads", () => {
       await open();
       point("shop", false);
       draw();
-      await pass(9000);
-      await open(); // 9.65 s old
-      await pass(11999);
+      await pass(KEEP - 350 - (2 * OPEN_AFTER - READ_AFTER));
+      await open(); // KEEP - 350 old
+      await pass(LIMIT - 1);
       expect(reads().length).toBe(2);
       draw();
       expect(card()).not.toBe(null);
@@ -610,7 +611,7 @@ describe("reads", () => {
       const last = reply([...READ, "log"], "/r/checkout").stdout;
       const { exec } = stand.herdr;
       stand.herdr.exec = async (...a) => { const r = await exec(...a); return a[1][READ.length] === "log" ? { ...r, stdout: last } : r; };
-      await pass(9750);
+      await pass(LEFT);
       expect([reads().length, cx.notified]).toEqual([2, 0]);
       point("checkout", false);
       draw();
@@ -618,7 +619,7 @@ describe("reads", () => {
       await open("checkout");
       facts["/r/checkout"] = { fail: true };
       cx.notified = 0;
-      await pass(9750);
+      await pass(LEFT);
       draw();
       expect([reads().length, cx.notified, card().slice(0, 3), val(rowOf("checkout"), "tooltip")]).toEqual([4, 0, shown.slice(0, 3), undefined]);
       point("checkout", false);
@@ -680,7 +681,7 @@ describe("what's drawn", () => {
   test("every branch given to when() returns its element, as Herdr needs, with the card open and with a tooltip", async () => {
     facts["/r/hotfix"] = { fail: true };
     arrive("hotfix");
-    await pass(150);
+    await pass(READ_AFTER);
     await open();
     const when = all(root).flatMap((e) => calls(e, "when").filter(([, on]) => on).map(([, , f]) => f));
     expect(when.length).toBeGreaterThan(5);

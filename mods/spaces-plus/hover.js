@@ -15,9 +15,9 @@ import { card } from "./card.js";
 import { hoverKey, isOutside, hasRoom, agentIn, CARD_GAP } from "./lib.js";
 import { taskOf } from "./task.js"; // shared/task.js
 
-const READ_AFTER = 150, OPEN_AFTER = 400; // how long the pointer has been on the row (ms)
-const KEEP = 10000; // how long an answer is used, a failed one too (ms)
-const LIMIT = 12000; // the longest wait for an answer, from the arrival, and the longest a card stays open (ms)
+export const READ_AFTER = 50, OPEN_AFTER = 250; // how long the pointer has been on the row (ms): the read starts almost at once, and the card opens at OPEN_AFTER or when the answer is in, whichever is later
+export const KEEP = 10000; // how long an answer is used, a failed one too (ms)
+export const LIMIT = 12000; // the longest wait for an answer, from the arrival, and the longest a card stays open (ms)
 const MOST = 50; // answers kept, and repos' conflict checks
 // The longest a command may take (ms): a hung one would hold up every card on its side for Herdr's own 30 s.
 // Not the conflict check: its answer is kept unless it's 128, so one cut short would only be started again at a later
@@ -191,7 +191,7 @@ export const hover = {
     return answer && Math.abs(Date.now() - answer.at) < KEEP ? answer : null;
   },
 
-  // Opens the card, if its 400 ms are up and its answer is in. Whoever calls it has just checked mayStay(). When the
+  // Opens the card, if the open wait (OPEN_AFTER) is up and its answer is in. Whoever calls it has just checked mayStay(). When the
   // answer is KEEP old, it's read once more.
   openCard(cx) {
     const h = this.hovered, answer = this.freshAnswer(h.key);

@@ -10,7 +10,7 @@ import { join, relative } from "node:path";
 import { stand } from "../stand-ins.js";
 import { cardParts, readHover, readArgs } from "./git-hover.js";
 import { defaultBase, isMergeCheck } from "./git-read.js";
-import { arrive, card as shown, cx, draw, key, pass, rowOf, start, stop, val, view, world } from "./hover-setup.js";
+import { OPEN_AFTER, arrive, card as shown, cx, draw, key, pass, rowOf, start, stop, val, view, world } from "./hover-setup.js";
 
 // READ as it was at 9b949c1, and with no download guard: what the new reads are compared with.
 const OLD_READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
@@ -450,7 +450,7 @@ async function pointedAt(folder) {
   const checked = commands.length;
   draw();
   arrive("shop");
-  await pass(400);
+  await pass(OPEN_AFTER);
   draw();
   return { found: Boolean(view.git[place]), reads: commands.length - checked, branch: shown()?.[0] ?? null, tooltip: val(rowOf("shop"), "tooltip") };
 }
