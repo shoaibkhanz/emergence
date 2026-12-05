@@ -6,7 +6,7 @@ const MAX_FILES = 1000;
 // 10,000 rows. In Herdr a turn took at most 231 ms at that size, measured with two worktrees (292 ms at 20,000): its
 // sort ignores Git's order.
 const MAX_NULS = 10000;
-const MAX_NAMES = 250000; // in the listed names together, in characters: control characters in them are slow to rewrite (oneLine)
+const MAX_NAMES = 250000; // in the listed names together, in characters: control characters in them are slow to rewrite (ui.js writtenOut)
 const MAX_DIFF = 400000, MAX_ROWS = 20000; // in a file: its characters, and its rows (hunk headers too)
 // In a diff: the first lines of all its patches together, in characters. Undoing the quoting of their names is slow, and
 // a file that replaced a folder has a patch for everything that was in it. It's at most 9,090 patches too, as each first

@@ -61,6 +61,12 @@ export function cardParts(facts, now) {
   };
 }
 
+// The card when the place's Git can't be read (the folder has gone, or the machine is away): its name and why.
+export const unreadParts = (name) => ({
+  branch: name ?? "detached", push: 0, pull: 0, main: null, latest: null,
+  files: { text: "Can't read its Git: the folder may be gone", kind: "problem" },
+});
+
 // Answers in time, or null: a lost race, a failed read and a rejected one all leave only this fact out.
 const orNull = (p, late) => Promise.race([p.then((r) => (r.code === 0 ? r : null), () => null), late]);
 

@@ -198,16 +198,6 @@ test("splitColumn: the inbox switched off takes nothing: Spaces gets its rows, P
   expect(tight.spaces + tight.side + tight.ports).toBeLessThanOrEqual(161); // Spaces' 60 and Ports' 101 are the floor
 });
 
-import { taskOf } from "./lib.js";
-test("taskOf: a name you gave the tab, else what the agent is on; a name Emergence gave it (the branch) isn't the task", () => {
-  const program = { name: "Claude Code", key: "claude" }, a = { program, title: "Add rate limits" };
-  expect(taskOf(a, { id: "t1", named: true, name: "Limits" }, {})).toBe("Limits");
-  expect(taskOf(a, { id: "t1", named: true, name: "feat/rate-limit" }, { t1: "feat/rate-limit" })).toBe("Add rate limits");
-  expect(taskOf(a, { id: "t1", named: true, name: "Limits" }, { t1: "feat/rate-limit" })).toBe("Limits"); // renamed since
-  expect(taskOf({ program, title: "✳ Add rate limits" }, { id: "t1", name: "1" }, {})).toBe("Add rate limits");
-  for (const title of ["", "Claude Code", "claude", "~/code/shop", "me@mac"]) expect(taskOf({ program, title }, { id: "t1", named: true, name: "main" }, { t1: "main" })).toBe("Claude Code");
-});
-
 // Folded sections (shared sidebar.folds): the wants are what each section publishes then (Spaces 31, Ports 73, Side
 // chats 41), and the Inbox's need is its heading, 41.
 describe("splitColumn with folded sections", () => {

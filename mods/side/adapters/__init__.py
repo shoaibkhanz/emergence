@@ -1,5 +1,5 @@
-"""One module per harness. Each exposes NAME, caps() -> dict, locate(req, env) -> dict, copy(req, env) -> dict;
-answers carry no "v" (side.handle adds it) and report failures as {"error": {code, message}}. chat.py and
+"""One module per harness. Each exposes locate(req, env) -> dict and copy(req, env) -> dict;
+answers report failures as {"error": {code, message}}. chat.py and
 pi_format.py are shared by adapters, not harnesses."""
 from . import claude, omp, opencode, pi
 

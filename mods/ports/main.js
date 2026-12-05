@@ -11,6 +11,7 @@ import { exec, home, agents, terminals, panes, spaces, layout, run, theme, setti
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
+import { cleanTitle, taskOf } from "./task.js"; // shared/task.js
 import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, cardHeight, isLocal, rootOf, CARD, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
 
 const POLL_MS = 5000;
@@ -38,19 +39,6 @@ const isOff = () => Boolean(shared("sidebar.off")?.ports); // Emergence settings
 function back() {
   const f = focused();
   if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
-}
-
-// Harness marks off a title; the same as inbox's clean (from agent-graph/lib.js cleanTitle).
-const clean = (s) =>
-  (s ?? "").replace(/^(?:[^\p{L}\p{N}\p{Ps}~/]+|\p{L}{1,2}\s*>\s*|\p{L}{1,2}\s+(?=[\p{S}\p{Co}⁂]))+/u, "")
-    .replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim();
-
-// What the agent is on: a tab someone named, else its own title (as inbox's task).
-function task(a, tab) {
-  const p = a?.program;
-  if (tab?.named && tab.name !== p?.name) return tab.name;
-  const t = clean(a?.title);
-  return t && t !== p?.name && t.toLowerCase() !== p?.key && !/^[~/]/.test(t) && !t.includes("@") ? t : p?.name ?? tab?.name ?? "";
 }
 
 const NOBODY = { program: null, task: "", status: null, address: null, sub: false, probable: false, agent: false, tab: null, folder: null, branch: null };
@@ -174,7 +162,7 @@ export default class Ports extends View {
     const w = {
       label: pane?.branch || basename(folder) || o.address,
       program: agent?.program ?? term?.program ?? null,
-      task: [agent ? task(agent, model.tabs.get(agent.tab)) : clean(term?.title)].map((x) => (x === pane?.branch ? clean(agent?.title ?? term?.title) : x))
+      task: [agent ? taskOf(agent, model.tabs.get(agent.tab)) : cleanTitle(term?.title)].map((x) => (x === pane?.branch ? cleanTitle(agent?.title ?? term?.title) : x))
         .find((x) => x && x !== pane?.branch) ?? "", // a tab named after its branch says nothing the Branch line doesn't
       status: agent?.status ?? term?.status ?? null,
       address: o.address, sub: !!term?.parent, probable: o.kind === "probable", kind: o.kind,

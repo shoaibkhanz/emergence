@@ -1,7 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseWorktrees } from "./git-read.js";
-import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, headOf, removes, branchNote, matchSpaces, isMatch, hoverKey, isOutside, hasRoom, agentIn, agentTask } from "./lib.js";
-import { taskOf } from "../inbox/lib.js";
+import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, headOf, removes, branchNote, matchSpaces, isMatch, hoverKey, isOutside, hasRoom, agentIn } from "./lib.js";
 
 const PORCELAIN = ["worktree /r", "HEAD a", "branch refs/heads/main", "",
   "worktree /w/feat", "HEAD b", "branch refs/heads/feat/x", "",
@@ -357,11 +356,3 @@ test("agentIn: the first working agent whose folder is in that worktree on that 
   expect(agentIn('[null,"/"]', [[null, "/"]], { agents: [{ address: "t", pane: "p", space: "s", status: "working" }], spaces, panes: [{ pane: "p", cwd: "/x" }] })?.address).toBe("t");
 });
 
-test("agentTask says what the Inbox says (mods/inbox/lib.js taskOf)", () => {
-  const program = { key: "claude", name: "Claude Code" };
-  const titles = ["✳ Add rate limits", "π > ⁂Fix the build", "", undefined, null, "Claude Code", "claude", "~/code/shop", "/code", "me@mac", " Two  words ", "(x) y", "A > b"];
-  const tabs = [undefined, null, { id: "t1", name: "1", named: false }, { id: "t1", name: "Limits", named: true }, { id: "t1", name: "feat/x", named: true }, { id: "t1", name: "Claude Code", named: true }];
-  for (const title of titles) for (const tab of tabs) for (const auto of [undefined, {}, { t1: "feat/x" }]) for (const p of [program, undefined])
-    expect([title, tab, auto, agentTask({ title, program: p }, tab, auto)]).toEqual([title, tab, auto, taskOf({ title, program: p }, tab, auto)]);
-  expect(agentTask({ title: 7, program }, null, undefined)).toBe("Claude Code"); // not words: as if there were none
-});

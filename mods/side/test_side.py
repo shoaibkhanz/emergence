@@ -25,25 +25,15 @@ def env(home="/nonexistent", run=None, procs=None):
 class ProtocolTest(unittest.TestCase):
     def test_error_shape(self):
         r = side.handle("nope", {}, env())
-        self.assertEqual(r["v"], 1)
         self.assertEqual(r["error"]["code"], "unknown-op")
         self.assertTrue(r["error"]["message"])
         self.assertEqual(side.handle("locate", {"harness": "zzz"}, env())["error"]["code"], "unknown-harness")
 
-    def test_caps_shape(self):
-        for k in ADAPTERS:
-            c = side.handle("caps", {"harness": k}, env())
-            self.assertEqual(c["v"], 1)
-            self.assertIn(c["locate"], ("exact", "guess"))
-            self.assertIsInstance(c["full"], bool)
-            self.assertIsNone(c["before"])
-            self.assertIn(c["answerOnly"], ("enforced", "instruction", None))
-
     def test_cli_roundtrip(self):
-        out = subprocess.run([sys.executable, os.path.join(HERE, "side.py"), "caps", "--json", '{"harness":"claude"}'],
+        out = subprocess.run([sys.executable, os.path.join(HERE, "side.py"), "locate", "--json", '{"harness":"zzz"}'],
                              capture_output=True, text=True)
-        self.assertEqual(out.returncode, 0)
-        self.assertEqual(json.loads(out.stdout)["v"], 1)
+        self.assertEqual(out.returncode, 0)  # always 0: the mod reads one shape
+        self.assertEqual(json.loads(out.stdout)["error"]["code"], "unknown-harness")
 
     def test_procs_tree(self):
         tree = side.procs_from(PS, 100)
@@ -54,12 +44,12 @@ class ProtocolTest(unittest.TestCase):
     def test_exception_becomes_error(self):
         def boom(argv):
             raise RuntimeError("kaboom")
-        orig = ADAPTERS["claude"].caps
-        ADAPTERS["claude"].caps = lambda: boom([])
+        orig = ADAPTERS["claude"].locate
+        ADAPTERS["claude"].locate = lambda req, env: boom([])
         try:
-            r = side.handle("caps", {"harness": "claude"}, env())
+            r = side.handle("locate", {"harness": "claude"}, env())
         finally:
-            ADAPTERS["claude"].caps = orig
+            ADAPTERS["claude"].locate = orig
         self.assertEqual(r["error"]["code"], "internal")
         self.assertIn("kaboom", r["error"]["message"])
 
@@ -103,10 +93,11 @@ class ClaudeTest(unittest.TestCase):
                                         "cwd": "/w/margo"})
         self.assertEqual(r["confidence"], "exact")
 
-    def test_locate_fresh_claude_without_transcript(self):
+    def test_copy_fresh_claude_without_transcript(self):
         # a claude writes sessions/<pid>.json at start but its transcript only at the first prompt: nothing to copy yet
         e = env(home=claude_home(self.tmp, 300, transcript=False), procs=lambda pid: TREE)
-        r = side.handle("locate", {"harness": "claude", "pid": 100, "cwd": "/w/margo"}, e)
+        session = {"harness": "claude", "id": "11111111-2222-3333-4444-555555555555", "cwd": "/w/margo"}
+        r = side.handle("copy", {"session": session, "pid": 100, "dataDir": os.path.join(self.tmp, "data")}, e)
         self.assertEqual(r["error"]["code"], "not-found")
 
     def test_locate_no_session_file(self):
@@ -114,10 +105,10 @@ class ClaudeTest(unittest.TestCase):
         r = side.handle("locate", {"harness": "claude", "pid": 100, "cwd": "/w/margo"}, e)
         self.assertEqual(r["error"]["code"], "not-found")
 
-    def copy(self, answer_only):
+    def copy(self):
         e = env(home=claude_home(self.tmp, 300), procs=lambda pid: TREE)
         session = {"harness": "claude", "id": "11111111-2222-3333-4444-555555555555", "cwd": "/w/margo"}
-        return side.handle("copy", {"session": session, "pid": 100, "answerOnly": answer_only,
+        return side.handle("copy", {"session": session, "pid": 100,
                                     "dataDir": os.path.join(self.tmp, "data")}, e)
 
     def test_render_skips_noise(self):
@@ -140,8 +131,8 @@ class ClaudeTest(unittest.TestCase):
         es = [("user", "q"), ("agent", "x" * 100)]
         self.assertEqual(claude.recent(es, cap=30), [("agent", "x" * 30)])
 
-    def test_copy_fresh_answer_only(self):
-        r = self.copy(True)
+    def test_copy_is_a_read_only_fresh_session(self):
+        r = self.copy()
         argv = r["launch"]["argv"]
         self.assertEqual(argv[:4], [BIN, "--permission-mode", "plan", "--append-system-prompt-file"])
         self.assertEqual(argv[5:], ["--model", "opus"])
@@ -167,38 +158,32 @@ class ClaudeTest(unittest.TestCase):
         self.assertGreater(len(r), 1)
 
     def test_chat_files_private(self):
-        argv = self.copy(True)["launch"]["argv"]
+        argv = self.copy()["launch"]["argv"]
         d = os.path.dirname(argv[4])
         self.assertEqual(os.stat(d).st_mode & 0o777, 0o700)
         for f in ("background.md", "conversation.md"):
             self.assertEqual(os.stat(os.path.join(d, f)).st_mode & 0o777, 0o600)
 
-    def test_copy_fresh_not_answer_only(self):
-        r = self.copy(False)
-        self.assertEqual(r["launch"]["argv"][1], "--append-system-prompt-file")
-        self.assertNotIn("--permission-mode", r["launch"]["argv"])
-        self.assertEqual(r["note"], "can-edit")
-
     def test_old_chats_trimmed(self):
         for i in range(25):
             os.makedirs(os.path.join(self.tmp, "data", "chats", f"{1000 + i}-old"))
-        self.copy(True)
+        self.copy()
         self.assertEqual(len(os.listdir(os.path.join(self.tmp, "data", "chats"))), 20)
 
     def fresh(self, tree):
         e = env(home=claude_home(self.tmp, 300), procs=lambda pid: tree)
         session = {"harness": "claude", "id": "11111111-2222-3333-4444-555555555555", "cwd": "/w"}
-        return side.handle("copy", {"session": session, "pid": 100, "answerOnly": False,
+        return side.handle("copy", {"session": session, "pid": 100,
                                     "dataDir": os.path.join(self.tmp, "data")}, e)["launch"]["argv"]
 
     def test_copy_carries_equals_form(self):
         argv = self.fresh(TREE[:2] + [side.Proc(300, ["claude", "--effort=high", "--settings", "x.json"], "ttys003")])
-        self.assertEqual([argv[0], argv[1], argv[3:]], ["claude", "--append-system-prompt-file", ["--effort=high"]])
+        self.assertEqual([argv[:4], argv[5:]], [["claude", "--permission-mode", "plan", "--append-system-prompt-file"], ["--effort=high"]])
 
     def test_copy_spaced_path_falls_back(self):
         # ps splits "/Users/x/Library/Application Support/Claude/claude" on its space: not a program to run
         argv = self.fresh(TREE[:2] + [side.Proc(300, ["/no/such/Application", "Support/Claude/claude", "--model", "opus"])])
-        self.assertEqual(argv[:2], ["claude", "--append-system-prompt-file"])
+        self.assertEqual(argv[:2], ["claude", "--permission-mode"])
 
 OC = os.path.join(FIX, "opencode", "2.3.0")
 
@@ -242,21 +227,13 @@ class OpenCodeTest(unittest.TestCase):
         calls = []
         e = env(run=lambda argv: calls.append(argv) or (0, oc_fixture("session_fork.json")))
         session = {"harness": "opencode", "id": "ses_4a04ddc87ffeQf2Y1N6phGn5ee", "cwd": OC_DIR}
-        r = side.handle("copy", {"session": session, "pid": 100, "answerOnly": True}, e)
+        r = side.handle("copy", {"session": session, "pid": 100}, e)
         self.assertEqual(calls, [["opencode", "api", "session.fork", "--param",
                                   "sessionID=ses_4a04ddc87ffeQf2Y1N6phGn5ee", "-d", "{}"]])
-        # answer-only: OpenCode's read-only plan agent, which only `opencode mini` can be started with
+        # always: OpenCode's read-only plan agent, which only `opencode mini` can be started with
         self.assertEqual(r["launch"], {"argv": ["opencode", "mini", "--agent", "plan", "-s", "ses_e214046b1ffe3mxz4AIx9i2lpk", "--no-replay"],
                                        "cwd": OC_DIR})
-        self.assertIsNone(r["note"])
-
-    def test_copy_not_answer_only_can_edit(self):
-        e = env(run=lambda argv: (0, oc_fixture("session_fork.json")))
-        session = {"harness": "opencode", "id": "ses_4a04ddc87ffeQf2Y1N6phGn5ee", "cwd": OC_DIR}
-        r = side.handle("copy", {"session": session, "pid": 100, "answerOnly": False}, e)
-        self.assertEqual(r["launch"]["argv"], ["opencode", "-s", "ses_e214046b1ffe3mxz4AIx9i2lpk"])
-        self.assertEqual(r["note"], "can-edit")
-        self.assertEqual(side.handle("caps", {"harness": "opencode"}, e)["answerOnly"], "enforced")
+        self.assertNotIn("note", r)  # no edit mode to warn about
 
     def test_locate_only_copies_left(self):
         listed = {"data": [r for r in json.loads(oc_fixture("session_list.json"))["data"] if r.get("fork")], "cursor": {}}
@@ -268,7 +245,7 @@ class OpenCodeTest(unittest.TestCase):
         body = json.loads(oc_fixture("session_fork_400.json"))  # what the API answers without a body
         e = env(run=lambda argv: (1, f"HTTP 400 Bad Request {body['message']}"))
         session = {"harness": "opencode", "id": "ses_x", "cwd": OC_DIR}
-        r = side.handle("copy", {"session": session, "pid": 100, "answerOnly": True}, e)
+        r = side.handle("copy", {"session": session, "pid": 100}, e)
         self.assertEqual(r["error"]["code"], "copy-failed")
         self.assertIn("HTTP 400", r["error"]["message"])
 
@@ -339,39 +316,34 @@ class PiTest(unittest.TestCase):
         d = pi_home(self.tmp)
         shutil.copy(PI_FIX, os.path.join(d, f"2026-12-01T00-00-00-000Z_{PI_SID[:8]}-other.jsonl"))
         tree = PI_TREE[:1] + [side.Proc(200, ["pi", "--session", PI_SID[:8]], "ttys005")]
-        self.assertEqual(self.locate(tree), {"v": 1, "error": {"code": "not-found", "message": "several pi sessions match its --session"}})
+        self.assertEqual(self.locate(tree), {"error": {"code": "not-found", "message": "several pi sessions match its --session"}})
 
     def test_locate_nothing_in_folder(self):
         self.assertEqual(self.locate()["error"]["code"], "not-found")
 
-    def copy(self, answer_only, file=None):
+    def copy(self, file=None):
         d = pi_home(self.tmp)
         session = {"harness": "pi", "id": PI_SID, "file": file or os.path.join(d, PI_NAME), "cwd": "/w/pi"}
-        return side.handle("copy", {"session": session, "pid": 100, "answerOnly": answer_only,
+        return side.handle("copy", {"session": session, "pid": 100,
                                     "dataDir": os.path.join(self.tmp, "data")}, env(home=self.tmp, procs=lambda pid: PI_TREE))
 
-    def test_copy_answer_only(self):
-        r = self.copy(True)
+    def test_copy_is_read_only(self):
+        r = self.copy()
         argv = r["launch"]["argv"]
         # --no-session: a side chat saves nothing, so it's never the folder's newest session (pi's locate guess)
         self.assertEqual(argv[:3], ["pi", "--no-session", "--append-system-prompt"])
         # the model from the session: a running pi shows only "pi" in ps (process.title), never its flags
         self.assertEqual(argv[4:], ["--tools", "read,grep,find,ls", "--model", "anthropic/claude-opus-5-5", "--thinking", "high"])
-        self.assertEqual((r["launch"]["cwd"], r["note"]), ("/w/pi", None))
+        self.assertEqual(r["launch"]["cwd"], "/w/pi")
+        self.assertNotIn("note", r)
         with open(argv[3]) as f:
             bg = f.read()
         for want in (INSTR, "SUMMARY of earlier work", "LAST QUESTION"):
             self.assertIn(want, bg)
         self.assertNotIn("ABANDONED", bg)
 
-    def test_copy_not_answer_only_can_edit(self):
-        r = self.copy(False)
-        self.assertNotIn("--tools", r["launch"]["argv"])
-        self.assertIn("--no-session", r["launch"]["argv"])
-        self.assertEqual(r["note"], "can-edit")
-
     def test_copy_session_file_gone(self):
-        self.assertEqual(self.copy(True, file=os.path.join(self.tmp, "gone.jsonl"))["error"]["code"], "not-found")
+        self.assertEqual(self.copy(file=os.path.join(self.tmp, "gone.jsonl"))["error"]["code"], "not-found")
 
 
 OMP_TREE = [side.Proc(100, ["-zsh"], "ttys009"), side.Proc(200, ["omp", "--model", "opus", "--profile", "work"], "ttys009")]
@@ -407,9 +379,9 @@ class OmpTest(unittest.TestCase):
     def test_locate_no_pointer(self):
         self.assertEqual(self.locate()["error"]["code"], "not-found")
 
-    def test_copy_answer_only(self):
+    def test_copy_is_read_only(self):
         session = {"harness": "omp", "id": PI_SID, "file": self.file, "cwd": "/w/pi"}
-        r = side.handle("copy", {"session": session, "pid": 100, "answerOnly": True, "dataDir": os.path.join(self.tmp, "d")},
+        r = side.handle("copy", {"session": session, "pid": 100, "dataDir": os.path.join(self.tmp, "d")},
                         env(home=self.tmp, procs=lambda pid: OMP_TREE))
         argv = r["launch"]["argv"]
         # --no-session also keeps omp's autoResume from opening the agent's own file. omp adds write back to any

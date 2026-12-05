@@ -7,7 +7,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, run, props, theme, notify } from "herdr";
-import { holdKeyboard } from "./dialog.js";
+import { holdKeyboard, dialogButton } from "./dialog.js";
 import { agePrecise, portList, formatMem, shortArgs, canStop, statOutcome, heldOutcome } from "./lib.js";
 
 const REFRESH_MS = 5000;
@@ -25,8 +25,6 @@ const KIND = { web: "app-window", db: "database", debug: "bug", docker: "contain
 const STATUS = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
 const STATE_INK = { working: "working", blocked: "blocked", done: "done", idle: "muted" }; // theme colour names
 const FORGOTTEN_S = 3600; // an orphan's age turns amber past an hour, as its Ports row
-
-const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 
 export default class PortCard extends View {
   init(_props, cx) {
@@ -213,15 +211,7 @@ export default class PortCard extends View {
 
     // Buttons (RECIPE "Dialogs"): only the one Enter presses is filled (solid; a destructive one in blocked), with ↵.
     const list = this.buttons(), sel = this.selected(list);
-    const button = (b) => {
-      const on = sel === b.id;
-      return h_flex().id(`pc-${b.id}`).h(M.buttons).px(14).gap(6).items_center().rounded(8).cursor_pointer().border_1().text_size(12).font_medium()
-        .map((el) => on && b.danger ? el.bg(alpha(t.blocked, 0.18)).border_color(alpha(t.blocked, 0.5)).text_color(t.blocked)
-          : on ? el.bg(t.solid).border_color(t.solid).text_color(t.solid_foreground)
-          : el.bg(t.raised).border_color(t.input).text_color(b.danger ? t.blocked : t.foreground))
-        .hover((x) => x.opacity(0.88)).on_click((_e, cx) => b.act(cx))
-        .child(b.label).when(on, (el) => el.child(div().text_size(11).opacity(0.7).child("↵")));
-    };
+    const button = (b) => dialogButton(t, `pc-${b.id}`, b.label, sel === b.id, b.danger, (_e, cx) => b.act(cx));
 
     return v_flex().id("port-card").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(M.pad).gap(M.gap).rounded(10).bg(t.popover).text_size(13)

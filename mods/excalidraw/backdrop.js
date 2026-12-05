@@ -1,5 +1,7 @@
-// herdr-mods: the Agents graph's backdrop, copied from mods/agent-graph/lib.js (mods can't import each other);
-// excalidraw.test.js fails until the two copies match.
+// What's drawn behind the Agents graph (mods/agent-graph) and the Excalidraw canvas (mods/excalidraw): one backdrop,
+// so Emergence settings' Background, strength and grain look the same on both. Source of truth: shared/; copies are
+// made by scripts/sync-shared.sh and checked in CI.
+
 // The canvas backdrop: Emergence settings' Background (shared agent-graph.pattern). backdrop() -> { gap, layers }, a
 // layer being { alpha (times the Background strength), stroke? (a width, else filled), polys?, segs?, off? } in screen
 // px (plus off, [x, y], when given), drawn in the text colour. A layer with a `key` has the same geometry whenever the

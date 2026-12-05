@@ -13,7 +13,6 @@ const { default: Spaces } = await import("./main.js");
 export const key = (folder, on = null) => JSON.stringify([on, folder]);
 export const SHOP = key("/r/shop/.git"), BILLING = key("/r/billing/.git"), WT = `wt-p:${key("/w/tax")}`, OTHERS = "others-o:shop", CLEAN = "clean-c:shop";
 export const SPACES = [["shop"], ["checkout"], ["hotfix"], ["twin"], ["notes"], ["api", "box"], ["site", "vps"]];
-export const TIP = { checkout: "feat/checkout. Right-click to archive or delete", hotfix: "fix/totals. Right-click to archive or delete", [WT]: "feat/tax. Right-click to archive or delete" };
 
 let drawing;
 export let now, root, saved, facts, gates, view, cx;

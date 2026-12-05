@@ -236,17 +236,6 @@ export function agentIn(key, worktrees, { agents, panes, spaces }) {
   }) ?? null;
 }
 
-// An agent's task as the Inbox shows it: the same as mods/inbox/lib.js taskOf (lib.test.js holds them together), but a
-// title that isn't text counts as none.
-export function agentTask(a, tab, auto) {
-  const p = a.program;
-  if (tab?.named && tab.name !== p?.name && tab.name !== auto?.[tab.id]) return tab.name;
-  const t = (typeof a.title === "string" ? a.title : "")
-    .replace(/^(?:[^\p{L}\p{N}\p{Ps}~/]+|\p{L}{1,2}\s*>\s*|\p{L}{1,2}\s+(?=[\p{S}\p{Co}\u2042]))+/u, "")
-    .replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim();
-  return t && t !== p?.name && t.toLowerCase() !== p?.key && !/^[~/]/.test(t) && !t.includes("@") ? t : p?.name ?? tab?.name ?? "";
-}
-
 // Spaces' sizes (px): its header (shorter than the other sections': it tops the sidebar), a row (all alike, a
 // worktree's too), and the room under the list, which the inbox leaves under its cards too
 // (mods/sidebar.test.js holds the sections' copies together).
