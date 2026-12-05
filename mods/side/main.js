@@ -15,7 +15,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, hc, run, theme, props, nextCommand, focused, panes, agents, terminals, spaces, knownAgents, notify,
   openOverlay, closeOverlay, appHome, home, layout, shared, setShared } from "herdr";
-import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, bannerOf, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
+import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, BANNER, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
 import { slotView, show as showSlot } from "./slots.js";
 import { holder } from "./keyboard.js";
 
@@ -38,10 +38,10 @@ const taken = new Set(); // slots whose hc run found the name taken: a host Herd
 async function helper(op, req) {
   try {
     const r = await py("side.py", [op, "--json", JSON.stringify(req)]);
-    if (r.code !== 0) return { v: 1, error: { code: "helper", message: r.stderr.trim().split("\n").pop() || `side.py exited ${r.code}` } };
+    if (r.code !== 0) return { error: { code: "helper", message: r.stderr.trim().split("\n").pop() || `side.py exited ${r.code}` } };
     return JSON.parse(r.stdout);
   } catch (e) {
-    return { v: 1, error: { code: "helper", message: String(e?.message ?? e) } };
+    return { error: { code: "helper", message: String(e?.message ?? e) } };
   }
 }
 
@@ -64,7 +64,7 @@ function here() {
   const agent = pane && agents().find((a) => a.pane === pane.pane), h = harnessOf(pane, agent);
   return { pane, agent, h, remote: !!(h && spaces().find((s) => s.id === f.space)?.machine) };
 }
-const choice = (h) => decide(h, choices(), { [h]: true }, SUPPORTED); // a running agent's harness is installed: no knownAgents wait
+const choice = (h) => decide(h, choices(), SUPPORTED);
 
 export default class Side extends View {
   init(_props, cx) {
@@ -131,7 +131,7 @@ export default class Side extends View {
       const pid = terminals().find((t) => t.address === pane.terminal)?.foreground?.pid;
       const found = await helper("locate", { harness: h, pid, cwd: pane.cwd });
       if (found.error) return warn(noticeFor(found, h));
-      const made = await helper("copy", { session: found.session, pid, answerOnly: true, dataDir: `${appHome()}/data/side` });
+      const made = await helper("copy", { session: found.session, pid, dataDir: `${appHome()}/data/side` });
       if (made.error) return warn(noticeFor(made, h));
       if (!slotted) run("terminal.open", { argv: made.launch.argv, folder: made.launch.cwd, place: "right", name: `${NAMES[h]} · side` });
       else if (!(await this.start(spot, made.launch, about))) return;
@@ -222,7 +222,7 @@ export default class Side extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.end(slot, open); }).child("✕"))))
       .child(div().flex_1().min_w(4)) // the banner, right of the tabs: it has the conversation, and can't reach the agent
       .child(div().flex_none().max_w(320).truncate().pr(6).text_size(11.5).text_color(t.dim)
-        .child(bannerOf()));
+        .child(BANNER));
   }
 
   // ---- which harnesses (first use, or side.harnesses) ----

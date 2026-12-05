@@ -1,7 +1,7 @@
 """Side sessions' helper: which session an agent pane runs, and what to run to open a copy of it.
 
 One call per invocation, JSON in and out, no state: `python3 side.py <op> --json '<request>'` prints one object with
-"v": 1, or {"v": 1, "error": {code, message}}; it always exits 0 so the mod reads one shape. Per-harness knowledge
+its answer, or {"error": {code, message}}; it always exits 0 so the mod reads one shape. Per-harness knowledge
 lives only in adapters/<harness>.py; see docs/superpowers/specs/2026-11-15-side-sessions-design.md (local).
 """
 from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` must not evaluate at import
@@ -13,9 +13,6 @@ import sys
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Callable
-
-V = 1
-
 
 @dataclass(frozen=True)
 class Proc:
@@ -64,21 +61,20 @@ def real_env() -> Env:
 
 
 def error(code: str, message: str) -> dict:
-    return {"v": V, "error": {"code": code, "message": message}}
+    return {"error": {"code": code, "message": message}}
 
 
 def handle(op: str, req: dict, env: Env) -> dict:
     from adapters import ADAPTERS
-    if op not in ("caps", "locate", "copy"):
+    if op not in ("locate", "copy"):
         return error("unknown-op", f"unknown op {op!r}")
     adapter = ADAPTERS.get(req.get("harness") or (req.get("session") or {}).get("harness"))
     if adapter is None:
         return error("unknown-harness", f"no adapter for {req.get('harness')!r}")
     try:
-        answer = adapter.caps() if op == "caps" else getattr(adapter, op)(req, env)
+        return getattr(adapter, op)(req, env)
     except Exception as e:  # an adapter's bug is one error answer, never a traceback the mod can't read
         return error("internal", f"{type(e).__name__}: {e}")
-    return {"v": V, **answer}
 
 
 def main(argv: list[str]) -> None:
