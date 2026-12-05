@@ -176,17 +176,21 @@ def commit_calls(cmd, cwd):
 
 
 def _brackets(calls, brackets, skip, op_sha):
-    """The `[branch sha] subject` line each call made, by index, or None. A call with a subject takes the first unused
-    line with that subject (cherry-pick and revert print one too); one without (`-F file`, `--no-edit`) goes by order,
-    only when there is one line per call. skip: the call Claude's gitOperation already answers (op_sha: its line is
-    taken)."""
+    """The `[branch sha] subject` line each call made, by index, or None. Calls with a subject pair, in order, with the
+    unused lines of that subject, only when there are as many of each (cherry-pick, revert and an amend print one too);
+    a call without one (`-F file`, `--no-edit`) goes by order, only when there is one line per call. skip: the call
+    Claude's gitOperation already answers (op_sha: its line is taken)."""
     op = (op_sha or "").lower()
     used = {j for j, b in enumerate(brackets) if op and (op.startswith(b[1]) or b[1].startswith(op))}
     picks = [None] * len(calls)
+    by_subject = {}
     for i, call in enumerate(calls):
         if call.get("s") and i != skip:
-            j = next((j for j, b in enumerate(brackets) if j not in used and b[2] == call["s"]), None)
-            if j is not None:
+            by_subject.setdefault(call["s"], []).append(i)
+    for subject, idx in by_subject.items():
+        lines = [j for j, b in enumerate(brackets) if j not in used and b[2] == subject]
+        if len(lines) == len(idx):
+            for i, j in zip(idx, lines):
                 picks[i] = j
                 used.add(j)
     if len(brackets) == len(calls):

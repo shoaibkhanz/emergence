@@ -475,6 +475,16 @@ class CommitCallsTest(unittest.TestCase):
         got = commits.read_result(calls, "", False, {"sha": "bbbbbbb", "branch": "main", "kind": "commit"})
         self.assertEqual([c["sha"] for c in got], [None, "bbbbbbb"])
 
+    def test_brackets_pair_only_when_counts_agree(self):  # a line with the same subject from another command
+        r = lambda cmd, out: [(c["s"], c["amend"], c["sha"]) for c in
+                              commits.read_result(commits.commit_calls(cmd, "/r"), out, False, None)]
+        self.assertEqual(r("git commit --amend --no-edit && git commit -m wip", "[main aaaaaaa] wip\n[main bbbbbbb] wip\n"),
+                         [(None, True, "aaaaaaa"), ("wip", False, None)])  # the amend by order; two "wip" lines, one -m
+        self.assertEqual(r("git cherry-pick abc && git commit -m wip", "[main aaaaaaa] wip\n[main bbbbbbb] wip\n"),
+                         [("wip", False, None)])
+        self.assertEqual(r("git commit -m a || git commit --amend -m a", "hook failed\n[main aaaaaaa] a\n"),
+                         [("a", False, None), ("a", True, None)])  # can't tell which made it: neither gets it
+
     def test_git_op_commit_line_goes_to_no_other_call(self):  # a hook stopped the first try; the retry landed
         calls = commits.commit_calls("git commit -m a; git add . && git commit -m a", "/r")
         got = commits.read_result(calls, "hook failed\n[main 1111111] a\n", False, {"sha": "1111111abc", "branch": "main"})
