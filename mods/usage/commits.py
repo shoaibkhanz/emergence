@@ -8,12 +8,15 @@ import re
 
 HEREDOC_OP = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
 SUBST_HEREDOC = re.compile(r"\$\(\s*cat\s*<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n\s*\2\b", re.S)
+# `-m "$(cat <<'EOF' ... EOF\n)"` (Claude Code's form): a `"` in the body would end the quoted string early.
+QUOTED_HEREDOC = re.compile(r"\"\$\(\s*cat\s*<<(-?)\s*(['\"]?)(\w+)\2[^\n]*\n(.*?)\n[\t ]*\3[\t ]*\n\s*\)\"", re.S)
 SHORT_FLAGS = re.compile(r"-[A-Za-z]+$")
 GIT_ARG_OPTS = {"--git-dir", "--work-tree", "--namespace", "--exec-path"}
-BRACKET = re.compile(r"^\[(.+?)(?: \(root-commit\))? ([0-9a-f]{7,40})\]", re.M)
+BRACKET = re.compile(r"^\[(.+?)(?: \(root-commit\))? ([0-9a-f]{7,40})\] ?(.*?)\s*$", re.M)
 ONELINE = re.compile(r"^([0-9a-f]{7,40}) (?:\([^)]*\) )?(.*?)\s*$", re.M)
 CHANGED = re.compile(r"\b\d+ files? changed")
 NOTHING = re.compile(r"nothing (?:added )?to commit|no changes added to commit")
+NO_BRANCH = ("HEAD", "detached HEAD")
 PR_URL = re.compile(r"^\s*(https://github\.com/[^/\s]+/[^/\s]+/pull/(\d+))\s*$", re.M)
 
 
@@ -100,10 +103,30 @@ def _cd(base, to):
     return posixpath.normpath(posixpath.join(base, to)) if base else None
 
 
+def _paragraph(text):
+    """A message's subject as git gives it (`%s`, and its `[branch sha] subject` line): the first paragraph's lines,
+    trailing space dropped, joined by spaces."""
+    out = []
+    for line in text.split("\n"):
+        line = line.rstrip()
+        if line:
+            out.append(line)
+        elif out:
+            break
+    return " ".join(out) or None
+
+
 def _first_line(value):
     m = SUBST_HEREDOC.match(value.strip())
-    line = (m.group(3) if m else value).strip().split("\n")[0].strip()
-    return line or None
+    return _paragraph(m.group(3) if m else value)
+
+
+def _quoted(m):
+    """A quoted heredoc message as one single-quoted word: its subject."""
+    body = m.group(4)
+    if m.group(1):  # <<- drops the body's leading tabs
+        body = "\n".join(line.lstrip("\t") for line in body.split("\n"))
+    return "'" + (_paragraph(body) or "").replace("'", "'\\''") + "'"
 
 
 def _subject(args, bodies):
@@ -130,6 +153,8 @@ def commit_calls(cmd, cwd):
     text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")
     if "commit" not in text:  # a `git commit` always spells it out; skip tokenising the rest
         return []
+    if '"$(cat' in text:
+        text = QUOTED_HEREDOC.sub(_quoted, text)
     calls, cur = [], cwd
     for words, bodies in _segments(text):
         if words[:1] == ["cd"]:
@@ -150,28 +175,53 @@ def commit_calls(cmd, cwd):
     return calls
 
 
+def _brackets(calls, brackets, skip):
+    """The `[branch sha] subject` line each call made, by index, or None. A call with a subject takes the first unused
+    line with that subject (cherry-pick and revert print one too); one without (`-F file`, `--no-edit`) goes by order,
+    only when there is one line per call. skip: the call Claude's gitOperation already answers."""
+    picks, used = [None] * len(calls), set()
+    for i, call in enumerate(calls):
+        if call.get("s") and i != skip:
+            j = next((j for j, b in enumerate(brackets) if j not in used and b[2] == call["s"]), None)
+            if j is not None:
+                picks[i] = j
+                used.add(j)
+    if len(brackets) == len(calls):
+        for i, call in enumerate(calls):
+            if not call.get("s") and i != skip and i not in used:
+                picks[i] = i
+                used.add(i)
+    return picks
+
+
 def read_result(calls, output, err, git_op):
     """Each call with what its result shows: sha, branch, ok (True landed, False didn't, None unknown), err.
-    Evidence wins over the error flag. Sources, best first: Claude's gitOperation.commit, git's own `[branch sha]`
-    lines (one per call, in order), a `<sha> <subject>` line (git log --oneline) matching the call's subject."""
+    Evidence wins over the error flag. Sources, best first: Claude's gitOperation.commit (the last call's), git's own
+    `[branch sha] subject` lines (see _brackets), the one `<sha> <subject>` line (git log --oneline) with the call's
+    subject; never after git said there was nothing to commit."""
     text = str(output or "")
-    op = git_op if isinstance(git_op, dict) else None
+    op = git_op if isinstance(git_op, dict) else {}
+    op_sha = op.get("sha") if isinstance(op.get("sha"), str) and op.get("sha") else None
+    skip = len(calls) - 1 if op_sha else -1
     brackets = BRACKET.findall(text)
-    oneline = ONELINE.findall(text)
+    picks = _brackets(calls, brackets, skip)
+    nothing = bool(NOTHING.search(text))
+    oneline = [] if nothing else ONELINE.findall(text)
     changed = bool(CHANGED.search(text))
     out = []
     for i, call in enumerate(calls):
         branch = sha = None
-        if op and op.get("sha") and i == len(calls) - 1:
-            sha, branch = op["sha"], op.get("branch")
-        elif i < len(brackets):
-            branch, sha = brackets[i]
-            branch = None if branch == "detached HEAD" else branch
+        if i == skip:
+            sha, branch = op_sha, op.get("branch")
+        elif picks[i] is not None:
+            branch, sha, _ = brackets[picks[i]]
         elif call.get("s"):
-            sha = next((s for s, subj in reversed(oneline) if subj == call["s"]), None)
+            hits = {s for s, subj in oneline if subj == call["s"]}  # one commit, however often it's listed
+            sha = hits.pop() if len(hits) == 1 else None
+        branch = branch if isinstance(branch, str) and branch not in NO_BRANCH else None
         if sha:
             ok = True
-        elif NOTHING.search(text):
+        elif nothing:
             ok = False
         elif changed and len(calls) == 1:
             ok = True

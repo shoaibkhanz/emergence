@@ -465,6 +465,42 @@ class CommitCallsTest(unittest.TestCase):
         opencode = r("[main 3c4d5e6] feat: x\n 1 file changed, 1 insertion(+)\n3c4d5e6 feat: x\n")
         self.assertEqual((opencode["sha"], opencode["ok"]), ("3c4d5e6", True))
 
+    def test_oneline_takes_only_a_single_match(self):  # C1: git log lists newest first; a repeat is ambiguous
+        one = commits.commit_calls("git commit -m wip && git log --oneline -3", "/r")
+        got = commits.read_result(one, "2222222 wip\n1111111 wip\n0000000 base\n", False, None)[0]
+        self.assertIsNone(got["sha"])
+        got = commits.read_result(one, "1111111 wip\n0000000 base\n1111111 wip\n", False, None)[0]
+        self.assertEqual(got["sha"], "1111111")  # the same commit listed twice is still one
+        got = commits.read_result(one, "nothing to commit, working tree clean\n1111111 wip\n", False, None)[0]
+        self.assertEqual((got["sha"], got["ok"]), (None, False))
+
+    def test_brackets_go_by_subject(self):  # C2: cherry-pick and revert print the same `[branch sha]` line
+        r = lambda cmd, out: [c["sha"] for c in commits.read_result(commits.commit_calls(cmd, "/r"), out, False, None)]
+        self.assertEqual(r('git cherry-pick abc && git commit --amend -m "feat: mine"',
+                           "[main 1111111] picked\n 1 file changed\n[main 2222222] feat: mine\n 1 file changed"), ["2222222"])
+        self.assertEqual(r('git revert --no-edit abc && git commit -m "feat: mine"',
+                           '[main 1111111] Revert "x"\n[main 2222222] feat: mine\n'), ["2222222"])
+        self.assertEqual(r('git commit -m "feat: one\ntwo  \n\nbody"', "[main 3333333] feat: one two\n"), ["3333333"])
+        self.assertEqual(r("git cherry-pick abc && git commit --amend --no-edit", "[main 1111111] a\n[main 2222222] a\n"), [None])
+        self.assertEqual(r("git commit -F msg.txt", "[main 4444444] from a file\n"), ["4444444"])
+        self.assertEqual(r("git commit -m x && git commit --no-edit", "[main 1111111] picked\n[main 2222222] x\n"),
+                         ["2222222", None])  # its place-in-order bracket is taken: one SHA never goes to two calls
+
+    def test_heredoc_message_with_quotes(self):  # I1: Claude Code's default commit form
+        cmd = ("git add . && git commit -m \"$(cat <<'EOF'\nfix: keep \"clean run\" it's\n\n"
+               "Renames \"clean run\" to smooth run.\n\nCo-Authored-By: x\nEOF\n)\"")
+        self.assertEqual(self.subjects(cmd), [("fix: keep \"clean run\" it's", False)])
+        self.assertEqual(scan.git_commits(cmd), 1)
+        self.assertEqual(self.subjects('git commit -m "$(cat <<-EOF\n\tfeat: tabs\n\tEOF\n)"'), [("feat: tabs", False)])
+        self.assertEqual(self.subjects('git commit -m "$(cat <<"EOF"\nfeat: dq\nEOF\n)" && git commit -m b'),
+                         [("feat: dq", False), ("b", False)])
+
+    def test_head_is_no_branch(self):  # S1
+        one = commits.commit_calls("git commit -m a", "/r")
+        for op, out in (({"sha": "abc1234", "branch": "HEAD"}, ""), ({"sha": "abc1234", "branch": "detached HEAD"}, ""),
+                        (None, "[HEAD abc1234] a")):
+            self.assertIsNone(commits.read_result(one, out, False, op)[0]["branch"], (op, out))
+
     def test_pr_links(self):
         p = commits.pr_links
         url = "https://github.com/o/r/pull/12"
