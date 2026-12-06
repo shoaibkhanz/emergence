@@ -28,6 +28,14 @@ test("toSvg: the drawing's bounds plus padding; strokes and fills as the canvas 
   expect(svg).toContain('<path d="M10 20 L110 70 Z" fill="#a5d8ff" fill-opacity="0.502"/>');
 });
 
+test("toSvg: opened on its own, the SVG fits the window and zooms; the square one qlmanage renders has no script", () => {
+  const { svg } = toSvg([rect], { background: "#ffffff", pad: 10 });
+  expect(svg).toContain('width="120" height="70">'); // its natural size, wherever scripts don't run
+  expect(svg).toMatch(/<script><!\[CDATA\[[\s\S]*\]\]><\/script><\/svg>$/);
+  new Function(svg.match(/CDATA\[([\s\S]*)\]\]>/)[1]); // parses as JavaScript
+  expect(toSvg([rect], { background: "#ffffff", square: true }).svg).not.toContain("<script>");
+});
+
 test("toSvg: text per line, escaped, centred in its line box; the font embedded only when given and used", () => {
   const { svg } = toSvg([label], { background: "#ffffff", pad: 0, font: "QUJD" });
   expect(svg).toContain('<text x="40" y="112.5" font-family="Excalifont" font-size="20" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central" xml:space="preserve">a &lt;b&gt; &amp; c</text>');
