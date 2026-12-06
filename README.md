@@ -194,7 +194,7 @@ every session it has read.
 ![A drawing of a checkout, in the side panel](docs/images/excalidraw.png)
 
 A whiteboard in the side panel, drawn by Herdr itself, no browser. Agents draw on it too, through the
-`herdr-excalidraw` skill: ask "draw how checkout works in Excalidraw".
+[`herdr-excalidraw` skill](#agent-skills): ask "draw how checkout works in Excalidraw".
 - Drawings are ordinary `.excalidraw` files, up to 8 MB. The canvas follows your theme, light or dark.
 - **All drawings** (`⌘O`): previews, search, pin, rename, repos, and a Trash that keeps deleted drawings 30 days.
 - **Full size** opens a big window. **SVG** and **PNG** export to Downloads (also `herdr-app do
@@ -205,12 +205,18 @@ A whiteboard in the side panel, drawn by Herdr itself, no browser. Agents draw o
 
 ### Agent skills
 
-Install links two skills where your agents find them, so you can ask in plain words:
+Install links two skills where your agents find them, so you can ask in plain words. The [welcome page](#welcome)
+shows what they let your agents do, with a prompt to copy.
 - **`herdr-orchestrate`**: "have Codex review this branch, read-only", "have three agents look into these bugs". Your
   agent starts the others as panes in one new tab named after the job, without taking your focus; gives each the whole task; waits for whichever finishes next; and reads their work before it tells you. With
   more than one agent installed and none named, it asks which to use. It never answers a helper's trust or permission
   prompt: it tells you which tab is asking. It defers to your own instructions or orchestration skill when you have one.
-- **`herdr-excalidraw`**: drawing on the [whiteboard](#excalidraw-e).
+- **`herdr-excalidraw`**: "draw how checkout works", "explain this idea with a picture". Your agent draws on the
+  [whiteboard](#excalidraw-e) the way a good explainer would: it starts from the one question the drawing answers,
+  shows the simple parts first, builds them up step by step, and ends on the whole picture. A colour, a dotted line or
+  a bigger size always means one thing, kept the same across the drawing; labels only where the picture needs them.
+  It adds to the drawing you have open, checks that nothing overlaps and that arrowheads draw full size, then tells you
+  how to read it.
 
 A skill of your own with the same name is kept, and so is a skills folder inside a git repo (your dotfiles): nothing is
 added there. To leave one out for good, put its name on a line in `~/.config/herdr-app/emergence-skip`.
