@@ -119,17 +119,21 @@ test("fmtBytes: MB below a GB, one decimal of GB above", () => {
   expect(fmtBytes(21.44 * 1024 ** 3)).toBe("21.4 GB");
 });
 
-test("segments: cpu, memory, disk, battery; dropped battery → disk → memory total as the bar narrows; '–' before two samples", () => {
+test("segments: cpu, memory and disk as dots, battery; dropped battery → disk as the bar narrows; '–' before two samples", () => {
   const state = { cpu: 34.4, mem: { used: 21 * 1024 ** 3, total: 36 * 1024 ** 3, pressure: "normal" }, disk: { size: 482797652, free: 14447236 },
     battery: { onBattery: true, percent: 64 } };
   const ids = (w) => segments(state, w).map((s) => s.id);
   expect(segments(state, 1200)).toEqual([
-    { id: "cpu", text: "34%", level: "ok" }, { id: "mem", text: "21/36 GB", level: "ok" },
-    { id: "disk", text: "14 GB free", level: "crit" }, { id: "battery", text: "64%", level: "ok" }]);
+    { id: "cpu", text: "34%", level: "ok" }, { id: "mem", dots: 8, lit: 9, level: "ok" },
+    { id: "disk", dots: 8, lit: 16, level: "crit" }, { id: "battery", text: "64%", level: "ok" }]);
   expect(ids(1000)).toEqual(["cpu", "mem", "disk"]);
   expect(ids(800)).toEqual(["cpu", "mem"]);
-  expect(segments(state, 700).find((s) => s.id === "mem").text).toBe("21 GB");
-  expect(segments({ ...state, cpu: null }, 1200)[0].text).toBe("–");
+  expect(segments(state, 700).find((s) => s.id === "mem")).toEqual(segments(state, 1200).find((s) => s.id === "mem")); // dots at every width
+  const lit = (st) => segments({ ...state, ...st }, 1200).filter((s) => s.dots).map((s) => s.lit);
+  expect(lit({ mem: { used: 0, total: 16, pressure: "normal" }, disk: { size: 100, free: 50 } })).toEqual([0, 8]); // 16 dots, lit by the share used
+  expect(lit({ mem: { used: 16, total: 16, pressure: "critical" }, disk: { size: 100, free: 100 } })).toEqual([16, 0]);
+  expect(segments({ ...state, mem: { ...state.mem, pressure: "warn" } }, 1200)[1].level).toBe("warn"); // memory's colour: pressure, as before
+expect(segments({ ...state, cpu: null }, 1200)[0].text).toBe("–");
   expect(segments({ ...state, battery: { onBattery: false, percent: 100 } }, 1200).map((s) => s.id)).toEqual(["cpu", "mem", "disk"]);
   expect(segments({ cpu: null, mem: null, disk: null, battery: null }, 1200)).toEqual([{ id: "cpu", text: "–", level: "ok" }]);
 });

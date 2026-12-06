@@ -1,6 +1,6 @@
 // The status bar: Herdr 0.1.15's workspace-status (MIT), plus on the right the focused agent's context (its model or
 // name and a dot meter, from context.py; a click or the command `status-plus.context` opens
-// the context popup) and this Mac's CPU, memory, disk and (on battery) battery, these four each opening the System popup
+// the context popup) and this Mac's CPU, memory and disk (these two as dots), and (on battery) battery, these four each opening the System popup
 // (popup.js, this mod opened as a popup) on its tab. lib.js parses and decides; this
 // file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
 
@@ -167,6 +167,7 @@ export class Bar {
       .when(s.id === "ctx" && s.level !== "off", (el) => el.cursor_pointer().on_click(() => this.openContext()))
       .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), ctxDots(t, s, CTX_DOTS / 2)]
         : [svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)])
+      .children(s.dots ? [ctxDots(t, s, s.dots)] : [])
       .children(s.text ? [div().child(s.text)] : []);
     return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .on_size_change((size, cx) => {
