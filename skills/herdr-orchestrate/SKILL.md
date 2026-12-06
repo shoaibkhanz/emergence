@@ -1,6 +1,6 @@
 ---
 name: herdr-orchestrate
-description: Use when running inside the Herdr desktop app (HC_TERMINAL_ID is set) and the person asks you to start, open or run other coding agents (Claude Code, Codex, pi, agy, omp, OpenCode) beside you or in the background, hand them tasks, wait for them, or collect what they found. Not for the older `herdr` terminal multiplexer (HERDR_ENV).
+description: Use when inside the Herdr desktop app (HC_TERMINAL_ID is set) and asked to start other coding agents (Claude Code, Codex, pi, agy, omp, OpenCode), hand them tasks, wait for them, or collect what they found. The `herdr` terminal multiplexer (HERDR_ENV) has its own skill.
 ---
 
 # Orchestrating agents in Herdr
@@ -10,7 +10,8 @@ to run agents, follow that, and use this skill only for what it leaves out.
 
 You are the **lead**; the agents you start are **workers**. Herdr's own guides are the authority for exact syntax:
 `hc --skill` (start, message, wait, read) and `herdr-app --skill` (what the person sees). Read them when a command here
-isn't enough. This skill adds the choices they don't make.
+isn't enough. This skill adds the choices they don't make. (The `herdr` CLI is a different program: here it's `hc` and
+`herdr-app`.)
 
 ## 1. Check, then pick the agents
 
@@ -25,19 +26,26 @@ for a in claude codex pi agy omp opencode; do command -v "$a" >/dev/null && echo
 - Several installed and none named: list what you found and **ask which to use** before starting anything. Their
   answer holds for the rest of the conversation.
 
+Done when you know which agents to start.
+
 How to start each one with a task, and how to make it read-only: [references/launching.md](references/launching.md).
 
 ## 2. Where workers go
 
-Workers are your children: you can wait on them, and they end when you end. They never take the person's focus.
+Start workers with `hc run --bg`: that makes them your children, so you can wait on them, and they end when you end.
+(Terminals from `herdr-app do pane.split` or `tab.new` aren't your children.) They never take the person's focus.
 
 **One new tab for each job, every worker a pane in it**, however many there are, unless the person says otherwise:
-"beside you" means your own tab (`TAB=$MYTAB`); "quietly" or "in the background" means no labels at all. Don't ask
-about layout. Your space and tab:
+"beside you" means your own tab; "quietly" or "in the background" means no labels at all. Choose the
+layout yourself. Each command runs in a fresh shell, so note what this prints, your space and your tab, and write
+those values into the commands that follow:
 
 ```sh
-read -r SPACE MYTAB < <(hc get "$HC_TERMINAL_ID" | python3 -c 'import json,sys; l=json.load(sys.stdin)["labels"]; print(l["herdr.space"], l["herdr.tab"])')
+hc get "$HC_TERMINAL_ID" | python3 -c 'import json,sys; l=json.load(sys.stdin)["labels"]; print(l["herdr.space"], l["herdr.tab"])'
 ```
+
+The job's tab: make up one id for it once, `tb-<job>-<four random digits>` (`tb-review-4821`), and write that same id
+wherever `<tab>` appears below; a new id makes a new tab. "Beside you": your own tab instead. Done when you have the space and the tab.
 
 ## 3. Brief each worker
 
@@ -53,23 +61,25 @@ and then, by scope:
 - **Editing:** "Put anything long in <file> and send its path. When done or stuck, run: hc send t12 '<result>'",
   with your own address (`$HC_TERMINAL_ID`) written in place of `t12`: a worker reading "your address" sends to itself.
 
-Enforce read-only with the agent's own flag (launching.md), not only the words.
+Enforce read-only with the agent's own flag (launching.md), not only the words. Done when every brief has the task,
+its scope and how to report.
 
 ## 4. Launch
 
 ```sh
-JOB=review; TAB="tb-$JOB-$RANDOM"   # a new id makes a new tab; every worker given it shares it
-hc run --bg --name "$JOB-codex" --label herdr.space="$SPACE" --label herdr.tab="$TAB" \
+hc run --bg --name review-codex --label herdr.space=<space> --label herdr.tab=<tab> \
   codex --no-daemon -s read-only "<brief>"
 ```
 
 - A few seconds after launch, `hc read <tNN> --lines 30` each worker: a first launch in a folder often stops at a
   trust dialog, and Codex's shows no `blocked` status. That dialog is the person's (section 7).
-- After the last launch: `herdr-app do tab.rename --id "$TAB" --name "$JOB"` (if it fails, once more after your next
-  wait), and name each pane
-  `herdr-app do pane.rename --pane "adopt:p:<tNN>" --name "$JOB-codex"`.
+- After the last launch, name each pane: `herdr-app do pane.rename --pane "adopt:p:<tNN>" --name review-codex`. In a
+  new tab, also name the tab: `herdr-app do tab.rename --id <tab> --name <job>` (if it fails, once more after your next
+  wait).
 - Address workers by the `tNN` the reply gives, not by name.
 - Several workers, editing ones, and collecting results: [references/fan-out.md](references/fan-out.md).
+
+Done when every worker is working on its task, or you've told the person about the dialog it shows.
 
 ## 5. Tell the person
 
@@ -83,8 +93,9 @@ hc wait --children any    # the next worker's news; --children all when you need
 hc read <tNN> --lines 120
 ```
 
-One wait per tool call, never sleep or loop. `reason: timeout` is a check-in: wait again. A worker's
-`<hc from="tNN">` report is its claim, not proof: read its screen or file before you repeat it.
+One `hc wait` per tool call: it blocks until there's news. `reason: timeout` is a check-in: wait again. A worker's
+`<hc from="tNN">` report is its claim, not proof: read its screen or file before you repeat it. Done when every worker
+has reported or gone idle and you've read its result.
 
 ## 7. Prompts belong to the person
 
@@ -102,20 +113,8 @@ tab and what it asks, and wait for their answer. Press the key only after they s
 
 ## 8. Verify, report, clean up
 
-- Before reporting: read each worker's result yourself; for read-only work check `git status` is unchanged; rerun a
+- Before reporting: read each worker's result yourself; for read-only work check `git status` matches what it showed before the launch; rerun a
   test a worker says passes.
 - Report per worker: what it found, in a few lines, with the file path for anything long.
-- Clean up only what you started, and ask before closing a visible tab: `herdr-app do tab.close --id "$TAB"`, or
+- Clean up only what you started, and ask before closing a visible tab: `herdr-app do tab.close --id <tab>`, or
   `hc kill <tNN>; hc rm <tNN>` for a background one.
-
-## Common mistakes
-
-| Mistake | Fix |
-|---|---|
-| `herdr-app do pane.split` / `tab.new` for workers | Those terminals aren't your children: you can't wait on them. Use `hc run --bg` with labels. |
-| Codex without `--no-daemon` | Its commands run outside Herdr. Always add it. |
-| Waiting on workers one by one, in a fixed order | `hc wait --children any` returns whichever finishes next. |
-| Sending the task after launch | Put it in `hc run`. |
-| Saying "done" from the launch or a worker's one-liner | Read the screen or file first. |
-| Workers in the tab where the person is working | One new tab per job, unless they said "beside you" (section 2). |
-| The `herdr` CLI or skill | That's the terminal multiplexer. Here it's `hc` and `herdr-app`. |
