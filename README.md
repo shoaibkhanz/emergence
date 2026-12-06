@@ -139,7 +139,8 @@ the top switches worktree and says who's working in each.
 - Labels mark branches, tags, open pull requests, the pull request a commit was merged as (GitHub only), and "Not pushed". A small
   robot marks commits an agent co-authored.
 - Filter by **Branch**, **Author** (or **With an agent**), **Date** and **Path**, or type text or a commit ID and **Go to** it.
-- Pick a commit for its message, authors, branches and changes, with a **Conflicts** view for a hand-fixed merge. Copy
+- Pick a commit for its changes, under the first line of its message (the chevron opens the rest, with its authors and
+  branches), with a **Conflicts** view for a hand-fixed merge. Copy
   its ID, open it on GitHub or GitLab, or compare it with your files. In a wide panel (usually **Full size**), the picked
   file gets its own column.
 - Its own window (⤢) lists each worktree and branch, how far behind the default branch it is, and which would conflict.
@@ -251,7 +252,8 @@ A focused section's heading names the keys for the selected row, such as **← d
   **Collapse all**. While the filter box is open, ← and → don't delete or archive; right-click and clicking
   **Clean up…** still can.
 - **See a branch's Git state**: point at a space or worktree for a card: what's to push or pull, what's not committed,
-  how far behind main it is, whether it would conflict with main, and what its agent is on.
+  how far behind main it is, whether it would conflict with main, and what its agent is on. A space without Git gets a
+  card too: its folder, its machine when it isn't this one, and its busiest agent and what it's on.
 
   ![Pointing at a worktree: its branch, 1 to push, 1 changed file, a possible conflict with main, and what its agent is on](docs/images/git-card.png)
 - **Inbox**: every agent waiting on you, newest first, blocked sub-agents included. **Settle** puts one away.
@@ -282,15 +284,15 @@ size, and the harnesses a side chat opens for.
 </tr>
 </table>
 
-CPU, memory, free disk and (on battery) battery, amber or red when high. Click one for **System**: what each agent and
-the top processes use (click an agent to go to it, or a port chip for its card), and on Disk the size of every
+CPU as a percentage, memory and disk as rows of dots (lit for what's used), and (on battery) battery, amber or red
+when high. Click one for **System**: what each agent and the top processes use (click an agent to go to it, or a port chip for its card), and on Disk the size of every
 worktree.
 
-Before them, the focused agent's model and context (Claude Code, omp, Codex, pi): a meter with a line where it
-compacts, and `182k / ~367k`, the tokens used against that point (`~` is an estimate). Yellow from 80%, orange from 95%,
-red once it's past the point. Click it to see which setting puts the compaction point there.
+Before them, the focused agent's model and context (Claude Code, omp, Codex, pi): a row of dots with a line where it
+compacts. Yellow from 80%, orange from 95%, red once it's past the point. Click it for the figures and the setting that
+puts the compaction point there.
 
-![The right end of the status bar: the model, the context meter with its compaction line, and 254k / ~367k, then CPU, memory and disk](docs/images/status-context.png)
+![The right end of the status bar: the model and the context dots with their compaction line, then CPU at 37%, and memory and disk as dots](docs/images/status-context.png)
 
 ![The context popup: a grid of dots cut where it compacts, 254k used (69%), about 113k left before it compacts, and the setting that put it there](docs/images/context.png)
 
