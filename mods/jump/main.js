@@ -9,7 +9,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, openOverlay, home } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 
@@ -55,12 +55,14 @@ async function worktrees() {
   return lists.flat().sort((a, b) => b.at - a.at);
 }
 
+const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
 export default class Jump extends View {
   init(_props, cx) {
     this.input = InputState.new({ placeholder: "Jump to a space, session or branch…" });
     this.input.on("change", (_e, cx) => { this.sel = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => { const l = this.list(); this.go(l.rows[selected(l, this.sel)], cx); });
     this.dialog = holdKeyboard(cx, () => this.input.focus()); // the keyboard goes back where it was when this closes
+    tried("jump");
     this.sel = null; // the highlighted row's key (lib rowKey), from ↑/↓; null: jumpRows' pick
     this.scrolled = null; // the row last scrolled to
     this.expanded = new Set(); // repos whose unopened worktrees are all shown ("N more" ↵)

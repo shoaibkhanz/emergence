@@ -93,6 +93,8 @@ function agentsNow() {
 // Open: the Inbox takes the keyboard (switched off: its next agent). Hidden: show the sidebar with the Inbox holding
 // the keyboard, unfolded if it was down to its heading (open, its own focus does that); with the Inbox switched off
 // nothing shows, and the next agent that needs you is gone to as the Inbox's go() does.
+const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
+
 function attention(view) {
   const state = sidebarNow(), off = shared("sidebar.off")?.inbox;
   if (state === "open" || state === "none") return run(off ? "inbox.next" : "inbox.focus");
@@ -154,7 +156,7 @@ export default class Tabs extends View {
     // "tabs-plus.wide" is the Git panel's full size (its button, no key); "tabs-plus.worktrees" (⌘⇧O) lists every worktree
     // of the repo you're in, in Herdr's own dialog (Enter opens one as a space);
     // "tabs-plus.update" applies a pending update (the chip's click); "tabs-plus.git-changes" (⌘⇧G) is the Git panel's Changes tab's key.
-    const commands = { attention: () => attention(this), rail: () => rail(this), back, "git-changes": () => this.toggle("prs", true, "changes"),
+    const commands = { attention: () => { tried("inbox"); attention(this); }, rail: () => rail(this), back, "git-changes": () => this.toggle("prs", true, "changes"),
       hide: () => { if (sidebarNow() === "open") hideSidebar(); }, wide: () => this.wide(),
       show: () => { if (["hidden", "folded"].includes(sidebarNow())) showSidebar(null, this, false); } };
     // Full size's way back (wide): on the view, as module state outlives the copy, and never saved (see remember).
@@ -168,7 +170,7 @@ export default class Tabs extends View {
     this.order = null; // the agent order last set while the sidebar was hidden (render)
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (commands[c]) commands[c](); else if (c === "update") this.applyUpdate(cx); else if (c === "worktrees") openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: focused()?.space, folder: focused()?.cwd, action: "open" } }); else if (PANELS.some(([id]) => id === c)) this.toggle(c, true); cx.notify(); } });
     this.update = null; // { behind, busy?, error? } once main has commits this clone lacks
-    cx.spawn(async (cx) => { await cx.sleep(16); this.checkUpdate(cx); }); // host calls before the first frame never resolve
+    cx.spawn(async (cx) => { await cx.sleep(16); this.checkUpdate(cx); this.welcome(); }); // host calls before the first frame never resolve
     cx.timer.every(3600000, (cx) => this.checkUpdate(cx));
   }
 
@@ -260,6 +262,14 @@ export default class Tabs extends View {
 
   // key: by its ⌘⇧ key, not its button. The Git panel has a key per tab (⌘⇧R Pull requests, ⌘⇧G Changes): git.last is
   // the tab it's on (pr-review's pickTab), and git.tab asks for one. A switch of tab resizes nothing, as it may be full size.
+  // The welcome page, once ever, the first time a copy of this starts with the window up: after an install, or the
+  // Update chip's layout switch (which closes windows, so install.sh can't open it). Without the keyboard (auto).
+  welcome() {
+    if (!window() || shared("welcome.shown")) return;
+    setShared("welcome.shown", true);
+    openOverlay({ mod: "emergence-welcome", kind: "window", key: "emergence-welcome", width: 880, height: 0.85, props: { auto: true } });
+  }
+
   toggle(id, key = false, tab = "prs") {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
     if (!panel || !body?.children?.some(c => c.id === id)) return;
@@ -270,6 +280,7 @@ export default class Tabs extends View {
     else {
       if (want) setShared("git.tab", { tab: want, at: Date.now() }); // before it shows: its first draw may be a new copy's
       if (act === "open") this.show(id);
+      tried({ graph: "agents", prs: "git", usage: "usage" }[id]);
       // Side's key and button may start a chat, so it's a command (heard once), never shared state (seen again by a
       // later draw or a new copy), and instead of the signal, so one press does one thing.
       if (id === "side") run("side.open");

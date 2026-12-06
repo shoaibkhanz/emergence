@@ -18,7 +18,7 @@ beforeEach(() => {
   body = { id: "panel-body", active: "files", children: ["files", "usage", "side"].map((id) => ({ id })) };
   stand.said = [];
   stand.herdr = { run: (name, args) => { ran.push([name, ...Object.values(args ?? {})].join(" ")); calls.push(args ? [name, args] : [name]); },
-    setShared: (k, v) => { saved[k] = v; set.push([k, v?.id]); }, shared: (k) => saved[k],
+    setShared: (k, v) => { saved[k] = v; if (!k.startsWith("welcome.")) set.push([k, v?.id]); }, shared: (k) => saved[k], // welcome ticks: their own test
     layout: () => ({ id: "root", children: [...(sidebar ? [{ id: "sidebar", ...sidebar }] : []), { ...panel, children: [body] }] }),
     nextCommand: () => (queue.length ? Promise.resolve(queue.shift()) : new Promise(() => {})),
     setAgentOrder: (o) => orders.push(o), notify: (n) => told.push(n.title),
@@ -680,5 +680,35 @@ describe("automatic tab names", () => {
       back();
       expect(next()).toEqual(YOURS);
     });
+  });
+});
+
+describe("the welcome page (mods/emergence-welcome)", () => {
+  test("opens once ever, without the keyboard, and never without a window", () => {
+    const opened = [];
+    stand.herdr.openOverlay = (spec) => { opened.push(spec); return "o1"; };
+    const v = Object.create(Tabs.prototype);
+    v.welcome();
+    v.welcome();
+    expect(opened.map((s) => [s.mod, s.key, s.props.auto])).toEqual([["emergence-welcome", "emergence-welcome", true]]);
+    expect(saved["welcome.shown"]).toBe(true);
+    saved = {};
+    stand.herdr.window = () => null;
+    v.welcome();
+    expect(opened.length).toBe(1);
+  });
+
+  test("a card ticks when its panel opens or Inbox is asked for, never on close", async () => {
+    body.children.push({ id: "graph" }, { id: "prs" });
+    open("usage");
+    open("graph");
+    expect([saved["welcome.tried.usage"], saved["welcome.tried.agents"], saved["welcome.tried.git"]]).toEqual([true, true, undefined]);
+    saved = {};
+    panel.hidden = false;
+    body.active = "prs";
+    open("prs");
+    expect(saved["welcome.tried.git"]).toBeUndefined();
+    await callsFor("attention");
+    expect(saved["welcome.tried.inbox"]).toBe(true);
   });
 });

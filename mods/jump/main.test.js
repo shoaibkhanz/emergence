@@ -67,3 +67,12 @@ test("an ordinary repo's worktrees keep their dates; a real bare repo's worktree
   expect(shown(ordinary)).toEqual([["main", at], ["wt", at]]);
   expect(shown(bare)).toEqual([["main", 0], ["wt", 0]]);
 }, 30000);
+
+test("opening Jump ticks its welcome card, once", () => {
+  const saved = {}, wrote = [];
+  Object.assign(stand.herdr, { shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; wrote.push(k); } });
+  const cx = { timer: { after() {} }, spawn() {}, notify() {} };
+  new Jump().init({}, cx);
+  new Jump().init({}, cx);
+  expect(wrote.filter((k) => k.startsWith("welcome."))).toEqual(["welcome.tried.jump"]);
+});

@@ -38,6 +38,7 @@ const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
 
+const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
 export default class Inbox extends View {
   init(_props, cx) {
     this.shelf = true; // the Settled shelf is open
@@ -50,6 +51,7 @@ export default class Inbox extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
+        if (c === "focus" || c === "next") tried("inbox");
         if (c === "focus") isOff() ? run(pastInbox(shared("sidebar.keys"))) : this.takeKeys();
         else if (c === "next") this.cards?.length ? this.go(this.cards[0]) : notify({ title: "No agent needs you" }); // ⌘⇧I with the inbox off
         else if (c === "back") back(); // ctrl-l (keys.json mod:inbox: a binding beats on_key_down)

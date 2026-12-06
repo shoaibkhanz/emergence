@@ -4,6 +4,7 @@
 //   get: shared, known: knownAgents() by key ({claude: true}) or null while it loads.
 // A row: {id, name, about?, on, writes: [[key, value], …] for the flip}; one that can't flip has a note, no writes.
 // A choice: {id, name, about, kind: "choice", value, options: [{value, label, writes}]}.
+// An action: {id, name, about, open: [command, args]}: ↵ or its button runs it (the welcome page).
 
 
 const flip = (id, name, about, on, writes) => ({ id, name, about, on, writes });
@@ -89,11 +90,13 @@ export function sections(get, known) {
       big, [["skills.big", !big], ["skills.wsize", null]])] }, // the window's own size toggle clears it too
     { title: "Side chats", about: "The harnesses ⌘⌥/ opens a side chat for.", rows: sideRows(get, known),
       empty: "Shows once Side chats has loaded in the emergence layout." },
+    { title: "Welcome", rows: [{ id: "welcome", name: "Welcome page", about: "What Emergence adds, what to try first, and what's left to set up.",
+      open: ["mod.open", { name: "emergence-welcome" }] }] },
   ];
 }
 
 // The rows that flip, in drawn order: what ↑/↓ walk.
-export const toggles = (secs) => secs.flatMap((s) => s.rows).filter((r) => r.writes || r.options);
+export const toggles = (secs) => secs.flatMap((s) => s.rows).filter((r) => r.writes || r.options || r.open);
 
 // What a key does to a row: a switch flips; a choice steps by dir (←/→, stopping at its ends) or, with 0 (↵/space),
 // goes round. -> writes ([] when nothing changes).

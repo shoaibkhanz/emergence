@@ -35,7 +35,7 @@ const startPr = () => { pr = Object.assign(Object.create(PrReview.prototype), { 
 async function start({ behind = { layout: 0, shared: 0 }, w = 2000, wide = false, ...over } = {}) {
   now = { sidebar: { px: SIDE }, panel: { px: DRAGGED }, body: { active: "prs" }, shared: { "sidebar.width": SIDE, "tabs-plus.wide": wide }, ...over };
   past = [now]; late = behind; width = w; log = []; sent = [];
-  stand.herdr = { layout, shared: (k) => seen(late.shared).shared[k], setShared: (k, v) => { log.push(k); put("shared", { [k]: v }); },
+  stand.herdr = { layout, shared: (k) => seen(late.shared).shared[k], setShared: (k, v) => { if (!k.startsWith("welcome.")) log.push(k); put("shared", { [k]: v }); },
     run: (name, args) => { log.push([name, args]); COMMANDS[name]?.(args); if (name.startsWith("tabs-plus.")) sent.push(name.slice(10)); },
     nextCommand: () => new Promise((r) => { next = r; }), setAgentOrder() {}, theme: () => colors, panes: () => [], machines: () => [],
     spaces: () => [{ id: "s1", active: true, tabs: [] }], focused: () => ({ pane: "p1" }), window: () => ({ platform: "linux" }),
