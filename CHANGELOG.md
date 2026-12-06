@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.7 (2026-12-06)
+
+- **Status bar as dots:** the agent's context shows its model and the dot meter alone, without "182k / ~367k of 1M"; memory and disk keep their icon and show 16 dots lit by the share used, in place of "12/16 GB" and "393 GB free". CPU keeps its figure. A click still opens the Context or System popup with the numbers ([#123](https://github.com/shoaibkhanz/emergence/pull/123), [#125](https://github.com/shoaibkhanz/emergence/pull/125)).
+- **Welcome page:** a window that shows what Emergence adds opens once after an install or an update: six cards (each runs what its key runs, and ticks once tried), what your agents can now do, and setup checks for gh or glab, Graphviz and the theme ([#118](https://github.com/shoaibkhanz/emergence/pull/118), [#121](https://github.com/shoaibkhanz/emergence/pull/121)).
+- **Hover cards sooner:** the Spaces hover card reads Git from 50 ms and opens at 250 ms, instead of 150 and 400 ([#113](https://github.com/shoaibkhanz/emergence/pull/113)). A space without Git gets a card too: its folder, its machine when it isn't this one, and its busiest agent with that agent's task ([#114](https://github.com/shoaibkhanz/emergence/pull/114)).
+- **Exported SVG fits:** an exported drawing opened on its own fits the window, then zooms without limit (pinch or ⌃ scroll), scrolls or drags to move, and 0 shows the whole again. Placed in a page, Keynote or Figma it keeps its natural size ([#122](https://github.com/shoaibkhanz/emergence/pull/122)).
+- **Agent skills:** herdr-orchestrate lets an agent start other coding agents in a tab you can watch and collect what they report, linked for every agent at install ([#117](https://github.com/shoaibkhanz/emergence/pull/117), [#119](https://github.com/shoaibkhanz/emergence/pull/119)). The Excalidraw skill teaches like an explainer (simple parts first, then the whole; every visual difference means one thing), and its converter draws arrowheads full size and `--check` catches small ones ([#120](https://github.com/shoaibkhanz/emergence/pull/120)).
+- **Under the hood:** Usage keeps an exact record of each agent commit (SHA, branch, folder, PR), and a session's repo after its folder is gone, for measuring work that lands. Nothing visible changes yet ([#115](https://github.com/shoaibkhanz/emergence/pull/115), [#116](https://github.com/shoaibkhanz/emergence/pull/116)).
+
 ## v0.4.6 (2026-12-05)
 
 - **Context colours:** the context in the status bar, the Agents list and the popup turns yellow at 80% of the compaction point, orange at 95% and red past it, for every harness; an estimate turns red too. With Claude Code's autoCompactWindow set, the point stays at that setting instead of moving to the full window ([#108](https://github.com/shoaibkhanz/emergence/pull/108)).
