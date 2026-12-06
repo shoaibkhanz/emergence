@@ -166,18 +166,21 @@ const LEVELS = {
 export const level = (kind, value) => LEVELS[kind](value);
 
 export const fmtBytes = (b) => (b >= GB ? `${(b / GB).toFixed(1)} GB` : `${Math.round(b / MB)} MB`);
-const wholeGB = (b) => Math.round(b / GB);
 
-// The status bar's widths (px) below which battery, then disk, then the memory total drop out.
+// The status bar's widths (px) below which battery, then disk, drop out; below NARROW, other parts shorten.
 export const WIDE = 1100, MEDIUM = 900, NARROW = 760;
 
-// What the bar shows: cpu ("–" until two samples), memory used/total, disk free, battery (only on battery). A part
-// whose command failed (null) isn't shown.
+// Memory and disk as a meter of `SYS_DOTS` columns of 2 dots (ctx-dots.js draws it), lit by the share used; their
+// figures are in the System popup, a click away.
+export const SYS_DOTS = 8;
+const meter = (used, total) => ({ dots: SYS_DOTS, lit: Math.round(2 * SYS_DOTS * Math.min(1, Math.max(0, used / total))), line: null });
+
+// What the bar shows: cpu ("–" until two samples), memory and disk as dots, battery (only on battery). A part whose
+// command failed (null) isn't shown.
 export function segments({ cpu, mem, disk, battery }, width) {
   const out = [{ id: "cpu", text: cpu == null ? "–" : `${Math.round(cpu)}%`, level: cpu == null ? "ok" : level("cpu", cpu) }];
-  if (mem) out.push({ id: "mem", text: width >= NARROW ? `${wholeGB(mem.used)}/${wholeGB(mem.total)} GB` : `${wholeGB(mem.used)} GB`,
-    level: level("mem", mem.pressure) });
-  if (disk && width >= MEDIUM) out.push({ id: "disk", text: `${wholeGB(disk.free * 1024)} GB free`, level: level("disk", disk.free / disk.size) });
+  if (mem) out.push({ id: "mem", ...meter(mem.used, mem.total), level: level("mem", mem.pressure) });
+  if (disk && width >= MEDIUM) out.push({ id: "disk", ...meter(disk.size - disk.free, disk.size), level: level("disk", disk.free / disk.size) });
   if (battery?.onBattery && width >= WIDE) out.push({ id: "battery", text: `${battery.percent}%`, level: level("battery", battery.percent) });
   return out;
 }

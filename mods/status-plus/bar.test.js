@@ -96,6 +96,24 @@ test("Claude Code's popup says which setting in which file set it, and has no Co
   expect(Object.keys(stand.clicks).filter((k) => k.startsWith("ctx-stop"))).toEqual([]);
 });
 
+test("memory and disk draw their icon and 16 dots each, with no figures; CPU keeps its figure", () => {
+  const t = new Proxy({ muted: "#lit", input: "#input" }, { get: (o, k) => o[k] ?? "#808080" });
+  stand.herdr = { theme: () => t, shared: () => undefined, focused: () => ({ terminal: "t1" }), home: () => "/h",
+    spaces: () => [], agents: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
+    nextCommand: () => new Promise(() => {}) };
+  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
+  bar.cpus = [32];
+  bar.mem = { used: 12, total: 16, pressure: "normal" };
+  bar.disk = { size: 1000, free: 400 };
+  stand.said = [];
+  const all = (el) => [el, ...(el.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])).flatMap(all)];
+  const lit = (el) => el.calls.find(([k]) => k === "bg")[1] === "#lit";
+  const dots = all(bar.render(cx)).filter((el) => el.calls?.some(([k, v]) => k === "size" && v === 3));
+  expect([dots.length, dots.filter(lit).length]).toEqual([32, 12 + 10]); // memory 12 of 16 lit, disk 60% used: 10 of 16
+  expect(stand.said).toContain("32%");
+  expect(stand.said.filter((s) => /GB/.test(s))).toEqual([]);
+});
+
 test("the bar's items show no hover text", () => {
   drawn(ANSWER);
   expect(stand.tips).toEqual([]);
