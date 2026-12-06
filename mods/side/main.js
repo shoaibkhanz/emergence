@@ -66,6 +66,7 @@ function here() {
 }
 const choice = (h) => decide(h, choices(), SUPPORTED);
 
+const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
 export default class Side extends View {
   init(_props, cx) {
     const p = props() ?? {};
@@ -84,6 +85,7 @@ export default class Side extends View {
     cx.spawn(async () => {
       for (;;) {
         const c = await nextCommand();
+        if (c === "chat" || c === "open") tried("side");
         if (c === "chat") this.press(false);
         else if (c === "open") try { this.open(); } catch (e) { warn({ title: "Side chat couldn't open", body: String(e?.message ?? e) }); }
         else if (c === "harnesses") openOverlay({ mod: "side", props: { view: "harnesses" }, kind: "dialog", width: 440 });

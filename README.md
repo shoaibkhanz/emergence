@@ -49,6 +49,16 @@ Needs Herdr 0.1.15+, `git` and `python3`. Pull requests need `gh` or `glab`; age
 
 Screenshots use made-up data and the optional [Emergence theme](#theme).
 
+### Welcome
+
+![The welcome page: six things to try, what your agents can now do, and setup](docs/images/welcome.png)
+
+Opens once, the first time Herdr starts after you install or update, and never takes the keyboard from what you're
+typing. Six cards to try, each with your own key; each ticks the first time you really use it, by key, button or
+the card. Beside them: what the [agent skills](#agent-skills) let your agents do, with a prompt to copy and the agents
+found on your Mac, and the setup still missing (`gh` or `glab` for pull requests, Graphviz for drawings, the theme,
+with a button to turn it on). Nothing goes online. **Settings › Welcome** opens it again.
+
 ### Agents (⌘⇧A)
 
 ![Agents panel](docs/images/agents.png)
@@ -251,7 +261,7 @@ A focused section's heading names the keys for the selected row, such as **← d
 
 <img src="docs/images/settings.png" alt="Emergence settings" width="400">
 
-Every Emergence setting in one dialog, saved as you change it: sub-agent history, the Agents graph's background (four
+Every Emergence setting in one dialog, saved as you change it: the [welcome page](#welcome), sub-agent history, the Agents graph's background (four
 kinds of dots, graph paper, topographic lines or none), its strength and grain, which sidebar sections show and whether they keep
 dragged heights, panel button names, the status bar's stats and context, side-by-side diffs, the Library's window
 size, and the harnesses a side chat opens for.
@@ -386,6 +396,7 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 | `mods/jump` | ⌘E |
 | `mods/emergence-keys` | ⌘⇧/ |
 | `mods/emergence-settings` | ⌘⌥, |
+| `mods/emergence-welcome` | the [welcome page](#welcome) (tabs-plus opens it once) |
 | `mods/confirm-safe`, `row-menu`, `worktree-sweep` | Cancel-first confirm; right-click menu; bulk worktree delete |
 | `mods/nav-keys` | ctrl-h/j/k/l |
 | `skills/herdr-orchestrate`, `herdr-excalidraw` | the [agent skills](#agent-skills): running other agents; drawing on Excalidraw |

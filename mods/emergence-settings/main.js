@@ -4,9 +4,9 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { theme, shared, setShared, knownAgents } from "herdr";
+import { theme, shared, setShared, knownAgents, run } from "herdr";
 import { sections, toggles, choose } from "./lib.js";
-import { holdKeyboard, DIALOG } from "./dialog.js";
+import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 
 const ROW = 36, ROW_ABOUT = 52; // a row with only its name; with its one-line about under it
 
@@ -30,6 +30,7 @@ export default class EmergenceSettings extends View {
     if (e.key === "escape") return this.dialog.dismiss();
     if (e.key === "down" || e.key === "up") this.cursor = list[Math.max(0, Math.min(list.length - 1, i + (e.key === "down" ? 1 : -1)))]?.id ?? null;
     else if ((e.key === "left" || e.key === "right") && r?.options) this.apply(choose(r, e.key === "left" ? -1 : 1));
+    else if ((e.key === "enter" || e.key === "space" || e.key_char === " ") && r?.open) return this.open(r);
     else if ((e.key === "enter" || e.key === "space" || e.key_char === " ") && r) this.apply(choose(r, 0));
     else return;
     const at = secs.findIndex((s) => s.rows.some((x) => x.id === this.cursor));
@@ -39,6 +40,8 @@ export default class EmergenceSettings extends View {
   }
 
   apply(writes) { for (const [k, v] of writes) setShared(k, v); }
+
+  open(r) { this.dialog.dismiss(true); run(...r.open); } // an action row: settings steps aside for what it opens
 
   // Herdr's Settings switch: accent when on; off, a raised track with the input border.
   toggle(t, r) {
@@ -72,13 +75,13 @@ export default class EmergenceSettings extends View {
   }
 
   row(t, r, first) {
-    const acts = r.writes || r.options;
+    const acts = r.writes || r.options || r.open;
     return h_flex().id(`es-${r.id}`).w_full().h(r.about ? ROW_ABOUT : ROW).flex_none().px(12).gap(16).items_center()
       .when(!first, (el) => el.border_t_1().border_color(t.border)).when(r.id === this.cursor, (el) => el.bg(t.hover))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().truncate().text_size(13).font_medium().text_color(acts ? t.foreground : t.dim).child(r.name))
         .when(Boolean(r.about), (el) => el.child(div().id(`es-a-${r.id}`).truncate().text_size(12).text_color(t.muted).tooltip(r.about).child(r.about))))
-      .child(r.options ? this.choice(t, r) : r.writes ? this.toggle(t, r) : div().flex_none().text_size(11).text_color(t.dim).child(r.note));
+      .child(r.open ? dialogButton(t, `es-o-${r.id}`, "Open", false, false, () => this.open(r)) : r.options ? this.choice(t, r) : r.writes ? this.toggle(t, r) : div().flex_none().text_size(11).text_color(t.dim).child(r.note));
   }
 
   section(t, s) {

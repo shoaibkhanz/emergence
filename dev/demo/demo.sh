@@ -67,7 +67,7 @@ up() {
   safe python3 "$here/dev/demo/world.py" "$D" > "$D/places.json" || exit 1
   mkdir -p "$H/data/excalidraw"
   safe python3 "$C/skills/herdr-excalidraw/dot2excalidraw.py" "$D/checkout.dot" -o "$H/data/excalidraw/checkout.excalidraw" --open >/dev/null
-  echo '{"frame.welcomed": "finished", "workspace.panels": ["files"]}' > "$H/shared.json"
+  echo '{"frame.welcomed": "finished", "welcome.shown": true, "workspace.panels": ["files"]}' > "$H/shared.json" # no welcome over every picture
   echo '{"zoom": 1.2, "appearance": "dark"}' > "$H/settings.json"
   cp "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/update-notes.json" "$H/" 2>/dev/null || true # which version's notes were seen: no "Updated to" note
   echo '{"state": "windowed", "bounds": [60.0, 50.0, 1600.0, 1000.0]}' > "$H/window.json"

@@ -26,6 +26,7 @@ export const DIALOGS = {
   details: ["agent-graph", "window", 1000, 0.9, { detail: { session: "00000000-0000-0000-0000-000000000000", harness: "claude",
     top: "/tmp", id: "a0000000000000000" }, owner: "ended:verify", name: "Verify", sub: null, panel: false }],
   system: ["status-plus", "window", 560, 600, { popup: true, tab: "cpu" }],
+  welcome: ["emergence-welcome", "window", 880, 0.85, {}],
   keys: ["emergence-keys", "window", 680, 0.9, {}],
   settings: ["emergence-settings", "window", 560, 600, {}],
   jump: ["jump", "window", 680, 640, {}],

@@ -55,7 +55,7 @@ test("side chats: a flip writes only supported harnesses, and side's decide foll
 
 test("toggles: the rows the keyboard walks, in drawn order", () => {
   const secs = sections(of({ "side.supported": OFFER }), { claude: true, opencode: true });
-  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "tabs.names", "status.system", "status.context", "prs.split", "skills.big", "side.claude", "side.opencode"]);
+  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "tabs.names", "status.system", "status.context", "prs.split", "skills.big", "side.claude", "side.opencode", "welcome"]);
 });
 
 test("sub-agent history: shown only once the Agents graph offers it; 1 day, 3 days or 1 week, a week unless chosen", () => {
@@ -147,4 +147,10 @@ test("window: the agent's context is on unless switched, on its own", () => {
   expect(row(at({ "status.system": false }), "status.context").on).toBe(true);
   expect(row(at({}), "status.context").writes).toEqual([["status.context", false]]);
   expect(row(at({ "status.context": false }), "status.context").writes).toEqual([["status.context", true]]);
+});
+
+test("Welcome: an action row that opens the welcome page and writes nothing", () => {
+  const r = row(sections(of({}), null), "welcome");
+  expect(r.open).toEqual(["mod.open", { name: "emergence-welcome" }]);
+  expect(choose(r, 0)).toEqual([]);
 });
