@@ -192,9 +192,9 @@ export function ctxHarness(term, agent) {
   return CTX_READ.includes(h) ? h : null;
 }
 
-// context.py's answer -> the segment: the model's name (its effort from WIDE) in place of the agent's, the meter
-// (ctx-meter.js), used / where it compacts and, from WIDE, "of <window>"; a bare share below NARROW; a one-line tooltip
-// (the popup has the rest); no dots, "–" and dim ("off") with the reason when it wasn't read.
+// context.py's answer -> the segment: the model's name (its effort from WIDE) in place of the agent's and the meter
+// (ctx-meter.js), with no figures: a click opens the popup, which gives them; a one-line tooltip. No dots, "–" and dim
+// ("off") with the reason when it wasn't read.
 export function ctxSegment(c, width) {
   if (!c) return null;
   const agent = CTX_NAMES[c.harness];
@@ -202,8 +202,7 @@ export function ctxSegment(c, width) {
   const seg = { id: "ctx", name: c.name ? (c.effort && width >= WIDE ? `${c.name} · ${c.effort}` : c.name) : agent, lit: 0 };
   const { short, long, win, ...meter } = ctxMeter(c, CTX_DOTS / 2, agent);
   const tip = c.point ? `${c.estimate ? "~" : ""}${kTok(Math.max(0, c.point - c.used))} left before it compacts` : "Where it compacts is unknown";
-  return { ...seg, ...meter, text: long && width >= NARROW ? long : short, of: win && width >= WIDE ? `of ${win}` : undefined,
-    tip: `${tip}. Click for details.` };
+  return { ...seg, ...meter, tip: `${tip}. Click for details.` };
 }
 
 const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi" };
