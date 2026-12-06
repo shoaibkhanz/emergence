@@ -124,8 +124,8 @@ test("segments: cpu, memory and disk as dots, battery; dropped battery → disk 
     battery: { onBattery: true, percent: 64 } };
   const ids = (w) => segments(state, w).map((s) => s.id);
   expect(segments(state, 1200)).toEqual([
-    { id: "cpu", text: "34%", level: "ok" }, { id: "mem", dots: 8, lit: 9, line: null, level: "ok" },
-    { id: "disk", dots: 8, lit: 16, line: null, level: "crit" }, { id: "battery", text: "64%", level: "ok" }]);
+    { id: "cpu", text: "34%", level: "ok" }, { id: "mem", dots: 8, lit: 9, level: "ok" },
+    { id: "disk", dots: 8, lit: 16, level: "crit" }, { id: "battery", text: "64%", level: "ok" }]);
   expect(ids(1000)).toEqual(["cpu", "mem", "disk"]);
   expect(ids(800)).toEqual(["cpu", "mem"]);
   expect(segments(state, 700).find((s) => s.id === "mem")).toEqual(segments(state, 1200).find((s) => s.id === "mem")); // dots at every width

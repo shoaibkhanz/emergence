@@ -167,13 +167,13 @@ export const level = (kind, value) => LEVELS[kind](value);
 
 export const fmtBytes = (b) => (b >= GB ? `${(b / GB).toFixed(1)} GB` : `${Math.round(b / MB)} MB`);
 
-// The status bar's widths (px) below which battery, then disk, drop out; below NARROW, other parts shorten.
-export const WIDE = 1100, MEDIUM = 900, NARROW = 760;
+// The status bar's widths (px) below which battery, then disk, drop out.
+export const WIDE = 1100, MEDIUM = 900;
 
 // Memory and disk as a meter of `SYS_DOTS` columns of 2 dots (ctx-dots.js draws it), lit by the share used; their
 // figures are in the System popup, a click away.
-export const SYS_DOTS = 8;
-const meter = (used, total) => ({ dots: SYS_DOTS, lit: Math.round(2 * SYS_DOTS * Math.min(1, Math.max(0, used / total))), line: null });
+const SYS_DOTS = 8;
+const meter = (used, total) => ({ dots: SYS_DOTS, lit: Math.round(2 * SYS_DOTS * used / total) });
 
 // What the bar shows: cpu ("–" until two samples), memory and disk as dots, battery (only on battery). A part whose
 // command failed (null) isn't shown.
