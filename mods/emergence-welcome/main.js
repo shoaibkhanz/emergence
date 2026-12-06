@@ -1,17 +1,13 @@
-// Welcome to Emergence: opens once after an install or update (install.sh), and from Settings › Welcome. Six cards to
-// try, each ticking on first real use (shared welcome.tried, written by tabs-plus and jump); what the agent skills let
-// your agents do; and the setup still missing. A card runs what its key runs. lib.js decides; Esc closes.
+// Welcome to Emergence: tabs-plus opens it once after an install or update, and Settings › Welcome reopens it. Six cards
+// to try, each ticking on first real use (shared welcome.tried.<id>, written by tabs-plus, inbox, side and jump); what
+// the agent skills let your agents do; and the setup still missing. A card runs what its key runs. lib.js decides.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, shared, keys, run, exec, settings, knownAgents, props, closeOverlay } from "herdr";
-import { cards, progress, command, setup, CARDS } from "./lib.js";
+import { cards, command, setup, CARDS } from "./lib.js";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 
-const ICON = {
-  inbox: "mods/emergence-welcome/inbox.svg", jump: "mods/emergence-welcome/jump.svg", agents: "mods/tabs-plus/graph.svg",
-  side: "mods/tabs-plus/side.svg", git: "mods/tabs-plus/git-graph.svg", usage: "mods/tabs-plus/usage.svg",
-};
 const PROMPT = "Have Codex review this branch, read-only.";
 const AGENTS = { claude: "Claude Code", codex: "Codex", pi: "pi", agy: "agy", omp: "omp", opencode: "OpenCode" };
 const ok = (p) => p.then((r) => r.code === 0, () => false); // a missing program rejects: not there
@@ -46,7 +42,7 @@ export default class EmergenceWelcome extends View {
   }
 
   // A card runs what its key runs; the welcome steps aside so the panel it opens has the keyboard.
-  go(action) { this.dialog.dismiss(true); const [name, args] = command(action); run(name, args); }
+  go(action) { this.dialog.dismiss(true); run(...command(action)); }
 
   card(t, c) {
     return v_flex().id(`ew-${c.id}`).flex_1().min_w(0).p(14).gap(10).rounded(10).cursor_pointer().border_1()
@@ -54,7 +50,7 @@ export default class EmergenceWelcome extends View {
       .on_click(() => this.go(c.action))
       .child(h_flex().items_center().justify_between()
         .child(div().w(32).h(32).flex().items_center().justify_center().rounded(8).bg(t.raised)
-          .child(svg(ICON[c.icon]).size(16).text_color(c.done ? t.done : t.accent)))
+          .child(svg(c.icon).size(16).text_color(c.done ? t.done : t.accent)))
         .child(h_flex().gap(8).items_center()
           .when(c.done, (el) => el.child(div().text_size(12).text_color(t.done).child("Tried")))
           .when(Boolean(c.key), (el) => el.child(div().h(20).px(6).flex().items_center().rounded(4).bg(t.raised).border_1()
@@ -91,13 +87,13 @@ export default class EmergenceWelcome extends View {
       .child(div().w(8).h(8).mt(5).flex_none().rounded(4).bg(dot[r.state]))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().text_size(12.5).text_color(t.foreground).child(r.name))
-        .when(Boolean(r.note) && r.state !== "ok", (el) => el.child(div().text_size(11.5).text_color(t.muted).child(r.note)))) // a fine row needs no note
+        .when(Boolean(r.note), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(r.note)))) // a fine row needs no note
       .when(Boolean(r.fix), (el) => el.child(dialogButton(t, `ew-fix-${r.id}`, "Turn on", false, false, () => run(...r.fix))))));
   }
 
   render(cx) {
     const t = theme(), tried = Object.fromEntries(CARDS.map((c) => [c.id, shared(`welcome.tried.${c.id}`)]));
-    const list = cards(keys(), tried), n = progress(tried);
+    const list = cards(keys(), tried), n = list.filter((c) => c.done).length;
     const pairs = [0, 2, 4].map((i) => h_flex().gap(12).child(this.card(t, list[i])).child(this.card(t, list[i + 1])));
     return v_flex().id("emergence-welcome").track_focus(this.handle)
       .on_mouse_down("left", () => this.handle.focus()).on_key_down((e) => { if (e.key === "escape") this.dialog.dismiss(); })

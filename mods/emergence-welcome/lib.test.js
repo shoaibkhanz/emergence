@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { cards, progress, command, setup, CARDS } from "./lib.js";
+import { cards, command, setup, CARDS } from "./lib.js";
 
 const bindings = [
   { action: "tabs-plus.attention", keys: "cmd-shift-i", section: "layout:emergence" },
@@ -13,11 +13,11 @@ test("six cards, in D's order, each with the person's own key or none", () => {
   expect(c.map((x) => x.key)).toEqual(["⌘⇧I", "⌘E", "⌘⌥A", null, null, null]);
 });
 
-test("a card is done once its id is in tried; progress counts only the six", () => {
+test("a card is done once its id is in tried; two of six done", () => {
   const tried = { inbox: true, usage: true, stray: true };
   expect(cards(bindings, tried).filter((x) => x.done).map((x) => x.id)).toEqual(["inbox", "usage"]);
-  expect(progress(tried)).toBe(2);
-  expect(progress(null)).toBe(0);
+  expect(cards([], tried).filter((c) => c.done).length).toBe(2);
+  expect(cards([], null).some((c) => c.done)).toBe(false);
 });
 
 test("a card's action becomes the run() call its key makes", () => {
