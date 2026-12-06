@@ -44,6 +44,31 @@ function textSvg(t) {
 }
 
 export const PAD = 24; // around the drawing, in scene units
+// Opened on its own, an SVG fits the window and zooms without limit (pinch or ⌃ scroll, double-click in, ⇧ double-click
+// out, scroll or drag to move, 0 back): a browser's own zoom (50% to 300% in Safari) can't take a tall drawing from
+// all of it to readable. Placed in a page or another app, scripts don't run and it keeps its natural size.
+const VIEWER = `<script><![CDATA[(() => {
+  const svg = document.documentElement;
+  if (!(svg instanceof SVGSVGElement)) return;
+  const home = svg.getAttribute("viewBox").split(" ").map(Number);
+  let [x, y, w, h] = home;
+  const draw = () => svg.setAttribute("viewBox", [x, y, w, h].join(" "));
+  const at = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  const zoom = (k, e) => { const p = at(e); x = p.x - (p.x - x) * k; y = p.y - (p.y - y) * k; w *= k; h *= k; draw(); };
+  const pan = (dx, dy) => { const s = svg.getScreenCTM().a; x -= dx / s; y -= dy / s; draw(); };
+  svg.setAttribute("width", "100%"); svg.setAttribute("height", "100%");
+  svg.style.background = svg.querySelector("rect").getAttribute("fill");
+  addEventListener("wheel", (e) => { e.preventDefault(); e.ctrlKey ? zoom(Math.exp(e.deltaY / 100), e) : pan(-e.deltaX, -e.deltaY); }, { passive: false });
+  let g = 1;
+  addEventListener("gesturestart", (e) => { e.preventDefault(); g = 1; });
+  addEventListener("gesturechange", (e) => { e.preventDefault(); zoom(g / e.scale, e); g = e.scale; });
+  let drag = null;
+  addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY]; });
+  addEventListener("pointermove", (e) => { if (drag) { pan(e.clientX - drag[0], e.clientY - drag[1]); drag = [e.clientX, e.clientY]; } });
+  addEventListener("pointerup", () => { drag = null; });
+  addEventListener("dblclick", (e) => zoom(e.shiftKey ? 2 : 0.5, e));
+  addEventListener("keydown", (e) => { if (e.key === "0") { [x, y, w, h] = home; draw(); } });
+})()]]></script>`;
 
 // The area an export covers: the drawing's bounds plus pad (its background, grain and backdrop fill it).
 export function boxOf(items, pad = PAD) {
@@ -85,7 +110,7 @@ export function toSvg(items, { background = "#ffffff", pad = PAD, font = null, s
       + `<rect ${area} fill="url(#grain)" opacity="${grain.opacity}"/>` : "")
     + (ground.length ? `<g transform="translate(${n(x0)} ${n(y0)})">${ground.map((p) => pieceSvg({ ...p, dash: null, emit: null, d: p.d })).join("")}</g>` : "");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.map(n).join(" ")}" width="${n(box[2])}" height="${n(box[3])}">${style}`
-    + `<rect ${area} fill="${esc(background)}"/>${under}${body}</svg>`;
+    + `<rect ${area} fill="${esc(background)}"/>${under}${body}${square ? "" : VIEWER}</svg>`;
   return { svg, width, height, side };
 }
 
