@@ -70,7 +70,7 @@ export default class EmergenceWelcome extends View {
       .child(div().text_size(12.5).text_color(color).child(name)).child(div().text_size(12).text_color(t.muted).child(rest));
     return this.box(t, "Your agents can now",
       line(t.accent, "Run other agents", "In a tab you can watch, then report back."),
-      line(t.working, "Draw with you", "On the Excalidraw whiteboard."),
+      line(t.working, "Explain with a drawing", "On the whiteboard: simple parts, then the whole."),
       h_flex().p(10).gap(10).items_center().rounded(8).bg(t.background).border_1().border_color(t.border)
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(`“${PROMPT}”`))
         .child(dialogButton(t, "ew-copy", this.copied ? "Copied" : "Copy", false, false, () => {
