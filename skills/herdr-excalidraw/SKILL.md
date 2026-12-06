@@ -20,7 +20,7 @@ A drawing is one `.excalidraw` file (Excalidraw's JSON). Herdr's Excalidraw pane
    - A small change (a note, one box, a colour, a move), or a look the converter can't make: edit the JSON yourself, by [references/by-hand.md](references/by-hand.md).
 
    Done when the file holds every part of your plan.
-4. **Check it.** `python3 ~/.claude/skills/herdr-excalidraw/dot2excalidraw.py --check <file>` lists anything that breaks the layout rules below (an arrow whose head draws small, shapes overlapping, an arrow through a shape, words on an arrow or half over a shape); ids are unique; every bound text and arrow is listed back by its shape. Done when the check prints `ok: nothing overlaps` and the rest hold; fix and check again until then.
+4. **Check it.** `python3 ~/.claude/skills/herdr-excalidraw/dot2excalidraw.py --check <file>` lists anything that breaks the layout rules below (an arrow whose head draws small, shapes overlapping, an arrow through a shape, words on an arrow or half over a shape); ids are unique; every bound text and arrow is listed back by its shape. Done when the check prints `ok: nothing overlaps` for everything you drew and the rest hold; fix and check again until then. A problem in something you didn't draw stays as it is: mention it to the user.
 5. **Tell the user** it's in the Excalidraw panel, what it shows and how to read it, in a few short lines: where to start, which way to follow it, and what each colour, line style or size you used means.
 
 ## Teach with it
