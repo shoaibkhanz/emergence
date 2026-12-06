@@ -184,31 +184,28 @@ test("ctxHarness: Claude Code, omp, Codex and pi, by the agent's report or the t
   expect(ctxHarness(undefined, undefined)).toBe(null);
 });
 
-test("ctxSegment: Codex and pi, exact; pi with compaction off or no window is the used figure alone", () => {
+test("ctxSegment: Codex and pi, exact; pi with compaction off or no window lights no dots", () => {
   const codex = { harness: "codex", model: "gpt-6.2-sol", used: 305713, point: 427500, window: 475000, estimate: false, source: "Codex's default, 90% of the window" };
-  expect(ctxSegment(codex, 1200)).toMatchObject({ name: "Codex", text: "306k / 428k", of: "of 475k", level: "ok", line: 14 });
+  expect(ctxSegment(codex, 1200)).toMatchObject({ name: "Codex", level: "ok", line: 14 });
   expect(ctxSegment({ ...codex, used: 420000 }, 1200).level).toBe("near");
   const pi = { harness: "pi", model: "gpt-5.5", used: 71347, point: 255616, window: 272000, estimate: false, source: "pi's default, 16k below the window" };
-  expect(ctxSegment(pi, 1200)).toMatchObject({ name: "pi", text: "71k / 256k", of: "of 272k", line: 15 });
+  expect(ctxSegment(pi, 1200)).toMatchObject({ name: "pi", line: 15 });
   expect(ctxSegment({ ...pi, point: null, source: "compaction is off (compaction.enabled: false)" }, 1200))
-    .toMatchObject({ lit: 0, line: null, text: "71k", tip: "Where it compacts is unknown. Click for details." });
+    .toMatchObject({ lit: 0, line: null, tip: "Where it compacts is unknown. Click for details." });
   expect(ctxSegment({ harness: "codex", error: "no Codex session file open in this pane" }, 1200))
     .toMatchObject({ name: "Codex", text: "–", level: "off", tip: "Codex: no Codex session file open in this pane" });
 });
 
-test("ctxSegment: the agent, used / where it compacts ('~' on an estimate), 'of <window>' from WIDE, a bare share when narrow", () => {
-  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Opus 5.5 · high", text: "182k / ~367k", of: "of 1M", level: "ok" });
+test("ctxSegment: the bar shows the dots and no figures at any width (the popup gives them); '–' only when not read", () => {
+  const figures = (s) => [s.text, s.of];
+  for (const c of [CLAUDE, OMP, { ...CLAUDE, point: null, window: null, source: "no window known for this model" }])
+    for (const w of [1200, 900, 700]) expect(figures(ctxSegment(c, w))).toEqual([undefined, undefined]);
+  expect(ctxSegment(CLAUDE, 1200)).toMatchObject({ id: "ctx", name: "Opus 5.5 · high", level: "ok" });
   expect(ctxSegment(CLAUDE, 1200).tip).toBe("~185k left before it compacts. Click for details."); // one line; the popup has the rest
-  expect(ctxSegment(CLAUDE, 900)).toMatchObject({ name: "Opus 5.5", text: "182k / ~367k", of: undefined });
   expect(ctxSegment(CLAUDE, 900).tip).toBe(ctxSegment(CLAUDE, 1200).tip);
-  expect(ctxSegment(OMP, 1100)).toMatchObject({ name: "claude-opus-5-5", text: "44k / 174k", of: "of 872k" });
+  expect(ctxSegment(OMP, 1100)).toMatchObject({ name: "claude-opus-5-5" });
   expect(ctxSegment(OMP, 1100).tip).toBe("130k left before it compacts. Click for details."); // exact: no "~"
   expect(ctxSegment({ ...OMP, used: 200000 }, 1100).tip).toBe("0k left before it compacts. Click for details.");
-  expect(ctxSegment(OMP, 700)).toMatchObject({ text: "25%", of: undefined });
-  expect(ctxSegment({ ...OMP, window: 999600 }, 1200).of).toBe("of 1M"); // never "1000k"
-  expect(ctxSegment({ ...OMP, window: 1500000 }, 1200).of).toBe("of 1.5M");
-  expect(ctxSegment({ ...CLAUDE, point: null, window: null, source: "no window known for this model" }, 1200))
-    .toMatchObject({ lit: 0, line: null, text: "182k", level: "ok" });
   expect(ctxSegment(null, 1200)).toBe(null);
 });
 
@@ -236,7 +233,6 @@ test("ctxSegment: the model's name in place of the agent's at every width, with 
   expect(name({ ...CLAUDE, effort: null }, 1200)).toBe("Opus 5.5");
   expect(name({ ...CLAUDE, name: null, model: null }, 1200)).toBe("Claude");
   expect(name({ ...CLAUDE, point: null, window: null, source: "no window known for this model" }, 1200)).toBe("Opus 5.5 · high");
-  expect(ctxSegment(CLAUDE, 1099).text).toBe(ctxSegment(CLAUDE, 1200).text); // the text keeps its form until NARROW
 });
 
 test("ctxSegment: not read is no dots lit, '–', dim, with the reason", () => {
