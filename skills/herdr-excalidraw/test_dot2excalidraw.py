@@ -81,6 +81,11 @@ class Dot2Excalidraw(unittest.TestCase):
         self.assertEqual(label["groupIds"], arrow["groupIds"])  # they move together
         self.assertTrue(arrow["groupIds"])
 
+    def test_every_arrow_ends_in_a_straight_run_long_enough_for_a_full_size_head(self):
+        for a in (e for e in self.els if e["type"] == "arrow"):  # the panel draws a head at most half the last segment
+            (x0, y0), (x1, y1) = a["points"][-2:]
+            self.assertGreaterEqual(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5, d2e.HEAD_ROOM - 0.5, a["id"])
+
     def test_the_converters_drawing_passes_the_check_nothing_overlaps(self):
         self.assertEqual(d2e.problems(self.els), [])
         busy = r'''digraph { rankdir=LR; a -> b [label="first"]; a -> c [label="second one"]; b -> d [label="third"];
@@ -120,6 +125,13 @@ class Check(unittest.TestCase):
         self.assertTrue(any("a" in p and "b" in p and "overlap" in p for p in found), found)
         self.assertTrue(any("ar" in p and "wall" in p for p in found), found)
         self.assertTrue(any("calls" in p and "ar" in p for p in found), found)
+
+    def test_an_arrow_ending_in_a_short_segment_is_a_problem_its_head_draws_small(self):
+        a, c = self.box("a", 0, 0), self.box("c", 400, 0, h=200)
+        stub = {"id": "s", "type": "arrow", "x": 100, "y": 25, "points": [[0, 0], [289, 60], [300, 60]],
+                "startBinding": {"elementId": "a"}, "endBinding": {"elementId": "c"}}
+        found = d2e.problems([a, c, stub])
+        self.assertTrue(any("s " in p and "head" in p for p in found), found)
 
     def test_a_frame_holding_boxes_words_in_their_box_and_arrows_ending_at_their_boxes_are_fine(self):
         frame, a, c = self.box("f", -20, -20, 200, 120), self.box("a", 0, 0), self.box("c", 400, 0)

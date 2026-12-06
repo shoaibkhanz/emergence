@@ -29,6 +29,7 @@ PAD_X, PAD_Y, MIN_W, MIN_H = 20, 14, 120, 56  # room around a label inside its b
 FRAME_ROOM = 28  # px a frame keeps around its boxes (Graphviz's own cluster margin is 8)
 FRAME_TITLE_MEASURE = 22  # frame titles drawn at 16 are measured at this, so their strip clears the boxes below
 INK, FRAME_LINE, FRAME_FILL, FRAME_INK = "#1e1e1e", "#ced4da", "#f8f9fa", "#495057"
+HEAD_ROOM = 50  # px of straight run an arrow ends in: the panel draws a head at most half its last segment (25 px)
 # roomy defaults (a file's own values win); arrow labels measured a size up from the 14 they're drawn at, so Graphviz
 # leaves them room beside their arrow
 LAYOUT = ["-Gnodesep=0.8", "-Granksep=1.1", "-Gsplines=spline", "-Efontname=Helvetica", "-Efontsize=17"]
@@ -86,6 +87,11 @@ def _kind(shape: str | None) -> str:
 
 def _q(s: str) -> str:
     return '"' + s.replace('"', '\\"') + '"'
+
+
+def _straight_end(pts: list[list[float]]) -> list[list[float]]:
+    """The points, less any within HEAD_ROOM of the tip, so the arrow's head draws full size."""
+    return pts if len(pts) < 3 else [pts[0], *(p for p in pts[1:-1] if math.dist(p, pts[-1]) >= HEAD_ROOM), pts[-1]]
 
 
 def _spline(pos: str, at) -> list[list[float]]:
@@ -173,7 +179,7 @@ def convert(dot: str, prefix: str | None = None) -> list[dict]:
         if "invis" in (e.get("style") or ""):  # Graphviz's layout helpers, never drawn
             continue
         tail, head = by_gvid[e["tail"]]["name"], by_gvid[e["head"]]["name"]
-        pts = _spline(e.get("pos", ""), at)
+        pts = _straight_end(_spline(e.get("pos", ""), at))
         if len(pts) < 2 or tail not in boxes or head not in boxes:
             continue
         x0, y0 = pts[0]
@@ -247,7 +253,7 @@ def _crosses(p: tuple, q: tuple, box: tuple) -> bool:
 
 
 def problems(elements: list[dict]) -> list[str]:
-    """What's wrong with a drawing's layout: shapes that overlap, arrows through a shape they don't start or end at,
+    """What's wrong with a drawing: an arrow whose head draws small, shapes that overlap, arrows through a shape they don't start or end at,
     words on an arrow or half over a shape. A rectangle holding other shapes is a frame: arrows and its title may cross
     it."""
     live = [e for e in elements if not e.get("isDeleted")]
@@ -259,6 +265,9 @@ def problems(elements: list[dict]) -> list[str]:
     path = {a["id"]: [(a["x"] + px, a["y"] + py) for px, py in a["points"]] for a in arrows}
     on = lambda a, b: any(_crosses(path[a["id"]][k], path[a["id"]][k + 1], b) for k in range(len(path[a["id"]]) - 1))  # noqa: E731
     out = []
+    for a in (a for a in arrows if a["type"] == "arrow" and len(path[a["id"]]) > 2):
+        if (end := math.dist(*path[a["id"]][-2:])) < HEAD_ROOM:
+            out.append(f"arrow {a['id']} ends in a {end:.0f}px segment, so its head draws small: no points within {HEAD_ROOM}px of its tip")
     for i, a in enumerate(plain):
         out += [f"shapes {a['id']} and {b['id']} overlap" for b in plain[i + 1:] if _meets(box[a["id"]], box[b["id"]])]
     for a in arrows:
