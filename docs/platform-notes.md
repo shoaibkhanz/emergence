@@ -105,8 +105,14 @@ These notes are from Herdr 0.1.18: that a hidden column counts as not shown; wha
 - Claude Code's folder-trust prompt swallows a first prompt given on the command line: an orchestrator that starts
   helpers in a folder Claude Code hasn't seen (`hc run -- claude "task"` in a new worktree) finds them waiting at the
   prompt with no task. Trust the folder first, or send the task with `hc send` once the agent is idle.
-- After a couple of dozen reloads of a panel holding several MB of data, `JSON.parse` of a 3 MB string threw
-  `null` until Herdr was restarted. [Likely the engine running out of memory; not proven.]
+- Every mod shares one engine of about 250 MB, and reloading leaks. A layout switch (our only reload) starts new
+  copies of the shown mods and never closes the old ones: their `close()` never runs and they're never freed (Herdr
+  0.1.20). Measured per switch: Excalidraw with a 350 KB drawing open, about 11 MB; Usage with a real cache, about
+  2 MB; the rest, about 0.2 MB. Mods on a hidden stack tab aren't started, so they cost nothing. After a couple of
+  dozen reloads, allocations fail: the engine throws `InternalError: out of memory`, or a bare `null` when it can't
+  make even that (a `JSON.parse` of 3 MB threw it once). Every mod then shows "This view could not be re-rendered"
+  with `Null"null"` at once, and only a restart frees it. A mod can't replace that banner: with memory full, a
+  `try/catch` around a view's whole `render()` caught nothing, because the failure is in Herdr's code around the call.
 
 ## Verifying UI
 
