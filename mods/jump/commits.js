@@ -2,6 +2,9 @@
 // `git log`, blank filter, HEAD and every worktree's head), so the two never disagree; and the match as you type.
 // It runs Git only through the `git` it's given, and never changes what it's given.
 import { FULL_ID, logArgs, parseLog } from "./log-format.js";
+import { prepOf, fuzzyOf, wordsOf, fuzzyHit } from "./fuzzy.js";
+
+export { wordsOf, fuzzyHit };
 
 export const LIMIT = 1000; // the Git log's first read (pr-review log-live.js LIMIT): ↵ always finds the commit listed there
 const BLANK = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
@@ -21,65 +24,10 @@ export async function readCommits(git, cwd) {
   return { top: dir, head: head.code === 0, heads, commits };
 }
 
-export const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const range = (from, n) => Array.from({ length: n }, (_, i) => from + i);
-const WORD = /[\p{L}\p{N}]+/gu;
-// One typed word against one word of the text, both lower case -> [rank, lit offsets in it], or null. Rank 0: the
-// whole word; 1: its start; 2: inside it; 3: its letters in order, from the word's first letter.
-function inWord(word, w) {
-  if (word === w) return [0, range(0, w.length)];
-  if (word.startsWith(w)) return [1, range(0, w.length)];
-  const at = word.indexOf(w);
-  if (at >= 0) return [2, range(at, w.length)];
-  if (word[0] !== w[0]) return null;
-  const lit = [0];
-  for (let k = 1, from = 1; k < w.length; k++) {
-    const j = word.indexOf(w[k], from);
-    if (j < 0) return null;
-    lit.push(j);
-    from = j + 1;
-  }
-  return [3, lit];
-}
-
-// ⌘E's one fuzzy rule: text, what's typed -> { tier, lit } when every typed word fits one word of the text (its best
-// fit), ranked by the worst of them; else null. Letters never match across words: "chk" finds "check" and
-// "checkpoint", not "Cache the key". lit: text indices to light.
-export const fuzzyHit = (text, typed) => fuzzyOf(prepOf(text), wordsOf(typed));
-
-// A text split once: lower case, and its words with where each starts.
-const prepOf = (text) => {
-  const lower = text.toLowerCase();
-  return { lower, parts: [...lower.matchAll(WORD)].map((m) => [m[0], m.index]) };
-};
-// Every typed word's letters in order somewhere in the text: needed for any fit, and cheap (render has ~100 ms).
-const mayFit = (lower, words) => words.every((w) => {
-  for (let k = 0, from = 0; k < w.length; k++, from++) if ((from = lower.indexOf(w[k], from)) < 0) return false;
-  return true;
-});
-
-function fuzzyOf({ lower, parts }, words) {
-  if (!words.length || !mayFit(lower, words)) return null;
-  let tier = 0;
-  const lit = [];
-  for (const w of words) {
-    let best = null;
-    for (const [word, at] of parts) {
-      const hit = inWord(word, w);
-      if (hit && (!best || hit[0] < best[0])) best = [hit[0], hit[1].map((k) => k + at)];
-      if (best?.[0] === 0) break;
-    }
-    if (!best) return null;
-    tier = Math.max(tier, best[0]);
-    lit.push(...best[1]);
-  }
-  return { tier, lit };
-}
-
-// One commit against what's typed -> { tier, lit } or null: the subject's fuzzy rank (0 to 3), or a commit ID prefix
-// (4+ hex) as 0; else 4 when the author fits.
 const preps = new WeakMap(); // commit -> its subject and author split, so each keystroke only compares
 const prepped = (c) => preps.get(c) ?? preps.set(c, { subject: prepOf(c.subject), author: prepOf(c.author ?? "") }).get(c);
+// One commit against what's typed -> { tier, lit } or null: the subject's fuzzy rank (0 to 3), or a commit ID prefix
+// (4+ hex) as 0; else 4 when the author fits.
 function tierOf(c, text, words) {
   const p = prepped(c), hit = fuzzyOf(p.subject, words);
   if (hit) return hit;
