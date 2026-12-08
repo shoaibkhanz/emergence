@@ -16,7 +16,9 @@ export async function readCommits(git, cwd) {
   const heads = list.code === 0 ? [...list.stdout.matchAll(/^HEAD (\S+)$/gm)].map((m) => m[1]).filter((id) => FULL_ID.test(id) && !/^0+$/.test(id)) : []; // all zeros: unborn
   const log = await git(["--no-replace-objects", ...logArgs(BLANK, LIMIT, head.code === 0, heads).args], dir);
   if (log.code !== 0) return { error: (log.stderr ?? "").trim().split("\n").filter(Boolean).at(-1) || "Git couldn't read the log" };
-  return { top: dir, head: head.code === 0, heads, commits: parseLog(log.stdout).slice(0, LIMIT) };
+  const commits = parseLog(log.stdout).slice(0, LIMIT);
+  commits.forEach(prepped); // split here, in the caller's task: in render, 1,000 at once can pass its ~100 ms
+  return { top: dir, head: head.code === 0, heads, commits };
 }
 
 export const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -43,16 +45,28 @@ function inWord(word, w) {
 // ⌘E's one fuzzy rule: text, what's typed -> { tier, lit } when every typed word fits one word of the text (its best
 // fit), ranked by the worst of them; else null. Letters never match across words: "chk" finds "check" and
 // "checkpoint", not "Cache the key". lit: text indices to light.
-export function fuzzyHit(text, typed) {
-  const words = wordsOf(typed), parts = [...text.toLowerCase().matchAll(WORD)];
-  if (!words.length) return null;
+export const fuzzyHit = (text, typed) => fuzzyOf(prepOf(text), wordsOf(typed));
+
+// A text split once: lower case, and its words with where each starts.
+const prepOf = (text) => {
+  const lower = text.toLowerCase();
+  return { lower, parts: [...lower.matchAll(WORD)].map((m) => [m[0], m.index]) };
+};
+// Every typed word's letters in order somewhere in the text: needed for any fit, and cheap (render has ~100 ms).
+const mayFit = (lower, words) => words.every((w) => {
+  for (let k = 0, from = 0; k < w.length; k++, from++) if ((from = lower.indexOf(w[k], from)) < 0) return false;
+  return true;
+});
+
+function fuzzyOf({ lower, parts }, words) {
+  if (!words.length || !mayFit(lower, words)) return null;
   let tier = 0;
   const lit = [];
   for (const w of words) {
     let best = null;
-    for (const m of parts) {
-      const hit = inWord(m[0], w);
-      if (hit && (!best || hit[0] < best[0])) best = [hit[0], hit[1].map((k) => k + m.index)];
+    for (const [word, at] of parts) {
+      const hit = inWord(word, w);
+      if (hit && (!best || hit[0] < best[0])) best = [hit[0], hit[1].map((k) => k + at)];
       if (best?.[0] === 0) break;
     }
     if (!best) return null;
@@ -64,11 +78,13 @@ export function fuzzyHit(text, typed) {
 
 // One commit against what's typed -> { tier, lit } or null: the subject's fuzzy rank (0 to 3), or a commit ID prefix
 // (4+ hex) as 0; else 4 when the author fits.
-function tierOf(c, text) {
-  const hit = fuzzyHit(c.subject, text);
+const preps = new WeakMap(); // commit -> its subject and author split, so each keystroke only compares
+const prepped = (c) => preps.get(c) ?? preps.set(c, { subject: prepOf(c.subject), author: prepOf(c.author ?? "") }).get(c);
+function tierOf(c, text, words) {
+  const p = prepped(c), hit = fuzzyOf(p.subject, words);
   if (hit) return hit;
   if (/^[0-9a-f]{4,}$/.test(text) && c.oid.startsWith(text)) return { tier: 0, lit: [] };
-  return fuzzyHit(c.author ?? "", text) ? { tier: 4, lit: [] } : null;
+  return fuzzyOf(p.author, words) ? { tier: 4, lit: [] } : null;
 }
 
 // commits (the log's order), what's typed -> [{ commit, lit: subject indices to light }], best tier first, the log's
@@ -76,9 +92,9 @@ function tierOf(c, text) {
 export function matchCommits(commits, typed) {
   const text = typed.trim().toLowerCase();
   if (!text) return commits.map((commit) => ({ commit, lit: [] }));
-  const tiers = [[], [], [], [], []];
+  const tiers = [[], [], [], [], []], words = wordsOf(text);
   for (const commit of commits) {
-    const hit = tierOf(commit, text);
+    const hit = tierOf(commit, text, words);
     if (hit) tiers[hit.tier].push({ commit, lit: hit.lit });
   }
   return tiers.flat();
