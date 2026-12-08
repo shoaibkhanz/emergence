@@ -1,4 +1,5 @@
-// Every Emergence shortcut, grouped. `action`: read from keys.json (so a rebind shows); `keys`: handled inside a mod.
+// Every Emergence shortcut, grouped. `action`: read from keys.json (so a rebind shows); `keys`: handled inside a mod,
+// `mod` naming it when it's checked against keys.json's global and layout bindings (clash.test.js).
 import { glyphs } from "./glyphs.js";
 
 export const GROUPS = [
@@ -35,13 +36,16 @@ export const GROUPS = [
     [{ action: "spaces-plus.back", keys: "Esc" }, "Back to the terminal you came from"],
   ]],
   ["Git", [
-    [{ keys: "⌘F" }, "Find across the PR"],
-    [{ keys: "[ ]" }, "Previous · next commit"],
-    [{ keys: "⌘\\" }, "Hide · show the pull requests beside the diff"],
-    [{ keys: "↑ ↓ · ← → · ↵ · / or ⌘F" }, "Git log: move · parent / child · into the commit's files (an uncommitted row: Changes) · search"],
+    [{ keys: "⌘F", mod: "pr-review" }, "Find across the PR"],
+    [{ keys: "[ ]", mod: "pr-review" }, "Previous · next commit"],
+    [{ keys: "⌘\\", mod: "pr-review" }, "Hide · show the pull requests beside the diff"],
+    [{ keys: "↑ ↓ · ← → · ↵ · / or ⌘F", mod: "pr-review" }, "Git log: move · parent / child · into the commit's files (an uncommitted row: Changes) · search"],
   ]],
   ["Jump and worktrees", [
-    [{ action: "mod.open:jump" }, "Jump: every session and worktree"],
+    [{ action: "mod.open:jump" }, "Jump: every session and worktree; s: sessions only, c: the repo's commits"],
+    [{ action: ["jump.down", "jump.up"], section: "mod:jump" }, "In Jump: move down · up (or ↓ ↑)"],
+    [{ keys: "↵ · ⌘↵", mod: "jump" }, "In Jump: go · open a commit in the Git window"],
+    [{ keys: "⌃Y · ⌃R", mod: "jump" }, "In Jump: copy a commit's ID or a session's branch · bring back your last search"],
     [{ action: "tabs-plus.worktrees" }, "Every worktree of the repo you're in"],
     [{ action: "mod.open:emergence-keys" }, "These keys"],
     [{ action: "mod.open:emergence-settings" }, "Emergence settings: the switches the mods keep"],
