@@ -104,6 +104,10 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
   ![Jump filtered to "needs you"](docs/images/jump-needs-you.png)
 - **Open a worktree**: worktrees with no open space are listed too, and archived ones show up as you type.
 - **Start a worktree**: type an unused branch name, or "new".
+- **See before you go**: the row you're on is previewed on the right: its agent, state, what it's on, branch and
+  folder.
+- **Search one place**: type a prefix first. `s:` searches sessions, spaces and worktrees; `:` alone lists the prefixes.
+- **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `ctrl-r` brings back your last search.
 
 Unnamed tabs take their branch's name.
 
