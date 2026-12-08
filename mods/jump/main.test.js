@@ -394,3 +394,16 @@ test("older.js's commands keep exec's own time limit: a longer one gets the whol
   expect(c.olderCalls.length).toBeGreaterThan(2);
   expect(c.olderCalls.map(([, , o]) => o?.timeout ?? 30000).filter((ms) => ms > 30000)).toEqual([]);
 });
+
+test("when older.js hands back as many lines as it may, the list ends saying more may match, never 'No older commits match'", async () => {
+  const { CANDIDATES } = await import("./older.js");
+  const lines = (subject) => `${Array.from({ length: CANDIDATES }, (_, i) => oline(5000 + i, `${subject} ${i}`)).join("\n")}\n`;
+  for (const [subject, before] of [["Round tax", "Round tax 199"], ["Add tests", "[Older commits]"]]) {
+    const c = withCommits("c:tax", { log: thousand, sleeps: true, older: olderOf({ search: () => ({ code: 0, stdout: lines(subject) }) }) });
+    c.draw();
+    await c.flush();
+    c.draw();
+    await c.flush();
+    expect(tail(c, 2)).toEqual([before, "[More may match: type more]"]);
+  }
+});

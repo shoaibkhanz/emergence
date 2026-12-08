@@ -1,6 +1,6 @@
 // ⌘E's c: older commits (older.js): one file of a repo's whole history, searched by fzf or grep, kept by whole words.
 import { test, expect } from "bun:test";
-import { mkdtempSync, readdirSync, statSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, statSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { READ } from "./git-read.js";
@@ -10,7 +10,11 @@ import { fuzzyHit } from "./commits.js";
 const US = "\x1f";
 const ID = (n) => n.toString(16).padStart(40, "0");
 const line = (n, subject, author = "ann") => [ID(n), author, "2026-12-01T10:00:00Z", subject].join(US);
-const lower = (l) => `${l}${US}${l.toLowerCase()}`; // a line of the lowercased copy: the original, then it lowercased
+const lower = (l) => `${l.split(US).slice(3).join(US).toLowerCase()}${US}${l}`; // the copy's line: the subject lowercased, then the line
+// grep's pattern for a word, as older.js builds it: its letters inside one word, or the word, in the subject only
+const SEP = "[[:space:][:punct:]]", IN = "[^[:space:][:punct:][:cntrl:]]*", OUT = `[^${US}]*`;
+const pat = (w, lead) => `${lead}(${OUT}${SEP})?${[...w].join(IN)}|${lead}${OUT}${w}`;
+const AFTER3 = `^(${OUT}${US}){3}`;
 
 // A stand-in for exec, cwd and machine already bound: answers by a function of [cmd, args], keeps every call.
 function fake(answer = () => ({ code: 0, stdout: "", stderr: "" })) {
@@ -66,8 +70,8 @@ test("searchOlder with fzf: fuzzy --filter of the words, ranked by fzf, the subj
   const got = await searchOlder(run, { file: "/f.log", fzf: "/x/fzf", typed: "Flaky  TEST", recent: new Set() });
   expect(got.commits.map((c) => c.subject)).toEqual(["Fix flaky test"]);
   const [cmd, args] = calls[0];
-  expect([cmd, args.slice(2)]).toEqual(["sh", ["_", "flaky test", "/f.log", US, String(CANDIDATES), "/x/fzf"]]);
-  expect(["--filter", "-i", "--nth 4..", "head -n"].every((s) => script(args).includes(s))).toBe(true);
+  expect([cmd, args.slice(2)]).toEqual(["sh", ["_", "flaky test", "/f.log", US, String(CANDIDATES), "/x/fzf", pat("flaky", AFTER3), pat("test", AFTER3)]]);
+  expect(["FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=", "--filter", "-i", "--nth 4..", "/usr/bin/grep -E $i", "head -n"].every((s) => script(args).includes(s))).toBe(true);
   expect(["--exact", "--no-sort"].some((s) => script(args).includes(s))).toBe(false);
 });
 
@@ -76,9 +80,7 @@ test("searchOlder without fzf: one /usr/bin/grep -E per word, LC_ALL=C, on the l
   const got = await searchOlder(run, { file: "/f.log", fzf: null, typed: "flaky test", recent: new Set() });
   expect(got.commits.map((c) => [c.oid, c.subject])).toEqual([[ID(1), "Fix Flaky test"]]);
   const [cmd, args] = calls[0];
-  const SEP = "[[:space:][:punct:][:cntrl:]]", IN = "[^[:space:][:punct:][:cntrl:]]*";
-  expect([cmd, args.slice(2, 4)]).toEqual(["sh", ["_", "/f.log"]]);
-  expect(args.slice(4)).toEqual([String(CANDIDATES), `(^|${SEP})f${IN}l${IN}a${IN}k${IN}y|flaky`, `(^|${SEP})t${IN}e${IN}s${IN}t|test`]);
+  expect([cmd, args.slice(2)]).toEqual(["sh", ["_", "/f.log", String(CANDIDATES), pat("flaky", "^"), pat("test", "^")]]);
   expect(["LC_ALL=C /usr/bin/grep -E", '"$f.lower"'].every((s) => script(args).includes(s))).toBe(true);
 });
 
@@ -106,16 +108,15 @@ test("searchOlder: text with shell or fzf syntax reaches neither as code; no wor
   await searchOlder(run, { file: "/f", fzf: "/x/fzf", typed: `'tax $(touch x) !^-q`, recent: new Set() });
   await searchOlder(run, { file: "/f", fzf: null, typed: `'tax $(touch x) !^-q`, recent: new Set() });
   expect(calls[0][1][3]).toBe("tax touch x q");
-  expect(calls[1][1].slice(5).map((p) => p.split("|").at(-1))).toEqual(["tax", "touch", "x", "q"]); // each pattern ends with its word
-  expect([calls[0][1][3], ...calls[1][1].slice(5).map((p) => p.replace(/\[\^?\[:space:\]\[:punct:\]\[:cntrl:\]\]\*?|\(\^\||\)|\|/g, ""))]
-    .some((a) => /[$'!^(-]/.test(a))).toBe(false); // what's typed adds only letters and spaces
+  const words = ["tax", "touch", "x", "q"];
+  expect([calls[0][1].slice(8), calls[1][1].slice(5)]).toEqual([words.map((w) => pat(w, AFTER3)), words.map((w) => pat(w, "^"))]); // only letters reach a pattern
   const none = fake();
-  expect(await searchOlder(none.run, { file: "/f", fzf: null, typed: " -- ", recent: new Set() })).toEqual({ commits: [] });
+  expect(await searchOlder(none.run, { file: "/f", fzf: null, typed: " -- ", recent: new Set() })).toEqual({ commits: [], more: false });
   expect(none.calls).toEqual([]);
 });
 
 test("searchOlder: nothing found is no error; a failure says what went wrong", async () => {
-  expect(await searchOlder(fake(() => ({ code: 1, stdout: "", stderr: "" })).run, { file: "/f", fzf: null, typed: "tax", recent: new Set() })).toEqual({ commits: [] });
+  expect(await searchOlder(fake(() => ({ code: 1, stdout: "", stderr: "" })).run, { file: "/f", fzf: null, typed: "tax", recent: new Set() })).toEqual({ commits: [], more: false });
   expect(await searchOlder(fake(() => ({ code: 0, stdout: "", stderr: "fzf: unknown option: --exact\n" })).run, { file: "/f", fzf: "/x/fzf", typed: "tax", recent: new Set() }))
     .toEqual({ error: "fzf: unknown option: --exact" });
   expect(await searchOlder(fake(() => ({ code: 2, stdout: "", stderr: "" })).run, { file: "/f", fzf: null, typed: "tax", recent: new Set() }))
@@ -140,15 +141,15 @@ const sh = (cmd, args, cwd, env) => {
   const p = Bun.spawnSync([cmd, ...args], { cwd, env: { ...process.env, ...env } });
   return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
 };
-function bigRepo(n) {
+const WORDS = ["Round tax once", "Fix syntax error", "TAX table", "cuda graph capture", "Add tests", "tax: cuda graph"];
+function bigRepo(n, { subject = (i) => `${WORDS[i % WORDS.length]} ${i}`, who = "T" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "older-")), repo = join(dir, "repo"), tmp = join(dir, "tmp");
   sh("git", ["init", "-q", repo], dir);
   sh("mkdir", [tmp], dir);
-  const words = ["Round tax once", "Fix syntax error", "TAX table", "cuda graph capture", "Add tests", "tax: cuda graph"];
   let input = "";
   for (let i = 0; i < n; i++) {
-    const msg = `${words[i % words.length]} ${i}`;
-    input += `commit refs/heads/main\nmark :${i + 1}\ncommitter T <t@example.invalid> ${1700000000 + i} +0000\ndata ${Buffer.byteLength(msg)}\n${msg}\n${i ? `from :${i}\n` : ""}\n`;
+    const msg = subject(i);
+    input += `commit refs/heads/main\nmark :${i + 1}\ncommitter ${who} <t@example.invalid> ${1700000000 + i} +0000\ndata ${Buffer.byteLength(msg)}\n${msg}\n${i ? `from :${i}\n` : ""}\n`;
   }
   Bun.spawnSync(["git", "fast-import", "--quiet"], { cwd: repo, stdin: Buffer.from(input) });
   return { repo, tmp };
@@ -157,7 +158,8 @@ const fzfPath = sh("sh", ["-c", "command -v fzf"]).stdout.trim() || null;
 
 test(`real Git: grep${fzfPath ? " and fzf" : " (fzf isn't installed, so only grep)"} find the same older commits, in the same order, by the fuzzy rule`, async () => {
   const { repo, tmp } = bigRepo(1050);
-  const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp });
+  // a user's own fzf defaults (--exact, --tac) must change nothing
+  const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp, FZF_DEFAULT_OPTS: "--exact --tac" });
   const lists = [];
   for (const fzf of [null, fzfPath].filter((f, i) => i === 0 || f)) {
     const { file, error } = await buildIndex(run, { top: repo, head: true, heads: [], fzf });
@@ -183,7 +185,60 @@ test("real Git: the file is reused while the refs stay, and replaced (the old on
   expect(readFileSync(a.file, "utf8").split("\n").filter(Boolean).length).toBe(20);
   sh("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "One more"], repo);
   const moved = await buildIndex(run, { top: repo, head: true, heads: [], fzf: null });
-  const dir = join(tmp, "emergence-commits");
+  const dir = join(tmp, `emergence-commits-${process.getuid()}`);
   expect(moved.file === a.file).toBe(false);
   expect(readdirSync(dir).sort()).toEqual([moved.file.split("/").pop(), `${moved.file.split("/").pop()}.lower`].sort());
+});
+
+// 6,100 commits by "Mergebot", 6,097 of them "Add tests"; the 3 oldest say "mergebot rules".
+const botRepo = () => bigRepo(6100, { subject: (i) => (i < 3 ? `mergebot rules ${i}` : `Add tests ${i}`), who: "Mergebot" });
+const engines = [null, fzfPath].filter((f, i) => i === 0 || f);
+
+test("real Git: only the subject is searched, so an author on every commit doesn't crowd out the 3 that say it", async () => {
+  const { repo, tmp } = botRepo();
+  const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp });
+  for (const fzf of engines) {
+    const { file } = await buildIndex(run, { top: repo, head: true, heads: [], fzf });
+    const got = await searchOlder(run, { file, fzf, typed: "mergebot", recent: new Set() });
+    expect([fzf ? "fzf" : "grep", got.commits.map((c) => c.subject)]).toEqual([fzf ? "fzf" : "grep", ["mergebot rules 2", "mergebot rules 1", "mergebot rules 0"]]);
+    expect(got.more).toBe(false);
+  }
+});
+
+test("real Git: past CANDIDATES lines, the answer says more may match", async () => {
+  const { repo, tmp } = botRepo();
+  const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp });
+  for (const fzf of engines) {
+    const { file } = await buildIndex(run, { top: repo, head: true, heads: [], fzf });
+    const got = await searchOlder(run, { file, fzf, typed: "tests", recent: new Set() });
+    expect([got.commits.length, got.more]).toEqual([OLDER, true]);
+  }
+});
+
+test("real Git: two builds of the same file at once both finish, and leave it whole", async () => {
+  const { repo, tmp } = botRepo();
+  const run = async (cmd, args) => {
+    const p = Bun.spawn([cmd, ...args], { cwd: repo, env: { ...process.env, TMPDIR: tmp }, stdout: "pipe", stderr: "pipe" });
+    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { code, stdout, stderr };
+  };
+  const both = await Promise.all([0, 1].map(() => buildIndex(run, { top: repo, head: true, heads: [], fzf: null })));
+  expect(both.map((b) => b.error)).toEqual([undefined, undefined]);
+  const lines = (f) => readFileSync(f, "utf8").split("\n").filter(Boolean);
+  expect([lines(both[0].file).length, lines(`${both[0].file}.lower`).length]).toEqual([6100, 6100]);
+  expect(readFileSync(`${both[0].file}.lower`, "latin1").includes("\0")).toBe(false);
+  const got = await searchOlder(run, { file: both[0].file, fzf: null, typed: "mergebot", recent: new Set() });
+  expect(got.commits.length).toBe(3);
+});
+
+test("real Git: the folder is the user's own (700, files 600), and a link planted at its name is refused", async () => {
+  const { repo, tmp } = bigRepo(20);
+  const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp });
+  const { file } = await buildIndex(run, { top: repo, head: true, heads: [], fzf: null });
+  const dir = join(tmp, `emergence-commits-${process.getuid()}`);
+  expect([file.startsWith(`${dir}/`), statSync(dir).mode & 0o777, statSync(file).mode & 0o777, statSync(`${file}.lower`).mode & 0o777]).toEqual([true, 0o700, 0o600, 0o600]);
+  const other = mkdtempSync(join(tmpdir(), "older-link-")), elsewhere = mkdtempSync(join(tmpdir(), "older-else-"));
+  symlinkSync(elsewhere, join(other, `emergence-commits-${process.getuid()}`));
+  const planted = await buildIndex(async (cmd, args) => sh(cmd, args, repo, { TMPDIR: other }), { top: repo, head: true, heads: [], fzf: null });
+  expect([typeof planted.error, readdirSync(elsewhere)]).toEqual(["string", []]);
 });

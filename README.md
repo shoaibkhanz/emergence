@@ -361,7 +361,8 @@ What it reads, and what it writes:
 - **Excalidraw** reads and writes drawings in `~/.config/herdr-app/data/excalidraw`.
 - **Library** reads the skill folders above and `~/.claude/plugins/installed_plugins.json`.
 - **Jump**'s `c:` in a repo with more than 1,000 commits writes its whole history (IDs, authors, dates, subjects) to
-  one file per repo in your temp folder's `emergence-commits/`, rewritten when its branches or tags move.
+  one file per repo in your temp folder's `emergence-commits-<your user id>/` (only you can open it), rewritten when
+  its branches or tags move.
 - **Git** Changes runs only `git rev-parse`, `status`, `diff` and `worktree list`, none of which asks Git to change
   anything. Pull requests runs `git` and `gh` (or `glab`) in the focused repo. The Git log's window runs
   `git merge-tree`, which can add unused objects to `.git`.

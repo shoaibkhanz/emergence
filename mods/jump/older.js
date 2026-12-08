@@ -28,14 +28,19 @@ export async function findFzf(run) {
   return path || null;
 }
 
-// $1 the repo's name, $2 its refs', $3 1 for the lowercased copy, then Git's command. The file is <temp>/emergence-commits
-// /<repo>-<refs>.log: kept while it's there, else written to a .tmp and moved in; the repo's other files are removed.
-// It prints the file's path.
-const BUILD = `d="\${TMPDIR:-/tmp}/emergence-commits"; mkdir -p "$d" || exit 1
+// $1 the repo's name, $2 its refs', $3 1 for the lowercased copy, then Git's command. The file is <temp>/emergence-commits-
+// <uid>/<repo>-<refs>.log, in a folder only this user can open (a shared remote /tmp): kept while it's there, else
+// each build writes its own temp file and moves it in, so two at once both leave it whole; the repo's other files are
+// removed. The lowercased copy's lines are the subject lowercased, a US, then the line. It prints the file's path.
+const BUILD = `umask 077; d="\${TMPDIR:-/tmp}/emergence-commits-$(id -u)"; mkdir -p "$d" 2>/dev/null
+[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || { echo "$d isn't a folder of yours" >&2; exit 1; }
 f="$d/$1-$2.log"; low=$3; repo=$1; shift 3
-if [ ! -s "$f" ]; then "$@" > "$f.tmp" || { rm -f "$f.tmp"; exit 1; }; mv "$f.tmp" "$f" || exit 1; fi
+find "$d" -name '.build.*' -mmin +60 -exec rm -f {} + 2>/dev/null
+if [ ! -s "$f" ]; then t=$(mktemp "$d/.build.XXXXXX") || exit 1; "$@" > "$t" && mv "$t" "$f" || { rm -f "$t"; exit 1; }; fi
 if [ "$low" = 1 ] && [ ! -s "$f.lower" ]; then
-  LC_ALL=C tr 'A-Z' 'a-z' < "$f" | paste -d "$(printf '\\037')" "$f" - > "$f.lower.tmp" && mv "$f.lower.tmp" "$f.lower" || exit 1
+  t=$(mktemp "$d/.build.XXXXXX") || exit 1
+  LC_ALL=C awk -v u="$(printf '\\037')" '{ s = $0; for (i = 0; i < 3; i++) s = substr(s, index(s, u) + 1); print tolower(s) u $0 }' "$f" > "$t" \\
+    && mv "$t" "$f.lower" || { rm -f "$t"; exit 1; }
 fi
 for o in "$d/$repo"-*; do case "$o" in "$f"|"$f.lower") ;; *) rm -f "$o" ;; esac; done
 printf '%s\\n' "$f"`;
@@ -52,29 +57,40 @@ export async function buildIndex(run, { top, head, heads, fzf }) {
   return file ? { file } : { error: lastWord(r, "Couldn't read older commits") };
 }
 
-const FZF = `"$5" --filter "$1" -i --delimiter "$3" --nth 4.. < "$2" | head -n "$4"`;
-// $1 the file, $2 how many lines, then a pattern a word: the first reads the lowercased copy, each next one narrows it.
-const GREP = `f=$1; n=$2; shift 2
-narrow() { if [ $# -eq 0 ]; then cat; else p=$1; shift; LC_ALL=C /usr/bin/grep -E -- "$p" | narrow "$@"; fi; }
-p=$1; shift
-LC_ALL=C /usr/bin/grep -E -- "$p" "$f.lower" | narrow "$@" | head -n "$n"`;
-// A typed word (letters and digits only, wordsOf) -> grep's pattern for lines it may fit: its letters in order inside
-// one word from the word's start, or the word anywhere. Lines with more are dropped by fuzzyHit.
-const SEP = "[[:space:][:punct:][:cntrl:]]", IN = "[^[:space:][:punct:][:cntrl:]]*";
-const patternOf = (w) => `(^|${SEP})${[...w].join(IN)}|${w}`;
+// Each pattern narrows the lines in turn, so both engines hand back the same lines: those whose subject may fit.
+const NARROW = `narrow() { if [ $# -eq 0 ]; then cat; else p=$1; shift; LC_ALL=C /usr/bin/grep -E $i -- "$p" | narrow "$@"; fi; }`;
+// $1 the words, $2 the file, $3 US, $4 how many lines, $5 fzf, then a pattern a word. fzf (none of the user's
+// defaults) finds lines whose subject has the letters in order, its best first; the patterns keep those in one word.
+const FZF = `${NARROW}
+q=$1; f=$2; u=$3; n=$4; z=$5; i=-i; shift 5
+FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$z" --filter "$q" -i --delimiter "$u" --nth 4.. < "$f" | narrow "$@" | head -n "$n"`;
+// $1 the file, $2 how many lines, then a pattern a word, read from the lowercased copy, newest first.
+const GREP = `${NARROW}
+f=$1; n=$2; i=; shift 2
+narrow "$@" < "$f.lower" | head -n "$n"`;
+// A typed word (letters and digits only, wordsOf), and what comes before the subject (^, or ^ then 3 fields) -> grep's
+// pattern for a subject it may fit: its letters in order inside one word from the word's start, or the word inside one.
+// Neither reaches past the subject's first US. Lines with more are dropped by fuzzyHit.
+const SEP = "[[:space:][:punct:]]", IN = "[^[:space:][:punct:][:cntrl:]]*", OUT = `[^${US}]*`;
+const patternOf = (w, lead) => `${lead}(${OUT}${SEP})?${[...w].join(IN)}|${lead}${OUT}${w}`;
+const LEAD = { lowered: "^", line: `^(${OUT}${US}){3}` };
 
-// A line of the file, or of its lowercased copy (the original, a US, then it lowercased) -> a commit, lit not yet set.
+// A line of the file, or of its lowercased copy (the subject lowercased, a US, then the line) -> a commit, lit not yet
+// set. A subject with k USes makes 2k + 5 parts in the copy, its lowercased one the first k + 1.
 function commitOf(text, lowered) {
-  const parts = text.split(US), own = lowered ? parts.slice(0, parts.length / 2) : parts;
+  const parts = text.split(US), own = lowered ? parts.slice((parts.length - 5) / 2 + 1) : parts;
   const [oid, author, at] = own;
   return own.length >= FIELDS && FULL_ID.test(oid) ? { oid, author, at, subject: own.slice(FIELDS - 1).join(US), refs: [] } : null;
 }
 
-// { file, fzf, typed, recent: Set of the newest list's IDs } -> { commits: up to OLDER, best rank first, then newest } | { error }
+// { file, fzf, typed, recent: Set of the newest list's IDs } -> { commits: up to OLDER, best rank first, then newest,
+// more: true when CANDIDATES lines came back, so others may fit too } | { error }
 export async function searchOlder(run, { file, fzf, typed, recent }) {
   const words = wordsOf(typed);
-  if (!words.length) return { commits: [] };
-  const r = await safe(run)("sh", fzf ? ["-c", FZF, "_", words.join(" "), file, US, String(CANDIDATES), fzf] : ["-c", GREP, "_", file, String(CANDIDATES), ...words.map(patternOf)]);
+  if (!words.length) return { commits: [], more: false };
+  const r = await safe(run)("sh", fzf
+    ? ["-c", FZF, "_", words.join(" "), file, US, String(CANDIDATES), fzf, ...words.map((w) => patternOf(w, LEAD.line))]
+    : ["-c", GREP, "_", file, String(CANDIDATES), ...words.map((w) => patternOf(w, LEAD.lowered))]);
   const lines = r.stdout.split("\n").filter(Boolean);
   if (!lines.length && (r.code > 1 || (r.stderr ?? "").trim())) return { error: lastWord(r, "Couldn't search older commits") };
   const hits = [];
@@ -83,7 +99,7 @@ export async function searchOlder(run, { file, fzf, typed, recent }) {
     if (hit) hits.push({ c: { ...c, lit: hit.lit }, tier: hit.tier, ms: Date.parse(c.at) || 0 });
   }
   hits.sort((a, b) => a.tier - b.tier || b.ms - a.ms || (a.c.oid < b.c.oid ? -1 : 1));
-  return { commits: hits.slice(0, OLDER).map((h) => h.c) };
+  return { commits: hits.slice(0, OLDER).map((h) => h.c), more: lines.length >= CANDIDATES };
 }
 
 // 4 to 64 hex digits -> that commit, of any age, or null. Anything else asks Git nothing.

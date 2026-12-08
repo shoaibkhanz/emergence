@@ -713,18 +713,24 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   on another tab; with no Git panel in the layout it opens pr-review, which takes it in its window.
 - **Older commits** (`older.js`). When the newest read is a full 1,000, Git writes the whole history (the same
   revisions, `--topo-order`), one `ID US author US date US subject` line a commit, to
-  `${TMPDIR:-/tmp}/emergence-commits/<repo>-<refs>.log` on the repo's machine: kept while the refs' fingerprint is the
-  same, else rewritten, and that repo's other files removed. Once typing pauses 250 ms, one search at a time: fzf
-  (fuzzy, `-i`, the subject field, its best first) when `command -v fzf` finds it, else `/usr/bin/grep -E` once per
-  word for its letters inside one word or the word itself (`LC_ALL=C`, on a copy with each line lowercased after it,
-  since `grep -i` is ~8x slower on macOS). Either hands back at most 5,000 lines; Jump keeps those that fit the fuzzy
-  rule (`fuzzyHit`) and aren't in the newest 1,000, ranked by it, then by newest author date, up to 200: the same
-  commits either way, unless a search has more than 5,000 loose candidates. 4+ hex is also
+  `${TMPDIR:-/tmp}/emergence-commits-<uid>/<repo>-<refs>.log` on the repo's machine. The folder is the user's own
+  (`umask 077`, not a link, owned by them: a remote's `/tmp` is shared); each build writes its own `mktemp` file and
+  moves it in, so two at once both leave the file whole. It's kept while the refs' fingerprint is the same, else
+  rewritten, and that repo's other files removed. Once typing pauses 250 ms, one search at a time, of the subject
+  only: fzf (fuzzy, `-i`, its best first, none of the user's `FZF_DEFAULT_OPTS`) when `command -v fzf` finds it, then
+  `/usr/bin/grep -E -i` once per word for its letters inside one word or the word itself; else the same patterns
+  without `-i` on a copy whose lines start with the subject lowercased (`LC_ALL=C`; `grep -i` is ~8x slower on macOS
+  over the whole file). Either hands back at most 5,000 lines, the same set until then; Jump keeps those that fit
+  the fuzzy rule (`fuzzyHit`) and aren't in the newest 1,000, ranked by it, then by newest author date, up to 200.
+  At 5,000 lines the list ends "More may match: type more", since the two engines may then differ. Both lowercase
+  ASCII only, so a capital non-ASCII letter matches only as typed. 4+ hex is also
   looked up as an ID, at any age. An answer for text no longer typed is never shown. Scripts are fixed strings;
   what's typed goes in as arguments, and only letters and digits (`wordsOf`) reach fzf or grep. ↵ on one sends
   `start: true`, so the Git log starts at it. Measured 2026-12-08: fzf 28 ms on 85,520 commits and 94 ms on 500,000;
-  the file 0.9 s and 3.3 s. Its commands keep `exec`'s own 30 s limit: asking for 10 minutes got the whole view
-  "interrupted" in Herdr. Not yet run on a remote machine.
+  the file 0.9 s and 3.3 s. Its commands keep `exec`'s own 30 s limit. Not yet run on a remote machine.
+- **Speed.** `render()` has ~100 ms: each commit's subject and author are split into words once, while
+  `readCommits` reads them (a `WeakMap`), and a letters-in-order check skips the rest; 1,000 commits take 1–3 ms a
+  keystroke with the JIT off.
 
 ## The Git log
 

@@ -196,7 +196,7 @@ export default class Jump extends View {
         const recent = new Set(this.commits.commits.map((c) => c.oid));
         const [one, got] = await Promise.all([findById(o.run, text), searchOlder(o.run, { file: o.file, fzf: o.fzf, typed: text, recent })]);
         const byId = one && !recent.has(one.oid) && !got.commits?.some((c) => c.oid === one.oid) ? [one] : [];
-        this.olderHits = got.error && !byId.length ? { text, error: got.error } : { text, commits: [...byId, ...(got.commits ?? [])] };
+        this.olderHits = got.error && !byId.length ? { text, error: got.error } : { text, commits: [...byId, ...(got.commits ?? [])], more: got.more === true };
       }
       this.olderRun = null;
       cx.notify();
@@ -209,9 +209,10 @@ export default class Jump extends View {
     if (!o || !wordsOf(t).length) return [];
     if (o.error || o.building) return say(o.error ?? "Reading older commits…");
     if (h?.text !== t) return say("Searching older commits…");
-    if (h.error || !h.commits.length) return say(h.error ?? "No older commits match");
+    const more = h.more ? [{ kind: "label", text: "More may match: type more" }] : []; // older.js stopped at its line cap
+    if (h.error || (!h.commits.length && !more.length)) return say(h.error ?? "No older commits match");
     const { top, machine } = this.commits;
-    return [{ kind: "label", text: "Older commits" }, ...h.commits.map((c) => ({ ...c, kind: "commit", older: true, top, machine, depth: 0 }))];
+    return [{ kind: "label", text: "Older commits" }, ...h.commits.map((c) => ({ ...c, kind: "commit", older: true, top, machine, depth: 0 })), ...more];
   }
 
   // c:'s list: the matches (commits.js), at most SHOWN_COMMITS; else one line saying why there are none.
