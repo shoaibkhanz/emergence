@@ -84,11 +84,17 @@ export function search(entries, query) {
   return entries.map((e) => [e, rank(e)]).filter(([, r]) => r >= 0).sort((a, b) => a[1] - b[1] || when(b[0]) - when(a[0])).map(([e]) => e);
 }
 
-// A drawing's words, for search: its text and labels in drawing order, " · " between, at most WORDS_CAP characters
-// (index.json holds every drawing's).
-export const WORDS_CAP = 2000;
-export const wordsIn = (elements) => elements.filter((e) => e?.type === "text" && !e.isDeleted && typeof e.text === "string")
-  .map((e) => e.text.replace(/\s+/g, " ").trim()).filter(Boolean).join(" · ").slice(0, WORDS_CAP);
+// A drawing's words, for search: its text and labels as typed (not the wrapped copy), in drawing order, " · " between,
+// at most WORDS_CAP characters: index.json holds every drawing's and Herdr reads and writes at most 1 MiB.
+export const WORDS_CAP = 400;
+export const wordsIn = (elements) => elements.filter((e) => e?.type === "text" && !e.isDeleted && typeof (e.originalText ?? e.text) === "string")
+  .map((e) => (e.originalText ?? e.text).replace(/\s+/g, " ").trim()).filter(Boolean).join(" · ").slice(0, WORDS_CAP);
+
+// f on every item, at most n running at once (scan's reads: after an upgrade every drawing is read again).
+export async function eachAtMost(items, n, f) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) await f(items[next++]); }));
+}
 
 // The words around a search's match, for the row under the title; null when the title already shows the match.
 const AROUND = 30;

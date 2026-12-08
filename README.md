@@ -208,8 +208,9 @@ A whiteboard in the side panel, drawn by Herdr itself, no browser. Agents draw o
 [`herdr-excalidraw` skill](#agent-skills): ask "draw how checkout works in Excalidraw".
 - Drawings are ordinary `.excalidraw` files, up to 8 MB. The canvas follows your theme, light or dark.
 - **Drawings** (`⌘O`): grouped by when each file changed, with search (titles, then the words inside, shown under the
-  title), tabs for this repo, unfiled and pinned, and a pane to preview, pin, rename, file under repos or export (`⌥⌘E`). A ring marks the open drawing and an amber dot one an agent
-  changed since you looked. A Trash keeps deleted drawings 30 days.
+  title), tabs for this repo, unfiled and pinned, and a pane to preview, pin, rename, file under repos or export
+  (`⌥⌘E`). A ring marks the open drawing and an amber dot one an agent changed since you looked. A Trash keeps deleted
+  drawings 30 days.
 - **Export ▾** (`⌥⌘E`): copy as PNG, or save PNG or SVG to Downloads; the whole drawing or the selection, on the canvas's
   look or white paper (also `herdr-app do excalidraw.export-svg` / `export-png`). **⤢** opens a big window.
 - `⌘C`, `⌘X` and `⌘V` copy and paste shapes, also with excalidraw.com.
