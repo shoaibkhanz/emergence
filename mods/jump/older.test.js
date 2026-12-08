@@ -137,8 +137,10 @@ test("findById: 4+ hex looks it up after --end-of-options; anything else asks no
 
 // ---- real Git, grep and fzf ----
 
+// Without git's own GIT_* variables: a pre-push hook sets GIT_DIR, which would point these repos at this one.
+const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 const sh = (cmd, args, cwd, env) => {
-  const p = Bun.spawnSync([cmd, ...args], { cwd, env: { ...process.env, ...env } });
+  const p = Bun.spawnSync([cmd, ...args], { cwd, env: { ...clean, ...env } });
   return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
 };
 const WORDS = ["Round tax once", "Fix syntax error", "TAX table", "cuda graph capture", "Add tests", "tax: cuda graph"];
@@ -151,7 +153,7 @@ function bigRepo(n, { subject = (i) => `${WORDS[i % WORDS.length]} ${i}`, who = 
     const msg = subject(i);
     input += `commit refs/heads/main\nmark :${i + 1}\ncommitter ${who} <t@example.invalid> ${1700000000 + i} +0000\ndata ${Buffer.byteLength(msg)}\n${msg}\n${i ? `from :${i}\n` : ""}\n`;
   }
-  Bun.spawnSync(["git", "fast-import", "--quiet"], { cwd: repo, stdin: Buffer.from(input) });
+  Bun.spawnSync(["git", "fast-import", "--quiet"], { cwd: repo, env: clean, stdin: Buffer.from(input) });
   return { repo, tmp };
 }
 const fzfPath = sh("sh", ["-c", "command -v fzf"]).stdout.trim() || null;
@@ -218,7 +220,7 @@ test("real Git: past CANDIDATES lines, the answer says more may match", async ()
 test("real Git: two builds of the same file at once both finish, and leave it whole", async () => {
   const { repo, tmp } = botRepo();
   const run = async (cmd, args) => {
-    const p = Bun.spawn([cmd, ...args], { cwd: repo, env: { ...process.env, TMPDIR: tmp }, stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawn([cmd, ...args], { cwd: repo, env: { ...clean, TMPDIR: tmp }, stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     return { code, stdout, stderr };
   };
