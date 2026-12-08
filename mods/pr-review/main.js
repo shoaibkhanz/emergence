@@ -281,10 +281,11 @@ export default class PrReview extends View {
     this.showWorktree(to, cx);
   }
 
-  // Another mod naming a commit (git.goto { repo: a worktree's top, machine, oid, at }; ⌘E's c:): the Git log opens on
-  // it, with a blank filter (openLog). The copy you see takes it: the Git window while it's open (the panel under it
-  // yields), else the panel, else a window when the layout has none. Each once, cleared a second later as git.tab is.
-  // openLog runs a frame after this draw, so it's never in one and comes after git.tab's tab.
+  // Another mod naming a commit (git.goto { repo: a worktree's top, machine, oid, at, start? }; ⌘E's c:): the Git log
+  // opens on it, with a blank filter (openLog), or with start: true its Branch set to that commit, for one older than
+  // the log lists. The copy you see takes it: the Git window while it's open (the panel under it yields), else the
+  // panel, else a window when the layout has none. Each once, cleared a second later as git.tab is. openLog runs a
+  // frame after this draw, so it's never in one and comes after git.tab's tab.
   takeGoto(cx) {
     const seen = this.panel ? !this.yields() : shared("pr-review.window") === props()?.overlay || !find(layout(), BLOCK);
     const goto = seen ? this.request("git.goto", this.gotoAt) : null;
@@ -294,9 +295,9 @@ export default class PrReview extends View {
       await cx.sleep(CLEAR_MS);
       if (shared("git.goto")?.at === goto.at) setShared("git.goto", null);
     });
-    const { repo, machine = null, oid } = goto;
+    const { repo, machine = null, oid, start } = goto;
     if (typeof repo !== "string" || !repo || typeof oid !== "string" || !FULL_ID.test(oid)) return; // another mod's: never trusted
-    cx.spawn(async (cx) => { await cx.sleep(16); this.openLog({ id: { repo, machine } }, { oid }, cx); cx.notify(); });
+    cx.spawn(async (cx) => { await cx.sleep(16); this.openLog({ id: { repo, machine } }, { ref: start === true ? oid : null, oid }, cx); cx.notify(); });
   }
 
   // Each draw while it's showing.
