@@ -25,7 +25,9 @@ It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod, the
 copies of its mods move to `~/.config/herdr-app/replaced/`.
 
 Needs Herdr 0.1.15+, `git` and `python3`. Pull requests need `gh` or `glab`; agents' Excalidraw drawings need Graphviz
-(`brew install graphviz`).
+(`brew install graphviz`). fzf (`brew install fzf`) is optional: it makes [Jump](#jump-e)'s search of a big repo's older
+commits faster (about 0.1 s a search in PyTorch's 85,000 commits). Without it, `/usr/bin/grep` finds the same commits in
+the same order, more slowly (about 0.5 s there).
 
 ## What it's for
 
@@ -108,8 +110,8 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
   folder.
 - **Search one place**: type a prefix first. `s:` searches sessions, spaces and worktrees. `c:` searches the newest
   1,000 commits of the repo you're in, fuzzy within a word (`chk` finds "check" and "checkpoint"), and ↵ opens the
-  Git log on the one you pick. In a bigger repo, "Older commits" lists the rest the same way (with fzf when it's
-  installed). With no prefix, you search sessions, spaces and worktrees.
+  Git log on the one you pick. In a bigger repo, "Older commits" lists the rest the same way (faster with
+  [fzf](#install)). With no prefix, you search sessions, spaces and worktrees.
 - **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `ctrl-r` brings back your last search.
 
 Unnamed tabs take their branch's name.
@@ -358,6 +360,8 @@ What it reads, and what it writes:
   fork it with `opencode api` for OpenCode.
 - **Excalidraw** reads and writes drawings in `~/.config/herdr-app/data/excalidraw`.
 - **Library** reads the skill folders above and `~/.claude/plugins/installed_plugins.json`.
+- **Jump**'s `c:` in a repo with more than 1,000 commits writes its whole history (IDs, authors, dates, subjects) to
+  one file per repo in your temp folder's `emergence-commits/`, rewritten when its branches or tags move.
 - **Git** Changes runs only `git rev-parse`, `status`, `diff` and `worktree list`, none of which asks Git to change
   anything. Pull requests runs `git` and `gh` (or `glab`) in the focused repo. The Git log's window runs
   `git merge-tree`, which can add unused objects to `.git`.
