@@ -1,0 +1,76 @@
+// herdr-mods: the drawings window's right pane (library-view.js, layout 1A): the selected drawing's preview, title
+// (renamed in place), file, shapes, where it's filed and when its file changed, then every action with its key. File
+// under opens the repo list here, in the pane, so the list beside it never moves. In the Trash tab: restore, delete
+// forever (asked twice) and the days left.
+
+import { div, image } from "gpui-kit";
+import { v_flex, h_flex, Input } from "gpui-base";
+import { repoName, ago, when, suggestRepo, unseen } from "./library.js";
+
+const PREVIEW_W = 216, PREVIEW_H = 132; // the stored preview is 144 × 88: the same shape, bigger
+
+const preview = (t, r, dim) => div().w_full().h(PREVIEW_H).flex_none().flex().items_center().justify_center().rounded(6).border(1).border_color(t.border)
+  .bg(t.canvas).overflow_hidden().when(dim, (el) => el.opacity(0.6))
+  .child(r.preview ? image(`data/excalidraw/${r.preview}`).w(PREVIEW_W).h(PREVIEW_H) : div().text_size(12).text_color(t.dim).child(r.broken ? "Can't read it" : "No preview yet"));
+
+// One action line: label on the left, its key on the right.
+const action = (t, id, label, keys, on, danger) => h_flex().id(id).h(24).px(8).items_center().justify_between().rounded(5).cursor_pointer()
+  .text_size(12).text_color(danger ? t.blocked : t.foreground).hover((st) => st.bg(t.hover))
+  .on_click((_e, cx) => { cx.stop_propagation(); on(cx); })
+  .child(div().child(label)).child(div().text_size(11).text_color(t.dim).child(keys ?? ""));
+
+export function drawingPane(v, t, r, now) {
+  const filed = r.repos.length ? r.repos.map((x) => repoName(x.key)).join(", ") : "Unfiled";
+  const suggestion = suggestRepo(r, v.repos());
+  return v_flex().id("library-pane").flex_1().min_w(0).h_full().overflow_y_scroll().gap(10) // scrolls if File under or a long title outgrows it
+    .child(preview(t, r, false))
+    .child(v_flex().gap(4)
+      .child(v.renaming === r.name
+        ? Input.new(v.renameInput).h(26).px(6).rounded(5).border(1).border_color(t.accent).bg(t.input).text_size(14)
+        : div().text_size(14).font_weight(600).truncate().child(`${r.pinned ? "★ " : ""}${r.title}`))
+      .child(div().text_size(12).text_color(t.muted).truncate().child(`${r.name} · ${r.nodes ?? 0} shapes`))
+      .child(div().text_size(12).text_color(t.muted).truncate().child(`${filed} · file changed ${ago(when(r), now)}${ago(when(r), now) === "now" ? "" : " ago"}`))
+      .when(unseen(r), (el) => el.child(h_flex().gap(6).items_center().text_size(12).text_color(t.blocked)
+        .child(div().w(6).h(6).rounded_full().bg(t.blocked)).child("Changed since you last looked")))
+      .when(!!r.broken, (el) => el.child(div().text_size(12).text_color(t.blocked).truncate().child(`Can't read it: ${r.broken}`))))
+    .child(v.picking === r.name ? v.picker(t, r) : v_flex().gap(1)
+      .child(action(t, "act-open", "Open", "↵", (cx) => v.open(r, cx)))
+      .child(action(t, "act-pin", r.pinned ? "Unpin" : "Pin", "⌘S", (cx) => v.act(r, "pin", cx)))
+      .child(action(t, "act-rename", "Rename", "⌘R", (cx) => { v.startRename(r); cx.notify(); }))
+      .child(action(t, "act-duplicate", "Duplicate", "", (cx) => v.act(r, "duplicate", cx)))
+      .child(action(t, "act-file", "File under…", "⌘K", (cx) => v.pick(r, cx)))
+      .when(!!suggestion, (el) => el.child(action(t, "act-suggest", `File under ${suggestion ? repoName(suggestion.key) : ""}`, "", (cx) => v.act(r, { repo: suggestion }, cx))))
+      .child(action(t, "act-trash", "Trash", "⌘⌫", (cx) => v.act(r, "trash", cx), true)));
+}
+
+export function trashPane(v, t, r, now) {
+  return v_flex().id("library-pane").flex_1().min_w(0).h_full().overflow_y_scroll().gap(10)
+    .child(preview(t, r, true))
+    .child(v_flex().gap(4)
+      .child(div().text_size(14).font_weight(600).text_color(t.muted).truncate().child(r.title))
+      .child(div().text_size(12).text_color(t.muted).truncate().child(`${r.nodes ?? 0} shapes · deleted ${ago(r.deleted, now)}${ago(r.deleted, now) === "now" ? "" : " ago"}`))
+      .child(div().text_size(12).text_color(r.daysLeft <= 3 ? t.blocked : t.muted).child(`Removed for good in ${r.daysLeft} day${r.daysLeft === 1 ? "" : "s"}`)))
+    .child(v_flex().gap(1)
+      .child(action(t, "act-restore", "Restore", "↵", (cx) => v.act(r, "restore", cx)))
+      .child(action(t, "act-forever", v.confirming === r.name ? "Delete forever? Press again" : "Delete forever", "⌘⌫", (cx) => v.act(r, "forever", cx), true)));
+}
+
+// File under: the repos it's filed under, ticked; any known repo toggles; Another repo… picks a folder in one.
+export function picker(v, t, r) {
+  const repos = v.repos();
+  return v_flex().id(`picker-${r.name}`).gap(2)
+    .child(h_flex().justify_between().items_center().child(div().text_size(12).text_color(t.muted).child("File under"))
+      .child(div().text_size(11).text_color(t.dim).child("Esc closes")))
+    .child(v_flex().id("picker-list").max_h(150).overflow_y_scroll().gap(1)
+      .children(repos.map((x, i) => {
+        const has = r.repos.some((y) => y.key === x.key), on = i === v.pickCursor;
+        return h_flex().id(`pick-${x.key}`).h(26).px(6).gap(8).items_center().rounded(4).cursor_pointer().when(on, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
+          .on_click((_e, cx) => v.act(r, { repo: x }, cx))
+          .child(div().w(14).text_color(t.accent).child(has ? "✓" : ""))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(has ? t.foreground : t.muted).child(x.key === v.repo?.key ? `${repoName(x.key)} · this repo` : repoName(x.key)));
+      })))
+    .child(h_flex().id(`pick-folder-${r.name}`).h(26).px(6).gap(8).items_center().rounded(4).cursor_pointer().hover((st) => st.bg(t.hover))
+      .on_click((_e, cx) => v.chooseRepoFolder(cx))
+      .child(div().w(14).text_color(t.dim).child("+")).child(div().text_size(12).text_color(t.muted).child("Another repo: choose a folder in it…")))
+    .when(!!v.pickError, (el) => el.child(div().text_size(11).text_color(t.blocked).child(v.pickError)));
+}
