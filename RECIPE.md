@@ -301,24 +301,25 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 - **Tab names.** tabs-plus renames an unnamed tab after its first terminal's branch, or its repo (else folder, `~` at
   home) when the branch is main, master, trunk or develop. Names it gave, kept in `shared("tabs.auto")`, follow
   the branch; one you give (`tab.rename`) stays yours.
-- **Jump (`mods/jump`, ⌘E, an 880×580 dialog).**
+- **Jump (`mods/jump`, ⌘E, an 880×580 dialog; notes: "Jump").**
   - Rows (`lib.js` `jumpRows`, tested), 28px. Untyped, "Recent": the last 3 tabs shown (`jump.recent`, set by
     tabs-plus, 100 kept), not where you are; the first is picked, so ⌘E ↵ goes back. Then "Spaces", nested as the
-    sidebar has them (`spaces()` is in its order): a repo's main checkout, its worktree spaces, then checkouts no
+    sidebar has them (`spaces()` order): a repo's main checkout, its worktree spaces, then checkouts no
     space has open (`git worktree list` per repo, newest commit first; past 2, "N worktrees not open",
     ↵ shows them; archived ones only while typing). A repo no space is in heads its own worktrees.
   - A space with one tab is one row (↵ selects the tab); with more, a row (↵ `space.select`) and its tabs under it.
     A row: mark (program icon, folder or branch), name, dim branch, what the agent is on, state and how long
-    ("needs you 3m"). The header counts spaces ("2 of 8 spaces" while typing).
+    ("needs you 3m"). The header counts spaces ("2 of 8" while typing).
   - Typing filters on every word (names, branch, agent, title, "needs you"; the folder least). Matches
     keep their parents (dimmed), a matching space keeps all it holds; groups go by best match (a word starting a name
     first), else sidebar order, never reordered inside. A branch-like word no checkout has adds "New worktree <name>"
-    (Herdr's worktree dialog, action `new`) when your tab is in a repo. That dialog makes a branch it's given at once,
-    so "new" (to "new worktree") adds "New worktree…", giving none: it asks. Either is last, picked if alone.
-  - The highlight is the row's key (`rowKey`), so late worktrees don't move it; ↑/↓ or ctrl-j/k (`step`) pass the
+    (Herdr's worktree dialog, action `new`) when your tab is in a repo; "new" adds a nameless "New worktree…". Either
+    is last, picked if alone.
+  - The highlight is the row's key (`rowKey`), so late rows don't move it; ↑/↓ or ctrl-j/k (`step`) pass the
     labels; ↵ goes (a worktree: `space.new`), Esc leaves; ctrl-r restores the last search (`jump.last`, kept on close).
-  - `query.js`: a known letter and `:` first picks a source (`s:` = these rows); else searched as typed.
-    `preview.js`: the row's agent, state, title, branch and folder, beside a 400px list.
+  - `query.js`: a known letter and `:` first picks a source (`s:` these rows, `c:` commits); else searched as typed.
+    `preview.js`: the row's details, beside a 400px list. `commits.js`: the newest 1,000 commits, read as the Git
+    log does (`shared/log-format.js`); ↵ sends `git.goto`.
 - **Agents panel.**
   - Cards for repos (15px semibold), worktrees (branch, ahead/behind, a PR chip) and agents (program
     icon, title without harness marks, state).

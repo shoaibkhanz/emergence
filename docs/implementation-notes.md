@@ -696,6 +696,21 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - While the Herdr window is out of sight, Changes reads nothing and says "Focus a terminal…" for up to 1 s, and Pull requests keeps polling.
 - After a tab change, old buttons still work: Compare branches, the branch picker, ⇄ and tags.
 
+## Jump
+
+- **"new".** Herdr's worktree dialog makes a branch it's given at once, so "new" (on its way to "new worktree") adds
+  "New worktree…", which gives no name: the dialog asks for one.
+- **`c:`, one commit list.** The first time `c:` is typed, Jump reads the focused pane's repo (a panel's: its tab's terminal's) once, with the Git log's
+  own command and parser (`shared/log-format.js`): the blank filter, HEAD and every worktree's head, the newest
+  1,000 (the log's first read, so ↵ always finds the commit listed there); an unborn head (all zeros) isn't one. Every read starts with `READ`, so a repo
+  whose committed files are also a Git folder runs none of its programs (`commits.test.js`). No repo under the
+  pane, no commits, or a Git error is one plain row.
+- **Matching.** Every typed word a whole word of the subject, or 4+ hex starting the ID, first; then the text as one
+  run of the subject; then its letters in order in the subject (the first fit is lit); then in order in the author.
+  The log's order within each. A match past the 24th character draws the subject from 12 before it, after "…". 200 rows are drawn, then "N more: keep typing": Jump draws every row it has.
+- **↵.** It writes `git.goto` `{repo, machine, oid, at}` and shows the Git panel (`tabs-plus.prs`) if it's hidden or
+  on another tab; with no Git panel in the layout it opens pr-review, which takes it in its window.
+
 ## The Git log
 
 - **What it is.** The Git panel's middle tab, read-only, with no key or forge: the repo of the worktree Changes shows.
