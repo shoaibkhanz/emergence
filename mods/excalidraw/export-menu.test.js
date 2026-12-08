@@ -27,9 +27,21 @@ test("menuModel: a selection below the drawn size warns without the selection hi
   expect(menuModel({ sizes, scope: "selection", look: "canvas", exporting: null }).png.warning).toBe("50% of drawn size: small text blurs.");
 });
 
-test("menuModel: busy while an export runs", () => {
-  expect(menuModel({ sizes: { whole: BIG }, scope: "whole", look: "canvas", exporting: "png" }).busy).toBe(true);
-  expect(menuModel({ sizes: { whole: BIG }, scope: "whole", look: "canvas", exporting: null }).busy).toBe(false);
+test("menuModel: busy names the row that's running, so only it says Saving… (Copy and Save PNG are both PNGs)", () => {
+  const at = (exporting) => menuModel({ sizes: { whole: BIG }, scope: "whole", look: "canvas", exporting });
+  expect(at("copy").busy).toBe("copy");
+  expect(at("png").busy).toBe("png");
+  expect(at(null).busy).toBe(null);
+  expect(at("copy").rows.map((r) => r.label)).toEqual(["Copying…", "Save PNG", "Save vector SVG"]);
+  expect(at("svg").rows.map((r) => r.label)).toEqual(["Copy as PNG", "Save PNG", "Saving…"]);
+  expect(at("svg").rows.map((r) => r.dim)).toEqual([true, true, false]);
+});
+
+test("menuModel: the last result stays in the menu, a reason in the warning colour", () => {
+  const at = (done) => menuModel({ sizes: { whole: BIG }, scope: "whole", look: "canvas", exporting: null, done });
+  expect(at({ text: "Saved checkout.svg to Downloads" }).status).toEqual({ text: "Saved checkout.svg to Downloads", error: false });
+  expect(at({ text: "Not a directory", error: true }).status).toEqual({ text: "Not a directory", error: true });
+  expect(at(null).status).toBe(null);
 });
 
 test("isExportKey: ⌥⌘E by its modifiers, whatever order the keystroke spells them in", () => {

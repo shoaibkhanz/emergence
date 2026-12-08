@@ -5225,7 +5225,7 @@ var Excalidraw = class extends View {
   // The buttons and the agents' excalidraw.export-svg/-png commands pass nothing: the whole drawing as the canvas looks.
   exportAs(kind, cx, { scope = "whole", look: style = "canvas", copy = false } = {}) {
     if (!this.file || this.exporting) return;
-    const fail = (e4) => notify({ title: `Couldn't ${copy ? "copy" : "export"} ${kind.toUpperCase()}`, body: String(e4?.message ?? e4), level: "warning" });
+    const fail = (e4) => { this.exportDone = { text: String(e4?.message ?? e4), error: true }; notify({ title: `Couldn't ${copy ? "copy" : "export"} ${kind.toUpperCase()}`, body: String(e4?.message ?? e4), level: "warning" }); };
     const paper = style === "paper";
     let items, look;
     try { // canvas: its background, Emergence's Background at its strength and Grain, over the drawing's box at 100%
@@ -5237,12 +5237,14 @@ var Excalidraw = class extends View {
       const ground = strength && items.length ? groundPaths(groundLayers(pattern, width, height, 1, -x0, -y0, cardsOf(els, 1, -x0, -y0), Date.now()).layers, uiColors(t).foreground, strength) : [];
       look = { name, background, ground, grainOpacity: paper ? 0 : grainOpacity(shared("agent-graph.filmGrain")) };
     } catch (e4) { return fail(e4); } // never stuck on "Exporting…", never a throw into the command loop
-    this.exporting = kind;
+    this.exporting = copy ? "copy" : kind; // the menu's row (export-menu.js menuModel)
+    this.exportDone = null;
     cx.notify();
     cx.spawn(async (cx2) => {
       try {
         const out = await saveExport(kind, items, look, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }, { copy }); // an SVG past 1 MiB too
-        notify({ title: copy ? "Copied the PNG" : `Saved ${out.split("/").pop()} to Downloads`, level: "info" });
+        this.exportDone = { text: copy ? "Copied the PNG" : `Saved ${out.split("/").pop()} to Downloads` };
+        notify({ title: this.exportDone.text, level: "info" });
       } catch (e4) {
         fail(e4);
       } finally {
@@ -5523,6 +5525,7 @@ var Excalidraw = class extends View {
   toggleExportMenu(cx) {
     if (this.exportMenu || !this.file) { this.exportMenu = null; cx.notify(); return; }
     this.focus.focus(); // Esc and ⌘⇧C reach the menu after a click on Export ▾
+    this.exportDone = null;
     try {
       const t = theme(), background = canvasColor(t), map = this.map(), all = this.elements();
       const size = (els) => { const { width, height } = boxOf(exportItems(els, map, background)); return pngSize(width, height); };
@@ -5535,8 +5538,8 @@ var Excalidraw = class extends View {
   }
   exportMenuEl(t) {
     if (!this.exportMenu || !this.file) return div2();
-    const m = menuModel({ sizes: this.exportMenu.sizes, scope: this.exportScope, look: this.exportLook, exporting: this.exporting });
-    const run = (kind, copy) => (cx) => { this.exportMenu = null; this.exportAs(kind, cx, { scope: m.scope, look: this.exportLook, copy }); cx.notify(); };
+    const m = menuModel({ sizes: this.exportMenu.sizes, scope: this.exportScope, look: this.exportLook, exporting: this.exporting, done: this.exportDone });
+    const run = (kind, copy) => (cx) => { this.exportAs(kind, cx, { scope: m.scope, look: this.exportLook, copy }); cx.notify(); }; // it stays open: the row says Saving…, then where it went
     return exportMenu(div2, m, uiColors(t), t.blocked ?? "#eab308", {
       scope: (v, cx) => { this.exportScope = v; cx.notify(); }, look: (v, cx) => { this.exportLook = v; cx.notify(); },
       copy: run("png", true), png: run("png", false), svg: run("svg", false),
