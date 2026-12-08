@@ -1,0 +1,183 @@
+// ⌘E's c: older commits (older.js): one file of a repo's whole history, searched by fzf or grep, kept by whole words.
+import { test, expect } from "bun:test";
+import { mkdtempSync, readdirSync, statSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { READ } from "./git-read.js";
+import { OLDER, CANDIDATES, FORMAT, findFzf, buildIndex, searchOlder, findById } from "./older.js";
+import { wordHit } from "./commits.js";
+
+const US = "\x1f";
+const ID = (n) => n.toString(16).padStart(40, "0");
+const line = (n, subject, author = "ann") => [ID(n), author, "2026-12-01T10:00:00Z", subject].join(US);
+const lower = (l) => `${l}${US}${l.toLowerCase()}`; // a line of the lowercased copy: the original, then it lowercased
+
+// A stand-in for exec, cwd and machine already bound: answers by a function of [cmd, args], keeps every call.
+function fake(answer = () => ({ code: 0, stdout: "", stderr: "" })) {
+  const calls = [];
+  const run = async (cmd, args) => { calls.push([cmd, args]); return answer(cmd, args); };
+  return { run, calls };
+}
+const script = (args) => args[1];
+
+test("findFzf: the path when sh finds fzf; null when it doesn't, or sh can't start", async () => {
+  expect(await findFzf(fake(() => ({ code: 0, stdout: "/opt/homebrew/bin/fzf\n" })).run)).toBe("/opt/homebrew/bin/fzf");
+  expect(await findFzf(fake(() => ({ code: 1, stdout: "" })).run)).toBe(null);
+  expect(await findFzf(async () => { throw new Error("no sh"); })).toBe(null);
+  const { run, calls } = fake(() => ({ code: 0, stdout: "/x/fzf\n" }));
+  await findFzf(run);
+  expect(calls).toEqual([["sh", ["-c", "command -v fzf"]]]);
+});
+
+const refsThen = (build) => (cmd, args) => (cmd === "git" ? { code: 0, stdout: `${ID(7)}\n${ID(8)}\n` } : build(args));
+
+test("buildIndex: one fixed sh script; READ, --no-replace-objects, FORMAT and the Git log's revisions go in as arguments", async () => {
+  const { run, calls } = fake(refsThen(() => ({ code: 0, stdout: "/t/emergence-commits/a-b.log\n" })));
+  const got = await buildIndex(run, { top: "/r/app", head: true, heads: [ID(9)], fzf: "/x/fzf" });
+  expect(got).toEqual({ file: "/t/emergence-commits/a-b.log" });
+  const [cmd, args] = calls.at(-1);
+  expect([cmd, args[0], args[2]]).toEqual(["sh", "-c", "_"]);
+  const [key, fp, low, ...git] = args.slice(3);
+  expect([/^[0-9a-f]{8}$/.test(key), /^[0-9a-f]{8}$/.test(fp), low]).toEqual([true, true, "0"]);
+  expect(git.slice(0, READ.length + 4)).toEqual(["git", ...READ, "--no-replace-objects", "log", "--topo-order"]);
+  expect(git).toContain(`--format=${FORMAT}`);
+  expect(git.slice(-7)).toEqual(["--branches", "--remotes", "--tags", "--end-of-options", "HEAD", ID(9), "--"]);
+  const unborn = fake(refsThen(() => ({ code: 0, stdout: "/f\n" })));
+  await buildIndex(unborn.run, { top: "/r/app", head: false, heads: [], fzf: null });
+  const a = unborn.calls.at(-1)[1];
+  expect([a[5], a.slice(-4)]).toEqual(["1", ["--remotes", "--tags", "--end-of-options", "--"]]);
+  expect(script(a)).toBe(script(args)); // the same script, whatever the repo
+});
+
+test("buildIndex: the name follows the refs; Git's last word when it can't write the file", async () => {
+  const fps = [];
+  for (const refs of ["a\n", "a\n", "b\n"]) {
+    const { run, calls } = fake((cmd) => (cmd === "git" ? { code: 0, stdout: refs } : { code: 0, stdout: "/f\n" }));
+    await buildIndex(run, { top: "/r/app", head: true, heads: [], fzf: null });
+    fps.push(calls.at(-1)[1][4]);
+  }
+  expect([fps[0] === fps[1], fps[0] === fps[2]]).toEqual([true, false]);
+  const failed = fake(refsThen(() => ({ code: 128, stdout: "", stderr: "warning: x\nfatal: bad object HEAD\n" })));
+  expect(await buildIndex(failed.run, { top: "/r/app", head: true, heads: [], fzf: null })).toEqual({ error: "fatal: bad object HEAD" });
+});
+
+test("searchOlder with fzf: --filter of the words, --exact -i --no-sort, the subject field, at most CANDIDATES lines", async () => {
+  const { run, calls } = fake(() => ({ code: 0, stdout: `${line(1, "Fix flaky test")}\n` }));
+  const got = await searchOlder(run, { file: "/f.log", fzf: "/x/fzf", typed: "Flaky  TEST", recent: new Set() });
+  expect(got.commits.map((c) => c.subject)).toEqual(["Fix flaky test"]);
+  const [cmd, args] = calls[0];
+  expect([cmd, args.slice(2)]).toEqual(["sh", ["_", "flaky test", "/f.log", US, String(CANDIDATES), "/x/fzf"]]);
+  expect(["--filter", "--exact", "-i", "--no-sort", "--nth 4..", "head -n"].every((s) => script(args).includes(s))).toBe(true);
+});
+
+test("searchOlder without fzf: one /usr/bin/grep -F per word, LC_ALL=C, on the lowercased copy", async () => {
+  const { run, calls } = fake(() => ({ code: 0, stdout: `${lower(line(1, "Fix Flaky test"))}\n` }));
+  const got = await searchOlder(run, { file: "/f.log", fzf: null, typed: "flaky test", recent: new Set() });
+  expect(got.commits.map((c) => [c.oid, c.subject])).toEqual([[ID(1), "Fix Flaky test"]]);
+  const [cmd, args] = calls[0];
+  expect([cmd, args.slice(2)]).toEqual(["sh", ["_", "/f.log", String(CANDIDATES), "flaky", "test"]]);
+  expect(["LC_ALL=C /usr/bin/grep -F", '"$f.lower"'].every((s) => script(args).includes(s))).toBe(true);
+});
+
+test("searchOlder keeps whole words only, drops recent IDs, stops at OLDER, and keeps the file's order", async () => {
+  const many = Array.from({ length: 300 }, (_, i) => line(100 + i, `tax ${i}`));
+  const out = [line(1, "Fix syntax"), line(2, "Round tax once"), line(3, "Recent tax"), ...many].join("\n");
+  const got = await searchOlder(fake(() => ({ code: 0, stdout: `${out}\n` })).run, { file: "/f", fzf: "/x/fzf", typed: "tax", recent: new Set([ID(3)]) });
+  expect([got.commits.length, got.commits[0].subject, got.commits[1].subject]).toEqual([OLDER, "Round tax once", "tax 0"]);
+  expect(got.commits[0]).toEqual({ oid: ID(2), author: "ann", at: "2026-12-01T10:00:00Z", subject: "Round tax once", refs: [], lit: wordHit("Round tax once", "tax") });
+  expect(got.commits.some((c) => c.subject === "Fix syntax")).toBe(false);
+});
+
+test("searchOlder: a subject holding the separator is read whole, from fzf and from the lowercased copy", async () => {
+  const odd = line(5, `tax${US}split`);
+  for (const [fzf, stdout] of [["/x/fzf", odd], [null, lower(odd)]]) {
+    const got = await searchOlder(fake(() => ({ code: 0, stdout: `${stdout}\n` })).run, { file: "/f", fzf, typed: "tax", recent: new Set() });
+    expect(got.commits.map((c) => c.subject)).toEqual([`tax${US}split`]);
+  }
+});
+
+test("searchOlder: text with shell or fzf syntax reaches neither as code; no words asks nothing", async () => {
+  const { run, calls } = fake();
+  await searchOlder(run, { file: "/f", fzf: "/x/fzf", typed: `'tax $(touch x) !^-q`, recent: new Set() });
+  await searchOlder(run, { file: "/f", fzf: null, typed: `'tax $(touch x) !^-q`, recent: new Set() });
+  expect(calls[0][1][3]).toBe("tax touch x q");
+  expect(calls[1][1].slice(5)).toEqual(["tax", "touch", "x", "q"]);
+  expect(calls.flatMap(([, a]) => a.slice(2)).some((a) => /[$'!^(]/.test(a))).toBe(false);
+  const none = fake();
+  expect(await searchOlder(none.run, { file: "/f", fzf: null, typed: " -- ", recent: new Set() })).toEqual({ commits: [] });
+  expect(none.calls).toEqual([]);
+});
+
+test("searchOlder: nothing found is no error; a failure says what went wrong", async () => {
+  expect(await searchOlder(fake(() => ({ code: 1, stdout: "", stderr: "" })).run, { file: "/f", fzf: null, typed: "tax", recent: new Set() })).toEqual({ commits: [] });
+  expect(await searchOlder(fake(() => ({ code: 0, stdout: "", stderr: "fzf: unknown option: --exact\n" })).run, { file: "/f", fzf: "/x/fzf", typed: "tax", recent: new Set() }))
+    .toEqual({ error: "fzf: unknown option: --exact" });
+  expect(await searchOlder(fake(() => ({ code: 2, stdout: "", stderr: "" })).run, { file: "/f", fzf: null, typed: "tax", recent: new Set() }))
+    .toEqual({ error: "Couldn't search older commits" });
+});
+
+test("findById: 4+ hex looks it up after --end-of-options; anything else asks nothing", async () => {
+  const none = fake();
+  for (const t of ["abc", "fix", "abc1 x", "-abc1"]) expect(await findById(none.run, t)).toBe(null);
+  expect(none.calls).toEqual([]);
+  const { run, calls } = fake((cmd, args) => (args.includes("rev-parse") ? { code: 0, stdout: `${ID(0xabc1)}\n` } : { code: 0, stdout: `${line(0xabc1, "Old one")}\n` }));
+  const got = await findById(run, " ABC1 ");
+  expect([got.oid, got.subject, got.lit]).toEqual([ID(0xabc1), "Old one", []]);
+  expect(calls[0][1]).toEqual([...READ, "rev-parse", "--verify", "-q", "--end-of-options", "abc1^{commit}"]);
+  expect(calls[1][1].slice(-3)).toEqual([`--format=${FORMAT}`, "--end-of-options", ID(0xabc1)]);
+  expect(await findById(fake(() => ({ code: 1, stdout: "" })).run, "abc1")).toBe(null);
+});
+
+// ---- real Git, grep and fzf ----
+
+const sh = (cmd, args, cwd, env) => {
+  const p = Bun.spawnSync([cmd, ...args], { cwd, env: { ...process.env, ...env } });
+  return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
+};
+function bigRepo(n) {
+  const dir = mkdtempSync(join(tmpdir(), "older-")), repo = join(dir, "repo"), tmp = join(dir, "tmp");
+  sh("git", ["init", "-q", repo], dir);
+  sh("mkdir", [tmp], dir);
+  const words = ["Round tax once", "Fix syntax error", "TAX table", "cuda graph capture", "Add tests", "tax: cuda graph"];
+  let input = "";
+  for (let i = 0; i < n; i++) {
+    const msg = `${words[i % words.length]} ${i}`;
+    input += `commit refs/heads/main\nmark :${i + 1}\ncommitter T <t@example.invalid> ${1700000000 + i} +0000\ndata ${Buffer.byteLength(msg)}\n${msg}\n${i ? `from :${i}\n` : ""}\n`;
+  }
+  Bun.spawnSync(["git", "fast-import", "--quiet"], { cwd: repo, stdin: Buffer.from(input) });
+  return { repo, tmp };
+}
+const fzfPath = sh("sh", ["-c", "command -v fzf"]).stdout.trim() || null;
+
+test(`real Git: grep${fzfPath ? " and fzf" : " (fzf isn't installed, so only grep)"} find the same older commits, in the same order`, async () => {
+  const { repo, tmp } = bigRepo(1050);
+  const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp });
+  const lists = [];
+  for (const fzf of [null, fzfPath].filter((f, i) => i === 0 || f)) {
+    const { file, error } = await buildIndex(run, { top: repo, head: true, heads: [], fzf });
+    expect(error).toBeUndefined();
+    for (const typed of ["tax", "cuda graph", "TAX table"]) {
+      const got = await searchOlder(run, { file, fzf, typed, recent: new Set() });
+      lists.push([fzf ? "fzf" : "grep", typed, got.commits.map((c) => c.oid)]);
+    }
+  }
+  const grep = lists.filter(([e]) => e === "grep");
+  expect(grep.every(([, , ids]) => ids.length > 0)).toBe(true);
+  expect(grep.find(([, t]) => t === "tax")[2].length).toBe(OLDER); // "tax" in 3 of 6 subjects of 1,050, never "syntax"
+  for (const [, typed, ids] of lists.filter(([e]) => e === "fzf")) expect(ids).toEqual(grep.find(([, t]) => t === typed)[2]);
+});
+
+test("real Git: the file is reused while the refs stay, and replaced (the old one gone) when they move", async () => {
+  const { repo, tmp } = bigRepo(20);
+  const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp });
+  const a = await buildIndex(run, { top: repo, head: true, heads: [], fzf: null });
+  const made = statSync(a.file).mtimeMs;
+  const again = await buildIndex(run, { top: repo, head: true, heads: [], fzf: null });
+  expect([again.file, statSync(again.file).mtimeMs]).toEqual([a.file, made]);
+  expect(readFileSync(a.file, "utf8").split("\n").filter(Boolean).length).toBe(20);
+  sh("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "One more"], repo);
+  const moved = await buildIndex(run, { top: repo, head: true, heads: [], fzf: null });
+  const dir = join(tmp, "emergence-commits");
+  expect(moved.file === a.file).toBe(false);
+  expect(readdirSync(dir).sort()).toEqual([moved.file.split("/").pop(), `${moved.file.split("/").pop()}.lower`].sort());
+});
