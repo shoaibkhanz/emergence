@@ -50,12 +50,14 @@ export async function buildIndex(run, { top, head, heads, fzf }) {
   const go = safe(run);
   // one file per repo: its worktrees share Git's folder, and the same history
   const common = await go("git", [...READ, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const repo = common.code === 0 && common.stdout.trim() ? common.stdout.trim() : top;
-  const refs = await go("git", [...READ, "for-each-ref", "--format=%(objectname)"]);
+  const out = common.code === 0 ? common.stdout.trim() : "";
+  const repo = /^\/[^\n]*$/.test(out) ? out : top; // Git before 2.31 echoes the flag: name it after the work tree
+  // the fingerprint: only what the log walks, the same from every worktree (not one's bisect refs, or its HEAD)
+  const refs = await go("git", [...READ, "for-each-ref", "--format=%(objectname)", "refs/heads", "refs/remotes", "refs/tags"]);
   if (refs.code !== 0) return { error: lastWord(refs, "Couldn't read the branches") };
   const revs = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads, "--"]; // the Git log's (log-format.js logArgs)
   const git = ["git", ...READ, "--no-replace-objects", "log", "--topo-order", "--encoding=UTF-8", `--format=${FORMAT}`, ...revs];
-  const r = await go("sh", ["-c", BUILD, "_", hash(repo), hash(`${refs.stdout}${head ? "HEAD" : ""}${heads.join(" ")}`), fzf ? "0" : "1", ...git]);
+  const r = await go("sh", ["-c", BUILD, "_", hash(repo), hash(`${refs.stdout}${heads.join(" ")}`), fzf ? "0" : "1", ...git]);
   const file = r.code === 0 ? r.stdout.trim().split("\n").at(-1) : "";
   return file ? { file } : { error: lastWord(r, "Couldn't read older commits") };
 }

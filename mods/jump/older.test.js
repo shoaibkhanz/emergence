@@ -269,3 +269,25 @@ test(`real Git: a capital non-ASCII letter matches either case, with grep${fzfPa
     }
   }
 });
+
+test("real Git: refs only one worktree has (a bisect) don't split the file: both name the same one", async () => {
+  const { repo, tmp } = bigRepo(20);
+  const wt = `${repo}-wt`;
+  sh("git", ["worktree", "add", "-q", "--detach", wt], repo);
+  sh("git", ["update-ref", "refs/bisect/bad", "HEAD"], wt);
+  const at = (dir) => async (cmd, args) => sh(cmd, args, dir, { TMPDIR: tmp });
+  const main = await buildIndex(at(repo), { top: repo, head: true, heads: [], fzf: null });
+  const other = await buildIndex(at(wt), { top: wt, head: true, heads: [], fzf: null });
+  expect(other.file).toBe(main.file);
+});
+
+test("buildIndex: a Git too old for --path-format (it echoes the flag) names the file after the work tree, as one that fails does", async () => {
+  const key = async (common) => {
+    const { run, calls } = fake((cmd, args) => (cmd !== "git" ? { code: 0, stdout: "/f\n" } : args.includes("--git-common-dir") ? common : { code: 0, stdout: `${ID(7)}\n` }));
+    await buildIndex(run, { top: "/r/app", head: true, heads: [], fzf: null });
+    return calls.at(-1)[1][3];
+  };
+  const fallback = await key({ code: 128, stdout: "" });
+  expect(await key({ code: 0, stdout: "--path-format=absolute\n.git\n" })).toBe(fallback);
+  expect(await key({ code: 0, stdout: "/r/app/.git\n" }) === fallback).toBe(false);
+});
