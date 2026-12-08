@@ -94,7 +94,7 @@ When an agent ends, its sub-agents stay under an **· ended** card for Settings'
 
 One key to every tab, agent and worktree, from anywhere in Herdr, even outside the `emergence` layout.
 
-![Jump: recent tabs, then every space with its agents and worktrees](docs/images/jump.png)
+![Jump: recent tabs, then every space with its agents and worktrees, and a preview of the one picked](docs/images/jump.png)
 
 - **Go back**: `⌘E` ↵ returns to your last tab. Your last three tabs are at the top.
 - **See what's happening**: every space and its tabs. Each agent shows what it's on and for how long: "working 12m",
