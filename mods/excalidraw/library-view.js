@@ -84,7 +84,7 @@ export class LibraryView {
   openExport(row, cx) {
     if (!row || !this.exporter) return;
     if (this.exportFor === row.name) { this.exportFor = null; return cx.notify(); }
-    this.exportFor = row.name; this.exportSizes = null; this.picking = null;
+    this.exportFor = row.name; this.exportSizes = null; this.exportDone = null; this.picking = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try { const sizes = await this.exporter.sizes(`${dir()}/${row.name}`); if (this.exportFor === row.name) this.exportSizes = sizes; }
@@ -94,14 +94,18 @@ export class LibraryView {
   }
   runExport(row, kind, copy, cx) {
     if (!row || this.exportBusy) return;
-    this.exportBusy = kind;
+    this.exportBusy = copy ? "copy" : kind; // the menu's row (export-menu.js menuModel); it stays open and says where it went
+    this.exportDone = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         const out = await this.exporter.save(`${dir()}/${row.name}`, kind, { look: this.exportLook, copy });
-        notify({ title: copy ? "Copied the PNG" : `Saved ${out.split("/").pop()} to Downloads`, level: "info" });
-        if (this.exportFor === row.name) this.exportFor = null;
-      } catch (e) { notify({ title: `Couldn't ${copy ? "copy" : "export"} ${kind.toUpperCase()}`, body: String(e?.message ?? e), level: "warning" }); }
+        this.exportDone = { name: row.name, text: copy ? "Copied the PNG" : `Saved ${out.split("/").pop()} to Downloads` };
+        notify({ title: this.exportDone.text, level: "info" });
+      } catch (e) {
+        this.exportDone = { name: row.name, text: String(e?.message ?? e), error: true };
+        notify({ title: `Couldn't ${copy ? "copy" : "export"} ${kind.toUpperCase()}`, body: this.exportDone.text, level: "warning" });
+      }
       finally { this.exportBusy = null; cx.notify(); }
     });
   }

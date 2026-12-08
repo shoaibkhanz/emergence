@@ -80,7 +80,7 @@ export function picker(v, t, r) {
 // Export, in the pane: the canvas's Export menu (export-menu.js) for the whole drawing, read from its file.
 function exportPart(v, t, r) {
   if (!v.exportSizes) return div().py(8).text_size(12).text_color(t.dim).child("Working out its size…");
-  const m = menuModel({ sizes: v.exportSizes, scope: "whole", look: v.exportLook, exporting: v.exportBusy });
+  const m = menuModel({ sizes: v.exportSizes, scope: "whole", look: v.exportLook, exporting: v.exportBusy, done: v.exportDone?.name === r.name ? v.exportDone : null });
   const ui = { border: t.border, surface: t.surface, selected: t.background, hover: t.hover, foreground: t.foreground, muted: t.muted };
   return v_flex().gap(4)
     .child(h_flex().justify_between().items_center().child(div().text_size(12).text_color(t.muted).child("Export"))
