@@ -148,8 +148,9 @@ export default class Jump extends View {
     const q = parseQuery(this.input.value());
     if (q.source === "c") return this.commitList(q.text);
     if (q.source === null && q.text.trim()) { // typed, no prefix: the sessions, then a few commits under them
-      const l = this.sessionList(q.text);
-      return { ...l, rows: [...l.rows, ...this.someCommits(q.text)] };
+      const l = this.sessionList(q.text), rows = [...l.rows, ...this.someCommits(q.text)];
+      const none = !l.rows[l.pick] || ["label", "repo"].includes(l.rows[l.pick].kind); // no session to go to: the first commit
+      return { ...l, rows, pick: none ? Math.max(0, rows.findIndex((r) => r.kind === "commit")) : l.pick };
     }
     return this.sessionList(q.text);
   }
