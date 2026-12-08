@@ -31,12 +31,12 @@ import { props, settings, theme, readTextFile, writeTextFile as writeTextFile2, 
 import { Buffer } from "buffer";
 import * as fs2 from "fs/promises";
 // herdr-mods: our theme and agent handoff (SOURCE.md)
-import { setDark, ink, isDark, canvasColor, uiColors } from "./theme.js";
+import { setDark, ink, isDark, canvasColor, uiColors, withInk } from "./theme.js";
 import { DIR as HANDOFF_DIR, OPEN as HANDOFF_OPEN, requestedFile, openRecord } from "./handoff.js";
 import { layout as herdrLayout, checking as herdrChecking } from "herdr";
 import { openWindow, panelShown } from "./open.js";
 import { exec as herdrExec } from "herdr"; // herdr-mods: export.js's IO
-import { saveExport, boxOf, groundPaths } from "./export.js"; // herdr-mods: SVG and PNG export
+import { saveExport, boxOf, groundPaths, pickScope } from "./export.js"; // herdr-mods: SVG and PNG export
 import { pathScale, pointerScale } from "./coords.js"; // herdr-mods: shapes in logical px, as Herdr zooms them
 import { holder } from "./keyboard.js";
 import { LibraryView } from "./library-view.js";
@@ -5219,23 +5219,29 @@ var Excalidraw = class extends View {
     if (this.dirty && this.status === "ready") await this.save(cx);
   }
   // herdr-mods: the drawing as SVG or PNG in ~/Downloads (export.js); a toast says where, or why not.
-  exportAs(kind, cx) {
+  // scope "whole" | "selection" (the selected shapes with their labels; none selected is the whole drawing); look
+  // "canvas" (as the panel shows it) | "paper" (white, ink as drawn, no backdrop or grain); copy: a PNG to the clipboard.
+  // The buttons and the agents' excalidraw.export-svg/-png commands pass nothing: the whole drawing as the canvas looks.
+  exportAs(kind, cx, { scope = "whole", look: style = "canvas", copy = false } = {}) {
     if (!this.file || this.exporting) return;
-    const fail = (e4) => notify({ title: `Couldn't export ${kind.toUpperCase()}`, body: String(e4?.message ?? e4), level: "warning" });
+    const fail = (e4) => notify({ title: `Couldn't ${copy ? "copy" : "export"} ${kind.toUpperCase()}`, body: String(e4?.message ?? e4), level: "warning" });
+    const paper = style === "paper";
     let items, look;
-    try { // as the canvas looks: its background, Emergence's Background at its strength and Grain, over the drawing's box at 100%
-      const t = theme(), name = this.file.split("/").pop().replace(/\.excalidraw$/, ""), background = canvasColor(t), els = this.elements();
-      items = exportItems(els, this.map(), background);
-      const { x0, y0, width, height } = boxOf(items), strength = dotsAlpha(shared("agent-graph.dots")), style = shared("agent-graph.pattern") ?? "sparse";
-      const ground = strength && items.length ? groundPaths(groundLayers(style, width, height, 1, -x0, -y0, cardsOf(els, 1, -x0, -y0), Date.now()).layers, uiColors(t).foreground, strength) : [];
-      look = { name, background, ground, grainOpacity: grainOpacity(shared("agent-graph.filmGrain")) };
+    try { // canvas: its background, Emergence's Background at its strength and Grain, over the drawing's box at 100%
+      const t = theme(), base = this.file.split("/").pop().replace(/\.excalidraw$/, ""), background = paper ? "#ffffff" : canvasColor(t);
+      const ids = scope === "selection" && this.selected.size ? this.withBoundText(this.selected) : null;
+      const els = pickScope(this.elements(), ids, () => null), name = ids ? `${base}-selection` : base;
+      items = withInk(paper ? false : isDark(t), () => exportItems(els, this.map(), background));
+      const { x0, y0, width, height } = boxOf(items), strength = paper ? 0 : dotsAlpha(shared("agent-graph.dots")), pattern = shared("agent-graph.pattern") ?? "sparse";
+      const ground = strength && items.length ? groundPaths(groundLayers(pattern, width, height, 1, -x0, -y0, cardsOf(els, 1, -x0, -y0), Date.now()).layers, uiColors(t).foreground, strength) : [];
+      look = { name, background, ground, grainOpacity: paper ? 0 : grainOpacity(shared("agent-graph.filmGrain")) };
     } catch (e4) { return fail(e4); } // never stuck on "Exporting…", never a throw into the command loop
     this.exporting = kind;
     cx.notify();
     cx.spawn(async (cx2) => {
       try {
-        const out = await saveExport(kind, items, look, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }); // an SVG past 1 MiB too
-        notify({ title: `Saved ${out.split("/").pop()} to Downloads`, level: "info" });
+        const out = await saveExport(kind, items, look, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }, { copy }); // an SVG past 1 MiB too
+        notify({ title: copy ? "Copied the PNG" : `Saved ${out.split("/").pop()} to Downloads`, level: "info" });
       } catch (e4) {
         fail(e4);
       } finally {
@@ -5244,6 +5250,7 @@ var Excalidraw = class extends View {
       }
     });
   }
+
   // ---- rendering ---------------------------------------------------------------------
   shapeOptions() {
     return {
