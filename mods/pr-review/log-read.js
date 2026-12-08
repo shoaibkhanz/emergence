@@ -5,22 +5,14 @@
 import { complete, firstLine } from "./changes-lib.js";
 import { defaultBase, parseStatus } from "./git-read.js";
 import { FIELDS, FULL_ID, LOG_FORMAT, lanes, overLimit, parseLog, refOf, withUncommitted } from "./log-lib.js";
+import { COMMITS, checkRefs, logArgs } from "./log-format.js";
+export { COMMITS, logArgs }; // shared with ⌘E (jump), in log-format.js
 
 const UNPUSHED = 10000; // commits listed as on no remote
-export const COMMITS = 10001; // commits in one read, and the last one only shows that there are more: so "Load more" stops at 10,000
 const AGENT_COMMITS = COMMITS - 1; // commits the agent filter looks through
 const STATUS_START = 10000; // characters parsed of a worktree's status that was cut off
 const COUNTED = 50; // branches counted one by one, for a Git without %(ahead-behind:)
-const TYPED = 10000; // characters in each typed filter: much more takes too long in one turn
 const AT_ONCE = 4; // Git commands at the same time, when there's one for each branch or worktree
-
-// A full name, with nothing in it that Git reads as a range, a pattern, an older commit or a file. The `s` makes "."
-// match U+2028 and U+2029 too, which a name can have.
-const REF = /^refs\/(?!.*(?:\.\.|@\{|\/\/))[^\x00-\x20\x7f~^:?*[\\]+$/s;
-const checkRefs = (refs) => {
-  const bad = refs.findIndex((ref) => typeof ref !== "string" || !(REF.test(ref) || FULL_ID.test(ref)));
-  if (bad >= 0) throw new Error(`${JSON.stringify(refs[bad])} isn't a branch or tag`);
-};
 
 // Git's error, from what it printed last: its fatal line, as warnings can come first. A commit's details (DETAILS) say
 // its first line instead, as Changes does.
@@ -74,40 +66,6 @@ async function fewAtATime(items, work) {
   };
   await allEnded(Array.from({ length: AT_ONCE }, worker));
   return results;
-}
-
-const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line would be a pattern of its own
-
-// The `git log` for a filter, asking for one commit more than `limit`, and whether lines can be drawn from it. Only the
-// Branch filter (`refs`: full names or commit IDs) keeps a commit's parents in the list. `head`: whether HEAD has a
-// commit. `heads`: the worktrees' commits, as full IDs, for when there's no Branch filter. It throws if it can't make a
-// safe command. Git that's too old for an option gives an error, never a list with commits left out: `since` needs 2.37.
-export function logArgs({ refs, author, agent, since, path, text }, limit, head = true, heads = []) {
-  if (!Number.isInteger(limit) || limit < 1 || limit >= COMMITS) throw new RangeError(`limit must be a whole number from 1 to ${COMMITS - 1}`);
-  checkRefs(refs);
-  if ([author, since, path, text].some((typed) => typed != null && typeof typed !== "string")) throw new TypeError("A filter must be text");
-  if ([author, since, path, text].some((typed) => (typed ?? "").length > TYPED)) throw new Error("That filter is too long");
-  if (!heads.every((id) => typeof id === "string" && FULL_ID.test(id))) throw new Error("A worktree's HEAD isn't a full commit ID");
-  const grep = oneLine(text).trim() ? oneLine(text) : "";
-  const everything = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads];
-  return {
-    args: [
-      "--literal-pathspecs", "-c", "trailer.separators=:", "-c", "core.commentChar=#", // other values hide co-authors
-      "log", "-z", "--topo-order", "--decorate=full", "--no-show-signature", "--encoding=UTF-8",
-      ...["HEAD", "refs/heads", "refs/remotes", "refs/tags"].map((ref) => `--decorate-refs=${ref}`), // log.excludeDecoration hides labels
-      "--no-use-mailmap", // --author looks for the name as we show it
-      "--no-follow", // log.follow adds other files' commits to a path's
-      `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`,
-      ...(grep || author ? ["--regexp-ignore-case", "--fixed-strings"] : []),
-      ...(grep ? [`--grep=${grep}`] : []),
-      ...(author ? [`--author=${oneLine(author)}`] : []),
-      ...(since ? [`--since-as-filter=${oneLine(since)}`] : []), // --since stops at an old date, and never sees newer ones below
-      ...(path ? ["--full-history"] : []), // or it leaves out a branch whose changes its merge dropped
-      ...(refs.length ? ["--end-of-options", ...refs] : everything),
-      "--", ...(path ? [path] : []),
-    ],
-    lines: !(grep || author || agent || since || path),
-  };
 }
 
 // The full ID of the commit whose ID starts with `text`, or null. Rejects if Git can't be run.
