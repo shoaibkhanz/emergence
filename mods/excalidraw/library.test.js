@@ -1,6 +1,6 @@
 // The library's pure parts: repo keys, the index entries, grouping and search, file names, the trash.
 import { test, expect } from "bun:test";
-import { repoKey, repoName, declaredRepos, observe, sections, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo, titleOf, unseen } from "./library.js";
+import { repoKey, repoName, declaredRepos, observe, sections, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo, titleOf, unseen, seenTarget, mergeScanned } from "./library.js";
 
 const DAY = 86400000;
 
@@ -157,4 +157,19 @@ test("sections and search order by the file's date, falling back to updated", ()
   const rows = sections([e("old-file-new-scan", 1, 999), e("new-file", 50, 2), e("legacy", undefined, 10)], null, "all")[0].rows;
   expect(rows.map((r) => r.name)).toEqual(["new-file", "legacy", "old-file-new-scan"]);
   expect(search([e("a-x", 1, 999), e("b-x", 50, 2)], "x").map((r) => r.name)).toEqual(["b-x", "a-x"]);
+});
+
+test("seenTarget: only drawings directly in the drawings folder", () => {
+  expect(seenTarget("/h/data/excalidraw/a.excalidraw", "/h/data/excalidraw")).toBe("a.excalidraw");
+  expect(seenTarget("/private/h/data/excalidraw/a.excalidraw", "/h/data/excalidraw")).toBe("a.excalidraw");
+  expect(seenTarget("/h/data/excalidraw/.trash/a.excalidraw", "/h/data/excalidraw")).toBe(null);
+  expect(seenTarget("/Users/me/code/shop/a.excalidraw", "/h/data/excalidraw")).toBe(null);
+  expect(seenTarget("/h/data/excalidraw/notes.json", "/h/data/excalidraw")).toBe(null);
+});
+
+test("mergeScanned: a seen mark written while the scan ran survives it", () => {
+  const scanned = { sum: "2:200", seenSum: "1:100", title: "t", deleted: null };
+  expect(mergeScanned({ sum: "1:100", seenSum: "2:200", pinned: true }, scanned)).toMatchObject({ sum: "2:200", seenSum: "2:200", pinned: true, deleted: null });
+  expect(mergeScanned(undefined, { ...scanned, seenSum: null }).seenSum).toBe(null); // new to the index: unseen
+  expect(mergeScanned({ sum: "1:100" }, scanned).seenSum).toBe("1:100"); // no mark yet: the scan's (migration)
 });

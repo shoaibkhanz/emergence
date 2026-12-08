@@ -42,6 +42,20 @@ export function observe(prev, { sum, title, nodes, repos = [], tags = [], now, m
 export const unseen = (e) => typeof e.sum === "string" && e.seenSum !== undefined && e.sum !== e.seenSum;
 // A drawing's own title (appState.herdr_title), else the file's name.
 export const titleOf = (appState, fallback) => (typeof appState?.herdr_title === "string" && appState.herdr_title.trim() ? appState.herdr_title.trim().slice(0, 120) : fallback);
+// A drawing path -> its name in the drawings folder `dir` (seen marks are kept only there); null for anything else.
+export function seenTarget(path, dir) {
+  const strip = (p) => String(p ?? "").replace(/^\/private(?=\/)/, "");
+  const p = strip(path), d = strip(dir).replace(/\/+$/, "");
+  if (!p.startsWith(`${d}/`)) return null;
+  const name = p.slice(d.length + 1);
+  return !name.includes("/") && name.endsWith(".excalidraw") && name.length > ".excalidraw".length ? name : null;
+}
+// The scan's entry over the index's current one (read again at write time). The scan read the index earlier, so a
+// seen mark written meanwhile (markSeen) wins over the scan's copy; the index's other fields give way to the scan's.
+export function mergeScanned(current, scanned) {
+  const seenSum = current?.seenSum !== undefined ? current.seenSum : scanned.seenSum;
+  return { ...current, ...scanned, seenSum, deleted: null };
+}
 // When a drawing last changed: its file's time, or when the mod noticed for entries from before `modified`.
 export const when = (e) => e.modified ?? e.updated ?? 0;
 
