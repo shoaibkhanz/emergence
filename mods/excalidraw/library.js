@@ -100,7 +100,6 @@ export function ago(t, now) {
   if (s < 60) return "now";
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  if (s < 2 * 86400) return "Yesterday";
   if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`;
   if (s < 30 * 86400) return `${Math.floor(s / (7 * 86400))}w`;
   return `${Math.floor(s / (30 * 86400))}mo`;

@@ -73,7 +73,7 @@ test("ago: short relative times", () => {
   const now = 10 * DAY;
   expect(ago(now - 30000, now)).toBe("now");
   expect(ago(now - 2 * 3600000, now)).toBe("2h");
-  expect(ago(now - DAY - 1000, now)).toBe("Yesterday");
+  expect(ago(now - DAY - 1000, now)).toBe("1d"); // fits the list's 28 px age column, and reads as "1d ago"
   expect(ago(now - 3 * DAY, now)).toBe("3d");
   expect(ago(now - 9 * DAY, now)).toBe("1w");
 });
