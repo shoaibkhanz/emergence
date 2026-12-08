@@ -1,4 +1,4 @@
-// herdr-mods: the canvas's Export menu (the card's Export ▾, ⌘⇧E). It opens upward over the canvas: Whole | Selection
+// herdr-mods: the canvas's Export menu (the card's Export ▾, ⌥⌘E). It opens upward over the canvas: Whole | Selection
 // when shapes are selected, Copy as PNG, Save PNG with its size (and a warning when small text would blur), Save
 // vector SVG, and the look: Canvas (as the panel shows it) or Paper (white, ink as drawn). main.js snapshots the
 // selection and the PNG sizes when the menu opens and runs exportAs(kind, cx, { scope, look, copy }).

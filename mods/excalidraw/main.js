@@ -5515,7 +5515,7 @@ var Excalidraw = class extends View {
     return div2().absolute().bottom(8).right(8).flex().items_center().gap(2).p(3).rounded(9).border(1).border_color(ui.border).bg(ui.surface)
       .when(!dark, (el) => el.shadow_sm())
       .child(btn("library", div2().flex().gap(6).child("Drawings").child(div2().text_color(ui.muted).child("\u2318O")), "Every drawing: search, pin, rename, trash", () => openLibrary(this.inWindow), false))
-      .when(!!this.file, (el) => el.child(btn("export", this.exporting ? "Exporting\u2026" : "Export \u25BE", "Copy or save this drawing as PNG or SVG (\u2318\u21E7E)", (cx) => this.toggleExportMenu(cx), !!this.exportMenu)))
+      .when(!!this.file, (el) => el.child(btn("export", this.exporting ? "Exporting\u2026" : "Export \u25BE", "Copy or save this drawing as PNG or SVG (\u2325\u2318E)", (cx) => this.toggleExportMenu(cx), !!this.exportMenu)))
       .when(!this.inWindow && !!this.file, (el) => el.child(btn("big", "\u2922", "Full size: open this drawing big, in a window (Esc closes it)", () => openWindow(this.file), false)));
   }
   // herdr-mods: the Export menu opens with the selection and both PNG sizes worked out once (the selection's only when
@@ -6141,7 +6141,7 @@ var Excalidraw = class extends View {
     if (this.flow && !/^cmd-(left|right|up|down)$/.test(k2) && k2 !== "enter" && k2 !== "escape") this.flowCommit(cx); // herdr-mods: any other key adds the previews first
     const map = this.map();
     if (k2 === "cmd-o") return openLibrary(this.inWindow); // herdr-mods
-    if (k2 === "cmd-shift-e") return this.toggleExportMenu(cx); // herdr-mods: the Export menu
+    if (k2 === "cmd-alt-e") return this.toggleExportMenu(cx); // herdr-mods: the Export menu (⌘⇧E is the layout's Excalidraw tab)
     if (this.exportMenu && (k2 === "escape" || k2 === "cmd-shift-c")) { const scope = this.exportScope; this.exportMenu = null; if (k2 === "cmd-shift-c") this.exportAs("png", cx, { scope: this.selected.size ? scope : "whole", look: this.exportLook, copy: true }); cx.notify(); return; } // herdr-mods
     // herdr-mods: copy, cut and paste are the canvas's while it has the keyboard: stopped here, so Herdr's terminal
     // copy/paste doesn't also act on the agent's prompt
