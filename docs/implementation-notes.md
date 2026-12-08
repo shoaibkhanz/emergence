@@ -700,6 +700,11 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 
 - **What it is.** The Git panel's middle tab, read-only, with no key or forge: the repo of the worktree Changes shows.
   The newest 1,000 commits of every branch, remote branch, tag and worktree HEAD, in `--topo-order`, to 10,000.
+- **Another mod's commit** (`git.goto` `{ repo: a worktree's top, machine, oid: a full ID, at }`, ⌘E's `c:`). The copy
+  you see takes it: the Git window while it's open (the panel under it yields), else the panel, else a window when the
+  layout has no panel. It opens the log with a blank filter on that commit (`openLog`), a frame later, so after any
+  `git.tab` taken in the same draw; each is taken once and cleared a second later, like `git.tab`. A hidden panel
+  doesn't show itself: the sender runs `tabs-plus.prs` first. A value that isn't a repo and a full commit ID is ignored.
 - **Its dividers** (`log-sizes.js`). In a window: the list (224 px until dragged, 160 to 400), the details (320, from
   240 to 560 while the log keeps 400) and the diff under the log (290, from 120 to the window's height less 300); in a
   panel from 1,100 px, the log beside the file (440, or the panel less 842, until dragged; then 320 to the panel less

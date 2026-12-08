@@ -204,7 +204,7 @@ test("a git.goto is used once and cleared a second later; one with a bad oid or 
   goto(ID(2), { at });
   await taken();
   expect(view.tab).toBe("changes");
-  for (const bad of [{ oid: "abc" }, { oid: 7 }, { repo: 7 }, { repo: null }]) {
+  for (const bad of [{ oid: "abc" }, { oid: 7 }, { repo: 7 }, { repo: null }, { repo: "" }]) {
     setSystemTime(Date.now() + 1);
     goto(ID(2), bad);
     await taken();
@@ -220,4 +220,22 @@ test.each([[0], [1]])("a git.goto and a git.tab %i ms newer, together, end on th
   w.saved["git.tab"] = { tab: "prs", at: at + after };
   await taken();
   expect([view.tab, view.log?.picked ?? null]).toEqual(["log", ID(2)]);
+});
+
+test("with the Git window open over the panel, the window takes a git.goto and the panel, under it, doesn't", async () => {
+  await goLog({ window: true, saved: { "pr-review.window": "o1" } }); // this copy is that window (props' overlay o1)
+  stand.herdr.layout = PANEL_HERE;
+  const was = view.tab;
+  goto(ID(2));
+  await taken();
+  expect([was === "log", view.tab, view.log?.picked ?? null]).toEqual([false, "log", ID(2)]);
+});
+
+test("a panel under the Git window leaves a git.goto to the window", async () => {
+  await goLog();
+  await pick("changes");
+  w.saved["pr-review.window"] = "o2";
+  goto(ID(2));
+  await taken();
+  expect(view.tab).toBe("changes");
 });

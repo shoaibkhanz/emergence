@@ -363,7 +363,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     (Settings → Grain, Off to 25%), fixed to the viewport); working and blocked cards are an opaque blend (`lib.js`
     `mix`). Header icon buttons have no box, as in every panel.
 - **Git panel** (`pr-review`): tabs Changes, Git log and Pull requests, on Pull requests at first, then the last one
-  (`git.last`). ⌘⇧R and ⌘⇧G (tabs-plus `gitKey`) open it on Pull requests or Changes, switch to it, or close it.
+  (`git.last`). ⌘⇧R and ⌘⇧G (tabs-plus `gitKey`) open it on Pull requests or Changes, switch to it, or close it if that shows.
   - Changes, read-only, no forge: the focused pane's worktree or one from its picker, its changed files, and
     the pick's diff with find. Reads and limits: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-panels-changes).
   - Git log, read-only, no key or forge: Changes' worktree's repo, the newest 1,000 commits of every ref and
@@ -371,7 +371,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     dirty worktree's HEAD (opens Changes), labels, `bot` on agent commits. Branch (PRs too), Author (With an
     agent), Date, Path, text and Go to; a pick's message, authors, branches and diffs (a merge's Conflicts).
     A window adds refs with "N behind" and conflict marks. Dividers drag. `git.goto` `{repo, machine, oid, at}` picks
-    that commit (the panel, else the window). Looks every 5 s while shown: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-log).
+    a commit for another mod. Looks every 5 s while shown: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-log).
 - **Pull requests** (the Git panel's).
   - GitHub or GitLab, the likelier by origin first (`forgeOrder`: a `github` host → GitHub), else the other (a GitHub
     Enterprise host or ssh alias needn't say "github"); main.js calls `s.api`. The Agents graph runs
@@ -383,7 +383,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     and its uncommitted work); a pick shows now. No compare bar over the diff. ← / → walk Open · Closed · All only
     while ↑ / ↓ walk the PR list, not a PR's files (`lib.js` `tabArrows`). Picks are kept per repo in `pr-review.heads` / `pr-review.bases` (shared).
     The diff runs from the sides' merge-base: the default branch from `origin/<base>` if it can, a picked one as named.
-  - Changed files form a folder tree with +/− and comment counts; one file's diff shows at once; ↑/↓ steps files.
+  - Changed files form a folder tree with +/− and comment counts; one file's diff shows at a time; ↑/↓ steps files.
   - Unified or side by side (the file header's columns button, every copy; panel diffs under 800 px: unified):
     old left, new right, a deletion run paired line for line with the additions after it (`pairRows` in lib.js), blank (`surface`) where a side has none, a 1px divider between.
   - Long lines wrap, up to 50 lines (the header's wrap button, every copy); off, they scroll sideways (trackpad,
@@ -396,17 +396,17 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Reply, edit, delete and resolve threads. Esc steps out. Comment authors are in accent; @mentions (users,
     org/teams, not in code) render as profile links (`mentions` in lib.js).
   - Conversation: "N comments" in the header swaps the changes for the description, comments on the PR itself and
-    reviews with a verdict (chip: Approved, Changes requested, Dismissed) or a note, oldest first, with tag chips and
+    reviews with a verdict (chip: Approved, Changes requested, Dismissed) or a note, oldest first, tag chips, and
     a box that posts a PR comment (`POST repos/<nwo>/issues/<n>/comments`, ⌘↵); a badge shows as its chip. Your
     comments have Edit (tag chips add, change or drop the badge) and Delete, as on a thread
-    (`PATCH`/`DELETE repos/<nwo>/issues/comments/<id>`). ⌘F searches it (author or text; the card tinted, ↵ scrolls to it). It comes with the review threads, in one
+    (`PATCH`/`DELETE repos/<nwo>/issues/comments/<id>`). ⌘F searches it (author or text; the card tinted, ↵ scrolls to it). It comes with the review threads in one
     GraphQL query. Commits and Conversation share the header's slot (`d.pane`); Esc closes either.
   - Live: threads, conversation and diff every 5 s while it shows, the PR list every 30 s (the same notes).
-  - Checks (GitHub, `health.js`): the open PR's `gh pr view` every 30 s (Refresh: at once), by the state chip at the
+  - Checks (GitHub, `health.js`): the open PR's `gh pr view` every 30 s (Refresh: now), by the state chip at the
     diff's head: check, x or spinner, and "Conflicts with <base>". Viewed (`viewed.js`): a file box and tree tick,
     kept on this computer in shared `pr-review.viewed` (50 PRs) until the file's diff changes; "1 of 3 files viewed"
-    in the header. A PR row not from a fork ends with its branch's agents' state. Show in Git log opens the log at
-    the head or says "This branch isn't on this computer." or "This branch here is behind the pull request. Fetch
+    in the header. A PR row not from a fork ends with its branch's agent state. Show in Git log opens the log at
+    the head, or says "This branch isn't on this computer." or "This branch here is behind the pull request. Fetch
     it to see the newest commit." Limits: the same notes.
   - Find (⌘F, or the file header's search button): All files or This file, diff lines and comments, ↵ / ⇧↵ step,
     Esc closes (the same notes).

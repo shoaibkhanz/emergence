@@ -282,10 +282,12 @@ export default class PrReview extends View {
   }
 
   // Another mod naming a commit (git.goto { repo: a worktree's top, machine, oid, at }; ⌘E's c:): the Git log opens on
-  // it, with a blank filter (openLog). The panel takes it, or a window when the layout has no panel; each once, cleared a
-  // second later as git.tab is. openLog runs a frame after this draw, so it's never in one and comes after git.tab's tab.
+  // it, with a blank filter (openLog). The copy you see takes it: the Git window while it's open (the panel under it
+  // yields), else the panel, else a window when the layout has none. Each once, cleared a second later as git.tab is.
+  // openLog runs a frame after this draw, so it's never in one and comes after git.tab's tab.
   takeGoto(cx) {
-    const goto = this.panel || !find(layout(), BLOCK) ? this.request("git.goto", this.gotoAt) : null;
+    const seen = this.panel ? !this.yields() : shared("pr-review.window") === props()?.overlay || !find(layout(), BLOCK);
+    const goto = seen ? this.request("git.goto", this.gotoAt) : null;
     if (!goto) return;
     this.gotoAt = goto.at;
     cx.spawn(async (cx) => {
@@ -293,7 +295,7 @@ export default class PrReview extends View {
       if (shared("git.goto")?.at === goto.at) setShared("git.goto", null);
     });
     const { repo, machine = null, oid } = goto;
-    if (typeof repo !== "string" || typeof oid !== "string" || !FULL_ID.test(oid)) return; // another mod's: never trusted
+    if (typeof repo !== "string" || !repo || typeof oid !== "string" || !FULL_ID.test(oid)) return; // another mod's: never trusted
     cx.spawn(async (cx) => { await cx.sleep(16); this.openLog({ id: { repo, machine } }, { oid }, cx); cx.notify(); });
   }
 
