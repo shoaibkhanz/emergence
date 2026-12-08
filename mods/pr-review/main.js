@@ -11,6 +11,7 @@ import { focused, panes, spaces, theme, settings, props, shared, setShared, open
 import { holder } from "./keyboard.js";
 import { findForge } from "./find-forge.js";
 import { parseDiff, fileTree, TABS, isTab, tabArrows, settle } from "./lib.js";
+import { FULL_ID } from "./log-lib.js";
 import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason, PICKER_ROWS } from "./ui.js";
 import { sameShows, dropParked } from "./places.js";
 import { SAFE_DIFF } from "./changes-lib.js";
@@ -273,10 +274,29 @@ export default class PrReview extends View {
       // Any mod can write a link: a number that isn't a whole number of 1 or more (gh reads text as a URL or a branch) opens no PR, but still shows its repo.
       this.pin = { dir: link.repo, machine: link.machine ?? null, number: Number.isSafeInteger(link.number) && link.number > 0 ? link.number : null, at: link.at, focus: link.focus ?? (f && `${f.machine}|${f.dir}`) };
     }
+    this.takeGoto(cx);
     const [to] = [link && !link.stay && { tab: "prs", at: link.at }, asked].filter((r) => isTab(r?.tab)).sort((a, b) => b.at - a.at);
     if (!to) return;
     this.pickTab(to.tab, cx);
     this.showWorktree(to, cx);
+  }
+
+  // Another mod naming a commit (git.goto { repo: a worktree's top, machine, oid, at }; ⌘E's c:): the Git log opens on
+  // it, with a blank filter (openLog). The copy you see takes it: the Git window while it's open (the panel under it
+  // yields), else the panel, else a window when the layout has none. Each once, cleared a second later as git.tab is.
+  // openLog runs a frame after this draw, so it's never in one and comes after git.tab's tab.
+  takeGoto(cx) {
+    const seen = this.panel ? !this.yields() : shared("pr-review.window") === props()?.overlay || !find(layout(), BLOCK);
+    const goto = seen ? this.request("git.goto", this.gotoAt) : null;
+    if (!goto) return;
+    this.gotoAt = goto.at;
+    cx.spawn(async (cx) => {
+      await cx.sleep(CLEAR_MS);
+      if (shared("git.goto")?.at === goto.at) setShared("git.goto", null);
+    });
+    const { repo, machine = null, oid } = goto;
+    if (typeof repo !== "string" || !repo || typeof oid !== "string" || !FULL_ID.test(oid)) return; // another mod's: never trusted
+    cx.spawn(async (cx) => { await cx.sleep(16); this.openLog({ id: { repo, machine } }, { oid }, cx); cx.notify(); });
   }
 
   // Each draw while it's showing.
