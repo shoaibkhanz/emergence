@@ -87,7 +87,7 @@ export default class Jump extends View {
   init(_props, cx) {
     this.input = InputState.new({ placeholder: "Jump to a space, session or branch…" });
     this.input.on("change", (_e, cx) => { this.sel = null; cx.notify(); });
-    this.input.on("submit", (_e, cx) => { const l = this.list(); this.go(l.rows[selected(l, this.sel)], cx); });
+    this.input.on("submit", (e, cx) => { const l = this.list(); this.go(l.rows[selected(l, this.sel)], cx, e?.secondary === true); }); // ⌘↵: in a window
     this.dialog = holdKeyboard(cx, () => this.input.focus()); // the keyboard goes back where it was when this closes
     tried("jump");
     this.sel = null; // the highlighted row's key (lib rowKey), from ↑/↓; null: jumpRows' pick
@@ -255,13 +255,23 @@ export default class Jump extends View {
     return { rows: all, pick: Math.max(0, all.findIndex((r) => r.kind === "commit")), shown: hits.length, total: c.commits.length, noun: "commits" };
   }
 
-  go(r, cx) {
+  // ctrl-y: a commit's whole ID, or a session's branch; the key line says what was copied until the row or text changes.
+  copy(cx) {
+    const l = this.list(), r = l.rows[selected(l, this.sel)];
+    const text = r?.kind === "commit" ? r.oid : ["tab", "space", "wt"].includes(r?.kind) ? (r.tab ?? r).branch ?? r.wt?.branch : null;
+    if (!text) return;
+    cx.write_to_clipboard(text);
+    this.copied = { key: rowKey(r), query: this.input.value(), text: r.kind === "commit" ? text.slice(0, 7) : text };
+    cx.notify();
+  }
+
+  go(r, cx, window = false) {
     if (!r || r.kind === "label" || r.kind === "repo") return; // a heading only names what's under it
     if (r.kind === "more") { this.expanded.add(r.key); this.sel = null; cx?.notify(); return; }
     this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
     if (r.kind === "commit") { // pr-review's git.goto picks it in the Git log; with no Git panel in the layout, its window opens
       setShared("git.goto", { repo: r.top, machine: r.machine, oid: r.oid, at: Date.now(), ...(r.older ? { start: true } : {}) }); // older: the log starts at it
-      if (!find(layout(), "prs")) run("mod.open", { name: "pr-review" });
+      if (window || !find(layout(), "prs")) run("mod.open", { name: "pr-review" });
       else if (!panelShows("prs")) run("tabs-plus.prs");
       return;
     }
@@ -276,6 +286,7 @@ export default class Jump extends View {
     this.buildOlderOnce(cx);
     this.searchOlderSoon(cx);
     const t = theme(), l = this.list(), { rows } = l, at = selected(l, this.sel), noun = l.noun ?? "spaces";
+    const c = this.copied, copied = c && c.query === this.input.value() && rows[at] && rowKey(rows[at]) === c.key ? c : null;
     if (rows[at] && rowKey(rows[at]) !== this.scrolled) { this.scrolled = rowKey(rows[at]); this.scroll.scroll_to_item(at); } // it follows its row as the list shifts
     const dim = (x) => div().flex_none().text_size(12).text_color(t.dim).child(x);
     const mark = (p) => (p?.icon ? (p.tint ? svg(p.icon).size(14).text_color(t.muted) : image(p.icon).size(14)) : null);
@@ -327,12 +338,13 @@ export default class Jump extends View {
         if (by && !(this.commanded?.by === by && Date.now() - this.commanded.at < MOVE_TWICE_MS)) { this.keyed = { by, at: Date.now() }; this.move(by, cx); }
         if (by) cx.stop_propagation();
         else if (ctrl && e.key === "r") { cx.stop_propagation(); this.restore(cx); }
+        else if (ctrl && e.key === "y") { cx.stop_propagation(); this.copy(cx); }
       })
       .child(h_flex().h(52).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
         .child(svg("mods/workspace-chrome/search.svg").size(16).flex_none().text_color(t.dim))
         .child(Input.new(this.input).id("jump-input").flex_1().h_full().text_size(15).text_color(t.foreground))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(parseQuery(this.input.value()).text.trim() ? `${l.shown} of ${l.total} ${noun}` : `${l.total} ${noun}`))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ or ctrl-j/k · ↵ go · ctrl-r last search"))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(copied ? `Copied ${copied.text}` : "↑↓ · ↵ go · ⌘↵ window · ctrl-y copy · ctrl-r last search"))
         .child(this.dialog.escChip(t)))
       .child(h_flex().flex_none().px(16).py(6).gap(12).items_center().text_size(12).text_color(t.muted) // the prefixes (query.js), as board B1
         .child("Type a prefix for one place:")

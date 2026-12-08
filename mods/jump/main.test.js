@@ -470,3 +470,51 @@ test("no prefix never builds the older commits' file, even when Git has more; ty
   await c.flush();
   expect(c.olderCalls.some(([, a]) => a[1]?.includes?.("emergence-commits"))).toBe(true);
 });
+
+// ---- ⌘↵ opens in a window; ctrl-y copies (spec: as its source) ----
+
+test("⌘↵ on a commit opens the Git window on it, even with the Git panel showing", async () => {
+  const layout = { id: "root", children: [{ id: "panel", hidden: false, children: [{ id: "panel-body", active: "prs", children: [{ id: "prs" }] }] }] };
+  for (const text of ["c:tax", "tax"]) {
+    const c = withCommits(text, { layout });
+    c.draw();
+    await c.release();
+    const l = c.view.list();
+    c.view.sel = rowKey(l.rows.find((r) => r.kind === "commit" && r.oid === ID(2)));
+    submit({ secondary: true }, c.cx);
+    expect(c.writes.filter(([k]) => k === "git.goto").map(([, g]) => g.oid)).toEqual([ID(2)]);
+    expect(c.runs).toEqual([["mod.open", { name: "pr-review" }]]);
+  }
+});
+
+test("⌘↵ on a session goes to it, as ↵ does", async () => {
+  const c = withCommits("s:app");
+  c.draw();
+  submit({ secondary: true }, c.cx);
+  expect(c.runs.map(([k]) => k)).toEqual(["tab.select"]);
+});
+
+test("ctrl-y copies a commit's whole ID, or a session's branch, says so, and keeps ⌘E open", async () => {
+  const c = withCommits("c:tax");
+  c.draw();
+  await c.release();
+  const copied = [], cx = { ...c.cx, write_to_clipboard: (t) => copied.push(t) };
+  c.view.sel = rowKey(c.view.list().rows[1]);
+  c.keys(c.draw())(ctrl("y"), cx);
+  expect(copied).toEqual([ID(2)]);
+  stand.said.length = 0;
+  c.draw();
+  expect(stand.said).toContain(`Copied ${ID(2).slice(0, 7)}`);
+  expect(c.runs).toEqual([]);
+  const s = withCommits("s:app");
+  const sc = { ...s.cx, write_to_clipboard: (t) => copied.push(t) };
+  s.keys(s.draw())(ctrl("y"), sc);
+  expect(copied.at(-1)).toBe("main");
+});
+
+test("the key line names ⌘↵ and ctrl-y", () => {
+  const c = withCommits("");
+  stand.said.length = 0;
+  c.draw();
+  expect(stand.said.some((t) => t.includes("⌘↵ window · ctrl-y copy"))).toBe(true);
+});
