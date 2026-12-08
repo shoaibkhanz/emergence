@@ -9,7 +9,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, prefixRows, SOURCES } from "./query.js";
@@ -71,9 +71,32 @@ export default class Jump extends View {
     this.wts = [];
     this.scroll = ScrollHandle.new();
     cx.spawn(async (cx) => { await cx.sleep(16); this.wts = await worktrees(); cx.notify(); }); // host calls before the first frame never resolve
+    // keys.json "mod:jump" sends ctrl-j/k here as jump:down / jump:up, where the global pane.go would take them first
+    cx.spawn(async (cx) => { for (let c; (c = await nextCommand()) != null;) if (c === "down" || c === "up") this.move(c === "down" ? 1 : -1, cx); }); // Herdr always answers a command; nothing (a test's stand-in) ends it
   }
 
-  async close() { this.dialog.closed(); }
+  // A search left in the box is kept for ctrl-r ("jump.last"), with the row it was on.
+  async close() {
+    const query = this.input.value();
+    if (query.trim()) setShared("jump.last", { query, sel: this.sel });
+    this.dialog.closed();
+  }
+
+  // ↓/↑ and ctrl-j/k: the next row that goes somewhere (lib step), wrapping.
+  move(by, cx) {
+    const { rows, pick } = this.list(), at = selected({ rows, pick }, this.sel);
+    if (rows.length) this.sel = rowKey(rows[step(rows, at, by)]);
+    cx.notify();
+  }
+
+  // ctrl-r: the last search and its row, as they were when Jump last closed. set_value doesn't fire "change".
+  restore(cx) {
+    const last = shared("jump.last");
+    if (!last?.query) return;
+    this.input.set_value(last.query);
+    this.sel = last.sel ?? null;
+    cx.notify();
+  }
 
   // The sessions (a tab each, in space order), then the list (lib jumpRows) and the row ↵ goes to first. ":" alone lists
   // the prefixes (query.js); "s:" searches what Jump has always shown.
@@ -140,18 +163,19 @@ export default class Jump extends View {
       return line(r, on, s ? mark(s.program) : svg(r.wt && !r.wt.main ? "mods/agent-graph/branch.svg" : "mods/workspace-chrome/folder.svg").size(13).text_color(t.dim),
         r.s.name, [r.wt?.branch, r.s.machine], s ? s.on || "" : "", s ? state(s) : r.here ? dim("you're here") : null);
     };
-    const move = (by, cx) => { if (rows.length) this.sel = rowKey(rows[step(rows, at, by)]); cx.stop_propagation(); cx.notify(); };
     return v_flex().id("jump").size_full().bg(t.popover).text_size(13)
-      .on_key_down((e, cx) => {
-        if (e.key === "escape") this.dialog.dismiss();
-        else if (e.key === "down") move(1, cx);
-        else if (e.key === "up") move(-1, cx);
+      .on_key_down((e, cx) => { // ctrl keys read from the modifiers: GPUI spells chords its own way
+        const ctrl = e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
+        if (e.key === "escape") return this.dialog.dismiss();
+        const by = e.key === "down" || (ctrl && e.key === "j") ? 1 : e.key === "up" || (ctrl && e.key === "k") ? -1 : 0;
+        if (by) { cx.stop_propagation(); this.move(by, cx); }
+        else if (ctrl && e.key === "r") { cx.stop_propagation(); this.restore(cx); }
       })
       .child(h_flex().h(52).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
         .child(svg("mods/workspace-chrome/search.svg").size(16).flex_none().text_color(t.dim))
         .child(Input.new(this.input).id("jump-input").flex_1().h_full().text_size(15).text_color(t.foreground))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(this.input.value().trim() ? `${l.shown} of ${l.total} ${l.unit ?? "spaces"}` : `${l.total} spaces`))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ · ↵ go"))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ or ctrl-j/k · ↵ go · ctrl-r last search"))
         .child(this.dialog.escChip(t)))
       .child(h_flex().flex_none().px(16).py(6).gap(12).items_center().text_size(12).text_color(t.muted) // the prefixes (query.js), as board B1
         .child("Type a prefix for one place:")

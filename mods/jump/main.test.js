@@ -44,6 +44,51 @@ test("s: searches as Jump does: s:new still opens Herdr's worktree dialog withou
   expect(enter("s:fix-typo")).toEqual({ said: ["New worktree"], asked: [["worktree", "new", "fix-typo"]] });
 });
 
+// ---- Keys: ctrl-r brings back the last search; ctrl-j/k move ----
+
+const keyHandler = (el) => el.calls.find((c) => c[0] === "on_key_down")[1];
+const ctrl = (key) => ({ key, keystroke: `ctrl-${key}`, modifiers: { control: true, platform: false, alt: false, shift: false, function: false } });
+function open(text, saved) {
+  const writes = [], set = [];
+  stand.herdr = { ...stand.herdr, shared: (k) => (k === "jump.last" ? saved : undefined), setShared: (k, v) => writes.push([k, v]) };
+  stand.input.set_value = (v) => { set.push(v); typed = v; };
+  typed = text;
+  const view = new Jump(), cx = { timer: { after() {} }, spawn() {}, notify() {}, stop_propagation() {} };
+  view.init({}, cx);
+  view.wts = [{ path: "/r/app", key: "app", repo: "app", branch: "main", main: true, machine: null, at: 0 }];
+  return { view, el: view.render(cx), cx, set, last: () => writes.filter(([k]) => k === "jump.last") };
+}
+
+test("ctrl-r brings back the last search and its row", () => {
+  const { view, el, cx, set } = open("", { query: "check", sel: "tab:t1" });
+  keyHandler(el)(ctrl("r"), cx);
+  expect(set).toEqual(["check"]);
+  expect(view.sel).toBe("tab:t1");
+});
+
+test("ctrl-r with nothing saved does nothing", () => {
+  const { el, cx, set } = open("", undefined);
+  expect(() => keyHandler(el)(ctrl("r"), cx)).not.toThrow();
+  expect(set).toEqual([]);
+});
+
+test("closing with a search saves it for ctrl-r; an empty box saves nothing", async () => {
+  const typedOne = open("check");
+  await typedOne.view.close();
+  expect(typedOne.last()).toEqual([["jump.last", { query: "check", sel: null }]]);
+  const empty = open("");
+  await empty.view.close();
+  expect(empty.last()).toEqual([]);
+});
+
+test("ctrl-j and ctrl-k move like ↓ and ↑ when they reach the window", () => {
+  for (const key of ["j", "k"]) {
+    const { view, el, cx } = open("");
+    keyHandler(el)(ctrl(key), cx);
+    expect(view.sel).not.toBe(null); // move() picked a row, as ↓/↑ do
+  }
+});
+
 // ---- Opening it, with real Git (shared/hostile-repo.js) ----
 
 // Opens Jump with a pane in `cwd` -> the worktrees it lists.
