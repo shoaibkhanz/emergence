@@ -40,7 +40,7 @@ import { saveExport, boxOf, groundPaths } from "./export.js"; // herdr-mods: SVG
 import { pathScale, pointerScale } from "./coords.js"; // herdr-mods: shapes in logical px, as Herdr zooms them
 import { holder } from "./keyboard.js";
 import { LibraryView } from "./library-view.js";
-import { readDrawingText, writeText } from "./store.js"; // herdr-mods: drawings up to 8 MB both ways, and a reason when one won't open
+import { readDrawingText, writeText, markSeen } from "./store.js"; // herdr-mods: drawings up to 8 MB both ways, and a reason when one won't open
 import { backdrop as groundLayers, dotsAlpha, grainOpacity } from "./backdrop.js";
 import { cardsOf, alphaHex } from "./ground.js";
 import { copyText, pasted } from "./clipboard.js";
@@ -5090,7 +5090,7 @@ var Excalidraw = class extends View {
       } catch (e4) {
         return this.fail(cx, `${this.file}: ${e4.message}`);
       }
-      this.lastText = text;
+      this.lastText = text; this.seenDue = true; // herdr-mods: stamp it seen once it's on screen (store.js markSeen)
     }
     this.flow = null; // herdr-mods
     this.scene.replaceAllElements(this.doc.elements);
@@ -5141,7 +5141,7 @@ var Excalidraw = class extends View {
     if (this.editing) this.endEdit(cx, { discard: true });
     this.history.record(this.scene.getElementsIncludingDeleted());
     this.doc = doc;
-    this.lastText = text;
+    this.lastText = text; this.seenDue = true; // herdr-mods: stamp it seen once it's on screen (store.js markSeen)
     this.dirty = false;
     this.flow = null; // herdr-mods: flowchart previews go with the replaced scene
     this.scene.replaceAllElements(doc.elements);
@@ -5182,6 +5182,7 @@ var Excalidraw = class extends View {
     if (this.status !== "ready") return;
     if (isDark(theme()) !== this.builtDark) { this.builtDark = isDark(theme()); setDark(this.builtDark); this.rebuild(cx); } // herdr-mods: theme switched
     if (this.fitNext && this.size) { this.fitNext = false; this.fitView(cx); } // herdr-mods: an agent's drawing, or its change, in view
+    if (this.seenDue && this.file && (this.inWindow || (this.panelCopy && panelShown()))) { this.seenDue = false; markSeen(this.file).catch((e4) => console.log(`excalidraw: seen: ${e4?.message ?? e4}`)); } // herdr-mods: seen once shown (library.js unseen)
     const ask = this.inWindow && shared("excalidraw.window"); // herdr-mods: a drawing picked in the library opened from this window
     if (ask?.at > this.seenWindowAsk && ask.file) {
       this.seenWindowAsk = ask.at;
@@ -5199,7 +5200,7 @@ var Excalidraw = class extends View {
     const seq = this.saveAt;
     try {
       await writeText(this.file, text, this.lastText); // herdr-mods: writeTextFile stops at 1 MiB
-      this.lastText = text;
+      this.lastText = text; this.seenDue = true; // herdr-mods: stamp it seen once it's on screen (store.js markSeen)
       if (this.saveAt === seq) this.dirty = false;
       this.saveError = null;
     } catch (e4) {
