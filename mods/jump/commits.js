@@ -7,7 +7,7 @@ export const LIMIT = 1000; // the Git log's first read (pr-review log-live.js LI
 const BLANK = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
 
 // git(args, cwd) -> Promise<{ code, stdout, stderr }>, with READ put in front by the caller.
-// -> { top, commits } or { error }: no repo, or Git's own last word on a log it couldn't read.
+// -> { top, head (HEAD has a commit), heads (worktrees' full IDs), commits } or { error }: no repo, or Git's own last word on a log it couldn't read.
 export async function readCommits(git, cwd) {
   const top = await git(["rev-parse", "--show-toplevel"], cwd);
   if (top.code !== 0 || !top.stdout.trim()) return { error: "No repo here" };
@@ -16,7 +16,7 @@ export async function readCommits(git, cwd) {
   const heads = list.code === 0 ? [...list.stdout.matchAll(/^HEAD (\S+)$/gm)].map((m) => m[1]).filter((id) => FULL_ID.test(id) && !/^0+$/.test(id)) : []; // all zeros: unborn
   const log = await git(["--no-replace-objects", ...logArgs(BLANK, LIMIT, head.code === 0, heads).args], dir);
   if (log.code !== 0) return { error: (log.stderr ?? "").trim().split("\n").filter(Boolean).at(-1) || "Git couldn't read the log" };
-  return { top: dir, commits: parseLog(log.stdout).slice(0, LIMIT) };
+  return { top: dir, head: head.code === 0, heads, commits: parseLog(log.stdout).slice(0, LIMIT) };
 }
 
 export const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);

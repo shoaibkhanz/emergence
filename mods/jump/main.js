@@ -14,7 +14,8 @@ import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, SOURCES } from "./query.js";
 import { previewOf } from "./preview.js";
-import { readCommits, matchCommits, windowed } from "./commits.js";
+import { readCommits, matchCommits, windowed, wordsOf, LIMIT } from "./commits.js";
+import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ } from "./git-read.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
@@ -24,6 +25,8 @@ const ago = (ms) => {
 };
 const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
+const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
+const OLDER_MS = 600000; // the longest a build or search of a huge history may take
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -92,6 +95,9 @@ export default class Jump extends View {
     this.expanded = new Set(); // repos whose unopened worktrees are all shown ("N more" ↵)
     this.wts = [];
     this.commits = null; // c:'s one read (readOnce): null until c: is typed, then { reading } | { top, commits, machine } | { error }
+    this.older = null; // past the newest LIMIT (older.js): null (none, or fewer), { building } | { file, fzf, run } | { error }
+    this.olderHits = null; // the last search: { text, commits } | { text, error }
+    this.olderRun = null; // the text being searched, one at a time; null: none
     this.scroll = ScrollHandle.new();
     cx.spawn(async (cx) => { await cx.sleep(16); this.wts = await worktrees(); cx.notify(); }); // host calls before the first frame never resolve
     // keys.json "mod:jump" sends ctrl-j/k here as jump:down / jump:up, where the global pane.go would take them first
@@ -164,7 +170,48 @@ export default class Jump extends View {
       const got = await readCommits(git, cwd).catch(() => ({ error: "Git couldn't read the log" }));
       this.commits = { ...got, machine };
       cx.notify();
+      if (got.commits?.length === LIMIT) await this.buildOlder(got, machine, cx);
     });
+  }
+
+  // The newest list is full, so there may be more: the whole history's file, in the background (older.js).
+  async buildOlder({ top, head, heads }, machine, cx) {
+    this.older = { building: true };
+    cx.notify();
+    const run = (cmd, args) => exec(cmd, args, { cwd: top, on: machine ?? undefined, timeout: OLDER_MS });
+    const fzf = await findFzf(run), built = await buildIndex(run, { top, head, heads, fzf });
+    this.older = built.error ? { error: built.error } : { file: built.file, fzf, run };
+    cx.notify();
+  }
+
+  // Once typing has paused, the older commits for what's typed (render calls this). One search at a time: when it ends,
+  // the next draw searches the text typed by then, and an answer for other text is never shown (olderRows).
+  searchOlderSoon(cx) {
+    const o = this.older, q = parseQuery(this.input.value()), text = q.text.trim();
+    if (!o?.file || q.source !== "c" || this.olderRun != null || !wordsOf(text).length || this.olderHits?.text === text) return;
+    this.olderRun = text;
+    cx.spawn(async (cx) => {
+      await cx.sleep(OLDER_PAUSE_MS);
+      if (parseQuery(this.input.value()).text.trim() === text) {
+        const recent = new Set(this.commits.commits.map((c) => c.oid));
+        const [one, got] = await Promise.all([findById(o.run, text), searchOlder(o.run, { file: o.file, fzf: o.fzf, typed: text, recent })]);
+        const byId = one && !recent.has(one.oid) && !got.commits?.some((c) => c.oid === one.oid) ? [one] : [];
+        this.olderHits = got.error && !byId.length ? { text, error: got.error } : { text, commits: [...byId, ...(got.commits ?? [])] };
+      }
+      this.olderRun = null;
+      cx.notify();
+    });
+  }
+
+  // The "Older commits" heading and its rows, or one line saying where it's at; none while there's nothing to search.
+  olderRows(text) {
+    const o = this.older, h = this.olderHits, t = text.trim(), say = (line) => [{ kind: "label", text: "Older commits" }, { kind: "label", text: line }];
+    if (!o || !wordsOf(t).length) return [];
+    if (o.error || o.building) return say(o.error ?? "Reading older commits…");
+    if (h?.text !== t) return say("Searching older commits…");
+    if (h.error || !h.commits.length) return say(h.error ?? "No older commits match");
+    const { top, machine } = this.commits;
+    return [{ kind: "label", text: "Older commits" }, ...h.commits.map((c) => ({ ...c, kind: "commit", older: true, top, machine, depth: 0 }))];
   }
 
   // c:'s list: the matches (commits.js), at most SHOWN_COMMITS; else one line saying why there are none.
@@ -176,7 +223,8 @@ export default class Jump extends View {
     const hits = matchCommits(c.commits, text);
     const rows = hits.slice(0, SHOWN_COMMITS).map(({ commit, lit }) => ({ ...commit, kind: "commit", lit, top: c.top, machine: c.machine, depth: 0 }));
     if (hits.length > SHOWN_COMMITS) rows.push({ kind: "label", text: `${hits.length - SHOWN_COMMITS} more: keep typing` });
-    return { rows, pick: 0, shown: hits.length, total: c.commits.length, noun: "commits" };
+    const all = [...rows, ...this.olderRows(text)];
+    return { rows: all, pick: Math.max(0, all.findIndex((r) => r.kind === "commit")), shown: hits.length, total: c.commits.length, noun: "commits" };
   }
 
   go(r, cx) {
@@ -184,7 +232,7 @@ export default class Jump extends View {
     if (r.kind === "more") { this.expanded.add(r.key); this.sel = null; cx?.notify(); return; }
     this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
     if (r.kind === "commit") { // pr-review's git.goto picks it in the Git log; with no Git panel in the layout, its window opens
-      setShared("git.goto", { repo: r.top, machine: r.machine, oid: r.oid, at: Date.now() });
+      setShared("git.goto", { repo: r.top, machine: r.machine, oid: r.oid, at: Date.now(), ...(r.older ? { start: true } : {}) }); // older: the log starts at it
       if (!find(layout(), "prs")) run("mod.open", { name: "pr-review" });
       else if (!panelShows("prs")) run("tabs-plus.prs");
       return;
@@ -197,6 +245,7 @@ export default class Jump extends View {
 
   render(cx) {
     this.readOnce(cx);
+    this.searchOlderSoon(cx);
     const t = theme(), l = this.list(), { rows } = l, at = selected(l, this.sel), noun = l.noun ?? "spaces";
     if (rows[at] && rowKey(rows[at]) !== this.scrolled) { this.scrolled = rowKey(rows[at]); this.scroll.scroll_to_item(at); } // it follows its row as the list shifts
     const dim = (x) => div().flex_none().text_size(12).text_color(t.dim).child(x);

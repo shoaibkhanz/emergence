@@ -170,8 +170,10 @@ const sub = (args) => { let i = 0; while (args[i].startsWith("-")) i += args[i] 
 
 // Jump open on `text`, with the focused pane in `cwd`. Git answers only when release() is called; reads counts the
 // `git log`s. layout: Herdr's layout (null: none).
-function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved, tabPanes } = {}) {
-  const writes = [], runs = [], waiting = [], asked = [];
+// older: answers older.js's calls (sh, for-each-ref, an ID's lookup), maybe as a promise; sleeps: cx.sleep resolves.
+const isOlder = (cmd, args) => cmd === "sh" || args.includes("for-each-ref") || args.includes("-1") || args.some((a) => a.endsWith("^{commit}"));
+function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved, tabPanes, older = () => ({ code: 1, stdout: "" }), sleeps = false } = {}) {
+  const writes = [], runs = [], waiting = [], asked = [], olderCalls = [];
   let reads = 0, open = false;
   const answer = (args, at) => {
     const s = sub(args);
@@ -182,7 +184,8 @@ function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax
     return { code: 1, stdout: "", stderr: "" };
   };
   stand.herdr = { ...stand.herdr, focused: () => ({ tab: "t1", space: "s1", cwd }), layout: () => layout, ...(tabPanes ? { panes: () => tabPanes } : {}),
-    exec: (_cmd, args, o) => (asked.push(args), open ? Promise.resolve(answer(args, o?.cwd)) : new Promise((done) => waiting.push(() => done(answer(args, o?.cwd))))),
+    exec: (cmd, args, o) => (isOlder(cmd, args) ? (olderCalls.push([cmd, args]), Promise.resolve(older(cmd, args)))
+      : (asked.push(args), open ? Promise.resolve(answer(args, o?.cwd)) : new Promise((done) => waiting.push(() => done(answer(args, o?.cwd)))))),
     shared: (k) => (k === "jump.last" ? saved : undefined), setShared: (k, v) => writes.push([k, v]), run: (c, a) => runs.push([c, a]), closeOverlay() {} };
   stand.input.set_value = (v) => { typed = v; };
   typed = text;
@@ -190,8 +193,11 @@ function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax
   const view = new Jump();
   view.init({}, cx);
   tasks.length = 0; // init's own reads wait for a first frame that never comes here
+  if (sleeps) cx.sleep = () => Promise.resolve(); // after init: its worktree scan stays waiting
   const release = async () => { open = true; while (waiting.length || tasks.length) { waiting.splice(0).forEach((go) => go()); await Promise.all(tasks.splice(0)); } };
-  return { view, cx, writes, runs, release, asked, reads: () => reads, draw: () => view.render(cx), keys: (el) => keyHandler(el) };
+  // flush: Git answers from now on, and pending work runs on as far as it can, without waiting for gated answers.
+  const flush = async () => { open = true; waiting.splice(0).forEach((go) => go()); for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); tasks.length = 0; };
+  return { view, cx, writes, runs, release, flush, asked, olderCalls, reads: () => reads, draw: () => view.render(cx), keys: (el) => keyHandler(el) };
 }
 const subjects = (l) => l.rows.map((r) => (r.kind === "commit" ? r.subject : `[${r.text}]`));
 
@@ -272,4 +278,109 @@ test("every Git read c: runs starts with READ, so a repo's own Git settings can'
   await c.release();
   expect(c.asked.length).toBe(4);
   for (const args of c.asked) expect(args.slice(0, READ.length)).toEqual(READ);
+});
+
+// ---- c: past the newest 1,000 (older.js): Older commits, by whole words ----
+
+const US = "\x1f";
+const oline = (n, subject) => [ID(n), "bo", "2020-01-01T10:00:00Z", subject].join(US);
+const thousand = Array.from({ length: 1000 }, (_, i) => record(i + 1, `c ${i}`)).join("");
+const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
+// older.js's calls answered by kind: the fzf check, the refs, the build, each search (by its words), an ID's lookup.
+const olderOf = ({ build = { code: 0, stdout: "/t/a-b.log\n" }, search = () => ({ code: 0, stdout: "" }), byId = null } = {}) => (cmd, args) => {
+  if (cmd === "sh" && args[1] === "command -v fzf") return { code: 0, stdout: "/x/fzf\n" };
+  if (cmd === "git" && args.includes("for-each-ref")) return { code: 0, stdout: `${ID(1)}\n` };
+  if (cmd === "sh" && args[1].includes("emergence-commits")) return typeof build === "function" ? build() : build;
+  if (cmd === "sh") return search(args[3]);
+  if (args.some((a) => a.endsWith("^{commit}"))) return byId ? { code: 0, stdout: `${ID(byId)}\n` } : { code: 1, stdout: "" };
+  return { code: 0, stdout: `${oline(byId, "Old one")}\n` };
+};
+const searches = (c) => c.olderCalls.filter(([cmd, a]) => cmd === "sh" && a[1].includes("--filter")).map(([, a]) => a[3]);
+const tail = (c, n) => subjects(c.view.list()).slice(-n);
+
+test("fewer than 1,000 newest commits: no Older heading, and older.js is never asked", async () => {
+  const c = withCommits("c:tax", { older: olderOf(), sleeps: true });
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  expect([subjects(c.view.list()).includes("[Older commits]"), c.olderCalls.length]).toEqual([false, 0]);
+});
+
+test("1,000 newest: the file is built once in the background, then a paused search lists Older commits under them", async () => {
+  const c = withCommits("c:tax", { log: thousand, sleeps: true, older: olderOf({ search: () => ({ code: 0, stdout: `${oline(5000, "Round tax once")}\n` }) }) });
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  expect(tail(c, 2)).toEqual(["[Older commits]", "Round tax once"]);
+  const l = c.view.list();
+  expect([l.rows[selected(l, null)].subject, searches(c), c.olderCalls.filter(([, a]) => a[1]?.includes?.("emergence-commits")).length]).toEqual(["Round tax once", ["tax"], 1]);
+});
+
+test("while the file builds the heading says so, then 'Searching…', and nothing found says 'No older commits match'", async () => {
+  const built = gate(), found = gate();
+  const c = withCommits("c:tax", { log: thousand, sleeps: true, older: olderOf({ build: () => built.p, search: () => found.p }) });
+  c.draw();
+  await c.flush();
+  c.draw();
+  expect(tail(c, 2)).toEqual(["[Older commits]", "[Reading older commits…]"]);
+  built.open({ code: 0, stdout: "/t/a-b.log\n" });
+  await c.flush();
+  c.draw();
+  await c.flush();
+  expect(tail(c, 2)).toEqual(["[Older commits]", "[Searching older commits…]"]);
+  found.open({ code: 1, stdout: "" });
+  await c.flush();
+  expect(tail(c, 2)).toEqual(["[Older commits]", "[No older commits match]"]);
+});
+
+test("typing during a search starts no second one; when it ends only the latest text runs, and only its answer shows", async () => {
+  const answers = {};
+  const c = withCommits("c:t", { log: thousand, sleeps: true, older: olderOf({ search: (words) => (answers[words] = gate()).p }) });
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  for (const t of ["c:ta", "c:tax"]) { typed = t; c.draw(); await c.flush(); }
+  expect(searches(c)).toEqual(["t"]);
+  answers.t.open({ code: 0, stdout: `${oline(5001, "t one")}\n` });
+  await c.flush();
+  expect(tail(c, 1)).toEqual(["[Searching older commits…]"]); // t's answer is never shown for "tax"
+  c.draw();
+  await c.flush();
+  expect(searches(c)).toEqual(["t", "tax"]);
+  answers.tax.open({ code: 0, stdout: `${oline(5002, "Round tax once")}\n` });
+  await c.flush();
+  expect(tail(c, 2)).toEqual(["[Older commits]", "Round tax once"]);
+});
+
+test("4+ hex finds a commit of any age by its ID, under Older commits", async () => {
+  const c = withCommits("c:abc1", { log: thousand, sleeps: true, older: olderOf({ byId: 0xabc1 }) });
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  expect(tail(c, 2)).toEqual(["[Older commits]", "Old one"]);
+});
+
+test("↵ on an older commit sends git.goto with start: true; on a recent one, without", async () => {
+  const c = withCommits("c:c", { log: thousand, sleeps: true, older: olderOf({ search: () => ({ code: 0, stdout: `${oline(5000, "c old")}\n` }) }) });
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  const { rows } = c.view.list();
+  c.view.go(rows.find((r) => r.older), c.cx);
+  c.view.go(rows.find((r) => r.kind === "commit" && !r.older), c.cx);
+  expect(c.writes.filter(([k]) => k === "git.goto").map(([, g]) => [g.oid, g.start])).toEqual([[ID(5000), true], [ID(1), undefined]]);
+});
+
+test("Git failing to write the file says why under the heading, and the newest list still works", async () => {
+  const c = withCommits("c:c", { log: thousand, sleeps: true, older: olderOf({ build: { code: 128, stdout: "", stderr: "fatal: bad object HEAD\n" } }) });
+  c.draw();
+  await c.flush();
+  c.draw();
+  expect(tail(c, 2)).toEqual(["[Older commits]", "[fatal: bad object HEAD]"]);
+  expect(subjects(c.view.list())[0]).toBe("c 0");
 });

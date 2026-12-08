@@ -36,6 +36,7 @@ test("readCommits: the top, then worktrees and HEAD, then the Git log's own git 
   const { git, calls } = fakeGit({ top: "/r/app\n", worktrees: PORCELAIN, head: `${ID(1)}\n`, log: record(1, "Fix the tax") + record(2, "Start") });
   const got = await readCommits(git, "/r/app/src");
   expect([got.top, got.commits.map((c) => c.subject)]).toEqual(["/r/app", ["Fix the tax", "Start"]]);
+  expect([got.head, got.heads]).toEqual([true, [ID(1), ID(9)]]); // what older.js buildIndex reads the same revisions from
   expect(calls[0]).toEqual([["rev-parse", "--show-toplevel"], "/r/app/src"]);
   expect(calls.slice(1, 3).map(([a, cwd]) => [a[0] === "worktree" ? "worktrees" : "head", cwd]).sort()).toEqual([["head", "/r/app"], ["worktrees", "/r/app"]]);
   const [args, cwd] = calls[3];
@@ -46,7 +47,7 @@ test("readCommits: the top, then worktrees and HEAD, then the Git log's own git 
 test("readCommits: no repo, a repo with no commits, and a log Git can't read each say so plainly", async () => {
   expect(await readCommits(fakeGit({}).git, "/tmp")).toEqual({ error: "No repo here" });
   const empty = await readCommits(fakeGit({ top: "/r/new\n", worktrees: "worktree /r/new\nbranch refs/heads/main\n\n", log: "" }).git, "/r/new");
-  expect(empty).toEqual({ top: "/r/new", commits: [] });
+  expect(empty).toEqual({ top: "/r/new", head: false, heads: [], commits: [] });
   const broken = await readCommits(fakeGit({ top: "/r/app\n", worktrees: PORCELAIN, head: `${ID(1)}\n`, log: { code: 128, stdout: "", stderr: "warning: x\nfatal: bad object\n" } }).git, "/r/app");
   expect(broken).toEqual({ error: "fatal: bad object" });
 });
@@ -100,7 +101,7 @@ test("c: with real Git: a repo with no commits says none; an unborn worktree doe
     const git = async (args, cwd) => { const r = sh(cwd, ...READ, ...args); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }; };
     const empty = join(root, "empty"), app = join(root, "app");
     sh(root, "init", "-q", empty);
-    expect(await readCommits(git, empty)).toEqual({ top: empty, commits: [] });
+    expect(await readCommits(git, empty)).toEqual({ top: empty, head: false, heads: [], commits: [] });
     sh(root, "init", "-q", app);
     sh(app, "commit", "-q", "--allow-empty", "-m", "Fix the tax");
     sh(app, "worktree", "add", "-q", "--orphan", "-b", "fresh", join(root, "fresh"));
