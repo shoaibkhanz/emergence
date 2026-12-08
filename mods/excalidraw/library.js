@@ -52,8 +52,9 @@ export function seenTarget(path, dir) {
 }
 // The scan's entry over the index's current one (read again at write time). The scan read the index earlier, so a
 // seen mark written meanwhile (markSeen) wins over the scan's copy; the index's other fields give way to the scan's.
+// Unchanged entries skip observe, so this is where they get their first seen mark.
 export function mergeScanned(current, scanned) {
-  const seenSum = current?.seenSum !== undefined ? current.seenSum : scanned.seenSum;
+  const seenSum = current?.seenSum !== undefined ? current.seenSum : scanned.seenSum !== undefined ? scanned.seenSum : scanned.sum ?? null; // no mark anywhere: an entry from before seen marks, seen as it is
   return { ...current, ...scanned, seenSum, deleted: null };
 }
 // When a drawing last changed: its file's time, or when the mod noticed for entries from before `modified`.

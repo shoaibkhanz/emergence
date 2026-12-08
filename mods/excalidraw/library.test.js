@@ -172,4 +172,6 @@ test("mergeScanned: a seen mark written while the scan ran survives it", () => {
   expect(mergeScanned({ sum: "1:100", seenSum: "2:200", pinned: true }, scanned)).toMatchObject({ sum: "2:200", seenSum: "2:200", pinned: true, deleted: null });
   expect(mergeScanned(undefined, { ...scanned, seenSum: null }).seenSum).toBe(null); // new to the index: unseen
   expect(mergeScanned({ sum: "1:100" }, scanned).seenSum).toBe("1:100"); // no mark yet: the scan's (migration)
+  const unchanged = { sum: "1:100", title: "t", modified: 1 }; // the scan's fast path: the old entry, no seenSum
+  expect(mergeScanned(unchanged, unchanged).seenSum).toBe("1:100"); // migrated on the first scan, not at the next change
 });
