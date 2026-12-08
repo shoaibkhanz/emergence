@@ -13,6 +13,7 @@ import { agents, spaces, panes, focused, exec, run, theme, props, shared, setSha
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, prefixRows, SOURCES } from "./query.js";
+import { previewOf } from "./preview.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
 const ago = (ms) => {
@@ -156,8 +157,21 @@ export default class Jump extends View {
         .child("Type a prefix for one place:")
         .children([...SOURCES.map((p) => [`${p.key}:`, p.label]), [":", "list"]].map(([k, what]) => h_flex().gap(5).items_center()
           .child(div().px(5).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.foreground).child(k)).child(what))))
-      .child(v_flex().id("jump-list").flex_1().min_h(0).py(6).overflow_y_scrollbar().track_scroll(this.scroll)
-        .children(rows.map((r, i) => div().id(`jump-${i}`).on_click((_e, cx) => this.go(r, cx)).child(row(r, i))))
-        .when(!rows.length, (x) => x.child(div().p(16).text_center().text_size(13).text_color(t.muted).child("Nothing matches."))));
+      .child(h_flex().flex_1().min_h(0).items_start().gap(12).pr(16).pb(12)
+        .child(v_flex().id("jump-list").w(400).flex_none().h_full().py(6).overflow_y_scrollbar().track_scroll(this.scroll)
+          .children(rows.map((r, i) => div().id(`jump-${i}`).on_click((_e, cx) => this.go(r, cx)).child(row(r, i))))
+          .when(!rows.length, (x) => x.child(div().p(16).text_center().text_size(13).text_color(t.muted).child("Nothing matches."))))
+        .child(this.preview(t, rows[at])));
+  }
+
+  // The pane beside the list (preview.js): the highlighted row's title, a few lines, and what ↵ does.
+  preview(t, r) {
+    const p = previewOf(r, { ago, tilde });
+    return v_flex().id("jump-preview").flex_1().min_w(0).h_full().mt(6).p(12).gap(6).rounded(8).border_1().border_color(t.border)
+      .when(Boolean(p), (x) => x
+        .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(p?.title ?? ""))
+        .children((p?.lines ?? []).map((line) => div().text_size(12).text_color(t.muted).truncate().child(line)))
+        .child(div().flex_1())
+        .child(div().text_size(12).text_color(t.dim).child(p?.action ?? "")));
   }
 }
