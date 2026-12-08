@@ -430,7 +430,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Theme: a dark theme draws on black, panels in the theme's colours, every colour through Excalidraw's dark-mode
     filter (`theme.js`: invert 93%, hue-rotate 180°; files keep their own colours); a light theme draws on white in
     Excalidraw's own light panels. A theme switch rebuilds the canvas.
-  - Bottom right, a card: **All drawings ⌘O** (also `mod.open:excalidraw`, "Open…") and, in the panel, **Full size**: the
+  - Bottom right, a card: **Drawings ⌘O** (also `mod.open:excalidraw`), **Export ▾** (⌘⇧E), in the panel **⤢**: the
     drawing in an 0.92 × 0.88 window (`open.js` openWindow, key `excalidraw-big`) with the house title row and Esc chip;
     Esc closes it once nothing is selected. Pinch and ⌘-scroll zoom about the pointer; zoom, scroll and the redrawn
     layers change in one step (at most one redraw per 40 ms, the steps in between folded in), so nothing flickers.

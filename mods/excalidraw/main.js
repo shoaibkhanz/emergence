@@ -5522,6 +5522,7 @@ var Excalidraw = class extends View {
   // shapes are selected); scope and look stay for this copy's session.
   toggleExportMenu(cx) {
     if (this.exportMenu || !this.file) { this.exportMenu = null; cx.notify(); return; }
+    this.focus.focus(); // Esc and ⌘⇧C reach the menu after a click on Export ▾
     try {
       const t = theme(), background = canvasColor(t), map = this.map(), all = this.elements();
       const size = (els) => { const { width, height } = boxOf(exportItems(els, map, background)); return pngSize(width, height); };
@@ -5543,13 +5544,13 @@ var Excalidraw = class extends View {
   }
   statusBar(t) {
     const state = this.editing ? "Editing text \xB7 Esc to finish" : this.saveError ? `Save failed: ${this.saveError}` : this.saving ? "Saving\u2026" : this.dirty ? "Unsaved" : this.lastText == null ? "New file" : "Saved";
+    const w = (this.size?.width ?? 800) / this.herdrZoom(), narrow = w < 460, room = w - (narrow ? 290 : 430); // herdr-mods: logical px; the card takes ~220 of it
     return div2().absolute().bottom(8).left(8).flex().gap(6).items_center().text_size(12).text_color(t.muted).children([
       this.button("zoom-out", "\u2212", false, t, (cx) => this.zoomBy(1 / 1.2, null, cx)),
-      this.button("zoom-reset", `${Math.round(this.vz * 100)}%`, false, t, (cx) => this.setZoom(1, null, cx)),
+      ...(narrow ? [] : [this.button("zoom-reset", `${Math.round(this.vz * 100)}%`, false, t, (cx) => this.setZoom(1, null, cx))]), // herdr-mods: a narrow panel keeps − + and the card
       this.button("zoom-in", "+", false, t, (cx) => this.zoomBy(1.2, null, cx)),
-      this.button("undo", "\u21B6", false, t, (cx) => this.undo(cx)),
-      this.button("redo", "\u21B7", false, t, (cx) => this.redo(cx)),
-      div2().min_w(0).max_w(Math.max(60, (this.size?.width ?? 800) - 380)).truncate().child(`${basename(this.file)} \xB7 ${state}`) // herdr-mods: Open… is the card's Drawings; the name gives way before the card
+      ...(narrow ? [] : [this.button("undo", "\u21B6", false, t, (cx) => this.undo(cx)), this.button("redo", "\u21B7", false, t, (cx) => this.redo(cx))]), // herdr-mods: ⌘Z still undoes
+      ...(room < 48 ? [] : [div2().min_w(0).max_w(room).truncate().child(`${basename(this.file)} \xB7 ${state}`)]) // herdr-mods: Open… is the card's Drawings; the name gives way before the card
 
     ]);
   }
