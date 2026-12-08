@@ -6,10 +6,10 @@
 // repos, ⌘⌫ moves it to the trash (back for 30 days); Esc closes. Herdr's global ⌘P / ⌘D are left alone.
 
 import { div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder, readTextFile } from "herdr";
 import { search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen } from "./library.js";
-import { listRows, tabCounts, step, openName, chosen, nextAfter } from "./library-list.js";
+import { listRows, tabCounts, step, openName, chosen, nextAfter, rowKey, rowSize, rowIndex } from "./library-list.js";
 import { drawingPane, trashPane, picker } from "./library-pane.js";
 import { dir, scan, readIndex, setEntry, trash, restore, deleteForever, duplicate, create, repoOf } from "./store.js";
 import { showInPanel, openWindow } from "./open.js";
@@ -24,6 +24,7 @@ export class LibraryView {
     this.selected = null; // the selected drawing's name (library-list.js keep)
     this.olderOpen = false;
     this.openNow = null; // the drawing open in the panel (open.json)
+    this.scroll = VirtualListScrollHandle.new(); // the list draws only the rows in view, so 300 drawings cost what 15 do
     this.entries = [];
     this.focus = cx.focus_handle();
     this.focus.focus();
@@ -74,6 +75,16 @@ export class LibraryView {
     if (this.renaming) this.commitRename(cx);
     this.picking = null;
     this.selected = name;
+  }
+  // A click on the list, by row key (library-list.js rowKey): the Older row folds or unfolds; a drawing is selected, and
+  // a second click on it within 400 ms opens it (the list reports no click count).
+  clickRow(key, cx) {
+    if (key === "h:older") { this.olderOpen = !this.olderOpen; return cx.notify(); }
+    if (!key.startsWith("d:")) return;
+    const name = key.slice(2), now = Date.now(), twice = this.lastClick?.name === name && now - this.lastClick.at < 400;
+    this.lastClick = { name, at: now };
+    if (this.selected !== name) this.select(name, cx);
+    if (twice) this.submit(cx); else cx.notify();
   }
   setTab(tab, cx) { this.select(null, cx); this.tab = tab; cx.notify(); }
 
@@ -151,7 +162,7 @@ export class LibraryView {
       return cx.notify();
     }
     if (k === "escape") return this.close();
-    if (k === "down" || k === "up") this.select(row ? step(rows, row.name, k === "down" ? 1 : -1) : chosen(rows, null), cx); // none selected (it went): the first
+    if (k === "down" || k === "up") { this.select(row ? step(rows, row.name, k === "down" ? 1 : -1) : chosen(rows, null), cx); const at = rowIndex(rows, this.selected); if (at >= 0) this.scroll.scroll_to_item(at); } // none selected (it went): the first; the keyboard's row stays in view
     else if (k === "enter" && this.tab === "trash") return this.act(row, "restore", cx);
     else if (k === "cmd-backspace" && this.tab === "trash") return this.act(row, "forever", cx);
     else if (k === "enter") return this.open(row, cx);
@@ -172,7 +183,7 @@ export class LibraryView {
       .on_click((_e, cx) => this.setTab(tab, cx)).child(label).when(n > 0, (el) => el.child(div().text_color(t.dim).child(String(n))));
     const header = (h) => h.folded || h.key === "older"
       ? h_flex().id(`group-${h.key}`).h(ROW).flex_none().px(8).gap(6).items_center().rounded(5).cursor_pointer().text_size(12).text_color(t.muted).hover((st) => st.bg(t.hover))
-        .on_click((_e, cx) => { this.olderOpen = !this.olderOpen; cx.notify(); }).child(h.folded ? "\u25B8" : "\u25BE").child(`${h.label} \u00B7 ${h.count}`)
+        .child(h.folded ? "\u25B8" : "\u25BE").child(`${h.label} \u00B7 ${h.count}`)
       : div().h(24).flex_none().px(8).flex().items_end().pb(4).text_size(11).text_color(t.muted).child(h.label);
     const marks = (r) => div().w(10).h(10).flex_none().flex().items_center().justify_center().rounded_full()
       .when(r.name === this.openNow, (el) => el.border(1).border_color(t.muted))
@@ -181,7 +192,6 @@ export class LibraryView {
       const on = r.name === row?.name;
       return h_flex().id(`row-${r.name}`).h(ROW).flex_none().px(8).gap(8).items_center().rounded(5).cursor_pointer()
         .when(on, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
-        .on_click((e, cx) => { if (this.selected !== r.name) this.select(r.name, cx); if (e.click_count >= 2) this.submit(cx); else cx.notify(); })
         .child(marks(r))
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(this.tab === "trash" ? t.muted : t.foreground).child(`${r.pinned ? "\u2605 " : ""}${r.title}`))
         .when(r.repos.length > 0 && this.tab !== "repo", (el) => el.child(div().max_w(96).truncate().text_size(12).text_color(t.dim).child(repoName(r.repos[0].key))))
@@ -209,9 +219,12 @@ export class LibraryView {
         .when(!!this.repo, (el) => el.child(segment("repo", "This repo", counts.repo)))
         .child(segment("unfiled", "Unfiled", counts.unfiled)).child(segment("pinned", "Pinned", counts.pinned)).child(segment("trash", "Trash", counts.trash)))
       .child(h_flex().flex_1().min_h(0).gap(16).items_start()
-        .child(v_flex().id("library-list").w(LIST_W).flex_none().h_full().overflow_y_scroll().gap(1)
-          .when(!rows.length, (el) => el.child(div().py(24).px(8).text_size(13).text_color(t.dim).child(empty)))
-          .children(rows.map((r) => (r.kind === "header" ? header(r) : drawingRow(r.entry)))))
+        .child(!rows.length ? div().w(LIST_W).flex_none().py(24).px(8).text_size(13).text_color(t.dim).child(empty)
+          : div().relative().w(LIST_W).flex_none().h_full()
+            .child(v_virtual_list("library-list", rows.length, rows.map(rowSize), (i) => rowKey(rows[i]),
+              ({ start, end }) => rows.slice(start, end).map((r) => (r.kind === "header" ? header(r) : drawingRow(r.entry)))).size_full().track_scroll(this.scroll)
+              .on_item_click((key, cx) => this.clickRow(key, cx))) // rows can't take their own clicks in a virtual list
+            .child(Scrollbar.vertical("library-list").absolute().inset_0()))
         .child(row ? (this.tab === "trash" ? trashPane(this, t, row, now) : drawingPane(this, t, row, now)) : div().flex_1()))
       .child(div().text_size(12).text_color(t.dim).truncate().child(this.tab === "trash" ? "\u2191/\u2193 select \u00B7 \u21B5 restore \u00B7 \u2318\u232B delete forever (press twice)"
         : "\u2191/\u2193 select \u00B7 \u21B5 open \u00B7 \u2318S pin \u00B7 \u2318R rename \u00B7 \u2318K file under \u00B7 \u2318\u232B trash"));

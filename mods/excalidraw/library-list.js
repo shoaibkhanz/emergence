@@ -61,3 +61,8 @@ export function nextAfter(rows, name) {
   const all = names(rows), i = all.indexOf(name);
   return i < 0 ? null : all[i + 1] ?? all[i - 1] ?? null;
 }
+
+// For the virtual list: each row's key (a drawing's is its name), its height, and where a drawing sits.
+export const rowKey = (r) => (r.kind === "header" ? `h:${r.key}` : `d:${r.entry.name}`);
+export const rowSize = (r) => (r.kind === "header" && !r.folded && r.key !== "older" ? 24 : 28);
+export const rowIndex = (rows, name) => rows.findIndex((r) => r.kind === "drawing" && r.entry.name === name);
