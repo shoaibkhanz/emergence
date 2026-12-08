@@ -85,3 +85,37 @@ test("c: in a repo's committed Git folder runs none of its programs: Git refuses
     expect(got).toEqual({ error: "No repo here" });
   }
 }, 30000);
+
+// With real Git, an unborn HEAD shows in `git worktree list --porcelain` as all zeros: never a head to read from.
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gitEnv } from "../../shared/hostile-repo.js";
+
+test("c: with real Git: a repo with no commits says none; an unborn worktree doesn't stop the rest being read", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "jump-commits-")));
+  try {
+    const env = { ...gitEnv(root), GIT_AUTHOR_NAME: "ann", GIT_AUTHOR_EMAIL: "a@x", GIT_COMMITTER_NAME: "ann", GIT_COMMITTER_EMAIL: "a@x" };
+    const sh = (cwd, ...args) => Bun.spawnSync(["git", ...args], { cwd, env });
+    const git = async (args, cwd) => { const r = sh(cwd, ...READ, ...args); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }; };
+    const empty = join(root, "empty"), app = join(root, "app");
+    sh(root, "init", "-q", empty);
+    expect(await readCommits(git, empty)).toEqual({ top: empty, commits: [] });
+    sh(root, "init", "-q", app);
+    sh(app, "commit", "-q", "--allow-empty", "-m", "Fix the tax");
+    sh(app, "worktree", "add", "-q", "--orphan", "-b", "fresh", join(root, "fresh"));
+    expect((await readCommits(git, app)).commits?.map((c) => c.subject)).toEqual(["Fix the tax"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("windowed: a match late in a long subject is drawn from just before it, after an ellipsis, still lit", async () => {
+  const { windowed } = await import("./commits.js");
+  const subject = "feat: Jump reads the Git log's newest 1,000 commits and matches them";
+  const [{ lit }] = matchCommits([C(`d${"3".repeat(39)}`, subject)], "matches");
+  const w = windowed(subject, lit);
+  expect(w.text.startsWith("…")).toBe(true);
+  expect(w.lit.map((i) => w.text[i]).join("")).toBe("matches");
+  expect(windowed("Fix the tax", [8, 9, 10])).toEqual({ text: "Fix the tax", lit: [8, 9, 10] });
+});

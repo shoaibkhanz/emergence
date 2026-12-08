@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { stand, colors } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
 import { rowKey, selected } from "./lib.js";
+import { READ } from "./git-read.js";
 const { default: Jump } = await import("./main.js");
 
 const opened = [], space = { id: "s1", name: "app", folder: "/r/app", machine: null, tabs: [{ id: "t1", name: "app" }] };
@@ -169,19 +170,19 @@ const sub = (args) => { let i = 0; while (args[i].startsWith("-")) i += args[i] 
 
 // Jump open on `text`, with the focused pane in `cwd`. Git answers only when release() is called; reads counts the
 // `git log`s. layout: Herdr's layout (null: none).
-function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved } = {}) {
-  const writes = [], runs = [], waiting = [];
+function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved, tabPanes } = {}) {
+  const writes = [], runs = [], waiting = [], asked = [];
   let reads = 0, open = false;
-  const answer = (args) => {
+  const answer = (args, at) => {
     const s = sub(args);
-    if (s === "rev-parse" && args.includes("--show-toplevel")) return cwd === "/r/app" ? { code: 0, stdout: "/r/app\n" } : { code: 128, stdout: "", stderr: "fatal: not a git repository" };
+    if (s === "rev-parse" && args.includes("--show-toplevel")) return at?.startsWith("/r/app") ? { code: 0, stdout: "/r/app\n" } : { code: 128, stdout: "", stderr: "fatal: not a git repository" };
     if (s === "rev-parse") return { code: 0, stdout: `${ID(1)}\n` };
     if (s === "worktree") return { code: 0, stdout: `worktree /r/app\nHEAD ${ID(1)}\n\n` };
     if (s === "log") { reads++; return { code: 0, stdout: log, stderr: "" }; }
     return { code: 1, stdout: "", stderr: "" };
   };
-  stand.herdr = { ...stand.herdr, focused: () => ({ tab: "t1", space: "s1", cwd }), layout: () => layout,
-    exec: (_cmd, args) => (open ? Promise.resolve(answer(args)) : new Promise((done) => waiting.push(() => done(answer(args))))),
+  stand.herdr = { ...stand.herdr, focused: () => ({ tab: "t1", space: "s1", cwd }), layout: () => layout, ...(tabPanes ? { panes: () => tabPanes } : {}),
+    exec: (_cmd, args, o) => (asked.push(args), open ? Promise.resolve(answer(args, o?.cwd)) : new Promise((done) => waiting.push(() => done(answer(args, o?.cwd))))),
     shared: (k) => (k === "jump.last" ? saved : undefined), setShared: (k, v) => writes.push([k, v]), run: (c, a) => runs.push([c, a]), closeOverlay() {} };
   stand.input.set_value = (v) => { typed = v; };
   typed = text;
@@ -190,7 +191,7 @@ function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax
   view.init({}, cx);
   tasks.length = 0; // init's own reads wait for a first frame that never comes here
   const release = async () => { open = true; while (waiting.length || tasks.length) { waiting.splice(0).forEach((go) => go()); await Promise.all(tasks.splice(0)); } };
-  return { view, cx, writes, runs, release, reads: () => reads, draw: () => view.render(cx), keys: (el) => keyHandler(el) };
+  return { view, cx, writes, runs, release, asked, reads: () => reads, draw: () => view.render(cx), keys: (el) => keyHandler(el) };
 }
 const subjects = (l) => l.rows.map((r) => (r.kind === "commit" ? r.subject : `[${r.text}]`));
 
@@ -236,9 +237,13 @@ test("more than 200 matches draw 200, then say how many more", async () => {
   expect([rows.length, rows.filter((r) => r.kind === "commit").length, rows.at(-1).text]).toEqual([201, 200, "50 more: keep typing"]);
 });
 
-test("c: with no repo under the focused pane says so", async () => {
-  for (const cwd of ["/tmp", null]) {
-    const c = withCommits("c:", { cwd });
+test("c: with a panel focused reads the tab's terminal's repo; no repo there, or no terminal, says so", async () => {
+  const fromTab = withCommits("c:", { cwd: null });
+  fromTab.draw();
+  await fromTab.release();
+  expect(subjects(fromTab.view.list())).toEqual(["Fix the tax", "Add tax rounding"]);
+  for (const [cwd, tabPanes] of [["/tmp", undefined], [null, [{ tab: "t1", terminal: null, cwd: null }]]]) {
+    const c = withCommits("c:", { cwd, tabPanes });
     c.draw();
     await c.release();
     expect(subjects(c.view.list())).toEqual(["[No repo here]"]);
@@ -259,4 +264,12 @@ test("↵ on a commit names it to the Git log, shows the Git panel or window as 
     expect([key, goto.repo, goto.machine, goto.oid, goto.at >= before]).toEqual(["git.goto", "/r/app", null, ID(2), true]);
     expect(c.runs).toEqual(ran);
   }
+});
+
+test("every Git read c: runs starts with READ, so a repo's own Git settings can't run a program", async () => {
+  const c = withCommits("c:");
+  c.draw();
+  await c.release();
+  expect(c.asked.length).toBe(4);
+  for (const args of c.asked) expect(args.slice(0, READ.length)).toEqual(READ);
 });

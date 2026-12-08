@@ -14,7 +14,7 @@ import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, SOURCES } from "./query.js";
 import { previewOf } from "./preview.js";
-import { readCommits, matchCommits } from "./commits.js";
+import { readCommits, matchCommits, windowed } from "./commits.js";
 import { READ } from "./git-read.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
@@ -35,8 +35,8 @@ function find(node, id) {
 }
 const panelShows = (block) => { const p = find(layout(), "panel"); return !!p && !p.hidden && find(p, "panel-body")?.active === block; };
 // A subject as runs of [text, lit], lit: the letters c: matched (commits.js matchCommits).
-function runsOf(subject, lit) {
-  const on = new Set(lit), runs = [];
+function runsOf(full, fullLit) {
+  const { text: subject, lit } = windowed(full, fullLit), on = new Set(lit), runs = [];
   for (let i = 0; i < subject.length; i++) {
     if (runs.length && runs.at(-1)[1] === on.has(i)) runs.at(-1)[0] += subject[i];
     else runs.push([subject[i], on.has(i)]);
@@ -156,11 +156,12 @@ export default class Jump extends View {
   readOnce(cx) {
     if (this.commits || parseQuery(this.input.value()).source !== "c") return;
     const f = focused(), machine = spaces().find((s) => s.id === f?.space)?.machine ?? null;
-    if (!f?.cwd) { this.commits = { error: "No repo here" }; return; }
+    const cwd = f?.cwd ?? panes().find((p) => p.tab === f?.tab && p.terminal && p.cwd)?.cwd; // a panel has the keyboard: the tab's terminal
+    if (!cwd) { this.commits = { error: "No repo here" }; return; }
     this.commits = { reading: true };
     const git = (args, cwd) => exec("git", [...READ, ...args], { cwd, on: machine ?? undefined }).catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
     cx.spawn(async (cx) => {
-      const got = await readCommits(git, f.cwd).catch(() => ({ error: "Git couldn't read the log" }));
+      const got = await readCommits(git, cwd).catch(() => ({ error: "Git couldn't read the log" }));
       this.commits = { ...got, machine };
       cx.notify();
     });

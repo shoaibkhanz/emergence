@@ -13,7 +13,7 @@ export async function readCommits(git, cwd) {
   if (top.code !== 0 || !top.stdout.trim()) return { error: "No repo here" };
   const dir = top.stdout.replace(/\n$/, "");
   const [list, head] = await Promise.all([git(["worktree", "list", "--porcelain"], dir), git(["rev-parse", "--verify", "-q", "HEAD"], dir)]);
-  const heads = list.code === 0 ? [...list.stdout.matchAll(/^HEAD (\S+)$/gm)].map((m) => m[1]).filter((id) => FULL_ID.test(id)) : [];
+  const heads = list.code === 0 ? [...list.stdout.matchAll(/^HEAD (\S+)$/gm)].map((m) => m[1]).filter((id) => FULL_ID.test(id) && !/^0+$/.test(id)) : []; // all zeros: unborn
   const log = await git(["--no-replace-objects", ...logArgs(BLANK, LIMIT, head.code === 0, heads).args], dir);
   if (log.code !== 0) return { error: (log.stderr ?? "").trim().split("\n").filter(Boolean).at(-1) || "Git couldn't read the log" };
   return { top: dir, commits: parseLog(log.stdout).slice(0, LIMIT) };
@@ -66,4 +66,13 @@ export function matchCommits(commits, typed) {
     if (hit) tiers[hit.tier].push({ commit, lit: hit.lit });
   }
   return tiers.flat();
+}
+
+const LIT_FROM = 24, LIT_LEAD = 12; // ~38 characters fit a row's subject: a first lit letter past 24 starts it 12 before
+// The subject as a row draws it: when the first lit letter is far in, from LIT_LEAD before it after "…", lit moved along.
+export function windowed(subject, lit) {
+  const first = lit.length ? Math.min(...lit) : 0;
+  if (first <= LIT_FROM) return { text: subject, lit };
+  const from = first - LIT_LEAD;
+  return { text: `…${subject.slice(from)}`, lit: lit.map((i) => i - from + 1) };
 }
