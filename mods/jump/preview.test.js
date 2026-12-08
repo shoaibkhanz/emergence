@@ -31,3 +31,10 @@ test("previewOf: a worktree, new worktree, and headings", () => {
   expect(previewOf({ kind: "label", text: "Recent" }, h)).toBe(null);
   expect(previewOf(undefined, h)).toBe(null);
 });
+
+test("previewOf: a commit says its short ID and author, when, and its branches and tags", () => {
+  const commit = { kind: "commit", oid: "a1b2c3d4e5".padEnd(40, "0"), subject: "Fix the tax", author: "ann", at: "2026-12-01T10:00:00Z",
+    refs: [{ kind: "head", name: "HEAD" }, { kind: "branch", name: "main" }, { kind: "tag", name: "v0.4.7" }, { kind: "remote", name: "origin/main" }] };
+  expect(previewOf(commit, h)).toEqual({ title: "Fix the tax", lines: ["a1b2c3d · ann", "4m", "main, v0.4.7, origin/main"], action: "↵ open in the Git log" });
+  expect(previewOf({ ...commit, refs: [] }, h).lines).toEqual(["a1b2c3d · ann", "4m"]);
+});

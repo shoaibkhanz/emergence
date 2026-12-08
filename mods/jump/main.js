@@ -9,11 +9,13 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand, layout } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, SOURCES } from "./query.js";
 import { previewOf } from "./preview.js";
+import { readCommits, matchCommits } from "./commits.js";
+import { READ } from "./git-read.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
 const ago = (ms) => {
@@ -21,6 +23,26 @@ const ago = (ms) => {
   return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 };
 const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
+const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
+
+function find(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = find(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+const panelShows = (block) => { const p = find(layout(), "panel"); return !!p && !p.hidden && find(p, "panel-body")?.active === block; };
+// A subject as runs of [text, lit], lit: the letters c: matched (commits.js matchCommits).
+function runsOf(subject, lit) {
+  const on = new Set(lit), runs = [];
+  for (let i = 0; i < subject.length; i++) {
+    if (runs.length && runs.at(-1)[1] === on.has(i)) runs.at(-1)[0] += subject[i];
+    else runs.push([subject[i], on.has(i)]);
+  }
+  return runs;
+}
 
 // The checkouts of every repo a terminal is in, each repo once, newest commit first, read in parallel:
 // { path, branch, machine, repo, key (machine + git common dir: one per repo), main (the repo's own), at (last commit, ms) }.
@@ -69,6 +91,7 @@ export default class Jump extends View {
     this.scrolled = null; // the row last scrolled to
     this.expanded = new Set(); // repos whose unopened worktrees are all shown ("N more" ↵)
     this.wts = [];
+    this.commits = null; // c:'s one read (readOnce): null until c: is typed, then { reading } | { top, commits, machine } | { error }
     this.scroll = ScrollHandle.new();
     cx.spawn(async (cx) => { await cx.sleep(16); this.wts = await worktrees(); cx.notify(); }); // host calls before the first frame never resolve
     // keys.json "mod:jump" sends ctrl-j/k here as jump:down / jump:up, where the global pane.go would take them first
@@ -117,6 +140,7 @@ export default class Jump extends View {
   // (query.js) searches what Jump has always shown.
   list() {
     const q = parseQuery(this.input.value());
+    if (q.source === "c") return this.commitList(q.text);
     const all = panes(), ags = agents(), here = focused()?.tab, sp = spaces();
     const tabs = sp.flatMap((s) => s.tabs.map((tb) => {
       const p = all.find((x) => x.tab === tb.id && x.terminal && x.cwd), mine = ags.filter((a) => a.tab === tb.id);
@@ -128,10 +152,42 @@ export default class Jump extends View {
       archived: new Set(Object.keys(shared("spaces.archived") ?? {})) });
   }
 
+  // c: reads the focused repo's commits once, the first time c: is typed (render calls this).
+  readOnce(cx) {
+    if (this.commits || parseQuery(this.input.value()).source !== "c") return;
+    const f = focused(), machine = spaces().find((s) => s.id === f?.space)?.machine ?? null;
+    if (!f?.cwd) { this.commits = { error: "No repo here" }; return; }
+    this.commits = { reading: true };
+    const git = (args, cwd) => exec("git", [...READ, ...args], { cwd, on: machine ?? undefined }).catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+    cx.spawn(async (cx) => {
+      const got = await readCommits(git, f.cwd).catch(() => ({ error: "Git couldn't read the log" }));
+      this.commits = { ...got, machine };
+      cx.notify();
+    });
+  }
+
+  // c:'s list: the matches (commits.js), at most SHOWN_COMMITS; else one line saying why there are none.
+  commitList(text) {
+    const c = this.commits, say = (line) => ({ rows: [{ kind: "label", text: line }], pick: 0, shown: 0, total: 0, noun: "commits" });
+    if (!c || c.reading) return say("Reading commits…");
+    if (c.error) return say(c.error);
+    if (!c.commits.length) return say("No commits yet");
+    const hits = matchCommits(c.commits, text);
+    const rows = hits.slice(0, SHOWN_COMMITS).map(({ commit, lit }) => ({ ...commit, kind: "commit", lit, top: c.top, machine: c.machine, depth: 0 }));
+    if (hits.length > SHOWN_COMMITS) rows.push({ kind: "label", text: `${hits.length - SHOWN_COMMITS} more: keep typing` });
+    return { rows, pick: 0, shown: hits.length, total: c.commits.length, noun: "commits" };
+  }
+
   go(r, cx) {
     if (!r || r.kind === "label" || r.kind === "repo") return; // a heading only names what's under it
     if (r.kind === "more") { this.expanded.add(r.key); this.sel = null; cx?.notify(); return; }
     this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
+    if (r.kind === "commit") { // pr-review's git.goto picks it in the Git log; with no Git panel in the layout, its window opens
+      setShared("git.goto", { repo: r.top, machine: r.machine, oid: r.oid, at: Date.now() });
+      if (!find(layout(), "prs")) run("mod.open", { name: "pr-review" });
+      else if (!panelShows("prs")) run("tabs-plus.prs");
+      return;
+    }
     if (r.kind === "tab" || r.tab) run("tab.select", { id: (r.tab ?? r).tb.id });
     else if (r.kind === "space") run("space.select", { id: r.s.id });
     else if (r.kind === "wt") run("space.new", { folder: r.path, machine: r.machine ?? "" });
@@ -139,7 +195,8 @@ export default class Jump extends View {
   }
 
   render(cx) {
-    const t = theme(), l = this.list(), { rows } = l, at = selected(l, this.sel);
+    this.readOnce(cx);
+    const t = theme(), l = this.list(), { rows } = l, at = selected(l, this.sel), noun = l.noun ?? "spaces";
     if (rows[at] && rowKey(rows[at]) !== this.scrolled) { this.scrolled = rowKey(rows[at]); this.scroll.scroll_to_item(at); } // it follows its row as the list shifts
     const dim = (x) => div().flex_none().text_size(12).text_color(t.dim).child(x);
     const mark = (p) => (p?.icon ? (p.tint ? svg(p.icon).size(14).text_color(t.muted) : image(p.icon).size(14)) : null);
@@ -163,6 +220,14 @@ export default class Jump extends View {
       .when(Boolean(right), (x) => x.child(right));
     const row = (r, i) => {
       const on = i === at;
+      if (r.kind === "commit") return h_flex().h(ROW_H).mx(6).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+        .when(on, (x) => x.bg(t.selected)).when(!on, (x) => x.hover((h) => h.bg(t.hover)))
+        .child(svg("mods/pr-review/git-commit.svg").size(14).flex_none().text_color(t.muted))
+        .child(h_flex().flex_1().min_w(0).overflow_hidden().text_size(13) // the subject, matched letters bright; the last run truncates
+          .children(runsOf(r.subject, r.lit).map(([text, lit], i, all) => div().when(i < all.length - 1, (x) => x.flex_none()).when(i === all.length - 1, (x) => x.flex_1().min_w(0).truncate())
+            .text_color(lit ? t.foreground : t.muted).when(lit, (x) => x.font_semibold()).child(text))))
+        .child(dim(r.oid.slice(0, 7)))
+        .child(dim(ago(Date.parse(r.at)))); // the author is in the preview: the 400px list has no room
       if (r.kind === "label") return div().h(24).px(16).pt(8).text_size(11).font_medium().text_color(t.dim).child(r.text);
       if (r.kind === "repo") return line(r, false, null, r.repo, [r.machine, "not open"], null, null);
       if (r.kind === "more") return line(r, on, null, `${r.count} worktrees not open`, [], null, on ? dim("↵ show them") : null);
@@ -187,7 +252,7 @@ export default class Jump extends View {
       .child(h_flex().h(52).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
         .child(svg("mods/workspace-chrome/search.svg").size(16).flex_none().text_color(t.dim))
         .child(Input.new(this.input).id("jump-input").flex_1().h_full().text_size(15).text_color(t.foreground))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(this.input.value().trim() ? `${l.shown} of ${l.total} spaces` : `${l.total} spaces`))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(parseQuery(this.input.value()).text.trim() ? `${l.shown} of ${l.total} ${noun}` : `${l.total} ${noun}`))
         .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ or ctrl-j/k · ↵ go · ctrl-r last search"))
         .child(this.dialog.escChip(t)))
       .child(h_flex().flex_none().px(16).py(6).gap(12).items_center().text_size(12).text_color(t.muted) // the prefixes (query.js), as board B1
