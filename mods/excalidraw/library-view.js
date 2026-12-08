@@ -8,8 +8,8 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder, readTextFile } from "herdr";
-import { search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, TRASH_DAYS, when, unseen } from "./library.js";
-import { listRows, tabCounts, keep, step, openName } from "./library-list.js";
+import { search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen } from "./library.js";
+import { listRows, tabCounts, step, openName, chosen, nextAfter } from "./library-list.js";
 import { drawingPane, trashPane, picker } from "./library-pane.js";
 import { dir, scan, readIndex, setEntry, trash, restore, deleteForever, duplicate, create, repoOf } from "./store.js";
 import { showInPanel, openWindow } from "./open.js";
@@ -28,8 +28,8 @@ export class LibraryView {
     this.focus = cx.focus_handle();
     this.focus.focus();
     this.query = InputState.new();
-    this.query.on("change", (_e, cx) => { this.selected = null; cx.notify(); });
-    this.query.on("submit", (_e, cx) => this.submit(cx));
+    this.query.on("change", (_e, cx) => { this.select(null, cx); cx.notify(); });
+    this.query.on("submit", (_e, cx) => this.key({ keystroke: "enter" }, cx)); // one ↵ for the search box and the window (File under ticks, not opens)
     this.renameInput = InputState.new();
     this.renameInput.on("submit", (_e, cx) => this.commitRename(cx));
     this.renameInput.on("blur", (_e, cx) => this.commitRename(cx));
@@ -67,9 +67,15 @@ export class LibraryView {
     if (this.tab === "trash") return (q.trim() ? search(this.trashed ?? [], q) : this.trashed ?? []).map((entry) => ({ kind: "drawing", entry }));
     return listRows(this.entries, { tab: this.tab, current: this.repo?.key ?? null, query: q, olderOpen: this.olderOpen });
   }
-  current(rows = this.rows()) { const name = keep(rows, this.selected); return rows.find((r) => r.kind === "drawing" && r.entry.name === name)?.entry ?? null; }
+  current(rows = this.rows()) { const name = chosen(rows, this.selected); return rows.find((r) => r.kind === "drawing" && r.entry.name === name)?.entry ?? null; }
   submit(cx) { const r = this.current(); if (r) (this.tab === "trash" ? this.act(r, "restore", cx) : this.open(r, cx)); }
-  setTab(tab, cx) { this.tab = tab; this.selected = null; this.picking = null; cx.notify(); }
+  // Another drawing selected (null: the first): what was open in the pane for the old one closes; a rename is kept.
+  select(name, cx) {
+    if (this.renaming) this.commitRename(cx);
+    this.picking = null;
+    this.selected = name;
+  }
+  setTab(tab, cx) { this.select(null, cx); this.tab = tab; cx.notify(); }
 
   // Closing gives the keyboard back to the Excalidraw panel it was opened from (emergence.back); a big window keeps its own.
   close() { if (props()?.into !== "window") setShared("emergence.back", Date.now()); closeOverlay(props().overlay); }
@@ -87,6 +93,7 @@ export class LibraryView {
     if (!row) return;
     if (what === "forever" && this.confirming !== row.name) { this.confirming = row.name; return cx.notify(); } // Delete forever asks twice
     this.confirming = null;
+    if (["trash", "restore", "forever"].includes(what)) this.selected = nextAfter(this.rows(), row.name) ?? null; // it leaves this list: the next one
     cx.spawn(async (cx) => {
       if (what === "pin") await setEntry(row.name, { pinned: !row.pinned });
       if (what === "duplicate") await duplicate(row.name, freeName(null, row.name.replace(/\.excalidraw$/, "") + " copy", this.entries.map((e) => e.name)), row);
@@ -131,7 +138,9 @@ export class LibraryView {
   key(e, cx) {
     const k = e.keystroke.replace(/^fn-/, ""); // Esc can come as fn-escape (some Mac keyboards)
     if (this.renaming) { if (k === "escape") { this.renaming = null; this.focus.focus(); cx.notify(); } return; }
+    if (k === "enter") { if (Date.now() - (this.enterAt ?? 0) < 50) return; this.enterAt = Date.now(); } // ponytail: the search box's submit and its key-down may both bring one ↵
     const rows = this.rows(), row = this.current(rows);
+    if (this.picking && this.picking !== row?.name) this.picking = null; // its drawing went (searched away, deleted)
     if (this.picking) { // File under: ↑/↓ through the repos, ↵ ticks, Esc closes
       const n = this.repos().length;
       if (k === "escape") { this.picking = null; this.focus.focus(); }
@@ -142,7 +151,7 @@ export class LibraryView {
       return cx.notify();
     }
     if (k === "escape") return this.close();
-    if (k === "down" || k === "up") this.selected = step(rows, this.selected, k === "down" ? 1 : -1);
+    if (k === "down" || k === "up") this.select(row ? step(rows, row.name, k === "down" ? 1 : -1) : chosen(rows, null), cx); // none selected (it went): the first
     else if (k === "enter" && this.tab === "trash") return this.act(row, "restore", cx);
     else if (k === "cmd-backspace" && this.tab === "trash") return this.act(row, "forever", cx);
     else if (k === "enter") return this.open(row, cx);
@@ -172,7 +181,7 @@ export class LibraryView {
       const on = r.name === row?.name;
       return h_flex().id(`row-${r.name}`).h(ROW).flex_none().px(8).gap(8).items_center().rounded(5).cursor_pointer()
         .when(on, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
-        .on_click((e, cx) => { this.selected = r.name; this.picking = null; if (e.click_count >= 2) this.submit(cx); else cx.notify(); })
+        .on_click((e, cx) => { if (this.selected !== r.name) this.select(r.name, cx); if (e.click_count >= 2) this.submit(cx); else cx.notify(); })
         .child(marks(r))
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(this.tab === "trash" ? t.muted : t.foreground).child(`${r.pinned ? "\u2605 " : ""}${r.title}`))
         .when(r.repos.length > 0 && this.tab !== "repo", (el) => el.child(div().max_w(96).truncate().text_size(12).text_color(t.dim).child(repoName(r.repos[0].key))))

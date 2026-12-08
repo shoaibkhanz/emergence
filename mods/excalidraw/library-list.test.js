@@ -1,6 +1,6 @@
 // The drawings window's list (library-list.js): date groups, tabs that filter, Older folded, selection by name.
 import { test, expect } from "bun:test";
-import { dateGroup, listRows, tabCounts, step, keep, openName } from "./library-list.js";
+import { dateGroup, listRows, tabCounts, step, keep, openName, chosen, nextAfter } from "./library-list.js";
 
 const DAY = 86400000, NOW = Date.UTC(2026, 11, 8, 12); // a Tuesday, noon
 const E = (name, o) => ({ name, title: name, repos: [], tags: [], pinned: false, modified: NOW, ...o });
@@ -58,4 +58,18 @@ test("openName: the drawing open.json names, when it's in the drawings folder", 
   expect(openName('{"file": "/elsewhere/a.excalidraw"}', "/h/data/excalidraw")).toBe(null);
   expect(openName("not json", "/h/data/excalidraw")).toBe(null);
   expect(openName(null, "/h/data/excalidraw")).toBe(null);
+});
+
+test("chosen: nothing chosen yet is the first drawing; a chosen one that's gone is none, never another", () => {
+  const rows = listRows([E("a"), E("b", { modified: NOW - 2 * DAY })], { tab: "all", now: NOW });
+  expect(chosen(rows, null)).toBe("a");
+  expect(chosen(rows, "b")).toBe("b");
+  expect(chosen(rows, "deleted-by-an-agent")).toBe(null);
+});
+
+test("nextAfter: the drawing below, else the one above, once this one leaves the list", () => {
+  const rows = listRows([E("a"), E("b"), E("c")].map((e, i) => ({ ...e, modified: NOW - i * 1000 })), { tab: "all", now: NOW });
+  expect(nextAfter(rows, "b")).toBe("c");
+  expect(nextAfter(rows, "c")).toBe("b");
+  expect(nextAfter(listRows([E("a")], { now: NOW }), "a")).toBe(null);
 });

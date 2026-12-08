@@ -52,3 +52,12 @@ export function step(rows, name, delta) {
 export function openName(text, dir) {
   try { return seenTarget(JSON.parse(text ?? "")?.file, dir); } catch { return null; }
 }
+
+// The drawing the window acts on: the first one until you choose, then the one you chose, or none once it's gone (an
+// agent deleted it, a search hid it), so Trash or Export never land on whatever slid into its place.
+export const chosen = (rows, name) => (name == null ? keep(rows, null) : names(rows).includes(name) ? name : null);
+// Where the selection goes when this drawing leaves the list (trashed, restored): the next one, else the one before.
+export function nextAfter(rows, name) {
+  const all = names(rows), i = all.indexOf(name);
+  return i < 0 ? null : all[i + 1] ?? all[i - 1] ?? null;
+}
