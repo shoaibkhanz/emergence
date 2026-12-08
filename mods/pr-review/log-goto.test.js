@@ -170,6 +170,22 @@ test("a git.goto opens the Git log on that commit, picked, from another tab", as
   expect([view.tab, view.log?.picked ?? null, view.logDetails.opened]).toEqual(["log", ID(2), ID(2)]);
 });
 
+test("a git.goto with start opens the log from that commit: Branch is its ID, and it's picked", async () => {
+  await goLog();
+  await pick("changes");
+  goto(ID(3), { start: true });
+  await taken();
+  expect([view.tab, view.log?.filter.refs, view.log?.picked ?? null]).toEqual(["log", [ID(3)], ID(3)]);
+});
+
+test("a git.goto's start that isn't true is ignored: the log opens with a blank filter", async () => {
+  await goLog();
+  await pick("changes");
+  goto(ID(2), { start: "yes" });
+  await taken();
+  expect([view.log?.filter.refs, view.log?.picked ?? null]).toEqual([[], ID(2)]);
+});
+
 test("a fresh panel copy takes a git.goto once the repo is found", async () => {
   await goLog({ saved: { "git.goto": { repo: "/r/shop", machine: null, oid: ID(3), at: Date.now() } } });
   await taken();

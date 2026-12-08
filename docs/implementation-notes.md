@@ -720,6 +720,8 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   layout has no panel. It opens the log with a blank filter on that commit (`openLog`), a frame later, so after any
   `git.tab` taken in the same draw; each is taken once and cleared a second later, like `git.tab`. A hidden panel
   doesn't show itself: the sender runs `tabs-plus.prs` first. A value that isn't a repo and a full commit ID is ignored.
+  `start: true` opens it with Branch set to that commit instead, for one older than the log lists (any other `start`
+  is ignored).
 - **Its dividers** (`log-sizes.js`). In a window: the list (224 px until dragged, 160 to 400), the details (320, from
   240 to 560 while the log keeps 400) and the diff under the log (290, from 120 to the window's height less 300); in a
   panel from 1,100 px, the log beside the file (440, or the panel less 842, until dragged; then 320 to the panel less
