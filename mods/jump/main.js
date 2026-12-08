@@ -20,7 +20,7 @@ const ago = (ms) => {
   const s = Math.max(0, (Date.now() - ms) / 1000);
   return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 };
-const ROW_H = 28, INDENT = 16;
+const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 
 // The checkouts of every repo a terminal is in, each repo once, newest commit first, read in parallel:
 // { path, branch, machine, repo, key (machine + git common dir: one per repo), main (the repo's own), at (last commit, ms) }.
@@ -72,7 +72,7 @@ export default class Jump extends View {
     this.scroll = ScrollHandle.new();
     cx.spawn(async (cx) => { await cx.sleep(16); this.wts = await worktrees(); cx.notify(); }); // host calls before the first frame never resolve
     // keys.json "mod:jump" sends ctrl-j/k here as jump:down / jump:up, where the global pane.go would take them first
-    cx.spawn(async (cx) => { for (let c; (c = await nextCommand()) != null;) if (c === "down" || c === "up") this.move(c === "down" ? 1 : -1, cx); }); // Herdr always answers a command; nothing (a test's stand-in) ends it
+    cx.spawn(async (cx) => { for (let c; (c = await nextCommand()) != null;) this.command(c, cx); }); // Herdr always answers a command; nothing (a test's stand-in) ends it
   }
 
   // A search left in the box is kept for ctrl-r ("jump.last"), with the row it was on.
@@ -80,6 +80,21 @@ export default class Jump extends View {
     const query = this.input.value();
     if (query.trim()) setShared("jump.last", { query, sel: this.sel });
     this.dialog.closed();
+  }
+
+  // keys.json "mod:jump": ctrl-j/k as jump.down/up. One press may also reach on_key_down: within MOVE_TWICE_MS of the
+  // same move from there, it's that press again.
+  command(c, cx) {
+    const by = c === "down" ? 1 : c === "up" ? -1 : 0;
+    if (!by || (this.keyed?.by === by && Date.now() - this.keyed.at < MOVE_TWICE_MS)) return;
+    this.commanded = { by, at: Date.now() };
+    this.move(by, cx);
+  }
+
+  // The box's new text with the cursor after it, so typing goes on from there. set_value doesn't fire "change".
+  fill(text) {
+    this.input.set_value(text);
+    this.input.set_selected_range({ start: text.length, end: text.length });
   }
 
   // ↓/↑ and ctrl-j/k: the next row that goes somewhere (lib step), wrapping.
@@ -93,7 +108,7 @@ export default class Jump extends View {
   restore(cx) {
     const last = shared("jump.last");
     if (!last?.query) return;
-    this.input.set_value(last.query);
+    this.fill(last.query);
     this.sel = last.sel ?? null;
     cx.notify();
   }
@@ -117,7 +132,7 @@ export default class Jump extends View {
   go(r, cx) {
     if (!r || r.kind === "label" || r.kind === "repo") return; // a heading only names what's under it
     if (r.kind === "more") { this.expanded.add(r.key); this.sel = null; cx?.notify(); return; }
-    if (r.kind === "prefix") { this.input.set_value(`${r.key}:`); this.sel = null; cx?.notify(); return; } // it stays open
+    if (r.kind === "prefix") { this.fill(`${r.key}:`); this.sel = null; cx?.notify(); return; } // it stays open
     this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
     if (r.kind === "tab" || r.tab) run("tab.select", { id: (r.tab ?? r).tb.id });
     else if (r.kind === "space") run("space.select", { id: r.s.id });
@@ -144,8 +159,8 @@ export default class Jump extends View {
     const line = (r, on, icon, name, after, middle, right) => h_flex().h(ROW_H).mx(6).pr(10).pl(10 + (r.depth ?? 0) * INDENT).gap(8).items_center()
       .rounded(6).cursor_pointer().when(on, (x) => x.bg(t.selected)).when(!on, (x) => x.hover((h) => h.bg(t.hover)))
       .child(div().size(14).flex_none().flex().items_center().justify_center().when(Boolean(icon), (x) => x.child(icon)))
-      .child(div().flex_none().max_w(260).truncate().text_size(13).text_color(r.dim ? t.dim : t.foreground).when(Boolean(r.here) || r.kind === "prefix", (x) => x.font_semibold()).child(name))
-      .children(after.filter(Boolean).map((a) => dim(a)))
+      .child(div().flex_none().max_w(180).truncate().text_size(13).text_color(r.dim ? t.dim : t.foreground).when(Boolean(r.here) || r.kind === "prefix", (x) => x.font_semibold()).child(name))
+      .children(after.filter(Boolean).map((a) => div().min_w(0).max_w(110).truncate().text_size(12).text_color(t.dim).child(a))) // the 400px list keeps the state on the right
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(middle ?? ""))
       .when(Boolean(right), (x) => x.child(right));
     const row = (r, i) => {
@@ -168,7 +183,8 @@ export default class Jump extends View {
         const ctrl = e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
         if (e.key === "escape") return this.dialog.dismiss();
         const by = e.key === "down" || (ctrl && e.key === "j") ? 1 : e.key === "up" || (ctrl && e.key === "k") ? -1 : 0;
-        if (by) { cx.stop_propagation(); this.move(by, cx); }
+        if (by && !(this.commanded?.by === by && Date.now() - this.commanded.at < MOVE_TWICE_MS)) { this.keyed = { by, at: Date.now() }; this.move(by, cx); }
+        if (by) cx.stop_propagation();
         else if (ctrl && e.key === "r") { cx.stop_propagation(); this.restore(cx); }
       })
       .child(h_flex().h(52).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)

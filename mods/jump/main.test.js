@@ -4,12 +4,13 @@ import { test, expect, beforeEach } from "bun:test";
 import { dirname, join } from "node:path";
 import { stand, colors } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
+import { rowKey } from "./lib.js";
 const { default: Jump } = await import("./main.js");
 
 const opened = [], space = { id: "s1", name: "app", folder: "/r/app", machine: null, tabs: [{ id: "t1", name: "app" }] };
 let typed = "", submit = null;
 beforeEach(() => {
-  stand.input = { value: () => typed, focus() {}, on: (event, f) => { if (event === "submit") submit = f; } };
+  stand.input = { value: () => typed, focus() {}, set_selected_range() {}, on: (event, f) => { if (event === "submit") submit = f; } };
   stand.herdr = { agents: () => [], spaces: () => [space], panes: () => [{ tab: "t1", terminal: "x", cwd: "/r/app", branch: "main" }],
     focused: () => ({ tab: "t1" }), theme: () => colors, props: () => ({ overlay: "o" }), openOverlay: (o) => opened.push(o), home: () => "/home" };
 });
@@ -134,4 +135,31 @@ test("opening Jump ticks its welcome card, once", () => {
   new Jump().init({}, cx);
   new Jump().init({}, cx);
   expect(wrote.filter((k) => k.startsWith("welcome."))).toEqual(["welcome.tried.jump"]);
+});
+
+// ---- Review fixes ----
+
+test("↵ on a listed prefix and ctrl-r leave the cursor at the end, so typing goes after s:", () => {
+  const ranges = [];
+  const { el, cx, view } = open(":", { query: "check", sel: null });
+  stand.input.set_selected_range = (r) => ranges.push(r);
+  view.go(view.list().rows[0], cx);
+  keyHandler(el)(ctrl("r"), cx);
+  expect(ranges).toEqual([{ start: 2, end: 2 }, { start: 5, end: 5 }]);
+});
+
+test("ctrl-j and ctrl-k go opposite ways, and one press that arrives twice (key and keys.json command) moves once", () => {
+  const two = { ...space, tabs: [{ id: "t1", name: "app" }, { id: "t2", name: "api" }] };
+  stand.herdr.spaces = () => [two];
+  stand.herdr.panes = () => [{ tab: "t1", terminal: "x", cwd: "/r/app", branch: "main" }, { tab: "t2", terminal: "y", cwd: "/r/app", branch: "main" }];
+  const { view, el, cx } = open("");
+  const keys = () => view.list().rows.map((r) => rowKey(r));
+  const start = view.list().rows[view.list().pick];
+  keyHandler(el)(ctrl("j"), cx);
+  const down = view.sel;
+  view.command("down", cx); // the same press, through keys.json "mod:jump"
+  expect(view.sel).toBe(down);
+  expect(keys().indexOf(down)).not.toBe(keys().indexOf(rowKey(start)));
+  keyHandler(el)(ctrl("k"), cx);
+  expect(view.sel).toBe(rowKey(start));
 });
