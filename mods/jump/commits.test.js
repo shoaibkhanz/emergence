@@ -52,24 +52,31 @@ test("readCommits: no repo, a repo with no commits, and a log Git can't read eac
   expect(broken).toEqual({ error: "fatal: bad object" });
 });
 
-// ---- matchCommits: whole words first, then a run of letters, then letters in order; letters lit ----
+// ---- matchCommits: one fuzzy rule, best first: a whole word, its start, inside it, its letters in order; letters lit ----
 
 const C = (oid, subject, author = "ann") => ({ oid, subject, author });
-const LOG = [C(`a1b2c3d4${"0".repeat(32)}`, "Fix the tax"), C(`b${"1".repeat(39)}`, "Add tax rounding"), C(`c${"2".repeat(39)}`, "fix: typo in taxes", "zed")];
+const LOG = [C(`a1b2c3d4${"0".repeat(32)}`, "Fix the tax"), C(`b${"1".repeat(39)}`, "Add tax rounding"), C(`c${"2".repeat(39)}`, "fix: typo in taxes", "zed"),
+  C(`d${"3".repeat(39)}`, "Add checkpoint"), C(`e${"4".repeat(39)}`, "syntax check")];
 const shown = (text) => matchCommits(LOG, text).map(({ commit, lit }) => [commit.subject, lit]);
 
 test("matchCommits: nothing typed keeps the log's order, nothing lit", () => {
   expect(shown("")).toEqual(LOG.map((c) => [c.subject, []]));
 });
 
-test("matchCommits: a whole word ranks before a run of letters inside one; each in the log's order", () => {
-  expect(shown("tax")).toEqual([["Fix the tax", [8, 9, 10]], ["Add tax rounding", [4, 5, 6]], ["fix: typo in taxes", [13, 14, 15]]]);
+test("matchCommits: a whole word, then a word's start, then inside a word; each in the log's order", () => {
+  expect(shown("tax")).toEqual([["Fix the tax", [8, 9, 10]], ["Add tax rounding", [4, 5, 6]], ["fix: typo in taxes", [13, 14, 15]], ["syntax check", [3, 4, 5]]]);
 });
 
-test("matchCommits: letters in order, first fit lit; an ID prefix; an author", () => {
-  expect(shown("fxt")).toEqual([["Fix the tax", [0, 2, 4]], ["fix: typo in taxes", [0, 2, 5]]]);
+test("matchCommits: letters in order inside one word, from its first letter (chk finds check and checkpoint), never across words", () => {
+  expect(shown("chk")).toEqual([["Add checkpoint", [4, 5, 8]], ["syntax check", [7, 8, 11]]]);
+  expect(shown("fxt")).toEqual([]); // f, x and t are in "Fix the tax", but not in one word
+  expect(shown("tx")).toEqual([["Fix the tax", [8, 10]], ["Add tax rounding", [4, 6]], ["fix: typo in taxes", [13, 15]]]); // not "syntax": t isn't its first letter
+});
+
+test("matchCommits: every typed word must match, the worst one ranking it; an ID prefix; an author last", () => {
+  expect(shown("tax chk")).toEqual([["syntax check", [3, 4, 5, 7, 8, 11]]]);
   expect(shown("a1b2")).toEqual([["Fix the tax", []]]);
-  expect(shown("zed")).toEqual([["fix: typo in taxes", []]]);
+  expect(shown("zd")).toEqual([["fix: typo in taxes", []]]);
   expect(shown("qqq")).toEqual([]);
 });
 

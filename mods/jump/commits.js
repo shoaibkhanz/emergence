@@ -20,47 +20,55 @@ export async function readCommits(git, cwd) {
 }
 
 export const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-// Where each letter of `q` first fits in `text`, in order, or null.
-function inOrder(text, q) {
-  const lower = text.toLowerCase(), lit = [];
-  let at = 0;
-  for (const ch of q) {
-    const i = lower.indexOf(ch, at);
-    if (i < 0) return null;
-    lit.push(i);
-    at = i + 1;
-  }
-  return lit;
-}
 const range = (from, n) => Array.from({ length: n }, (_, i) => from + i);
-// The first place `word` stands as a whole word in `text` (lower case), or -1.
-function wholeAt(lower, word) {
-  for (let i = lower.indexOf(word); i >= 0; i = lower.indexOf(word, i + 1)) {
-    const before = lower[i - 1], after = lower[i + word.length];
-    if (!/[\p{L}\p{N}]/u.test(before ?? " ") && !/[\p{L}\p{N}]/u.test(after ?? " ")) return i;
+const WORD = /[\p{L}\p{N}]+/gu;
+// One typed word against one word of the text, both lower case -> [rank, lit offsets in it], or null. Rank 0: the
+// whole word; 1: its start; 2: inside it; 3: its letters in order, from the word's first letter.
+function inWord(word, w) {
+  if (word === w) return [0, range(0, w.length)];
+  if (word.startsWith(w)) return [1, range(0, w.length)];
+  const at = word.indexOf(w);
+  if (at >= 0) return [2, range(at, w.length)];
+  if (word[0] !== w[0]) return null;
+  const lit = [0];
+  for (let k = 1, from = 1; k < w.length; k++) {
+    const j = word.indexOf(w[k], from);
+    if (j < 0) return null;
+    lit.push(j);
+    from = j + 1;
   }
-  return -1;
+  return [3, lit];
 }
 
-// subject, what's typed -> the subject indices to light when every typed word is a whole word of it, else null.
-export function wordHit(subject, typed) {
-  const words = wordsOf(typed), lower = subject.toLowerCase();
-  if (!words.length || !words.every((w) => wholeAt(lower, w) >= 0)) return null;
-  return words.flatMap((w) => range(wholeAt(lower, w), w.length));
+// ⌘E's one fuzzy rule: text, what's typed -> { tier, lit } when every typed word fits one word of the text (its best
+// fit), ranked by the worst of them; else null. Letters never match across words: "chk" finds "check" and
+// "checkpoint", not "Cache the key". lit: text indices to light.
+export function fuzzyHit(text, typed) {
+  const words = wordsOf(typed), parts = [...text.toLowerCase().matchAll(WORD)];
+  if (!words.length) return null;
+  let tier = 0;
+  const lit = [];
+  for (const w of words) {
+    let best = null;
+    for (const m of parts) {
+      const hit = inWord(m[0], w);
+      if (hit && (!best || hit[0] < best[0])) best = [hit[0], hit[1].map((k) => k + m.index)];
+      if (best?.[0] === 0) break;
+    }
+    if (!best) return null;
+    tier = Math.max(tier, best[0]);
+    lit.push(...best[1]);
+  }
+  return { tier, lit };
 }
 
-// One commit against what's typed -> { tier, lit } or null. 0: every word is a whole word of the subject, or a commit
-// ID prefix (4+ hex); 1: a run of the subject; 2: its letters in order in the subject; 3: in order in the author.
+// One commit against what's typed -> { tier, lit } or null: the subject's fuzzy rank (0 to 3), or a commit ID prefix
+// (4+ hex) as 0; else 4 when the author fits.
 function tierOf(c, text) {
-  const lower = c.subject.toLowerCase(), q = text.replace(/\s+/g, "");
-  const whole = wordHit(c.subject, text);
-  if (whole) return { tier: 0, lit: whole };
+  const hit = fuzzyHit(c.subject, text);
+  if (hit) return hit;
   if (/^[0-9a-f]{4,}$/.test(text) && c.oid.startsWith(text)) return { tier: 0, lit: [] };
-  const run = lower.indexOf(text);
-  if (run >= 0) return { tier: 1, lit: range(run, text.length) };
-  const lit = inOrder(c.subject, q);
-  if (lit) return { tier: 2, lit };
-  return inOrder(c.author ?? "", q) ? { tier: 3, lit: [] } : null;
+  return fuzzyHit(c.author ?? "", text) ? { tier: 4, lit: [] } : null;
 }
 
 // commits (the log's order), what's typed -> [{ commit, lit: subject indices to light }], best tier first, the log's
@@ -68,7 +76,7 @@ function tierOf(c, text) {
 export function matchCommits(commits, typed) {
   const text = typed.trim().toLowerCase();
   if (!text) return commits.map((commit) => ({ commit, lit: [] }));
-  const tiers = [[], [], [], []];
+  const tiers = [[], [], [], [], []];
   for (const commit of commits) {
     const hit = tierOf(commit, text);
     if (hit) tiers[hit.tier].push({ commit, lit: hit.lit });

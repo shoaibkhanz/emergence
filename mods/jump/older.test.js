@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { READ } from "./git-read.js";
 import { OLDER, CANDIDATES, FORMAT, findFzf, buildIndex, searchOlder, findById } from "./older.js";
-import { wordHit } from "./commits.js";
+import { fuzzyHit } from "./commits.js";
 
 const US = "\x1f";
 const ID = (n) => n.toString(16).padStart(40, "0");
@@ -61,31 +61,36 @@ test("buildIndex: the name follows the refs; Git's last word when it can't write
   expect(await buildIndex(failed.run, { top: "/r/app", head: true, heads: [], fzf: null })).toEqual({ error: "fatal: bad object HEAD" });
 });
 
-test("searchOlder with fzf: --filter of the words, --exact -i --no-sort, the subject field, at most CANDIDATES lines", async () => {
+test("searchOlder with fzf: fuzzy --filter of the words, ranked by fzf, the subject field, at most CANDIDATES lines", async () => {
   const { run, calls } = fake(() => ({ code: 0, stdout: `${line(1, "Fix flaky test")}\n` }));
   const got = await searchOlder(run, { file: "/f.log", fzf: "/x/fzf", typed: "Flaky  TEST", recent: new Set() });
   expect(got.commits.map((c) => c.subject)).toEqual(["Fix flaky test"]);
   const [cmd, args] = calls[0];
   expect([cmd, args.slice(2)]).toEqual(["sh", ["_", "flaky test", "/f.log", US, String(CANDIDATES), "/x/fzf"]]);
-  expect(["--filter", "--exact", "-i", "--no-sort", "--nth 4..", "head -n"].every((s) => script(args).includes(s))).toBe(true);
+  expect(["--filter", "-i", "--nth 4..", "head -n"].every((s) => script(args).includes(s))).toBe(true);
+  expect(["--exact", "--no-sort"].some((s) => script(args).includes(s))).toBe(false);
 });
 
-test("searchOlder without fzf: one /usr/bin/grep -F per word, LC_ALL=C, on the lowercased copy", async () => {
+test("searchOlder without fzf: one /usr/bin/grep -E per word, LC_ALL=C, on the lowercased copy: the word, or its letters inside one word", async () => {
   const { run, calls } = fake(() => ({ code: 0, stdout: `${lower(line(1, "Fix Flaky test"))}\n` }));
   const got = await searchOlder(run, { file: "/f.log", fzf: null, typed: "flaky test", recent: new Set() });
   expect(got.commits.map((c) => [c.oid, c.subject])).toEqual([[ID(1), "Fix Flaky test"]]);
   const [cmd, args] = calls[0];
-  expect([cmd, args.slice(2)]).toEqual(["sh", ["_", "/f.log", String(CANDIDATES), "flaky", "test"]]);
-  expect(["LC_ALL=C /usr/bin/grep -F", '"$f.lower"'].every((s) => script(args).includes(s))).toBe(true);
+  const SEP = "[[:space:][:punct:][:cntrl:]]", IN = "[^[:space:][:punct:][:cntrl:]]*";
+  expect([cmd, args.slice(2, 4)]).toEqual(["sh", ["_", "/f.log"]]);
+  expect(args.slice(4)).toEqual([String(CANDIDATES), `(^|${SEP})f${IN}l${IN}a${IN}k${IN}y|flaky`, `(^|${SEP})t${IN}e${IN}s${IN}t|test`]);
+  expect(["LC_ALL=C /usr/bin/grep -E", '"$f.lower"'].every((s) => script(args).includes(s))).toBe(true);
 });
 
-test("searchOlder keeps whole words only, drops recent IDs, stops at OLDER, and keeps the file's order", async () => {
-  const many = Array.from({ length: 300 }, (_, i) => line(100 + i, `tax ${i}`));
-  const out = [line(1, "Fix syntax"), line(2, "Round tax once"), line(3, "Recent tax"), ...many].join("\n");
-  const got = await searchOlder(fake(() => ({ code: 0, stdout: `${out}\n` })).run, { file: "/f", fzf: "/x/fzf", typed: "tax", recent: new Set([ID(3)]) });
-  expect([got.commits.length, got.commits[0].subject, got.commits[1].subject]).toEqual([OLDER, "Round tax once", "tax 0"]);
-  expect(got.commits[0]).toEqual({ oid: ID(2), author: "ann", at: "2026-12-01T10:00:00Z", subject: "Round tax once", refs: [], lit: wordHit("Round tax once", "tax") });
-  expect(got.commits.some((c) => c.subject === "Fix syntax")).toBe(false);
+test("searchOlder ranks by the fuzzy rule, then newest; drops loose matches and recent IDs; stops at OLDER", async () => {
+  const at = (n, subject, date) => [ID(n), "ann", date, subject].join(US);
+  const out = [at(1, "Fix syntax", "2026-01-03T00:00:00Z"), at(2, "Try a fix", "2026-01-09T00:00:00Z"), at(3, "Round tax once", "2026-01-01T00:00:00Z"),
+    at(4, "Recent tax", "2026-01-08T00:00:00Z"), at(5, "taxes", "2026-01-02T00:00:00Z"), at(6, "Old tax", "2025-06-01T00:00:00+02:00")].join("\n");
+  const got = await searchOlder(fake(() => ({ code: 0, stdout: `${out}\n` })).run, { file: "/f", fzf: "/x/fzf", typed: "tax", recent: new Set([ID(4)]) });
+  expect(got.commits.map((c) => c.subject)).toEqual(["Round tax once", "Old tax", "taxes", "Fix syntax"]); // never "Try a fix": t, a, x in three words
+  expect(got.commits[0]).toEqual({ oid: ID(3), author: "ann", at: "2026-01-01T00:00:00Z", subject: "Round tax once", refs: [], lit: fuzzyHit("Round tax once", "tax").lit });
+  const many = Array.from({ length: 300 }, (_, i) => lower(line(100 + i, `tax ${i}`))).join("\n");
+  expect((await searchOlder(fake(() => ({ code: 0, stdout: `${many}\n` })).run, { file: "/f", fzf: null, typed: "tax", recent: new Set() })).commits.length).toBe(OLDER);
 });
 
 test("searchOlder: a subject holding the separator is read whole, from fzf and from the lowercased copy", async () => {
@@ -101,8 +106,9 @@ test("searchOlder: text with shell or fzf syntax reaches neither as code; no wor
   await searchOlder(run, { file: "/f", fzf: "/x/fzf", typed: `'tax $(touch x) !^-q`, recent: new Set() });
   await searchOlder(run, { file: "/f", fzf: null, typed: `'tax $(touch x) !^-q`, recent: new Set() });
   expect(calls[0][1][3]).toBe("tax touch x q");
-  expect(calls[1][1].slice(5)).toEqual(["tax", "touch", "x", "q"]);
-  expect(calls.flatMap(([, a]) => a.slice(2)).some((a) => /[$'!^(]/.test(a))).toBe(false);
+  expect(calls[1][1].slice(5).map((p) => p.split("|").at(-1))).toEqual(["tax", "touch", "x", "q"]); // each pattern ends with its word
+  expect([calls[0][1][3], ...calls[1][1].slice(5).map((p) => p.replace(/\[\^?\[:space:\]\[:punct:\]\[:cntrl:\]\]\*?|\(\^\||\)|\|/g, ""))]
+    .some((a) => /[$'!^(-]/.test(a))).toBe(false); // what's typed adds only letters and spaces
   const none = fake();
   expect(await searchOlder(none.run, { file: "/f", fzf: null, typed: " -- ", recent: new Set() })).toEqual({ commits: [] });
   expect(none.calls).toEqual([]);
@@ -149,21 +155,21 @@ function bigRepo(n) {
 }
 const fzfPath = sh("sh", ["-c", "command -v fzf"]).stdout.trim() || null;
 
-test(`real Git: grep${fzfPath ? " and fzf" : " (fzf isn't installed, so only grep)"} find the same older commits, in the same order`, async () => {
+test(`real Git: grep${fzfPath ? " and fzf" : " (fzf isn't installed, so only grep)"} find the same older commits, in the same order, by the fuzzy rule`, async () => {
   const { repo, tmp } = bigRepo(1050);
   const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp });
   const lists = [];
   for (const fzf of [null, fzfPath].filter((f, i) => i === 0 || f)) {
     const { file, error } = await buildIndex(run, { top: repo, head: true, heads: [], fzf });
     expect(error).toBeUndefined();
-    for (const typed of ["tax", "cuda graph", "TAX table"]) {
+    for (const typed of ["tax", "cuda graph", "TAX table", "grph", "tst"]) {
       const got = await searchOlder(run, { file, fzf, typed, recent: new Set() });
       lists.push([fzf ? "fzf" : "grep", typed, got.commits.map((c) => c.oid)]);
     }
   }
   const grep = lists.filter(([e]) => e === "grep");
   expect(grep.every(([, , ids]) => ids.length > 0)).toBe(true);
-  expect(grep.find(([, t]) => t === "tax")[2].length).toBe(OLDER); // "tax" in 3 of 6 subjects of 1,050, never "syntax"
+  expect(grep.find(([, t]) => t === "tax")[2].length).toBe(OLDER); // "tax" in 4 of 6 subjects of 1,050 ("syntax" ranks last)
   for (const [, typed, ids] of lists.filter(([e]) => e === "fzf")) expect(ids).toEqual(grep.find(([, t]) => t === typed)[2]);
 });
 

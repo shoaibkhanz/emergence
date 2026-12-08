@@ -705,19 +705,21 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   1,000 (the log's first read, so ↵ always finds the commit listed there); an unborn head (all zeros) isn't one. Every read starts with `READ`, so a repo
   whose committed files are also a Git folder runs none of its programs (`commits.test.js`). No repo under the
   pane, no commits, or a Git error is one plain row.
-- **Matching.** Every typed word a whole word of the subject, or 4+ hex starting the ID, first; then the text as one
-  run of the subject; then its letters in order in the subject (the first fit is lit); then in order in the author.
-  The log's order within each. A match past the 24th character draws the subject from 12 before it, after "…". 200 rows are drawn, then "N more: keep typing": Jump draws every row it has.
+- **Matching** (`fuzzyHit`, ⌘E's one fuzzy rule). Each typed word must fit one word of the subject: the whole word,
+  then its start, then inside it, then its letters in order from the word's first letter (`chk`: "check",
+  "checkpoint"); never letters spread over several words. A commit ranks by its worst-fitting word; 4+ hex starting
+  the ID ranks first, the author (same rule) last. The log's order within each. A match past the 24th character draws the subject from 12 before it, after "…". 200 rows are drawn, then "N more: keep typing": Jump draws every row it has.
 - **↵.** It writes `git.goto` `{repo, machine, oid, at}` and shows the Git panel (`tabs-plus.prs`) if it's hidden or
   on another tab; with no Git panel in the layout it opens pr-review, which takes it in its window.
 - **Older commits** (`older.js`). When the newest read is a full 1,000, Git writes the whole history (the same
   revisions, `--topo-order`), one `ID US author US date US subject` line a commit, to
   `${TMPDIR:-/tmp}/emergence-commits/<repo>-<refs>.log` on the repo's machine: kept while the refs' fingerprint is the
   same, else rewritten, and that repo's other files removed. Once typing pauses 250 ms, one search at a time: fzf
-  `--exact -i --no-sort` on the subject when `command -v fzf` finds it, else `/usr/bin/grep -F` once per word
-  (`LC_ALL=C`, on a copy with each line lowercased after it, since `grep -i` is ~8x slower on macOS). Either hands
-  back at most 2,000 lines; Jump keeps those whose subject has every word as a whole word (`wordHit`, as the first
-  tier), not in the newest 1,000, up to 200, in the file's order, so both find the same commits. 4+ hex is also
+  (fuzzy, `-i`, the subject field, its best first) when `command -v fzf` finds it, else `/usr/bin/grep -E` once per
+  word for its letters inside one word or the word itself (`LC_ALL=C`, on a copy with each line lowercased after it,
+  since `grep -i` is ~8x slower on macOS). Either hands back at most 5,000 lines; Jump keeps those that fit the fuzzy
+  rule (`fuzzyHit`) and aren't in the newest 1,000, ranked by it, then by newest author date, up to 200: the same
+  commits either way, unless a search has more than 5,000 loose candidates. 4+ hex is also
   looked up as an ID, at any age. An answer for text no longer typed is never shown. Scripts are fixed strings;
   what's typed goes in as arguments, and only letters and digits (`wordsOf`) reach fzf or grep. ↵ on one sends
   `start: true`, so the Git log starts at it. Measured 2026-12-08: fzf 28 ms on 85,520 commits and 94 ms on 500,000;
