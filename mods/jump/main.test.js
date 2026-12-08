@@ -4,12 +4,14 @@ import { test, expect, beforeEach } from "bun:test";
 import { dirname, join } from "node:path";
 import { stand, colors } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
+import { rowKey, selected } from "./lib.js";
+import { READ } from "./git-read.js";
 const { default: Jump } = await import("./main.js");
 
 const opened = [], space = { id: "s1", name: "app", folder: "/r/app", machine: null, tabs: [{ id: "t1", name: "app" }] };
 let typed = "", submit = null;
 beforeEach(() => {
-  stand.input = { value: () => typed, focus() {}, on: (event, f) => { if (event === "submit") submit = f; } };
+  stand.input = { value: () => typed, focus() {}, set_selected_range() {}, on: (event, f) => { if (event === "submit") submit = f; } };
   stand.herdr = { agents: () => [], spaces: () => [space], panes: () => [{ tab: "t1", terminal: "x", cwd: "/r/app", branch: "main" }],
     focused: () => ({ tab: "t1" }), theme: () => colors, props: () => ({ overlay: "o" }), openOverlay: (o) => opened.push(o), home: () => "/home" };
 });
@@ -28,6 +30,56 @@ function enter(text) {
 test("↵ on \"new\" opens Herdr's worktree dialog without a branch, so it asks for one; a name is still created as typed", () => {
   for (const text of ["new", "new worktree"]) expect({ text, ...enter(text) }).toEqual({ text, said: ["New worktree…"], asked: [["worktree", "new", null]] });
   expect(enter("fix-typo")).toEqual({ said: ["New worktree"], asked: [["worktree", "new", "fix-typo"]] });
+});
+
+test("s: searches as Jump does: s:new still opens Herdr's worktree dialog without a branch", () => {
+  expect(enter("s:new")).toEqual({ said: ["New worktree…"], asked: [["worktree", "new", null]] });
+  expect(enter("s:fix-typo")).toEqual({ said: ["New worktree"], asked: [["worktree", "new", "fix-typo"]] });
+});
+
+// ---- Keys: ctrl-r brings back the last search; ctrl-j/k move ----
+
+const keyHandler = (el) => el.calls.find((c) => c[0] === "on_key_down")[1];
+const ctrl = (key) => ({ key, keystroke: `ctrl-${key}`, modifiers: { control: true, platform: false, alt: false, shift: false, function: false } });
+function open(text, saved) {
+  const writes = [], set = [];
+  stand.herdr = { ...stand.herdr, shared: (k) => (k === "jump.last" ? saved : undefined), setShared: (k, v) => writes.push([k, v]) };
+  stand.input.set_value = (v) => { set.push(v); typed = v; };
+  typed = text;
+  const view = new Jump(), cx = { timer: { after() {} }, spawn() {}, notify() {}, stop_propagation() {} };
+  view.init({}, cx);
+  view.wts = [{ path: "/r/app", key: "app", repo: "app", branch: "main", main: true, machine: null, at: 0 }];
+  return { view, el: view.render(cx), cx, set, last: () => writes.filter(([k]) => k === "jump.last") };
+}
+
+test("ctrl-r brings back the last search and its row", () => {
+  const { view, el, cx, set } = open("", { query: "check", sel: "tab:t1" });
+  keyHandler(el)(ctrl("r"), cx);
+  expect(set).toEqual(["check"]);
+  expect(view.sel).toBe("tab:t1");
+});
+
+test("ctrl-r with nothing saved does nothing", () => {
+  const { el, cx, set } = open("", undefined);
+  expect(() => keyHandler(el)(ctrl("r"), cx)).not.toThrow();
+  expect(set).toEqual([]);
+});
+
+test("closing with a search saves it for ctrl-r; an empty box saves nothing", async () => {
+  const typedOne = open("check");
+  await typedOne.view.close();
+  expect(typedOne.last()).toEqual([["jump.last", { query: "check", sel: null }]]);
+  const empty = open("");
+  await empty.view.close();
+  expect(empty.last()).toEqual([]);
+});
+
+test("ctrl-j and ctrl-k move like ↓ and ↑ when they reach the window", () => {
+  for (const key of ["j", "k"]) {
+    const { view, el, cx } = open("");
+    keyHandler(el)(ctrl(key), cx);
+    expect(view.sel).not.toBe(null); // move() picked a row, as ↓/↑ do
+  }
 });
 
 // ---- Opening it, with real Git (shared/hostile-repo.js) ----
@@ -75,4 +127,149 @@ test("opening Jump ticks its welcome card, once", () => {
   new Jump().init({}, cx);
   new Jump().init({}, cx);
   expect(wrote.filter((k) => k.startsWith("welcome."))).toEqual(["welcome.tried.jump"]);
+});
+
+// ---- Review fixes ----
+
+test("ctrl-r leaves the cursor at the end, so typing goes on after the restored search", () => {
+  const ranges = [];
+  const { el, cx } = open("", { query: "s:check", sel: null });
+  stand.input.set_selected_range = (r) => ranges.push(r);
+  keyHandler(el)(ctrl("r"), cx);
+  expect(ranges).toEqual([{ start: 7, end: 7 }]);
+});
+
+test("the hint row shows the prefixes, and no colon list", () => {
+  open("");
+  expect(stand.said).toContain("s:");
+  expect(stand.said).toContain("sessions");
+  expect(stand.said.some((s) => /prefixes|^list$/.test(s))).toBe(false);
+});
+
+test("ctrl-j and ctrl-k go opposite ways, and one press that arrives twice (key and keys.json command) moves once", () => {
+  const two = { ...space, tabs: [{ id: "t1", name: "app" }, { id: "t2", name: "api" }] };
+  stand.herdr.spaces = () => [two];
+  stand.herdr.panes = () => [{ tab: "t1", terminal: "x", cwd: "/r/app", branch: "main" }, { tab: "t2", terminal: "y", cwd: "/r/app", branch: "main" }];
+  const { view, el, cx } = open("");
+  const keys = () => view.list().rows.map((r) => rowKey(r));
+  const start = view.list().rows[view.list().pick];
+  keyHandler(el)(ctrl("j"), cx);
+  const down = view.sel;
+  view.command("down", cx); // the same press, through keys.json "mod:jump"
+  expect(view.sel).toBe(down);
+  expect(keys().indexOf(down)).not.toBe(keys().indexOf(rowKey(start)));
+  keyHandler(el)(ctrl("k"), cx);
+  expect(view.sel).toBe(rowKey(start));
+});
+
+// ---- c: the focused repo's commits (commits.js); ↵ opens the Git log on one (pr-review's git.goto) ----
+
+const ID = (n) => n.toString(16).padStart(40, "0");
+const record = (n, subject) => `${[ID(n), "", "ann", "2026-12-01T10:00:00Z", "2026-12-01T10:00:00Z", "", "", subject].join("\0")}\0`;
+const sub = (args) => { let i = 0; while (args[i].startsWith("-")) i += args[i] === "-c" ? 2 : 1; return args[i]; };
+
+// Jump open on `text`, with the focused pane in `cwd`. Git answers only when release() is called; reads counts the
+// `git log`s. layout: Herdr's layout (null: none).
+function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved, tabPanes } = {}) {
+  const writes = [], runs = [], waiting = [], asked = [];
+  let reads = 0, open = false;
+  const answer = (args, at) => {
+    const s = sub(args);
+    if (s === "rev-parse" && args.includes("--show-toplevel")) return at?.startsWith("/r/app") ? { code: 0, stdout: "/r/app\n" } : { code: 128, stdout: "", stderr: "fatal: not a git repository" };
+    if (s === "rev-parse") return { code: 0, stdout: `${ID(1)}\n` };
+    if (s === "worktree") return { code: 0, stdout: `worktree /r/app\nHEAD ${ID(1)}\n\n` };
+    if (s === "log") { reads++; return { code: 0, stdout: log, stderr: "" }; }
+    return { code: 1, stdout: "", stderr: "" };
+  };
+  stand.herdr = { ...stand.herdr, focused: () => ({ tab: "t1", space: "s1", cwd }), layout: () => layout, ...(tabPanes ? { panes: () => tabPanes } : {}),
+    exec: (_cmd, args, o) => (asked.push(args), open ? Promise.resolve(answer(args, o?.cwd)) : new Promise((done) => waiting.push(() => done(answer(args, o?.cwd))))),
+    shared: (k) => (k === "jump.last" ? saved : undefined), setShared: (k, v) => writes.push([k, v]), run: (c, a) => runs.push([c, a]), closeOverlay() {} };
+  stand.input.set_value = (v) => { typed = v; };
+  typed = text;
+  const tasks = [], cx = { timer: { after() {} }, notify() {}, stop_propagation() {}, sleep: () => new Promise(() => {}), spawn: (f) => tasks.push(f(cx)) };
+  const view = new Jump();
+  view.init({}, cx);
+  tasks.length = 0; // init's own reads wait for a first frame that never comes here
+  const release = async () => { open = true; while (waiting.length || tasks.length) { waiting.splice(0).forEach((go) => go()); await Promise.all(tasks.splice(0)); } };
+  return { view, cx, writes, runs, release, asked, reads: () => reads, draw: () => view.render(cx), keys: (el) => keyHandler(el) };
+}
+const subjects = (l) => l.rows.map((r) => (r.kind === "commit" ? r.subject : `[${r.text}]`));
+
+test("c: reads the commits once, saying so while it reads; s: and an empty box read none", async () => {
+  const c = withCommits("c:");
+  c.draw();
+  expect(subjects(c.view.list())).toEqual(["[Reading commits…]"]);
+  c.draw();
+  await c.release();
+  c.draw();
+  expect([subjects(c.view.list()), c.reads()]).toEqual([["Fix the tax", "Add tax rounding"], 1]);
+  for (const text of ["", "s:tax"]) {
+    const other = withCommits(text);
+    other.draw();
+    await other.release();
+    expect(other.reads()).toBe(0);
+  }
+});
+
+test("c:tax lists matches with their letters lit, and the header counts commits", async () => {
+  const c = withCommits("c:tax");
+  c.draw();
+  await c.release();
+  const l = c.view.list();
+  expect(l.rows.map((r) => [r.subject, r.lit])).toEqual([["Fix the tax", [8, 9, 10]], ["Add tax rounding", [4, 5, 6]]]);
+  expect([l.shown, l.total, l.noun]).toEqual([2, 2, "commits"]);
+});
+
+test("commits that land late never move the row you're on, even one ctrl-r brought back", async () => {
+  const c = withCommits("", { saved: { query: "c:tax", sel: `commit:${ID(2)}` } });
+  c.keys(c.draw())(ctrl("r"), c.cx);
+  c.draw();
+  await c.release();
+  const l = c.view.list();
+  expect(l.rows[selected(l, c.view.sel)].oid).toBe(ID(2));
+});
+
+test("more than 200 matches draw 200, then say how many more", async () => {
+  const c = withCommits("c:fix", { log: Array.from({ length: 250 }, (_, i) => record(i + 1, `fix ${i}`)).join("") });
+  c.draw();
+  await c.release();
+  const { rows } = c.view.list();
+  expect([rows.length, rows.filter((r) => r.kind === "commit").length, rows.at(-1).text]).toEqual([201, 200, "50 more: keep typing"]);
+});
+
+test("c: with a panel focused reads the tab's terminal's repo; no repo there, or no terminal, says so", async () => {
+  const fromTab = withCommits("c:", { cwd: null });
+  fromTab.draw();
+  await fromTab.release();
+  expect(subjects(fromTab.view.list())).toEqual(["Fix the tax", "Add tax rounding"]);
+  for (const [cwd, tabPanes] of [["/tmp", undefined], [null, [{ tab: "t1", terminal: null, cwd: null }]]]) {
+    const c = withCommits("c:", { cwd, tabPanes });
+    c.draw();
+    await c.release();
+    expect(subjects(c.view.list())).toEqual(["[No repo here]"]);
+  }
+});
+
+test("↵ on a commit names it to the Git log, shows the Git panel or window as needed, and closes", async () => {
+  const PANEL = (hidden, active) => ({ id: "root", children: [{ id: "panel", hidden, children: [{ id: "panel-body", active, children: [{ id: "prs" }] }] }] });
+  const cases = [[PANEL(true, "prs"), [["tabs-plus.prs", undefined]]], [PANEL(false, "graph"), [["tabs-plus.prs", undefined]]],
+    [PANEL(false, "prs"), []], [null, [["mod.open", { name: "pr-review" }]]]];
+  for (const [layout, ran] of cases) {
+    const c = withCommits("c:tax", { layout });
+    c.draw();
+    await c.release();
+    const before = Date.now();
+    c.view.go(c.view.list().rows[1], c.cx);
+    const [[key, goto]] = c.writes.filter(([k]) => k === "git.goto");
+    expect([key, goto.repo, goto.machine, goto.oid, goto.at >= before]).toEqual(["git.goto", "/r/app", null, ID(2), true]);
+    expect(c.runs).toEqual(ran);
+  }
+});
+
+test("every Git read c: runs starts with READ, so a repo's own Git settings can't run a program", async () => {
+  const c = withCommits("c:");
+  c.draw();
+  await c.release();
+  expect(c.asked.length).toBe(4);
+  for (const args of c.asked) expect(args.slice(0, READ.length)).toEqual(READ);
 });

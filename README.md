@@ -94,7 +94,7 @@ When an agent ends, its sub-agents stay under an **· ended** card for Settings'
 
 One key to every tab, agent and worktree, from anywhere in Herdr, even outside the `emergence` layout.
 
-![Jump: recent tabs, then every space with its agents and worktrees](docs/images/jump.png)
+![Jump: recent tabs, then every space with its agents and worktrees, and a preview of the one picked](docs/images/jump.png)
 
 - **Go back**: `⌘E` ↵ returns to your last tab. Your last three tabs are at the top.
 - **See what's happening**: every space and its tabs. Each agent shows what it's on and for how long: "working 12m",
@@ -104,6 +104,12 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
   ![Jump filtered to "needs you"](docs/images/jump-needs-you.png)
 - **Open a worktree**: worktrees with no open space are listed too, and archived ones show up as you type.
 - **Start a worktree**: type an unused branch name, or "new".
+- **See before you go**: the row you're on is previewed on the right: its agent, state, what it's on, branch and
+  folder.
+- **Search one place**: type a prefix first. `s:` searches sessions, spaces and worktrees. `c:` searches the newest
+  1,000 commits of the repo you're in, its letters in order (`fxt` finds "Fix the tax"), and ↵ opens the Git log on
+  the one you pick. With no prefix, you search sessions, spaces and worktrees.
+- **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `ctrl-r` brings back your last search.
 
 Unnamed tabs take their branch's name.
 
@@ -197,9 +203,11 @@ every session it has read.
 A whiteboard in the side panel, drawn by Herdr itself, no browser. Agents draw on it too, through the
 [`herdr-excalidraw` skill](#agent-skills): ask "draw how checkout works in Excalidraw".
 - Drawings are ordinary `.excalidraw` files, up to 8 MB. The canvas follows your theme, light or dark.
-- **All drawings** (`⌘O`): previews, search, pin, rename, repos, and a Trash that keeps deleted drawings 30 days.
-- **Full size** opens a big window. **SVG** and **PNG** export to Downloads (also `herdr-app do
-  excalidraw.export-svg` / `export-png`).
+- **Drawings** (`⌘O`): grouped by when each file changed, with search, tabs for this repo, unfiled and pinned, and a pane
+  to preview, pin, rename, file under repos or export (`⌥⌘E`). A ring marks the open drawing and an amber dot one an agent
+  changed since you looked. A Trash keeps deleted drawings 30 days.
+- **Export ▾** (`⌥⌘E`): copy as PNG, or save PNG or SVG to Downloads; the whole drawing or the selection, on the canvas's
+  look or white paper (also `herdr-app do excalidraw.export-svg` / `export-png`). **⤢** opens a big window.
 - `⌘C`, `⌘X` and `⌘V` copy and paste shapes, also with excalidraw.com.
 - Drag from a shape's edge dots to connect it. `⌘` and an arrow key adds connected copies; `⌥` and an arrow key moves
   to the connected shape.

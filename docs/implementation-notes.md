@@ -696,10 +696,30 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - While the Herdr window is out of sight, Changes reads nothing and says "Focus a terminal…" for up to 1 s, and Pull requests keeps polling.
 - After a tab change, old buttons still work: Compare branches, the branch picker, ⇄ and tags.
 
+## Jump
+
+- **"new".** Herdr's worktree dialog makes a branch it's given at once, so "new" (on its way to "new worktree") adds
+  "New worktree…", which gives no name: the dialog asks for one.
+- **`c:`, one commit list.** The first time `c:` is typed, Jump reads the focused pane's repo (a panel's: its tab's terminal's) once, with the Git log's
+  own command and parser (`shared/log-format.js`): the blank filter, HEAD and every worktree's head, the newest
+  1,000 (the log's first read, so ↵ always finds the commit listed there); an unborn head (all zeros) isn't one. Every read starts with `READ`, so a repo
+  whose committed files are also a Git folder runs none of its programs (`commits.test.js`). No repo under the
+  pane, no commits, or a Git error is one plain row.
+- **Matching.** Every typed word a whole word of the subject, or 4+ hex starting the ID, first; then the text as one
+  run of the subject; then its letters in order in the subject (the first fit is lit); then in order in the author.
+  The log's order within each. A match past the 24th character draws the subject from 12 before it, after "…". 200 rows are drawn, then "N more: keep typing": Jump draws every row it has.
+- **↵.** It writes `git.goto` `{repo, machine, oid, at}` and shows the Git panel (`tabs-plus.prs`) if it's hidden or
+  on another tab; with no Git panel in the layout it opens pr-review, which takes it in its window.
+
 ## The Git log
 
 - **What it is.** The Git panel's middle tab, read-only, with no key or forge: the repo of the worktree Changes shows.
   The newest 1,000 commits of every branch, remote branch, tag and worktree HEAD, in `--topo-order`, to 10,000.
+- **Another mod's commit** (`git.goto` `{ repo: a worktree's top, machine, oid: a full ID, at }`, ⌘E's `c:`). The copy
+  you see takes it: the Git window while it's open (the panel under it yields), else the panel, else a window when the
+  layout has no panel. It opens the log with a blank filter on that commit (`openLog`), a frame later, so after any
+  `git.tab` taken in the same draw; each is taken once and cleared a second later, like `git.tab`. A hidden panel
+  doesn't show itself: the sender runs `tabs-plus.prs` first. A value that isn't a repo and a full commit ID is ignored.
 - **Its dividers** (`log-sizes.js`). In a window: the list (224 px until dragged, 160 to 400), the details (320, from
   240 to 560 while the log keeps 400) and the diff under the log (290, from 120 to the window's height less 300); in a
   panel from 1,100 px, the log beside the file (440, or the panel less 842, until dragged; then 320 to the panel less

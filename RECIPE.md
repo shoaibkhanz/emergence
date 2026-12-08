@@ -301,24 +301,25 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 - **Tab names.** tabs-plus renames an unnamed tab after its first terminal's branch, or its repo (else folder, `~` at
   home) when the branch is main, master, trunk or develop. Names it gave, kept in `shared("tabs.auto")`, follow
   the branch; one you give (`tab.rename`) stays yours.
-- **Jump (`mods/jump`, ⌘E, a 680×640 dialog).**
-  - Rows (`lib.js` `jumpRows`, tested), 28px, one line each. Untyped, "Recent" first: the last 3 tabs shown
-    (`shared("jump.recent")`: tabs-plus puts each focused tab first, 100 kept), not where you are; the first is picked,
-    so ⌘E ↵ goes back. Then "Spaces": every space as the sidebar nests them, from `spaces()` (already in the
-    sidebar's order: spaces-plus moves them): a repo's main checkout, its worktree spaces under it, then its checkouts
-    no space has open (`git worktree list` per repo, read in parallel, newest commit first; past 2, "N worktrees not
-    open" and ↵ shows them; archived ones only while typing). A repo no space is in heads its own worktrees.
+- **Jump (`mods/jump`, ⌘E, an 880×580 dialog; notes: "Jump").**
+  - Rows (`lib.js` `jumpRows`, tested), 28px. Untyped, "Recent": the last 3 tabs shown (`jump.recent`, set by
+    tabs-plus, 100 kept), not where you are; the first is picked, so ⌘E ↵ goes back. Then "Spaces", nested as the
+    sidebar has them (`spaces()` order): a repo's main checkout, its worktree spaces, then checkouts no
+    space has open (`git worktree list` per repo, newest commit first; past 2, "N worktrees not open",
+    ↵ shows them; archived ones only while typing). A repo no space is in heads its own worktrees.
   - A space with one tab is one row (↵ selects the tab); with more, a row (↵ `space.select`) and its tabs under it.
-    A row: mark (program icon, else folder or branch), name, dim branch, what the agent is on, and its state with how
-    long ("working 12m", "needs you 3m"). The header counts spaces ("8 spaces", "2 of 8 spaces" while typing).
-  - Typing filters on every word: names and branch, agent, title, state words ("needs you"), the folder counting
-    least. Matches keep their parents (dimmed) and a matching space keeps all it holds; groups go by best match (a word
-    starting a name first), else sidebar order; nothing reorders inside a group. A single branch-like word no checkout
-    has adds "New worktree <name>" (Herdr's worktree dialog, action `new`), when the tab you're on is in a repo. That
-    dialog makes a branch it's given at once, so "new" (up to "new worktree") adds "New worktree…" instead, which
-    gives none and the dialog asks. Either row is last, and picked only when nothing else matches.
-  - The highlight is the row's key (`rowKey`), so worktrees arriving late don't move it; ↑/↓ (`step`) pass the section
-    labels. ↵ goes (a worktree opens with `space.new`), Esc leaves.
+    A row: mark (program icon, folder or branch), name, dim branch, what the agent is on, state and how long
+    ("needs you 3m"). The header counts spaces ("2 of 8" while typing).
+  - Typing filters on every word (names, branch, agent, title, "needs you"; the folder least). Matches
+    keep their parents (dimmed), a matching space keeps all it holds; groups go by best match (a word starting a name
+    first), else sidebar order, never reordered inside. A branch-like word no checkout has adds "New worktree <name>"
+    (Herdr's worktree dialog, action `new`) when your tab is in a repo; "new" adds a nameless "New worktree…". Either
+    is last, picked if alone.
+  - The highlight is the row's key (`rowKey`), so late rows don't move it; ↑/↓ or ctrl-j/k (`step`) pass the
+    labels; ↵ goes (a worktree: `space.new`), Esc leaves; ctrl-r restores the last search (`jump.last`, kept on close).
+  - `query.js`: a known letter and `:` first picks a source (`s:` these rows, `c:` commits); else searched as typed.
+    `preview.js`: the row's details, beside a 400px list. `commits.js`: the newest 1,000 commits, read as the Git
+    log does (`shared/log-format.js`); ↵ sends `git.goto`.
 - **Agents panel.**
   - Cards for repos (15px semibold), worktrees (branch, ahead/behind, a PR chip) and agents (program
     icon, title without harness marks, state).
@@ -362,50 +363,51 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Behind the graph, film grain (`grain.png`, 512px of light and dark specks, tiled at 256px, 10% by default
     (Settings → Grain, Off to 25%), fixed to the viewport); working and blocked cards are an opaque blend (`lib.js`
     `mix`). Header icon buttons have no box, as in every panel.
-- **Git panel** (`pr-review`): tabs Changes, Git log and Pull requests, on Pull requests at first, then the last picked
+- **Git panel** (`pr-review`): tabs Changes, Git log and Pull requests, on Pull requests at first, then the last one
   (`git.last`). ⌘⇧R and ⌘⇧G (tabs-plus `gitKey`) open it on Pull requests or Changes, switch to it, or close it if that shows.
-  - Changes, read-only and with no forge: the focused pane's worktree or one from its picker, its changed files, and
-    the picked one's diff with find. Reads and limits: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-panels-changes).
+  - Changes, read-only, no forge: the focused pane's worktree or one from its picker, its changed files, and
+    the pick's diff with find. Reads and limits: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-panels-changes).
   - Git log, read-only, no key or forge: Changes' worktree's repo, the newest 1,000 commits of every ref and
-    worktree (Load more, to 10,000) as a tree (lane 0 the default branch, a merge a ring), a dashed row on each
-    dirty worktree's HEAD (opens Changes), labels, and `bot` on agents' commits. Branch (PRs too), Author (With an
+    worktree (Load more to 10,000) as a tree (lane 0 the default branch, a merge a ring), a dashed row on each
+    dirty worktree's HEAD (opens Changes), labels, `bot` on agent commits. Branch (PRs too), Author (With an
     agent), Date, Path, text and Go to; a pick's message, authors, branches and diffs (a merge's Conflicts).
-    A window adds refs with "N behind" and conflict marks. Dividers drag. Looks every 5 s while shown: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-log).
+    A window adds refs with "N behind" and conflict marks. Dividers drag. `git.goto` `{repo, machine, oid, at}` picks
+    a commit for another mod. Looks every 5 s while shown: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-git-log).
 - **Pull requests** (the Git panel's).
   - GitHub or GitLab, the likelier by origin first (`forgeOrder`: a `github` host → GitHub), else the other (a GitHub
-    Enterprise host or ssh alias needn't say "github"); main.js calls `s.api`. The Agents graph likewise runs
+    Enterprise host or ssh alias needn't say "github"); main.js calls `s.api`. The Agents graph runs
     `glab mr list` for a non-GitHub remote, else `gh`. GitLab's reads, line positions and outdated threads: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#gitlab-in-pull-requests).
   - The focused repo's PRs (Open, Closed, All, search) and, first in the sidebar, the compare: `[head ▾] vs [base ▾]` on
-    one line (the head shortens first), over "Includes uncommitted changes" (this branch) or "Committed changes only"
-    (a picked branch). Click the row to show it; a side's ▾ opens a picker under the row (local and remote branches,
-    `git for-each-ref`, most recent first, filtered as you type, ↵ takes the first; the head's starts with this branch
-    and its uncommitted work); a pick shows at once. No compare bar over the diff. ← / → walk Open · Closed · All only
-    while ↑ / ↓ walk the PR list, not a PR's files (`lib.js` `tabArrows`). Picks are kept per repo in `shared("pr-review.heads")` / `shared("pr-review.bases")`.
-    The diff runs from the sides' merge-base; the default branch from `origin/<base>` when it can, a picked one as named.
+    one line (the head shortens first) over "Includes uncommitted changes" (this branch) or "Committed changes only"
+    (a picked branch). Click the row: it shows; a side's ▾ opens a picker below (local and remote branches,
+    `git for-each-ref`, newest first, filtered as you type, ↵ takes the first; the head's starts with this branch
+    and its uncommitted work); a pick shows now. No compare bar over the diff. ← / → walk Open · Closed · All only
+    while ↑ / ↓ walk the PR list, not a PR's files (`lib.js` `tabArrows`). Picks are kept per repo in `pr-review.heads` / `pr-review.bases` (shared).
+    The diff runs from the sides' merge-base: the default branch from `origin/<base>` if it can, a picked one as named.
   - Changed files form a folder tree with +/− and comment counts; one file's diff shows at a time; ↑/↓ steps files.
-  - Unified or side by side (the file header's columns button, for every copy; panel diffs under 800 px: unified):
+  - Unified or side by side (the file header's columns button, every copy; panel diffs under 800 px: unified):
     old left, new right, a deletion run paired line for line with the additions after it (`pairRows` in lib.js), blank (`surface`) where a side has none, a 1px divider between.
-  - Long lines wrap, up to 50 lines (the header's wrap button, for every copy); off, they scroll sideways (trackpad,
+  - Long lines wrap, up to 50 lines (the header's wrap button, every copy); off, they scroll sideways (trackpad,
     shift-wheel, a 6px bar at the bottom), line numbers and comment cards staying put; a Find match scrolls into view.
-  - Select lines by click, shift-click or drag; the comment box docks under the diff with tag chips: Statement
+  - Select lines by click, shift-click or drag; the comment box docks below the diff with tag chips: Statement
     (green), Question (blue), Nit (purple), Minor (yellow), Major (red). A tag posts as
     `![tag](https://img.shields.io/badge/<tag>-<color>)` on its own line, then the comment.
   - Outdated threads (GitHub's `line: null`) are carried to their line at the head, with an "Outdated · was line N"
     chip: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#pr-threads-and-live-updates).
-  - Reply, edit, delete and resolve threads. Esc steps back out. Comment authors are in accent; @mentions (users,
+  - Reply, edit, delete and resolve threads. Esc steps out. Comment authors are in accent; @mentions (users,
     org/teams, not in code) render as profile links (`mentions` in lib.js).
   - Conversation: "N comments" in the header swaps the changes for the description, comments on the PR itself and
-    reviews with a verdict (chip: Approved, Changes requested, Dismissed) or a note, oldest first, with tag chips and
+    reviews with a verdict (chip: Approved, Changes requested, Dismissed) or a note, oldest first, tag chips, and
     a box that posts a PR comment (`POST repos/<nwo>/issues/<n>/comments`, ⌘↵); a badge shows as its chip. Your
     comments have Edit (tag chips add, change or drop the badge) and Delete, as on a thread
-    (`PATCH`/`DELETE repos/<nwo>/issues/comments/<id>`). ⌘F searches it (author or text; the card tinted, ↵ scrolls to it). It comes with the review threads, in one
+    (`PATCH`/`DELETE repos/<nwo>/issues/comments/<id>`). ⌘F searches it (author or text; the card tinted, ↵ scrolls to it). It comes with the review threads in one
     GraphQL query. Commits and Conversation share the header's slot (`d.pane`); Esc closes either.
   - Live: threads, conversation and diff every 5 s while it shows, the PR list every 30 s (the same notes).
-  - Checks (GitHub, `health.js`): the open PR's `gh pr view` every 30 s (Refresh: at once), by the state chip at the
+  - Checks (GitHub, `health.js`): the open PR's `gh pr view` every 30 s (Refresh: now), by the state chip at the
     diff's head: check, x or spinner, and "Conflicts with <base>". Viewed (`viewed.js`): a file box and tree tick,
     kept on this computer in shared `pr-review.viewed` (50 PRs) until the file's diff changes; "1 of 3 files viewed"
-    in the header. A PR row not from a fork ends with its branch's agents' state. Show in Git log opens the log at
-    the head or says "This branch isn't on this computer." or "This branch here is behind the pull request. Fetch
+    in the header. A PR row not from a fork ends with its branch's agent state. Show in Git log opens the log at
+    the head, or says "This branch isn't on this computer." or "This branch here is behind the pull request. Fetch
     it to see the newest commit." Limits: the same notes.
   - Find (⌘F, or the file header's search button): All files or This file, diff lines and comments, ↵ / ⇧↵ step,
     Esc closes (the same notes).
@@ -430,7 +432,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - Theme: a dark theme draws on black, panels in the theme's colours, every colour through Excalidraw's dark-mode
     filter (`theme.js`: invert 93%, hue-rotate 180°; files keep their own colours); a light theme draws on white in
     Excalidraw's own light panels. A theme switch rebuilds the canvas.
-  - Bottom right, a card: **All drawings ⌘O** (also `mod.open:excalidraw`, "Open…") and, in the panel, **Full size**: the
+  - Bottom right, a card: **Drawings ⌘O** (also `mod.open:excalidraw`), **Export ▾** (⌥⌘E), in the panel **⤢**: the
     drawing in an 0.92 × 0.88 window (`open.js` openWindow, key `excalidraw-big`) with the house title row and Esc chip;
     Esc closes it once nothing is selected. Pinch and ⌘-scroll zoom about the pointer; zoom, scroll and the redrawn
     layers change in one step (at most one redraw per 40 ms, the steps in between folded in), so nothing flickers.
@@ -442,10 +444,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     Fast arrow release and its patch: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#excalidraws-arrow-speed).
   - Under the drawing, the Agents graph's background (`backdrop.js`, its copy, kept equal by a test; `ground.js`),
     from the same Settings rows. Heavy patterns build in a timer step of their own, never in render.
-  - The library (`library-view.js`, `library.js`, `store.js`, `preview.js`), a 680 × 640 movable window: This repo |
-    Pinned | All | Trash, search, ↵ opens, and pin, rename, repos, duplicate and trash. Trash keeps a drawing 30 days.
-    `index.json` is written compare-and-swap. A drawing whose file is in the folder is never trashed. Choose folder…
-    never uses `pane.split`.
+  - Drawings window (`library*.js`, `store.js`), 680 × 640: All | This repo | Unfiled | Pinned | Trash, search, rows
+    by file date (Older folded), a pane with preview and actions; ring = open, amber = changed unseen. Trash: 30 days.
+    `index.json` is written compare-and-swap. A file in the folder is never trashed. Choose folder… never `pane.split`.
   - Agents: skill `herdr-excalidraw` (`dot2excalidraw.py`: DOT laid out by Graphviz, every box sized by the panel's text
     metric and fixed, arrows bound, clusters as frames; `--into` adds beside what's drawn, `--open` shows it).
 - **Library panel.**
@@ -550,7 +551,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - `main.js` draws with divs only.
 - **`programs.json`**: gives omp its icon (`mods/inbox/omp.svg`, omp's MIT favicon).
 - **`keys.json`**: `layout:emergence` ⌘⇧A/E/F/G/I/K/O/R/S/U, ⌘⇧/, ⌘⌥/, ⌘⌥, (settings) and ⌘B; `global` ⌘E
-  (`mod.open:jump`). The layout section beats `global`, even with a terminal focused (only a `terminal`
+  (`mod.open:jump`); `mod:jump` ctrl-j/k (`jump.down`/`up`). The layout section beats `global`, even with a terminal focused (only a `terminal`
   binding for the key shadows it).
   `install.sh` drops the keys it used to add (`RETIRED`: ⌘⇧G, old ⌘⇧U, ⌘⇧M, and the panel keys in `global`) while
   they still hold its value, but only once that action's new key is theirs or free; then it adds the new ones.
