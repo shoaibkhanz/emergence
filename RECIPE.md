@@ -442,10 +442,9 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     Fast arrow release and its patch: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#excalidraws-arrow-speed).
   - Under the drawing, the Agents graph's background (`backdrop.js`, its copy, kept equal by a test; `ground.js`),
     from the same Settings rows. Heavy patterns build in a timer step of their own, never in render.
-  - The library (`library-view.js`, `library.js`, `store.js`, `preview.js`), a 680 × 640 movable window: This repo |
-    Pinned | All | Trash, search, ↵ opens, and pin, rename, repos, duplicate and trash. Trash keeps a drawing 30 days.
-    `index.json` is written compare-and-swap. A drawing whose file is in the folder is never trashed. Choose folder…
-    never uses `pane.split`.
+  - Drawings window (`library*.js`, `store.js`), 680 × 640: All | This repo | Unfiled | Pinned | Trash, search, rows
+    by file date (Older folded), a pane with preview and actions; ring = open, amber = changed unseen. Trash: 30 days.
+    `index.json` is written compare-and-swap. A file in the folder is never trashed. Choose folder… never `pane.split`.
   - Agents: skill `herdr-excalidraw` (`dot2excalidraw.py`: DOT laid out by Graphviz, every box sized by the panel's text
     metric and fixed, arrows bound, clusters as frames; `--into` adds beside what's drawn, `--open` shows it).
 - **Library panel.**
