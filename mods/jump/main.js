@@ -26,7 +26,6 @@ const ago = (ms) => {
 const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
 const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
-const OLDER_MS = 600000; // the longest a build or search of a huge history may take
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -178,7 +177,8 @@ export default class Jump extends View {
   async buildOlder({ top, head, heads }, machine, cx) {
     this.older = { building: true };
     cx.notify();
-    const run = (cmd, args) => exec(cmd, args, { cwd: top, on: machine ?? undefined, timeout: OLDER_MS });
+    // exec's own 30 s limit: a longer timeout gets the whole view "interrupted" in Herdr (seen live, 2026-12-08)
+    const run = (cmd, args) => exec(cmd, args, { cwd: top, on: machine ?? undefined });
     const fzf = await findFzf(run), built = await buildIndex(run, { top, head, heads, fzf });
     this.older = built.error ? { error: built.error } : { file: built.file, fzf, run };
     cx.notify();

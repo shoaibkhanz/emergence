@@ -184,7 +184,7 @@ function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax
     return { code: 1, stdout: "", stderr: "" };
   };
   stand.herdr = { ...stand.herdr, focused: () => ({ tab: "t1", space: "s1", cwd }), layout: () => layout, ...(tabPanes ? { panes: () => tabPanes } : {}),
-    exec: (cmd, args, o) => (isOlder(cmd, args) ? (olderCalls.push([cmd, args]), Promise.resolve(older(cmd, args)))
+    exec: (cmd, args, o) => (isOlder(cmd, args) ? (olderCalls.push([cmd, args, o]), Promise.resolve(older(cmd, args)))
       : (asked.push(args), open ? Promise.resolve(answer(args, o?.cwd)) : new Promise((done) => waiting.push(() => done(answer(args, o?.cwd)))))),
     shared: (k) => (k === "jump.last" ? saved : undefined), setShared: (k, v) => writes.push([k, v]), run: (c, a) => runs.push([c, a]), closeOverlay() {} };
   stand.input.set_value = (v) => { typed = v; };
@@ -383,4 +383,14 @@ test("Git failing to write the file says why under the heading, and the newest l
   c.draw();
   expect(tail(c, 2)).toEqual(["[Older commits]", "[fatal: bad object HEAD]"]);
   expect(subjects(c.view.list())[0]).toBe("c 0");
+});
+
+test("older.js's commands keep exec's own time limit: a longer one gets the whole view interrupted in Herdr", async () => {
+  const c = withCommits("c:tax", { log: thousand, sleeps: true, older: olderOf({ search: () => ({ code: 0, stdout: `${oline(5000, "Round tax once")}\n` }) }) });
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  expect(c.olderCalls.length).toBeGreaterThan(2);
+  expect(c.olderCalls.map(([, , o]) => o?.timeout ?? 30000).filter((ms) => ms > 30000)).toEqual([]);
 });
