@@ -10,6 +10,7 @@
 //   on Cancel / Esc:  this.dialog.dismiss();          // the keyboard goes back
 //   on Open / Go to:  this.dialog.dismiss(true);      // it stays where you sent it
 //   its title row:    this.dialog.escChip(t)          // Herdr's "Esc" chip; a click dismisses
+//                                                       (it stops its press: a window drags on any press it isn't told to leave)
 //
 // The frame (RECIPE "Dialogs"): DIALOG's numbers, dialogButton.
 import { div } from "gpui-kit";
@@ -58,7 +59,7 @@ export function holdKeyboard(cx, focus) {
     },
     escChip(t) {
       return div().id("dialog-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => handle.dismiss()).child("Esc");
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => handle.dismiss()).child("Esc");
     },
   };
   return handle;

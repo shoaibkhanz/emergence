@@ -184,7 +184,7 @@ export default class Usage extends View {
         .child(button("usage-refresh", "Rescan the session logs", svg("mods/agent-graph/refresh.svg").size(13), (_e, cx) => { this.scan(cx); cx.notify(); }))
         .when(this.panel, (el) => el.child(button("usage-expand", "Open large", svg("mods/agent-graph/expand.svg").size(13), () => run("mod.open", { name: "usage" }))))
         .when(!this.panel && Boolean(props()?.overlay), (el) => el.child(div().id("usage-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim)
-          .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Esc"))))
+          .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => closeOverlay(props().overlay)).child("Esc"))))
       .when(this.range === "custom", (el) => el.child(h_flex().px(14).pb(10).gap(8).items_center().text_size(12).text_color(t.muted)
         .child("From").child(field(this.fromInput)).child("to").child(field(this.toInput))
         .child(div().text_size(11).text_color(t.dim).child(`${p.days} day${p.days === 1 ? "" : "s"}, both dates included · or click two days on the calendar`))))

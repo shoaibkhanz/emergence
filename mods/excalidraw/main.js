@@ -5492,7 +5492,7 @@ var Excalidraw = class extends View {
       .child(div2().h(22).flex_none().px(8).flex().items_center().justify_between()
         .child(div2().text_size(15).font_weight(600).child(basename(this.file ?? "Excalidraw")))
         .child(div2().id("excalidraw-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim ?? "#868e96").cursor_pointer()
-          .hover((st) => st.bg(t.hover ?? "#f1f0ff").text_color(t.foreground ?? "#1e1e1e")).on_click(() => closeOverlay(this.overlay)).child("Esc")))
+          .hover((st) => st.bg(t.hover ?? "#f1f0ff").text_color(t.foreground ?? "#1e1e1e")).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => closeOverlay(this.overlay)).child("Esc")))
       .child(div2().flex_1().min_h(0).w_full().rounded(6).border(1).border_color(t.border ?? "#e9ecef").overflow_hidden().child(body));
   }
   // herdr-mods: the canvas's background: Emergence settings' Grain, Background and Background strength, shared with the
