@@ -8,11 +8,17 @@ import { v_flex, h_flex, Input } from "gpui-base";
 import { repoName, ago, when, suggestRepo, unseen } from "./library.js";
 import { menuModel, exportMenu } from "./export-menu.js";
 
-const PREVIEW_W = 216, PREVIEW_H = 132; // the stored preview is 144 × 88: the same shape, bigger
+const PREVIEW_W = 216, PREVIEW_H = 132; // the stored sketch is 144 × 88: the same shape, bigger
+const REAL_W = 272, REAL_H = 150; // the real preview's room: the pane's width, its shape kept
 
-const preview = (t, r, dim) => div().w_full().h(PREVIEW_H).flex_none().flex().items_center().justify_center().rounded(6).border(1).border_color(t.border)
-  .bg(t.canvas).overflow_hidden().when(dim, (el) => el.opacity(0.6))
-  .child(r.preview ? image(`data/excalidraw/${r.preview}`).w(PREVIEW_W).h(PREVIEW_H) : div().text_size(12).text_color(t.dim).child(r.broken ? "Can't read it" : "No preview yet"));
+// real: the drawing as the canvas shows it (library-view.js realPreview), fitted; until it's made, the stored sketch.
+const preview = (t, r, dim, real) => {
+  const k = real ? Math.min(REAL_W / real.width, REAL_H / real.height) : 0;
+  return div().w_full().h(real ? REAL_H : PREVIEW_H).flex_none().flex().items_center().justify_center().rounded(6).border(1).border_color(t.border)
+    .bg(t.canvas).overflow_hidden().when(dim, (el) => el.opacity(0.6))
+    .child(real ? image(`data/excalidraw/${real.file}`).w(Math.round(real.width * k)).h(Math.round(real.height * k))
+      : r.preview ? image(`data/excalidraw/${r.preview}`).w(PREVIEW_W).h(PREVIEW_H) : div().text_size(12).text_color(t.dim).child(r.broken ? "Can't read it" : "No preview yet"));
+};
 
 // One action line: label on the left, its key on the right.
 const action = (t, id, label, keys, on, danger) => h_flex().id(id).h(24).px(8).items_center().justify_between().rounded(5).cursor_pointer()
@@ -20,11 +26,11 @@ const action = (t, id, label, keys, on, danger) => h_flex().id(id).h(24).px(8).i
   .on_click((_e, cx) => { cx.stop_propagation(); on(cx); })
   .child(div().child(label)).child(div().text_size(11).text_color(t.dim).child(keys ?? ""));
 
-export function drawingPane(v, t, r, now) {
+export function drawingPane(v, t, r, now, real = null) {
   const filed = r.repos.length ? r.repos.map((x) => repoName(x.key)).join(", ") : "Unfiled";
   const suggestion = suggestRepo(r, v.repos());
   return v_flex().id("library-pane").flex_1().min_w(0).h_full().overflow_y_scroll().gap(10) // scrolls if File under or a long title outgrows it
-    .child(preview(t, r, false))
+    .child(preview(t, r, false, real))
     .child(v_flex().gap(4)
       .child(v.renaming === r.name
         ? Input.new(v.renameInput).h(26).px(6).rounded(5).border(1).border_color(t.accent).bg(t.input).text_size(14)

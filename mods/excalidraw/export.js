@@ -114,10 +114,10 @@ export function toSvg(items, { background = "#ffffff", pad = PAD, font = null, s
   return { svg, width, height, side };
 }
 
-// A PNG of a drawing width × height units: 2× its size, the longest side at most 4096 px -> px and the px per unit
-// (below 1 its small text blurs: the menu says so).
-export function pngSize(width, height) {
-  const side = Math.max(width, height), px = Math.min(4096, Math.round(side * 2)), scale = px / side;
+// A PNG of a drawing width × height units: 2× its size, the longest side at most max px (4096; the drawings window's
+// preview asks for less) -> px and the px per unit (below 1 its small text blurs: the menu says so).
+export function pngSize(width, height, max = 4096) {
+  const side = Math.max(width, height), px = Math.min(max, Math.round(side * 2)), scale = px / side;
   return { width: Math.round(width * scale), height: Math.round(height * scale), scale };
 }
 
@@ -135,7 +135,8 @@ export function pickScope(elements, ids, boundOf) {
 // data/excalidraw/.exports (two exports at once, from the panel and the big window, never share one) and copied out.
 // herdr: { exec, appHome, home, writeTextFile }, passed in by main.js so this file loads under bun test.
 // copy: the PNG goes to the clipboard instead (osascript, as a PNG picture) and nothing reaches Downloads -> "clipboard".
-export async function saveExport(kind, items, { name, background, ground = [], grainOpacity = 0 }, { exec, appHome, home, writeTextFile }, { copy = false } = {}) {
+// to, maxPx: the PNG goes to this path (under the app home), its longest side at most maxPx (the window's real preview).
+export async function saveExport(kind, items, { name, background, ground = [], grainOpacity = 0 }, { exec, appHome, home, writeTextFile }, { copy = false, to = null, maxPx = 4096 } = {}) {
   if (!items.length) throw new Error("There's nothing drawn yet");
   if (copy && kind !== "png") throw new Error("Only a PNG can be copied");
   const run = async (cmd, args) => {
@@ -147,8 +148,8 @@ export async function saveExport(kind, items, { name, background, ground = [], g
   const dir = `${appHome()}/data/excalidraw/.exports/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await run("mkdir", ["-p", dir]);
   try {
-    let out = copy ? `${dir}/${name}.png` : `${home()}/Downloads/${name}.${kind}`;
-    for (let i = 2; !copy && await exists(out); i++) out = `${home()}/Downloads/${name}-${i}.${kind}`;
+    let out = to ?? (copy ? `${dir}/${name}.png` : `${home()}/Downloads/${name}.${kind}`);
+    for (let i = 2; !copy && !to && await exists(out); i++) out = `${home()}/Downloads/${name}-${i}.${kind}`;
     if (!copy) await run("mkdir", ["-p", out.slice(0, out.lastIndexOf("/"))]); // sips, with no folder there, writes the picture as a file named Downloads and says it worked
     const b64 = async (path) => (await run("base64", ["-i", path])).replace(/\s+/g, "");
     const font = items.some((it) => it.texts.some((t) => t.font === "Excalifont")) ? await b64(`${appHome()}/mods/excalidraw/fonts/Excalifont-Regular.ttf`) : null;
@@ -160,7 +161,7 @@ export async function saveExport(kind, items, { name, background, ground = [], g
       return out;
     }
     const { svg, width, height, side } = toSvg(items, { ...look, square: true });
-    const k = pngSize(width, height).scale, size = Math.round(side * k), sq = `${dir}/square.svg`;
+    const k = pngSize(width, height, maxPx).scale, size = Math.round(side * k), sq = `${dir}/square.svg`;
     await writeTextFile(sq, svg, null);
     await run("qlmanage", ["-t", "-s", String(size), "-o", dir, sq]);
     if (!(await exists(`${sq}.png`))) throw new Error("Quick Look couldn't render it"); // qlmanage exits 0 when it fails

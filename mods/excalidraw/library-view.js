@@ -22,6 +22,7 @@ export class LibraryView {
   constructor(cx, exporter) {
     const p = props() ?? {};
     this.exporter = exporter;
+    this.real = new Map(); // `${name}|${sum}` -> the real preview ({ file, width, height }), "pending" or "failed"
     this.exportLook = "canvas";
     this.repo = null; // { key, path, remote, branch } of the focused pane's checkout, when it's in one
     this.tab = "all";
@@ -79,6 +80,20 @@ export class LibraryView {
     if (this.renaming) this.commitRename(cx);
     this.picking = this.exportFor = null;
     this.selected = name;
+  }
+  // The pane's real preview of this drawing: made in the background the first time it's shown (about a second, through
+  // Quick Look); until then, or if it fails, the pane shows the stored sketch.
+  realPreview(r, cx) {
+    if (!this.exporter?.preview || !r.sum || r.deleted) return null;
+    const key = `${r.name}|${r.sum}`, got = this.real.get(key);
+    if (got !== undefined) return typeof got === "object" ? got : null;
+    this.real.set(key, "pending");
+    cx.spawn(async (cx) => {
+      try { this.real.set(key, (await this.exporter.preview(`${dir()}/${r.name}`, r.sum)) ?? "failed"); }
+      catch { this.real.set(key, "failed"); } // the sketch stays
+      cx.notify();
+    });
+    return null;
   }
   // Export… (⌥⌘E, as on the canvas; ⌘E is Jump): the pane shows the Export menu for this drawing, its PNG size worked out from the file first.
   openExport(row, cx) {
@@ -264,7 +279,7 @@ export class LibraryView {
               ({ start, end }) => rows.slice(start, end).map((r) => (r.kind === "header" ? header(r) : drawingRow(r.entry)))).size_full().track_scroll(this.scroll)
               .on_item_click((key, cx) => this.clickRow(key, cx))) // rows can't take their own clicks in a virtual list
             .child(Scrollbar.vertical("library-list").absolute().inset_0()))
-        .child(row ? (this.tab === "trash" ? trashPane(this, t, row, now) : drawingPane(this, t, row, now)) : div().flex_1()))
+        .child(row ? (this.tab === "trash" ? trashPane(this, t, row, now) : drawingPane(this, t, row, now, this.realPreview(row, cx))) : div().flex_1()))
       .child(div().text_size(12).text_color(t.dim).truncate().child(this.tab === "trash" ? "\u2191/\u2193 select \u00B7 \u21B5 restore \u00B7 \u2318\u232B delete forever (press twice)"
         : "\u2191/\u2193 select \u00B7 \u21B5 open \u00B7 \u2318S pin \u00B7 \u2318R rename \u00B7 \u2318K file under \u00B7 \u2325\u2318E export \u00B7 \u2318\u232B trash"));
   }
