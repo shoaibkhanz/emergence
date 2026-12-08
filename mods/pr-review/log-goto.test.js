@@ -1,10 +1,10 @@
 // Go to belongs to the worktree it was asked in: a pane that moves, or openLog, ends its note and its search and
 // resets the box. Load more from its note picks the commit once it's listed. Stand-in Git.
-import { test, expect, beforeEach, afterEach } from "bun:test";
-import { w, view, cx, hold, begin, end } from "./changes-setup.js";
+import { test, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
+import { w, view, cx, hold, begin, end, wake } from "./changes-setup.js";
 import { byId, words } from "../sidebar-setup.js";
 import { draw } from "./tabs-setup.js";
-import { booking } from "../stand-ins.js";
+import { booking, stand } from "../stand-ins.js";
 import { goLog, logRuns, pick, press, show, ID, commits, record } from "./log-live-setup.js";
 
 beforeEach(begin);
@@ -154,4 +154,70 @@ test("Go to's commit is scrolled to once it's listed and picked, after the read,
   view.logUi.query.set_value(at);
   await press("log-goto");
   expect([view.log.picked, scrolled, changed, view.logUi.reveal, view.log.filter.text]).toEqual([ID(2), [[1, false]], [], null, ""]);
+});
+
+// ---- git.goto: another mod (⌘E's c:) names a commit, and the Git log opens on it ----
+
+const goto = (oid, more) => { w.saved["git.goto"] = { repo: "/r/shop", machine: null, oid, at: Date.now(), ...more }; };
+const taken = async () => { await show(); await wake(16); await show(); }; // openLog waits a frame (16 ms) after the draw that took it
+const PANEL_HERE = () => ({ id: "root", children: [{ id: "panel", children: [{ id: "panel-body", active: "prs", children: [{ id: "prs" }] }] }] });
+
+test("a git.goto opens the Git log on that commit, picked, from another tab", async () => {
+  await goLog();
+  await pick("changes");
+  goto(ID(2));
+  await taken();
+  expect([view.tab, view.log?.picked ?? null, view.logDetails.opened]).toEqual(["log", ID(2), ID(2)]);
+});
+
+test("a fresh panel copy takes a git.goto once the repo is found", async () => {
+  await goLog({ saved: { "git.goto": { repo: "/r/shop", machine: null, oid: ID(3), at: Date.now() } } });
+  await taken();
+  expect([view.tab, view.log?.picked ?? null]).toEqual(["log", ID(3)]);
+});
+
+test("a window copy ignores a git.goto while the layout has the Git panel, and takes it when there's none", async () => {
+  await goLog({ window: true });
+  const was = view.tab, layout = stand.herdr.layout;
+  expect(view.panel).toBe(false);
+  stand.herdr.layout = PANEL_HERE;
+  goto(ID(2));
+  await taken();
+  expect(view.tab).toBe(was);
+  stand.herdr.layout = layout;
+  setSystemTime(Date.now() + 1);
+  goto(ID(2));
+  await taken();
+  expect([view.tab, view.log?.picked ?? null]).toEqual(["log", ID(2)]);
+});
+
+test("a git.goto is used once and cleared a second later; one with a bad oid or repo is ignored", async () => {
+  await goLog();
+  await pick("changes");
+  goto(ID(2));
+  const at = Date.now();
+  await taken();
+  expect([view.tab, w.saved["git.goto"]?.at]).toEqual(["log", at]);
+  await wake(1000);
+  expect(w.saved["git.goto"]).toBe(null);
+  await pick("changes");
+  goto(ID(2), { at });
+  await taken();
+  expect(view.tab).toBe("changes");
+  for (const bad of [{ oid: "abc" }, { oid: 7 }, { repo: 7 }, { repo: null }]) {
+    setSystemTime(Date.now() + 1);
+    goto(ID(2), bad);
+    await taken();
+    expect([JSON.stringify(bad), view.tab]).toEqual([JSON.stringify(bad), "changes"]);
+  }
+});
+
+test.each([[0], [1]])("a git.goto and a git.tab %i ms newer, together, end on the Git log", async (after) => {
+  await goLog();
+  await pick("changes");
+  const at = Date.now();
+  goto(ID(2), { at });
+  w.saved["git.tab"] = { tab: "prs", at: at + after };
+  await taken();
+  expect([view.tab, view.log?.picked ?? null]).toEqual(["log", ID(2)]);
 });
