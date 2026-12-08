@@ -7,7 +7,7 @@
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder } from "herdr";
-import { sections, search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, TRASH_DAYS, suggestRepo } from "./library.js";
+import { sections, search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, TRASH_DAYS, suggestRepo, when } from "./library.js";
 import { dir, scan, readIndex, setEntry, trash, restore, deleteForever, duplicate, create, repoOf } from "./store.js";
 import { showInPanel, openWindow } from "./open.js";
 
@@ -187,7 +187,7 @@ export class LibraryView {
         .when(!!suggestRepo(r, repos), (el) => { const x = suggestRepo(r, repos); return el.child(div().id(`suggest-${r.name}`).h(24).px(8).flex().items_center().rounded(6)
           .border(1).border_color(t.input).text_size(11).text_color(t.muted).hover((st) => st.text_color(t.foreground).bg(t.raised)).tooltip(`File it under ${x.key}`)
           .on_click((_e, cx) => { cx.stop_propagation(); this.act(r, { repo: x }, cx); }).child(`→ ${repoName(x.key)}`)); })
-        .child(div().text_size(12).text_color(t.dim).child(ago(r.updated, now)));
+        .child(div().text_size(12).text_color(t.dim).child(ago(when(r), now)));
     };
     const title = (s) => s.key === "trash" ? `In the trash · removed for good ${TRASH_DAYS} days after it was deleted` : s.key === "results" ? `${s.rows.length} found` : s.key === "all" ? "Everything" : s.key === null ? "Unfiled · not in a repo yet"
       : s.key === this.repo?.key ? `This repo · ${repoName(s.key)}` : repoName(s.key);
