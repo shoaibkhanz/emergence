@@ -30,6 +30,20 @@ test("↵ on \"new\" opens Herdr's worktree dialog without a branch, so it asks 
   expect(enter("fix-typo")).toEqual({ said: ["New worktree"], asked: [["worktree", "new", "fix-typo"]] });
 });
 
+test("a colon lists the prefixes; ↵ on one puts it in the box", () => {
+  const set = [];
+  stand.input.set_value = (v) => set.push(v);
+  enter(":");
+  expect(stand.said).toContain("s:");
+  expect(stand.said).toContain("sessions");
+  expect(set).toEqual(["s:"]);
+});
+
+test("s: searches as Jump does: s:new still opens Herdr's worktree dialog without a branch", () => {
+  expect(enter("s:new")).toEqual({ said: ["New worktree…"], asked: [["worktree", "new", null]] });
+  expect(enter("s:fix-typo")).toEqual({ said: ["New worktree"], asked: [["worktree", "new", "fix-typo"]] });
+});
+
 // ---- Opening it, with real Git (shared/hostile-repo.js) ----
 
 // Opens Jump with a pane in `cwd` -> the worktrees it lists.
