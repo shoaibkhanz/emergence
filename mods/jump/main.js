@@ -9,16 +9,18 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
+import { parseQuery, SOURCES } from "./query.js";
+import { previewOf } from "./preview.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
 const ago = (ms) => {
   const s = Math.max(0, (Date.now() - ms) / 1000);
   return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 };
-const ROW_H = 28, INDENT = 16;
+const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 
 // The checkouts of every repo a terminal is in, each repo once, newest commit first, read in parallel:
 // { path, branch, machine, repo, key (machine + git common dir: one per repo), main (the repo's own), at (last commit, ms) }.
@@ -69,12 +71,52 @@ export default class Jump extends View {
     this.wts = [];
     this.scroll = ScrollHandle.new();
     cx.spawn(async (cx) => { await cx.sleep(16); this.wts = await worktrees(); cx.notify(); }); // host calls before the first frame never resolve
+    // keys.json "mod:jump" sends ctrl-j/k here as jump:down / jump:up, where the global pane.go would take them first
+    cx.spawn(async (cx) => { for (let c; (c = await nextCommand()) != null;) this.command(c, cx); }); // Herdr always answers a command; nothing (a test's stand-in) ends it
   }
 
-  async close() { this.dialog.closed(); }
+  // A search left in the box is kept for ctrl-r ("jump.last"), with the row it was on.
+  async close() {
+    const query = this.input.value();
+    if (query.trim()) setShared("jump.last", { query, sel: this.sel });
+    this.dialog.closed();
+  }
 
-  // The sessions (a tab each, in space order), then the list (lib jumpRows) and the row ↵ goes to first.
+  // keys.json "mod:jump": ctrl-j/k as jump.down/up. One press may also reach on_key_down: within MOVE_TWICE_MS of the
+  // same move from there, it's that press again.
+  command(c, cx) {
+    const by = c === "down" ? 1 : c === "up" ? -1 : 0;
+    if (!by || (this.keyed?.by === by && Date.now() - this.keyed.at < MOVE_TWICE_MS)) return;
+    this.commanded = { by, at: Date.now() };
+    this.move(by, cx);
+  }
+
+  // The box's new text with the cursor after it, so typing goes on from there. set_value doesn't fire "change".
+  fill(text) {
+    this.input.set_value(text);
+    this.input.set_selected_range({ start: text.length, end: text.length });
+  }
+
+  // ↓/↑ and ctrl-j/k: the next row that goes somewhere (lib step), wrapping.
+  move(by, cx) {
+    const { rows, pick } = this.list(), at = selected({ rows, pick }, this.sel);
+    if (rows.length) this.sel = rowKey(rows[step(rows, at, by)]);
+    cx.notify();
+  }
+
+  // ctrl-r: the last search and its row, as they were when Jump last closed. set_value doesn't fire "change".
+  restore(cx) {
+    const last = shared("jump.last");
+    if (!last?.query) return;
+    this.fill(last.query);
+    this.sel = last.sel ?? null;
+    cx.notify();
+  }
+
+  // The sessions (a tab each, in space order), then the list (lib jumpRows) and the row ↵ goes to first. "s:"
+  // (query.js) searches what Jump has always shown.
   list() {
+    const q = parseQuery(this.input.value());
     const all = panes(), ags = agents(), here = focused()?.tab, sp = spaces();
     const tabs = sp.flatMap((s) => s.tabs.map((tb) => {
       const p = all.find((x) => x.tab === tb.id && x.terminal && x.cwd), mine = ags.filter((a) => a.tab === tb.id);
@@ -82,7 +124,7 @@ export default class Jump extends View {
       return { kind: "tab", s, tb, cwd: p?.cwd, branch: p?.branch, program: (lead ?? p)?.program, on: lead?.title, here: tb.id === here,
         state: tb.status, who: [...new Set(mine.map((a) => a.program?.name ?? "agent"))].join(" · ") };
     }));
-    return jumpRows({ spaces: sp, tabs, wts: this.wts, recent: shared("jump.recent") ?? [], query: this.input.value(), expanded: this.expanded,
+    return jumpRows({ spaces: sp, tabs, wts: this.wts, recent: shared("jump.recent") ?? [], query: q.text, expanded: this.expanded,
       archived: new Set(Object.keys(shared("spaces.archived") ?? {})) });
   }
 
@@ -115,8 +157,8 @@ export default class Jump extends View {
     const line = (r, on, icon, name, after, middle, right) => h_flex().h(ROW_H).mx(6).pr(10).pl(10 + (r.depth ?? 0) * INDENT).gap(8).items_center()
       .rounded(6).cursor_pointer().when(on, (x) => x.bg(t.selected)).when(!on, (x) => x.hover((h) => h.bg(t.hover)))
       .child(div().size(14).flex_none().flex().items_center().justify_center().when(Boolean(icon), (x) => x.child(icon)))
-      .child(div().flex_none().max_w(260).truncate().text_size(13).text_color(r.dim ? t.dim : t.foreground).when(Boolean(r.here), (x) => x.font_semibold()).child(name))
-      .children(after.filter(Boolean).map((a) => dim(a)))
+      .child(div().flex_none().max_w(180).truncate().text_size(13).text_color(r.dim ? t.dim : t.foreground).when(Boolean(r.here), (x) => x.font_semibold()).child(name))
+      .children(after.filter(Boolean).map((a) => div().min_w(0).max_w(110).truncate().text_size(12).text_color(t.dim).child(a))) // the 400px list keeps the state on the right
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(middle ?? ""))
       .when(Boolean(right), (x) => x.child(right));
     const row = (r, i) => {
@@ -133,21 +175,40 @@ export default class Jump extends View {
       return line(r, on, s ? mark(s.program) : svg(r.wt && !r.wt.main ? "mods/agent-graph/branch.svg" : "mods/workspace-chrome/folder.svg").size(13).text_color(t.dim),
         r.s.name, [r.wt?.branch, r.s.machine], s ? s.on || "" : "", s ? state(s) : r.here ? dim("you're here") : null);
     };
-    const move = (by, cx) => { if (rows.length) this.sel = rowKey(rows[step(rows, at, by)]); cx.stop_propagation(); cx.notify(); };
     return v_flex().id("jump").size_full().bg(t.popover).text_size(13)
-      .on_key_down((e, cx) => {
-        if (e.key === "escape") this.dialog.dismiss();
-        else if (e.key === "down") move(1, cx);
-        else if (e.key === "up") move(-1, cx);
+      .on_key_down((e, cx) => { // ctrl keys read from the modifiers: GPUI spells chords its own way
+        const ctrl = e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
+        if (e.key === "escape") return this.dialog.dismiss();
+        const by = e.key === "down" || (ctrl && e.key === "j") ? 1 : e.key === "up" || (ctrl && e.key === "k") ? -1 : 0;
+        if (by && !(this.commanded?.by === by && Date.now() - this.commanded.at < MOVE_TWICE_MS)) { this.keyed = { by, at: Date.now() }; this.move(by, cx); }
+        if (by) cx.stop_propagation();
+        else if (ctrl && e.key === "r") { cx.stop_propagation(); this.restore(cx); }
       })
       .child(h_flex().h(52).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
         .child(svg("mods/workspace-chrome/search.svg").size(16).flex_none().text_color(t.dim))
         .child(Input.new(this.input).id("jump-input").flex_1().h_full().text_size(15).text_color(t.foreground))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(this.input.value().trim() ? `${l.shown} of ${l.total} spaces` : `${l.total} spaces`))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ · ↵ go"))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ or ctrl-j/k · ↵ go · ctrl-r last search"))
         .child(this.dialog.escChip(t)))
-      .child(v_flex().id("jump-list").flex_1().min_h(0).py(6).overflow_y_scrollbar().track_scroll(this.scroll)
-        .children(rows.map((r, i) => div().id(`jump-${i}`).on_click((_e, cx) => this.go(r, cx)).child(row(r, i))))
-        .when(!rows.length, (x) => x.child(div().p(16).text_center().text_size(13).text_color(t.muted).child("Nothing matches."))));
+      .child(h_flex().flex_none().px(16).py(6).gap(12).items_center().text_size(12).text_color(t.muted) // the prefixes (query.js), as board B1
+        .child("Type a prefix for one place:")
+        .children(SOURCES.map((p) => [`${p.key}:`, p.label]).map(([k, what]) => h_flex().gap(5).items_center()
+          .child(div().px(5).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.foreground).child(k)).child(what))))
+      .child(h_flex().flex_1().min_h(0).items_start().gap(12).pr(16).pb(12)
+        .child(v_flex().id("jump-list").w(400).flex_none().h_full().py(6).overflow_y_scrollbar().track_scroll(this.scroll)
+          .children(rows.map((r, i) => div().id(`jump-${i}`).on_click((_e, cx) => this.go(r, cx)).child(row(r, i))))
+          .when(!rows.length, (x) => x.child(div().p(16).text_center().text_size(13).text_color(t.muted).child("Nothing matches."))))
+        .child(this.preview(t, rows[at])));
+  }
+
+  // The pane beside the list (preview.js): the highlighted row's title, a few lines, and what ↵ does.
+  preview(t, r) {
+    const p = previewOf(r, { ago, tilde });
+    return v_flex().id("jump-preview").flex_1().min_w(0).h_full().mt(6).p(12).gap(6).rounded(8).border_1().border_color(t.border)
+      .when(Boolean(p), (x) => x
+        .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(p?.title ?? ""))
+        .children((p?.lines ?? []).map((line) => div().text_size(12).text_color(t.muted).truncate().child(line)))
+        .child(div().flex_1())
+        .child(div().text_size(12).text_color(t.dim).child(p?.action ?? "")));
   }
 }

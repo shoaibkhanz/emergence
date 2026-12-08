@@ -40,5 +40,9 @@
   "mod:side-chats": {
     "ctrl-k": "ports.up",
     "ctrl-l": "side-chats.back"
+  },
+  "mod:jump": {
+    "ctrl-j": "jump.down",
+    "ctrl-k": "jump.up"
   }
 }

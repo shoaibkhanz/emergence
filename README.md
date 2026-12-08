@@ -94,7 +94,7 @@ When an agent ends, its sub-agents stay under an **· ended** card for Settings'
 
 One key to every tab, agent and worktree, from anywhere in Herdr, even outside the `emergence` layout.
 
-![Jump: recent tabs, then every space with its agents and worktrees](docs/images/jump.png)
+![Jump: recent tabs, then every space with its agents and worktrees, and a preview of the one picked](docs/images/jump.png)
 
 - **Go back**: `⌘E` ↵ returns to your last tab. Your last three tabs are at the top.
 - **See what's happening**: every space and its tabs. Each agent shows what it's on and for how long: "working 12m",
@@ -104,6 +104,11 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
   ![Jump filtered to "needs you"](docs/images/jump-needs-you.png)
 - **Open a worktree**: worktrees with no open space are listed too, and archived ones show up as you type.
 - **Start a worktree**: type an unused branch name, or "new".
+- **See before you go**: the row you're on is previewed on the right: its agent, state, what it's on, branch and
+  folder.
+- **Search one place**: type a prefix first. `s:` searches sessions, spaces and worktrees; with none, you search
+  everything.
+- **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `ctrl-r` brings back your last search.
 
 Unnamed tabs take their branch's name.
 
