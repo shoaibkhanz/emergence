@@ -1,6 +1,6 @@
 // The drawings window's list (library-list.js): date groups, tabs that filter, Older folded, selection by name.
 import { test, expect } from "bun:test";
-import { dateGroup, listRows, tabCounts, step, keep, openName, chosen, nextAfter } from "./library-list.js";
+import { dateGroup, listRows, tabCounts, step, keep, openName, chosen, nextAfter, rowKey, rowSize, rowIndex } from "./library-list.js";
 
 const DAY = 86400000, NOW = Date.UTC(2026, 11, 8, 12); // a Tuesday, noon
 const E = (name, o) => ({ name, title: name, repos: [], tags: [], pinned: false, modified: NOW, ...o });
@@ -72,4 +72,12 @@ test("nextAfter: the drawing below, else the one above, once this one leaves the
   expect(nextAfter(rows, "b")).toBe("c");
   expect(nextAfter(rows, "c")).toBe("b");
   expect(nextAfter(listRows([E("a")], { now: NOW }), "a")).toBe(null);
+});
+
+test("rowKey, rowSize, rowIndex: what the virtual list needs, headers included", () => {
+  const rows = listRows([E("b"), E("old", { modified: NOW - 40 * DAY })], { tab: "all", now: NOW });
+  expect(rows.map(rowKey)).toEqual(["h:today", "d:b", "h:older"]);
+  expect(rows.map(rowSize)).toEqual([24, 28, 28]); // a plain header is shorter; the folded one is a row you click
+  expect(rowIndex(rows, "b")).toBe(1);
+  expect(rowIndex(rows, "gone")).toBe(-1);
 });
