@@ -19,9 +19,11 @@ export const repoName = (key) => String(key ?? "").replace(/\/\.git\/?$/, "").re
 export const declaredRepos = (graph, home) => String(graph?.herdr_repos ?? "").split(",").map((s) => s.trim()).filter(Boolean)
   .map((p) => (p.startsWith("~/") ? home + p.slice(1) : p));
 
-// What the mod saw of a file now -> its new index entry. `sum` is the file's fingerprint. `named` marks a title the person set in
-// the library, which the file's own label no longer overrides.
-export function observe(prev, { sum, title, nodes, repos = [], tags = [], now }) {
+// What the mod saw of a file now -> its new index entry. `sum` is the file's fingerprint (size:mtime), `modified` the
+// file's own change time in ms (`updated` is when the mod noticed). `named` marks a title the person set in the library,
+// which the file's own label no longer overrides. `seenSum` is the sum the person last saw (store.js markSeen): null for
+// a drawing new to the index; an entry from before seen marks gets its current sum, so the upgrade marks nothing unseen.
+export function observe(prev, { sum, title, nodes, repos = [], tags = [], now, modified }) {
   const changed = !prev || prev.sum !== sum;
   const merged = [...(prev?.repos ?? [])];
   for (const r of repos) if (!merged.some((m) => m.key === r.key)) merged.push(r);
@@ -31,10 +33,19 @@ export function observe(prev, { sum, title, nodes, repos = [], tags = [], now })
     nodes, sum, repos: merged,
     tags: [...new Set([...(prev?.tags ?? []), ...tags])],
     updated: changed ? now : prev.updated,
+    modified: modified ?? prev?.modified ?? now,
+    seenSum: prev === undefined ? null : prev.seenSum === undefined ? sum : prev.seenSum,
   };
 }
 
-const newest = (a, b) => (b.pinned - a.pinned) || (b.updated - a.updated);
+// An agent (or anyone but the person) changed it since the person last saw it.
+export const unseen = (e) => typeof e.sum === "string" && e.seenSum !== undefined && e.sum !== e.seenSum;
+// A drawing's own title (appState.herdr_title), else the file's name.
+export const titleOf = (appState, fallback) => (typeof appState?.herdr_title === "string" && appState.herdr_title.trim() ? appState.herdr_title.trim().slice(0, 120) : fallback);
+// When a drawing last changed: its file's time, or when the mod noticed for entries from before `modified`.
+export const when = (e) => e.modified ?? e.updated ?? 0;
+
+const newest = (a, b) => (b.pinned - a.pinned) || (when(b) - when(a));
 // The library's sections. tab "repo": this repo first, then the other repos by their newest diagram, Unfiled last;
 // each diagram once, under this repo if it touches it, else under its first repo. "pinned": pinned ones only, same
 // grouping. "all": one section, newest first.
@@ -44,7 +55,7 @@ export function sections(entries, current, tab) {
   const home = (e) => (e.repos.some((r) => r.key === current) ? current : e.repos[0]?.key ?? null);
   const by = new Map();
   for (const e of list) { const k = home(e); by.set(k, [...(by.get(k) ?? []), e]); }
-  const latest = (rows) => Math.max(...rows.map((r) => r.updated));
+  const latest = (rows) => Math.max(...rows.map(when));
   return [...by].map(([key, rows]) => ({ key, rows: rows.sort(newest) }))
     .sort((a, b) => (a.key === null) - (b.key === null) || (b.key === current) - (a.key === current) || latest(b.rows) - latest(a.rows));
 }
@@ -54,7 +65,7 @@ export function search(entries, query) {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const rank = (e) => (e.title.toLowerCase().includes(q) ? 0 : e.tags.some((t) => t.toLowerCase().includes(q)) ? 1 : e.repos.some((r) => String(r.key).toLowerCase().includes(q)) ? 2 : -1);
-  return entries.map((e) => [e, rank(e)]).filter(([, r]) => r >= 0).sort((a, b) => a[1] - b[1] || b[0].updated - a[0].updated).map(([e]) => e);
+  return entries.map((e) => [e, rank(e)]).filter(([, r]) => r >= 0).sort((a, b) => a[1] - b[1] || when(b[0]) - when(a[0])).map(([e]) => e);
 }
 
 const slug = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

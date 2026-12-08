@@ -1,6 +1,6 @@
 // The library's pure parts: repo keys, the index entries, grouping and search, file names, the trash.
 import { test, expect } from "bun:test";
-import { repoKey, repoName, declaredRepos, observe, sections, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo } from "./library.js";
+import { repoKey, repoName, declaredRepos, observe, sections, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo, titleOf, unseen } from "./library.js";
 
 const DAY = 86400000;
 
@@ -113,4 +113,48 @@ test("suggestRepo: an unfiled drawing named <repo>-<topic> suggests that repo (t
 test("suggestRepo: a drawing named just after its repo (freeName with no topic) suggests it too", () => {
   expect(suggestRepo({ name: "shop.excalidraw", repos: [] }, [{ key: "github.com/acme/shop" }])?.key).toBe("github.com/acme/shop");
   expect(suggestRepo({ name: "shopping.excalidraw", repos: [] }, [{ key: "github.com/acme/shop" }])).toBe(null);
+});
+
+test("observe: modified follows the file, not the scan; metadata leaves it", () => {
+  const a = observe(undefined, { sum: "1:100", title: "t", nodes: 1, now: 5_000_000, modified: 100_000 });
+  expect(a.modified).toBe(100_000);
+  expect(observe(a, { sum: "1:100", title: "t", nodes: 1, now: 9_000_000, modified: 100_000 }).modified).toBe(100_000);
+  expect(observe({ ...a, pinned: true }, { sum: "2:200", title: "t", nodes: 1, now: 9_000_000, modified: 200_000 }).modified).toBe(200_000);
+});
+
+test("observe: a new drawing is unseen; seen stays put when the file changes", () => {
+  const a = observe(undefined, { sum: "1:100", title: "t", nodes: 1, now: 1, modified: 1 });
+  expect(a.seenSum).toBe(null);
+  expect(unseen(a)).toBe(true);
+  const seen = { ...a, seenSum: "1:100" };
+  expect(unseen(observe(seen, { sum: "1:100", title: "t", nodes: 1, now: 2, modified: 1 }))).toBe(false);
+  expect(unseen(observe(seen, { sum: "2:200", title: "t", nodes: 1, now: 3, modified: 2 }))).toBe(true);
+});
+
+test("observe: migration, an old entry with no seenSum comes out seen", () => {
+  const old = { title: "t", sum: "1:100", updated: 1, created: 1, repos: [], tags: [], pinned: false, by: "agent" };
+  const e = observe(old, { sum: "2:200", title: "t", nodes: 1, now: 5, modified: 4 });
+  expect(e.seenSum).toBe("2:200");
+  expect(unseen(e)).toBe(false);
+});
+
+test("unseen: no sum or no seenSum key is never unseen", () => {
+  expect(unseen({ sum: null, seenSum: null })).toBe(false);
+  expect(unseen({ sum: "1:1" })).toBe(false);
+});
+
+test("titleOf: herdr_title when it's usable text, else the file name", () => {
+  expect(titleOf({ herdr_title: "  What are AI agents? · Lecture 1 " }, "cs329z-l1")).toBe("What are AI agents? · Lecture 1");
+  expect(titleOf({ herdr_title: "" }, "f")).toBe("f");
+  expect(titleOf({ herdr_title: "   " }, "f")).toBe("f");
+  expect(titleOf({ herdr_title: 42 }, "f")).toBe("f");
+  expect(titleOf(undefined, "f")).toBe("f");
+  expect(titleOf({ herdr_title: "x".repeat(5000) }, "f").length).toBe(120);
+});
+
+test("sections and search order by the file's date, falling back to updated", () => {
+  const e = (name, modified, updated) => ({ name, title: name, repos: [], tags: [], pinned: false, modified, updated });
+  const rows = sections([e("old-file-new-scan", 1, 999), e("new-file", 50, 2), e("legacy", undefined, 10)], null, "all")[0].rows;
+  expect(rows.map((r) => r.name)).toEqual(["new-file", "legacy", "old-file-new-scan"]);
+  expect(search([e("a-x", 1, 999), e("b-x", 50, 2)], "x").map((r) => r.name)).toEqual(["b-x", "a-x"]);
 });
