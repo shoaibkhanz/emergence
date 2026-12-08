@@ -18,9 +18,10 @@ const RECENT_N = 3, OPEN_WTS = 2; // recent sessions shown; a repo's unopened wo
  *    (a space with one session is one row: `tab` holds it); pick, the row ↵ goes to first; total spaces, and shown.
  * Untyped: Recent (the last RECENT_N sessions shown, not where you are; the first is picked, so ⌘E ↵ goes back and
  * again comes forth), then Spaces. Typed: every word, anywhere in a row (names, branch, agent, what it's on, its state:
- * "needs you"; its folder last), or its letters in order inside one word of a name (chk: checkout); matches keep their parents, dimmed, and a match keeps all it holds. Groups (a space
- * at the top and all under it) go by their best match, a word starting a name first, a folder last, else as the
- * sidebar has them; nothing is reordered inside a group. A branch name nothing has offers a new worktree.
+ * "needs you"; its folder last), or a plain word's letters in order inside one word of a name (chk: checkout);
+ * matches keep their parents, dimmed, and a match keeps all it holds. Groups (a space at the top and all under it) go
+ * by their best match, a word starting a name first, a folder last, else as the sidebar has them; nothing is
+ * reordered inside a group. A branch name nothing has offers a new worktree.
  */
 export function jumpRows({ spaces, tabs, wts, recent = [], query = "", expanded = new Set(), archived = new Set() }) {
   const q = query.replace(/^\s*\//, "").trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -76,13 +77,16 @@ export function jumpRows({ spaces, tabs, wts, recent = [], query = "", expanded 
     return { names: names.filter(Boolean).join(" ").toLowerCase(), more: [t?.who, t?.on, STATE[t?.state]].filter(Boolean).join(" ").toLowerCase(),
       path: [r.kind === "wt" ? r.path : t?.cwd ?? r.wt?.path, machine(r)].filter(Boolean).join(" ").toLowerCase() };
   };
+  // In order only for a plain word of 3+ letters: 2 match too loosely (pi: polish), and a branch name like feat/x
+  // would match in pieces and take ↵ from "new worktree".
+  const FUZZY = /^[\p{L}\p{N}]{3,}$/u;
   const starts = (h, w) => h.split(/[^\p{L}\p{N}]+/u).some((x) => x.startsWith(w)) || h.startsWith(w);
   const score = (r) => {
     if (!words.length) return 0;
     const f = fields(r);
     let worst = 0;
     for (const w of words) {
-      const s = starts(f.names, w) ? 0 : f.names.includes(w) ? 1 : fuzzyHit(f.names, w) ? 2 : f.more.includes(w) ? 3 : f.path.includes(w) ? 4 : null;
+      const s = starts(f.names, w) ? 0 : f.names.includes(w) ? 1 : FUZZY.test(w) && fuzzyHit(f.names, w) ? 2 : f.more.includes(w) ? 3 : f.path.includes(w) ? 4 : null;
       if (s === null) return null;
       worst = Math.max(worst, s);
     }

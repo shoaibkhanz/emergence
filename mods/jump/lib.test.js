@@ -78,6 +78,14 @@ test("jumpRows: a run of letters in a name ranks above letters in order, which r
   expect(got).toEqual(["notes =t8", "website =t3", "~Testing", "  t5"]);
 });
 
+test("jumpRows: only plain words of 3+ letters match in order: 2 letters stay loose-free, and a new branch name keeps ↵", () => {
+  const as = (id, extra) => TABS.map((r) => (r.tb.id === id ? { ...r, ...extra } : r));
+  const gr = jumpRows({ spaces: SPACES, tabs: as("t3", { branch: "garbage" }), wts: WTS, recent: RECENT, query: "gr" });
+  expect(gr.rows.map(show).filter((s) => !s.startsWith("new"))).toEqual(["~Testing", "  t5"]); // "Graph animation", not g…r in "garbage"
+  const fx = jumpRows({ spaces: SPACES, tabs: as("t3", { branch: "next-feat" }), wts: WTS, recent: RECENT, query: "feat/x" });
+  expect(fx.rows[fx.pick]).toMatchObject({ kind: "new", branch: "feat/x" }); // not "next-feat" by its pieces
+});
+
 test("jumpRows: how many spaces, and how many are shown", () => {
   expect(jump()).toMatchObject({ total: 7, shown: 7 });
   expect(jump("pi")).toMatchObject({ total: 7, shown: 2 });
