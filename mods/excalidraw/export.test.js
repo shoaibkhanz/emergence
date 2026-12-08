@@ -122,3 +122,13 @@ test("saveExport save: still to Downloads", async () => {
   expect(await saveExport("png", ITEM, { name: "d", background: "#ffffff" }, herdr)).toBe("/home/Downloads/d.png");
   expect(calls.some((c) => c[0] === "osascript")).toBe(false);
 });
+
+test("saveExport save: makes ~/Downloads when it's missing, so the file lands inside it", async () => {
+  const { mkdtempSync, existsSync, statSync } = await import("node:fs");
+  const home = mkdtempSync(`${require("node:os").tmpdir()}/export-home-`);
+  const exec = async (cmd, args) => { const p = Bun.spawnSync([cmd, ...args]); return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() }; };
+  const herdr = { exec, appHome: () => home, home: () => home, writeTextFile: (path, text) => Bun.write(path, text) };
+  expect(await saveExport("svg", ITEM, { name: "d", background: "#ffffff" }, herdr)).toBe(`${home}/Downloads/d.svg`);
+  expect(statSync(`${home}/Downloads`).isDirectory()).toBe(true);
+  expect(existsSync(`${home}/Downloads/d.svg`)).toBe(true);
+});

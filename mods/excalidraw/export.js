@@ -149,6 +149,7 @@ export async function saveExport(kind, items, { name, background, ground = [], g
   try {
     let out = copy ? `${dir}/${name}.png` : `${home()}/Downloads/${name}.${kind}`;
     for (let i = 2; !copy && await exists(out); i++) out = `${home()}/Downloads/${name}-${i}.${kind}`;
+    if (!copy) await run("mkdir", ["-p", out.slice(0, out.lastIndexOf("/"))]); // sips, with no folder there, writes the picture as a file named Downloads and says it worked
     const b64 = async (path) => (await run("base64", ["-i", path])).replace(/\s+/g, "");
     const font = items.some((it) => it.texts.some((t) => t.font === "Excalifont")) ? await b64(`${appHome()}/mods/excalidraw/fonts/Excalifont-Regular.ttf`) : null;
     const grain = grainOpacity > 0 ? { opacity: grainOpacity, data: await b64(`${appHome()}/mods/agent-graph/grain.png`) } : null;
