@@ -7,18 +7,22 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder, readTextFile } from "herdr";
+import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder, readTextFile, notify } from "herdr";
 import { search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen } from "./library.js";
 import { listRows, tabCounts, step, openName, chosen, nextAfter, rowKey, rowSize, rowIndex } from "./library-list.js";
 import { drawingPane, trashPane, picker } from "./library-pane.js";
+import { isExportKey } from "./export-menu.js";
 import { dir, scan, readIndex, setEntry, trash, restore, deleteForever, duplicate, create, repoOf } from "./store.js";
 import { showInPanel, openWindow } from "./open.js";
 
 const ROW = 28, LIST_W = 356;
 
 export class LibraryView {
-  constructor(cx) {
+  // exporter: main.js fileExporter ({ sizes(path), save(path, kind, { look, copy }) }), so exports match the panel's
+  constructor(cx, exporter) {
     const p = props() ?? {};
+    this.exporter = exporter;
+    this.exportLook = "canvas";
     this.repo = null; // { key, path, remote, branch } of the focused pane's checkout, when it's in one
     this.tab = "all";
     this.selected = null; // the selected drawing's name (library-list.js keep)
@@ -73,8 +77,37 @@ export class LibraryView {
   // Another drawing selected (null: the first): what was open in the pane for the old one closes; a rename is kept.
   select(name, cx) {
     if (this.renaming) this.commitRename(cx);
-    this.picking = null;
+    this.picking = this.exportFor = null;
     this.selected = name;
+  }
+  // Export… (⌥⌘E, as on the canvas; ⌘E is Jump): the pane shows the Export menu for this drawing, its PNG size worked out from the file first.
+  openExport(row, cx) {
+    if (!row || !this.exporter) return;
+    if (this.exportFor === row.name) { this.exportFor = null; return cx.notify(); }
+    this.exportFor = row.name; this.exportSizes = null; this.exportDone = null; this.picking = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try { const sizes = await this.exporter.sizes(`${dir()}/${row.name}`); if (this.exportFor === row.name) this.exportSizes = sizes; }
+      catch (e) { notify({ title: "Couldn't open Export", body: String(e?.message ?? e), level: "warning" }); if (this.exportFor === row.name) this.exportFor = null; }
+      cx.notify();
+    });
+  }
+  runExport(row, kind, copy, cx) {
+    if (!row || this.exportBusy) return;
+    this.exportBusy = copy ? "copy" : kind; // the menu's row (export-menu.js menuModel); it stays open and says where it went
+    this.exportDone = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const out = await this.exporter.save(`${dir()}/${row.name}`, kind, { look: this.exportLook, copy });
+        this.exportDone = { name: row.name, text: copy ? "Copied the PNG" : `Saved ${out.split("/").pop()} to Downloads` };
+        notify({ title: this.exportDone.text, level: "info" });
+      } catch (e) {
+        this.exportDone = { name: row.name, text: String(e?.message ?? e), error: true };
+        notify({ title: `Couldn't ${copy ? "copy" : "export"} ${kind.toUpperCase()}`, body: this.exportDone.text, level: "warning" });
+      }
+      finally { this.exportBusy = null; cx.notify(); }
+    });
   }
   // A click on the list, by row key (library-list.js rowKey): the Older row folds or unfolds; a drawing is selected, and
   // a second click on it within 400 ms opens it (the list reports no click count).
@@ -131,7 +164,7 @@ export class LibraryView {
   }
 
   // File under (library-pane.js picker), in the pane: the repos it's filed under, ticked; any known repo toggles.
-  pick(row, cx) { this.picking = this.picking === row?.name ? null : row?.name ?? null; this.pickCursor = 0; this.pickError = null; cx.notify(); }
+  pick(row, cx) { this.picking = this.picking === row?.name ? null : row?.name ?? null; this.exportFor = null; this.pickCursor = 0; this.pickError = null; cx.notify(); }
   // Move to a repo not in the list: the system's folder picker, any folder inside the repo.
   chooseRepoFolder(cx) {
     const row = this.entries.find((e) => e.name === this.picking);
@@ -152,6 +185,11 @@ export class LibraryView {
     if (k === "enter") { if (Date.now() - (this.enterAt ?? 0) < 50) return; this.enterAt = Date.now(); } // ponytail: the search box's submit and its key-down may both bring one ↵
     const rows = this.rows(), row = this.current(rows);
     if (this.picking && this.picking !== row?.name) this.picking = null; // its drawing went (searched away, deleted)
+    if (this.exportFor && this.exportFor !== row?.name) this.exportFor = null;
+    if (this.exportFor) { // the pane's Export menu: Esc closes, ⌘⇧C copies
+      if (k === "escape") { this.exportFor = null; return cx.notify(); }
+      if (k === "cmd-shift-c") return this.runExport(row, "png", true, cx);
+    }
     if (this.picking) { // File under: ↑/↓ through the repos, ↵ ticks, Esc closes
       const n = this.repos().length;
       if (k === "escape") { this.picking = null; this.focus.focus(); }
@@ -169,6 +207,7 @@ export class LibraryView {
     else if (k === "cmd-s") this.act(row, "pin", cx);
     else if (k === "cmd-r") { if (row) this.startRename(row); }
     else if (k === "cmd-k") return this.pick(row, cx);
+    else if (isExportKey(e)) return this.openExport(row, cx);
     else if (k === "cmd-backspace") this.act(row, "trash", cx);
     else return;
     cx.notify();
@@ -227,7 +266,7 @@ export class LibraryView {
             .child(Scrollbar.vertical("library-list").absolute().inset_0()))
         .child(row ? (this.tab === "trash" ? trashPane(this, t, row, now) : drawingPane(this, t, row, now)) : div().flex_1()))
       .child(div().text_size(12).text_color(t.dim).truncate().child(this.tab === "trash" ? "\u2191/\u2193 select \u00B7 \u21B5 restore \u00B7 \u2318\u232B delete forever (press twice)"
-        : "\u2191/\u2193 select \u00B7 \u21B5 open \u00B7 \u2318S pin \u00B7 \u2318R rename \u00B7 \u2318K file under \u00B7 \u2318\u232B trash"));
+        : "\u2191/\u2193 select \u00B7 \u21B5 open \u00B7 \u2318S pin \u00B7 \u2318R rename \u00B7 \u2318K file under \u00B7 \u2325\u2318E export \u00B7 \u2318\u232B trash"));
   }
 
   // Every repo a drawing could go in: the ones drawings name and this one (knownRepos), then the spaces' others.
