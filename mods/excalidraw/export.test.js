@@ -1,6 +1,6 @@
 // The export's pure part: PathBuilder calls -> SVG path data, colours, and the SVG document.
 import { expect, test } from "bun:test";
-import { pathData, splitColor, toSvg, boxOf, groundPaths } from "./export.js";
+import { pathData, splitColor, toSvg, boxOf, groundPaths, pngSize, pickScope, saveExport } from "./export.js";
 
 test("pathData: records the PathBuilder calls a piece emits, as SVG path data", () => {
   const d = pathData((b) => b.move_to(0, 0).line_to(10, 0).cubic_bezier_to(20, 20, 12, 2, 18, 8).curve_to(30, 0, 25, 5).close());
@@ -74,4 +74,61 @@ test("toSvg: the canvas's background, grain and backdrop under the drawing", () 
 test("groundPaths: an ink that isn't a colour draws nothing (never a broken colour)", () => {
   expect(groundPaths([{ alpha: 1, polys: [[[0, 0], [1, 0], [1, 1]]] }], undefined, 0.5)).toEqual([]);
   expect(groundPaths([{ alpha: 1, polys: [[[0, 0], [1, 0], [1, 1]]] }], "red", 0.5)).toEqual([]);
+});
+
+test("pngSize: 2× the drawn size, the longest side capped at 4096", () => {
+  expect(pngSize(10, 5)).toEqual({ width: 20, height: 10, scale: 2 });
+  const big = pngSize(2502, 10730);
+  expect(big.height).toBe(4096);
+  expect(big.width).toBe(955);
+  expect(big.scale).toBeCloseTo(4096 / 10730, 5);
+});
+
+test("pickScope: the selection plus bound labels; no selection is the whole drawing", () => {
+  const els = [{ id: "box" }, { id: "label" }, { id: "other" }];
+  const bound = (id) => (id === "box" ? "label" : null);
+  expect(pickScope(els, new Set(["box"]), bound).map((e) => e.id)).toEqual(["box", "label"]);
+  expect(pickScope(els, new Set(), bound)).toBe(els);
+  expect(pickScope(els, null, bound)).toBe(els);
+});
+
+const fakeHerdr = (osa = { code: 0, stdout: "", stderr: "" }) => {
+  const calls = [];
+  const exec = async (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === "test") return { code: args[1].includes("/Downloads/") ? 1 : 0, stdout: "", stderr: "" };
+    if (cmd === "osascript") return osa;
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  return { calls, herdr: { exec, appHome: () => "/app", home: () => "/home", writeTextFile: async () => {} } };
+};
+const ITEM = [{ bounds: [0, 0, 100, 50], pieces: [], texts: [], images: [] }];
+
+test("saveExport copy: the PNG goes to the clipboard, nothing to Downloads", async () => {
+  const { calls, herdr } = fakeHerdr();
+  expect(await saveExport("png", ITEM, { name: "d", background: "#ffffff" }, herdr, { copy: true })).toBe("clipboard");
+  const osa = calls.find((c) => c[0] === "osascript");
+  expect(osa.join(" ")).toContain("«class PNGf»");
+  expect(calls.some((c) => c.join(" ").includes("/home/Downloads"))).toBe(false);
+});
+
+test("saveExport copy: osascript's reason when it can't", async () => {
+  const { herdr } = fakeHerdr({ code: 1, stdout: "", stderr: "execution error\nNot authorised" });
+  await expect(saveExport("png", ITEM, { name: "d", background: "#ffffff" }, herdr, { copy: true })).rejects.toThrow("Not authorised");
+});
+
+test("saveExport save: still to Downloads", async () => {
+  const { calls, herdr } = fakeHerdr();
+  expect(await saveExport("png", ITEM, { name: "d", background: "#ffffff" }, herdr)).toBe("/home/Downloads/d.png");
+  expect(calls.some((c) => c[0] === "osascript")).toBe(false);
+});
+
+test("saveExport save: makes ~/Downloads when it's missing, so the file lands inside it", async () => {
+  const { mkdtempSync, existsSync, statSync } = await import("node:fs");
+  const home = mkdtempSync(`${require("node:os").tmpdir()}/export-home-`);
+  const exec = async (cmd, args) => { const p = Bun.spawnSync([cmd, ...args]); return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() }; };
+  const herdr = { exec, appHome: () => home, home: () => home, writeTextFile: (path, text) => Bun.write(path, text) };
+  expect(await saveExport("svg", ITEM, { name: "d", background: "#ffffff" }, herdr)).toBe(`${home}/Downloads/d.svg`);
+  expect(statSync(`${home}/Downloads`).isDirectory()).toBe(true);
+  expect(existsSync(`${home}/Downloads/d.svg`)).toBe(true);
 });
