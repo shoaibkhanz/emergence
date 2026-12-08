@@ -31,15 +31,6 @@ test("↵ on \"new\" opens Herdr's worktree dialog without a branch, so it asks 
   expect(enter("fix-typo")).toEqual({ said: ["New worktree"], asked: [["worktree", "new", "fix-typo"]] });
 });
 
-test("a colon lists the prefixes; ↵ on one puts it in the box", () => {
-  const set = [];
-  stand.input.set_value = (v) => set.push(v);
-  enter(":");
-  expect(stand.said).toContain("s:");
-  expect(stand.said).toContain("sessions");
-  expect(set).toEqual(["s:"]);
-});
-
 test("s: searches as Jump does: s:new still opens Herdr's worktree dialog without a branch", () => {
   expect(enter("s:new")).toEqual({ said: ["New worktree…"], asked: [["worktree", "new", null]] });
   expect(enter("s:fix-typo")).toEqual({ said: ["New worktree"], asked: [["worktree", "new", "fix-typo"]] });
@@ -139,13 +130,19 @@ test("opening Jump ticks its welcome card, once", () => {
 
 // ---- Review fixes ----
 
-test("↵ on a listed prefix and ctrl-r leave the cursor at the end, so typing goes after s:", () => {
+test("ctrl-r leaves the cursor at the end, so typing goes on after the restored search", () => {
   const ranges = [];
-  const { el, cx, view } = open(":", { query: "check", sel: null });
+  const { el, cx } = open("", { query: "s:check", sel: null });
   stand.input.set_selected_range = (r) => ranges.push(r);
-  view.go(view.list().rows[0], cx);
   keyHandler(el)(ctrl("r"), cx);
-  expect(ranges).toEqual([{ start: 2, end: 2 }, { start: 5, end: 5 }]);
+  expect(ranges).toEqual([{ start: 7, end: 7 }]);
+});
+
+test("the hint row shows the prefixes, and no colon list", () => {
+  open("");
+  expect(stand.said).toContain("s:");
+  expect(stand.said).toContain("sessions");
+  expect(stand.said.some((s) => /prefixes|^list$/.test(s))).toBe(false);
 });
 
 test("ctrl-j and ctrl-k go opposite ways, and one press that arrives twice (key and keys.json command) moves once", () => {
@@ -162,9 +159,4 @@ test("ctrl-j and ctrl-k go opposite ways, and one press that arrives twice (key 
   expect(keys().indexOf(down)).not.toBe(keys().indexOf(rowKey(start)));
   keyHandler(el)(ctrl("k"), cx);
   expect(view.sel).toBe(rowKey(start));
-});
-
-test("the hint row names what : shows: all prefixes", () => {
-  open("");
-  expect(stand.said).toContain("all prefixes");
 });

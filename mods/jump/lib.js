@@ -134,7 +134,7 @@ export function step(rows, at, by) {
 // highlight follows its row, not its position.
 export const rowKey = (r) => (r.kind === "tab" ? `${r.recent ? "recent" : "tab"}:${r.tb.id}` : r.kind === "space" ? `space:${r.s.id}`
   : r.kind === "wt" ? `wt:${r.machine ?? ""}:${r.path}` : r.kind === "more" || r.kind === "repo" ? `${r.kind}:${r.machine ?? ""}:${r.key ?? r.repo}`
-  : r.kind === "label" ? `label:${r.text}` : r.kind === "prefix" ? `prefix:${r.key}` : `new:${r.branch}`);
+  : r.kind === "label" ? `label:${r.text}` : `new:${r.branch}`);
 
 // The highlighted row's index: the chosen one (key, from ↑/↓) while it's listed, else jumpRows' pick.
 export function selected({ rows, pick }, key) {

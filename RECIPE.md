@@ -317,7 +317,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     so "new" (to "new worktree") adds "New worktree…", giving none: it asks. Either is last, picked if alone.
   - The highlight is the row's key (`rowKey`), so late worktrees don't move it; ↑/↓ or ctrl-j/k (`step`) pass the
     labels; ↵ goes (a worktree: `space.new`), Esc leaves; ctrl-r restores the last search (`jump.last`, kept on close).
-  - `query.js`: a known letter and `:` first picks a source (`s:` = these rows), `:` alone lists them, else as typed.
+  - `query.js`: a known letter and `:` first picks a source (`s:` = these rows); else searched as typed.
     `preview.js`: the row's agent, state, title, branch and folder, beside a 400px list.
 - **Agents panel.**
   - Cards for repos (15px semibold), worktrees (branch, ahead/behind, a PR chip) and agents (program

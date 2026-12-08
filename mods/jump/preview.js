@@ -7,7 +7,7 @@ const session = (r, { ago, tilde }) => {
   return { title: r.tb.name, lines: lines.filter(Boolean), action: "↵ go to the session" };
 };
 
-// row: a Jump row (lib.js jumpRows) or a prefix row (query.js); helpers: { ago(ms), tilde(path) } -> { title, lines, action } | null
+// row: a Jump row (lib.js jumpRows); helpers: { ago(ms), tilde(path) } -> { title, lines, action } | null
 export function previewOf(r, helpers) {
   if (!r) return null;
   if (r.kind === "tab") return session(r, helpers);
@@ -19,6 +19,5 @@ export function previewOf(r, helpers) {
   if (r.kind === "wt") return { title: r.branch ?? "(detached)", lines: [r.repo, helpers.tilde(r.path), r.at > 0 ? `committed ${helpers.ago(r.at)}` : "not open"], action: "↵ open as a space" };
   if (r.kind === "new") return { title: r.branch ?? "A new worktree", lines: [r.branch ? `A new worktree and branch, from ${r.repo}` : "Herdr asks for its name"], action: "↵ make it" }; // not the row's own words
   if (r.kind === "more") return { title: `${r.count} worktrees not open`, lines: [], action: "↵ show them" };
-  if (r.kind === "prefix") return { title: `${r.key}: ${r.label}`, lines: [r.hint], action: "↵ use it" };
   return null;
 }

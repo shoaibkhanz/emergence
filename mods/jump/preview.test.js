@@ -24,11 +24,10 @@ test("previewOf: a space with one session previews that session; with several, l
   expect(previewOf(many, h)).toEqual({ title: "acme-shop", lines: ["2 sessions", "api · finished", "web"], action: "↵ go to the space" });
 });
 
-test("previewOf: a worktree, new worktree, a listed prefix, and headings", () => {
+test("previewOf: a worktree, new worktree, and headings", () => {
   expect(previewOf({ kind: "wt", branch: "wt", repo: "app", path: "/home/app-wt", at: 5 }, h)).toEqual({ title: "wt", lines: ["app", "~/app-wt", "committed 4m"], action: "↵ open as a space" });
   expect(previewOf({ kind: "new", branch: "fix-typo", repo: "app" }, h)).toEqual({ title: "fix-typo", lines: ["A new worktree and branch, from app"], action: "↵ make it" });
   expect(previewOf({ kind: "new", branch: null, repo: "app" }, h)).toEqual({ title: "A new worktree", lines: ["Herdr asks for its name"], action: "↵ make it" });
-  expect(previewOf({ kind: "prefix", key: "s", label: "sessions", hint: "H" }, h)).toEqual({ title: "s: sessions", lines: ["H"], action: "↵ use it" });
   expect(previewOf({ kind: "label", text: "Recent" }, h)).toBe(null);
   expect(previewOf(undefined, h)).toBe(null);
 });

@@ -12,7 +12,7 @@ import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
-import { parseQuery, prefixRows, SOURCES } from "./query.js";
+import { parseQuery, SOURCES } from "./query.js";
 import { previewOf } from "./preview.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
@@ -113,11 +113,10 @@ export default class Jump extends View {
     cx.notify();
   }
 
-  // The sessions (a tab each, in space order), then the list (lib jumpRows) and the row ↵ goes to first. ":" alone lists
-  // the prefixes (query.js); "s:" searches what Jump has always shown.
+  // The sessions (a tab each, in space order), then the list (lib jumpRows) and the row ↵ goes to first. "s:"
+  // (query.js) searches what Jump has always shown.
   list() {
     const q = parseQuery(this.input.value());
-    if (q.list) return { rows: prefixRows(), pick: 0, total: SOURCES.length, shown: SOURCES.length, unit: "prefixes" };
     const all = panes(), ags = agents(), here = focused()?.tab, sp = spaces();
     const tabs = sp.flatMap((s) => s.tabs.map((tb) => {
       const p = all.find((x) => x.tab === tb.id && x.terminal && x.cwd), mine = ags.filter((a) => a.tab === tb.id);
@@ -132,7 +131,6 @@ export default class Jump extends View {
   go(r, cx) {
     if (!r || r.kind === "label" || r.kind === "repo") return; // a heading only names what's under it
     if (r.kind === "more") { this.expanded.add(r.key); this.sel = null; cx?.notify(); return; }
-    if (r.kind === "prefix") { this.fill(`${r.key}:`); this.sel = null; cx?.notify(); return; } // it stays open
     this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
     if (r.kind === "tab" || r.tab) run("tab.select", { id: (r.tab ?? r).tb.id });
     else if (r.kind === "space") run("space.select", { id: r.s.id });
@@ -159,7 +157,7 @@ export default class Jump extends View {
     const line = (r, on, icon, name, after, middle, right) => h_flex().h(ROW_H).mx(6).pr(10).pl(10 + (r.depth ?? 0) * INDENT).gap(8).items_center()
       .rounded(6).cursor_pointer().when(on, (x) => x.bg(t.selected)).when(!on, (x) => x.hover((h) => h.bg(t.hover)))
       .child(div().size(14).flex_none().flex().items_center().justify_center().when(Boolean(icon), (x) => x.child(icon)))
-      .child(div().flex_none().max_w(180).truncate().text_size(13).text_color(r.dim ? t.dim : t.foreground).when(Boolean(r.here) || r.kind === "prefix", (x) => x.font_semibold()).child(name))
+      .child(div().flex_none().max_w(180).truncate().text_size(13).text_color(r.dim ? t.dim : t.foreground).when(Boolean(r.here), (x) => x.font_semibold()).child(name))
       .children(after.filter(Boolean).map((a) => div().min_w(0).max_w(110).truncate().text_size(12).text_color(t.dim).child(a))) // the 400px list keeps the state on the right
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(middle ?? ""))
       .when(Boolean(right), (x) => x.child(right));
@@ -167,7 +165,6 @@ export default class Jump extends View {
       const on = i === at;
       if (r.kind === "label") return div().h(24).px(16).pt(8).text_size(11).font_medium().text_color(t.dim).child(r.text);
       if (r.kind === "repo") return line(r, false, null, r.repo, [r.machine, "not open"], null, null);
-      if (r.kind === "prefix") return line(r, on, null, `${r.key}:`, [], r.label, dim("↵"));
       if (r.kind === "more") return line(r, on, null, `${r.count} worktrees not open`, [], null, on ? dim("↵ show them") : null);
       if (r.kind === "new") return line(r, on, div().text_size(14).text_color(t.accent).child("+"), r.branch ? "New worktree" : "New worktree…", [r.branch, `from ${r.repo}`], null, null); // …: Herdr asks its name
       if (r.kind === "wt") return line(r, on, svg("mods/agent-graph/branch.svg").size(14).text_color(t.muted), r.branch ?? "(detached)",
@@ -190,12 +187,12 @@ export default class Jump extends View {
       .child(h_flex().h(52).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
         .child(svg("mods/workspace-chrome/search.svg").size(16).flex_none().text_color(t.dim))
         .child(Input.new(this.input).id("jump-input").flex_1().h_full().text_size(15).text_color(t.foreground))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(this.input.value().trim() ? `${l.shown} of ${l.total} ${l.unit ?? "spaces"}` : `${l.total} spaces`))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(this.input.value().trim() ? `${l.shown} of ${l.total} spaces` : `${l.total} spaces`))
         .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ or ctrl-j/k · ↵ go · ctrl-r last search"))
         .child(this.dialog.escChip(t)))
       .child(h_flex().flex_none().px(16).py(6).gap(12).items_center().text_size(12).text_color(t.muted) // the prefixes (query.js), as board B1
         .child("Type a prefix for one place:")
-        .children([...SOURCES.map((p) => [`${p.key}:`, p.label]), [":", "all prefixes"]].map(([k, what]) => h_flex().gap(5).items_center()
+        .children(SOURCES.map((p) => [`${p.key}:`, p.label]).map(([k, what]) => h_flex().gap(5).items_center()
           .child(div().px(5).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.foreground).child(k)).child(what))))
       .child(h_flex().flex_1().min_h(0).items_start().gap(12).pr(16).pb(12)
         .child(v_flex().id("jump-list").w(400).flex_none().h_full().py(6).overflow_y_scrollbar().track_scroll(this.scroll)
