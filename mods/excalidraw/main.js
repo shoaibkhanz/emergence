@@ -4556,6 +4556,34 @@ function batchDrawList(items) {
   const paths = [...groups.values()].sort((a, b) => Number(b.fill) - Number(a.fill)).map((g) => ({ kind: "path", path: g.b.build(), color: g.color }));
   return [...paths, ...extras];
 }
+// herdr-mods: an export's pieces and look (export.js) for these elements. style "canvas": the theme's background,
+// Emergence's Background at its strength and Grain, ink as the canvas shows it; "paper": white, ink as drawn, nothing under.
+function exportPlan(els, map, style, t) {
+  const paper = style === "paper", background = paper ? "#ffffff" : canvasColor(t);
+  const items = withInk(paper ? false : isDark(t), () => exportItems(els, map, background));
+  const { x0, y0, width, height } = boxOf(items), strength = paper ? 0 : dotsAlpha(shared("agent-graph.dots")), pattern = shared("agent-graph.pattern") ?? "sparse";
+  const ground = strength && items.length ? groundPaths(groundLayers(pattern, width, height, 1, -x0, -y0, cardsOf(els, 1, -x0, -y0), Date.now()).layers, uiColors(t).foreground, strength) : [];
+  return { items, look: { background, ground, grainOpacity: paper ? 0 : grainOpacity(shared("agent-graph.filmGrain")) } };
+}
+// herdr-mods: the drawings window's export (library-view.js): a drawing file, read and exported through exportPlan, so
+// it comes out as the panel's Export menu makes it. sizes(path) -> { whole: pngSize }; save(path, kind, opts) -> path | "clipboard".
+const fileExporter = {
+  async read(path) {
+    const text = await readDrawingText(path);
+    if (text == null) throw new Error("The file isn't there any more");
+    const els = parseDocument(text).elements.filter((e4) => !e4.isDeleted);
+    return { els, map: new Map(els.map((e4) => [e4.id, e4])) };
+  },
+  async sizes(path) {
+    const { els, map } = await this.read(path), { width, height } = boxOf(exportPlan(els, map, "paper", theme()).items);
+    return { whole: pngSize(width, height) };
+  },
+  async save(path, kind, { look = "canvas", copy = false } = {}) {
+    const { els, map } = await this.read(path), plan = exportPlan(els, map, look, theme());
+    const name = path.split("/").pop().replace(/\.excalidraw$/, "");
+    return saveExport(kind, plan.items, { ...plan.look, name }, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }, { copy });
+  },
+};
 // herdr-mods: an export's pieces (export.js), at scale 1, in the colours the canvas draws them (its ink in a dark theme).
 function exportItems(elements, elementsMap, background) {
   const opts = { shapeConfig: { isExporting: true, canvasBackgroundColor: background, embedsValidationStatus: /* @__PURE__ */ new Map() } };
@@ -4925,7 +4953,7 @@ var Excalidraw = class extends View {
     this.overlay = p2.overlay ?? null;
     // herdr-mods: mod.open:excalidraw (and the canvas's library button, ⌘O) is the library window; props.picker the
     // folder picker; props.file a drawing (the big window when props.window)
-    if (p2.library || (this.overlay && !p2.file && !p2.picker && !p2.window)) { this.libraryView = new LibraryView(cx); return; }
+    if (p2.library || (this.overlay && !p2.file && !p2.picker && !p2.window)) { this.libraryView = new LibraryView(cx, fileExporter); return; } // herdr-mods: the window exports through exportPlan
     this.builtDark = isDark(theme()); setDark(this.builtDark); // herdr-mods
     this.inWindow = !!p2.window && !!this.overlay; // herdr-mods: the big window (⤢): takes the keyboard, Esc closes it
     if (this.inWindow) { this.focus.focus(); cx.timer.after(150, () => this.focus.focus()); this.fitNext = true; this.seenWindowAsk = shared("excalidraw.window")?.at ?? 0; }
@@ -5226,16 +5254,14 @@ var Excalidraw = class extends View {
   exportAs(kind, cx, { scope = "whole", look: style = "canvas", copy = false } = {}) {
     if (!this.file || this.exporting) return;
     const fail = (e4) => { this.exportDone = { text: String(e4?.message ?? e4), error: true }; notify({ title: `Couldn't ${copy ? "copy" : "export"} ${kind.toUpperCase()}`, body: String(e4?.message ?? e4), level: "warning" }); };
-    const paper = style === "paper";
     let items, look;
     try { // canvas: its background, Emergence's Background at its strength and Grain, over the drawing's box at 100%
-      const t = theme(), base = this.file.split("/").pop().replace(/\.excalidraw$/, ""), background = paper ? "#ffffff" : canvasColor(t);
+      const base = this.file.split("/").pop().replace(/\.excalidraw$/, "");
       const ids = scope === "selection" && this.selected.size ? this.withBoundText(this.selected) : null;
       const els = pickScope(this.elements(), ids, () => null), name = ids ? `${base}-selection` : base;
-      items = withInk(paper ? false : isDark(t), () => exportItems(els, this.map(), background));
-      const { x0, y0, width, height } = boxOf(items), strength = paper ? 0 : dotsAlpha(shared("agent-graph.dots")), pattern = shared("agent-graph.pattern") ?? "sparse";
-      const ground = strength && items.length ? groundPaths(groundLayers(pattern, width, height, 1, -x0, -y0, cardsOf(els, 1, -x0, -y0), Date.now()).layers, uiColors(t).foreground, strength) : [];
-      look = { name, background, ground, grainOpacity: paper ? 0 : grainOpacity(shared("agent-graph.filmGrain")) };
+      const plan = exportPlan(els, this.map(), style, theme());
+      items = plan.items;
+      look = { ...plan.look, name };
     } catch (e4) { return fail(e4); } // never stuck on "Exporting…", never a throw into the command loop
     this.exporting = copy ? "copy" : kind; // the menu's row (export-menu.js menuModel)
     this.exportDone = null;

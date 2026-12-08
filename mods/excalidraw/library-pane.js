@@ -6,6 +6,7 @@
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { repoName, ago, when, suggestRepo, unseen } from "./library.js";
+import { menuModel, exportMenu } from "./export-menu.js";
 
 const PREVIEW_W = 216, PREVIEW_H = 132; // the stored preview is 144 × 88: the same shape, bigger
 
@@ -33,12 +34,13 @@ export function drawingPane(v, t, r, now) {
       .when(unseen(r), (el) => el.child(h_flex().gap(6).items_center().text_size(12).text_color(t.blocked)
         .child(div().w(6).h(6).rounded_full().bg(t.blocked)).child("Changed since you last looked")))
       .when(!!r.broken, (el) => el.child(div().text_size(12).text_color(t.blocked).truncate().child(`Can't read it: ${r.broken}`))))
-    .child(v.picking === r.name ? v.picker(t, r) : v_flex().gap(1)
+    .child(v.picking === r.name ? v.picker(t, r) : v.exportFor === r.name ? exportPart(v, t, r) : v_flex().gap(1)
       .child(action(t, "act-open", "Open", "↵", (cx) => v.open(r, cx)))
       .child(action(t, "act-pin", r.pinned ? "Unpin" : "Pin", "⌘S", (cx) => v.act(r, "pin", cx)))
       .child(action(t, "act-rename", "Rename", "⌘R", (cx) => { v.startRename(r); cx.notify(); }))
       .child(action(t, "act-duplicate", "Duplicate", "", (cx) => v.act(r, "duplicate", cx)))
       .child(action(t, "act-file", "File under…", "⌘K", (cx) => v.pick(r, cx)))
+      .when(!!v.exporter, (el) => el.child(action(t, "act-export", "Export…", "⌥⌘E", (cx) => v.openExport(r, cx))))
       .when(!!suggestion, (el) => el.child(action(t, "act-suggest", `File under ${suggestion ? repoName(suggestion.key) : ""}`, "", (cx) => v.act(r, { repo: suggestion }, cx))))
       .child(action(t, "act-trash", "Trash", "⌘⌫", (cx) => v.act(r, "trash", cx), true)));
 }
@@ -73,4 +75,18 @@ export function picker(v, t, r) {
       .on_click((_e, cx) => v.chooseRepoFolder(cx))
       .child(div().w(14).text_color(t.dim).child("+")).child(div().text_size(12).text_color(t.muted).child("Another repo: choose a folder in it…")))
     .when(!!v.pickError, (el) => el.child(div().text_size(11).text_color(t.blocked).child(v.pickError)));
+}
+
+// Export, in the pane: the canvas's Export menu (export-menu.js) for the whole drawing, read from its file.
+function exportPart(v, t, r) {
+  if (!v.exportSizes) return div().py(8).text_size(12).text_color(t.dim).child("Working out its size…");
+  const m = menuModel({ sizes: v.exportSizes, scope: "whole", look: v.exportLook, exporting: v.exportBusy });
+  const ui = { border: t.border, surface: t.surface, selected: t.background, hover: t.hover, foreground: t.foreground, muted: t.muted };
+  return v_flex().gap(4)
+    .child(h_flex().justify_between().items_center().child(div().text_size(12).text_color(t.muted).child("Export"))
+      .child(div().text_size(11).text_color(t.dim).child("Esc closes")))
+    .child(exportMenu(div, m, ui, t.blocked, {
+      scope: () => {}, look: (l, cx) => { v.exportLook = l; cx.notify(); },
+      copy: (cx) => v.runExport(r, "png", true, cx), png: (cx) => v.runExport(r, "png", false, cx), svg: (cx) => v.runExport(r, "svg", false, cx),
+    }, true));
 }
