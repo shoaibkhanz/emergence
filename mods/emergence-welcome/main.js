@@ -38,7 +38,7 @@ export default class EmergenceWelcome extends View {
   quiet() {
     const dismiss = () => closeOverlay(props().overlay);
     return { dismiss, closed() {}, escChip: (t) => div().id("dialog-esc").flex_none().px(6).py(2).rounded(5).text_size(11)
-      .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(dismiss).child("Esc") };
+      .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(dismiss).child("Esc") };
   }
 
   // A card runs what its key runs; the welcome steps aside so the panel it opens has the keyboard.
