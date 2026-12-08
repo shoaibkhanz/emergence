@@ -163,3 +163,8 @@ test("ctrl-j and ctrl-k go opposite ways, and one press that arrives twice (key 
   keyHandler(el)(ctrl("k"), cx);
   expect(view.sel).toBe(rowKey(start));
 });
+
+test("the hint row names what : shows: all prefixes", () => {
+  open("");
+  expect(stand.said).toContain("all prefixes");
+});

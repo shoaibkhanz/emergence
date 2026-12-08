@@ -195,7 +195,7 @@ export default class Jump extends View {
         .child(this.dialog.escChip(t)))
       .child(h_flex().flex_none().px(16).py(6).gap(12).items_center().text_size(12).text_color(t.muted) // the prefixes (query.js), as board B1
         .child("Type a prefix for one place:")
-        .children([...SOURCES.map((p) => [`${p.key}:`, p.label]), [":", "list"]].map(([k, what]) => h_flex().gap(5).items_center()
+        .children([...SOURCES.map((p) => [`${p.key}:`, p.label]), [":", "all prefixes"]].map(([k, what]) => h_flex().gap(5).items_center()
           .child(div().px(5).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.foreground).child(k)).child(what))))
       .child(h_flex().flex_1().min_h(0).items_start().gap(12).pr(16).pb(12)
         .child(v_flex().id("jump-list").w(400).flex_none().h_full().py(6).overflow_y_scrollbar().track_scroll(this.scroll)
