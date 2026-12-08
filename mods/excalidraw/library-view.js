@@ -22,6 +22,7 @@ export class LibraryView {
   constructor(cx, exporter) {
     const p = props() ?? {};
     this.exporter = exporter;
+    this.real = new Map(); // `${name}|${sum}` -> the real preview ({ file, width, height }), "pending" or "failed"
     this.exportLook = "canvas";
     this.repo = null; // { key, path, remote, branch } of the focused pane's checkout, when it's in one
     this.tab = "all";
@@ -42,8 +43,8 @@ export class LibraryView {
     cx.spawn(async (cx) => {
       const pane = panes().find((x) => x.pane === focused()?.pane && x.cwd) ?? panes().find((x) => x.cwd);
       this.repo = await repoOf(pane?.cwd).catch(() => null);
-      if (this.repo) this.tab = "repo";
       try { this.take(await scan()); } catch (e) { this.error = String(e?.message ?? e); }
+      if (this.repo && tabCounts(this.entries ?? [], [], this.repo.key).repo > 0) this.tab = "repo"; // only when it has some
       await this.readOpen();
       cx.notify();
       // Then the repos open in Herdr's spaces on this machine (a remote space's folders aren't here), so Move to and the
@@ -79,6 +80,20 @@ export class LibraryView {
     if (this.renaming) this.commitRename(cx);
     this.picking = this.exportFor = null;
     this.selected = name;
+  }
+  // The pane's real preview of this drawing: made in the background the first time it's shown (about a second, through
+  // Quick Look); until then, or if it fails, the pane shows the stored sketch.
+  realPreview(r, cx) {
+    if (!this.exporter?.preview || !r.sum || r.deleted) return null;
+    const key = `${r.name}|${r.sum}`, got = this.real.get(key);
+    if (got !== undefined) return typeof got === "object" ? got : null;
+    this.real.set(key, "pending");
+    cx.spawn(async (cx) => {
+      try { this.real.set(key, (await this.exporter.preview(`${dir()}/${r.name}`, r.sum)) ?? "failed"); }
+      catch { this.real.set(key, "failed"); } // the sketch stays
+      cx.notify();
+    });
+    return null;
   }
   // Export… (⌥⌘E, as on the canvas; ⌘E is Jump): the pane shows the Export menu for this drawing, its PNG size worked out from the file first.
   openExport(row, cx) {
@@ -239,32 +254,35 @@ export class LibraryView {
     const empty = this.error ?? (this.query.value().trim() ? "Nothing matches." : this.tab === "trash" ? "The trash is empty. Trashed drawings wait here for 30 days."
       : this.tab === "pinned" ? "Nothing pinned yet: \u2318S pins the selected drawing." : this.tab === "unfiled" ? "Every drawing is filed under a repo."
       : this.tab === "repo" ? "No drawings filed under this repo yet: \u2318K files the selected one." : "No drawings yet. Ask an agent to draw something, or start one with + New drawing.");
+    // A window is dragged by any press its mod doesn't stop (herdr.d.ts OverlaySpec.kind): only the title row drags it;
+    // a press on a button, the search, the tabs, the list or the pane stays theirs (the Esc button's click got lost).
+    const hold = (_e, cx) => cx.stop_propagation();
     return v_flex().id("excalidraw-library").size_full().p(24).gap(14).bg(t.popover).text_color(t.foreground)
       .track_focus(this.focus).on_key_down((e, cx) => this.key(e, cx))
       .child(h_flex().items_center().justify_between()
         .child(h_flex().gap(8).items_end().child(div().text_size(18).font_weight(600).child("Drawings")).child(div().text_size(13).text_color(t.dim).child(String(this.entries.length))))
-        .child(h_flex().gap(8)
+        .child(h_flex().gap(8).on_mouse_down("left", hold)
           .child(div().id("new").h(28).px(10).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.raised).text_size(12).cursor_pointer()
             .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.newDrawing(cx)).child("+ New drawing"))
           .child(div().id("folder").h(28).px(10).flex().items_center().rounded(6).text_size(12).text_color(t.muted).cursor_pointer()
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.chooseFolder()).child("Choose folder\u2026"))
           .child(div().id("esc").h(28).px(8).flex().items_center().rounded(6).text_size(12).text_color(t.muted).cursor_pointer()
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close()).child("Esc"))))
-      .child(div().relative().child(Input.new(this.query).h(36).px(12).rounded(8).border(1).border_color(t.input).bg(t.input).text_size(13))
+      .child(div().relative().on_mouse_down("left", hold).child(Input.new(this.query).h(36).px(12).rounded(8).border(1).border_color(t.input).bg(t.input).text_size(13))
         .when(!this.query.value(), (el) => el.child(div().absolute().left(13).top(0).h(36).flex().items_center().text_size(13).text_color(t.dim)
           .child(`Search all ${this.entries.length} drawings\u2026`))))
-      .child(h_flex().p(2).gap(2).rounded(6).border(1).border_color(t.input).bg(t.raised).self_start()
+      .child(h_flex().p(2).gap(2).rounded(6).border(1).border_color(t.input).bg(t.raised).self_start().on_mouse_down("left", hold)
         .child(segment("all", "All", counts.all))
         .when(!!this.repo, (el) => el.child(segment("repo", "This repo", counts.repo)))
         .child(segment("unfiled", "Unfiled", counts.unfiled)).child(segment("pinned", "Pinned", counts.pinned)).child(segment("trash", "Trash", counts.trash)))
-      .child(h_flex().flex_1().min_h(0).gap(16).items_start()
+      .child(h_flex().flex_1().min_h(0).gap(16).items_start().on_mouse_down("left", hold)
         .child(!rows.length ? div().w(LIST_W).flex_none().py(24).px(8).text_size(13).text_color(t.dim).child(empty)
           : div().relative().w(LIST_W).flex_none().h_full()
             .child(v_virtual_list("library-list", rows.length, rows.map(rowSize), (i) => rowKey(rows[i]),
               ({ start, end }) => rows.slice(start, end).map((r) => (r.kind === "header" ? header(r) : drawingRow(r.entry)))).size_full().track_scroll(this.scroll)
               .on_item_click((key, cx) => this.clickRow(key, cx))) // rows can't take their own clicks in a virtual list
             .child(Scrollbar.vertical("library-list").absolute().inset_0()))
-        .child(row ? (this.tab === "trash" ? trashPane(this, t, row, now) : drawingPane(this, t, row, now)) : div().flex_1()))
+        .child(row ? (this.tab === "trash" ? trashPane(this, t, row, now) : drawingPane(this, t, row, now, this.realPreview(row, cx))) : div().flex_1()))
       .child(div().text_size(12).text_color(t.dim).truncate().child(this.tab === "trash" ? "\u2191/\u2193 select \u00B7 \u21B5 restore \u00B7 \u2318\u232B delete forever (press twice)"
         : "\u2191/\u2193 select \u00B7 \u21B5 open \u00B7 \u2318S pin \u00B7 \u2318R rename \u00B7 \u2318K file under \u00B7 \u2325\u2318E export \u00B7 \u2318\u232B trash"));
   }

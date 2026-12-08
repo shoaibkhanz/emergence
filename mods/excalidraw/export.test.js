@@ -132,3 +132,17 @@ test("saveExport save: makes ~/Downloads when it's missing, so the file lands in
   expect(statSync(`${home}/Downloads`).isDirectory()).toBe(true);
   expect(existsSync(`${home}/Downloads/d.svg`)).toBe(true);
 });
+
+test("pngSize: a smaller cap for the drawings window's preview", () => {
+  expect(pngSize(1000, 500, 640)).toEqual({ width: 640, height: 320, scale: 0.64 });
+  expect(pngSize(100, 50, 640)).toEqual({ width: 200, height: 100, scale: 2 }); // small drawings still 2×
+});
+
+test("saveExport to: the PNG goes to that path at that cap, not to Downloads", async () => {
+  const { calls, herdr } = fakeHerdr();
+  const out = "/app/data/excalidraw/.previews/d-1-2.png";
+  expect(await saveExport("png", ITEM, { name: "d", background: "#ffffff" }, herdr, { to: out, maxPx: 64 })).toBe(out);
+  const sips = calls.find((c) => c[0] === "sips");
+  expect(sips.slice(-2)).toEqual(["--out", out]);
+  expect(calls.some((c) => c.join(" ").includes("/home/Downloads"))).toBe(false);
+});

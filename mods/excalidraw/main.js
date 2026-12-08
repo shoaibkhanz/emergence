@@ -4583,6 +4583,21 @@ const fileExporter = {
     const name = path.split("/").pop().replace(/\.excalidraw$/, "");
     return saveExport(kind, plan.items, { ...plan.look, name }, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }, { copy });
   },
+  // The drawings window's real preview: the drawing as the canvas shows it (its background and ink, no dots or grain),
+  // a PNG at most 640 px, made once per version (sum) and theme in .previews; older ones for this drawing go.
+  // -> { file (under data/excalidraw), width, height } | null when nothing is drawn.
+  async preview(path, sum) {
+    const { els, map } = await this.read(path), plan = exportPlan(els, map, "canvas", theme());
+    if (!plan.items.length) return null;
+    const base = path.split("/").pop().replace(/\.excalidraw$/, ""), folder = path.slice(0, path.lastIndexOf("/"));
+    const file = `.previews/${base}-${sum.replace(":", "-")}-${plan.look.background.replace("#", "")}.png`;
+    const { width, height } = boxOf(plan.items), px = pngSize(width, height, 640);
+    if ((await herdrExec("test", ["-e", `${folder}/${file}`])).code !== 0) {
+      await herdrExec("sh", ["-c", 'rm -f "$1"/.previews/"$2"-*.png', "sh", folder, base]);
+      await saveExport("png", plan.items, { name: base, background: plan.look.background }, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }, { to: `${folder}/${file}`, maxPx: 640 });
+    }
+    return { file, width: px.width, height: px.height };
+  },
 };
 // herdr-mods: an export's pieces (export.js), at scale 1, in the colours the canvas draws them (its ink in a dark theme).
 function exportItems(elements, elementsMap, background) {
