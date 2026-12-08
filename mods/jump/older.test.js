@@ -8,7 +8,7 @@ import { OLDER, CANDIDATES, FORMAT, findFzf, buildIndex, searchOlder, findById }
 import { fuzzyHit } from "./commits.js";
 
 const US = "\x1f";
-const ID = (n) => n.toString(16).padStart(40, "0");
+const ID = (n) => (typeof n === "string" ? n.padEnd(40, "0") : n.toString(16).padStart(40, "0")); // a string: an ID starting with it
 const line = (n, subject, author = "ann") => [ID(n), author, "2026-12-01T10:00:00Z", subject].join(US);
 const lower = (l) => `${l.split(US).slice(3).join(US).toLowerCase()}${US}${l}`; // the copy's line: the subject lowercased, then the line
 // grep's pattern for a word, as older.js builds it: its letters inside one word, or the word, in the subject only
@@ -33,7 +33,7 @@ test("findFzf: the path when sh finds fzf; null when it doesn't, or sh can't sta
   expect(calls).toEqual([["sh", ["-c", "command -v fzf"]]]);
 });
 
-const refsThen = (build) => (cmd, args) => (cmd === "git" ? { code: 0, stdout: `${ID(7)}\n${ID(8)}\n` } : build(args));
+const refsThen = (build) => (cmd, args) => (cmd !== "git" ? build(args) : args.includes("--git-common-dir") ? { code: 0, stdout: ".git\n" } : { code: 0, stdout: `${ID(7)}\n${ID(8)}\n` });
 
 test("buildIndex: one fixed sh script; READ, --no-replace-objects, FORMAT and the Git log's revisions go in as arguments", async () => {
   const { run, calls } = fake(refsThen(() => ({ code: 0, stdout: "/t/emergence-commits/a-b.log\n" })));
@@ -56,7 +56,7 @@ test("buildIndex: one fixed sh script; READ, --no-replace-objects, FORMAT and th
 test("buildIndex: the name follows the refs; Git's last word when it can't write the file", async () => {
   const fps = [];
   for (const refs of ["a\n", "a\n", "b\n"]) {
-    const { run, calls } = fake((cmd) => (cmd === "git" ? { code: 0, stdout: refs } : { code: 0, stdout: "/f\n" }));
+    const { run, calls } = fake((cmd, args) => (cmd !== "git" ? { code: 0, stdout: "/f\n" } : args.includes("--git-common-dir") ? { code: 0, stdout: ".git\n" } : { code: 0, stdout: refs }));
     await buildIndex(run, { top: "/r/app", head: true, heads: [], fzf: null });
     fps.push(calls.at(-1)[1][4]);
   }
@@ -127,12 +127,15 @@ test("findById: 4+ hex looks it up after --end-of-options; anything else asks no
   const none = fake();
   for (const t of ["abc", "fix", "abc1 x", "-abc1"]) expect(await findById(none.run, t)).toBe(null);
   expect(none.calls).toEqual([]);
-  const { run, calls } = fake((cmd, args) => (args.includes("rev-parse") ? { code: 0, stdout: `${ID(0xabc1)}\n` } : { code: 0, stdout: `${line(0xabc1, "Old one")}\n` }));
+  const { run, calls } = fake((cmd, args) => (args.includes("rev-parse") ? { code: 0, stdout: `${ID("abc1")}\n` } : { code: 0, stdout: `${line("abc1", "Old one")}\n` }));
   const got = await findById(run, " ABC1 ");
-  expect([got.oid, got.subject, got.lit]).toEqual([ID(0xabc1), "Old one", []]);
+  expect([got.oid, got.subject, got.lit]).toEqual([ID("abc1"), "Old one", []]);
   expect(calls[0][1]).toEqual([...READ, "rev-parse", "--verify", "-q", "--end-of-options", "abc1^{commit}"]);
-  expect(calls[1][1].slice(-3)).toEqual([`--format=${FORMAT}`, "--end-of-options", ID(0xabc1)]);
+  expect(calls[1][1].slice(-3)).toEqual([`--format=${FORMAT}`, "--end-of-options", ID("abc1")]);
   expect(await findById(fake(() => ({ code: 1, stdout: "" })).run, "abc1")).toBe(null);
+  // a branch or tag named like hex ("face") names a commit whose ID doesn't start with it: not an ID match
+  const named = fake((cmd, args) => (args.includes("rev-parse") ? { code: 0, stdout: `${ID(0xbeef)}\n` } : { code: 0, stdout: `${line(0xbeef, "On face")}\n` }));
+  expect(await findById(named.run, "face")).toBe(null);
 });
 
 // ---- real Git, grep and fzf ----
@@ -243,4 +246,26 @@ test("real Git: the folder is the user's own (700, files 600), and a link plante
   symlinkSync(elsewhere, join(other, `emergence-commits-${process.getuid()}`));
   const planted = await buildIndex(async (cmd, args) => sh(cmd, args, repo, { TMPDIR: other }), { top: repo, head: true, heads: [], fzf: null });
   expect([typeof planted.error, readdirSync(elsewhere)]).toEqual(["string", []]);
+});
+
+test("real Git: a worktree of the repo uses the same file as its main checkout", async () => {
+  const { repo, tmp } = bigRepo(20);
+  const wt = `${repo}-wt`;
+  sh("git", ["worktree", "add", "-q", "--detach", wt], repo);
+  const at = (dir) => async (cmd, args) => sh(cmd, args, dir, { TMPDIR: tmp });
+  const main = await buildIndex(at(repo), { top: repo, head: true, heads: [], fzf: null });
+  const other = await buildIndex(at(wt), { top: wt, head: true, heads: [], fzf: null });
+  expect([main.error, other.file]).toEqual([undefined, main.file]);
+});
+
+test(`real Git: a capital non-ASCII letter matches either case, with grep${fzfPath ? " and fzf" : ""}`, async () => {
+  const { repo, tmp } = bigRepo(1050, { subject: (i) => (i < 2 ? `Ärger mit Café ${i}` : `${WORDS[i % WORDS.length]} ${i}`) });
+  const run = async (cmd, args) => sh(cmd, args, repo, { TMPDIR: tmp });
+  for (const fzf of [null, fzfPath].filter((f, i) => i === 0 || f)) {
+    const { file } = await buildIndex(run, { top: repo, head: true, heads: [], fzf });
+    for (const typed of ["ärger", "ÄRGER", "café"]) {
+      const got = await searchOlder(run, { file, fzf, typed, recent: new Set() });
+      expect([fzf ? "fzf" : "grep", typed, got.commits.map((c) => c.subject)]).toEqual([fzf ? "fzf" : "grep", typed, ["Ärger mit Café 1", "Ärger mit Café 0"]]);
+    }
+  }
 });

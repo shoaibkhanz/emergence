@@ -169,7 +169,7 @@ export default class Jump extends View {
       const got = await readCommits(git, cwd).catch(() => ({ error: "Git couldn't read the log" }));
       this.commits = { ...got, machine };
       cx.notify();
-      if (got.commits?.length === LIMIT) await this.buildOlder(got, machine, cx);
+      if (got.more) await this.buildOlder(got, machine, cx);
     });
   }
 

@@ -728,9 +728,11 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   without `-i` on a copy whose lines start with the subject lowercased (`LC_ALL=C`; `grep -i` is ~8x slower on macOS
   over the whole file). Either hands back at most 5,000 lines, the same set until then; Jump keeps those that fit
   the fuzzy rule (`fuzzyHit`) and aren't in the newest 1,000, ranked by it, then by newest author date, up to 200.
-  At 5,000 lines the list ends "More may match: type more", since the two engines may then differ. Both lowercase
-  ASCII only, so a capital non-ASCII letter matches only as typed. 4+ hex is also
-  looked up as an ID, at any age. An answer for text no longer typed is never shown. Scripts are fixed strings;
+  At 5,000 lines the list ends "More may match: type more", since the two engines may then differ. Neither engine
+  lowercases past ASCII, so a non-ASCII letter with a capital goes into grep's pattern as both (`(ä|Ä)`). The file is
+  named after the repo's Git folder (`--git-common-dir`), so its worktrees share one; it's built only when Git has a
+  commit past the newest 1,000 (`readCommits` `more`). 4+ hex is also looked up as an ID, at any age, and kept only
+  when its ID starts with it (a branch named `face` isn't one). An answer for text no longer typed is never shown. Scripts are fixed strings;
   what's typed goes in as arguments, and only letters and digits (`wordsOf`) reach fzf or grep. ↵ on one sends
   `start: true`, so the Git log starts at it. Measured 2026-12-08: fzf 28 ms on 85,520 commits and 94 ms on 500,000;
   the file 0.9 s and 3.3 s. Its commands keep `exec`'s own 30 s limit. Not yet run on a remote machine.

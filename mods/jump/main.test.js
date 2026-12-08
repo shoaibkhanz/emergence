@@ -164,14 +164,14 @@ test("ctrl-j and ctrl-k go opposite ways, and one press that arrives twice (key 
 
 // ---- c: the focused repo's commits (commits.js); ↵ opens the Git log on one (pr-review's git.goto) ----
 
-const ID = (n) => n.toString(16).padStart(40, "0");
+const ID = (n) => (typeof n === "string" ? n.padEnd(40, "0") : n.toString(16).padStart(40, "0")); // a string: an ID starting with it
 const record = (n, subject) => `${[ID(n), "", "ann", "2026-12-01T10:00:00Z", "2026-12-01T10:00:00Z", "", "", subject].join("\0")}\0`;
 const sub = (args) => { let i = 0; while (args[i].startsWith("-")) i += args[i] === "-c" ? 2 : 1; return args[i]; };
 
 // Jump open on `text`, with the focused pane in `cwd`. Git answers only when release() is called; reads counts the
 // `git log`s. layout: Herdr's layout (null: none).
 // older: answers older.js's calls (sh, for-each-ref, an ID's lookup), maybe as a promise; sleeps: cx.sleep resolves.
-const isOlder = (cmd, args) => cmd === "sh" || args.includes("for-each-ref") || args.includes("-1") || args.some((a) => a.endsWith("^{commit}"));
+const isOlder = (cmd, args) => cmd === "sh" || args.includes("for-each-ref") || args.includes("--git-common-dir") || args.includes("-1") || args.some((a) => a.endsWith("^{commit}"));
 function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved, tabPanes, older = () => ({ code: 1, stdout: "" }), sleeps = false } = {}) {
   const writes = [], runs = [], waiting = [], asked = [], olderCalls = [];
   let reads = 0, open = false;
@@ -284,12 +284,13 @@ test("every Git read c: runs starts with READ, so a repo's own Git settings can'
 
 const US = "\x1f";
 const oline = (n, subject) => [ID(n), "bo", "2020-01-01T10:00:00Z", subject].join(US);
-const thousand = Array.from({ length: 1000 }, (_, i) => record(i + 1, `c ${i}`)).join("");
+const thousand = Array.from({ length: 1001 }, (_, i) => record(i + 1, `c ${i}`)).join(""); // Git reads one past the 1,000 listed: there are more
 const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
 // older.js's calls answered by kind: the fzf check, the refs, the build, each search (by its words), an ID's lookup.
 const olderOf = ({ build = { code: 0, stdout: "/t/a-b.log\n" }, search = () => ({ code: 0, stdout: "" }), byId = null } = {}) => (cmd, args) => {
   if (cmd === "sh" && args[1] === "command -v fzf") return { code: 0, stdout: "/x/fzf\n" };
   if (cmd === "git" && args.includes("for-each-ref")) return { code: 0, stdout: `${ID(1)}\n` };
+  if (cmd === "git" && args.includes("--git-common-dir")) return { code: 0, stdout: ".git\n" };
   if (cmd === "sh" && args[1].includes("emergence-commits")) return typeof build === "function" ? build() : build;
   if (cmd === "sh") return search(args[3]);
   if (args.some((a) => a.endsWith("^{commit}"))) return byId ? { code: 0, stdout: `${ID(byId)}\n` } : { code: 1, stdout: "" };
@@ -297,6 +298,15 @@ const olderOf = ({ build = { code: 0, stdout: "/t/a-b.log\n" }, search = () => (
 };
 const searches = (c) => c.olderCalls.filter(([cmd, a]) => cmd === "sh" && a[1].includes("--filter")).map(([, a]) => a[3]);
 const tail = (c, n) => subjects(c.view.list()).slice(-n);
+
+test("exactly 1,000 commits: no Older heading, and older.js is never asked", async () => {
+  const c = withCommits("c:c", { log: Array.from({ length: 1000 }, (_, i) => record(i + 1, `c ${i}`)).join(""), older: olderOf(), sleeps: true });
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  expect([subjects(c.view.list()).includes("[Older commits]"), c.olderCalls.length]).toEqual([false, 0]);
+});
 
 test("fewer than 1,000 newest commits: no Older heading, and older.js is never asked", async () => {
   const c = withCommits("c:tax", { older: olderOf(), sleeps: true });
@@ -356,7 +366,7 @@ test("typing during a search starts no second one; when it ends only the latest 
 });
 
 test("4+ hex finds a commit of any age by its ID, under Older commits", async () => {
-  const c = withCommits("c:abc1", { log: thousand, sleeps: true, older: olderOf({ byId: 0xabc1 }) });
+  const c = withCommits("c:abc1", { log: thousand, sleeps: true, older: olderOf({ byId: "abc1" }) });
   c.draw();
   await c.flush();
   c.draw();

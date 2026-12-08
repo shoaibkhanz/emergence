@@ -48,11 +48,14 @@ printf '%s\\n' "$f"`;
 // { top, head (HEAD has a commit), heads (worktrees' full IDs), fzf (its path or null) } -> { file } | { error }
 export async function buildIndex(run, { top, head, heads, fzf }) {
   const go = safe(run);
+  // one file per repo: its worktrees share Git's folder, and the same history
+  const common = await go("git", [...READ, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const repo = common.code === 0 && common.stdout.trim() ? common.stdout.trim() : top;
   const refs = await go("git", [...READ, "for-each-ref", "--format=%(objectname)"]);
   if (refs.code !== 0) return { error: lastWord(refs, "Couldn't read the branches") };
   const revs = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads, "--"]; // the Git log's (log-format.js logArgs)
   const git = ["git", ...READ, "--no-replace-objects", "log", "--topo-order", "--encoding=UTF-8", `--format=${FORMAT}`, ...revs];
-  const r = await go("sh", ["-c", BUILD, "_", hash(top), hash(`${refs.stdout}${head ? "HEAD" : ""}${heads.join(" ")}`), fzf ? "0" : "1", ...git]);
+  const r = await go("sh", ["-c", BUILD, "_", hash(repo), hash(`${refs.stdout}${head ? "HEAD" : ""}${heads.join(" ")}`), fzf ? "0" : "1", ...git]);
   const file = r.code === 0 ? r.stdout.trim().split("\n").at(-1) : "";
   return file ? { file } : { error: lastWord(r, "Couldn't read older commits") };
 }
@@ -72,7 +75,12 @@ narrow "$@" < "$f.lower" | head -n "$n"`;
 // pattern for a subject it may fit: its letters in order inside one word from the word's start, or the word inside one.
 // Neither reaches past the subject's first US. Lines with more are dropped by fuzzyHit.
 const SEP = "[[:space:][:punct:]]", IN = "[^[:space:][:punct:][:cntrl:]]*", OUT = `[^${US}]*`;
-const patternOf = (w, lead) => `${lead}(${OUT}${SEP})?${[...w].join(IN)}|${lead}${OUT}${w}`;
+// A non-ASCII letter with a capital is either one ((ä|Ä), byte by byte): neither engine lowercases past ASCII.
+const either = (c) => (c > "\x7f" && c.toUpperCase() !== c ? `(${c}|${c.toUpperCase()})` : c);
+const patternOf = (w, lead) => {
+  const letters = [...w].map(either);
+  return `${lead}(${OUT}${SEP})?${letters.join(IN)}|${lead}${OUT}${letters.join("")}`;
+};
 const LEAD = { lowered: "^", line: `^(${OUT}${US}){3}` };
 
 // A line of the file, or of its lowercased copy (the subject lowercased, a US, then the line) -> a commit, lit not yet
@@ -109,7 +117,7 @@ export async function findById(run, typed) {
   const go = safe(run);
   const id = await go("git", [...READ, "rev-parse", "--verify", "-q", "--end-of-options", `${text}^{commit}`]);
   const oid = id.code === 0 ? id.stdout.trim() : "";
-  if (!FULL_ID.test(oid)) return null;
+  if (!FULL_ID.test(oid) || !oid.startsWith(text)) return null; // a branch named "face" isn't an ID match
   const one = await go("git", [...READ, "--no-replace-objects", "log", "-1", `--format=${FORMAT}`, "--end-of-options", oid]);
   const c = one.code === 0 ? commitOf(one.stdout.replace(/\n$/, ""), false) : null;
   return c && { ...c, lit: [] };
