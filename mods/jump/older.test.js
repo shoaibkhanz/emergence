@@ -146,7 +146,7 @@ const sh = (cmd, args, cwd, env) => {
 const WORDS = ["Round tax once", "Fix syntax error", "TAX table", "cuda graph capture", "Add tests", "tax: cuda graph"];
 function bigRepo(n, { subject = (i) => `${WORDS[i % WORDS.length]} ${i}`, who = "T" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "older-")), repo = join(dir, "repo"), tmp = join(dir, "tmp");
-  sh("git", ["init", "-q", repo], dir);
+  sh("git", ["init", "-q", "-b", "main", repo], dir); // fast-import fills main: HEAD must be on it whatever init.defaultBranch says
   sh("mkdir", [tmp], dir);
   let input = "";
   for (let i = 0; i < n; i++) {
