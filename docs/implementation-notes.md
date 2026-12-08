@@ -710,6 +710,19 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
   The log's order within each. A match past the 24th character draws the subject from 12 before it, after "…". 200 rows are drawn, then "N more: keep typing": Jump draws every row it has.
 - **↵.** It writes `git.goto` `{repo, machine, oid, at}` and shows the Git panel (`tabs-plus.prs`) if it's hidden or
   on another tab; with no Git panel in the layout it opens pr-review, which takes it in its window.
+- **Older commits** (`older.js`). When the newest read is a full 1,000, Git writes the whole history (the same
+  revisions, `--topo-order`), one `ID US author US date US subject` line a commit, to
+  `${TMPDIR:-/tmp}/emergence-commits/<repo>-<refs>.log` on the repo's machine: kept while the refs' fingerprint is the
+  same, else rewritten, and that repo's other files removed. Once typing pauses 250 ms, one search at a time: fzf
+  `--exact -i --no-sort` on the subject when `command -v fzf` finds it, else `/usr/bin/grep -F` once per word
+  (`LC_ALL=C`, on a copy with each line lowercased after it, since `grep -i` is ~8x slower on macOS). Either hands
+  back at most 2,000 lines; Jump keeps those whose subject has every word as a whole word (`wordHit`, as the first
+  tier), not in the newest 1,000, up to 200, in the file's order, so both find the same commits. 4+ hex is also
+  looked up as an ID, at any age. An answer for text no longer typed is never shown. Scripts are fixed strings;
+  what's typed goes in as arguments, and only letters and digits (`wordsOf`) reach fzf or grep. ↵ on one sends
+  `start: true`, so the Git log starts at it. Measured 2026-12-08: fzf 28 ms on 85,520 commits and 94 ms on 500,000;
+  the file 0.9 s and 3.3 s. Its commands keep `exec`'s own 30 s limit: asking for 10 minutes got the whole view
+  "interrupted" in Herdr. Not yet run on a remote machine.
 
 ## The Git log
 

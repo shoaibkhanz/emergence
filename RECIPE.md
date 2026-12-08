@@ -318,8 +318,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - The highlight is the row's key (`rowKey`), so late rows don't move it; ↑/↓ or ctrl-j/k (`step`) pass the
     labels; ↵ goes (a worktree: `space.new`), Esc leaves; ctrl-r restores the last search (`jump.last`, kept on close).
   - `query.js`: a known letter and `:` first picks a source (`s:` these rows, `c:` commits); else searched as typed.
-    `preview.js`: the row's details, beside a 400px list. `commits.js`: the newest 1,000 commits, read as the Git
-    log does (`shared/log-format.js`); ↵ sends `git.goto`.
+    `preview.js`: the row's details, beside a 400px list. `commits.js`: the newest 1,000, read as the Git
+    log does (`shared/log-format.js`); `older.js`: the rest; ↵ sends `git.goto`.
 - **Agents panel.**
   - Cards for repos (15px semibold), worktrees (branch, ahead/behind, a PR chip) and agents (program
     icon, title without harness marks, state).
