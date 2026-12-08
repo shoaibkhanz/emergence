@@ -35,3 +35,7 @@ export function exportMenu(div, m, ui, warn, on) {
     .child(div().px(8).h(30).flex().items_center().justify_between().child(div().text_size(13).text_color(ui.muted).child("Look"))
       .child(seg("export-look", [["canvas", "Canvas"], ["paper", "Paper"]], m.look, on.look)));
 }
+
+// ⌥⌘E, the Export key on the canvas and in the drawings window (⌘E is Jump, ⌘⇧E the layout's Excalidraw tab, and both
+// run before a mod's keys). Read from the modifiers: GPUI spells the chord in its own order (alt before cmd).
+export const isExportKey = (e) => e.key === "e" && e.modifiers?.alt && e.modifiers?.platform && !e.modifiers?.shift && !e.modifiers?.control;

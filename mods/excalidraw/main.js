@@ -37,7 +37,7 @@ import { layout as herdrLayout, checking as herdrChecking } from "herdr";
 import { openWindow, panelShown } from "./open.js";
 import { exec as herdrExec } from "herdr"; // herdr-mods: export.js's IO
 import { saveExport, boxOf, groundPaths, pickScope, pngSize } from "./export.js"; // herdr-mods: SVG and PNG export
-import { menuModel, exportMenu } from "./export-menu.js"; // herdr-mods: the Export menu
+import { menuModel, exportMenu, isExportKey } from "./export-menu.js"; // herdr-mods: the Export menu
 import { pathScale, pointerScale } from "./coords.js"; // herdr-mods: shapes in logical px, as Herdr zooms them
 import { holder } from "./keyboard.js";
 import { LibraryView } from "./library-view.js";
@@ -6141,7 +6141,7 @@ var Excalidraw = class extends View {
     if (this.flow && !/^cmd-(left|right|up|down)$/.test(k2) && k2 !== "enter" && k2 !== "escape") this.flowCommit(cx); // herdr-mods: any other key adds the previews first
     const map = this.map();
     if (k2 === "cmd-o") return openLibrary(this.inWindow); // herdr-mods
-    if (k2 === "cmd-alt-e") return this.toggleExportMenu(cx); // herdr-mods: the Export menu (⌘⇧E is the layout's Excalidraw tab)
+    if (isExportKey(e4)) return this.toggleExportMenu(cx); // herdr-mods: the Export menu, ⌥⌘E (export-menu.js)
     if (this.exportMenu && (k2 === "escape" || k2 === "cmd-shift-c")) { const scope = this.exportScope; this.exportMenu = null; if (k2 === "cmd-shift-c") this.exportAs("png", cx, { scope: this.selected.size ? scope : "whole", look: this.exportLook, copy: true }); cx.notify(); return; } // herdr-mods
     // herdr-mods: copy, cut and paste are the canvas's while it has the keyboard: stopped here, so Herdr's terminal
     // copy/paste doesn't also act on the agent's prompt

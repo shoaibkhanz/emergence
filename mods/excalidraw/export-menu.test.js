@@ -1,6 +1,6 @@
 // The Export menu's contents (export-menu.js menuModel): the PNG's size and when it says small text blurs.
 import { test, expect } from "bun:test";
-import { menuModel } from "./export-menu.js";
+import { menuModel, isExportKey } from "./export-menu.js";
 
 const BIG = { width: 955, height: 4096, scale: 4096 / 10730 };
 
@@ -30,4 +30,12 @@ test("menuModel: a selection below the drawn size warns without the selection hi
 test("menuModel: busy while an export runs", () => {
   expect(menuModel({ sizes: { whole: BIG }, scope: "whole", look: "canvas", exporting: "png" }).busy).toBe(true);
   expect(menuModel({ sizes: { whole: BIG }, scope: "whole", look: "canvas", exporting: null }).busy).toBe(false);
+});
+
+test("isExportKey: ⌥⌘E by its modifiers, whatever order the keystroke spells them in", () => {
+  const m = (o) => ({ shift: false, control: false, alt: false, platform: false, function: false, ...o });
+  expect(isExportKey({ key: "e", keystroke: "alt-cmd-e", modifiers: m({ alt: true, platform: true }) })).toBe(true);
+  expect(isExportKey({ key: "e", keystroke: "cmd-e", modifiers: m({ platform: true }) })).toBe(false); // Jump
+  expect(isExportKey({ key: "e", keystroke: "cmd-shift-e", modifiers: m({ platform: true, shift: true }) })).toBe(false); // the Excalidraw tab
+  expect(isExportKey({ key: "e", keystroke: "alt-cmd-shift-e", modifiers: m({ alt: true, platform: true, shift: true }) })).toBe(false);
 });
