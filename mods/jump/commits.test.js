@@ -44,10 +44,18 @@ test("readCommits: the top, then worktrees and HEAD, then the Git log's own git 
   expect(args.slice(1)).toEqual(logArgs(BLANK, 1000, true, [ID(1), ID(9)]).args);
 });
 
+test("readCommits: more is true only when Git had a commit past the 1,000 it lists", async () => {
+  const log = (n) => Array.from({ length: n }, (_, i) => record(i + 1, `c ${i}`)).join("");
+  for (const [n, listed, more] of [[1000, 1000, false], [1001, 1000, true]]) {
+    const got = await readCommits(fakeGit({ top: "/r/app\n", worktrees: PORCELAIN, head: `${ID(1)}\n`, log: log(n) }).git, "/r/app");
+    expect([got.commits.length, got.more]).toEqual([listed, more]);
+  }
+});
+
 test("readCommits: no repo, a repo with no commits, and a log Git can't read each say so plainly", async () => {
   expect(await readCommits(fakeGit({}).git, "/tmp")).toEqual({ error: "No repo here" });
   const empty = await readCommits(fakeGit({ top: "/r/new\n", worktrees: "worktree /r/new\nbranch refs/heads/main\n\n", log: "" }).git, "/r/new");
-  expect(empty).toEqual({ top: "/r/new", head: false, heads: [], commits: [] });
+  expect(empty).toEqual({ top: "/r/new", head: false, heads: [], commits: [], more: false });
   const broken = await readCommits(fakeGit({ top: "/r/app\n", worktrees: PORCELAIN, head: `${ID(1)}\n`, log: { code: 128, stdout: "", stderr: "warning: x\nfatal: bad object\n" } }).git, "/r/app");
   expect(broken).toEqual({ error: "fatal: bad object" });
 });
@@ -108,7 +116,7 @@ test("c: with real Git: a repo with no commits says none; an unborn worktree doe
     const git = async (args, cwd) => { const r = sh(cwd, ...READ, ...args); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }; };
     const empty = join(root, "empty"), app = join(root, "app");
     sh(root, "init", "-q", empty);
-    expect(await readCommits(git, empty)).toEqual({ top: empty, head: false, heads: [], commits: [] });
+    expect(await readCommits(git, empty)).toEqual({ top: empty, head: false, heads: [], commits: [], more: false });
     sh(root, "init", "-q", app);
     sh(app, "commit", "-q", "--allow-empty", "-m", "Fix the tax");
     sh(app, "worktree", "add", "-q", "--orphan", "-b", "fresh", join(root, "fresh"));
