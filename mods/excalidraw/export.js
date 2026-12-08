@@ -114,6 +114,22 @@ export function toSvg(items, { background = "#ffffff", pad = PAD, font = null, s
   return { svg, width, height, side };
 }
 
+// A PNG of a drawing width × height units: 2× its size, the longest side at most 4096 px -> px and the px per unit
+// (below 1 its small text blurs: the menu says so).
+export function pngSize(width, height) {
+  const side = Math.max(width, height), px = Math.min(4096, Math.round(side * 2)), scale = px / side;
+  return { width: Math.round(width * scale), height: Math.round(height * scale), scale };
+}
+
+// What an export covers: the elements with these ids plus each one's bound label (boundOf(id) -> its text's id), in
+// drawing order; no ids, or none, is the whole drawing.
+export function pickScope(elements, ids, boundOf) {
+  if (!ids?.size) return elements;
+  const keep = new Set(ids);
+  for (const id of ids) { const t = boundOf(id); if (t) keep.add(t); }
+  return elements.filter((e) => keep.has(e.id));
+}
+
 // Writes <name>.svg or .png to ~/Downloads, never over a file already there (<name>-2, -3, …) -> the path written.
 // A mod writes only under its app home: the files are made in a folder of this export's own under
 // data/excalidraw/.exports (two exports at once, from the panel and the big window, never share one) and copied out.
@@ -141,7 +157,7 @@ export async function saveExport(kind, items, { name, background, ground = [], g
       return out;
     }
     const { svg, width, height, side } = toSvg(items, { ...look, square: true });
-    const size = Math.min(4096, Math.round(side * 2)), k = size / side, sq = `${dir}/square.svg`;
+    const k = pngSize(width, height).scale, size = Math.round(side * k), sq = `${dir}/square.svg`;
     await writeTextFile(sq, svg, null);
     await run("qlmanage", ["-t", "-s", String(size), "-o", dir, sq]);
     if (!(await exists(`${sq}.png`))) throw new Error("Quick Look couldn't render it"); // qlmanage exits 0 when it fails

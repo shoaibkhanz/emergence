@@ -1,6 +1,6 @@
 // The export's pure part: PathBuilder calls -> SVG path data, colours, and the SVG document.
 import { expect, test } from "bun:test";
-import { pathData, splitColor, toSvg, boxOf, groundPaths } from "./export.js";
+import { pathData, splitColor, toSvg, boxOf, groundPaths, pngSize, pickScope } from "./export.js";
 
 test("pathData: records the PathBuilder calls a piece emits, as SVG path data", () => {
   const d = pathData((b) => b.move_to(0, 0).line_to(10, 0).cubic_bezier_to(20, 20, 12, 2, 18, 8).curve_to(30, 0, 25, 5).close());
@@ -74,4 +74,20 @@ test("toSvg: the canvas's background, grain and backdrop under the drawing", () 
 test("groundPaths: an ink that isn't a colour draws nothing (never a broken colour)", () => {
   expect(groundPaths([{ alpha: 1, polys: [[[0, 0], [1, 0], [1, 1]]] }], undefined, 0.5)).toEqual([]);
   expect(groundPaths([{ alpha: 1, polys: [[[0, 0], [1, 0], [1, 1]]] }], "red", 0.5)).toEqual([]);
+});
+
+test("pngSize: 2× the drawn size, the longest side capped at 4096", () => {
+  expect(pngSize(10, 5)).toEqual({ width: 20, height: 10, scale: 2 });
+  const big = pngSize(2502, 10730);
+  expect(big.height).toBe(4096);
+  expect(big.width).toBe(955);
+  expect(big.scale).toBeCloseTo(4096 / 10730, 5);
+});
+
+test("pickScope: the selection plus bound labels; no selection is the whole drawing", () => {
+  const els = [{ id: "box" }, { id: "label" }, { id: "other" }];
+  const bound = (id) => (id === "box" ? "label" : null);
+  expect(pickScope(els, new Set(["box"]), bound).map((e) => e.id)).toEqual(["box", "label"]);
+  expect(pickScope(els, new Set(), bound)).toBe(els);
+  expect(pickScope(els, null, bound)).toBe(els);
 });

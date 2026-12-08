@@ -21,6 +21,13 @@ export function darkInk(color) {
 let dark = false;
 export const setDark = (on) => { dark = on; };
 export const ink = (color) => (dark ? darkInk(color) : color);
+// fn run with the canvas's colours as drawn (false) or as dark mode sees them (true), the setting put back after,
+// throw or not: Paper exports are built this way while the canvas stays dark.
+export function withInk(on, fn) {
+  const was = dark;
+  dark = on;
+  try { return fn(); } finally { dark = was; }
+}
 
 export const canvasColor = (t) => (isDark(t) ? "#000000" : "#ffffff");
 export const LIGHT_UI = { surface: "#ffffff", border: "#e9ecef", swatchBorder: "#ced4da", foreground: "#1e1e1e", muted: "#868e96", selected: "#e0dfff", hover: "#f1f0ff" };
