@@ -1,7 +1,10 @@
 // Jump's list, kept pure for bun test: a few recent sessions, then every space as the sidebar nests them (a repo's
 // main checkout, its worktree spaces under it, then its worktrees nothing has open), one line a row.
 
+import { fuzzyHit } from "./fuzzy.js";
+
 export const inside = (p, dir) => Boolean(p) && (p === dir || p.startsWith(dir + "/"));
+
 export const STATE = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
 const RECENT_N = 3, OPEN_WTS = 2; // recent sessions shown; a repo's unopened worktrees shown before "N more"
 
@@ -15,7 +18,7 @@ const RECENT_N = 3, OPEN_WTS = 2; // recent sessions shown; a repo's unopened wo
  *    (a space with one session is one row: `tab` holds it); pick, the row ↵ goes to first; total spaces, and shown.
  * Untyped: Recent (the last RECENT_N sessions shown, not where you are; the first is picked, so ⌘E ↵ goes back and
  * again comes forth), then Spaces. Typed: every word, anywhere in a row (names, branch, agent, what it's on, its state:
- * "needs you"; its folder last); matches keep their parents, dimmed, and a match keeps all it holds. Groups (a space
+ * "needs you"; its folder last), or its letters in order inside one word of a name (chk: checkout); matches keep their parents, dimmed, and a match keeps all it holds. Groups (a space
  * at the top and all under it) go by their best match, a word starting a name first, a folder last, else as the
  * sidebar has them; nothing is reordered inside a group. A branch name nothing has offers a new worktree.
  */
@@ -64,8 +67,9 @@ export function jumpRows({ spaces, tabs, wts, recent = [], query = "", expanded 
     unopened(id, 1, node({ kind: "repo", repo: w.repo, machine: w.machine }, 0, null));
   }
 
-  // How well a row matches: 0 a word starts a name, 1 inside a name, 2 its agent, what it's on or its state, 3 its
-  // folder; the worst of its words. null: some word isn't there.
+  // How well a row matches: 0 a word starts a name, 1 inside a name, 2 its letters in order inside one word of a name
+  // (fuzzy.js: chk, checkout), 3 its agent, what it's on or its state, 4 its folder; the worst of its words. null: some
+  // word isn't there.
   const fields = (r) => {
     const t = r.kind === "tab" ? r : r.tab;
     const names = r.kind === "wt" ? [r.branch, r.repo] : r.kind === "space" ? [r.s.name, r.wt?.branch, t?.tb.name, t?.branch] : r.kind === "tab" ? [r.tb.name, r.branch] : [];
@@ -78,7 +82,7 @@ export function jumpRows({ spaces, tabs, wts, recent = [], query = "", expanded 
     const f = fields(r);
     let worst = 0;
     for (const w of words) {
-      const s = starts(f.names, w) ? 0 : f.names.includes(w) ? 1 : f.more.includes(w) ? 2 : f.path.includes(w) ? 3 : null;
+      const s = starts(f.names, w) ? 0 : f.names.includes(w) ? 1 : fuzzyHit(f.names, w) ? 2 : f.more.includes(w) ? 3 : f.path.includes(w) ? 4 : null;
       if (s === null) return null;
       worst = Math.max(worst, s);
     }

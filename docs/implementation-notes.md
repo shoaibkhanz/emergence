@@ -698,6 +698,10 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 
 ## Jump
 
+- **Sessions' matching** (`lib.js` `jumpRows`). A typed word ranks a row 0 when it starts a word of its names, 1
+  inside its names, 2 when its letters fit in order inside one word of a name (`fuzzy.js`, the rule `c:` uses: `chk`
+  finds "checkout"), 3 in its agent, what it's on or its state, 4 in its folder; the row takes its worst word.
+  Agent, state and folder stay plain runs, so long "what it's on" text doesn't match loosely.
 - **"new".** Herdr's worktree dialog makes a branch it's given at once, so "new" (on its way to "new worktree") adds
   "New worktree…", which gives no name: the dialog asks for one.
 - **`c:`, one commit list.** The first time `c:` is typed, Jump reads the focused pane's repo (a panel's: its tab's terminal's) once, with the Git log's

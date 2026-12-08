@@ -63,6 +63,21 @@ test("jumpRows: a name match ranks above a path match, and is picked", () => {
   expect(rows[pick].s.name).toBe("pi");
 });
 
+test("jumpRows: a name's letters in order inside one word find it (chk: checkout), never letters spread over words", () => {
+  const tabs = TABS.map((r) => (r.tb.id === "t3" ? { ...r, branch: "checkout" } : r));
+  const { rows, pick } = jumpRows({ spaces: SPACES, tabs, wts: WTS, recent: RECENT, query: "chk" });
+  expect(rows.map(show).filter((s) => !s.startsWith("new"))).toEqual(["website =t3"]);
+  expect(rows[pick].s.name).toBe("website");
+  expect(jump("jpa").rows.map(show)).toEqual(["new jpa"]); // j, p, a are in "jump-a", but a is another word
+});
+
+test("jumpRows: a run of letters in a name ranks above letters in order, which rank above what it's on", () => {
+  const tabs = TABS.map((r) => (r.tb.id === "t3" ? { ...r, branch: "garbage" } : r.tb.id === "t8" ? { ...r, branch: "grapher" } : r));
+  // "gra": inside "grapher" (t8) is a run; g-r-a in "garbage" (t3) is letters in order; "Graph animation" (t5) is what it's on
+  const got = jumpRows({ spaces: SPACES, tabs, wts: WTS, recent: RECENT, query: "gra" }).rows.map(show).filter((s) => !s.startsWith("new"));
+  expect(got).toEqual(["notes =t8", "website =t3", "~Testing", "  t5"]);
+});
+
 test("jumpRows: how many spaces, and how many are shown", () => {
   expect(jump()).toMatchObject({ total: 7, shown: 7 });
   expect(jump("pi")).toMatchObject({ total: 7, shown: 2 });
