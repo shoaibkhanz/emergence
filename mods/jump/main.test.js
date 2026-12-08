@@ -518,3 +518,15 @@ test("the key line names ⌘↵ and ctrl-y", () => {
   c.draw();
   expect(stand.said.some((t) => t.includes("⌘↵ window · ctrl-y copy"))).toBe(true);
 });
+
+test("⌘↵ with the Git window already open names the commit to it and opens no second one (its comment stays)", async () => {
+  const c = withCommits("c:tax");
+  const shared = stand.herdr.shared;
+  stand.herdr.shared = (k) => (k === "pr-review.window" ? "w1" : shared(k));
+  c.draw();
+  await c.release();
+  c.view.sel = rowKey(c.view.list().rows[1]);
+  submit({ secondary: true }, c.cx);
+  expect(c.writes.filter(([k]) => k === "git.goto").map(([, g]) => g.oid)).toEqual([ID(2)]);
+  expect(c.runs).toEqual([]);
+});

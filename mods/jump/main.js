@@ -271,7 +271,8 @@ export default class Jump extends View {
     this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
     if (r.kind === "commit") { // pr-review's git.goto picks it in the Git log; with no Git panel in the layout, its window opens
       setShared("git.goto", { repo: r.top, machine: r.machine, oid: r.oid, at: Date.now(), ...(r.older ? { start: true } : {}) }); // older: the log starts at it
-      if (window || !find(layout(), "prs")) run("mod.open", { name: "pr-review" });
+      // An open Git window takes git.goto itself: opening one again would replace it, and what's being written in it.
+      if (window || !find(layout(), "prs")) { if (!shared("pr-review.window")) run("mod.open", { name: "pr-review" }); }
       else if (!panelShows("prs")) run("tabs-plus.prs");
       return;
     }
