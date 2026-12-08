@@ -175,3 +175,37 @@ test("mergeScanned: a seen mark written while the scan ran survives it", () => {
   const unchanged = { sum: "1:100", title: "t", modified: 1 }; // the scan's fast path: the old entry, no seenSum
   expect(mergeScanned(unchanged, unchanged).seenSum).toBe("1:100"); // migrated on the first scan, not at the next change
 });
+
+// ---- words inside drawings (finder step 5) ----
+import { wordsIn, foundIn, needsRead, WORDS_CAP } from "./library.js";
+
+test("wordsIn: the drawing's text, labels too, deleted ones skipped, spaces collapsed, capped", () => {
+  const els = [{ type: "text", text: "Auth\nflow" }, { type: "rectangle" }, { type: "text", text: "  token   refresh ", containerId: "r1" }, { type: "text", text: "gone", isDeleted: true }];
+  expect(wordsIn(els)).toBe("Auth flow · token refresh");
+  expect(wordsIn([{ type: "text", text: "x".repeat(WORDS_CAP + 50) }]).length).toBe(WORDS_CAP);
+  expect(wordsIn([])).toBe("");
+});
+
+test("search: words inside a drawing match after its title, tags and repo", () => {
+  const list = [E("a", { title: "Payments", words: "retry the webhook" }), E("b", { title: "Webhook design", words: "" }), E("c", { title: "Other", tags: ["webhook"] })];
+  expect(search(list, "webhook").map((e) => e.name)).toEqual(["b", "c", "a"]);
+  expect(search([E("d", { title: "Old" })], "webhook")).toEqual([]); // an entry from before words
+});
+
+test("foundIn: a short phrase around the match in the words, only when the title doesn't match", () => {
+  const e = E("a", { title: "Payments", words: `${"intro ".repeat(20)}retry the webhook with backoff ${"tail ".repeat(20)}` });
+  const f = foundIn(e, "Webhook");
+  expect(f).toContain("retry the webhook with backoff");
+  expect(f.startsWith("…") && f.endsWith("…")).toBe(true);
+  expect(f.length).toBeLessThan(80);
+  expect(foundIn(E("b", { title: "Webhook design", words: "webhook" }), "webhook")).toBeNull();
+  expect(foundIn(E("c", { title: "x", words: "short webhook" }), "webhook")).toBe("short webhook");
+});
+
+test("needsRead: a new or changed drawing, or one whose entry has no words yet, is read again", () => {
+  expect(needsRead(undefined, "1:2")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg", words: "a" }, "1:3")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg" }, "1:2")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg", words: "" }, "1:2")).toBe(false);
+  expect(needsRead({ sum: "1:2", words: "" }, "1:2")).toBe(true);
+});

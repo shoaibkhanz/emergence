@@ -75,13 +75,32 @@ export function sections(entries, current, tab) {
     .sort((a, b) => (a.key === null) - (b.key === null) || (b.key === current) - (a.key === current) || latest(b.rows) - latest(a.rows));
 }
 
-// Typing: one flat list, title matches first, then tags, then repos.
+// Typing: one flat list, title matches first, then tags, then repos, then the words inside (wordsIn).
 export function search(entries, query) {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const rank = (e) => (e.title.toLowerCase().includes(q) ? 0 : e.tags.some((t) => t.toLowerCase().includes(q)) ? 1 : e.repos.some((r) => String(r.key).toLowerCase().includes(q)) ? 2 : -1);
+  const rank = (e) => (e.title.toLowerCase().includes(q) ? 0 : e.tags.some((t) => t.toLowerCase().includes(q)) ? 1 : e.repos.some((r) => String(r.key).toLowerCase().includes(q)) ? 2
+    : (e.words ?? "").toLowerCase().includes(q) ? 3 : -1);
   return entries.map((e) => [e, rank(e)]).filter(([, r]) => r >= 0).sort((a, b) => a[1] - b[1] || when(b[0]) - when(a[0])).map(([e]) => e);
 }
+
+// A drawing's words, for search: its text and labels in drawing order, " · " between, at most WORDS_CAP characters
+// (index.json holds every drawing's).
+export const WORDS_CAP = 2000;
+export const wordsIn = (elements) => elements.filter((e) => e?.type === "text" && !e.isDeleted && typeof e.text === "string")
+  .map((e) => e.text.replace(/\s+/g, " ").trim()).filter(Boolean).join(" · ").slice(0, WORDS_CAP);
+
+// The words around a search's match, for the row under the title; null when the title already shows the match.
+const AROUND = 30;
+export function foundIn(e, query) {
+  const q = query.trim().toLowerCase(), w = e.words ?? "", at = w.toLowerCase().indexOf(q);
+  if (!q || at < 0 || e.title.toLowerCase().includes(q)) return null;
+  const from = Math.max(0, at - AROUND), to = Math.min(w.length, at + q.length + AROUND);
+  return `${from > 0 ? "…" : ""}${w.slice(from, to).trim()}${to < w.length ? "…" : ""}`;
+}
+
+// scan reads a drawing again when it's new or changed, or its entry is missing a preview or words (from before them).
+export const needsRead = (prev, sum) => !prev || prev.sum !== sum || prev.preview === undefined || prev.words === undefined;
 
 const slug = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 

@@ -4,7 +4,7 @@
 // library.js TRASH_DAYS). The panel and the library window both write the index, so every write is compare-and-swap.
 
 import { exec, appHome, home, readTextFile, writeTextFile } from "herdr";
-import { observe, declaredRepos, repoKey, expired, freeName, titleOf, seenTarget, mergeScanned } from "./library.js";
+import { observe, declaredRepos, repoKey, expired, freeName, titleOf, seenTarget, mergeScanned, wordsIn, needsRead } from "./library.js";
 import { previewSvg } from "./preview.js";
 import * as fs from "fs/promises";
 
@@ -82,7 +82,7 @@ export async function scan(now = Date.now()) {
   const seen = {};
   await Promise.all(files.map(async ({ name, sum, modified }) => {
     const prev = index.files[name];
-    if (prev && prev.sum === sum && prev.preview !== undefined) { seen[name] = { ...prev, modified }; return; }
+    if (!needsRead(prev, sum)) { seen[name] = { ...prev, modified }; return; }
     const fallback = name.slice(0, -EXT.length);
     try {
       const text = await readDrawingText(`${dir()}/${name}`);
@@ -91,9 +91,9 @@ export async function scan(now = Date.now()) {
       const shapes = doc.elements.filter((e) => e && !e.isDeleted && !(e.type === "text" && e.containerId)).length;
       const declared = (await Promise.all(declaredRepos(doc.appState ?? {}, home()).map(repoOf))).filter(Boolean);
       const entry = observe(prev, { sum, title: titleOf(doc.appState, fallback), nodes: shapes, repos: declared, tags: [], now, modified });
-      seen[name] = { ...entry, broken: undefined, preview: await preview(name, sum, doc.elements, prev?.preview) };
+      seen[name] = { ...entry, broken: undefined, words: wordsIn(doc.elements), preview: await preview(name, sum, doc.elements, prev?.preview) };
     } catch (e) {
-      seen[name] = { ...(prev ?? observe(undefined, { sum, title: fallback, nodes: 0, now, modified })), sum, modified, preview: prev?.preview ?? null, broken: String(e?.message ?? e).slice(0, 80) };
+      seen[name] = { ...(prev ?? observe(undefined, { sum, title: fallback, nodes: 0, now, modified })), sum, modified, preview: prev?.preview ?? null, words: prev?.words ?? "", broken: String(e?.message ?? e).slice(0, 80) };
     }
   }));
   const next = await updateIndex((ix) => {

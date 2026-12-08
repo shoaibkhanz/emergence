@@ -316,7 +316,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     (Herdr's worktree dialog, action `new`) when your tab is in a repo; "new" adds a nameless "New worktree…". Either
     is last, picked if alone.
   - The highlight is the row's key (`rowKey`), so late rows don't move it; ↑/↓ or ctrl-j/k (`step`) pass the
-    labels; ↵ goes (a worktree: `space.new`), Esc leaves; ctrl-r restores the last search (`jump.last`, kept on close).
+    labels; ↵ goes (a worktree: `space.new`), Esc leaves; ctrl-r: the last search (`jump.last`).
   - `query.js`: a known letter and `:` first picks a source (`s:` these rows, `c:` commits); else searched as typed.
     `preview.js`: the row's details, beside a 400px list. `commits.js`: the newest 1,000, read as the Git
     log does (`shared/log-format.js`); `older.js`: the rest; ↵ sends `git.goto`.
@@ -444,9 +444,10 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     Fast arrow release and its patch: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#excalidraws-arrow-speed).
   - Under the drawing, the Agents graph's background (`backdrop.js`, its copy, kept equal by a test; `ground.js`),
     from the same Settings rows. Heavy patterns build in a timer step of their own, never in render.
-  - Drawings window (`library*.js`, `store.js`), 680 × 640: All | This repo | Unfiled | Pinned | Trash, search, rows
-    by file date (Older folded), a pane with preview and actions; ring = open, amber = changed unseen. Trash: 30 days.
-    `index.json` is written compare-and-swap. A file in the folder is never trashed. Choose folder… never `pane.split`.
+  - Drawings window (`library*.js`, `store.js`), 680 × 640: All | This repo | Unfiled | Pinned | Trash, search (also
+    `words` inside), rows by file date (Older folded), a pane with preview and actions; ring = open, amber = changed
+    unseen. Trash: 30 days. `index.json`: compare-and-swap. A file in the folder is never trashed. Choose
+    folder… never `pane.split`.
   - Agents: skill `herdr-excalidraw` (`dot2excalidraw.py`: DOT laid out by Graphviz, every box sized by the panel's text
     metric and fixed, arrows bound, clusters as frames; `--into` adds beside what's drawn, `--open` shows it).
 - **Library panel.**

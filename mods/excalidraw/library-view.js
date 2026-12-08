@@ -8,7 +8,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder, readTextFile, notify } from "herdr";
-import { search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen } from "./library.js";
+import { search, foundIn, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen } from "./library.js";
 import { listRows, tabCounts, step, openName, chosen, nextAfter, rowKey, rowSize, rowIndex } from "./library-list.js";
 import { drawingPane, trashPane, picker } from "./library-pane.js";
 import { isExportKey } from "./export-menu.js";
@@ -70,7 +70,7 @@ export class LibraryView {
   // The list's rows (library-list.js): the Trash tab's flat list (searched, if typed), else the tab's date groups.
   rows() {
     const q = this.query.value();
-    if (this.tab === "trash") return (q.trim() ? search(this.trashed ?? [], q) : this.trashed ?? []).map((entry) => ({ kind: "drawing", entry }));
+    if (this.tab === "trash") return (q.trim() ? search(this.trashed ?? [], q) : this.trashed ?? []).map((entry) => { const found = foundIn(entry, q); return found ? { kind: "drawing", entry, found } : { kind: "drawing", entry }; });
     return listRows(this.entries, { tab: this.tab, current: this.repo?.key ?? null, query: q, olderOpen: this.olderOpen });
   }
   current(rows = this.rows()) { const name = chosen(rows, this.selected); return rows.find((r) => r.kind === "drawing" && r.entry.name === name)?.entry ?? null; }
@@ -242,12 +242,13 @@ export class LibraryView {
     const marks = (r) => div().w(10).h(10).flex_none().flex().items_center().justify_center().rounded_full()
       .when(r.name === this.openNow, (el) => el.border(1).border_color(t.muted))
       .when(this.tab !== "trash" && unseen(r), (el) => el.child(div().w(6).h(6).rounded_full().bg(t.blocked)));
-    const drawingRow = (r) => {
+    const drawingRow = (r, found) => { // found: the words it was found by, under the title
       const on = r.name === row?.name;
-      return h_flex().id(`row-${r.name}`).h(ROW).flex_none().px(8).gap(8).items_center().rounded(5).cursor_pointer()
+      const title = div().flex_1().min_w(0).truncate().text_size(13).text_color(this.tab === "trash" ? t.muted : t.foreground).child(`${r.pinned ? "\u2605 " : ""}${r.title}`);
+      return h_flex().id(`row-${r.name}`).h(found ? 44 : ROW).flex_none().px(8).gap(8).items_center().rounded(5).cursor_pointer()
         .when(on, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
         .child(marks(r))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(this.tab === "trash" ? t.muted : t.foreground).child(`${r.pinned ? "\u2605 " : ""}${r.title}`))
+        .child(found ? v_flex().flex_1().min_w(0).gap(2).child(title).child(div().truncate().text_size(11.5).text_color(t.dim).child(found)) : title)
         .when(r.repos.length > 0 && this.tab !== "repo", (el) => el.child(div().max_w(96).truncate().text_size(12).text_color(t.dim).child(repoName(r.repos[0].key))))
         .child(div().w(28).flex_none().text_right().text_size(12).text_color(t.dim).child(this.tab === "trash" ? `${r.daysLeft}d` : ago(when(r), now)));
     };
@@ -279,7 +280,7 @@ export class LibraryView {
         .child(!rows.length ? div().w(LIST_W).flex_none().py(24).px(8).text_size(13).text_color(t.dim).child(empty)
           : div().relative().w(LIST_W).flex_none().h_full()
             .child(v_virtual_list("library-list", rows.length, rows.map(rowSize), (i) => rowKey(rows[i]),
-              ({ start, end }) => rows.slice(start, end).map((r) => (r.kind === "header" ? header(r) : drawingRow(r.entry)))).size_full().track_scroll(this.scroll)
+              ({ start, end }) => rows.slice(start, end).map((r) => (r.kind === "header" ? header(r) : drawingRow(r.entry, r.found)))).size_full().track_scroll(this.scroll)
               .on_item_click((key, cx) => this.clickRow(key, cx))) // rows can't take their own clicks in a virtual list
             .child(Scrollbar.vertical("library-list").absolute().inset_0()))
         .child(row ? (this.tab === "trash" ? trashPane(this, t, row, now) : drawingPane(this, t, row, now, this.realPreview(row, cx))) : div().flex_1()))
