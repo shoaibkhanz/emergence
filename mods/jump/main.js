@@ -9,7 +9,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand, layout, readTextFile, appHome } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand, layout, readTextFile, writeTextFile, appHome } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, SOURCES } from "./query.js";
@@ -19,7 +19,7 @@ import { wordsOf } from "./fuzzy.js";
 import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ } from "./git-read.js";
 import { commitWebUrl } from "./web-url.js";
-import { DIR as drawingsDir } from "./handoff.js";
+import { DIR as drawingsDir, WANT, wantRecord } from "./handoff.js";
 import { parseIndex, prepDrawings, matchDrawings, pngOf, pngSize, toRead, drawingOf, withFolder } from "./drawings.js";
 import { LIST, listed, eachAtMost } from "./drawing-files.js";
 import { showInPanel, openWindow } from "./open.js";
@@ -33,6 +33,7 @@ const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
 const SKETCH_W = 216, SKETCH_H = 132; // a drawing's sketch (144 × 88), as the drawings window draws it
 const REAL_W = 400, REAL_H = 240; // its real PNG (up to 640 px), fitted
+const ASK_PAUSE_MS = 300, ASK_LOOK_MS = 500, ASK_LOOKS = 10; // a drawing's missing picture: asked for after this pause, looked for 5 s
 const READS_AT_ONCE = 6, READ_MAX = 1_000_000; // drawings the index doesn't have yet: read like the window's scan, up to readTextFile's 1 MiB
 const MIXED_COMMITS = 3; // commits under the sessions when nothing narrows to one place
 const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
@@ -209,7 +210,8 @@ export default class Jump extends View {
   // render never waits); null until then, or with none, and the preview shows the sketch.
   realOf(r, cx) {
     const file = r?.kind === "drawing" && this.pngs ? pngOf(this.pngs, r) : null;
-    if (!file) return null;
+    this.shown = r?.kind === "drawing" ? `${r.name}|${r.sum}` : null;
+    if (!file) { if (this.shown && r.sum && this.pngs) this.askPicture(r, cx); return null; }
     this.sizes ??= new Map();
     const got = this.sizes.get(file);
     if (got !== undefined) return typeof got === "object" ? { file, ...got } : null;
@@ -220,6 +222,28 @@ export default class Jump extends View {
       cx.notify();
     });
     return null;
+  }
+
+  // No picture for this version yet (made by an agent, or edited since the drawings window drew it): once it's been
+  // shown ASK_PAUSE_MS, ask Excalidraw for one (handoff.js WANT), once per version, and look for it a few times.
+  askPicture({ name, sum }, cx) {
+    const key = `${name}|${sum}`;
+    if ((this.asked ??= new Set()).has(key)) return;
+    this.asked.add(key);
+    cx.timer.after(ASK_PAUSE_MS, (cx) => {
+      if (this.shown !== key) return this.asked.delete(key); // moved on: ask again if it comes back
+      cx.spawn((cx) => this.fetchPicture(name, sum, cx));
+    });
+  }
+  // The ask itself (want.json), then a look for the picture every ASK_LOOK_MS, ASK_LOOKS times.
+  async fetchPicture(name, sum, cx) {
+    const dir = drawingsDir(appHome());
+    await writeTextFile(WANT(appHome()), wantRecord(name, sum)).catch(() => {});
+    for (let i = 0; i < ASK_LOOKS; i++) {
+      await cx.sleep(ASK_LOOK_MS);
+      const ls = await exec("ls", ["-1", `${dir}/.previews`]).catch(() => null), names = ls?.code === 0 ? ls.stdout.split("\n").filter(Boolean) : null;
+      if (names && pngOf(names, { name, sum })) { this.pngs = names; return cx.notify(); }
+    }
   }
 
   // d:'s list: the matches (drawings.js), at most SHOWN_COMMITS; else one line saying why there are none.

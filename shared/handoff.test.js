@@ -19,3 +19,11 @@ test("previewOf: this version's picture, whatever the theme; another drawing's o
   expect(previewOf(NAMES, "untitled-2", "50:60")).toBe("untitled-2-50-60-ffffff.png");
   expect(previewOf(NAMES, "untitled", null)).toBeNull();
 });
+
+import { WANT, wantRecord, wanted } from "./handoff.js";
+test("want.json: ⌘E asks for one drawing's picture at one version; only a drawing's name and a size:mtime sum are taken", () => {
+  expect(WANT("/app")).toBe("/app/data/excalidraw/want.json");
+  expect(wanted(wantRecord("login flow.excalidraw", "12:34"))).toEqual({ name: "login flow.excalidraw", sum: "12:34" });
+  for (const bad of ["", "{oops", "null", '{"name":"../x.excalidraw","sum":"1:2"}', '{"name":"a/b.excalidraw","sum":"1:2"}', '{"name":"a.txt","sum":"1:2"}', '{"name":"a.excalidraw","sum":"1:2:3"}', '{"name":"a.excalidraw"}'])
+    expect(wanted(bad)).toBeNull();
+});

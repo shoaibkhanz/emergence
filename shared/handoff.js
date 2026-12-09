@@ -26,3 +26,14 @@ const isPreviewOf = (name, base) => name.startsWith(`${base}-`) && /^\d+-\d+-[0-
 export const stalePreviews = (names, base, keep) => names.filter((n) => n !== keep && isPreviewOf(n, base));
 export const previewOf = (names, base, sum) =>
   (sum && names.find((n) => isPreviewOf(n, base) && n.startsWith(`${base}-${sum.replace(":", "-")}-`))) || null;
+
+// ⌘E asks for a drawing's real picture when it has none for the version it shows: want.json names the drawing and that
+// version (its size:mtime sum). The panel copy draws it, only while the file is still that version, then clears the ask.
+// That copy runs once the panel has shown since Herdr started; before that nothing answers, and ⌘E keeps the outline.
+export const WANT = (appHome) => `${DIR(appHome)}/want.json`;
+export const wantRecord = (name, sum) => JSON.stringify({ name, sum }) + "\n";
+export function wanted(text) {
+  let w;
+  try { w = JSON.parse(text); } catch { return null; }
+  return typeof w?.name === "string" && /^[^/\\\0]+\.excalidraw$/.test(w.name) && typeof w.sum === "string" && /^\d+:\d+$/.test(w.sum) ? { name: w.name, sum: w.sum } : null;
+}

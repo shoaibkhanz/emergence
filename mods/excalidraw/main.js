@@ -32,7 +32,7 @@ import { Buffer } from "buffer";
 import * as fs2 from "fs/promises";
 // herdr-mods: our theme and agent handoff (SOURCE.md)
 import { setDark, ink, isDark, canvasColor, uiColors, withInk } from "./theme.js";
-import { DIR as HANDOFF_DIR, OPEN as HANDOFF_OPEN, requestedFile, openRecord, previewName, stalePreviews } from "./handoff.js";
+import { DIR as HANDOFF_DIR, OPEN as HANDOFF_OPEN, WANT as HANDOFF_WANT, wanted, requestedFile, openRecord, previewName, stalePreviews } from "./handoff.js";
 import { layout as herdrLayout, checking as herdrChecking } from "herdr";
 import { openWindow, panelShown } from "./open.js";
 import { exec as herdrExec } from "herdr"; // herdr-mods: export.js's IO
@@ -4991,6 +4991,7 @@ var Excalidraw = class extends View {
         if (want && (await readDrawingText(want).catch(() => "")) == null) want = null; // gone (trashed): no request; too big: load() says so
         if (want && !this.closed) { if (this.dirty && this.status === "ready") await this.save(cx2); this.openFile(want, cx2); this.fitNext = true; }
         else if (first && !this.file) { const last = resolveFile(localStorage.getItem("file")); if (last && (await readDrawingText(last).catch(() => "")) != null) this.openFile(last, cx2); else this.showPicker(cx2); }
+        await this.drawWanted(dir); // herdr-mods: ⌘E's ask for a drawing's picture (handoff.js WANT)
         try { await watchFolder(dir); } catch { return; }
         if (this.closed) return;
       }
@@ -5160,6 +5161,15 @@ var Excalidraw = class extends View {
     return false;
   }
   /** Reloads when the file changes on disk (another editor, an agent, git). */
+  // herdr-mods: ⌘E asked for a drawing's real picture (want.json): cleared first (an ask written meanwhile stays), then
+  // drawn as the drawings window draws it, only while the file is still the version ⌘E showed.
+  async drawWanted(dir) {
+    const path = HANDOFF_WANT(appHome()), text = await readTextFile(path).catch(() => null), w = wanted(text ?? "");
+    if (!w) return;
+    await writeTextFile2(path, "", text).catch(() => {});
+    const st = await herdrExec("stat", ["-f", "%z:%m", `${dir}/${w.name}`]).catch(() => null);
+    if (st?.code === 0 && st.stdout.trim() === w.sum) await fileExporter.preview(`${dir}/${w.name}`, w.sum).catch(() => {});
+  }
   async watch(cx, gen) {
     const dir = dirname(this.file);
     for (; ; ) {
