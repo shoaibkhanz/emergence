@@ -530,3 +530,83 @@ test("⌘↵ with the Git window already open names the commit to it and opens n
   expect(c.writes.filter(([k]) => k === "git.goto").map(([, g]) => g.oid)).toEqual([ID(2)]);
   expect(c.runs).toEqual([]);
 });
+
+// ---- d: drawings (Excalidraw's index.json); ↵ the panel, ⌘↵ a window, ctrl-y the file ----
+
+const DDIR = "/app/data/excalidraw";
+const drawingsIndex = (files) => JSON.stringify({ v: 1, files });
+const DE = (title, o = {}) => ({ title, nodes: 4, sum: "1:2", preview: ".previews/a-1-2.svg", repos: [], tags: [], modified: 1, words: "", ...o });
+const EXC_PANEL = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "prs", children: [{ id: "excalidraw" }] }] }] };
+function withDrawings(text, { index = drawingsIndex({ "pay.excalidraw": DE("Payments", { words: "retry the webhook" }), "chk.excalidraw": DE("Checkout flow", { modified: 2 }) }), layout = null } = {}) {
+  const c = withCommits(text, { layout }), reads = [], wrote = [];
+  Object.assign(stand.herdr, { appHome: () => "/app", readTextFile: async (p) => { reads.push(p); return index; }, writeTextFile: async (p, t) => { wrote.push([p, t]); },
+    openOverlay: (o) => { opened.push(o); return "o1"; } });
+  opened.length = 0;
+  return { ...c, reads, wrote };
+}
+const titles = (l) => l.rows.map((r) => (r.kind === "drawing" ? r.title : `[${r.text}]`));
+
+test("d: reads Excalidraw's index once and lists the drawings, newest first; the header counts drawings", async () => {
+  const d = withDrawings("d:");
+  d.draw();
+  expect(titles(d.view.list())).toEqual(["[Reading drawings…]"]);
+  await d.release();
+  d.draw();
+  await d.release();
+  const l = d.view.list();
+  expect([titles(l), l.noun, l.total, d.reads]).toEqual([["Checkout flow", "Payments"], "drawings", 2, [`${DDIR}/index.json`]]);
+  expect(titles(d.view.list())).toEqual(["Checkout flow", "Payments"]);
+});
+
+test("d:webhook finds a drawing by the words inside, with the phrase", async () => {
+  const d = withDrawings("d:webhook");
+  d.draw();
+  await d.release();
+  const [r] = d.view.list().rows;
+  expect([r.title, r.found]).toEqual(["Payments", "retry the webhook"]);
+});
+
+test("d: with no index yet says how to make one; an index from before words says the words aren't searched yet", async () => {
+  const none = withDrawings("d:", { index: null });
+  none.draw();
+  await none.release();
+  expect(titles(none.view.list())).toEqual(["[Open Drawings (⌘O) once to list them]"]);
+  const old = withDrawings("d:", { index: drawingsIndex({ "a.excalidraw": (({ words, ...e }) => e)(DE("Alpha")) }) });
+  old.draw();
+  await old.release();
+  expect(titles(old.view.list())).toEqual(["Alpha", "[Words inside: open Drawings (⌘O) once]"]);
+});
+
+test("↵ on a drawing opens it in the Excalidraw panel (open.json), else a window; ⌘↵ always a window; never a worktree dialog", async () => {
+  const d = withDrawings("d:pay", { layout: EXC_PANEL });
+  d.draw();
+  await d.release();
+  submit({}, d.cx);
+  await d.release();
+  expect(d.wrote).toEqual([[`${DDIR}/open.json`, `${JSON.stringify({ file: `${DDIR}/pay.excalidraw` }, null, 1)}\n`]]);
+  expect(d.runs).toEqual([["layout.select", { stack: "panel-body", child: "excalidraw" }], ["layout.show", { id: "panel" }]]);
+  expect(opened).toEqual([]);
+  for (const [layout, secondary] of [[null, false], [EXC_PANEL, true]]) {
+    const w = withDrawings("d:pay", { layout });
+    w.draw();
+    await w.release();
+    submit({ secondary }, w.cx);
+    await w.release();
+    expect(opened.map((o) => [o.mod, o.key, o.props.file])).toEqual([["excalidraw", "excalidraw-big", `${DDIR}/pay.excalidraw`]]);
+  }
+});
+
+test("ctrl-y on a drawing copies its file's path", async () => {
+  const d = withDrawings("d:pay");
+  d.draw();
+  await d.release();
+  const copied = [];
+  d.keys(d.draw())(ctrl("y"), { ...d.cx, write_to_clipboard: (t) => copied.push(t) });
+  expect(copied).toEqual([`${DDIR}/pay.excalidraw`]);
+});
+
+test("a drawing's preview: its sketch, title, shapes, where its words matched, and what ↵ and ⌘↵ do", async () => {
+  const { previewOf } = await import("./preview.js");
+  const p = previewOf({ kind: "drawing", title: "Payments", nodes: 4, found: "retry the webhook", modified: 0, sketch: "data/excalidraw/.previews/a.svg" }, { ago: () => "2d", tilde: (x) => x });
+  expect(p).toEqual({ title: "Payments", image: "data/excalidraw/.previews/a.svg", lines: ["4 shapes · changed 2d", "“retry the webhook”"], action: "↵ open · ⌘↵ in a window" });
+});

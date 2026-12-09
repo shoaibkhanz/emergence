@@ -7,7 +7,7 @@ const session = (r, { ago, tilde }) => {
   return { title: r.tb.name, lines: lines.filter(Boolean), action: "↵ go to the session" };
 };
 
-// row: a Jump row (lib.js jumpRows); helpers: { ago(ms), tilde(path) } -> { title, lines, action } | null
+// row: a Jump row (lib.js jumpRows); helpers: { ago(ms), tilde(path) } -> { title, image?, lines, action } | null
 export function previewOf(r, helpers) {
   if (!r) return null;
   if (r.kind === "tab") return session(r, helpers);
@@ -22,6 +22,8 @@ export function previewOf(r, helpers) {
     const labels = r.refs.filter((ref) => ref.kind !== "head").map((ref) => ref.name).join(", ");
     return { title: r.subject, lines: [`${r.oid.slice(0, 7)} · ${r.author}`, helpers.ago(Date.parse(r.at)), labels].filter(Boolean), action: "↵ open in the Git log" };
   }
+  if (r.kind === "drawing") return { title: r.title, image: r.sketch, lines: [`${r.nodes} shapes · changed ${helpers.ago(r.modified)}`, r.found ? `“${r.found}”` : null].filter(Boolean),
+    action: "↵ open · ⌘↵ in a window" }; // image: the outline sketch Excalidraw keeps (app-home relative)
   if (r.kind === "more") return { title: `${r.count} worktrees not open`, lines: [], action: "↵ show them" };
   return null;
 }

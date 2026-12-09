@@ -9,7 +9,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand, layout } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand, layout, readTextFile, appHome } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, SOURCES } from "./query.js";
@@ -17,6 +17,8 @@ import { previewOf } from "./preview.js";
 import { readCommits, matchCommits, windowed, wordsOf, LIMIT } from "./commits.js";
 import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ } from "./git-read.js";
+import { drawingsDir, parseIndex, prepDrawings, matchDrawings } from "./drawings.js";
+import { showInPanel, openWindow } from "./open.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
 const ago = (ms) => {
@@ -25,6 +27,7 @@ const ago = (ms) => {
 };
 const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
+const SKETCH_W = 216, SKETCH_H = 132; // a drawing's sketch (144 × 88), as the drawings window draws it
 const MIXED_COMMITS = 3; // commits under the sessions when nothing narrows to one place
 const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
 
@@ -147,6 +150,7 @@ export default class Jump extends View {
   list() {
     const q = parseQuery(this.input.value());
     if (q.source === "c") return this.commitList(q.text);
+    if (q.source === "d") return this.drawingList(q.text);
     if (q.source === null && q.text.trim()) { // typed, no prefix: the sessions, then a few commits under them
       const l = this.sessionList(q.text), rows = [...l.rows, ...this.someCommits(q.text)];
       const none = !l.rows[l.pick] || ["label", "repo"].includes(l.rows[l.pick].kind); // no session to go to: the first commit
@@ -173,6 +177,30 @@ export default class Jump extends View {
     if (!hits.length) return [];
     const rows = hits.slice(0, MIXED_COMMITS).map(({ commit, lit }) => ({ ...commit, kind: "commit", lit, top: c.top, machine: c.machine, depth: 0 }));
     return [{ kind: "label", text: "Commits" }, ...rows, ...(hits.length > MIXED_COMMITS ? [{ kind: "label", text: `c: shows all ${hits.length}` }] : [])];
+  }
+
+  // d: Excalidraw's index, read once, the first time d: is typed (render calls this).
+  readDrawingsOnce(cx) {
+    if (this.drawings || parseQuery(this.input.value()).source !== "d") return;
+    this.drawings = { reading: true };
+    cx.spawn(async (cx) => {
+      const dir = drawingsDir(appHome()), got = parseIndex(await readTextFile(`${dir}/index.json`).catch(() => null), dir);
+      if (got.drawings) prepDrawings(got.drawings);
+      this.drawings = got;
+      cx.notify();
+    });
+  }
+
+  // d:'s list: the matches (drawings.js), at most SHOWN_COMMITS; else one line saying why there are none.
+  drawingList(text) {
+    const d = this.drawings, say = (line) => ({ rows: [{ kind: "label", text: line }], pick: 0, shown: 0, total: 0, noun: "drawings" });
+    if (!d || d.reading) return say("Reading drawings…");
+    if (d.error) return say("Open Drawings (⌘O) once to list them"); // its window writes the index
+    if (!d.drawings.length) return say("No drawings yet");
+    const hits = matchDrawings(d.drawings, text);
+    const rows = hits.slice(0, SHOWN_COMMITS).map(({ drawing, lit, found }) => ({ ...drawing, kind: "drawing", lit, found, depth: 0 }));
+    if (!d.words) rows.push({ kind: "label", text: "Words inside: open Drawings (⌘O) once" }); // an index from before words
+    return { rows, pick: Math.max(0, rows.findIndex((r) => r.kind === "drawing")), shown: hits.length, total: d.drawings.length, noun: "drawings" };
   }
 
   // The focused repo's commits, read once: the first time c:, or text with no prefix, is typed (render calls this).
@@ -258,10 +286,10 @@ export default class Jump extends View {
   // ctrl-y: a commit's whole ID, or a session's branch; the key line says what was copied until the row or text changes.
   copy(cx) {
     const l = this.list(), r = l.rows[selected(l, this.sel)];
-    const text = r?.kind === "commit" ? r.oid : ["tab", "space", "wt"].includes(r?.kind) ? (r.tab ?? r).branch ?? r.wt?.branch : null;
+    const text = r?.kind === "commit" ? r.oid : r?.kind === "drawing" ? r.file : ["tab", "space", "wt"].includes(r?.kind) ? (r.tab ?? r).branch ?? r.wt?.branch : null;
     if (!text) return;
     cx.write_to_clipboard(text);
-    this.copied = { key: rowKey(r), query: this.input.value(), text: r.kind === "commit" ? text.slice(0, 7) : text };
+    this.copied = { key: rowKey(r), query: this.input.value(), text: r.kind === "commit" ? text.slice(0, 7) : r.kind === "drawing" ? r.name : text };
     cx.notify();
   }
 
@@ -276,6 +304,11 @@ export default class Jump extends View {
       else if (!panelShows("prs")) run("tabs-plus.prs");
       return;
     }
+    if (r.kind === "drawing") { // as the drawings window opens one: the Excalidraw panel (open.json), else its big window
+      if (window) openWindow(r.file);
+      else cx.spawn(async () => { if (!(await showInPanel(r.file))) openWindow(r.file); });
+      return;
+    }
     if (r.kind === "tab" || r.tab) run("tab.select", { id: (r.tab ?? r).tb.id });
     else if (r.kind === "space") run("space.select", { id: r.s.id });
     else if (r.kind === "wt") run("space.new", { folder: r.path, machine: r.machine ?? "" });
@@ -284,6 +317,7 @@ export default class Jump extends View {
 
   render(cx) {
     this.readOnce(cx);
+    this.readDrawingsOnce(cx);
     this.buildOlderOnce(cx);
     this.searchOlderSoon(cx);
     const t = theme(), l = this.list(), { rows } = l, at = selected(l, this.sel), noun = l.noun ?? "spaces";
@@ -319,6 +353,14 @@ export default class Jump extends View {
             .text_color(lit ? t.foreground : t.muted).when(lit, (x) => x.font_semibold()).child(text))))
         .child(dim(r.oid.slice(0, 7)))
         .child(dim(ago(Date.parse(r.at)))); // the author is in the preview: the 400px list has no room
+      if (r.kind === "drawing") return h_flex().h(ROW_H).mx(6).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+        .when(on, (x) => x.bg(t.selected)).when(!on, (x) => x.hover((h) => h.bg(t.hover)))
+        .child(svg("mods/tabs-plus/excalidraw.svg").size(14).flex_none().text_color(t.muted))
+        .child(h_flex().flex_none().max_w(r.found ? 170 : 300).overflow_hidden().text_size(13)
+          .children(runsOf(r.title, r.lit).map(([text, lit], i, all) => div().when(i < all.length - 1, (x) => x.flex_none()).when(i === all.length - 1, (x) => x.min_w(0).truncate())
+            .text_color(lit || !r.lit.length ? t.foreground : t.muted).when(lit, (x) => x.font_semibold()).child(text))))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(r.found ?? "")) // found by the words inside
+        .child(dim(ago(r.modified)));
       if (r.kind === "label") return div().h(24).px(16).pt(8).text_size(11).font_medium().text_color(t.dim).child(r.text);
       if (r.kind === "repo") return line(r, false, null, r.repo, [r.machine, "not open"], null, null);
       if (r.kind === "more") return line(r, on, null, `${r.count} worktrees not open`, [], null, on ? dim("↵ show them") : null);
@@ -363,6 +405,7 @@ export default class Jump extends View {
     const p = previewOf(r, { ago, tilde });
     return v_flex().id("jump-preview").flex_1().min_w(0).h_full().mt(6).p(12).gap(6).rounded(8).border_1().border_color(t.border)
       .when(Boolean(p), (x) => x
+        .when(Boolean(p?.image), (x) => x.child(image(p.image).w(SKETCH_W).h(SKETCH_H).flex_none()))
         .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(p?.title ?? ""))
         .children((p?.lines ?? []).map((line) => div().text_size(12).text_color(t.muted).truncate().child(line)))
         .child(div().flex_1())
