@@ -13,7 +13,8 @@ test("shapesIn: shapes, not deleted ones or the words inside a shape", () => {
   expect(shapesIn([{ type: "rectangle" }, { type: "text", containerId: "r" }, { type: "text" }, { type: "ellipse", isDeleted: true }, null])).toBe(2);
 });
 
-test("LIST: exits 0 with nothing for an empty folder (no drawings), 1 for a missing one, and lists only drawings", () => {
+// macOS only, like Herdr: LIST is BSD stat (-f is a format there, a file system's status on Linux CI).
+test.skipIf(process.platform !== "darwin")("LIST: exits 0 with nothing for an empty folder (no drawings), 1 for a missing one, and lists only drawings", () => {
   const dir = mkdtempSync(join(tmpdir(), "drawings-"));
   const run = (d) => Bun.spawnSync(["sh", "-c", LIST, "sh", d]);
   const empty = run(dir);
