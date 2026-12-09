@@ -88,6 +88,11 @@ export const checkRefs = (refs) => {
 
 const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line would be a pattern of its own
 
+// What the log walks: every branch, remote branch and tag, HEAD (unless it's unborn), and each worktree's HEAD. ⌘E's
+// older commits (jump's older.js) walk the same, past the first FIRST_READ, which both read first.
+export const FIRST_READ = 1000;
+export const logRevs = (head, heads) => ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads];
+
 // The `git log` for a filter, asking for one commit more than `limit`, and whether lines can be drawn from it. Only the
 // Branch filter (`refs`: full names or commit IDs) keeps a commit's parents in the list. `head`: whether HEAD has a
 // commit. `heads`: the worktrees' commits, as full IDs, for when there's no Branch filter. It throws if it can't make a
@@ -99,7 +104,7 @@ export function logArgs({ refs, author, agent, since, path, text }, limit, head 
   if ([author, since, path, text].some((typed) => (typed ?? "").length > TYPED)) throw new Error("That filter is too long");
   if (!heads.every((id) => typeof id === "string" && FULL_ID.test(id))) throw new Error("A worktree's HEAD isn't a full commit ID");
   const grep = oneLine(text).trim() ? oneLine(text) : "";
-  const everything = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads];
+  const everything = logRevs(head, heads);
   return {
     args: [
       "--literal-pathspecs", "-c", "trailer.separators=:", "-c", "core.commentChar=#", // other values hide co-authors

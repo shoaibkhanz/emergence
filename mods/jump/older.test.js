@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { READ } from "./git-read.js";
 import { OLDER, CANDIDATES, FORMAT, findFzf, buildIndex, searchOlder, findById } from "./older.js";
-import { fuzzyHit } from "./commits.js";
+import { fuzzyHit } from "./fuzzy.js";
 
 const US = "\x1f";
 const ID = (n) => (typeof n === "string" ? n.padEnd(40, "0") : n.toString(16).padStart(40, "0")); // a string: an ID starting with it

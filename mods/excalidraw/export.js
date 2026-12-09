@@ -121,14 +121,9 @@ export function pngSize(width, height, max = 4096) {
   return { width: Math.round(width * scale), height: Math.round(height * scale), scale };
 }
 
-// What an export covers: the elements with these ids plus each one's bound label (boundOf(id) -> its text's id), in
-// drawing order; no ids, or none, is the whole drawing.
-export function pickScope(elements, ids, boundOf) {
-  if (!ids?.size) return elements;
-  const keep = new Set(ids);
-  for (const id of ids) { const t = boundOf(id); if (t) keep.add(t); }
-  return elements.filter((e) => keep.has(e.id));
-}
+// What an export covers: the elements with these ids (the canvas adds bound labels: withBoundText), in drawing order;
+// no ids, or none, is the whole drawing.
+export const pickScope = (elements, ids) => (ids?.size ? elements.filter((e) => ids.has(e.id)) : elements);
 
 // Writes <name>.svg or .png to ~/Downloads, never over a file already there (<name>-2, -3, …) -> the path written.
 // A mod writes only under its app home: the files are made in a folder of this export's own under

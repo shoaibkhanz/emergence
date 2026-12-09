@@ -26,10 +26,13 @@ export const tabCounts = (entries, trashed, current) => ({
   pinned: entries.filter(TABS.pinned).length, trash: trashed.length,
 });
 
+// Drawings as rows, each with the words around a match inside it (found), when that's where it matched.
+export const drawingRows = (entries, query) => entries.map((entry) => { const found = foundIn(entry, query); return found ? { kind: "drawing", entry, found } : { kind: "drawing", entry }; });
+
 // -> [{ kind: "header", key, label, count, folded } | { kind: "drawing", entry }]
 export function listRows(entries, { tab = "all", current = null, query = "", olderOpen = false, now = Date.now() } = {}) {
   const list = entries.filter((e) => (TABS[tab] ?? TABS.all)(e, current));
-  if (query.trim()) return search(list, query).map((entry) => { const found = foundIn(entry, query); return found ? { kind: "drawing", entry, found } : { kind: "drawing", entry }; });
+  if (query.trim()) return drawingRows(search(list, query), query);
   const sorted = [...list].sort((a, b) => when(b) - when(a));
   return GROUPS.flatMap(([key, label]) => {
     const rows = sorted.filter((e) => dateGroup(when(e), now) === key);

@@ -17,3 +17,12 @@ export function requestedFile(text, current, home) {
   return path;
 }
 export const openRecord = (file) => JSON.stringify({ file }, null, 1) + "\n";
+
+// The drawings window's real preview of one version of a drawing, in .previews beside it: <base>-<sum>-<bg>.png, the
+// sum's ":" as "-" (Excalidraw writes it, ⌘E's d: shows it). One rule for both, so "untitled" never takes or deletes
+// "untitled-2"'s picture: after "<base>-" come exactly the sum's two numbers and a hex background.
+export const previewName = (base, sum, background) => `${base}-${sum.replace(":", "-")}-${background.replace("#", "")}.png`;
+const isPreviewOf = (name, base) => name.startsWith(`${base}-`) && /^\d+-\d+-[0-9a-f]+\.png$/i.test(name.slice(base.length + 1));
+export const stalePreviews = (names, base, keep) => names.filter((n) => n !== keep && isPreviewOf(n, base));
+export const previewOf = (names, base, sum) =>
+  (sum && names.find((n) => isPreviewOf(n, base) && n.startsWith(`${base}-${sum.replace(":", "-")}-`))) || null;

@@ -8,9 +8,9 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder, readTextFile, notify } from "herdr";
-import { search, foundIn, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen } from "./library.js";
-import { listRows, tabCounts, step, openName, chosen, nextAfter, rowKey, rowSize, rowIndex } from "./library-list.js";
-import { drawingPane, trashPane, picker } from "./library-pane.js";
+import { search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen } from "./library.js";
+import { listRows, drawingRows, tabCounts, step, openName, chosen, nextAfter, rowKey, rowSize, rowIndex } from "./library-list.js";
+import { drawingPane, trashPane } from "./library-pane.js";
 import { isExportKey } from "./export-menu.js";
 import { dir, scan, readIndex, setEntry, trash, restore, deleteForever, duplicate, create, repoOf } from "./store.js";
 import { showInPanel, openWindow } from "./open.js";
@@ -70,7 +70,7 @@ export class LibraryView {
   // The list's rows (library-list.js): the Trash tab's flat list (searched, if typed), else the tab's date groups.
   rows() {
     const q = this.query.value();
-    if (this.tab === "trash") return (q.trim() ? search(this.trashed ?? [], q) : this.trashed ?? []).map((entry) => { const found = foundIn(entry, q); return found ? { kind: "drawing", entry, found } : { kind: "drawing", entry }; });
+    if (this.tab === "trash") return drawingRows(q.trim() ? search(this.trashed ?? [], q) : this.trashed ?? [], q);
     return listRows(this.entries, { tab: this.tab, current: this.repo?.key ?? null, query: q, olderOpen: this.olderOpen });
   }
   current(rows = this.rows()) { const name = chosen(rows, this.selected); return rows.find((r) => r.kind === "drawing" && r.entry.name === name)?.entry ?? null; }
@@ -294,5 +294,4 @@ export class LibraryView {
     return [...known, ...(this.spaceRepos ?? []).filter((r, i, all) => !known.some((k) => k.key === r.key) && all.findIndex((o) => o.key === r.key) === i)];
   }
 
-  picker(t, r) { return picker(this, t, r); }
 }

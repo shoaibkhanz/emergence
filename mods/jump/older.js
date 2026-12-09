@@ -4,8 +4,8 @@
 // Every script is a fixed string: what's typed, file names and Git's arguments go in as arguments, never as code.
 // `run(cmd, args)` is exec with cwd and machine bound by the caller; a rejected run counts as a failed one.
 import { READ } from "./git-read.js";
-import { FULL_ID } from "./log-format.js";
-import { fuzzyHit, wordsOf } from "./commits.js";
+import { FULL_ID, logRevs } from "./log-format.js";
+import { fuzzyHit, wordsOf } from "./fuzzy.js";
 
 export const OLDER = 200; // older commits listed
 export const CANDIDATES = 5000; // lines fzf (its best) or grep (the newest) hand back, before the fuzzy rule ranks them
@@ -55,7 +55,7 @@ export async function buildIndex(run, { top, head, heads, fzf }) {
   // the fingerprint: only what the log walks, the same from every worktree (not one's bisect refs, or its HEAD)
   const refs = await go("git", [...READ, "for-each-ref", "--format=%(objectname)", "refs/heads", "refs/remotes", "refs/tags"]);
   if (refs.code !== 0) return { error: lastWord(refs, "Couldn't read the branches") };
-  const revs = ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads, "--"]; // the Git log's (log-format.js logArgs)
+  const revs = [...logRevs(head, heads), "--"]; // what the Git log walks
   const git = ["git", ...READ, "--no-replace-objects", "log", "--topo-order", "--encoding=UTF-8", `--format=${FORMAT}`, ...revs];
   const r = await go("sh", ["-c", BUILD, "_", hash(repo), hash(`${refs.stdout}${heads.join(" ")}`), fzf ? "0" : "1", ...git]);
   const file = r.code === 0 ? r.stdout.trim().split("\n").at(-1) : "";

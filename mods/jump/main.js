@@ -14,11 +14,13 @@ import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, SOURCES } from "./query.js";
 import { previewOf } from "./preview.js";
-import { readCommits, matchCommits, windowed, wordsOf, LIMIT } from "./commits.js";
+import { readCommits, matchCommits, windowed, LIMIT } from "./commits.js";
+import { wordsOf } from "./fuzzy.js";
 import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ } from "./git-read.js";
 import { commitWebUrl } from "./web-url.js";
-import { drawingsDir, parseIndex, prepDrawings, matchDrawings, pngOf, pngSize } from "./drawings.js";
+import { DIR as drawingsDir } from "./handoff.js";
+import { parseIndex, prepDrawings, matchDrawings, pngOf, pngSize } from "./drawings.js";
 import { showInPanel, openWindow } from "./open.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
@@ -33,14 +35,7 @@ const REAL_W = 400, REAL_H = 240; // its real PNG (up to 640 px), fitted
 const MIXED_COMMITS = 3; // commits under the sessions when nothing narrows to one place
 const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
+const find = (node, id) => (node?.id === id ? node : node?.children?.map((c) => find(c, id)).find(Boolean) ?? null);
 const panelShows = (block) => { const p = find(layout(), "panel"); return !!p && !p.hidden && find(p, "panel-body")?.active === block; };
 // A subject as runs of [text, lit], lit: the letters c: matched (commits.js matchCommits).
 function runsOf(full, fullLit) {
@@ -125,12 +120,6 @@ export default class Jump extends View {
     this.move(by, cx);
   }
 
-  // The box's new text with the cursor after it, so typing goes on from there. set_value doesn't fire "change".
-  fill(text) {
-    this.input.set_value(text);
-    this.input.set_selected_range({ start: text.length, end: text.length });
-  }
-
   // ↓/↑ and ctrl-j/k: the next row that goes somewhere (lib step), wrapping.
   move(by, cx) {
     const { rows, pick } = this.list(), at = selected({ rows, pick }, this.sel);
@@ -142,7 +131,8 @@ export default class Jump extends View {
   restore(cx) {
     const last = shared("jump.last");
     if (!last?.query) return;
-    this.fill(last.query);
+    this.input.set_value(last.query); // the cursor after it, so typing goes on; set_value doesn't fire "change"
+    this.input.set_selected_range({ start: last.query.length, end: last.query.length });
     this.sel = last.sel ?? null;
     cx.notify();
   }

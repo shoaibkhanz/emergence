@@ -1,8 +1,8 @@
 // ⌘E's d: the drawings in Excalidraw's index (<appHome>/data/excalidraw/index.json, which its drawings window keeps:
 // title, the words inside, the outline sketch in .previews). Matched by ⌘E's one fuzzy rule: titles first, then words.
+import { previewOf } from "./handoff.js";
 import { prepOf, fuzzyOf, wordsOf } from "./fuzzy.js";
 
-export const drawingsDir = (appHome) => `${appHome}/data/excalidraw`;
 const NAME = /^[^/\\\0]+\.excalidraw$/, SKETCH = /^\.previews\/[^/\\\0]+\.svg$/; // another mod's file: names only, never paths
 const when = (e) => [e.modified, e.updated].find(Number.isFinite) ?? 0; // 0: no time (an entry the panel only marked seen)
 const TITLE_CAP = 120, WORDS_CAP = 400; // as Excalidraw writes them; another mod's file, so cut here too
@@ -54,9 +54,7 @@ export function matchDrawings(drawings, typed) {
 // The drawings window's real preview of this version (Excalidraw's exporter.preview: .previews/<base>-<sum>-<bg>.png,
 // made the first time the window shows it), from one listing of .previews -> its app-home path, or null (the sketch).
 export function pngOf(names, { name, sum }) {
-  if (!sum) return null;
-  const lead = `${name.slice(0, -".excalidraw".length)}-${sum.replace(":", "-")}-`;
-  const hit = names.find((n) => n.startsWith(lead) && /^[^-/\\\0][^/\\\0]*\.png$/.test(n) && !n.slice(lead.length, -4).includes("-"));
+  const hit = previewOf(names, name.slice(0, -".excalidraw".length), sum);
   return hit ? `data/excalidraw/.previews/${hit}` : null;
 }
 
