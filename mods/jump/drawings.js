@@ -4,7 +4,8 @@ import { prepOf, fuzzyOf, wordsOf } from "./fuzzy.js";
 
 export const drawingsDir = (appHome) => `${appHome}/data/excalidraw`;
 const NAME = /^[^/\\\0]+\.excalidraw$/, SKETCH = /^\.previews\/[^/\\\0]+\.svg$/; // another mod's file: names only, never paths
-const when = (e) => e.modified ?? e.updated ?? 0;
+const when = (e) => [e.modified, e.updated].find(Number.isFinite) ?? 0; // 0: no time (an entry the panel only marked seen)
+const TITLE_CAP = 120, WORDS_CAP = 400; // as Excalidraw writes them; another mod's file, so cut here too
 
 // index.json's text -> { drawings: newest first, words: whether the index has the words inside (from Excalidraw's
 // drawings window since 0.5) } | { error: "none" } when there's no index to read yet.
@@ -14,8 +15,8 @@ export function parseIndex(text, dir) {
   if (!files || typeof files !== "object") return { error: "none" };
   const drawings = Object.entries(files)
     .filter(([name, e]) => NAME.test(name) && e && typeof e === "object" && e.deleted == null && !e.broken)
-    .map(([name, e]) => ({ name, file: `${dir}/${name}`, title: typeof e.title === "string" && e.title ? e.title : name.slice(0, -11),
-      words: typeof e.words === "string" ? e.words : "", nodes: Number(e.nodes) || 0, modified: when(e), sum: e.sum ?? null,
+    .map(([name, e]) => ({ name, file: `${dir}/${name}`, title: (typeof e.title === "string" && e.title ? e.title : name.slice(0, -11)).slice(0, TITLE_CAP),
+      words: typeof e.words === "string" ? e.words.slice(0, WORDS_CAP) : "", nodes: Number(e.nodes) || 0, modified: when(e), sum: e.sum ?? null,
       sketch: typeof e.preview === "string" && SKETCH.test(e.preview) ? `data/excalidraw/${e.preview}` : null })) // image() reads from the app home
     .sort((a, b) => b.modified - a.modified);
   return { drawings, words: Object.values(files).some((e) => typeof e?.words === "string") };

@@ -607,6 +607,26 @@ test("ctrl-y on a drawing copies its file's path", async () => {
 
 test("a drawing's preview: its sketch, title, shapes, where its words matched, and what ↵ and ⌘↵ do", async () => {
   const { previewOf } = await import("./preview.js");
-  const p = previewOf({ kind: "drawing", title: "Payments", nodes: 4, found: "retry the webhook", modified: 0, sketch: "data/excalidraw/.previews/a.svg" }, { ago: () => "2d", tilde: (x) => x });
+  const p = previewOf({ kind: "drawing", title: "Payments", nodes: 4, found: "retry the webhook", modified: 5, sketch: "data/excalidraw/.previews/a.svg" }, { ago: () => "2d", tilde: (x) => x });
   expect(p).toEqual({ title: "Payments", image: "data/excalidraw/.previews/a.svg", lines: ["4 shapes · changed 2d", "“retry the webhook”"], action: "↵ open · ⌘↵ in a window" });
+});
+
+test("↵ on a drawing writes open.json (only over what it read), gives the panel the keyboard, and closes ⌘E last", async () => {
+  const d = withDrawings("d:pay", { layout: EXC_PANEL }), log = [];
+  const read0 = stand.herdr.readTextFile;
+  Object.assign(stand.herdr, {
+    readTextFile: async (p) => (p.endsWith("open.json") ? '{"file":"/old.excalidraw"}\n' : read0(p)),
+    writeTextFile: async (p, t, was) => { log.push(["write", p.split("/").pop(), was]); },
+    setShared: (k, v) => log.push(["shared", k]), closeOverlay: () => log.push(["close"]),
+  });
+  d.draw();
+  await d.release();
+  submit({}, d.cx);
+  await d.release();
+  expect(log.filter(([k, v]) => k !== "shared" || v === "emergence.back")).toEqual([["write", "open.json", '{"file":"/old.excalidraw"}\n'], ["shared", "emergence.back"], ["close"]]);
+});
+
+test("a drawing with no time shows no age", async () => {
+  const { previewOf } = await import("./preview.js");
+  expect(previewOf({ kind: "drawing", title: "x", nodes: 0, modified: 0, sketch: null }, { ago: () => "20796d", tilde: (x) => x }).lines).toEqual(["0 shapes"]);
 });

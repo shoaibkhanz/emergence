@@ -22,7 +22,7 @@ export function previewOf(r, helpers) {
     const labels = r.refs.filter((ref) => ref.kind !== "head").map((ref) => ref.name).join(", ");
     return { title: r.subject, lines: [`${r.oid.slice(0, 7)} · ${r.author}`, helpers.ago(Date.parse(r.at)), labels].filter(Boolean), action: "↵ open in the Git log" };
   }
-  if (r.kind === "drawing") return { title: r.title, image: r.sketch, lines: [`${r.nodes} shapes · changed ${helpers.ago(r.modified)}`, r.found ? `“${r.found}”` : null].filter(Boolean),
+  if (r.kind === "drawing") return { title: r.title, image: r.sketch, lines: [`${r.nodes} shapes${r.modified ? ` · changed ${helpers.ago(r.modified)}` : ""}`, r.found ? `“${r.found}”` : null].filter(Boolean),
     action: "↵ open · ⌘↵ in a window" }; // image: the outline sketch Excalidraw keeps (app-home relative)
   if (r.kind === "more") return { title: `${r.count} worktrees not open`, lines: [], action: "↵ show them" };
   return null;

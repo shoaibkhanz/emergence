@@ -38,3 +38,8 @@ test("matchDrawings: one fuzzy rule; titles first, then the words inside, with t
   expect(matchDrawings(drawings, "").map((h) => h.drawing.name)).toEqual(["a.excalidraw", "c.excalidraw", "b.excalidraw"]);
   expect(matchDrawings(drawings, "zzq")).toEqual([]);
 });
+
+test("parseIndex: an entry with no time (or not a number) gets 0, and long titles and words are cut", () => {
+  const got = parseIndex(index({ "seen.excalidraw": { seenSum: "1:2" }, "odd.excalidraw": E({ modified: "x" }), "big.excalidraw": E({ title: "t".repeat(5000), words: "w".repeat(5000), modified: 2 }) }), D);
+  expect(got.drawings.map((d) => [d.name, d.modified, d.title.length, d.words.length])).toEqual([["big.excalidraw", 2, 120, 400], ["seen.excalidraw", 0, 4, 0], ["odd.excalidraw", 0, 1, 0]]);
+});

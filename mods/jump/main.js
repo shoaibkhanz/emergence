@@ -296,17 +296,21 @@ export default class Jump extends View {
   go(r, cx, window = false) {
     if (!r || r.kind === "label" || r.kind === "repo") return; // a heading only names what's under it
     if (r.kind === "more") { this.expanded.add(r.key); this.sel = null; cx?.notify(); return; }
+    if (r.kind === "drawing") { // as the drawings window opens one: the work first, then ⌘E closes
+      cx.spawn(async () => {
+        const inPanel = !window && (await showInPanel(r.file)); // the Excalidraw panel (open.json), else its big window
+        if (!inPanel) openWindow(r.file);
+        else setShared("emergence.back", Date.now()); // the panel takes the keyboard, as after the drawings window
+        this.dialog.dismiss(true);
+      });
+      return;
+    }
     this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
     if (r.kind === "commit") { // pr-review's git.goto picks it in the Git log; with no Git panel in the layout, its window opens
       setShared("git.goto", { repo: r.top, machine: r.machine, oid: r.oid, at: Date.now(), ...(r.older ? { start: true } : {}) }); // older: the log starts at it
       // An open Git window takes git.goto itself: opening one again would replace it, and what's being written in it.
       if (window || !find(layout(), "prs")) { if (!shared("pr-review.window")) run("mod.open", { name: "pr-review" }); }
       else if (!panelShows("prs")) run("tabs-plus.prs");
-      return;
-    }
-    if (r.kind === "drawing") { // as the drawings window opens one: the Excalidraw panel (open.json), else its big window
-      if (window) openWindow(r.file);
-      else cx.spawn(async () => { if (!(await showInPanel(r.file))) openWindow(r.file); });
       return;
     }
     if (r.kind === "tab" || r.tab) run("tab.select", { id: (r.tab ?? r).tb.id });
@@ -360,7 +364,7 @@ export default class Jump extends View {
           .children(runsOf(r.title, r.lit).map(([text, lit], i, all) => div().when(i < all.length - 1, (x) => x.flex_none()).when(i === all.length - 1, (x) => x.min_w(0).truncate())
             .text_color(lit || !r.lit.length ? t.foreground : t.muted).when(lit, (x) => x.font_semibold()).child(text))))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(r.found ?? "")) // found by the words inside
-        .child(dim(ago(r.modified)));
+        .when(r.modified > 0, (x) => x.child(dim(ago(r.modified))));
       if (r.kind === "label") return div().h(24).px(16).pt(8).text_size(11).font_medium().text_color(t.dim).child(r.text);
       if (r.kind === "repo") return line(r, false, null, r.repo, [r.machine, "not open"], null, null);
       if (r.kind === "more") return line(r, on, null, `${r.count} worktrees not open`, [], null, on ? dim("↵ show them") : null);
