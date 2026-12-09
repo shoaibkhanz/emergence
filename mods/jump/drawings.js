@@ -50,3 +50,21 @@ export function matchDrawings(drawings, typed) {
   }
   return tiers.flat();
 }
+
+// The drawings window's real preview of this version (Excalidraw's exporter.preview: .previews/<base>-<sum>-<bg>.png,
+// made the first time the window shows it), from one listing of .previews -> its app-home path, or null (the sketch).
+export function pngOf(names, { name, sum }) {
+  if (!sum) return null;
+  const lead = `${name.slice(0, -".excalidraw".length)}-${sum.replace(":", "-")}-`;
+  const hit = names.find((n) => n.startsWith(lead) && /^[^-/\\\0][^/\\\0]*\.png$/.test(n) && !n.slice(lead.length, -4).includes("-"));
+  return hit ? `data/excalidraw/.previews/${hit}` : null;
+}
+
+// A PNG's size from its first 24 bytes, as `od -An -tu1` prints them (the IHDR chunk) -> { width, height } | null.
+export function pngSize(od) {
+  const b = od.trim().split(/\s+/).map(Number);
+  if (b.length < 24 || b[1] !== 80 || b[2] !== 78 || b[3] !== 71) return null;
+  const at = (i) => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+  const width = at(16), height = at(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}

@@ -630,3 +630,40 @@ test("a drawing with no time shows no age", async () => {
   const { previewOf } = await import("./preview.js");
   expect(previewOf({ kind: "drawing", title: "x", nodes: 0, modified: 0, sketch: null }, { ago: () => "20796d", tilde: (x) => x }).lines).toEqual(["0 shapes"]);
 });
+
+test("a drawing's preview is the drawings window's real PNG once one exists for its version, sized from its header; else the sketch", async () => {
+  const d = withDrawings("d:pay");
+  const exec0 = stand.herdr.exec, ran = [];
+  const head = "137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 2 128 0 0 1 104";
+  stand.herdr.exec = (cmd, args, o) => (cmd === "ls" ? (ran.push(cmd), Promise.resolve({ code: 0, stdout: "pay-1-2-121212.png\npay-1-2.svg\n" }))
+    : cmd === "od" ? (ran.push(cmd), Promise.resolve({ code: 0, stdout: head })) : exec0(cmd, args, o));
+  d.draw();
+  await d.release();
+  const r = d.view.list().rows[0];
+  expect(d.view.realOf(r, d.cx)).toBeNull(); // asks for its size
+  await d.release();
+  expect(d.view.realOf(r, d.cx)).toEqual({ file: "data/excalidraw/.previews/pay-1-2-121212.png", width: 640, height: 360 });
+  expect(ran).toEqual(["ls", "od"]);
+  const none = d.view.list().rows.find((x) => x.name === "chk.excalidraw") ?? { ...r, name: "chk.excalidraw" };
+  expect(d.view.realOf(none, d.cx)).toBeNull();
+});
+
+test("no prefix: drawings follow the commits, the best 3 and how to see all; ↵ on the first when nothing else matches", async () => {
+  const many = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`w${i}.excalidraw`, DE(`Webhook ${i}`, { modified: 10 - i })]));
+  const d = withDrawings("webhook", { index: drawingsIndex(many) });
+  d.draw();
+  await d.release();
+  const l = d.view.list(), at = l.rows.findIndex((r) => r.kind === "label" && r.text === "Drawings");
+  expect(titles({ rows: l.rows.slice(at) })).toEqual(["[Drawings]", "Webhook 0", "Webhook 1", "Webhook 2", "[d: shows all 5]"]);
+  expect(l.rows[l.pick].title).toBe("Webhook 0");
+  expect(d.reads).toEqual([`${DDIR}/index.json`]);
+});
+
+test("no prefix: no Drawings heading while there's no index, or nothing matches", async () => {
+  for (const [text, index] of [["webhook", null], ["zzq", undefined]]) {
+    const d = withDrawings(text, index === undefined ? {} : { index });
+    d.draw();
+    await d.release();
+    expect(d.view.list().rows.some((r) => r.kind === "drawing" || (r.kind === "label" && /Drawings/.test(r.text)))).toBe(false);
+  }
+});

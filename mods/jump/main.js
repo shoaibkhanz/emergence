@@ -17,7 +17,7 @@ import { previewOf } from "./preview.js";
 import { readCommits, matchCommits, windowed, wordsOf, LIMIT } from "./commits.js";
 import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ } from "./git-read.js";
-import { drawingsDir, parseIndex, prepDrawings, matchDrawings } from "./drawings.js";
+import { drawingsDir, parseIndex, prepDrawings, matchDrawings, pngOf, pngSize } from "./drawings.js";
 import { showInPanel, openWindow } from "./open.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
@@ -28,6 +28,7 @@ const ago = (ms) => {
 const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
 const SKETCH_W = 216, SKETCH_H = 132; // a drawing's sketch (144 × 88), as the drawings window draws it
+const REAL_W = 400, REAL_H = 240; // its real PNG (up to 640 px), fitted
 const MIXED_COMMITS = 3; // commits under the sessions when nothing narrows to one place
 const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
 
@@ -152,9 +153,9 @@ export default class Jump extends View {
     if (q.source === "c") return this.commitList(q.text);
     if (q.source === "d") return this.drawingList(q.text);
     if (q.source === null && q.text.trim()) { // typed, no prefix: the sessions, then a few commits under them
-      const l = this.sessionList(q.text), rows = [...l.rows, ...this.someCommits(q.text)];
-      const none = !l.rows[l.pick] || ["label", "repo"].includes(l.rows[l.pick].kind); // no session to go to: the first commit
-      return { ...l, rows, pick: none ? Math.max(0, rows.findIndex((r) => r.kind === "commit")) : l.pick };
+      const l = this.sessionList(q.text), rows = [...l.rows, ...this.someCommits(q.text), ...this.someDrawings(q.text)];
+      const none = !l.rows[l.pick] || ["label", "repo"].includes(l.rows[l.pick].kind); // no session to go to: the first commit or drawing
+      return { ...l, rows, pick: none ? Math.max(0, rows.findIndex((r) => r.kind === "commit" || r.kind === "drawing")) : l.pick };
     }
     return this.sessionList(q.text);
   }
@@ -179,16 +180,47 @@ export default class Jump extends View {
     return [{ kind: "label", text: "Commits" }, ...rows, ...(hits.length > MIXED_COMMITS ? [{ kind: "label", text: `c: shows all ${hits.length}` }] : [])];
   }
 
-  // d: Excalidraw's index, read once, the first time d: is typed (render calls this).
+  // Typed with no prefix: the best MIXED_COMMITS drawings, under a heading, then how to see them all.
+  someDrawings(text) {
+    const hits = this.drawings?.drawings?.length ? matchDrawings(this.drawings.drawings, text) : [];
+    if (!hits.length) return [];
+    const rows = hits.slice(0, MIXED_COMMITS).map(({ drawing, lit, found }) => ({ ...drawing, kind: "drawing", lit, found, depth: 0 }));
+    return [{ kind: "label", text: "Drawings" }, ...rows, ...(hits.length > MIXED_COMMITS ? [{ kind: "label", text: `d: shows all ${hits.length}` }] : [])];
+  }
+
+  // Excalidraw's index, read once: the first time d:, or text with no prefix, is typed (render calls this).
   readDrawingsOnce(cx) {
-    if (this.drawings || parseQuery(this.input.value()).source !== "d") return;
+    const q = parseQuery(this.input.value());
+    if (this.drawings || !(q.source === "d" || (q.source === null && q.text.trim()))) return;
     this.drawings = { reading: true };
     cx.spawn(async (cx) => {
-      const dir = drawingsDir(appHome()), got = parseIndex(await readTextFile(`${dir}/index.json`).catch(() => null), dir);
+      const dir = drawingsDir(appHome());
+      let text = null;
+      try { text = await readTextFile(`${dir}/index.json`); } catch { /* none yet: parseIndex says how to make one */ }
+      const got = parseIndex(text, dir);
       if (got.drawings) prepDrawings(got.drawings);
+      const ls = got.drawings?.length ? await exec("ls", ["-1", `${dir}/.previews`]).catch(() => null) : null;
+      this.pngs = ls?.code === 0 ? ls.stdout.split("\n").filter(Boolean) : []; // the real previews (pngOf)
       this.drawings = got;
       cx.notify();
     });
+  }
+
+  // A drawing's real preview: its PNG (pngOf) and size (read from the file's header the first time it's shown, so
+  // render never waits); null until then, or with none, and the preview shows the sketch.
+  realOf(r, cx) {
+    const file = r?.kind === "drawing" && this.pngs ? pngOf(this.pngs, r) : null;
+    if (!file) return null;
+    this.sizes ??= new Map();
+    const got = this.sizes.get(file);
+    if (got !== undefined) return typeof got === "object" ? { file, ...got } : null;
+    this.sizes.set(file, "reading");
+    cx.spawn(async (cx) => {
+      const od = await exec("od", ["-An", "-tu1", "-N24", `${appHome()}/${file}`]).catch(() => null);
+      this.sizes.set(file, (od?.code === 0 && pngSize(od.stdout)) || "none");
+      cx.notify();
+    });
+    return null;
   }
 
   // d:'s list: the matches (drawings.js), at most SHOWN_COMMITS; else one line saying why there are none.
@@ -401,15 +433,16 @@ export default class Jump extends View {
         .child(v_flex().id("jump-list").w(400).flex_none().h_full().py(6).overflow_y_scrollbar().track_scroll(this.scroll)
           .children(rows.map((r, i) => div().id(`jump-${i}`).on_click((_e, cx) => this.go(r, cx)).child(row(r, i))))
           .when(!rows.length, (x) => x.child(div().p(16).text_center().text_size(13).text_color(t.muted).child("Nothing matches."))))
-        .child(this.preview(t, rows[at])));
+        .child(this.preview(t, rows[at], this.realOf(rows[at], cx))));
   }
 
   // The pane beside the list (preview.js): the highlighted row's title, a few lines, and what ↵ does.
-  preview(t, r) {
-    const p = previewOf(r, { ago, tilde });
+  preview(t, r, real) {
+    const p = previewOf(r, { ago, tilde }), k = real ? Math.min(REAL_W / real.width, REAL_H / real.height, 1) : 0;
     return v_flex().id("jump-preview").flex_1().min_w(0).h_full().mt(6).p(12).gap(6).rounded(8).border_1().border_color(t.border)
       .when(Boolean(p), (x) => x
-        .when(Boolean(p?.image), (x) => x.child(image(p.image).w(SKETCH_W).h(SKETCH_H).flex_none()))
+        .when(Boolean(real), (x) => x.child(image(real.file).w(Math.round(real.width * k)).h(Math.round(real.height * k)).flex_none()))
+        .when(!real && Boolean(p?.image), (x) => x.child(image(p.image).w(SKETCH_W).h(SKETCH_H).flex_none()))
         .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(p?.title ?? ""))
         .children((p?.lines ?? []).map((line) => div().text_size(12).text_color(t.muted).truncate().child(line)))
         .child(div().flex_1())
