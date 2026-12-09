@@ -1,7 +1,9 @@
 // ctrl-h/j/k/l: Herdr moves focus, except where the focused terminal runs
 // (n)vim: there the key goes to the editor. Leaving the editor at its edge needs
 // a mapping in it that this repo doesn't ship: move between splits and, at the
-// edge, run `herdr-app do pane.go --direction <dir>`. Without one the keys stay in (n)vim.
+// edge, run `herdr-app do nav-keys.edge-<dir>` (moves as below, never back into the
+// editor). Without one the keys stay in (n)vim. At the left edge ctrl-h goes on to
+// Spaces when the sidebar shows it (lib.js go).
 //
 // A mod only receives key commands while shown. The emergence layout shows it in
 // a 0px block with props {resident: true}; elsewhere the bound keys fail, unless
@@ -10,9 +12,11 @@
 // for good: an invisible window takes presses (and drags when pressed), and once
 // dragged over a panel it swallowed its clicks.
 import { View, div } from "gpui-kit";
+import { go, sidebarOpen } from "./lib.js";
 import { run, hc, exec, panes, focused, nextCommand, props, openOverlay, closeOverlay, layout } from "herdr";
 
 const hosted = (n) => n?.content?.mod === "nav-keys" || (n?.children ?? []).some(hosted);
+const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).reduce((got, c) => got ?? find(c, id), null));
 
 const KEY = { left: "h", down: "j", up: "k", right: "l" };
 const EDITORS = ["nvim", "vim"];
@@ -45,16 +49,18 @@ export default class NavKeys extends View {
       return;
     }
     if (p?.overlay && hosted(layout())) return closeOverlay(p.overlay);
-    cx.spawn(async () => {
+    cx.spawn(async (cx) => {
+      const h = { run, focused, sleep: (ms) => cx.sleep(ms), sidebar: () => sidebarOpen(find(layout(), "sidebar")) };
       for (;;) {
-        const dir = await nextCommand();
+        const c = await nextCommand(), edge = c.startsWith("edge-"), dir = edge ? c.slice(5) : c; // edge-*: an editor's own edge
+        if (!KEY[dir]) continue;
         const f = focused();
         const pane = f && panes().find((p) => p.pane === f.pane);
-        if (pane && pane.terminal && EDITORS.includes(pane.program.key)) {
+        if (!edge && pane && pane.terminal && EDITORS.includes(pane.program?.key)) {
           const sent = pane.program.key === "nvim" && await nvimSend(pane.terminal, dir);
           if (!sent) await hc(["keys", pane.terminal, `ctrl+${KEY[dir]}`]);
         } else {
-          run("pane.go", { direction: dir });
+          await go(dir, h);
         }
       }
     });
