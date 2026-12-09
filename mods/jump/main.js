@@ -21,7 +21,7 @@ import { READ } from "./git-read.js";
 import { commitWebUrl } from "./web-url.js";
 import { DIR as drawingsDir, WANT, wantRecord } from "./handoff.js";
 import { fitWindow } from "./window-fit.js";
-import { parseIndex, prepDrawings, matchDrawings, pngOf, pngSize, toRead, drawingOf, withFolder } from "./drawings.js";
+import { parseIndex, prepDrawings, matchDrawings, pngOf, pngSize, pictureFit, toRead, drawingOf, withFolder } from "./drawings.js";
 import { LIST, listed, eachAtMost } from "./drawing-files.js";
 import { showInPanel, openWindow } from "./open.js";
 
@@ -33,7 +33,7 @@ const ago = (ms) => {
 const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
 const SKETCH_W = 216, SKETCH_H = 132; // a drawing's sketch (144 × 88), as the drawings window draws it
-const REAL_W = 400, REAL_H = 240; // its real PNG (up to 640 px), fitted
+const REAL_W = 400, REAL_H = 240, PANE_AROUND = 54, PANE_TEXT_H = 230; // its real PNG (up to 640 px), fitted to the pane: beside the list (gap, margin, padding, border), above its title, lines and what ↵ does
 const POPUP = { width: 880, height: 580 }, POPUP_SHARE = { width: 0.92, height: 0.88 }, LIST_W = 400; // ⌘E: this big, or less of a small window
 const ASK_PAUSE_MS = 300, ASK_LOOK_MS = 500, ASK_LOOKS = 10; // a drawing's missing picture: asked for after this pause, looked for 5 s
 const READS_AT_ONCE = 6, READ_MAX = 1_000_000; // drawings the index doesn't have yet: read like the window's scan, up to readTextFile's 1 MiB
@@ -476,15 +476,15 @@ export default class Jump extends View {
         .child(v_flex().id("jump-list").w(list).flex_none().h_full().py(6).overflow_y_scrollbar().track_scroll(this.scroll)
           .children(rows.map((r, i) => div().id(`jump-${i}`).on_click((_e, cx) => this.go(r, cx)).child(row(r, i))))
           .when(!rows.length, (x) => x.child(div().p(16).text_center().text_size(13).text_color(t.muted).child("Nothing matches."))))
-        .child(this.preview(t, rows[at], this.realOf(rows[at], cx))));
+        .child(this.preview(t, rows[at], this.realOf(rows[at], cx), { width: box.width - list - PANE_AROUND, height: box.height - PANE_TEXT_H })));
   }
 
   // The pane beside the list (preview.js): the highlighted row's title, a few lines, and what ↵ does.
-  preview(t, r, real) {
-    const p = previewOf(r, { ago, tilde }), k = real ? Math.min(REAL_W / real.width, REAL_H / real.height, 1) : 0;
+  preview(t, r, real, room = { width: Infinity, height: Infinity }) {
+    const p = previewOf(r, { ago, tilde }), fit = real ? pictureFit(real, { width: Math.min(REAL_W, room.width), height: Math.min(REAL_H, room.height) }) : null;
     return v_flex().id("jump-preview").flex_1().min_w(0).h_full().mt(6).p(12).gap(6).rounded(8).border_1().border_color(t.border)
       .when(Boolean(p), (x) => x
-        .when(Boolean(real), (x) => x.child(image(real.file).w(Math.round(real.width * k)).h(Math.round(real.height * k)).flex_none()))
+        .when(Boolean(real), (x) => x.child(image(real.file).w(fit.width).h(fit.height).flex_none()))
         .when(!real && Boolean(p?.image), (x) => x.child(image(p.image).w(SKETCH_W).h(SKETCH_H).flex_none()))
         .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(p?.title ?? ""))
         .children((p?.lines ?? []).map((line) => div().text_size(12).text_color(t.muted).truncate().child(line)))

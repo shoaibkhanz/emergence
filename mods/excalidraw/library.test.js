@@ -169,7 +169,7 @@ test("mergeScanned: a seen mark written while the scan ran survives it", () => {
 
 // ---- words inside drawings (finder step 5) ----
 import { foundIn, needsRead, fitWords } from "./library.js";
-import { wordsIn, titleOf, WORDS_CAP, WORDS_V, WORDS_BUDGET, utf8Bytes, eachAtMost } from "./drawing-files.js";
+import { wordsIn, titleOf, WORDS_CAP, WORDS_V, INDEX_LIMIT, utf8Bytes, eachAtMost } from "./drawing-files.js";
 
 test("wordsIn: the drawing's text, labels too, deleted ones skipped, spaces collapsed, capped", () => {
   const els = [{ type: "text", text: "Auth\nflow" }, { type: "rectangle" }, { type: "text", text: "  token   refresh ", containerId: "r1" }, { type: "text", text: "gone", isDeleted: true }];
@@ -210,15 +210,20 @@ test("wordsIn keeps a drawing's words up to 10,000 characters: a lecture's \"Wri
   expect(WORDS_CAP).toBe(10_000);
 });
 
-test("fitWords: under the budget nothing changes; over it the longest are cut to one length so index.json stays under 1 MiB", () => {
-  const files = { a: { words: "a".repeat(10) }, b: { words: "b".repeat(5) }, t: { deleted: 1 } };
-  expect(fitWords(files, 100)).toBe(files);
-  const fit = fitWords({ a: { words: "a".repeat(100), title: "A" }, b: { words: "b".repeat(30) }, c: { words: "c".repeat(10) }, t: { deleted: 1 } }, 90);
-  expect(Object.fromEntries(Object.entries(fit).map(([k, e]) => [k, e.words?.length]))).toEqual({ a: 50, b: 30, c: 10, t: undefined });
-  expect(fit.a.title).toBe("A");
-  const big = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`d${i}`, { words: "é".repeat(WORDS_CAP), title: "t", sum: "1:2", preview: ".previews/x.svg", repos: [], tags: [] }]));
-  expect(utf8Bytes(JSON.stringify({ v: 1, files: fitWords(big) }, null, 1))).toBeLessThan(1024 * 1024);
-  expect(WORDS_BUDGET).toBeLessThan(1024 * 1024);
+test("fitWords: an index under the limit is kept as it is; over it, words are cut to one length until the written index.json fits", () => {
+  const entry = (words) => ({ title: "t", words, sum: "1:2", preview: ".previews/x-1-2.svg", repos: [{ key: "github.com/a/b", name: "b" }], tags: [], seenSum: "1:2" });
+  const written = (ix) => utf8Bytes(JSON.stringify(ix, null, 1) + "\n");
+  const small = { v: 1, files: { a: entry("a".repeat(10)) } };
+  expect(fitWords(small)).toBe(small);
+  const kinds = { latin: () => "w".repeat(WORDS_CAP), quotes: () => 'say "hi" \\ '.repeat(WORDS_CAP / 12), mixed: () => "汉".repeat(3000) + "x".repeat(7000) };
+  for (const [kind, words] of Object.entries(kinds)) {
+    const big = { v: 1, files: Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`d${i}.excalidraw`, entry(words())])) };
+    const fit = fitWords(big);
+    expect([kind, written(fit) <= INDEX_LIMIT]).toEqual([kind, true]);
+    expect(fitWords(fit)).toBe(fit); // fitted stays fitted: no rewrite on the next scan
+    expect(fit.files["d0.excalidraw"].title).toBe("t");
+  }
+  expect(INDEX_LIMIT).toBeLessThan(1024 * 1024);
 });
 
 test("wordsIn reads the text as typed (originalText), not Excalidraw's wrapped copy", () => {

@@ -4,7 +4,7 @@
 // (appState.herdr_repos = "~/code/a,~/code/b"); those are merged in on every change, never removed. Nothing expires but
 // deleted drawings: they sit in .trash/ for TRASH_DAYS.
 import { previewOf } from "./handoff.js";
-import { WORDS_V, WORDS_BUDGET, utf8Bytes } from "./drawing-files.js";
+import { WORDS_V, INDEX_LIMIT, utf8Bytes } from "./drawing-files.js";
 
 export const TRASH_DAYS = 30;
 const DAY = 86400000;
@@ -87,15 +87,15 @@ export const needPicture = (entries, names, most) => entries
 // scan reads a drawing again when it's new or changed, or its entry is missing a preview or words (from before them).
 export const needsRead = (prev, sum) => !prev || prev.sum !== sum || prev.preview === undefined || prev.words === undefined || prev.wordsV !== WORDS_V;
 
-// index.json's words over WORDS_BUDGET bytes: every drawing's words cut to the longest one length that fits (the short
-// ones whole), so the index stays readable; under it, files as they are.
-export function fitWords(files, budget = WORDS_BUDGET) {
-  const sized = Object.values(files).filter((e) => typeof e?.words === "string" && e.words).map((e) => ({ len: e.words.length, per: utf8Bytes(e.words) / e.words.length }));
-  const bytes = (L) => sized.reduce((n, w) => n + Math.min(w.len, L) * w.per, 0);
-  if (bytes(Infinity) <= budget) return files;
-  let lo = 0, hi = Math.max(...sized.map((w) => w.len));
-  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (bytes(mid) <= budget) lo = mid; else hi = mid - 1; }
-  return Object.fromEntries(Object.entries(files).map(([n, e]) => [n, typeof e?.words === "string" && e.words.length > lo ? { ...e, words: e.words.slice(0, lo) } : e]));
+// index.json written over INDEX_LIMIT bytes: every drawing's words cut to the longest one length at which the written
+// text fits (measured as written, so other fields, escapes and any script count); under it, the index as it is.
+export function fitWords(ix, limit = INDEX_LIMIT) {
+  const bytes = (x) => utf8Bytes(JSON.stringify(x, null, 1) + "\n");
+  if (bytes(ix) <= limit) return ix;
+  const cut = (L) => ({ ...ix, files: Object.fromEntries(Object.entries(ix.files).map(([n, e]) => [n, typeof e?.words === "string" && e.words.length > L ? { ...e, words: e.words.slice(0, L) } : e])) });
+  let lo = 0, hi = Math.max(0, ...Object.values(ix.files).map((e) => (typeof e?.words === "string" ? e.words.length : 0)));
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (bytes(cut(mid)) <= limit) lo = mid; else hi = mid - 1; }
+  return cut(lo);
 }
 
 const slug = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

@@ -101,7 +101,7 @@ export async function scan(now = Date.now()) {
     const out = {};
     for (const [n, e] of Object.entries(ix.files)) if (e.deleted != null && !expired(e, now)) out[n] = e; // the trash stays until its time
     for (const [n, e] of Object.entries(seen)) out[n] = mergeScanned(ix.files[n], e); // a drawing in the folder isn't in the trash
-    return { ...ix, files: fitWords(out) };
+    return fitWords({ ...ix, files: out });
   });
   const gone = Object.entries(index.files).filter(([, e]) => e.deleted != null && expired(e, now)).map(([n]) => n);
   if (gone.length) await exec("rm", ["-f", ...gone.map((n) => `${dir()}/.trash/${n}`)]);

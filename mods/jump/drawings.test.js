@@ -41,7 +41,7 @@ test("parseIndex: an entry with no time (or not a number) gets 0, and long title
   expect(got.drawings.map((d) => [d.name, d.modified, d.title.length, d.words.length])).toEqual([["big.excalidraw", 2, 120, 10_000], ["seen.excalidraw", 0, 4, 0], ["odd.excalidraw", 0, 1, 0]]);
 });
 
-import { pngOf, pngSize } from "./drawings.js";
+import { pngOf, pngSize, pictureFit } from "./drawings.js";
 test("pngOf: the drawings window's real preview for this version of the drawing, from a listing of .previews", () => {
   const names = ["pay-1-2.svg", "pay-1-2-121212.png", "pay-9-9-121212.png", "payments-1-2-121212.png", "other-1-2-fff.png"];
   expect(pngOf(names, { name: "pay.excalidraw", sum: "1:2" })).toBe("data/excalidraw/.previews/pay-1-2-121212.png");
@@ -99,4 +99,11 @@ test("withFolder: a title the person gave a drawing in the window stays when it'
   const fresh = [drawingOf(L("foo.excalidraw", "1:3"), doc, D), drawingOf(L("bar.excalidraw", "1:3"), doc, D)];
   expect(withFolder(p, [L("foo.excalidraw", "1:3"), L("bar.excalidraw", "1:3")], fresh).drawings.map((d) => [d.name, d.title]))
     .toEqual([["foo.excalidraw", "Payments flow"], ["bar.excalidraw", "From the agent"]]);
+});
+
+test("pictureFit: a picture inside a box, its shape kept, never enlarged (a small window's preview pane)", () => {
+  expect(pictureFit({ width: 640, height: 360 }, { width: 400, height: 240 })).toEqual({ width: 400, height: 225 });
+  expect(pictureFit({ width: 640, height: 360 }, { width: 250, height: 240 })).toEqual({ width: 250, height: 141 });
+  expect(pictureFit({ width: 100, height: 50 }, { width: 400, height: 240 })).toEqual({ width: 100, height: 50 });
+  expect(pictureFit({ width: 640, height: 360 }, { width: -20, height: 240 })).toEqual({ width: 0, height: 0 });
 });
