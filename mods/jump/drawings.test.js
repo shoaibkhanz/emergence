@@ -3,7 +3,7 @@ import { parseIndex, matchDrawings } from "./drawings.js";
 
 const D = "/home/.config/herdr-app/data/excalidraw";
 const index = (files) => JSON.stringify({ v: 1, files });
-const E = (o) => ({ title: "t", nodes: 3, sum: "1:2", preview: ".previews/x-1-2.svg", repos: [], tags: [], modified: 1, words: "", ...o });
+const E = (o) => ({ title: "t", nodes: 3, sum: "1:2", preview: ".previews/x-1-2.svg", repos: [], tags: [], modified: 1, words: "", wordsV: 2, ...o });
 
 test("parseIndex: the drawings, newest first, each with its file and sketch; trashed, broken and odd names left out", () => {
   const got = parseIndex(index({
@@ -37,8 +37,8 @@ test("matchDrawings: one fuzzy rule; titles first, then the words inside, with t
 });
 
 test("parseIndex: an entry with no time (or not a number) gets 0, and long titles and words are cut", () => {
-  const got = parseIndex(index({ "seen.excalidraw": { seenSum: "1:2" }, "odd.excalidraw": E({ modified: "x" }), "big.excalidraw": E({ title: "t".repeat(5000), words: "w".repeat(5000), modified: 2 }) }), D);
-  expect(got.drawings.map((d) => [d.name, d.modified, d.title.length, d.words.length])).toEqual([["big.excalidraw", 2, 120, 400], ["seen.excalidraw", 0, 4, 0], ["odd.excalidraw", 0, 1, 0]]);
+  const got = parseIndex(index({ "seen.excalidraw": { seenSum: "1:2" }, "odd.excalidraw": E({ modified: "x" }), "big.excalidraw": E({ title: "t".repeat(5000), words: "w".repeat(20_000), modified: 2 }) }), D);
+  expect(got.drawings.map((d) => [d.name, d.modified, d.title.length, d.words.length])).toEqual([["big.excalidraw", 2, 120, 10_000], ["seen.excalidraw", 0, 4, 0], ["odd.excalidraw", 0, 1, 0]]);
 });
 
 import { pngOf, pngSize } from "./drawings.js";
@@ -71,9 +71,9 @@ const L = (name, sum, modified = 9000) => ({ name, size: Number(sum.split(":")[0
 const strip = ({ words, ...e }) => e;
 
 test("toRead: drawings not in the index, changed since, or with no words there yet; a trashed entry's name counts as new", () => {
-  const p = parseIndex(index({ "same.excalidraw": E(), "changed.excalidraw": E(), "old.excalidraw": strip(E()), "trashed.excalidraw": E({ deleted: 5 }), "bad.excalidraw": E({ broken: "x" }) }), D);
-  const folder = ["same", "changed:1:3", "old", "trashed", "bad", "new:5:6"].map((n) => { const [name, ...sum] = n.split(":"); return L(`${name}.excalidraw`, sum.join(":") || "1:2"); });
-  expect(toRead(p, folder).map((f) => f.name)).toEqual(["changed.excalidraw", "old.excalidraw", "trashed.excalidraw", "new.excalidraw"]);
+  const p = parseIndex(index({ "same.excalidraw": E(), "changed.excalidraw": E(), "old.excalidraw": strip(E()), "cut.excalidraw": E({ wordsV: undefined, words: "x".repeat(400) }), "trashed.excalidraw": E({ deleted: 5 }), "bad.excalidraw": E({ broken: "x" }) }), D);
+  const folder = ["same", "changed:1:3", "old", "cut", "trashed", "bad", "new:5:6"].map((n) => { const [name, ...sum] = n.split(":"); return L(`${name}.excalidraw`, sum.join(":") || "1:2"); });
+  expect(toRead(p, folder).map((f) => f.name)).toEqual(["changed.excalidraw", "old.excalidraw", "cut.excalidraw", "trashed.excalidraw", "new.excalidraw"]); // cut: words from the old 400 limit
   expect(toRead({ error: "none" }, [L("a.excalidraw", "1:2")]).map((f) => f.name)).toEqual(["a.excalidraw"]);
 });
 

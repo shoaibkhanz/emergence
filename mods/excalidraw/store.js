@@ -4,8 +4,8 @@
 // library.js TRASH_DAYS). The panel and the library window both write the index, so every write is compare-and-swap.
 
 import { exec, appHome, home, readTextFile, writeTextFile } from "herdr";
-import { observe, declaredRepos, repoKey, expired, freeName, seenTarget, mergeScanned, needsRead } from "./library.js";
-import { titleOf, wordsIn, shapesIn, eachAtMost, LIST, listed } from "./drawing-files.js";
+import { observe, declaredRepos, repoKey, expired, freeName, seenTarget, mergeScanned, needsRead, fitWords } from "./library.js";
+import { titleOf, wordsIn, shapesIn, eachAtMost, LIST, listed, WORDS_V } from "./drawing-files.js";
 import { previewSvg } from "./preview.js";
 import * as fs from "fs/promises";
 
@@ -92,16 +92,16 @@ export async function scan(now = Date.now()) {
       const shapes = shapesIn(doc.elements);
       const declared = (await Promise.all(declaredRepos(doc.appState ?? {}, home()).map(repoOf))).filter(Boolean);
       const entry = observe(prev, { sum, title: titleOf(doc.appState, fallback), nodes: shapes, repos: declared, tags: [], now, modified });
-      seen[name] = { ...entry, broken: undefined, words: wordsIn(doc.elements), preview: await preview(name, sum, doc.elements, prev?.preview) };
+      seen[name] = { ...entry, broken: undefined, words: wordsIn(doc.elements), wordsV: WORDS_V, preview: await preview(name, sum, doc.elements, prev?.preview) };
     } catch (e) {
-      seen[name] = { ...(prev ?? observe(undefined, { sum, title: fallback, nodes: 0, now, modified })), sum, modified, preview: prev?.preview ?? null, words: prev?.words ?? "", broken: String(e?.message ?? e).slice(0, 80) };
+      seen[name] = { ...(prev ?? observe(undefined, { sum, title: fallback, nodes: 0, now, modified })), sum, modified, preview: prev?.preview ?? null, words: prev?.words ?? "", wordsV: WORDS_V, broken: String(e?.message ?? e).slice(0, 80) };
     }
   });
   const next = await updateIndex((ix) => {
     const out = {};
     for (const [n, e] of Object.entries(ix.files)) if (e.deleted != null && !expired(e, now)) out[n] = e; // the trash stays until its time
     for (const [n, e] of Object.entries(seen)) out[n] = mergeScanned(ix.files[n], e); // a drawing in the folder isn't in the trash
-    return { ...ix, files: out };
+    return { ...ix, files: fitWords(out) };
   });
   const gone = Object.entries(index.files).filter(([, e]) => e.deleted != null && expired(e, now)).map(([n]) => n);
   if (gone.length) await exec("rm", ["-f", ...gone.map((n) => `${dir()}/.trash/${n}`)]);

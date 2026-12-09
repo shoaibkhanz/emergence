@@ -2,7 +2,7 @@
 // title, the words inside, the outline sketch in .previews), plus any the window hasn't read yet, read here the way it
 // reads them (drawing-files.js) and never written back. Matched by ⌘E's one fuzzy rule: titles first, then words.
 import { previewOf } from "./handoff.js";
-import { TITLE_CAP, WORDS_CAP, titleOf, wordsIn, shapesIn } from "./drawing-files.js";
+import { TITLE_CAP, WORDS_CAP, WORDS_V, titleOf, wordsIn, shapesIn } from "./drawing-files.js";
 import { prepOf, fuzzyOf, wordsOf } from "./fuzzy.js";
 
 const NAME = /^[^/\\\0]+\.excalidraw$/, SKETCH = /^\.previews\/[^/\\\0]+\.svg$/; // another mod's file: names only, never paths
@@ -21,7 +21,7 @@ export function parseIndex(text, dir) {
       words: typeof e.words === "string" ? e.words.slice(0, WORDS_CAP) : "", nodes: Number(e.nodes) || 0, modified: when(e), sum: typeof e.sum === "string" && /^\d+:\d+$/.test(e.sum) ? e.sum : null,
       sketch: typeof e.preview === "string" && SKETCH.test(e.preview) ? `data/excalidraw/${e.preview}` : null })) // image() reads from the app home
     .sort((a, b) => b.modified - a.modified);
-  const known = Object.fromEntries(Object.entries(files).filter(([, e]) => e && e.deleted == null && typeof e.words === "string").map(([name, e]) => [name, e.sum]));
+  const known = Object.fromEntries(Object.entries(files).filter(([, e]) => e && e.deleted == null && typeof e.words === "string" && e.wordsV === WORDS_V).map(([name, e]) => [name, e.sum]));
   return { drawings, known };
 }
 

@@ -585,7 +585,7 @@ test("the key line names ⌘O only on a commit", async () => {
 
 const DDIR = "/app/data/excalidraw";
 const drawingsIndex = (files) => JSON.stringify({ v: 1, files });
-const DE = (title, o = {}) => ({ title, nodes: 4, sum: "1:2", preview: ".previews/a-1-2.svg", repos: [], tags: [], modified: 1, words: "", ...o });
+const DE = (title, o = {}) => ({ title, nodes: 4, sum: "1:2", preview: ".previews/a-1-2.svg", repos: [], tags: [], modified: 1, words: "", wordsV: 2, ...o });
 const EXC_PANEL = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "prs", children: [{ id: "excalidraw" }] }] }] };
 // folder: the drawings folder's stat lines (null: it can't be listed, so the index as it is); files: drawings' text by name.
 function withDrawings(text, { index = drawingsIndex({ "pay.excalidraw": DE("Payments", { words: "retry the webhook" }), "chk.excalidraw": DE("Checkout flow", { modified: 2 }) }), layout = null, folder = null, files = {}, sleeps = false } = {}) {
