@@ -2,6 +2,7 @@
 // for: its dialog creates a branch it's given at once.
 import { test, expect, beforeEach } from "bun:test";
 import { LIST } from "./drawing-files.js";
+import { wantRecord } from "./handoff.js";
 import { dirname, join } from "node:path";
 import { stand, colors } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
@@ -587,8 +588,8 @@ const drawingsIndex = (files) => JSON.stringify({ v: 1, files });
 const DE = (title, o = {}) => ({ title, nodes: 4, sum: "1:2", preview: ".previews/a-1-2.svg", repos: [], tags: [], modified: 1, words: "", ...o });
 const EXC_PANEL = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "prs", children: [{ id: "excalidraw" }] }] }] };
 // folder: the drawings folder's stat lines (null: it can't be listed, so the index as it is); files: drawings' text by name.
-function withDrawings(text, { index = drawingsIndex({ "pay.excalidraw": DE("Payments", { words: "retry the webhook" }), "chk.excalidraw": DE("Checkout flow", { modified: 2 }) }), layout = null, folder = null, files = {} } = {}) {
-  const c = withCommits(text, { layout }), reads = [], wrote = [], exec0 = stand.herdr.exec;
+function withDrawings(text, { index = drawingsIndex({ "pay.excalidraw": DE("Payments", { words: "retry the webhook" }), "chk.excalidraw": DE("Checkout flow", { modified: 2 }) }), layout = null, folder = null, files = {}, sleeps = false } = {}) {
+  const c = withCommits(text, { layout, sleeps }), reads = [], wrote = [], exec0 = stand.herdr.exec;
   Object.assign(stand.herdr, { appHome: () => "/app", writeTextFile: async (p, t) => { wrote.push([p, t]); },
     readTextFile: async (p) => { reads.push(p); return p.endsWith("/index.json") ? index : files[p.slice(DDIR.length + 1)] ?? null; },
     exec: (cmd, args, o) => (cmd === "sh" && args[1] === LIST && folder !== null ? Promise.resolve({ code: 0, stdout: folder }) : exec0(cmd, args, o)),
@@ -712,6 +713,67 @@ test("a drawing's preview is the drawings window's real PNG once one exists for 
   expect(ran).toEqual(["ls", "od"]);
   const none = d.view.list().rows.find((x) => x.name === "chk.excalidraw") ?? { ...r, name: "chk.excalidraw" };
   expect(d.view.realOf(none, d.cx)).toBeNull();
+});
+
+test("a drawing with no picture for its version: after a pause on it, ⌘E asks Excalidraw once (want.json), then shows the picture when it lands", async () => {
+  const d = withDrawings("d:pay", { sleeps: true });
+  d.cx.timer.after = (ms, f) => d.cx.spawn(async (cx) => f(cx)); // the pause passes
+  let listing = "pay-0-0-121212.png\n"; // an older version's picture
+  const exec0 = stand.herdr.exec, head = "137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 2 128 0 0 1 104";
+  stand.herdr.exec = (cmd, args, o) => (cmd === "ls" ? Promise.resolve({ code: 0, stdout: listing }) : cmd === "od" ? Promise.resolve({ code: 0, stdout: head }) : exec0(cmd, args, o));
+  d.draw();
+  await d.release();
+  const r = d.view.list().rows[0];
+  expect([d.view.realOf(r, d.cx), d.view.realOf(r, d.cx)]).toEqual([null, null]); // drawn twice: still one ask
+  listing = "pay-1-2-121212.png\n"; // Excalidraw drew it
+  await d.release();
+  expect(d.wrote.filter(([p]) => p.endsWith("want.json"))).toEqual([[`${DDIR}/want.json`, wantRecord("pay.excalidraw", "1:2")]]);
+  d.view.realOf(r, d.cx); // reads its size
+  await d.release();
+  expect(d.view.realOf(r, d.cx)).toEqual({ file: "data/excalidraw/.previews/pay-1-2-121212.png", width: 640, height: 360 });
+});
+
+test("⌘E's ask replaces only what it read in want.json (Herdr writes over the expected text, never blind)", async () => {
+  const d = withDrawings("d:pay", { sleeps: true }), writes = [];
+  d.cx.timer.after = (ms, f) => d.cx.spawn(async (cx) => f(cx));
+  const read0 = stand.herdr.readTextFile;
+  stand.herdr.readTextFile = async (p) => (p.endsWith("want.json") ? "" : read0(p)); // Excalidraw cleared the last ask
+  stand.herdr.writeTextFile = async (p, t, was) => { writes.push([p.split("/").pop(), was]); };
+  stand.herdr.exec = ((exec0) => (cmd, args, o) => (cmd === "ls" ? Promise.resolve({ code: 0, stdout: "" }) : exec0(cmd, args, o)))(stand.herdr.exec);
+  d.draw();
+  await d.release();
+  d.view.realOf(d.view.list().rows[0], d.cx);
+  await d.release();
+  expect(writes).toEqual([["want.json", ""]]);
+});
+
+test("⌘E asks again for a picture that never came, the next time the drawing is shown", async () => {
+  const d = withDrawings("d:pay", { sleeps: true });
+  d.cx.timer.after = (ms, f) => d.cx.spawn(async (cx) => f(cx));
+  stand.herdr.exec = ((exec0) => (cmd, args, o) => (cmd === "ls" ? Promise.resolve({ code: 0, stdout: "" }) : exec0(cmd, args, o)))(stand.herdr.exec);
+  d.draw();
+  await d.release();
+  const r = d.view.list().rows[0];
+  d.view.realOf(r, d.cx);
+  await d.release(); // asked; the panel never answered
+  d.view.realOf(r, d.cx);
+  await d.release();
+  expect(d.wrote.filter(([p]) => p.endsWith("want.json")).length).toBe(2);
+});
+
+test("⌘E doesn't ask for a drawing it has moved past before the pause ends", async () => {
+  const d = withDrawings("d:", { sleeps: true });
+  const pauses = [];
+  d.cx.timer.after = (ms, f) => pauses.push(f); // the pause ends after both are shown
+  stand.herdr.exec = ((exec0) => (cmd, args, o) => (cmd === "ls" ? Promise.resolve({ code: 0, stdout: "" }) : exec0(cmd, args, o)))(stand.herdr.exec);
+  d.draw();
+  await d.release();
+  const [a, b] = d.view.list().rows;
+  d.view.realOf(a, d.cx);
+  d.view.realOf(b, d.cx); // moved on: only b is still shown when the pause ends
+  pauses.forEach((f) => f(d.cx));
+  await d.release();
+  expect(d.wrote.filter(([p]) => p.endsWith("want.json")).map(([, t]) => JSON.parse(t).name)).toEqual([b.name]);
 });
 
 test("no prefix: drawings follow the commits, the best 3 and how to see all; ↵ on the first when nothing else matches", async () => {
