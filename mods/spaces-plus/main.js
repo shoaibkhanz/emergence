@@ -7,7 +7,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, nextCommand, focused, notify } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, nextCommand, focused, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
@@ -15,6 +15,7 @@ import { parseWorktrees } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
 import { hover } from "./hover.js";
 import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, headOf, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
+import { zoom } from "./window-fit.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
 export function back() {
@@ -737,7 +738,7 @@ export default class Spaces extends View {
 
   // The height the layout really gave this block, for the inbox's sum of the column (shared "spaces.h").
   shown(size) {
-    const h = Math.round(size.height / (settings().zoom ?? 1));
+    const h = Math.round(size.height / zoom());
     if (h !== this.shownH) { this.shownH = h; setShared("spaces.h", h); }
   }
 

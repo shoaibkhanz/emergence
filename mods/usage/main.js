@@ -4,7 +4,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, appHome, theme, settings, props, run, layout, shared, setShared, closeOverlay, nextCommand } from "herdr";
+import { exec, appHome, theme, props, run, layout, shared, setShared, closeOverlay, nextCommand } from "herdr";
 import { holder } from "./keyboard.js";
 import { alpha } from "./charts.js";
 import { skillsOf, summarize, outputOf, heat, startOfDay, addDays, DAY, LENGTHS, span, keepOf, tabAfter } from "./lib.js";
@@ -16,6 +16,7 @@ import { rhythm } from "./rhythm.js";
 import { outputTab } from "./output.js";
 import { compare } from "./compare.js";
 import { skills } from "./skills.js";
+import { windowSize, zoom } from "./window-fit.js";
 
 const RANGES = [[7, "7d"], [30, "30d"], [90, "90d"], [365, "1y"], ["custom", "Custom"]];
 // In the order worth looking at: the picture, which harness serves you best, what got delivered, then the detail.
@@ -219,9 +220,9 @@ export default class Usage extends View {
     this.wasShown = vis;
     const root = (this.panel
       ? v_flex().size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
-      : v_flex().w_full().h((window.viewport_size().height * 0.88) / settings().zoom).bg(t.background))
+      : v_flex().w_full().h(windowSize().height * 0.88).bg(t.background))
       .id("usage-root").text_size(13).text_color(t.foreground).track_focus(this.handle)
-      .on_size_change((s, cx) => { const w = s.width / settings().zoom; if (Math.abs(w - this.width) > 1) { this.width = w; cx.notify(); } })
+      .on_size_change((s, cx) => { const w = s.width / zoom(); if (Math.abs(w - this.width) > 1) { this.width = w; cx.notify(); } })
       .on_key_down((e, cx) => {
         if (e.keystroke === "escape" && this.panel) return run("tabs-plus.back"); // back to the terminal
         if (e.keystroke !== "left" && e.keystroke !== "right") return;

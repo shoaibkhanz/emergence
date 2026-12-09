@@ -38,9 +38,9 @@ export function openWidth(saved) {
 // The Git panel's full size: hides an open sidebar (there, showing and at least OPEN_MIN wide; anything else counts as
 // hidden, one with no width too, which sidebarState calls open). The terminal keeps the sidebar's width, or the one it
 // opens at, and the panel takes the rest of the window (layout px), less 25 (the divider, the work row's padding and gap).
-export function fullSize({ node, saved, window, zoom }) {
+export function fullSize({ node, saved, width }) { // width: the window in layout px (window-fit.js windowSize)
   const hide = Boolean(node && !node.hidden && node.size?.px >= OPEN_MIN);
-  return { hide, px: Math.round(window / zoom) - 25 - (hide ? node.size.px : openWidth(saved)) };
+  return { hide, px: Math.round(width) - 25 - (hide ? node.size.px : openWidth(saved)) };
 }
 
 // The badge text for panes waiting on you; empty when none are.

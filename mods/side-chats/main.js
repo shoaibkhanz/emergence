@@ -7,12 +7,13 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { run, theme, settings, layout, terminals, shared, setShared, nextCommand, focused } from "herdr";
+import { run, theme, layout, terminals, shared, setShared, nextCommand, focused } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H } from "./lib.js";
 import { show as showSlot } from "./slots.js"; // shared/slots.js: the Side panel shows a slot the same way
+import { zoom } from "./window-fit.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 const FOCUS_CHECK_MS = 250; // no blur event: the cursor ring follows the keyboard by polling is_focused
@@ -125,7 +126,7 @@ export default class SideChats extends View {
     if (this.ringed && !holdsKeys(rows.length, hidden)) back(); // its last chat ended, or the sidebar was hidden, while it had the keys
     this.publish("side-chats.want", wantOf(rows.length, hidden, folded));
     const root = v_flex().id("side-chats").size_full().min_h(0).bg(t.chrome).text_size(13)
-      .on_size_change((size) => this.publish("side-chats.h", Math.round(size.height / (settings().zoom ?? 1))))
+      .on_size_change((size) => this.publish("side-chats.h", Math.round(size.height / zoom())))
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
     if (hidden || !rows.length) return root; // none: no section (lib wantOf)
     const section = root
