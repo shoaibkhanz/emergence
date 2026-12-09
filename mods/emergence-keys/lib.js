@@ -46,6 +46,7 @@ export const GROUPS = [
     [{ action: ["jump.down", "jump.up"], section: "mod:jump" }, "In Jump: move down · up (or ↓ ↑)"],
     [{ keys: "↵ · ⌘↵", mod: "jump" }, "In Jump: go · open a commit or drawing in a window"],
     [{ keys: "⌃Y · ⌃R", mod: "jump" }, "In Jump: copy a commit's ID, a session's branch or a drawing's path · bring back your last search"],
+    [{ keys: "⌘O", mod: "jump" }, "In Jump: open a commit's page on GitHub or GitLab"],
     [{ action: "tabs-plus.worktrees" }, "Every worktree of the repo you're in"],
     [{ action: "mod.open:emergence-keys" }, "These keys"],
     [{ action: "mod.open:emergence-settings" }, "Emergence settings: the switches the mods keep"],

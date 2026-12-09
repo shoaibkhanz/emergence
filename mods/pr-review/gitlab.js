@@ -4,7 +4,7 @@
 // reply, the MR number for edits, deletes and resolves) are ignored by github.js.
 import { exec } from "herdr";
 import { mapMR, glStates, mapThreads, commitDiffText, position, versionFor } from "./gitlab-map.js";
-import { webHost, webUrl } from "./lib.js";
+import { webHost, webUrl, commitPath } from "./web-url.js";
 
 async function run(id, args, timeout) {
   const r = await exec("glab", args, { cwd: id.repo, on: id.machine, timeout });
@@ -12,7 +12,7 @@ async function run(id, args, timeout) {
   return r.stdout;
 }
 // The host and project a lookup loaded, for a command. It throws unless the project has a number and its address is
-// exactly http(s)://host/group/project (lib webHost): a number alone is another project on another host, and
+// exactly http(s)://host/group/project (web-url.js webHost): a number alone is another project on another host, and
 // `glab api --hostname` takes a host alone, no port or subfolder (glab 1.132's source; its help doesn't say). Only
 // repoInfo runs glab without it.
 function named(info) {
@@ -48,7 +48,7 @@ export const viewPR = async (id, info, number) => mapMR(await one(id, info, mr(n
 export const prHealth = async () => ({ oid: null, checks: null, conflicts: false });
 // None: no GitLab project has been tried with it yet, so nothing is asked.
 export const mergedPRs = async () => [];
-export const commitUrl = (info, oid) => webUrl(info, ["-", "commit", oid]);
+export const commitUrl = (info, oid) => webUrl(info, commitPath("gitlab", oid));
 
 // The endpoint `glab mr diff --raw` reads (glab 1.132's source; its help doesn't name it), by the project's number like every other call.
 export const prDiff = (id, info, number) => call(id, info, mr(number, "/raw_diffs"), [], 120000);

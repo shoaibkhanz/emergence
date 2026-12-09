@@ -348,21 +348,3 @@ export function logRef(pr, refs) {
   const here = branchesHere(pr, refs);
   return (headsOf(here).get(pr.headRefOid) ?? here.at(-1))?.ref ?? null;
 }
-
-// The host in a project's web address (url), or null unless that's exactly http(s)://host/path and gh or glab can
-// read neither part as anything else: an option, a port, a sign-in, another folder, a query or a placeholder. The
-// host is names of letters, digits and "-" joined by dots. The path is two or more names (GitLab's groups nest) of
-// letters, digits, ".", "_" and "-", none starting with "-", and none "." or "..".
-const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i, NAME = /^(?!-|\.\.?$)[a-z0-9._-]+$/i;
-export function webHost(url, path) {
-  if (typeof url !== "string" || typeof path !== "string") return null;
-  const [, host, rest] = /^https?:\/\/([^/]*)\/(.*)$/.exec(url) ?? [], names = path.split("/");
-  return host && HOST.test(host) && rest === path && names.length > 1 && names.every((name) => NAME.test(name)) ? host : null;
-}
-
-// The loaded project's web address with `more` after it, each part encoded: null unless that address is exactly
-// https://host/path (webHost, which also takes http).
-export function webUrl(info, more) {
-  const host = typeof info?.url === "string" && info.url.startsWith("https://") ? webHost(info.url, info.nwo) : null;
-  return host && `https://${host}/${[...info.nwo.split("/"), ...more].map(encodeURIComponent).join("/")}`;
-}

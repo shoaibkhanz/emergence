@@ -2,7 +2,7 @@
 // counts, are the caller's.
 import * as github from "./github.js";
 import * as gitlab from "./gitlab.js";
-import { forgeOrder } from "./gitlab-map.js";
+import { forgeOrder } from "./web-url.js";
 import { git } from "./ui.js";
 
 const APIS = { github, gitlab };
