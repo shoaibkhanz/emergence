@@ -59,3 +59,11 @@ test("pngSize: width and height from a PNG's first 24 bytes (od's numbers); anyt
   expect(pngSize("1 2 3")).toBeNull();
   expect(pngSize(head.map((b, i) => (i === 1 ? 0 : b)).join(" "))).toBeNull();
 });
+
+test("pngOf: 'pay' never takes 'pay-1''s picture, and an index sum that isn't Excalidraw's size:mtime is dropped", () => {
+  expect(pngOf(["pay-1-2-3-000000.png"], { name: "pay.excalidraw", sum: "1:2" })).toBeNull();
+  expect(pngOf(["pay-1-2-3-000000.png"], { name: "pay-1.excalidraw", sum: "2:3" })).toBe("data/excalidraw/.previews/pay-1-2-3-000000.png");
+  expect(pngOf(["pay-1-2-x/y.png"], { name: "pay.excalidraw", sum: "1:2" })).toBeNull();
+  const got = parseIndex(index({ "a.excalidraw": E({ sum: 12 }), "b.excalidraw": E({ sum: "1:2:3" }), "c.excalidraw": E({ sum: "5:6" }) }), D);
+  expect(Object.fromEntries(got.drawings.map((d) => [d.name, d.sum]))).toEqual({ "a.excalidraw": null, "b.excalidraw": null, "c.excalidraw": "5:6" });
+});

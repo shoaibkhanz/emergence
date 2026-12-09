@@ -16,7 +16,7 @@ export function parseIndex(text, dir) {
   const drawings = Object.entries(files)
     .filter(([name, e]) => NAME.test(name) && e && typeof e === "object" && e.deleted == null && !e.broken)
     .map(([name, e]) => ({ name, file: `${dir}/${name}`, title: (typeof e.title === "string" && e.title ? e.title : name.slice(0, -11)).slice(0, TITLE_CAP),
-      words: typeof e.words === "string" ? e.words.slice(0, WORDS_CAP) : "", nodes: Number(e.nodes) || 0, modified: when(e), sum: e.sum ?? null,
+      words: typeof e.words === "string" ? e.words.slice(0, WORDS_CAP) : "", nodes: Number(e.nodes) || 0, modified: when(e), sum: typeof e.sum === "string" && /^\d+:\d+$/.test(e.sum) ? e.sum : null,
       sketch: typeof e.preview === "string" && SKETCH.test(e.preview) ? `data/excalidraw/${e.preview}` : null })) // image() reads from the app home
     .sort((a, b) => b.modified - a.modified);
   return { drawings, words: Object.values(files).some((e) => typeof e?.words === "string") };

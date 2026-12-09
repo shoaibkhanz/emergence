@@ -667,3 +667,12 @@ test("no prefix: no Drawings heading while there's no index, or nothing matches"
     expect(d.view.list().rows.some((r) => r.kind === "drawing" || (r.kind === "label" && /Drawings/.test(r.text)))).toBe(false);
   }
 });
+
+test("the preview draws the real PNG fitted into the pane (640 × 360 → 400 × 225)", () => {
+  const d = withDrawings("d:pay");
+  const el = d.view.preview(colors, { kind: "drawing", title: "P", nodes: 1, modified: 5, sketch: "data/excalidraw/.previews/p.svg" },
+    { file: "data/excalidraw/.previews/p-1-2-000000.png", width: 640, height: 360 });
+  const images = (e) => e.calls.flatMap(([k, ...a]) => (k === "image" ? [e.calls] : k === "child" && a[0]?.calls ? images(a[0]) : []));
+  expect(images(el).map((c) => [c[0][1], c.find(([k]) => k === "w")[1], c.find(([k]) => k === "h")[1]]))
+    .toEqual([["data/excalidraw/.previews/p-1-2-000000.png", 400, 225]]);
+});
