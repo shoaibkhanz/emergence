@@ -5164,7 +5164,7 @@ var Excalidraw = class extends View {
   }
   /** Reloads when the file changes on disk (another editor, an agent, git). */
   // herdr-mods: ⌘E asked for a drawing's real picture (want.json): cleared first (an ask written meanwhile stays), then
-  // drawn as the drawings window draws it, only while the file is still the version ⌘E showed.
+  // drawn as the drawings window draws it; preview() draws only while the file is still the version ⌘E showed.
   // One run at a time, each ask in turn until none is left (one written mid-draw is read after it).
   async drawWanted(dir) {
     if (this.wantRun) return;
@@ -5174,8 +5174,7 @@ var Excalidraw = class extends View {
         const path = HANDOFF_WANT(appHome()), text = await readTextFile(path).catch(() => null), w = wanted(text ?? "");
         if (!w) return;
         await writeTextFile2(path, "", text).catch(() => {});
-        const st = await herdrExec("stat", ["-f", "%z:%m", `${dir}/${w.name}`]).catch(() => null);
-        if (st?.code === 0 && st.stdout.trim() === w.sum) await fileExporter.preview(`${dir}/${w.name}`, w.sum).catch(() => {});
+        await fileExporter.preview(`${dir}/${w.name}`, w.sum).catch(() => {}); // drawn only while still that version (atVersion)
       }
     } finally { this.wantRun = false; }
   }
