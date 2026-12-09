@@ -120,7 +120,6 @@ export default class Jump extends View {
     this.move(by, cx);
   }
 
-  // The box's new text with the cursor after it, so typing goes on from there. set_value doesn't fire "change".
   // ↓/↑ and ctrl-j/k: the next row that goes somewhere (lib step), wrapping.
   move(by, cx) {
     const { rows, pick } = this.list(), at = selected({ rows, pick }, this.sel);
@@ -132,7 +131,7 @@ export default class Jump extends View {
   restore(cx) {
     const last = shared("jump.last");
     if (!last?.query) return;
-    this.input.set_value(last.query);
+    this.input.set_value(last.query); // the cursor after it, so typing goes on; set_value doesn't fire "change"
     this.input.set_selected_range({ start: last.query.length, end: last.query.length });
     this.sel = last.sel ?? null;
     cx.notify();

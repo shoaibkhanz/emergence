@@ -88,15 +88,15 @@ export const checkRefs = (refs) => {
 
 const oneLine = (text) => (text ?? "").replace(/[\0\r\n]+/g, " "); // each line would be a pattern of its own
 
-// The `git log` for a filter, asking for one commit more than `limit`, and whether lines can be drawn from it. Only the
-// Branch filter (`refs`: full names or commit IDs) keeps a commit's parents in the list. `head`: whether HEAD has a
-// commit. `heads`: the worktrees' commits, as full IDs, for when there's no Branch filter. It throws if it can't make a
-// safe command. Git that's too old for an option gives an error, never a list with commits left out: `since` needs 2.37.
 // What the log walks: every branch, remote branch and tag, HEAD (unless it's unborn), and each worktree's HEAD. ⌘E's
 // older commits (jump's older.js) walk the same, past the first FIRST_READ, which both read first.
 export const FIRST_READ = 1000;
 export const logRevs = (head, heads) => ["--branches", "--remotes", "--tags", "--end-of-options", ...(head ? ["HEAD"] : []), ...heads];
 
+// The `git log` for a filter, asking for one commit more than `limit`, and whether lines can be drawn from it. Only the
+// Branch filter (`refs`: full names or commit IDs) keeps a commit's parents in the list. `head`: whether HEAD has a
+// commit. `heads`: the worktrees' commits, as full IDs, for when there's no Branch filter. It throws if it can't make a
+// safe command. Git that's too old for an option gives an error, never a list with commits left out: `since` needs 2.37.
 export function logArgs({ refs, author, agent, since, path, text }, limit, head = true, heads = []) {
   if (!Number.isInteger(limit) || limit < 1 || limit >= COMMITS) throw new RangeError(`limit must be a whole number from 1 to ${COMMITS - 1}`);
   checkRefs(refs);
