@@ -81,3 +81,12 @@ test("rowKey, rowSize, rowIndex: what the virtual list needs, headers included",
   expect(rowIndex(rows, "b")).toBe(1);
   expect(rowIndex(rows, "gone")).toBe(-1);
 });
+
+test("searching: a drawing found by its words carries the phrase, and its row is taller", async () => {
+  const { listRows: rows, rowSize: size } = await import("./library-list.js");
+  const list = [{ name: "a.excalidraw", title: "Payments", words: "retry the webhook", repos: [], tags: [], pinned: false, modified: 1 },
+    { name: "b.excalidraw", title: "Webhook", words: "", repos: [], tags: [], pinned: false, modified: 2 }];
+  const got = rows(list, { query: "webhook" });
+  expect(got.map((r) => [r.entry.name, r.found ?? null])).toEqual([["b.excalidraw", null], ["a.excalidraw", "retry the webhook"]]);
+  expect(got.map(size)).toEqual([28, 44]);
+});

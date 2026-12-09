@@ -3,7 +3,7 @@
 // file changed: Today, This week, This month, Older; Older starts folded to one row. Typing searches every drawing as
 // one flat list. The selection is a drawing's name, never a row number, so a re-sort can't move it onto another one.
 
-import { search, when, seenTarget } from "./library.js";
+import { search, foundIn, when, seenTarget } from "./library.js";
 
 const DAY = 86400000;
 const GROUPS = [["today", "Today"], ["week", "This week"], ["month", "This month"], ["older", "Older"]];
@@ -29,7 +29,7 @@ export const tabCounts = (entries, trashed, current) => ({
 // -> [{ kind: "header", key, label, count, folded } | { kind: "drawing", entry }]
 export function listRows(entries, { tab = "all", current = null, query = "", olderOpen = false, now = Date.now() } = {}) {
   const list = entries.filter((e) => (TABS[tab] ?? TABS.all)(e, current));
-  if (query.trim()) return search(list, query).map((entry) => ({ kind: "drawing", entry }));
+  if (query.trim()) return search(list, query).map((entry) => { const found = foundIn(entry, query); return found ? { kind: "drawing", entry, found } : { kind: "drawing", entry }; });
   const sorted = [...list].sort((a, b) => when(b) - when(a));
   return GROUPS.flatMap(([key, label]) => {
     const rows = sorted.filter((e) => dateGroup(when(e), now) === key);
@@ -64,5 +64,5 @@ export function nextAfter(rows, name) {
 
 // For the virtual list: each row's key (a drawing's is its name), its height, and where a drawing sits.
 export const rowKey = (r) => (r.kind === "header" ? `h:${r.key}` : `d:${r.entry.name}`);
-export const rowSize = (r) => (r.kind === "header" && !r.folded && r.key !== "older" ? 24 : 28);
+export const rowSize = (r) => (r.found ? 44 : r.kind === "header" && !r.folded && r.key !== "older" ? 24 : 28); // found: its words under the title
 export const rowIndex = (rows, name) => rows.findIndex((r) => r.kind === "drawing" && r.entry.name === name);
