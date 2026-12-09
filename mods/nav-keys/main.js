@@ -53,15 +53,17 @@ export default class NavKeys extends View {
       const h = { run, focused, sleep: (ms) => cx.sleep(ms), sidebar: () => sidebarOpen(find(layout(), "sidebar")) };
       for (;;) {
         const c = await nextCommand(), edge = c.startsWith("edge-"), dir = edge ? c.slice(5) : c; // edge-*: an editor's own edge
-        if (!KEY[dir]) continue;
+        if (!Object.hasOwn(KEY, dir)) continue;
         const f = focused();
         const pane = f && panes().find((p) => p.pane === f.pane);
-        if (!edge && pane && pane.terminal && EDITORS.includes(pane.program?.key)) {
-          const sent = pane.program.key === "nvim" && await nvimSend(pane.terminal, dir);
-          if (!sent) await hc(["keys", pane.terminal, `ctrl+${KEY[dir]}`]);
-        } else {
-          await go(dir, h);
-        }
+        try { // a command that fails (no pane to go from, no Spaces) mustn't end the loop: the keys would stop till a reload
+          if (!edge && pane && pane.terminal && EDITORS.includes(pane.program?.key)) {
+            const sent = pane.program.key === "nvim" && await nvimSend(pane.terminal, dir);
+            if (!sent) await hc(["keys", pane.terminal, `ctrl+${KEY[dir]}`]);
+          } else {
+            await go(dir, h);
+          }
+        } catch {}
       }
     });
   }

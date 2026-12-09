@@ -13,5 +13,5 @@ export async function go(dir, h) {
   h.run("pane.go", { direction: dir });
   if (dir !== "left") return;
   await h.sleep(SETTLE_MS);
-  if (h.focused()?.pane === from && h.sidebar()) h.run("spaces-plus.focus");
+  if (from != null && h.focused()?.pane === from && h.sidebar()) h.run("spaces-plus.focus"); // no pane: a side chat, a window
 }

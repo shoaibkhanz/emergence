@@ -47,3 +47,9 @@ test("sidebarOpen: the layout's sidebar block shows Spaces when present, not hid
   expect(sidebarOpen({ id: "sidebar", size: { px: 48 } })).toBe(false); // folded
   expect(sidebarOpen(undefined)).toBe(false); // a layout without one (main)
 });
+
+test("go: from no pane (a side chat's terminal block, a terminal in a window) ctrl-h never jumps to Spaces", async () => {
+  const h = herdr({ at: null });
+  await go("left", h);
+  expect(h.ran).toEqual([["pane.go", { direction: "left" }]]);
+});
