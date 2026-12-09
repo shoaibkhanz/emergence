@@ -4598,7 +4598,9 @@ const fileExporter = {
       const ls = await herdrExec("ls", ["-1", `${folder}/.previews`]); // this drawing's older pictures go, never untitled-2's
       const old = ls.code === 0 ? stalePreviews(ls.stdout.split("\n"), base, name) : [];
       if (old.length) await herdrExec("rm", ["-f", "--", ...old.map((n) => `${folder}/.previews/${n}`)]);
-      await saveExport("png", plan.items, { name: base, background: plan.look.background }, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }, { to: `${folder}/${file}`, maxPx: 640 });
+      const part = `${folder}/${file}.part`; // herdr-mods: written beside, then moved in whole, so ⌘E never reads half a picture
+      await saveExport("png", plan.items, { name: base, background: plan.look.background }, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }, { to: part, maxPx: 640 });
+      await herdrExec("mv", ["-f", "--", part, `${folder}/${file}`]);
     }
     return { file, width: px.width, height: px.height };
   },
@@ -4991,7 +4993,7 @@ var Excalidraw = class extends View {
         if (want && (await readDrawingText(want).catch(() => "")) == null) want = null; // gone (trashed): no request; too big: load() says so
         if (want && !this.closed) { if (this.dirty && this.status === "ready") await this.save(cx2); this.openFile(want, cx2); this.fitNext = true; }
         else if (first && !this.file) { const last = resolveFile(localStorage.getItem("file")); if (last && (await readDrawingText(last).catch(() => "")) != null) this.openFile(last, cx2); else this.showPicker(cx2); }
-        await this.drawWanted(dir); // herdr-mods: ⌘E's ask for a drawing's picture (handoff.js WANT)
+        cx2.spawn(() => this.drawWanted(dir)); // herdr-mods: ⌘E's ask for a drawing's picture (handoff.js WANT), never holding open.json up
         try { await watchFolder(dir); } catch { return; }
         if (this.closed) return;
       }
@@ -5163,12 +5165,19 @@ var Excalidraw = class extends View {
   /** Reloads when the file changes on disk (another editor, an agent, git). */
   // herdr-mods: ⌘E asked for a drawing's real picture (want.json): cleared first (an ask written meanwhile stays), then
   // drawn as the drawings window draws it, only while the file is still the version ⌘E showed.
+  // One run at a time, each ask in turn until none is left (one written mid-draw is read after it).
   async drawWanted(dir) {
-    const path = HANDOFF_WANT(appHome()), text = await readTextFile(path).catch(() => null), w = wanted(text ?? "");
-    if (!w) return;
-    await writeTextFile2(path, "", text).catch(() => {});
-    const st = await herdrExec("stat", ["-f", "%z:%m", `${dir}/${w.name}`]).catch(() => null);
-    if (st?.code === 0 && st.stdout.trim() === w.sum) await fileExporter.preview(`${dir}/${w.name}`, w.sum).catch(() => {});
+    if (this.wantRun) return;
+    this.wantRun = true;
+    try {
+      for (;;) {
+        const path = HANDOFF_WANT(appHome()), text = await readTextFile(path).catch(() => null), w = wanted(text ?? "");
+        if (!w) return;
+        await writeTextFile2(path, "", text).catch(() => {});
+        const st = await herdrExec("stat", ["-f", "%z:%m", `${dir}/${w.name}`]).catch(() => null);
+        if (st?.code === 0 && st.stdout.trim() === w.sum) await fileExporter.preview(`${dir}/${w.name}`, w.sum).catch(() => {});
+      }
+    } finally { this.wantRun = false; }
   }
   async watch(cx, gen) {
     const dir = dirname(this.file);

@@ -733,6 +733,34 @@ test("a drawing with no picture for its version: after a pause on it, ⌘E asks 
   expect(d.view.realOf(r, d.cx)).toEqual({ file: "data/excalidraw/.previews/pay-1-2-121212.png", width: 640, height: 360 });
 });
 
+test("⌘E's ask replaces only what it read in want.json (Herdr writes over the expected text, never blind)", async () => {
+  const d = withDrawings("d:pay", { sleeps: true }), writes = [];
+  d.cx.timer.after = (ms, f) => d.cx.spawn(async (cx) => f(cx));
+  const read0 = stand.herdr.readTextFile;
+  stand.herdr.readTextFile = async (p) => (p.endsWith("want.json") ? "" : read0(p)); // Excalidraw cleared the last ask
+  stand.herdr.writeTextFile = async (p, t, was) => { writes.push([p.split("/").pop(), was]); };
+  stand.herdr.exec = ((exec0) => (cmd, args, o) => (cmd === "ls" ? Promise.resolve({ code: 0, stdout: "" }) : exec0(cmd, args, o)))(stand.herdr.exec);
+  d.draw();
+  await d.release();
+  d.view.realOf(d.view.list().rows[0], d.cx);
+  await d.release();
+  expect(writes).toEqual([["want.json", ""]]);
+});
+
+test("⌘E asks again for a picture that never came, the next time the drawing is shown", async () => {
+  const d = withDrawings("d:pay", { sleeps: true });
+  d.cx.timer.after = (ms, f) => d.cx.spawn(async (cx) => f(cx));
+  stand.herdr.exec = ((exec0) => (cmd, args, o) => (cmd === "ls" ? Promise.resolve({ code: 0, stdout: "" }) : exec0(cmd, args, o)))(stand.herdr.exec);
+  d.draw();
+  await d.release();
+  const r = d.view.list().rows[0];
+  d.view.realOf(r, d.cx);
+  await d.release(); // asked; the panel never answered
+  d.view.realOf(r, d.cx);
+  await d.release();
+  expect(d.wrote.filter(([p]) => p.endsWith("want.json")).length).toBe(2);
+});
+
 test("⌘E doesn't ask for a drawing it has moved past before the pause ends", async () => {
   const d = withDrawings("d:", { sleeps: true });
   const pauses = [];

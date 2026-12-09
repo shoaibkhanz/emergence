@@ -238,12 +238,14 @@ export default class Jump extends View {
   // The ask itself (want.json), then a look for the picture every ASK_LOOK_MS, ASK_LOOKS times.
   async fetchPicture(name, sum, cx) {
     const dir = drawingsDir(appHome());
-    await writeTextFile(WANT(appHome()), wantRecord(name, sum)).catch(() => {});
+    const path = WANT(appHome()), was = await readTextFile(path).catch(() => null); // over what's there only, as open.js does
+    await writeTextFile(path, wantRecord(name, sum), was ?? null).catch(() => {});
     for (let i = 0; i < ASK_LOOKS; i++) {
       await cx.sleep(ASK_LOOK_MS);
       const ls = await exec("ls", ["-1", `${dir}/.previews`]).catch(() => null), names = ls?.code === 0 ? ls.stdout.split("\n").filter(Boolean) : null;
       if (names && pngOf(names, { name, sum })) { this.pngs = names; return cx.notify(); }
     }
+    this.asked.delete(`${name}|${sum}`); // never came (another ask replaced it, or no panel yet): ask again next time
   }
 
   // d:'s list: the matches (drawings.js), at most SHOWN_COMMITS; else one line saying why there are none.
