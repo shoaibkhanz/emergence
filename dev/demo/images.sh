@@ -11,9 +11,9 @@ cut window 1360x52+1840+1942 status-context 1360
 cut details-overview 2380x1240+410+140 subagent-overview
 cut details-steps 2380x1240+410+140 subagent-steps
 cut details-files 2380x1240+410+140 subagent-files
-cut jump 2092x1372+610+326 jump
-cut jump-needs-you 2092x620+610+326 jump-needs-you # the box, the two rows and the preview's lines
-# c: and d: (measured 2026-12-09, when the dialog sat at 545,307): the rows and the preview's top, not the empty rest.
+# Jump's dialog sat at 545,307 (2026-12-09); before that at 600,316. c: and d: keep the rows and the preview's top.
+cut jump 2094x1371+555+317 jump
+cut jump-needs-you 2094x620+555+317 jump-needs-you # the box, the two rows and the preview's lines
 cut jump-c 2094x830+555+317 jump-commits
 cut jump-d 2094x740+555+317 jump-drawings
 cut drawings 1609x1513+798+246 drawings 1100
@@ -36,3 +36,4 @@ magick \( "$in/sidebar-open.png" -crop 643x2000+0+0 +repage \) \( -size 70x2000 
   -gravity northwest -background black +append -resize 1300x -depth 8 -strip -define png:compression-level=9 "$out/sidebar.png"
 # git-card.png isn't made here, because the demo can't hover. It's a screenshot of the card in the demo at 120%, cut to
 # 1700x545+0+110, with the same 300 px fade on its right edge, then resized to 1300 wide.
+# overview.png's Jump and Draw tiles: dev/demo/overview-tiles.py (the shot of Jump, then excalidraw.png made above).
