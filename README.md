@@ -94,7 +94,8 @@ When an agent ends, its sub-agents stay under an **· ended** card for Settings'
 
 ### Jump (⌘E)
 
-One key to every tab, agent and worktree, from anywhere in Herdr, even outside the `emergence` layout.
+One key to every tab, agent and worktree, and the repo's commits and your drawings, from anywhere in Herdr, even
+outside the `emergence` layout.
 
 ![Jump: recent tabs, then every space with its agents and worktrees, and a preview of the one picked](docs/images/jump.png)
 
@@ -108,17 +109,24 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
 - **Start a worktree**: type an unused branch name, or "new".
 - **See before you go**: the row you're on is previewed on the right: its agent, state, what it's on, branch and
   folder.
-- **Search one place**: type a prefix first. Names and commit subjects match fuzzily within a word: `chk` finds
-  "checkout", "check" and "checkpoint", never letters spread over several words. `s:` searches sessions, spaces and
-  worktrees. `c:` searches the newest 1,000 commits of the repo you're in, and ↵ opens the Git log on the one you
-  pick. In a bigger repo, "Older commits" lists the rest the same way (faster with [fzf](#install)). `d:` searches
-  drawings by title, then the words inside, new ones too (an agent's, before the drawings window has seen it), and ↵
-  opens one in the Excalidraw panel. With no prefix, you search sessions, spaces and worktrees, and the best 3 commits
-  and drawings follow them; a drawing's preview is its picture. One an agent just made or changed gets its picture in
-  a second or two, once the Excalidraw panel has shown since Herdr started; before that you see its outline.
-- **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `⌘↵` opens a commit or drawing in a window, `⌘O` opens a commit on
-  GitHub or GitLab, `ctrl-y` copies a commit's ID, a session's branch or a drawing's path, `ctrl-r` brings back your
-  last search.
+- **Search one place**: type a prefix first: `s:` sessions, spaces and worktrees, `c:` commits, `d:` drawings. Names
+  and commit subjects match fuzzily within a word: `chk` finds "checkout", "check" and "checkpoint", never letters
+  spread over several words. With no prefix, you search sessions, spaces and worktrees, and the best 3 commits and
+  drawings follow them.
+- **Commits** (`c:`): the newest 1,000 commits of the repo you're in, with the picked one's author, age and branch.
+  ↵ opens the Git log on it, `⌘↵` the Git window, `⌘O` its page on GitHub, GitLab, Bitbucket, Codeberg or Azure
+  DevOps. In a bigger repo, "Older commits" lists the rest the same way (faster with [fzf](#install)):
+
+  ![Jump's c: listing the repo's newest commits, with the picked one's ID, author, age and branch](docs/images/jump-commits.png)
+- **Drawings** (`d:`): drawings by title, then by the words inside them, shown beside the title; new ones too (an
+  agent's, before the drawings window has seen it). The preview is the drawing's picture. One an agent just made or
+  changed gets its picture in a second or two, once the Excalidraw panel has shown since Herdr started; before that you
+  see its outline. ↵ opens it in the Excalidraw panel, `⌘↵` in its own window:
+
+  ![Jump's d: finding "retry" inside the rate-limits drawing, with the drawing's picture](docs/images/jump-drawings.png)
+- **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `⌘↵` opens a commit or drawing in a window, `⌘O` opens a commit's
+  web page, `ctrl-y` copies a commit's ID, a session's branch or a drawing's path, `ctrl-r` brings back your last
+  search.
 
 Unnamed tabs take their branch's name.
 
@@ -215,7 +223,9 @@ A whiteboard in the side panel, drawn by Herdr itself, no browser. Agents draw o
 - **Drawings** (`⌘O`): grouped by when each file changed, with search (titles, then the words inside, shown under the
   title), tabs for this repo, unfiled and pinned, and a pane to preview, pin, rename, file under repos or export
   (`⌥⌘E`). A ring marks the open drawing and an amber dot one an agent changed since you looked. A Trash keeps deleted
-  drawings 30 days.
+  drawings 30 days:
+
+  ![The drawings window: four drawings from today, the open one ringed and three an agent changed marked amber, beside the picked drawing's picture and actions](docs/images/drawings.png)
 - **Export ▾** (`⌥⌘E`): copy as PNG, or save PNG or SVG to Downloads; the whole drawing or the selection, on the canvas's
   look or white paper (also `herdr-app do excalidraw.export-svg` / `export-png`). **⤢** opens a big window.
 - `⌘C`, `⌘X` and `⌘V` copy and paste shapes, also with excalidraw.com.

@@ -213,4 +213,36 @@ write(os.path.join(ROOT, "checkout.dot"), '''digraph {
   pay -> limit [constraint=false]
 }
 ''')
+# More drawings, so Jump's d: and the drawings window have a few to show; the words inside are what d: finds.
+write(os.path.join(ROOT, "rate-limits.dot"), '''digraph {
+  rankdir=LR
+  node [shape=box, style=filled]
+  req [label="Request", fillcolor="#a5d8ff"]
+  bucket [label="Token bucket\\n100 a minute per key", fillcolor="#ffec99"]
+  ok [label="Charge the card", fillcolor="#b2f2bb"]
+  wait [label="429, retry after", fillcolor="#ffc9c9"]
+  req -> bucket
+  bucket -> ok [label="token left"]
+  bucket -> wait [label="empty"]
+}
+''')
+write(os.path.join(ROOT, "tax-rounding.dot"), '''digraph {
+  rankdir=LR
+  node [shape=box, style=filled]
+  lines [label="Order lines", fillcolor="#a5d8ff"]
+  each [label="Tax each line\\nexact cents", fillcolor="#ffec99"]
+  sum [label="Sum, then round once", fillcolor="#b2f2bb"]
+  lines -> each -> sum
+}
+''')
+write(os.path.join(ROOT, "product-search.dot"), '''digraph {
+  rankdir=TB
+  node [shape=box, style=filled]
+  query [label="Search box", fillcolor="#a5d8ff"]
+  index [label="Product index", fillcolor="#ffec99"]
+  rank [label="Rank by stock and sales", fillcolor="#b2f2bb"]
+  results [label="Results page", fillcolor="#a5d8ff"]
+  query -> index -> rank -> results
+}
+''')
 print(json.dumps({"checkout": checkout, "tax": tax, "limits": limits, "docs": docs, "shop": shop, "pay": pay, "notes": notes, "session": SID, "codex": codex}))
