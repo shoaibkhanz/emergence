@@ -1,0 +1,27 @@
+// herdr-mods: what a drawing's file says (its title, shapes and words) and the folder's listing, read the same way by
+// Excalidraw's drawings window (store.js scan, which keeps index.json) and ⌘E's d: (Jump, which reads drawings the
+// window hasn't seen yet and never writes the index), so the two searches agree. Copied by scripts/sync-shared.sh.
+
+export const TITLE_CAP = 120;
+// A drawing's words, for search: its text and labels as typed (not the wrapped copy), in drawing order, " · " between,
+// at most WORDS_CAP characters: index.json holds every drawing's and Herdr reads and writes at most 1 MiB.
+export const WORDS_CAP = 400;
+export const wordsIn = (elements) => elements.filter((e) => e?.type === "text" && !e.isDeleted && typeof (e.originalText ?? e.text) === "string")
+  .map((e) => (e.originalText ?? e.text).replace(/\s+/g, " ").trim()).filter(Boolean).join(" · ").slice(0, WORDS_CAP);
+// A drawing's own title (appState.herdr_title), else the file's name.
+export const titleOf = (appState, fallback) => (typeof appState?.herdr_title === "string" && appState.herdr_title.trim() ? appState.herdr_title.trim().slice(0, TITLE_CAP) : fallback);
+// Its shapes: everything but deleted ones and the words inside a shape (they're the shape's label).
+export const shapesIn = (elements) => elements.filter((e) => e && !e.isDeleted && !(e.type === "text" && e.containerId)).length;
+
+// One `stat` listing of the drawings folder ($1): each drawing's size and modified time. Its sum ("size:mtime") is what
+// index.json keeps, so a drawing whose sum differs from its entry's changed since the window read it. Exits 0 whenever the
+// folder is there, so an empty listing means no drawings rather than a failed one.
+export const LIST = 'cd "$1" 2>/dev/null || exit 1; for f in *.excalidraw; do [ -f "$f" ] && stat -f "%z %m %N" -- "$f"; done; exit 0';
+export const listed = (stdout) => stdout.split("\n").map((l) => l.match(/^(\d+) (\d+) (.+)$/)).filter(Boolean)
+  .map(([, size, mtime, name]) => ({ name, size: Number(size), sum: `${size}:${mtime}`, modified: Number(mtime) * 1000 }));
+
+// f on every item, at most n running at once (reads: after an upgrade every drawing is read again).
+export async function eachAtMost(items, n, f) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) await f(items[next++]); }));
+}

@@ -4,7 +4,8 @@
 // library.js TRASH_DAYS). The panel and the library window both write the index, so every write is compare-and-swap.
 
 import { exec, appHome, home, readTextFile, writeTextFile } from "herdr";
-import { observe, declaredRepos, repoKey, expired, freeName, titleOf, seenTarget, mergeScanned, wordsIn, needsRead, eachAtMost } from "./library.js";
+import { observe, declaredRepos, repoKey, expired, freeName, seenTarget, mergeScanned, needsRead } from "./library.js";
+import { titleOf, wordsIn, shapesIn, eachAtMost, LIST, listed } from "./drawing-files.js";
 import { previewSvg } from "./preview.js";
 import * as fs from "fs/promises";
 
@@ -77,8 +78,7 @@ export function repoOf(folder) {
 // or not Excalidraw's JSON stays listed, marked broken. Gone files lose their entries; trash past its time is removed.
 const READS_AT_ONCE = 6;
 export async function scan(now = Date.now()) {
-  const ls = await exec("sh", ["-c", 'cd "$1" 2>/dev/null && for f in *.excalidraw; do [ -f "$f" ] && stat -f "%z %m %N" -- "$f"; done', "sh", dir()]);
-  const files = ls.stdout.split("\n").map((l) => l.match(/^(\d+) (\d+) (.+)$/)).filter(Boolean).map(([, size, mtime, name]) => ({ name, sum: `${size}:${mtime}`, modified: Number(mtime) * 1000 }));
+  const files = listed((await exec("sh", ["-c", LIST, "sh", dir()])).stdout);
   const { index } = await readIndex();
   const seen = {};
   await eachAtMost(files, READS_AT_ONCE, async ({ name, sum, modified }) => {
@@ -89,7 +89,7 @@ export async function scan(now = Date.now()) {
       const text = await readDrawingText(`${dir()}/${name}`);
       const doc = JSON.parse(text ?? "");
       if (!Array.isArray(doc?.elements)) throw new Error("not an Excalidraw drawing");
-      const shapes = doc.elements.filter((e) => e && !e.isDeleted && !(e.type === "text" && e.containerId)).length;
+      const shapes = shapesIn(doc.elements);
       const declared = (await Promise.all(declaredRepos(doc.appState ?? {}, home()).map(repoOf))).filter(Boolean);
       const entry = observe(prev, { sum, title: titleOf(doc.appState, fallback), nodes: shapes, repos: declared, tags: [], now, modified });
       seen[name] = { ...entry, broken: undefined, words: wordsIn(doc.elements), preview: await preview(name, sum, doc.elements, prev?.preview) };

@@ -1,6 +1,6 @@
 // The library's pure parts: repo keys, the index entries, grouping and search, file names, the trash.
 import { test, expect } from "bun:test";
-import { repoKey, repoName, declaredRepos, observe, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo, titleOf, unseen, seenTarget, mergeScanned } from "./library.js";
+import { repoKey, repoName, declaredRepos, observe, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo, unseen, seenTarget, mergeScanned } from "./library.js";
 
 const DAY = 86400000;
 
@@ -168,7 +168,8 @@ test("mergeScanned: a seen mark written while the scan ran survives it", () => {
 });
 
 // ---- words inside drawings (finder step 5) ----
-import { wordsIn, foundIn, needsRead, WORDS_CAP } from "./library.js";
+import { foundIn, needsRead } from "./library.js";
+import { wordsIn, titleOf, WORDS_CAP, eachAtMost } from "./drawing-files.js";
 
 test("wordsIn: the drawing's text, labels too, deleted ones skipped, spaces collapsed, capped", () => {
   const els = [{ type: "text", text: "Auth\nflow" }, { type: "rectangle" }, { type: "text", text: "  token   refresh ", containerId: "r1" }, { type: "text", text: "gone", isDeleted: true }];
@@ -211,7 +212,6 @@ test("wordsIn reads the text as typed (originalText), not Excalidraw's wrapped c
   expect(wordsIn([{ type: "text", text: "authenticat\nionService", originalText: "authenticationService" }])).toBe("authenticationService");
 });
 
-import { eachAtMost } from "./library.js";
 test("eachAtMost: runs every item, never more than n at once", async () => {
   let now = 0, most = 0;
   const done = [];
