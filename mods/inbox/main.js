@@ -7,11 +7,12 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox } from "./lib.js";
 import { taskOf } from "./task.js"; // shared/task.js
-import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, settings, shared, setShared, nextCommand, focused, notify } from "herdr";
+import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, shared, setShared, nextCommand, focused, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
+import { zoom } from "./window-fit.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -175,7 +176,7 @@ export default class Inbox extends View {
   // This block's own height, measured after every layout pass (fitSpaces adds Spaces' and Ports').
   measured(el) {
     return el.on_size_change((size, cx) => {
-      const h = Math.round(size.height / (settings().zoom ?? 1));
+      const h = Math.round(size.height / zoom());
       if (h !== this.ownH) { this.ownH = h; cx.notify(); }
     });
   }
@@ -269,7 +270,7 @@ export default class Inbox extends View {
         .when(cards.length === 0, (el) => el.child(h_flex().h(EMPTY_H).flex_none().px(10).gap(8).items_center().text_size(12).text_color(t.dim)
           .child(svg("mods/workspace-chrome/circle-check.svg").size(14).flex_none()).child("All caught up")))
         .children(cards.map((a, n) => this.card(t, a, tabs.get(a.tab), pane.get(a.pane), now)
-          .when(n === 0, (el) => el.on_size_change((size, cx) => { const h = Math.round(size.height / (settings().zoom ?? 1)); if (h !== this.cardH) { this.cardH = h; cx.notify(); } })))))
+          .when(n === 0, (el) => el.on_size_change((size, cx) => { const h = Math.round(size.height / zoom()); if (h !== this.cardH) { this.cardH = h; cx.notify(); } })))))
         .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("inbox-list").absolute().inset_0()))) // thin, as Spaces'
       .when(settled.length > 0, (el) => el
         .child(this.foot(t, "inbox-settled", svg("mods/workspace-chrome/archive.svg").size(12), "Settled", settled.length,

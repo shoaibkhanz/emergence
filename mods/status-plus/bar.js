@@ -6,10 +6,10 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, settings, openOverlay, shared, focused, terminals, appHome,
-  nextCommand } from "herdr";
+import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, openOverlay, shared, focused, terminals, appHome, nextCommand } from "herdr";
 import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
 import { ctxDots } from "./ctx-dots.js";
+import { windowSize, zoom } from "./window-fit.js";
 
 const FAST_MS = 5000; // ps, vm_stat, sysctl; the agent's context
 const SLOW_MS = 60000; // df, pmset
@@ -147,7 +147,7 @@ export class Bar {
   }
 
   open(tab) {
-    const h = Math.min(POPUP.height, Math.round(window.viewport_size().height / (settings().zoom ?? 1) * POPUP.share));
+    const h = Math.min(POPUP.height, Math.round(windowSize().height * POPUP.share));
     openOverlay({ mod: "status-plus", kind: "window", key: "status-popup", width: POPUP.width, height: h, props: { popup: true, tab } });
   }
 
@@ -171,7 +171,7 @@ export class Bar {
       .children(s.text ? [div().child(s.text)] : []);
     return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .on_size_change((size, cx) => {
-        const w = Math.round(size.width / (settings().zoom ?? 1));
+        const w = Math.round(size.width / zoom());
         if (w !== this.width) { this.width = w; this.changed(cx); }
       })
       .when(Boolean(space?.machine), (el) => el.child(label("server", space.machine))) // this computer goes without saying

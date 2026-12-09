@@ -4,9 +4,10 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, Editor, ScrollHandle } from "gpui-base";
 import { codeView } from "./code-view.js";
-import { exec, home, focused, spaces, theme, settings, props, layout, run, openOverlay, closeOverlay, readTextFile, nextCommand, shared, setShared } from "herdr";
+import { exec, home, focused, spaces, theme, props, layout, run, openOverlay, closeOverlay, readTextFile, nextCommand, shared, setShared } from "herdr";
 import { holder } from "./keyboard.js";
 import { parseFrontMatter, mergeSkills, pickPlugins, rankSkills, fileKind, parseListing, resolveLink, formatSize } from "./lib.js";
+import { windowSize, centerAt, zoom } from "./window-fit.js";
 
 const ORDER = ["Agents", "Claude", "OpenCode", "Codex", "Project"];
 const MAX = 1048576; // readTextFile's limit
@@ -77,15 +78,15 @@ async function listing(dir) {
 // (a keyed window reopens where it was last dropped). Frameless and as big as its content: the view sets its
 // size, the last hand-dragged size (shared by every copy) else the Bigger/Smaller preset, never past the screen.
 function winSize() {
-  const v = window.viewport_size(), z = settings().zoom ?? 1, vw = v.width / z, vh = v.height / z;
+  const { width: vw, height: vh } = windowSize();
   const [w, h] = shared("skills.wsize") ?? (shared("skills.big") === true ? [vw * 0.94, vh * 0.9] : [760, vh * 0.8]);
   return [Math.max(520, Math.round(Math.min(w, vw))), Math.max(360, Math.round(Math.min(h, vh)))];
 }
 function openWindow(p) {
-  const v = window.viewport_size(), z = settings().zoom ?? 1, [w, h] = winSize(), prev = shared("skills.window");
+  const [w, h] = winSize(), prev = shared("skills.window");
   if (prev) closeOverlay(prev);
   setShared("skills.window", openOverlay({ kind: "window", mod: "skills", frame: "none", props: { role: "window", ...p },
-    at: { x: Math.max(0, Math.round((v.width - w * z) / 2)), y: Math.max(0, Math.round((v.height - h * z) / 2)) } }));
+    at: centerAt({ width: w, height: h }) }));
 }
 
 function chips(t, sources) {
@@ -297,7 +298,7 @@ export default class Skills extends View {
       // Keys are read with the search box focused (↵ is its submit), so a press anywhere in the panel focuses it.
       return v_flex().id("skills").track_focus(this.handle).size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
         .text_color(t.foreground).text_size(13).on_key_down(keys).on_mouse_down("left", () => this.input.focus())
-        .on_size_change((size, cx) => { this.width = size.width / (settings().zoom ?? 1); cx.notify(); })
+        .on_size_change((size, cx) => { this.width = size.width / zoom(); cx.notify(); })
         .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
           .child(div().text_size(13).font_semibold().child("Library"))
           .child(div().text_size(11).text_color(t.dim).child(count))
@@ -313,7 +314,7 @@ export default class Skills extends View {
     }
 
     // A popup sizes to its content (up to mod.json's height), so ask for that height outright.
-    const h = Math.floor((window.viewport_size().height * 0.78) / (settings().zoom ?? 1));
+    const h = Math.floor(windowSize().height * 0.78);
     return v_flex().id("skills").track_focus(this.handle).w_full().h(h).min_h(0).bg(t.surface).text_color(t.foreground)
       .on_key_down(keys)
       .child(h_flex().h(48).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
@@ -394,7 +395,7 @@ export default class Skills extends View {
   }
 
   resizeMove(e, cx) {
-    const r = this.rs, z = settings().zoom ?? 1;
+    const r = this.rs, z = zoom();
     if (!r) return;
     if (r.ax) this.W = Math.max(520, Math.round(r.w + (r.ax * (e.position.x - r.x)) / z));
     if (r.ay) this.H = Math.max(360, Math.round(r.h + (r.ay * (e.position.y - r.y)) / z));

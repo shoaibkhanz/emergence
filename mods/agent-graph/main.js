@@ -5,13 +5,14 @@
 
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, spaces, focused, exec, run, theme, settings, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
+import { agents, terminals, panes, spaces, focused, exec, run, theme, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
 import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests } from "./lib.js";
 import { Detail } from "./detail.js";
 import { holder } from "./keyboard.js";
 import { scan, contexts } from "./subagents.js";
 import { list } from "./list.js";
+import { windowSize, zoom } from "./window-fit.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
 const MAX_FILES = 8; // a sub-agent's edited files listed in its hover
@@ -251,7 +252,7 @@ export default class AgentGraph extends View {
     if (!req) return this.focusAgent(n);
     this.handoff = true; // the dialog takes the keyboard: the side panel mustn't (close's emergence.back)
     this.dismiss();
-    const z = settings().zoom ?? 1, width = Math.max(680, Math.min(1000, Math.round((window.viewport_size().width * 0.9) / z))); // room for Files' list beside a file
+    const width = Math.max(680, Math.min(1000, Math.round(windowSize().width * 0.9))); // room for Files' list beside a file
     openOverlay({ mod: "agent-graph", kind: "window", key: "agent-details", width, height: 0.9, props: { detail: req, owner: n.owner, ownerName: owners.find((i) => i.id === n.owner)?.name ?? null, name: n.name, sub: n.sub, panel: this.panel } });
   }
 
@@ -333,7 +334,7 @@ export default class AgentGraph extends View {
   render(cx) {
     if (this.detail) return this.detail.render(cx);
     const t = theme();
-    this.Z = Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
+    this.Z = zoom();
     if (this.raw) this.size = { width: this.raw.width / this.Z, height: this.raw.height / this.Z };
     const shown = this.shown();
     const opening = shown && !this.wasShown; // a popup's first render, or a hidden panel shown again
@@ -369,7 +370,7 @@ export default class AgentGraph extends View {
     const root = this.panel
       ? v_flex().size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
         .on_mouse_down("left", () => this.h.focus())
-      : v_flex().w_full().h(window.viewport_size().height * 0.88 / this.Z).bg(t.surface);
+      : v_flex().w_full().h(windowSize().height * 0.88).bg(t.surface);
     return root.id("ag-root").text_size(13).text_color(t.foreground)
       .track_focus(this.h)
       .on_key_down((e, cx) => {

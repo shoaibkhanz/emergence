@@ -7,7 +7,7 @@
 // them, optionally tagged Nit · Minor · Major · Question · Statement.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, TextareaState, ScrollHandle } from "gpui-base";
-import { focused, panes, spaces, theme, settings, props, shared, setShared, openOverlay, closeOverlay, run, layout, nextCommand } from "herdr";
+import { focused, panes, spaces, theme, props, shared, setShared, openOverlay, closeOverlay, run, layout, nextCommand } from "herdr";
 import { holder } from "./keyboard.js";
 import { findForge } from "./find-forge.js";
 import { parseDiff, fileTree, TABS, isTab, tabArrows, settle } from "./lib.js";
@@ -23,6 +23,7 @@ import { changesView } from "./changes-view.js";
 import { logView } from "./log-view.js";
 import { askHealth } from "./health.js";
 import { markFiles } from "./viewed.js";
+import { fitWindow, centerAt, zoom } from "./window-fit.js";
 
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
 const CLEAR_MS = 1000; // how long after the panel takes a git.tab it's cleared: shared() can be a few draws behind (takeRequests)
@@ -32,14 +33,14 @@ const CLEAR_MS = 1000; // how long after the panel takes a git.tab it's cleared:
 // One that `mod.open` put up (mod.json, Herdr-centred, so it would jump while resized) hands over to this at once.
 // start: the tab it starts on, with Changes' worktree, from the panel (a shared value could still be an earlier one).
 function winSize() {
-  const v = window.viewport_size(), z = settings().zoom ?? 1, [w, h] = shared("pr-review.wsize") ?? [Infinity, Infinity];
-  return [Math.max(640, Math.min(w, Math.round((v.width * 0.94) / z))), Math.max(420, Math.min(h, Math.round((v.height * 0.9) / z)))];
+  const [w, h] = shared("pr-review.wsize") ?? [Infinity, Infinity], fit = fitWindow({ width: w, height: h }, { width: 0.94, height: 0.9 });
+  return [Math.max(640, fit.width), Math.max(420, fit.height)];
 }
 function openWindow(start) {
-  const v = window.viewport_size(), z = settings().zoom ?? 1, [w, h] = winSize();
+  const [w, h] = winSize();
   const prev = shared("pr-review.window");
   if (prev) closeOverlay(prev);
-  setShared("pr-review.window", openOverlay({ kind: "window", mod: "pr-review", frame: "none", props: { placed: true, ...start }, at: { x: Math.round((v.width - w * z) / 2), y: Math.round((v.height - h * z) / 2) } }));
+  setShared("pr-review.window", openOverlay({ kind: "window", mod: "pr-review", frame: "none", props: { placed: true, ...start }, at: centerAt({ width: w, height: h }) }));
 }
 
 export default class PrReview extends View {
@@ -639,7 +640,7 @@ export default class PrReview extends View {
     if (this.shown()) this.follow(cx);
     else this.stale = true;
     const t = theme();
-    this.zoom = settings().zoom ?? 1;
+    this.zoom = zoom();
     if (!this.panel) this.width = this.W;
     this.narrow = this.panel && (this.width ?? NARROW) < NARROW;
     this.diffStays();

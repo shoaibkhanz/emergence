@@ -7,7 +7,7 @@
 // booked the end of), loaded (when this began), and answers, conflicts and reading (see startRead).
 import { div, svg, image } from "gpui-kit";
 import { h_flex, Popup } from "gpui-base";
-import { agents, exec, home, layout, panes, settings, shared, spaces } from "herdr";
+import { agents, exec, home, layout, panes, shared, spaces } from "herdr";
 import { cardParts, unreadParts, readHover, readArgs } from "./git-hover.js";
 import { isMergeCheck } from "./git-read.js";
 import { sidebarHidden } from "./keyboard.js";
@@ -16,6 +16,7 @@ import { card } from "./card.js";
 import { spaceParts, busiest } from "./space-card.js";
 import { hoverKey, cardKeyOf, isOutside, hasRoom, agentIn, CARD_GAP } from "./lib.js";
 import { taskOf } from "./task.js"; // shared/task.js
+import { windowSize } from "./window-fit.js";
 
 export const READ_AFTER = 50, OPEN_AFTER = 250; // how long the pointer has been on the row (ms): the read starts almost at once, and the card opens at OPEN_AFTER or when the answer is in, whichever is later
 export const KEEP = 10000; // how long an answer is used, a failed one too (ms)
@@ -53,7 +54,7 @@ const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(
 // isn't running one of these.
 function roomBeside() {
   try {
-    return hasRoom(globalThis.window.viewport_size().width / (settings().zoom ?? 1), find(layout(), "sidebar")?.size?.px);
+    return hasRoom(windowSize().width, find(layout(), "sidebar")?.size?.px);
   } catch { return true; } // Herdr can't say: the card mustn't go missing for that, nor a draw fail
 }
 

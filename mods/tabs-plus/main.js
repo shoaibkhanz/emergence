@@ -1,11 +1,12 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, machines, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, agents, terminals, focused, exec, appHome, keys, setAgentOrder, notify } from "herdr";
+import { spaces, panes, machines, run, openOverlay, theme, window, shared, setShared, layout, nextCommand, agents, terminals, focused, exec, appHome, keys, setAgentOrder, notify } from "herdr";
 import { panelOnSwitch, sidebarState, openWidth, needsLabel, gitKey, fullSize } from "./lib.js";
 import { glyphs } from "./glyphs.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 import { isFolded, withFold } from "./fold.js";
 import { OVER, overSignal } from "./keyboard-lib.js";
+import { windowSize, zoom } from "./window-fit.js";
 
 // Herdr's tab bar plus the Emergence panels beside Files.
 // [layout block id in panel-body, label, icon, default panel width px]; a button's tooltip names its key from keys.json
@@ -40,7 +41,7 @@ function find(node, id) {
 // (`window` here is herdr's; the size is GPUI's.)
 function maxPanel() {
   const s = find(layout(), "sidebar"), side = !s || s.hidden ? 0 : s.size?.px ?? 0;
-  return Math.round(globalThis.window.viewport_size().width / (settings().zoom ?? 1)) - side - 25 - 200;
+  return Math.round(windowSize().width) - side - 25 - 200;
 }
 
 // The keyboard back to the pane it came from (focused() keeps reporting it while a mod holds it). Also the panels'
@@ -244,7 +245,7 @@ export default class Tabs extends View {
       if (from.hid && s?.hidden) showSidebar(null);
       return;
     }
-    const { hide, px } = fullSize({ node: s, saved: shared("sidebar.width"), window: globalThis.window.viewport_size().width, zoom: settings().zoom ?? 1 });
+    const { hide, px } = fullSize({ node: s, saved: shared("sidebar.width"), width: windowSize().width });
     this.wideFrom = { px: panel.size?.px ?? 860, hid: hide };
     if (hide) hideSidebar();
     run("layout.resize", { id: "panel", px });
@@ -423,7 +424,7 @@ export default class Tabs extends View {
     this.keepOrder(side === "hidden");
     // A dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
-      ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
+      ? Math.max(10, (root.traffic_lights[0] + 64) / zoom() - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const blocks = new Set((body?.children ?? []).map(c => c.id));
