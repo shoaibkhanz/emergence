@@ -7,8 +7,8 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder, readTextFile, notify } from "herdr";
-import { search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen } from "./library.js";
+import { props, closeOverlay, openOverlay, theme, panes, spaces, focused, watchFolder, home, setShared, pickFolder, readTextFile, notify, exec } from "herdr";
+import { search, repoName, freeName, ago, knownRepos, toggleRepo, trashRows, when, unseen, needPicture } from "./library.js";
 import { listRows, drawingRows, tabCounts, step, openName, chosen, nextAfter, rowKey, rowSize, rowIndex } from "./library-list.js";
 import { drawingPane, trashPane } from "./library-pane.js";
 import { isExportKey } from "./export-menu.js";
@@ -16,6 +16,8 @@ import { dir, scan, readIndex, setEntry, trash, restore, deleteForever, duplicat
 import { showInPanel, openWindow } from "./open.js";
 
 const ROW = 28, LIST_W = 356;
+
+const PICTURES_AT_MOST = 30; // drawn after a scan (about a second each, through Quick Look): the newest first
 
 export class LibraryView {
   // exporter: main.js fileExporter ({ sizes(path), save(path, kind, { look, copy }) }), so exports match the panel's
@@ -44,6 +46,7 @@ export class LibraryView {
       const pane = panes().find((x) => x.pane === focused()?.pane && x.cwd) ?? panes().find((x) => x.cwd);
       this.repo = await repoOf(pane?.cwd).catch(() => null);
       try { this.take(await scan()); } catch (e) { this.error = String(e?.message ?? e); }
+      cx.spawn((cx) => this.drawPictures(cx));
       if (this.repo && tabCounts(this.entries ?? [], [], this.repo.key).repo > 0) this.tab = "repo"; // only when it has some
       await this.readOpen();
       cx.notify();
@@ -55,7 +58,9 @@ export class LibraryView {
       cx.notify();
       for (;;) { // the folder changed (an agent, the canvas, another copy): read the index again
         const changed = await watchFolder(dir());
-        try { this.take(changed.some((f) => f.endsWith(".excalidraw")) ? await scan() : (await readIndex()).index); } catch { /* keep what's shown */ }
+        const drawings = changed.some((f) => f.endsWith(".excalidraw"));
+        try { this.take(drawings ? await scan() : (await readIndex()).index); } catch { /* keep what's shown */ }
+        if (drawings) cx.spawn((cx) => this.drawPictures(cx));
         await this.readOpen();
         cx.notify();
       }
@@ -94,6 +99,22 @@ export class LibraryView {
       cx.notify();
     });
     return null;
+  }
+  // After a scan: the real picture of each drawing that has none for its version (needPicture), one at a time, so ⌘E's
+  // preview shows every drawing, not only the ones selected here. One run at a time; it stops with the window (cx).
+  async drawPictures(cx) {
+    if (this.drawing || !this.exporter?.preview) return;
+    this.drawing = true;
+    try {
+      const ls = await exec("ls", ["-1", `${dir()}/.previews`]).catch(() => null);
+      for (const r of needPicture(this.entries, ls?.code === 0 ? ls.stdout.split("\n") : [], PICTURES_AT_MOST)) {
+        const key = `${r.name}|${r.sum}`;
+        if (this.real.has(key)) continue; // selected meanwhile: realPreview has it
+        this.real.set(key, "pending");
+        try { this.real.set(key, (await this.exporter.preview(`${dir()}/${r.name}`, r.sum)) ?? "failed"); } catch { this.real.set(key, "failed"); }
+        cx.notify();
+      }
+    } finally { this.drawing = false; }
   }
   // Export… (⌥⌘E, as on the canvas; ⌘E is Jump): the pane shows the Export menu for this drawing, its PNG size worked out from the file first.
   openExport(row, cx) {
