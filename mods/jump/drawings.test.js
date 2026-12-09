@@ -43,3 +43,27 @@ test("parseIndex: an entry with no time (or not a number) gets 0, and long title
   const got = parseIndex(index({ "seen.excalidraw": { seenSum: "1:2" }, "odd.excalidraw": E({ modified: "x" }), "big.excalidraw": E({ title: "t".repeat(5000), words: "w".repeat(5000), modified: 2 }) }), D);
   expect(got.drawings.map((d) => [d.name, d.modified, d.title.length, d.words.length])).toEqual([["big.excalidraw", 2, 120, 400], ["seen.excalidraw", 0, 4, 0], ["odd.excalidraw", 0, 1, 0]]);
 });
+
+import { pngOf, pngSize } from "./drawings.js";
+test("pngOf: the drawings window's real preview for this version of the drawing, from a listing of .previews", () => {
+  const names = ["pay-1-2.svg", "pay-1-2-121212.png", "pay-9-9-121212.png", "payments-1-2-121212.png", "other-1-2-fff.png"];
+  expect(pngOf(names, { name: "pay.excalidraw", sum: "1:2" })).toBe("data/excalidraw/.previews/pay-1-2-121212.png");
+  expect(pngOf(names, { name: "pay.excalidraw", sum: "3:4" })).toBeNull();
+  expect(pngOf(names, { name: "pay.excalidraw", sum: null })).toBeNull();
+  expect(pngOf(["../x-1-2-a.png"], { name: "x.excalidraw", sum: "1:2" })).toBeNull();
+});
+
+test("pngSize: width and height from a PNG's first 24 bytes (od's numbers); anything else null", () => {
+  const head = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 128, 0, 0, 1, 104];
+  expect(pngSize(head.join(" "))).toEqual({ width: 640, height: 360 });
+  expect(pngSize("1 2 3")).toBeNull();
+  expect(pngSize(head.map((b, i) => (i === 1 ? 0 : b)).join(" "))).toBeNull();
+});
+
+test("pngOf: 'pay' never takes 'pay-1''s picture, and an index sum that isn't Excalidraw's size:mtime is dropped", () => {
+  expect(pngOf(["pay-1-2-3-000000.png"], { name: "pay.excalidraw", sum: "1:2" })).toBeNull();
+  expect(pngOf(["pay-1-2-3-000000.png"], { name: "pay-1.excalidraw", sum: "2:3" })).toBe("data/excalidraw/.previews/pay-1-2-3-000000.png");
+  expect(pngOf(["pay-1-2-x/y.png"], { name: "pay.excalidraw", sum: "1:2" })).toBeNull();
+  const got = parseIndex(index({ "a.excalidraw": E({ sum: 12 }), "b.excalidraw": E({ sum: "1:2:3" }), "c.excalidraw": E({ sum: "5:6" }) }), D);
+  expect(Object.fromEntries(got.drawings.map((d) => [d.name, d.sum]))).toEqual({ "a.excalidraw": null, "b.excalidraw": null, "c.excalidraw": "5:6" });
+});

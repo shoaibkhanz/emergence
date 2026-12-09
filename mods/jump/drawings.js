@@ -16,7 +16,7 @@ export function parseIndex(text, dir) {
   const drawings = Object.entries(files)
     .filter(([name, e]) => NAME.test(name) && e && typeof e === "object" && e.deleted == null && !e.broken)
     .map(([name, e]) => ({ name, file: `${dir}/${name}`, title: (typeof e.title === "string" && e.title ? e.title : name.slice(0, -11)).slice(0, TITLE_CAP),
-      words: typeof e.words === "string" ? e.words.slice(0, WORDS_CAP) : "", nodes: Number(e.nodes) || 0, modified: when(e), sum: e.sum ?? null,
+      words: typeof e.words === "string" ? e.words.slice(0, WORDS_CAP) : "", nodes: Number(e.nodes) || 0, modified: when(e), sum: typeof e.sum === "string" && /^\d+:\d+$/.test(e.sum) ? e.sum : null,
       sketch: typeof e.preview === "string" && SKETCH.test(e.preview) ? `data/excalidraw/${e.preview}` : null })) // image() reads from the app home
     .sort((a, b) => b.modified - a.modified);
   return { drawings, words: Object.values(files).some((e) => typeof e?.words === "string") };
@@ -49,4 +49,22 @@ export function matchDrawings(drawings, typed) {
     if (inside) tiers[4].push({ drawing, lit: [], found: around(drawing.words, Math.min(...inside.lit)) });
   }
   return tiers.flat();
+}
+
+// The drawings window's real preview of this version (Excalidraw's exporter.preview: .previews/<base>-<sum>-<bg>.png,
+// made the first time the window shows it), from one listing of .previews -> its app-home path, or null (the sketch).
+export function pngOf(names, { name, sum }) {
+  if (!sum) return null;
+  const lead = `${name.slice(0, -".excalidraw".length)}-${sum.replace(":", "-")}-`;
+  const hit = names.find((n) => n.startsWith(lead) && /^[^-/\\\0][^/\\\0]*\.png$/.test(n) && !n.slice(lead.length, -4).includes("-"));
+  return hit ? `data/excalidraw/.previews/${hit}` : null;
+}
+
+// A PNG's size from its first 24 bytes, as `od -An -tu1` prints them (the IHDR chunk) -> { width, height } | null.
+export function pngSize(od) {
+  const b = od.trim().split(/\s+/).map(Number);
+  if (b.length < 24 || b[1] !== 80 || b[2] !== 78 || b[3] !== 71) return null;
+  const at = (i) => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+  const width = at(16), height = at(20);
+  return width > 0 && height > 0 ? { width, height } : null;
 }
