@@ -103,8 +103,10 @@ export class LibraryView {
   // After a scan: the real picture of each drawing that has none for its version (needPicture), one at a time, so ⌘E's
   // preview shows every drawing, not only the ones selected here. One run at a time; it stops with the window (cx).
   async drawPictures(cx) {
-    if (this.drawing || !this.exporter?.preview) return;
+    if (!this.exporter?.preview) return;
+    if (this.drawing) { this.again = true; return; } // a scan mid-run: one more run after this one, from its versions
     this.drawing = true;
+    this.again = false;
     try {
       const ls = await exec("ls", ["-1", `${dir()}/.previews`]).catch(() => null);
       for (const r of needPicture(this.entries, ls?.code === 0 ? ls.stdout.split("\n") : [], PICTURES_AT_MOST)) {
@@ -114,7 +116,10 @@ export class LibraryView {
         try { this.real.set(key, (await this.exporter.preview(`${dir()}/${r.name}`, r.sum)) ?? "failed"); } catch { this.real.set(key, "failed"); }
         cx.notify();
       }
-    } finally { this.drawing = false; }
+    } finally {
+      this.drawing = false;
+      if (this.again) cx.spawn((cx) => this.drawPictures(cx));
+    }
   }
   // Export… (⌥⌘E, as on the canvas; ⌘E is Jump): the pane shows the Export menu for this drawing, its PNG size worked out from the file first.
   openExport(row, cx) {

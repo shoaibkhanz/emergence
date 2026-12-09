@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { listed, shapesIn, LIST } from "./drawing-files.js";
+import { listed, shapesIn, LIST, atVersion } from "./drawing-files.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,4 +24,13 @@ test.skipIf(process.platform !== "darwin")("LIST: exits 0 with nothing for an em
   writeFileSync(join(dir, "notes.txt"), "x");
   const one = run(dir);
   expect([one.exitCode, listed(one.stdout.toString()).map((f) => [f.name, f.size])]).toEqual([0, [["a b.excalidraw", 5]]]);
+});
+
+test.skipIf(process.platform !== "darwin")("atVersion: true only while the file is still that size:mtime (a picture is drawn for the version asked, never a newer one under its name)", async () => {
+  const { mkdtempSync, writeFileSync, statSync } = await import("node:fs");
+  const d = mkdtempSync(`${process.env.TMPDIR ?? "/tmp"}/at-version-`), f = `${d}/a.excalidraw`;
+  writeFileSync(f, "{}");
+  const st = statSync(f), sum = `${st.size}:${Math.floor(st.mtimeMs / 1000)}`;
+  const exec = async (cmd, args) => { const p = Bun.spawnSync([cmd, ...args]); return { code: p.exitCode, stdout: p.stdout.toString() }; };
+  expect([await atVersion(exec, f, sum), await atVersion(exec, f, "1:2"), await atVersion(exec, `${d}/gone.excalidraw`, sum)]).toEqual([true, false, false]);
 });

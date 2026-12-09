@@ -36,6 +36,7 @@ import { DIR as HANDOFF_DIR, OPEN as HANDOFF_OPEN, requestedFile, openRecord, pr
 import { layout as herdrLayout, checking as herdrChecking } from "herdr";
 import { openWindow, panelShown } from "./open.js";
 import { exec as herdrExec } from "herdr"; // herdr-mods: export.js's IO
+import { atVersion } from "./drawing-files.js"; // herdr-mods: a picture only for the version asked
 import { saveExport, boxOf, groundPaths, pickScope, pngSize } from "./export.js"; // herdr-mods: SVG and PNG export
 import { menuModel, exportMenu, isExportKey } from "./export-menu.js"; // herdr-mods: the Export menu
 import { pathScale, pointerScale } from "./coords.js"; // herdr-mods: shapes in logical px, as Herdr zooms them
@@ -4593,6 +4594,7 @@ const fileExporter = {
     const name = previewName(base, sum, plan.look.background), file = `.previews/${name}`;
     const { width, height } = boxOf(plan.items), px = pngSize(width, height, 640);
     if ((await herdrExec("test", ["-e", `${folder}/${file}`])).code !== 0) {
+      if (!(await atVersion(herdrExec, path, sum))) return null; // changed since its scan: the next scan draws the new version
       const ls = await herdrExec("ls", ["-1", `${folder}/.previews`]); // this drawing's older pictures go, never untitled-2's
       const old = ls.code === 0 ? stalePreviews(ls.stdout.split("\n"), base, name) : [];
       if (old.length) await herdrExec("rm", ["-f", "--", ...old.map((n) => `${folder}/.previews/${n}`)]);
