@@ -66,6 +66,9 @@ up() {
   cp -R "$here/dev/demo/driver" "$C/mods/demo-driver" && ln -s "$C/mods/demo-driver" "$H/mods/demo-driver"
   safe python3 "$here/dev/demo/world.py" "$D" > "$D/places.json" || exit 1
   mkdir -p "$H/data/excalidraw"
+  for f in product-search tax-rounding rate-limits; do # older first, so the drawings window has a few by date
+    safe python3 "$C/skills/herdr-excalidraw/dot2excalidraw.py" "$D/$f.dot" -o "$H/data/excalidraw/$f.excalidraw" >/dev/null
+  done
   safe python3 "$C/skills/herdr-excalidraw/dot2excalidraw.py" "$D/checkout.dot" -o "$H/data/excalidraw/checkout.excalidraw" --open >/dev/null
   echo '{"frame.welcomed": "finished", "welcome.shown": true, "workspace.panels": ["files"]}' > "$H/shared.json" # no welcome over every picture
   echo '{"zoom": 1.2, "appearance": "dark"}' > "$H/settings.json"
@@ -83,6 +86,7 @@ up() {
 }
 
 shot() { safe herdr-app shot "$D/shots/$1.png" >/dev/null; }
+shots() { shot "$1"; sleep 1.5; shot "$1"; sleep 1.5; shot "$1"; } # the last shot shows what the first asked to draw
 panel() { h layout.show --id panel; h layout.resize --id panel --px "$2"; h layout.select --stack panel-body --child "$1"; nap "${3:-5}"; }
 details() { # details <tab>: the sub-agent's dialog
   drive "[[\"open\",{\"mod\":\"agent-graph\",\"kind\":\"window\",\"key\":\"agent-details\",\"width\":1000,\"height\":0.9,\"props\":{\"detail\":{\"session\":\"$(place session)\",\"harness\":\"claude\",\"top\":\"$(place checkout)\",\"id\":\"demoaddr02\"},\"owner\":\"$(term acme-shop-checkout)\",\"ownerName\":\"Checkout flow redesign\",\"name\":\"Add address validation\",\"sub\":null,\"panel\":false,\"tab\":\"$1\"}}]]"
@@ -101,6 +105,13 @@ shoot() {
   for v in "" "needs you"; do
     drive "[[\"shared\",\"demo.jump\",\"$v\"]]"; sleep 0.5; h mod.open --name jump; nap 3; shot "jump${v:+-needs-you}"; h mod.open --name jump; sleep 1
   done
+  # The drawings window, once its pictures are drawn (it draws them after a scan), then Jump's c: and d:. A window the
+  # demo's Herdr updates behind other windows isn't painted until something else draws, so each is shot three times.
+  h mod.open --name excalidraw; nap 25; shots drawings; h mod.open --name excalidraw; sleep 1
+  for v in "c: " "d: retry"; do
+    drive "[[\"shared\",\"demo.jump\",\"$v\"]]"; sleep 0.5; h mod.open --name jump; nap 8; shots "jump-${v%%:*}"; h mod.open --name jump; sleep 1
+  done
+  drive '[["shared","demo.jump",null]]'
   h mod.open --name emergence-settings; nap 2.5; shot settings; h mod.open --name emergence-settings; sleep 1
   h layout.switch --name main; sleep 1.5; h layout.switch --name emergence; nap 6 # so the cursor starts on the checkout worktree
   for v in cpu mem disk; do
@@ -119,7 +130,7 @@ shoot() {
   for v in overview compare output harnesses skills rhythm; do drive "[[\"shared\",\"demo.usage\",\"$v\"]]"; panel usage 1020; shot "usage-$v"; done
   drive '[["shared","demo.usage",null]]'
   panel skills 1020; shot library
-  panel excalidraw 1020 6; shot excalidraw
+  panel excalidraw 1020 6; shots excalidraw
   drive "[[\"shared\",\"pr-review.open\",{\"repo\":\"$(place checkout)\",\"machine\":null,\"number\":42,\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot prs
   drive "[[\"shared\",\"git.tab\",{\"tab\":\"log\",\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot git-log
   h layout.hide --id panel; h app.zoom_in; h app.zoom_in; sleep 1

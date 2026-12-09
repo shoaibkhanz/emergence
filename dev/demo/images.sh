@@ -13,6 +13,10 @@ cut details-steps 2380x1240+410+140 subagent-steps
 cut details-files 2380x1240+410+140 subagent-files
 cut jump 2092x1372+610+326 jump
 cut jump-needs-you 2092x620+610+326 jump-needs-you # the box, the two rows and the preview's lines
+# c: and d: (measured 2026-12-09, when the dialog sat at 545,307): the rows and the preview's top, not the empty rest.
+cut jump-c 2094x830+555+317 jump-commits
+cut jump-d 2094x740+555+317 jump-drawings
+cut drawings 1609x1513+798+246 drawings 1100
 cut settings 1324x1420+938+291 settings 900
 cut side 3200x1500+0+0 side 2000
 for v in cpu mem disk; do cut "system-$v" 1324x1516+938+243 "system-$v" 900; done
@@ -20,7 +24,7 @@ cut context 1324x657+938+672 context 900
 # At 100%: 2 px each.
 for v in overview compare output harnesses skills rhythm; do cut "usage-$v" 2040x1826+1144+100 "usage-$v" 1400; done
 cut library 2040x1240+1144+100 library
-cut excalidraw 2040x1826+1144+100 excalidraw
+cut excalidraw 2040x1786+1144+100 excalidraw # above the "Updated to" note
 cut prs 2664x1700+536+84 prs 2000
 # The Git log's panel alone, down to its last commit (the rest of the panel is empty).
 cut git-log 2186x790+990+112 git-log 2000
