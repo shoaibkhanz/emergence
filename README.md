@@ -114,7 +114,8 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
   pick. In a bigger repo, "Older commits" lists the rest the same way (faster with [fzf](#install)). `d:` searches
   drawings by title, then the words inside, new ones too (an agent's, before the drawings window has seen it), and ↵
   opens one in the Excalidraw panel. With no prefix, you search sessions, spaces and worktrees, and the best 3 commits
-  and drawings follow them; a drawing's preview is its picture.
+  and drawings follow them; a drawing's preview is its picture. One an agent just made or changed gets its picture in
+  a second or two, once the Excalidraw panel has shown since Herdr started; before that you see its outline.
 - **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `⌘↵` opens a commit or drawing in a window, `⌘O` opens a commit on
   GitHub or GitLab, `ctrl-y` copies a commit's ID, a session's branch or a drawing's path, `ctrl-r` brings back your
   last search.
