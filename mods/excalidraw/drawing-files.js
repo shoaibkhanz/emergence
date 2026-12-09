@@ -21,6 +21,12 @@ export const listed = (stdout) => stdout.split("\n").map((l) => l.match(/^(\d+) 
   .map(([, size, mtime, name]) => ({ name, size: Number(size), sum: `${size}:${mtime}`, modified: Number(mtime) * 1000 }));
 
 // f on every item, at most n running at once (reads: after an upgrade every drawing is read again).
+// Is the drawing at path still the version sum (store's size:mtime)? Checked just before drawing its picture, so a picture
+// made from newer content is never saved under an older version's name.
+export const atVersion = async (exec, path, sum) => {
+  const st = await exec("stat", ["-f", "%z:%m", path]).catch(() => null);
+  return st?.code === 0 && st.stdout.trim() === sum;
+};
 export async function eachAtMost(items, n, f) {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) await f(items[next++]); }));

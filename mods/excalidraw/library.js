@@ -3,6 +3,7 @@
 // title, repos, tags, pinned, who made it, and when it was made and changed. A drawing may declare its repos itself
 // (appState.herdr_repos = "~/code/a,~/code/b"); those are merged in on every change, never removed. Nothing expires but
 // deleted drawings: they sit in .trash/ for TRASH_DAYS.
+import { previewOf } from "./handoff.js";
 
 export const TRASH_DAYS = 30;
 const DAY = 86400000;
@@ -75,6 +76,12 @@ export function foundIn(e, query) {
   const from = Math.max(0, at - AROUND), to = Math.min(w.length, at + q.length + AROUND);
   return `${from > 0 ? "…" : ""}${w.slice(from, to).trim()}${to < w.length ? "…" : ""}`;
 }
+
+// The drawings the window draws a real picture of after a scan, one at a time (so ⌘E's preview has it too, not only
+// the ones selected here): the newest `most` with none for their version, from one listing of .previews (names).
+export const needPicture = (entries, names, most) => entries
+  .filter((e) => e.deleted == null && !e.broken && e.sum && !previewOf(names, e.name.slice(0, -".excalidraw".length), e.sum))
+  .sort((a, b) => when(b) - when(a)).slice(0, most);
 
 // scan reads a drawing again when it's new or changed, or its entry is missing a preview or words (from before them).
 export const needsRead = (prev, sum) => !prev || prev.sum !== sum || prev.preview === undefined || prev.words === undefined;

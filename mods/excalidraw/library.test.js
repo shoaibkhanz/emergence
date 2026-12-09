@@ -218,3 +218,13 @@ test("eachAtMost: runs every item, never more than n at once", async () => {
   await eachAtMost([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 3, async (x) => { now++; most = Math.max(most, now); await new Promise((r) => setTimeout(r, 1)); done.push(x); now--; });
   expect([most, done.sort((a, b) => a - b)]).toEqual([3, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]);
 });
+
+import { needPicture } from "./library.js";
+test("needPicture: after a scan, the newest drawings with no real picture for their version, at most n; trashed and broken ones skipped", () => {
+  const e = (name, o) => ({ name, sum: "1:2", modified: 1, ...o });
+  const entries = [e("old.excalidraw", { modified: 1 }), e("new.excalidraw", { modified: 9 }), e("done.excalidraw", { modified: 5 }), e("edited.excalidraw", { sum: "3:4", modified: 7 }),
+    e("bin.excalidraw", { deleted: 3 }), e("bad.excalidraw", { broken: "x" }), e("nosum.excalidraw", { sum: undefined })];
+  const names = ["done-1-2-121212.png", "edited-1-2-121212.png", "edited-1-2.svg"];
+  expect(needPicture(entries, names, 10).map((x) => x.name)).toEqual(["new.excalidraw", "edited.excalidraw", "old.excalidraw"]);
+  expect(needPicture(entries, names, 2).map((x) => x.name)).toEqual(["new.excalidraw", "edited.excalidraw"]);
+});
