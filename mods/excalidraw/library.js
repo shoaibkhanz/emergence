@@ -40,8 +40,6 @@ export function observe(prev, { sum, title, nodes, repos = [], tags = [], now, m
 
 // An agent (or anyone but the person) changed it since the person last saw it.
 export const unseen = (e) => typeof e.sum === "string" && e.seenSum !== undefined && e.sum !== e.seenSum;
-// A drawing's own title (appState.herdr_title), else the file's name.
-export const titleOf = (appState, fallback) => (typeof appState?.herdr_title === "string" && appState.herdr_title.trim() ? appState.herdr_title.trim().slice(0, 120) : fallback);
 // A drawing path -> its name in the drawings folder `dir` (seen marks are kept only there); null for anything else.
 export function seenTarget(path, dir) {
   const strip = (p) => String(p ?? "").replace(/^\/private(?=\/)/, "");
@@ -67,18 +65,6 @@ export function search(entries, query) {
   const rank = (e) => (e.title.toLowerCase().includes(q) ? 0 : e.tags.some((t) => t.toLowerCase().includes(q)) ? 1 : e.repos.some((r) => String(r.key).toLowerCase().includes(q)) ? 2
     : (e.words ?? "").toLowerCase().includes(q) ? 3 : -1);
   return entries.map((e) => [e, rank(e)]).filter(([, r]) => r >= 0).sort((a, b) => a[1] - b[1] || when(b[0]) - when(a[0])).map(([e]) => e);
-}
-
-// A drawing's words, for search: its text and labels as typed (not the wrapped copy), in drawing order, " · " between,
-// at most WORDS_CAP characters: index.json holds every drawing's and Herdr reads and writes at most 1 MiB.
-export const WORDS_CAP = 400;
-export const wordsIn = (elements) => elements.filter((e) => e?.type === "text" && !e.isDeleted && typeof (e.originalText ?? e.text) === "string")
-  .map((e) => (e.originalText ?? e.text).replace(/\s+/g, " ").trim()).filter(Boolean).join(" · ").slice(0, WORDS_CAP);
-
-// f on every item, at most n running at once (scan's reads: after an upgrade every drawing is read again).
-export async function eachAtMost(items, n, f) {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) await f(items[next++]); }));
 }
 
 // The words around a search's match, for the row under the title; null when the title already shows the match.

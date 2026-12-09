@@ -1,6 +1,7 @@
 // Jump drawn with stand-ins for Herdr's modules (mods/stand-ins.js), to see what ↵ on the new-worktree row asks Herdr
 // for: its dialog creates a branch it's given at once.
 import { test, expect, beforeEach } from "bun:test";
+import { LIST } from "./drawing-files.js";
 import { dirname, join } from "node:path";
 import { stand, colors } from "../stand-ins.js";
 import { programsRun } from "../../shared/hostile-repo.js";
@@ -171,7 +172,7 @@ const sub = (args) => { let i = 0; while (args[i].startsWith("-")) i += args[i] 
 // Jump open on `text`, with the focused pane in `cwd`. Git answers only when release() is called; reads counts the
 // `git log`s. layout: Herdr's layout (null: none).
 // remote: origin's address (null: no origin). older: answers older.js's calls (sh, for-each-ref, an ID's lookup), maybe as a promise; sleeps: cx.sleep resolves.
-const isOlder = (cmd, args) => cmd === "sh" || args.includes("for-each-ref") || args.includes("--git-common-dir") || args.includes("-1") || args.some((a) => a.endsWith("^{commit}"));
+const isOlder = (cmd, args) => (cmd === "sh" && args[1] !== LIST) || args.includes("for-each-ref") || args.includes("--git-common-dir") || args.includes("-1") || args.some((a) => a.endsWith("^{commit}"));
 function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved, tabPanes, older = () => ({ code: 1, stdout: "" }), sleeps = false, remote = null } = {}) {
   const writes = [], runs = [], waiting = [], asked = [], olderCalls = [];
   let reads = 0, open = false;
@@ -585,9 +586,12 @@ const DDIR = "/app/data/excalidraw";
 const drawingsIndex = (files) => JSON.stringify({ v: 1, files });
 const DE = (title, o = {}) => ({ title, nodes: 4, sum: "1:2", preview: ".previews/a-1-2.svg", repos: [], tags: [], modified: 1, words: "", ...o });
 const EXC_PANEL = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "prs", children: [{ id: "excalidraw" }] }] }] };
-function withDrawings(text, { index = drawingsIndex({ "pay.excalidraw": DE("Payments", { words: "retry the webhook" }), "chk.excalidraw": DE("Checkout flow", { modified: 2 }) }), layout = null } = {}) {
-  const c = withCommits(text, { layout }), reads = [], wrote = [];
-  Object.assign(stand.herdr, { appHome: () => "/app", readTextFile: async (p) => { reads.push(p); return index; }, writeTextFile: async (p, t) => { wrote.push([p, t]); },
+// folder: the drawings folder's stat lines (null: it can't be listed, so the index as it is); files: drawings' text by name.
+function withDrawings(text, { index = drawingsIndex({ "pay.excalidraw": DE("Payments", { words: "retry the webhook" }), "chk.excalidraw": DE("Checkout flow", { modified: 2 }) }), layout = null, folder = null, files = {} } = {}) {
+  const c = withCommits(text, { layout }), reads = [], wrote = [], exec0 = stand.herdr.exec;
+  Object.assign(stand.herdr, { appHome: () => "/app", writeTextFile: async (p, t) => { wrote.push([p, t]); },
+    readTextFile: async (p) => { reads.push(p); return p.endsWith("/index.json") ? index : files[p.slice(DDIR.length + 1)] ?? null; },
+    exec: (cmd, args, o) => (cmd === "sh" && args[1] === LIST && folder !== null ? Promise.resolve({ code: 0, stdout: folder }) : exec0(cmd, args, o)),
     openOverlay: (o) => { opened.push(o); return "o1"; } });
   opened.length = 0;
   return { ...c, reads, wrote };
@@ -614,15 +618,29 @@ test("d:webhook finds a drawing by the words inside, with the phrase", async () 
   expect([r.title, r.found]).toEqual(["Payments", "retry the webhook"]);
 });
 
-test("d: with no index yet says how to make one; an index from before words says the words aren't searched yet", async () => {
-  const none = withDrawings("d:", { index: null });
+test("d: finds a drawing the drawings window hasn't read yet by the words inside, and drops one deleted outside it", async () => {
+  const kafka = JSON.stringify({ elements: [{ type: "text", text: "Kafka topic: orders" }] });
+  const d = withDrawings("d:kafka", { folder: "1 2 pay.excalidraw\n40 7 pipeline.excalidraw\n", files: { "pipeline.excalidraw": kafka } });
+  d.draw();
+  await d.release();
+  const l = d.view.list();
+  expect([titles(l), l.rows[0].found, l.total]).toEqual([["pipeline"], "Kafka topic: orders", 2]); // chk.excalidraw is gone from the folder
+  expect(d.reads).toEqual([`${DDIR}/index.json`, `${DDIR}/pipeline.excalidraw`]); // pay.excalidraw is as the index has it (1:2): not read again
+});
+
+test("d: with no index yet lists the folder's drawings; an index from before words gets them read; an empty folder says so", async () => {
+  const none = withDrawings("d:", { index: null, folder: "3 4 a.excalidraw\n", files: { "a.excalidraw": JSON.stringify({ elements: [], appState: { herdr_title: "Alpha" } }) } });
   none.draw();
   await none.release();
-  expect(titles(none.view.list())).toEqual(["[Open the drawings window once to list them]"]);
-  const old = withDrawings("d:", { index: drawingsIndex({ "a.excalidraw": (({ words, ...e }) => e)(DE("Alpha")) }) });
+  expect(titles(none.view.list())).toEqual(["Alpha"]);
+  const old = withDrawings("d:beta", { index: drawingsIndex({ "a.excalidraw": (({ words, ...e }) => e)(DE("Alpha")) }), folder: "1 2 a.excalidraw\n", files: { "a.excalidraw": JSON.stringify({ elements: [{ type: "text", text: "beta" }] }) } });
   old.draw();
   await old.release();
-  expect(titles(old.view.list())).toEqual(["Alpha", "[Words inside: open the drawings window once]"]);
+  expect(titles(old.view.list())).toEqual(["a"]);
+  const empty = withDrawings("d:", { folder: "" });
+  empty.draw();
+  await empty.release();
+  expect(titles(empty.view.list())).toEqual(["[No drawings yet]"]);
 });
 
 test("↵ on a drawing opens it in the Excalidraw panel (open.json), else a window; ⌘↵ always a window; never a worktree dialog", async () => {

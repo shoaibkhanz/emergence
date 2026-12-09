@@ -20,7 +20,8 @@ import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ } from "./git-read.js";
 import { commitWebUrl } from "./web-url.js";
 import { DIR as drawingsDir } from "./handoff.js";
-import { parseIndex, prepDrawings, matchDrawings, pngOf, pngSize } from "./drawings.js";
+import { parseIndex, prepDrawings, matchDrawings, pngOf, pngSize, toRead, drawingOf, withFolder } from "./drawings.js";
+import { LIST, listed, eachAtMost } from "./drawing-files.js";
 import { showInPanel, openWindow } from "./open.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
@@ -32,6 +33,7 @@ const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
 const SKETCH_W = 216, SKETCH_H = 132; // a drawing's sketch (144 × 88), as the drawings window draws it
 const REAL_W = 400, REAL_H = 240; // its real PNG (up to 640 px), fitted
+const READS_AT_ONCE = 6, READ_MAX = 1_000_000; // drawings the index doesn't have yet: read like the window's scan, up to readTextFile's 1 MiB
 const MIXED_COMMITS = 3; // commits under the sessions when nothing narrows to one place
 const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
 
@@ -179,19 +181,25 @@ export default class Jump extends View {
     return [{ kind: "label", text: "Drawings" }, ...rows, ...(hits.length > MIXED_COMMITS ? [{ kind: "label", text: `d: shows all ${hits.length}` }] : [])];
   }
 
-  // Excalidraw's index, read once: the first time d:, or text with no prefix, is typed (render calls this).
+  // The drawings, read once: the first time d:, or text with no prefix, is typed (render calls this). Excalidraw's
+  // index, then the folder's listing; drawings the index doesn't have as they are now are read here, READS_AT_ONCE at a
+  // time, each up to readTextFile's 1 MiB (a bigger one, with pasted images, by its name until the window reads it).
   readDrawingsOnce(cx) {
     const q = parseQuery(this.input.value());
     if (this.drawings || !(q.source === "d" || (q.source === null && q.text.trim()))) return;
     this.drawings = { reading: true };
     cx.spawn(async (cx) => {
-      const dir = drawingsDir(appHome());
-      let text = null;
-      try { text = await readTextFile(`${dir}/index.json`); } catch { /* none yet: parseIndex says how to make one */ }
-      const got = parseIndex(text, dir);
-      if (got.drawings) prepDrawings(got.drawings);
-      const ls = got.drawings?.length ? await exec("ls", ["-1", `${dir}/.previews`]).catch(() => null) : null;
-      this.pngs = ls?.code === 0 ? ls.stdout.split("\n").filter(Boolean) : []; // the real previews (pngOf)
+      const dir = drawingsDir(appHome()), readText = async (path) => { try { return await readTextFile(path); } catch { return null; } };
+      const parsed = parseIndex(await readText(`${dir}/index.json`), dir);
+      const ls = await exec("sh", ["-c", LIST, "sh", dir]).catch(() => null), listing = ls?.code === 0 ? listed(ls.stdout) : null;
+      const fresh = [];
+      await eachAtMost(listing ? toRead(parsed, listing) : [], READS_AT_ONCE, async (f) => {
+        fresh.push(drawingOf(f, f.size <= READ_MAX ? await readText(`${dir}/${f.name}`) : null, dir));
+      });
+      const got = withFolder(parsed, listing, fresh);
+      prepDrawings(got.drawings);
+      const pngs = got.drawings.length ? await exec("ls", ["-1", `${dir}/.previews`]).catch(() => null) : null;
+      this.pngs = pngs?.code === 0 ? pngs.stdout.split("\n").filter(Boolean) : []; // the real previews (pngOf)
       this.drawings = got;
       cx.notify();
     });
@@ -218,11 +226,9 @@ export default class Jump extends View {
   drawingList(text) {
     const d = this.drawings, say = (line) => ({ rows: [{ kind: "label", text: line }], pick: 0, shown: 0, total: 0, noun: "drawings" });
     if (!d || d.reading) return say("Reading drawings…");
-    if (d.error) return say("Open the drawings window once to list them"); // its window writes the index
     if (!d.drawings.length) return say("No drawings yet");
     const hits = matchDrawings(d.drawings, text);
     const rows = hits.slice(0, SHOWN_COMMITS).map(({ drawing, lit, found }) => ({ ...drawing, kind: "drawing", lit, found, depth: 0 }));
-    if (!d.words) rows.push({ kind: "label", text: "Words inside: open the drawings window once" }); // an index from before words
     return { rows, pick: Math.max(0, rows.findIndex((r) => r.kind === "drawing")), shown: hits.length, total: d.drawings.length, noun: "drawings" };
   }
 
