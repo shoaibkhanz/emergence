@@ -9,7 +9,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand, layout } from "herdr";
+import { agents, spaces, panes, focused, exec, run, theme, props, shared, setShared, openOverlay, home, nextCommand, layout, readTextFile, appHome } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { jumpRows, rowKey, selected, step, STATE } from "./lib.js";
 import { parseQuery, SOURCES } from "./query.js";
@@ -18,6 +18,8 @@ import { readCommits, matchCommits, windowed, wordsOf, LIMIT } from "./commits.j
 import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ } from "./git-read.js";
 import { commitWebUrl } from "./web-url.js";
+import { drawingsDir, parseIndex, prepDrawings, matchDrawings, pngOf, pngSize } from "./drawings.js";
+import { showInPanel, openWindow } from "./open.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
 const ago = (ms) => {
@@ -26,6 +28,8 @@ const ago = (ms) => {
 };
 const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
+const SKETCH_W = 216, SKETCH_H = 132; // a drawing's sketch (144 × 88), as the drawings window draws it
+const REAL_W = 400, REAL_H = 240; // its real PNG (up to 640 px), fitted
 const MIXED_COMMITS = 3; // commits under the sessions when nothing narrows to one place
 const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
 
@@ -148,10 +152,11 @@ export default class Jump extends View {
   list() {
     const q = parseQuery(this.input.value());
     if (q.source === "c") return this.commitList(q.text);
+    if (q.source === "d") return this.drawingList(q.text);
     if (q.source === null && q.text.trim()) { // typed, no prefix: the sessions, then a few commits under them
-      const l = this.sessionList(q.text), rows = [...l.rows, ...this.someCommits(q.text)];
-      const none = !l.rows[l.pick] || ["label", "repo"].includes(l.rows[l.pick].kind); // no session to go to: the first commit
-      return { ...l, rows, pick: none ? Math.max(0, rows.findIndex((r) => r.kind === "commit")) : l.pick };
+      const l = this.sessionList(q.text), rows = [...l.rows, ...this.someCommits(q.text), ...this.someDrawings(q.text)];
+      const none = !l.rows[l.pick] || ["label", "repo"].includes(l.rows[l.pick].kind); // no session to go to: the first commit or drawing
+      return { ...l, rows, pick: none ? Math.max(0, rows.findIndex((r) => r.kind === "commit" || r.kind === "drawing")) : l.pick };
     }
     return this.sessionList(q.text);
   }
@@ -174,6 +179,61 @@ export default class Jump extends View {
     if (!hits.length) return [];
     const rows = hits.slice(0, MIXED_COMMITS).map(({ commit, lit }) => ({ ...commit, kind: "commit", lit, top: c.top, machine: c.machine, depth: 0 }));
     return [{ kind: "label", text: "Commits" }, ...rows, ...(hits.length > MIXED_COMMITS ? [{ kind: "label", text: `c: shows all ${hits.length}` }] : [])];
+  }
+
+  // Typed with no prefix: the best MIXED_COMMITS drawings, under a heading, then how to see them all.
+  someDrawings(text) {
+    const hits = this.drawings?.drawings?.length ? matchDrawings(this.drawings.drawings, text) : [];
+    if (!hits.length) return [];
+    const rows = hits.slice(0, MIXED_COMMITS).map(({ drawing, lit, found }) => ({ ...drawing, kind: "drawing", lit, found, depth: 0 }));
+    return [{ kind: "label", text: "Drawings" }, ...rows, ...(hits.length > MIXED_COMMITS ? [{ kind: "label", text: `d: shows all ${hits.length}` }] : [])];
+  }
+
+  // Excalidraw's index, read once: the first time d:, or text with no prefix, is typed (render calls this).
+  readDrawingsOnce(cx) {
+    const q = parseQuery(this.input.value());
+    if (this.drawings || !(q.source === "d" || (q.source === null && q.text.trim()))) return;
+    this.drawings = { reading: true };
+    cx.spawn(async (cx) => {
+      const dir = drawingsDir(appHome());
+      let text = null;
+      try { text = await readTextFile(`${dir}/index.json`); } catch { /* none yet: parseIndex says how to make one */ }
+      const got = parseIndex(text, dir);
+      if (got.drawings) prepDrawings(got.drawings);
+      const ls = got.drawings?.length ? await exec("ls", ["-1", `${dir}/.previews`]).catch(() => null) : null;
+      this.pngs = ls?.code === 0 ? ls.stdout.split("\n").filter(Boolean) : []; // the real previews (pngOf)
+      this.drawings = got;
+      cx.notify();
+    });
+  }
+
+  // A drawing's real preview: its PNG (pngOf) and size (read from the file's header the first time it's shown, so
+  // render never waits); null until then, or with none, and the preview shows the sketch.
+  realOf(r, cx) {
+    const file = r?.kind === "drawing" && this.pngs ? pngOf(this.pngs, r) : null;
+    if (!file) return null;
+    this.sizes ??= new Map();
+    const got = this.sizes.get(file);
+    if (got !== undefined) return typeof got === "object" ? { file, ...got } : null;
+    this.sizes.set(file, "reading");
+    cx.spawn(async (cx) => {
+      const od = await exec("od", ["-An", "-tu1", "-N24", `${appHome()}/${file}`]).catch(() => null);
+      this.sizes.set(file, (od?.code === 0 && pngSize(od.stdout)) || "none");
+      cx.notify();
+    });
+    return null;
+  }
+
+  // d:'s list: the matches (drawings.js), at most SHOWN_COMMITS; else one line saying why there are none.
+  drawingList(text) {
+    const d = this.drawings, say = (line) => ({ rows: [{ kind: "label", text: line }], pick: 0, shown: 0, total: 0, noun: "drawings" });
+    if (!d || d.reading) return say("Reading drawings…");
+    if (d.error) return say("Open the drawings window once to list them"); // its window writes the index
+    if (!d.drawings.length) return say("No drawings yet");
+    const hits = matchDrawings(d.drawings, text);
+    const rows = hits.slice(0, SHOWN_COMMITS).map(({ drawing, lit, found }) => ({ ...drawing, kind: "drawing", lit, found, depth: 0 }));
+    if (!d.words) rows.push({ kind: "label", text: "Words inside: open the drawings window once" }); // an index from before words
+    return { rows, pick: Math.max(0, rows.findIndex((r) => r.kind === "drawing")), shown: hits.length, total: d.drawings.length, noun: "drawings" };
   }
 
   // The focused repo's commits, and origin's address for ⌘O, read once: the first time c:, or text with no prefix,
@@ -266,10 +326,10 @@ export default class Jump extends View {
   // ctrl-y: a commit's whole ID, or a session's branch.
   copy(cx) {
     const l = this.list(), r = l.rows[selected(l, this.sel)];
-    const text = r?.kind === "commit" ? r.oid : ["tab", "space", "wt"].includes(r?.kind) ? (r.tab ?? r).branch ?? r.wt?.branch : null;
+    const text = r?.kind === "commit" ? r.oid : r?.kind === "drawing" ? r.file : ["tab", "space", "wt"].includes(r?.kind) ? (r.tab ?? r).branch ?? r.wt?.branch : null;
     if (!text) return;
     cx.write_to_clipboard(text);
-    this.say(r, `Copied ${r.kind === "commit" ? text.slice(0, 7) : text}`, cx);
+    this.say(r, `Copied ${r.kind === "commit" ? text.slice(0, 7) : r.kind === "drawing" ? r.name : text}`, cx);
   }
 
   // ⌘O: a commit's page on the web, from origin's address (shared/web-url.js); ⌘E stays open, as for ctrl-y.
@@ -284,6 +344,15 @@ export default class Jump extends View {
   go(r, cx, window = false) {
     if (!r || r.kind === "label" || r.kind === "repo") return; // a heading only names what's under it
     if (r.kind === "more") { this.expanded.add(r.key); this.sel = null; cx?.notify(); return; }
+    if (r.kind === "drawing") { // as the drawings window opens one: the work first, then ⌘E closes
+      cx.spawn(async () => {
+        const inPanel = !window && (await showInPanel(r.file)); // the Excalidraw panel (open.json), else its big window
+        if (!inPanel) openWindow(r.file);
+        else setShared("emergence.back", Date.now()); // the panel takes the keyboard, as after the drawings window
+        this.dialog.dismiss(true);
+      });
+      return;
+    }
     this.dialog.dismiss(true); // went: a row was picked, so the keyboard follows it
     if (r.kind === "commit") { // pr-review's git.goto picks it in the Git log; with no Git panel in the layout, its window opens
       setShared("git.goto", { repo: r.top, machine: r.machine, oid: r.oid, at: Date.now(), ...(r.older ? { start: true } : {}) }); // older: the log starts at it
@@ -300,6 +369,7 @@ export default class Jump extends View {
 
   render(cx) {
     this.readOnce(cx);
+    this.readDrawingsOnce(cx);
     this.buildOlderOnce(cx);
     this.searchOlderSoon(cx);
     const t = theme(), l = this.list(), { rows } = l, at = selected(l, this.sel), noun = l.noun ?? "spaces";
@@ -335,6 +405,14 @@ export default class Jump extends View {
             .text_color(lit ? t.foreground : t.muted).when(lit, (x) => x.font_semibold()).child(text))))
         .child(dim(r.oid.slice(0, 7)))
         .child(dim(ago(Date.parse(r.at)))); // the author is in the preview: the 400px list has no room
+      if (r.kind === "drawing") return h_flex().h(ROW_H).mx(6).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+        .when(on, (x) => x.bg(t.selected)).when(!on, (x) => x.hover((h) => h.bg(t.hover)))
+        .child(svg("mods/tabs-plus/excalidraw.svg").size(14).flex_none().text_color(t.muted))
+        .child(h_flex().flex_none().max_w(r.found ? 170 : 300).overflow_hidden().text_size(13)
+          .children(runsOf(r.title, r.lit).map(([text, lit], i, all) => div().when(i < all.length - 1, (x) => x.flex_none()).when(i === all.length - 1, (x) => x.min_w(0).truncate())
+            .text_color(lit || !r.lit.length ? t.foreground : t.muted).when(lit, (x) => x.font_semibold()).child(text))))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(r.found ?? "")) // found by the words inside
+        .when(r.modified > 0, (x) => x.child(dim(ago(r.modified))));
       if (r.kind === "label") return div().h(24).px(16).pt(8).text_size(11).font_medium().text_color(t.dim).child(r.text);
       if (r.kind === "repo") return line(r, false, null, r.repo, [r.machine, "not open"], null, null);
       if (r.kind === "more") return line(r, on, null, `${r.count} worktrees not open`, [], null, on ? dim("↵ show them") : null);
@@ -373,14 +451,16 @@ export default class Jump extends View {
         .child(v_flex().id("jump-list").w(400).flex_none().h_full().py(6).overflow_y_scrollbar().track_scroll(this.scroll)
           .children(rows.map((r, i) => div().id(`jump-${i}`).on_click((_e, cx) => this.go(r, cx)).child(row(r, i))))
           .when(!rows.length, (x) => x.child(div().p(16).text_center().text_size(13).text_color(t.muted).child("Nothing matches."))))
-        .child(this.preview(t, rows[at])));
+        .child(this.preview(t, rows[at], this.realOf(rows[at], cx))));
   }
 
   // The pane beside the list (preview.js): the highlighted row's title, a few lines, and what ↵ does.
-  preview(t, r) {
-    const p = previewOf(r, { ago, tilde });
+  preview(t, r, real) {
+    const p = previewOf(r, { ago, tilde }), k = real ? Math.min(REAL_W / real.width, REAL_H / real.height, 1) : 0;
     return v_flex().id("jump-preview").flex_1().min_w(0).h_full().mt(6).p(12).gap(6).rounded(8).border_1().border_color(t.border)
       .when(Boolean(p), (x) => x
+        .when(Boolean(real), (x) => x.child(image(real.file).w(Math.round(real.width * k)).h(Math.round(real.height * k)).flex_none()))
+        .when(!real && Boolean(p?.image), (x) => x.child(image(p.image).w(SKETCH_W).h(SKETCH_H).flex_none()))
         .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(p?.title ?? ""))
         .children((p?.lines ?? []).map((line) => div().text_size(12).text_color(t.muted).truncate().child(line)))
         .child(div().flex_1())

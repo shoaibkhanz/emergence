@@ -309,7 +309,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     ↵ shows them; archived ones only while typing). A repo no space is in heads its own worktrees.
   - A space with one tab is one row (↵ selects the tab); with more, a row (↵ `space.select`) and its tabs under it.
     A row: mark (program icon, folder or branch), name, dim branch, what the agent is on, state and how long
-    ("needs you 3m"). The header counts spaces ("2 of 8" while typing).
+    ("needs you 3m"). The header counts ("2 of 8" while typing).
   - Typing filters on every word (names, branch, agent, title, "needs you"; the folder least). Matches
     keep their parents (dimmed), a matching space keeps all it holds; groups go by best match (a word starting a name
     first), else sidebar order, never reordered inside. A branch-like word no checkout has adds "New worktree <name>"
@@ -317,7 +317,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     is last, picked if alone.
   - The highlight is the row's key (`rowKey`), so late rows don't move it; ↑/↓ or ctrl-j/k (`step`) pass the
     labels; ↵ goes (a worktree: `space.new`), Esc leaves; ctrl-r: the last search (`jump.last`).
-  - `query.js`: a known letter and `:` first picks a source (`s:` these rows, `c:` commits); else searched as typed.
+  - `query.js`: `s:` these rows, `c:` commits, `d:` drawings (`drawings.js`, Excalidraw's index); else as typed.
     `preview.js`: the row's details, beside a 400px list. `commits.js`: the newest 1,000, read as the Git
     log does (`shared/log-format.js`); `older.js`: the rest; ↵ sends `git.goto` (⌘↵: a window); ctrl-y copies.
 - **Agents panel.**
