@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.1 (2026-12-09)
+
+- **Words deep inside a drawing are found:** `d:` and the drawings window search up to 10,000 characters of a drawing's words, not the first 400, so a lecture's "Write a patch" at character 6,000 is found. Drawings read before keep their full words after one more read ([#156](https://github.com/shoaibkhanz/emergence/pull/156)).
+- **⌘E fits a small window:** its popup is at most 880 × 580 and at most 92% × 88% of Herdr's window, so it no longer runs off the edges when Herdr is small; the list and the drawing's picture shrink with it ([#156](https://github.com/shoaibkhanz/emergence/pull/156)).
+- **Under the hood:** sizing to Herdr's window (its size in a mod's own pixels, over the zoom) lives in one place, `shared/window-fit.js`; the drawings index stays under Herdr's 1 MiB read however much text the drawings hold ([#156](https://github.com/shoaibkhanz/emergence/pull/156)).
+
 ## v0.5.0 (2026-12-09)
 
 - **⌘E finds more than sessions:** type a prefix to search one place: `s:` sessions, spaces and worktrees, `c:` the repo's commits, `d:` drawings. A preview of the picked row sits beside the list. With no prefix you search sessions first, then the best 3 commits and drawings. Every search uses one rule: letters in order inside one word, so `chk` finds "checkout" ([#137](https://github.com/shoaibkhanz/emergence/pull/137), [#141](https://github.com/shoaibkhanz/emergence/pull/141), [#143](https://github.com/shoaibkhanz/emergence/pull/143)).
