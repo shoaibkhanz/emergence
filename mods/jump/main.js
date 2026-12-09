@@ -25,6 +25,7 @@ const ago = (ms) => {
 };
 const ROW_H = 28, INDENT = 16, MOVE_TWICE_MS = 80;
 const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
+const MIXED_COMMITS = 3; // commits under the sessions when nothing narrows to one place
 const OLDER_PAUSE_MS = 250; // typing paused this long: the older commits are searched (older.js)
 
 function find(node, id) {
@@ -146,6 +147,15 @@ export default class Jump extends View {
   list() {
     const q = parseQuery(this.input.value());
     if (q.source === "c") return this.commitList(q.text);
+    if (q.source === null && q.text.trim()) { // typed, no prefix: the sessions, then a few commits under them
+      const l = this.sessionList(q.text), rows = [...l.rows, ...this.someCommits(q.text)];
+      const none = !l.rows[l.pick] || ["label", "repo"].includes(l.rows[l.pick].kind); // no session to go to: the first commit
+      return { ...l, rows, pick: none ? Math.max(0, rows.findIndex((r) => r.kind === "commit")) : l.pick };
+    }
+    return this.sessionList(q.text);
+  }
+
+  sessionList(text) {
     const all = panes(), ags = agents(), here = focused()?.tab, sp = spaces();
     const tabs = sp.flatMap((s) => s.tabs.map((tb) => {
       const p = all.find((x) => x.tab === tb.id && x.terminal && x.cwd), mine = ags.filter((a) => a.tab === tb.id);
@@ -153,13 +163,22 @@ export default class Jump extends View {
       return { kind: "tab", s, tb, cwd: p?.cwd, branch: p?.branch, program: (lead ?? p)?.program, on: lead?.title, here: tb.id === here,
         state: tb.status, who: [...new Set(mine.map((a) => a.program?.name ?? "agent"))].join(" · ") };
     }));
-    return jumpRows({ spaces: sp, tabs, wts: this.wts, recent: shared("jump.recent") ?? [], query: q.text, expanded: this.expanded,
+    return jumpRows({ spaces: sp, tabs, wts: this.wts, recent: shared("jump.recent") ?? [], query: text, expanded: this.expanded,
       archived: new Set(Object.keys(shared("spaces.archived") ?? {})) });
   }
 
-  // c: reads the focused repo's commits once, the first time c: is typed (render calls this).
+  // Typed with no prefix: the best MIXED_COMMITS of the newest list, under a heading, then how to see them all.
+  someCommits(text) {
+    const c = this.commits, hits = c?.commits?.length ? matchCommits(c.commits, text) : [];
+    if (!hits.length) return [];
+    const rows = hits.slice(0, MIXED_COMMITS).map(({ commit, lit }) => ({ ...commit, kind: "commit", lit, top: c.top, machine: c.machine, depth: 0 }));
+    return [{ kind: "label", text: "Commits" }, ...rows, ...(hits.length > MIXED_COMMITS ? [{ kind: "label", text: `c: shows all ${hits.length}` }] : [])];
+  }
+
+  // The focused repo's commits, read once: the first time c:, or text with no prefix, is typed (render calls this).
   readOnce(cx) {
-    if (this.commits || parseQuery(this.input.value()).source !== "c") return;
+    const q = parseQuery(this.input.value());
+    if (this.commits || !(q.source === "c" || (q.source === null && q.text.trim()))) return;
     const f = focused(), machine = spaces().find((s) => s.id === f?.space)?.machine ?? null;
     const cwd = f?.cwd ?? panes().find((p) => p.tab === f?.tab && p.terminal && p.cwd)?.cwd; // a panel has the keyboard: the tab's terminal
     if (!cwd) { this.commits = { error: "No repo here" }; return; }
@@ -169,8 +188,16 @@ export default class Jump extends View {
       const got = await readCommits(git, cwd).catch(() => ({ error: "Git couldn't read the log" }));
       this.commits = { ...got, machine };
       cx.notify();
-      if (got.more) await this.buildOlder(got, machine, cx);
+      if (got.more && parseQuery(this.input.value()).source === "c") await this.buildOlder(got, machine, cx);
     });
+  }
+
+  // c: only, never a plain search: the whole history's file, when c: is typed after the read (render calls this).
+  buildOlderOnce(cx) {
+    const c = this.commits;
+    if (this.older || !c?.more || parseQuery(this.input.value()).source !== "c") return;
+    this.older = { building: true };
+    cx.spawn((cx) => this.buildOlder(c, c.machine, cx));
   }
 
   // The newest list is full, so there may be more: the whole history's file, in the background (older.js).
@@ -246,6 +273,7 @@ export default class Jump extends View {
 
   render(cx) {
     this.readOnce(cx);
+    this.buildOlderOnce(cx);
     this.searchOlderSoon(cx);
     const t = theme(), l = this.list(), { rows } = l, at = selected(l, this.sel), noun = l.noun ?? "spaces";
     if (rows[at] && rowKey(rows[at]) !== this.scrolled) { this.scrolled = rowKey(rows[at]); this.scroll.scroll_to_item(at); } // it follows its row as the list shifts

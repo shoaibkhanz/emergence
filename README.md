@@ -111,8 +111,8 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
 - **Search one place**: type a prefix first. Names and commit subjects match fuzzily within a word: `chk` finds
   "checkout", "check" and "checkpoint", never letters spread over several words. `s:` searches sessions, spaces and
   worktrees. `c:` searches the newest 1,000 commits of the repo you're in, and ↵ opens the Git log on the one you
-  pick. In a bigger repo, "Older commits" lists the rest the same way (faster with
-  [fzf](#install)). With no prefix, you search sessions, spaces and worktrees.
+  pick. In a bigger repo, "Older commits" lists the rest the same way (faster with [fzf](#install)). With no
+  prefix, you search sessions, spaces and worktrees, and the best 3 commits follow them.
 - **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `ctrl-r` brings back your last search.
 
 Unnamed tabs take their branch's name.

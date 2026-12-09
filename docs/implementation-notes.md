@@ -698,6 +698,9 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 
 ## Jump
 
+- **No prefix, typed.** Jump's rows as `s:` has them (its pick, New worktree included), then "Commits" with the best
+  3 of the newest 1,000 (`matchCommits`) and "c: shows all N". Typing reads the commits once, as `c:` does, but only
+  `c:` builds the older commits' file, so a plain search in a big repo never writes the whole history.
 - **Sessions' matching** (`lib.js` `jumpRows`). A typed word ranks a row 0 when it starts a word of its names, 1
   inside its names, 2 when its letters fit in order inside one word of a name (`fuzzy.js`, the rule `c:` uses: `chk`
   finds "checkout"), 3 in its agent, what it's on or its state, 4 in its folder; the row takes its worst word.

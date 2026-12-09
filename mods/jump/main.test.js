@@ -417,3 +417,56 @@ test("when older.js hands back as many lines as it may, the list ends saying mor
     expect(tail(c, 2)).toEqual([before, "[More may match: type more]"]);
   }
 });
+
+// ---- typed with no prefix: sessions first, then a few commits (spec step 3) ----
+
+const taxes = Array.from({ length: 5 }, (_, i) => record(i + 1, `Round tax ${i}`)).join("");
+const before = (l, text) => l.rows.slice(0, l.rows.findIndex((r) => r.kind === "label" && r.text === text));
+
+test("no prefix: sessions first as they were, then Commits with the best 3 and how to see all; ↵ stays on the sessions' pick", async () => {
+  const apps = Array.from({ length: 5 }, (_, i) => record(i + 1, `Round app ${i}`)).join("");
+  const sessions = withCommits("app", { log: apps }).view.list(); // nothing read yet: sessions only
+  const c = withCommits("app", { log: apps });
+  c.draw();
+  await c.release();
+  const l = c.view.list(), at = l.rows.findIndex((r) => r.kind === "label" && r.text === "Commits");
+  expect(sessions.rows.some((r) => r.kind === "space" || r.kind === "tab")).toBe(true);
+  expect(before(l, "Commits").map(rowKey)).toEqual(sessions.rows.map(rowKey));
+  expect(subjects({ rows: l.rows.slice(at) })).toEqual(["[Commits]", "Round app 0", "Round app 1", "Round app 2", "[c: shows all 5]"]);
+  expect([rowKey(l.rows[l.pick]), l.noun ?? "spaces"]).toEqual([rowKey(sessions.rows[sessions.pick]), "spaces"]);
+  expect(c.reads()).toBe(1);
+});
+
+test("no prefix: when only commits match, ↵ goes to the first commit, never the heading", async () => {
+  const c = withCommits("round tax", { log: taxes });
+  c.draw();
+  await c.release();
+  const l = c.view.list();
+  expect(l.rows[l.pick].subject).toBe("Round tax 0");
+  submit({}, c.cx);
+  expect(c.writes.filter(([k]) => k === "git.goto").map(([, g]) => g.oid)).toEqual([ID(1)]);
+});
+
+test("no prefix: no Commits heading when none match, or while there's no repo", async () => {
+  for (const [text, cwd] of [["qqq", "/r/app"], ["tax", "/tmp"]]) {
+    const c = withCommits(text, { log: taxes, cwd });
+    c.draw();
+    await c.release();
+    expect(c.view.list().rows.some((r) => r.kind === "commit" || (r.kind === "label" && r.text === "Commits"))).toBe(false);
+  }
+});
+
+test("no prefix never builds the older commits' file, even when Git has more; typing c: then does", async () => {
+  const c = withCommits("round", { log: thousand, older: olderOf(), sleeps: true });
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  expect(c.olderCalls.length).toBe(0);
+  typed = "c:round";
+  c.draw();
+  await c.flush();
+  c.draw();
+  await c.flush();
+  expect(c.olderCalls.some(([, a]) => a[1]?.includes?.("emergence-commits"))).toBe(true);
+});
