@@ -92,3 +92,11 @@ test("withFolder: the folder decides: gone drawings leave, new and changed ones 
   expect(withFolder({ error: "none" }, [L("new.excalidraw", "1:4")], [born]).drawings).toEqual([born]); // no index yet
   expect(withFolder({ error: "none" }, null, []).drawings).toEqual([]);
 });
+
+test("withFolder: a title the person gave a drawing in the window stays when it's read again (the window keeps it too)", () => {
+  const p = parseIndex(index({ "foo.excalidraw": E({ title: "Payments flow", named: true }), "bar.excalidraw": E({ title: "Old" }) }), D);
+  const doc = JSON.stringify({ elements: [], appState: { herdr_title: "From the agent" } });
+  const fresh = [drawingOf(L("foo.excalidraw", "1:3"), doc, D), drawingOf(L("bar.excalidraw", "1:3"), doc, D)];
+  expect(withFolder(p, [L("foo.excalidraw", "1:3"), L("bar.excalidraw", "1:3")], fresh).drawings.map((d) => [d.name, d.title]))
+    .toEqual([["foo.excalidraw", "Payments flow"], ["bar.excalidraw", "From the agent"]]);
+});

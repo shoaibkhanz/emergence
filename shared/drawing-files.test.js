@@ -1,5 +1,8 @@
 import { test, expect } from "bun:test";
-import { listed, shapesIn } from "./drawing-files.js";
+import { listed, shapesIn, LIST } from "./drawing-files.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("listed: stat's lines -> each drawing's name, size, sum (size:mtime, as index.json keeps it) and time; names with spaces kept", () => {
   expect(listed("120 1700000000 a b.excalidraw\njunk\n\n9 5 c.excalidraw\n")).toEqual([
@@ -8,4 +11,16 @@ test("listed: stat's lines -> each drawing's name, size, sum (size:mtime, as ind
 
 test("shapesIn: shapes, not deleted ones or the words inside a shape", () => {
   expect(shapesIn([{ type: "rectangle" }, { type: "text", containerId: "r" }, { type: "text" }, { type: "ellipse", isDeleted: true }, null])).toBe(2);
+});
+
+test("LIST: exits 0 with nothing for an empty folder (no drawings), 1 for a missing one, and lists only drawings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "drawings-"));
+  const run = (d) => Bun.spawnSync(["sh", "-c", LIST, "sh", d]);
+  const empty = run(dir);
+  expect([empty.exitCode, empty.stdout.toString()]).toEqual([0, ""]);
+  expect(run(join(dir, "missing")).exitCode).toBe(1);
+  writeFileSync(join(dir, "a b.excalidraw"), "12345");
+  writeFileSync(join(dir, "notes.txt"), "x");
+  const one = run(dir);
+  expect([one.exitCode, listed(one.stdout.toString()).map((f) => [f.name, f.size])]).toEqual([0, [["a b.excalidraw", 5]]]);
 });

@@ -17,7 +17,7 @@ export function parseIndex(text, dir) {
   if (!files || typeof files !== "object") return { error: "none" };
   const drawings = Object.entries(files)
     .filter(([name, e]) => NAME.test(name) && e && typeof e === "object" && e.deleted == null && !e.broken)
-    .map(([name, e]) => ({ name, file: `${dir}/${name}`, title: (typeof e.title === "string" && e.title ? e.title : name.slice(0, -11)).slice(0, TITLE_CAP),
+    .map(([name, e]) => ({ name, file: `${dir}/${name}`, title: (typeof e.title === "string" && e.title ? e.title : name.slice(0, -11)).slice(0, TITLE_CAP), named: e.named === true,
       words: typeof e.words === "string" ? e.words.slice(0, WORDS_CAP) : "", nodes: Number(e.nodes) || 0, modified: when(e), sum: typeof e.sum === "string" && /^\d+:\d+$/.test(e.sum) ? e.sum : null,
       sketch: typeof e.preview === "string" && SKETCH.test(e.preview) ? `data/excalidraw/${e.preview}` : null })) // image() reads from the app home
     .sort((a, b) => b.modified - a.modified);
@@ -39,12 +39,14 @@ export function drawingOf({ name, sum, modified }, text, dir) {
 }
 
 // The drawings to search: the folder's (null when it couldn't be listed: the index's as they are), each from the index
-// unless it was read just now (fresh); newest first.
+// unless it was read just now (fresh), keeping a title the person gave it in the window (as the window does); newest first.
 export function withFolder(parsed, listing, fresh) {
   if (!listing) return { drawings: parsed.drawings ?? [] };
   const there = new Set(listing.map((f) => f.name)), read = new Set(fresh.map((d) => d.name));
+  const named = new Map((parsed.drawings ?? []).filter((d) => d.named).map((d) => [d.name, d.title]));
   const kept = (parsed.drawings ?? []).filter((d) => there.has(d.name) && !read.has(d.name));
-  return { drawings: [...kept, ...fresh].sort((a, b) => b.modified - a.modified) };
+  const reread = fresh.map((d) => (named.has(d.name) ? { ...d, title: named.get(d.name) } : d));
+  return { drawings: [...kept, ...reread].sort((a, b) => b.modified - a.modified) };
 }
 
 // Each drawing's title and words split once (render has ~100 ms a keystroke).
