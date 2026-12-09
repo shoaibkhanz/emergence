@@ -60,21 +60,6 @@ export function mergeScanned(current, scanned) {
 // When a drawing last changed: its file's time, or when the mod noticed for entries from before `modified`.
 export const when = (e) => e.modified ?? e.updated ?? 0;
 
-const newest = (a, b) => (b.pinned - a.pinned) || (when(b) - when(a));
-// The library's sections. tab "repo": this repo first, then the other repos by their newest diagram, Unfiled last;
-// each diagram once, under this repo if it touches it, else under its first repo. "pinned": pinned ones only, same
-// grouping. "all": one section, newest first.
-export function sections(entries, current, tab) {
-  const list = tab === "pinned" ? entries.filter((e) => e.pinned) : entries;
-  if (tab === "all") return [{ key: "all", rows: [...list].sort(newest) }];
-  const home = (e) => (e.repos.some((r) => r.key === current) ? current : e.repos[0]?.key ?? null);
-  const by = new Map();
-  for (const e of list) { const k = home(e); by.set(k, [...(by.get(k) ?? []), e]); }
-  const latest = (rows) => Math.max(...rows.map(when));
-  return [...by].map(([key, rows]) => ({ key, rows: rows.sort(newest) }))
-    .sort((a, b) => (a.key === null) - (b.key === null) || (b.key === current) - (a.key === current) || latest(b.rows) - latest(a.rows));
-}
-
 // Typing: one flat list, title matches first, then tags, then repos, then the words inside (wordsIn).
 export function search(entries, query) {
   const q = query.trim().toLowerCase();

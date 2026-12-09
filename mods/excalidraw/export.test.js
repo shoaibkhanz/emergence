@@ -84,12 +84,11 @@ test("pngSize: 2× the drawn size, the longest side capped at 4096", () => {
   expect(big.scale).toBeCloseTo(4096 / 10730, 5);
 });
 
-test("pickScope: the selection plus bound labels; no selection is the whole drawing", () => {
+test("pickScope: the selection (its labels already added: withBoundText), in drawing order; no selection is the whole drawing", () => {
   const els = [{ id: "box" }, { id: "label" }, { id: "other" }];
-  const bound = (id) => (id === "box" ? "label" : null);
-  expect(pickScope(els, new Set(["box"]), bound).map((e) => e.id)).toEqual(["box", "label"]);
-  expect(pickScope(els, new Set(), bound)).toBe(els);
-  expect(pickScope(els, null, bound)).toBe(els);
+  expect(pickScope(els, new Set(["label", "box"])).map((e) => e.id)).toEqual(["box", "label"]);
+  expect(pickScope(els, new Set())).toBe(els);
+  expect(pickScope(els, null)).toBe(els);
 });
 
 const fakeHerdr = (osa = { code: 0, stdout: "", stderr: "" }) => {

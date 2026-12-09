@@ -1,6 +1,6 @@
 // The library's pure parts: repo keys, the index entries, grouping and search, file names, the trash.
 import { test, expect } from "bun:test";
-import { repoKey, repoName, declaredRepos, observe, sections, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo, titleOf, unseen, seenTarget, mergeScanned } from "./library.js";
+import { repoKey, repoName, declaredRepos, observe, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo, titleOf, unseen, seenTarget, mergeScanned } from "./library.js";
 
 const DAY = 86400000;
 
@@ -40,13 +40,6 @@ const entries = [
   E("d", { updated: 3 }),
   E("e", { repos: [{ key: "k1" }], updated: 1, pinned: true }),
 ];
-
-test("sections: this repo first (pinned on top, then newest), other repos by recency, Unfiled last; each diagram once", () => {
-  const s = sections(entries, "k1", "repo");
-  expect(s.map((x) => [x.key, x.rows.map((r) => r.name)])).toEqual([["k1", ["e", "b", "a"]], ["k2", ["c"]], [null, ["d"]]]);
-  expect(sections(entries, "k1", "pinned").flatMap((x) => x.rows.map((r) => r.name)).sort()).toEqual(["c", "e"]);
-  expect(sections(entries, "k9", "repo").map((x) => x.key)).toEqual(["k1", "k2", null]); // not in a known repo: by each group's newest (b sits under its first repo, k1)
-});
 
 test("search: title beats tag beats repo; nothing typed lists nothing", () => {
   const list = [E("x", { title: "Checkout flow" }), E("y", { title: "Data", tags: ["checkout"] }), E("z", { title: "Auth", repos: [{ key: "github.com/acme/checkout" }] })];
@@ -152,10 +145,8 @@ test("titleOf: herdr_title when it's usable text, else the file name", () => {
   expect(titleOf({ herdr_title: "x".repeat(5000) }, "f").length).toBe(120);
 });
 
-test("sections and search order by the file's date, falling back to updated", () => {
+test("search orders by the file's date, falling back to updated", () => {
   const e = (name, modified, updated) => ({ name, title: name, repos: [], tags: [], pinned: false, modified, updated });
-  const rows = sections([e("old-file-new-scan", 1, 999), e("new-file", 50, 2), e("legacy", undefined, 10)], null, "all")[0].rows;
-  expect(rows.map((r) => r.name)).toEqual(["new-file", "legacy", "old-file-new-scan"]);
   expect(search([e("a-x", 1, 999), e("b-x", 50, 2)], "x").map((r) => r.name)).toEqual(["b-x", "a-x"]);
 });
 

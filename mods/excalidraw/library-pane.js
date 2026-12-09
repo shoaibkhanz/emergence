@@ -40,7 +40,7 @@ export function drawingPane(v, t, r, now, real = null) {
       .when(unseen(r), (el) => el.child(h_flex().gap(6).items_center().text_size(12).text_color(t.blocked)
         .child(div().w(6).h(6).rounded_full().bg(t.blocked)).child("Changed since you last looked")))
       .when(!!r.broken, (el) => el.child(div().text_size(12).text_color(t.blocked).truncate().child(`Can't read it: ${r.broken}`))))
-    .child(v.picking === r.name ? v.picker(t, r) : v.exportFor === r.name ? exportPart(v, t, r) : v_flex().gap(1)
+    .child(v.picking === r.name ? picker(v, t, r) : v.exportFor === r.name ? exportPart(v, t, r) : v_flex().gap(1)
       .child(action(t, "act-open", "Open", "↵", (cx) => v.open(r, cx)))
       .child(action(t, "act-pin", r.pinned ? "Unpin" : "Pin", "⌘S", (cx) => v.act(r, "pin", cx)))
       .child(action(t, "act-rename", "Rename", "⌘R", (cx) => { v.startRename(r); cx.notify(); }))

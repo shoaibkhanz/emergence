@@ -1,12 +1,11 @@
 // ⌘E's c: the focused repo's newest 1,000 commits, read exactly as the Git log reads them (log-format.js: the same
 // `git log`, blank filter, HEAD and every worktree's head), so the two never disagree; and the match as you type.
 // It runs Git only through the `git` it's given, and never changes what it's given.
-import { FULL_ID, logArgs, parseLog } from "./log-format.js";
-import { prepOf, fuzzyOf, wordsOf, fuzzyHit } from "./fuzzy.js";
+import { FULL_ID, FIRST_READ, logArgs, parseLog } from "./log-format.js";
+import { prepOf, fuzzyOf, wordsOf } from "./fuzzy.js";
 
-export { wordsOf, fuzzyHit };
 
-export const LIMIT = 1000; // the Git log's first read (pr-review log-live.js LIMIT): ↵ always finds the commit listed there
+export const LIMIT = FIRST_READ; // the Git log's first read too: ↵ always finds the commit listed there
 const BLANK = { refs: [], author: null, agent: false, since: null, path: null, text: "" };
 
 // git(args, cwd) -> Promise<{ code, stdout, stderr }>, with READ put in front by the caller.

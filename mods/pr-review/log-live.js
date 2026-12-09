@@ -21,6 +21,7 @@
 //   A read still in its 16 ms wait is never lost, so a wait that never ends leaves one task, not one every 35 s.
 import { exec } from "herdr";
 import { READ } from "./git-read.js";
+import { FIRST_READ } from "./log-format.js";
 import { headsOf, sinceFor } from "./log-lib.js";
 import { COMMITS, look, readBranches, readLog } from "./log-read.js";
 import { reason } from "./ui.js";
@@ -32,7 +33,7 @@ export const FRAME_MS = 16; // host calls started before a copy's first frame ne
 const EVERY_MS = 5000; // between looks
 const SHARE = 19; // look waits at least this many times as long as the last one took
 const AGAIN_MS = 30000; // between reads while looks keep failing
-export const LIMIT = 1000; // commits read at first, and at least: the agent filter runs one git log for each `limit` commits
+export const LIMIT = FIRST_READ; // commits read at first, and at least: the agent filter runs one git log for each `limit` commits
 export const LOST = "Git didn't answer. Try again.";
 const OLD = "This read isn't wanted any more";
 export const BLANK = Object.freeze({ refs: Object.freeze([]), author: null, agent: false, since: null, path: null, text: "" });

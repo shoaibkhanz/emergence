@@ -32,7 +32,7 @@ import { Buffer } from "buffer";
 import * as fs2 from "fs/promises";
 // herdr-mods: our theme and agent handoff (SOURCE.md)
 import { setDark, ink, isDark, canvasColor, uiColors, withInk } from "./theme.js";
-import { DIR as HANDOFF_DIR, OPEN as HANDOFF_OPEN, requestedFile, openRecord } from "./handoff.js";
+import { DIR as HANDOFF_DIR, OPEN as HANDOFF_OPEN, requestedFile, openRecord, previewName, stalePreviews } from "./handoff.js";
 import { layout as herdrLayout, checking as herdrChecking } from "herdr";
 import { openWindow, panelShown } from "./open.js";
 import { exec as herdrExec } from "herdr"; // herdr-mods: export.js's IO
@@ -4590,10 +4590,12 @@ const fileExporter = {
     const { els, map } = await this.read(path), plan = exportPlan(els, map, "canvas", theme());
     if (!plan.items.length) return null;
     const base = path.split("/").pop().replace(/\.excalidraw$/, ""), folder = path.slice(0, path.lastIndexOf("/"));
-    const file = `.previews/${base}-${sum.replace(":", "-")}-${plan.look.background.replace("#", "")}.png`;
+    const name = previewName(base, sum, plan.look.background), file = `.previews/${name}`;
     const { width, height } = boxOf(plan.items), px = pngSize(width, height, 640);
     if ((await herdrExec("test", ["-e", `${folder}/${file}`])).code !== 0) {
-      await herdrExec("sh", ["-c", 'rm -f "$1"/.previews/"$2"-*.png', "sh", folder, base]);
+      const ls = await herdrExec("ls", ["-1", `${folder}/.previews`]); // this drawing's older pictures go, never untitled-2's
+      const old = ls.code === 0 ? stalePreviews(ls.stdout.split("\n"), base, name) : [];
+      if (old.length) await herdrExec("rm", ["-f", "--", ...old.map((n) => `${folder}/.previews/${n}`)]);
       await saveExport("png", plan.items, { name: base, background: plan.look.background }, { exec: herdrExec, appHome, home: home2, writeTextFile: writeText }, { to: `${folder}/${file}`, maxPx: 640 });
     }
     return { file, width: px.width, height: px.height };
@@ -5273,7 +5275,7 @@ var Excalidraw = class extends View {
     try { // canvas: its background, Emergence's Background at its strength and Grain, over the drawing's box at 100%
       const base = this.file.split("/").pop().replace(/\.excalidraw$/, "");
       const ids = scope === "selection" && this.selected.size ? this.withBoundText(this.selected) : null;
-      const els = pickScope(this.elements(), ids, () => null), name = ids ? `${base}-selection` : base;
+      const els = pickScope(this.elements(), ids), name = ids ? `${base}-selection` : base;
       const plan = exportPlan(els, this.map(), style, theme());
       items = plan.items;
       look = { ...plan.look, name };
@@ -5571,7 +5573,7 @@ var Excalidraw = class extends View {
       const t = theme(), background = canvasColor(t), map = this.map(), all = this.elements();
       const size = (els) => { const { width, height } = boxOf(exportItems(els, map, background)); return pngSize(width, height); };
       const ids = this.selected.size ? this.withBoundText(this.selected) : null;
-      this.exportMenu = { sizes: { whole: size(all), ...(ids && { selection: size(pickScope(all, ids, () => null)) }) } };
+      this.exportMenu = { sizes: { whole: size(all), ...(ids && { selection: size(pickScope(all, ids)) }) } };
       this.exportScope = ids ? this.exportScope ?? "whole" : "whole";
       this.exportLook = this.exportLook ?? "canvas";
     } catch (e4) { notify({ title: "Couldn't open Export", body: String(e4?.message ?? e4), level: "warning" }); this.exportMenu = null; }
