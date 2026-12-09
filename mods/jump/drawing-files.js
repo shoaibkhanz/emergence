@@ -5,7 +5,11 @@
 export const TITLE_CAP = 120;
 // A drawing's words, for search: its text and labels as typed (not the wrapped copy), in drawing order, " · " between,
 // at most WORDS_CAP characters: index.json holds every drawing's and Herdr reads and writes at most 1 MiB.
-export const WORDS_CAP = 400;
+// A drawing's words for search: up to WORDS_CAP characters each (a lecture's fit). index.json, words and all, stays
+// under INDEX_LIMIT bytes as written (library.js fitWords), below Herdr's 1 MiB read. WORDS_V marks words made this
+// way: an entry without it was cut at the old 400 and is read again once.
+export const WORDS_CAP = 10_000, WORDS_V = 2, INDEX_LIMIT = 900_000;
+export const utf8Bytes = (s) => { let n = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 2 : 3; } return n; };
 export const wordsIn = (elements) => elements.filter((e) => e?.type === "text" && !e.isDeleted && typeof (e.originalText ?? e.text) === "string")
   .map((e) => (e.originalText ?? e.text).replace(/\s+/g, " ").trim()).filter(Boolean).join(" · ").slice(0, WORDS_CAP);
 // A drawing's own title (appState.herdr_title), else the file's name.

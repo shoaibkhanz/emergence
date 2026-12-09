@@ -168,8 +168,8 @@ test("mergeScanned: a seen mark written while the scan ran survives it", () => {
 });
 
 // ---- words inside drawings (finder step 5) ----
-import { foundIn, needsRead } from "./library.js";
-import { wordsIn, titleOf, WORDS_CAP, eachAtMost } from "./drawing-files.js";
+import { foundIn, needsRead, fitWords } from "./library.js";
+import { wordsIn, titleOf, WORDS_CAP, WORDS_V, INDEX_LIMIT, utf8Bytes, eachAtMost } from "./drawing-files.js";
 
 test("wordsIn: the drawing's text, labels too, deleted ones skipped, spaces collapsed, capped", () => {
   const els = [{ type: "text", text: "Auth\nflow" }, { type: "rectangle" }, { type: "text", text: "  token   refresh ", containerId: "r1" }, { type: "text", text: "gone", isDeleted: true }];
@@ -194,18 +194,36 @@ test("foundIn: a short phrase around the match in the words, only when the title
   expect(foundIn(E("c", { title: "x", words: "short webhook" }), "webhook")).toBe("short webhook");
 });
 
-test("needsRead: a new or changed drawing, or one whose entry has no words yet, is read again", () => {
+test("needsRead: a new or changed drawing, or one whose words are missing or from before 10,000 characters, is read again", () => {
+  const W = { words: "", wordsV: WORDS_V };
   expect(needsRead(undefined, "1:2")).toBe(true);
-  expect(needsRead({ sum: "1:2", preview: "p.svg", words: "a" }, "1:3")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg", ...W, words: "a" }, "1:3")).toBe(true);
   expect(needsRead({ sum: "1:2", preview: "p.svg" }, "1:2")).toBe(true);
-  expect(needsRead({ sum: "1:2", preview: "p.svg", words: "" }, "1:2")).toBe(false);
-  expect(needsRead({ sum: "1:2", words: "" }, "1:2")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg", ...W }, "1:2")).toBe(false);
+  expect(needsRead({ sum: "1:2", ...W }, "1:2")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg", words: "x".repeat(400) }, "1:2")).toBe(true); // cut at the old 400
 });
 
-test("words stay small enough that index.json fits Herdr's 1 MiB for about a thousand text-heavy drawings", () => {
-  expect(WORDS_CAP).toBeLessThanOrEqual(400);
-  const entry = JSON.stringify({ title: "t", words: wordsIn([{ type: "text", text: "word ".repeat(1000) }]), sum: "1:2", preview: ".previews/x-1-2.svg", repos: [], tags: [] }, null, 1);
-  expect(entry.length * 1000).toBeLessThan(1024 * 1024);
+test("wordsIn keeps a drawing's words up to 10,000 characters: a lecture's \"Write a patch\" at character 6,000 is found", () => {
+  const els = [{ type: "text", text: "intro ".repeat(1000) }, { type: "text", text: "Write a patch" }];
+  expect(wordsIn(els)).toContain("Write a patch");
+  expect(WORDS_CAP).toBe(10_000);
+});
+
+test("fitWords: an index under the limit is kept as it is; over it, words are cut to one length until the written index.json fits", () => {
+  const entry = (words) => ({ title: "t", words, sum: "1:2", preview: ".previews/x-1-2.svg", repos: [{ key: "github.com/a/b", name: "b" }], tags: [], seenSum: "1:2" });
+  const written = (ix) => utf8Bytes(JSON.stringify(ix, null, 1) + "\n");
+  const small = { v: 1, files: { a: entry("a".repeat(10)) } };
+  expect(fitWords(small)).toBe(small);
+  const kinds = { latin: () => "w".repeat(WORDS_CAP), quotes: () => 'say "hi" \\ '.repeat(WORDS_CAP / 12), mixed: () => "汉".repeat(3000) + "x".repeat(7000) };
+  for (const [kind, words] of Object.entries(kinds)) {
+    const big = { v: 1, files: Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`d${i}.excalidraw`, entry(words())])) };
+    const fit = fitWords(big);
+    expect([kind, written(fit) <= INDEX_LIMIT]).toEqual([kind, true]);
+    expect(fitWords(fit)).toBe(fit); // fitted stays fitted: no rewrite on the next scan
+    expect(fit.files["d0.excalidraw"].title).toBe("t");
+  }
+  expect(INDEX_LIMIT).toBeLessThan(1024 * 1024);
 });
 
 test("wordsIn reads the text as typed (originalText), not Excalidraw's wrapped copy", () => {
