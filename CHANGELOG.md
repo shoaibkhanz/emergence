@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.2 (2026-12-09)
+
+- **Under the hood:** every mod sizes and places its popups, windows and full-window panels by Herdr's window through `shared/window-fit.js`, and turns window pixels into its own through the same zoom. Nothing looks different, except that Usage and the Git panel no longer go wrong with no zoom set, and the PR review window no longer opens off the left edge of a very small Herdr ([#157](https://github.com/shoaibkhanz/emergence/pull/157)).
+
 ## v0.5.1 (2026-12-09)
 
 - **Words deep inside a drawing are found:** `d:` and the drawings window search up to 10,000 characters of a drawing's words, not the first 400, so a lecture's "Write a patch" at character 6,000 is found. Drawings read before keep their full words after one more read ([#156](https://github.com/shoaibkhanz/emergence/pull/156)).
