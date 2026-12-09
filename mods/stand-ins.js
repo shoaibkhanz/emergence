@@ -46,8 +46,8 @@ export const NO_COUNT = [{ code: 1 }, { code: 128, stdout: "0\n" }, { code: null
   ...["", "\n", " 3\n", "3 4", "3\n4\n", "-1\n", "+1\n", "1.5\n", "1e3\n", "0x10\n", "9007199254740992\n"].map((stdout) => ({ code: 0, stdout }))];
 
 const HERDR = ["agents", "appHome", "closeOverlay", "exec", "focused", "hc", "home", "keys", "knownAgents", "layout", "machines",
-  "nextCommand", "notify", "openOverlay", "panes", "props", "run", "setShared", "setAgentOrder", "settings", "shared", "spaces", "terminals", "theme",
-  "watchFolder", "window"];
+  "nextCommand", "notify", "openOverlay", "panes", "props", "readTextFile", "run", "setShared", "setAgentOrder", "settings", "shared", "spaces", "terminals", "theme",
+  "watchFolder", "window", "writeTextFile"];
 mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) => {
   if (inRows) throw new Error(`${name}() in a virtual list's row: read it once, before the list`);
   return stand.herdr[name]?.(...a);

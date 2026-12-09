@@ -2,7 +2,7 @@
 // too, is searched as typed ("fix: typo"): no prefix searches everything. A source added later (c: commits, d:
 // drawings) is one more entry.
 
-export const SOURCES = [{ key: "s", label: "sessions" }, { key: "c", label: "commits" }];
+export const SOURCES = [{ key: "s", label: "sessions" }, { key: "c", label: "commits" }, { key: "d", label: "drawings" }];
 
 // -> { source: a SOURCES key or null, text: what's searched }
 export function parseQuery(text) {
