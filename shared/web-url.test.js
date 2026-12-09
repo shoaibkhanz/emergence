@@ -39,3 +39,16 @@ test("commitWebUrl: a sign-in never reaches the address; a local path, file://, 
   for (const remote of ["/srv/git/shop.git", "../shop", "file:///srv/git/shop.git", "https://github.com:8443/own/shop.git",
     "http://github.com/own/shop", "git@github.com:shop.git", "git@github.com:-x/shop", "", null, undefined]) expect(commitWebUrl(remote, OID)).toBe(null);
 });
+
+test("commitWebUrl: an ssh alias or a one-name host says no web address, rather than opening a dead page", () => {
+  for (const remote of ["git@github-work:own/shop.git", "c:foo/bar", "localhost:own/shop", "javascript:a/b", "mailto:a/b", "data:text/html/x", "ssh://git@box/own/shop.git"])
+    expect(commitWebUrl(remote, "abc")).toBeNull();
+});
+
+test("commitWebUrl: GitHub's and GitLab's ssh-only hosts give their web host; Bitbucket, Codeberg and Azure get their own shape", () => {
+  expect(commitWebUrl("ssh://git@ssh.github.com:443/own/shop.git", "abc")).toBe("https://github.com/own/shop/commit/abc");
+  expect(commitWebUrl("ssh://git@altssh.gitlab.com:443/own/shop.git", "abc")).toBe("https://gitlab.com/own/shop/-/commit/abc");
+  expect(commitWebUrl("git@bitbucket.org:own/shop.git", "abc")).toBe("https://bitbucket.org/own/shop/commits/abc");
+  expect(commitWebUrl("git@codeberg.org:own/shop.git", "abc")).toBe("https://codeberg.org/own/shop/commit/abc");
+  expect(commitWebUrl("https://org@dev.azure.com/org/proj/_git/shop", "abc")).toBe("https://dev.azure.com/org/proj/_git/shop/commit/abc");
+});

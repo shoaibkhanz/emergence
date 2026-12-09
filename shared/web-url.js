@@ -29,18 +29,22 @@ export const commitPath = (forge, oid) => (forge === "github" ? ["commit", oid] 
 
 // A remote's address (git remote get-url) as { url: "https://host/path", nwo: path }, or null: https://, ssh:// or
 // [user@]host:path, with its sign-in, an ssh port, ".git" and a last "/" dropped. webUrl still checks what comes out.
-// ponytail: an ssh alias (a Host in ~/.ssh/config) is taken as the host, so its page won't open; resolve it if asked.
+// A host with no dot (an ssh alias, localhost, "c:" or "javascript:") has no web page: null, so ⌘O says so.
+// ponytail: an alias with a dot ("github.com-work") still opens a dead page; read ~/.ssh/config if that's asked for.
+const SSH_HOSTS = { "ssh.github.com": "github.com", "altssh.gitlab.com": "gitlab.com" }; // ssh over port 443
 const REMOTES = [/^https:\/\/(?:[^@/]*@)?([^/]+)\/(.+)$/, /^ssh:\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/, /^(?:[^@/:]+@)?([^/:]+):(?!\/)(.+)$/];
 export function remoteWeb(remote) {
   const s = typeof remote === "string" ? remote.trim() : "";
   const [, host, path] = REMOTES.map((re) => re.exec(s)).find(Boolean) ?? [];
   const nwo = path?.replace(/\/$/, "").replace(/\.git$/, "");
-  return host && nwo ? { url: `https://${host}/${nwo}`, nwo } : null;
+  const web = SSH_HOSTS[host?.toLowerCase()] ?? host;
+  return web?.includes(".") && nwo ? { url: `https://${web}/${nwo}`, nwo } : null;
 }
 
-// A commit's page from its repo's remote alone, or null. The forge is forgeOrder's guess from the host alone (a
-// "github-mirror" project on GitLab is still GitLab), as gh and glab aren't asked.
+// A commit's page from its repo's remote alone, or null. A few known hosts have their own shape; else the forge is
+// forgeOrder's guess from the host (a "github-mirror" project on GitLab is still GitLab), as gh and glab aren't asked.
+const COMMIT_PAGES = { "bitbucket.org": "commits", "codeberg.org": "commit", "gitea.com": "commit", "dev.azure.com": "commit" };
 export function commitWebUrl(remote, oid) {
-  const web = remoteWeb(remote);
-  return webUrl(web, commitPath(forgeOrder(web?.url.split("/")[2])[0], oid));
+  const web = remoteWeb(remote), host = web?.url.split("/")[2].toLowerCase();
+  return webUrl(web, COMMIT_PAGES[host] ? [COMMIT_PAGES[host], oid] : commitPath(forgeOrder(host)[0], oid));
 }
