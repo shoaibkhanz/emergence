@@ -1,4 +1,5 @@
-// herdr-mods: where a drawing opens. One place for the Excalidraw panel, its big window (⤢) and the library.
+// herdr-mods: where a drawing opens. One place for the Excalidraw panel, its big window (⤢), the library, and ⌘E's d:
+// (Jump). Copied into each by scripts/sync-shared.sh.
 import { openOverlay, run, layout, readTextFile, writeTextFile, appHome } from "herdr";
 import { OPEN, openRecord } from "./handoff.js";
 

@@ -1,6 +1,6 @@
 // The library's pure parts: repo keys, the index entries, grouping and search, file names, the trash.
 import { test, expect } from "bun:test";
-import { repoKey, repoName, declaredRepos, observe, sections, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo } from "./library.js";
+import { repoKey, repoName, declaredRepos, observe, search, freeName, expired, ago, TRASH_DAYS, knownRepos, toggleRepo, unseen, seenTarget, mergeScanned } from "./library.js";
 
 const DAY = 86400000;
 
@@ -41,13 +41,6 @@ const entries = [
   E("e", { repos: [{ key: "k1" }], updated: 1, pinned: true }),
 ];
 
-test("sections: this repo first (pinned on top, then newest), other repos by recency, Unfiled last; each diagram once", () => {
-  const s = sections(entries, "k1", "repo");
-  expect(s.map((x) => [x.key, x.rows.map((r) => r.name)])).toEqual([["k1", ["e", "b", "a"]], ["k2", ["c"]], [null, ["d"]]]);
-  expect(sections(entries, "k1", "pinned").flatMap((x) => x.rows.map((r) => r.name)).sort()).toEqual(["c", "e"]);
-  expect(sections(entries, "k9", "repo").map((x) => x.key)).toEqual(["k1", "k2", null]); // not in a known repo: by each group's newest (b sits under its first repo, k1)
-});
-
 test("search: title beats tag beats repo; nothing typed lists nothing", () => {
   const list = [E("x", { title: "Checkout flow" }), E("y", { title: "Data", tags: ["checkout"] }), E("z", { title: "Auth", repos: [{ key: "github.com/acme/checkout" }] })];
   expect(search(list, "checkout").map((r) => r.name)).toEqual(["x", "y", "z"]);
@@ -73,7 +66,7 @@ test("ago: short relative times", () => {
   const now = 10 * DAY;
   expect(ago(now - 30000, now)).toBe("now");
   expect(ago(now - 2 * 3600000, now)).toBe("2h");
-  expect(ago(now - DAY - 1000, now)).toBe("Yesterday");
+  expect(ago(now - DAY - 1000, now)).toBe("1d"); // fits the list's 28 px age column, and reads as "1d ago"
   expect(ago(now - 3 * DAY, now)).toBe("3d");
   expect(ago(now - 9 * DAY, now)).toBe("1w");
 });
@@ -113,4 +106,125 @@ test("suggestRepo: an unfiled drawing named <repo>-<topic> suggests that repo (t
 test("suggestRepo: a drawing named just after its repo (freeName with no topic) suggests it too", () => {
   expect(suggestRepo({ name: "shop.excalidraw", repos: [] }, [{ key: "github.com/acme/shop" }])?.key).toBe("github.com/acme/shop");
   expect(suggestRepo({ name: "shopping.excalidraw", repos: [] }, [{ key: "github.com/acme/shop" }])).toBe(null);
+});
+
+test("observe: modified follows the file, not the scan; metadata leaves it", () => {
+  const a = observe(undefined, { sum: "1:100", title: "t", nodes: 1, now: 5_000_000, modified: 100_000 });
+  expect(a.modified).toBe(100_000);
+  expect(observe(a, { sum: "1:100", title: "t", nodes: 1, now: 9_000_000, modified: 100_000 }).modified).toBe(100_000);
+  expect(observe({ ...a, pinned: true }, { sum: "2:200", title: "t", nodes: 1, now: 9_000_000, modified: 200_000 }).modified).toBe(200_000);
+});
+
+test("observe: a new drawing is unseen; seen stays put when the file changes", () => {
+  const a = observe(undefined, { sum: "1:100", title: "t", nodes: 1, now: 1, modified: 1 });
+  expect(a.seenSum).toBe(null);
+  expect(unseen(a)).toBe(true);
+  const seen = { ...a, seenSum: "1:100" };
+  expect(unseen(observe(seen, { sum: "1:100", title: "t", nodes: 1, now: 2, modified: 1 }))).toBe(false);
+  expect(unseen(observe(seen, { sum: "2:200", title: "t", nodes: 1, now: 3, modified: 2 }))).toBe(true);
+});
+
+test("observe: migration, an old entry with no seenSum comes out seen", () => {
+  const old = { title: "t", sum: "1:100", updated: 1, created: 1, repos: [], tags: [], pinned: false, by: "agent" };
+  const e = observe(old, { sum: "2:200", title: "t", nodes: 1, now: 5, modified: 4 });
+  expect(e.seenSum).toBe("2:200");
+  expect(unseen(e)).toBe(false);
+});
+
+test("unseen: no sum or no seenSum key is never unseen", () => {
+  expect(unseen({ sum: null, seenSum: null })).toBe(false);
+  expect(unseen({ sum: "1:1" })).toBe(false);
+});
+
+test("titleOf: herdr_title when it's usable text, else the file name", () => {
+  expect(titleOf({ herdr_title: "  What are AI agents? · Lecture 1 " }, "cs329z-l1")).toBe("What are AI agents? · Lecture 1");
+  expect(titleOf({ herdr_title: "" }, "f")).toBe("f");
+  expect(titleOf({ herdr_title: "   " }, "f")).toBe("f");
+  expect(titleOf({ herdr_title: 42 }, "f")).toBe("f");
+  expect(titleOf(undefined, "f")).toBe("f");
+  expect(titleOf({ herdr_title: "x".repeat(5000) }, "f").length).toBe(120);
+});
+
+test("search orders by the file's date, falling back to updated", () => {
+  const e = (name, modified, updated) => ({ name, title: name, repos: [], tags: [], pinned: false, modified, updated });
+  expect(search([e("a-x", 1, 999), e("b-x", 50, 2)], "x").map((r) => r.name)).toEqual(["b-x", "a-x"]);
+});
+
+test("seenTarget: only drawings directly in the drawings folder", () => {
+  expect(seenTarget("/h/data/excalidraw/a.excalidraw", "/h/data/excalidraw")).toBe("a.excalidraw");
+  expect(seenTarget("/private/h/data/excalidraw/a.excalidraw", "/h/data/excalidraw")).toBe("a.excalidraw");
+  expect(seenTarget("/h/data/excalidraw/.trash/a.excalidraw", "/h/data/excalidraw")).toBe(null);
+  expect(seenTarget("/Users/me/code/shop/a.excalidraw", "/h/data/excalidraw")).toBe(null);
+  expect(seenTarget("/h/data/excalidraw/notes.json", "/h/data/excalidraw")).toBe(null);
+});
+
+test("mergeScanned: a seen mark written while the scan ran survives it", () => {
+  const scanned = { sum: "2:200", seenSum: "1:100", title: "t", deleted: null };
+  expect(mergeScanned({ sum: "1:100", seenSum: "2:200", pinned: true }, scanned)).toMatchObject({ sum: "2:200", seenSum: "2:200", pinned: true, deleted: null });
+  expect(mergeScanned(undefined, { ...scanned, seenSum: null }).seenSum).toBe(null); // new to the index: unseen
+  expect(mergeScanned({ sum: "1:100" }, scanned).seenSum).toBe("1:100"); // no mark yet: the scan's (migration)
+  const unchanged = { sum: "1:100", title: "t", modified: 1 }; // the scan's fast path: the old entry, no seenSum
+  expect(mergeScanned(unchanged, unchanged).seenSum).toBe("1:100"); // migrated on the first scan, not at the next change
+});
+
+// ---- words inside drawings (finder step 5) ----
+import { foundIn, needsRead } from "./library.js";
+import { wordsIn, titleOf, WORDS_CAP, eachAtMost } from "./drawing-files.js";
+
+test("wordsIn: the drawing's text, labels too, deleted ones skipped, spaces collapsed, capped", () => {
+  const els = [{ type: "text", text: "Auth\nflow" }, { type: "rectangle" }, { type: "text", text: "  token   refresh ", containerId: "r1" }, { type: "text", text: "gone", isDeleted: true }];
+  expect(wordsIn(els)).toBe("Auth flow · token refresh");
+  expect(wordsIn([{ type: "text", text: "x".repeat(WORDS_CAP + 50) }]).length).toBe(WORDS_CAP);
+  expect(wordsIn([])).toBe("");
+});
+
+test("search: words inside a drawing match after its title, tags and repo", () => {
+  const list = [E("a", { title: "Payments", words: "retry the webhook" }), E("b", { title: "Webhook design", words: "" }), E("c", { title: "Other", tags: ["webhook"] })];
+  expect(search(list, "webhook").map((e) => e.name)).toEqual(["b", "c", "a"]);
+  expect(search([E("d", { title: "Old" })], "webhook")).toEqual([]); // an entry from before words
+});
+
+test("foundIn: a short phrase around the match in the words, only when the title doesn't match", () => {
+  const e = E("a", { title: "Payments", words: `${"intro ".repeat(20)}retry the webhook with backoff ${"tail ".repeat(20)}` });
+  const f = foundIn(e, "Webhook");
+  expect(f).toContain("retry the webhook with backoff");
+  expect(f.startsWith("…") && f.endsWith("…")).toBe(true);
+  expect(f.length).toBeLessThan(80);
+  expect(foundIn(E("b", { title: "Webhook design", words: "webhook" }), "webhook")).toBeNull();
+  expect(foundIn(E("c", { title: "x", words: "short webhook" }), "webhook")).toBe("short webhook");
+});
+
+test("needsRead: a new or changed drawing, or one whose entry has no words yet, is read again", () => {
+  expect(needsRead(undefined, "1:2")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg", words: "a" }, "1:3")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg" }, "1:2")).toBe(true);
+  expect(needsRead({ sum: "1:2", preview: "p.svg", words: "" }, "1:2")).toBe(false);
+  expect(needsRead({ sum: "1:2", words: "" }, "1:2")).toBe(true);
+});
+
+test("words stay small enough that index.json fits Herdr's 1 MiB for about a thousand text-heavy drawings", () => {
+  expect(WORDS_CAP).toBeLessThanOrEqual(400);
+  const entry = JSON.stringify({ title: "t", words: wordsIn([{ type: "text", text: "word ".repeat(1000) }]), sum: "1:2", preview: ".previews/x-1-2.svg", repos: [], tags: [] }, null, 1);
+  expect(entry.length * 1000).toBeLessThan(1024 * 1024);
+});
+
+test("wordsIn reads the text as typed (originalText), not Excalidraw's wrapped copy", () => {
+  expect(wordsIn([{ type: "text", text: "authenticat\nionService", originalText: "authenticationService" }])).toBe("authenticationService");
+});
+
+test("eachAtMost: runs every item, never more than n at once", async () => {
+  let now = 0, most = 0;
+  const done = [];
+  await eachAtMost([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 3, async (x) => { now++; most = Math.max(most, now); await new Promise((r) => setTimeout(r, 1)); done.push(x); now--; });
+  expect([most, done.sort((a, b) => a - b)]).toEqual([3, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]);
+});
+
+import { needPicture } from "./library.js";
+test("needPicture: after a scan, the newest drawings with no real picture for their version, at most n; trashed and broken ones skipped", () => {
+  const e = (name, o) => ({ name, sum: "1:2", modified: 1, ...o });
+  const entries = [e("old.excalidraw", { modified: 1 }), e("new.excalidraw", { modified: 9 }), e("done.excalidraw", { modified: 5 }), e("edited.excalidraw", { sum: "3:4", modified: 7 }),
+    e("bin.excalidraw", { deleted: 3 }), e("bad.excalidraw", { broken: "x" }), e("nosum.excalidraw", { sum: undefined })];
+  const names = ["done-1-2-121212.png", "edited-1-2-121212.png", "edited-1-2.svg"];
+  expect(needPicture(entries, names, 10).map((x) => x.name)).toEqual(["new.excalidraw", "edited.excalidraw", "old.excalidraw"]);
+  expect(needPicture(entries, names, 2).map((x) => x.name)).toEqual(["new.excalidraw", "edited.excalidraw"]);
 });

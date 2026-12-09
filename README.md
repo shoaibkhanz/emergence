@@ -25,7 +25,9 @@ It clones to `~/code/emergence` (`EMERGENCE_DIR` moves it), links every mod, the
 copies of its mods move to `~/.config/herdr-app/replaced/`.
 
 Needs Herdr 0.1.15+, `git` and `python3`. Pull requests need `gh` or `glab`; agents' Excalidraw drawings need Graphviz
-(`brew install graphviz`).
+(`brew install graphviz`). fzf (`brew install fzf`) is optional: it makes [Jump](#jump-e)'s search of a big repo's older
+commits faster (about 0.1 s a search in PyTorch's 85,000 commits). Without it, `/usr/bin/grep` finds the same commits in
+the same order, more slowly (about 0.5 s there).
 
 ## What it's for
 
@@ -94,7 +96,7 @@ When an agent ends, its sub-agents stay under an **· ended** card for Settings'
 
 One key to every tab, agent and worktree, from anywhere in Herdr, even outside the `emergence` layout.
 
-![Jump: recent tabs, then every space with its agents and worktrees](docs/images/jump.png)
+![Jump: recent tabs, then every space with its agents and worktrees, and a preview of the one picked](docs/images/jump.png)
 
 - **Go back**: `⌘E` ↵ returns to your last tab. Your last three tabs are at the top.
 - **See what's happening**: every space and its tabs. Each agent shows what it's on and for how long: "working 12m",
@@ -104,6 +106,19 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
   ![Jump filtered to "needs you"](docs/images/jump-needs-you.png)
 - **Open a worktree**: worktrees with no open space are listed too, and archived ones show up as you type.
 - **Start a worktree**: type an unused branch name, or "new".
+- **See before you go**: the row you're on is previewed on the right: its agent, state, what it's on, branch and
+  folder.
+- **Search one place**: type a prefix first. Names and commit subjects match fuzzily within a word: `chk` finds
+  "checkout", "check" and "checkpoint", never letters spread over several words. `s:` searches sessions, spaces and
+  worktrees. `c:` searches the newest 1,000 commits of the repo you're in, and ↵ opens the Git log on the one you
+  pick. In a bigger repo, "Older commits" lists the rest the same way (faster with [fzf](#install)). `d:` searches
+  drawings by title, then the words inside, new ones too (an agent's, before the drawings window has seen it), and ↵
+  opens one in the Excalidraw panel. With no prefix, you search sessions, spaces and worktrees, and the best 3 commits
+  and drawings follow them; a drawing's preview is its picture. One an agent just made or changed gets its picture in
+  a second or two, once the Excalidraw panel has shown since Herdr started; before that you see its outline.
+- **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `⌘↵` opens a commit or drawing in a window, `⌘O` opens a commit on
+  GitHub or GitLab, `ctrl-y` copies a commit's ID, a session's branch or a drawing's path, `ctrl-r` brings back your
+  last search.
 
 Unnamed tabs take their branch's name.
 
@@ -197,9 +212,12 @@ every session it has read.
 A whiteboard in the side panel, drawn by Herdr itself, no browser. Agents draw on it too, through the
 [`herdr-excalidraw` skill](#agent-skills): ask "draw how checkout works in Excalidraw".
 - Drawings are ordinary `.excalidraw` files, up to 8 MB. The canvas follows your theme, light or dark.
-- **All drawings** (`⌘O`): previews, search, pin, rename, repos, and a Trash that keeps deleted drawings 30 days.
-- **Full size** opens a big window. **SVG** and **PNG** export to Downloads (also `herdr-app do
-  excalidraw.export-svg` / `export-png`).
+- **Drawings** (`⌘O`): grouped by when each file changed, with search (titles, then the words inside, shown under the
+  title), tabs for this repo, unfiled and pinned, and a pane to preview, pin, rename, file under repos or export
+  (`⌥⌘E`). A ring marks the open drawing and an amber dot one an agent changed since you looked. A Trash keeps deleted
+  drawings 30 days.
+- **Export ▾** (`⌥⌘E`): copy as PNG, or save PNG or SVG to Downloads; the whole drawing or the selection, on the canvas's
+  look or white paper (also `herdr-app do excalidraw.export-svg` / `export-png`). **⤢** opens a big window.
 - `⌘C`, `⌘X` and `⌘V` copy and paste shapes, also with excalidraw.com.
 - Drag from a shape's edge dots to connect it. `⌘` and an arrow key adds connected copies; `⌥` and an arrow key moves
   to the connected shape.
@@ -351,6 +369,9 @@ What it reads, and what it writes:
   fork it with `opencode api` for OpenCode.
 - **Excalidraw** reads and writes drawings in `~/.config/herdr-app/data/excalidraw`.
 - **Library** reads the skill folders above and `~/.claude/plugins/installed_plugins.json`.
+- **Jump**'s `c:` in a repo with more than 1,000 commits writes its whole history (IDs, authors, dates, subjects) to
+  one file per repo in your temp folder's `emergence-commits-<your user id>/` (only you can open it), rewritten when
+  its branches or tags move.
 - **Git** Changes runs only `git rev-parse`, `status`, `diff` and `worktree list`, none of which asks Git to change
   anything. Pull requests runs `git` and `gh` (or `glab`) in the focused repo. The Git log's window runs
   `git merge-tree`, which can add unused objects to `.git`.

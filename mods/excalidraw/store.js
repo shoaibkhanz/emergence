@@ -4,7 +4,8 @@
 // library.js TRASH_DAYS). The panel and the library window both write the index, so every write is compare-and-swap.
 
 import { exec, appHome, home, readTextFile, writeTextFile } from "herdr";
-import { observe, declaredRepos, repoKey, expired, freeName } from "./library.js";
+import { observe, declaredRepos, repoKey, expired, freeName, seenTarget, mergeScanned, needsRead } from "./library.js";
+import { titleOf, wordsIn, shapesIn, eachAtMost, LIST, listed } from "./drawing-files.js";
 import { previewSvg } from "./preview.js";
 import * as fs from "fs/promises";
 
@@ -75,36 +76,47 @@ export function repoOf(folder) {
 // One `stat` listing gives each drawing's size and modified time: unchanged ones cost nothing; changed or new ones are
 // read for their shape count and declared repos and get a fresh preview. One too big to read (Herdr reads up to 1 MiB)
 // or not Excalidraw's JSON stays listed, marked broken. Gone files lose their entries; trash past its time is removed.
+const READS_AT_ONCE = 6;
 export async function scan(now = Date.now()) {
-  const ls = await exec("sh", ["-c", 'cd "$1" 2>/dev/null && for f in *.excalidraw; do [ -f "$f" ] && stat -f "%z %m %N" -- "$f"; done', "sh", dir()]);
-  const files = ls.stdout.split("\n").map((l) => l.match(/^(\d+) (\d+) (.+)$/)).filter(Boolean).map(([, size, mtime, name]) => ({ name, sum: `${size}:${mtime}` }));
+  const files = listed((await exec("sh", ["-c", LIST, "sh", dir()])).stdout);
   const { index } = await readIndex();
   const seen = {};
-  await Promise.all(files.map(async ({ name, sum }) => {
+  await eachAtMost(files, READS_AT_ONCE, async ({ name, sum, modified }) => {
     const prev = index.files[name];
-    if (prev && prev.sum === sum && prev.preview !== undefined) { seen[name] = prev; return; }
-    const title = name.slice(0, -EXT.length);
+    if (!needsRead(prev, sum)) { seen[name] = { ...prev, modified }; return; }
+    const fallback = name.slice(0, -EXT.length);
     try {
       const text = await readDrawingText(`${dir()}/${name}`);
       const doc = JSON.parse(text ?? "");
       if (!Array.isArray(doc?.elements)) throw new Error("not an Excalidraw drawing");
-      const shapes = doc.elements.filter((e) => e && !e.isDeleted && !(e.type === "text" && e.containerId)).length;
+      const shapes = shapesIn(doc.elements);
       const declared = (await Promise.all(declaredRepos(doc.appState ?? {}, home()).map(repoOf))).filter(Boolean);
-      const entry = observe(prev, { sum, title, nodes: shapes, repos: declared, tags: [], now });
-      seen[name] = { ...entry, broken: undefined, preview: await preview(name, sum, doc.elements, prev?.preview) };
+      const entry = observe(prev, { sum, title: titleOf(doc.appState, fallback), nodes: shapes, repos: declared, tags: [], now, modified });
+      seen[name] = { ...entry, broken: undefined, words: wordsIn(doc.elements), preview: await preview(name, sum, doc.elements, prev?.preview) };
     } catch (e) {
-      seen[name] = { ...(prev ?? observe(undefined, { sum, title, nodes: 0, now })), sum, preview: prev?.preview ?? null, broken: String(e?.message ?? e).slice(0, 80) };
+      seen[name] = { ...(prev ?? observe(undefined, { sum, title: fallback, nodes: 0, now, modified })), sum, modified, preview: prev?.preview ?? null, words: prev?.words ?? "", broken: String(e?.message ?? e).slice(0, 80) };
     }
-  }));
+  });
   const next = await updateIndex((ix) => {
     const out = {};
     for (const [n, e] of Object.entries(ix.files)) if (e.deleted != null && !expired(e, now)) out[n] = e; // the trash stays until its time
-    for (const [n, e] of Object.entries(seen)) out[n] = { ...ix.files[n], ...e, deleted: null }; // a drawing in the folder isn't in the trash
+    for (const [n, e] of Object.entries(seen)) out[n] = mergeScanned(ix.files[n], e); // a drawing in the folder isn't in the trash
     return { ...ix, files: out };
   });
   const gone = Object.entries(index.files).filter(([, e]) => e.deleted != null && expired(e, now)).map(([n]) => n);
   if (gone.length) await exec("rm", ["-f", ...gone.map((n) => `${dir()}/.trash/${n}`)]);
   return next;
+}
+
+// The person has seen this drawing as it is on disk now: its entry's seenSum becomes the file's sum (library.js unseen).
+// Only drawings in the folder; a stub entry when the scan hasn't listed it yet (the next scan merges over it).
+export async function markSeen(path) {
+  const name = seenTarget(path, dir());
+  if (!name) return;
+  const r = await exec("stat", ["-f", "%z:%m", "--", `${dir()}/${name}`]);
+  const sum = r.code === 0 ? r.stdout.trim() : "";
+  if (!/^\d+:\d+$/.test(sum)) return;
+  await updateIndex((ix) => (ix.files[name]?.seenSum === sum ? ix : { ...ix, files: { ...ix.files, [name]: { ...ix.files[name], seenSum: sum } } }));
 }
 
 // The drawing's preview file, renamed with its fingerprint; the old one goes.

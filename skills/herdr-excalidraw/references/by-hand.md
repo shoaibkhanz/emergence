@@ -9,6 +9,7 @@ For a small change, or a look the converter can't make. The layout rules in SKIL
 - **Words in a shape** are a `text` element with `containerId` set to the shape's id, `textAlign: "center"`, `verticalAlign: "middle"`, `fontSize: 16`, `fontFamily: 5`, and the shape lists it in `boundElements` as `{"id": <text id>, "type": "text"}`. Make the shape big enough: width at least characters × 8.8 + 40, height at least lines × 20 + 28.
 - **An arrow** has `x`, `y` at its start and `points` relative to that, the first `[0, 0]`. It binds with `startBinding` / `endBinding` = `{"elementId": <shape id>, "focus": 0, "gap": 6}`, its last point at least 50px from the one before (SKILL.md, heads at full size); each bound shape lists `{"id": <arrow id>, "type": "arrow"}` in `boundElements`. Its label is a free `text` element (`containerId: null`, `fontSize: 14`) beside its middle, sharing a `groupIds` entry with the arrow.
 - **Its repo:** the converter files a drawing under the repo you ran it in (`appState.herdr_repos`, comma separated, `~` paths). Making one by hand, set that yourself, e.g. `"appState": {"viewBackgroundColor": "#ffffff", "herdr_repos": "~/code/shop"}`.
+- **Its title:** set `"appState.herdr_title"` to a short human title (e.g. `"What are AI agents? · Lecture 1"`); the drawings window shows it instead of the file name until the person renames it.
 
 ## Every property, free to use by SKILL.md's "Teach with it"
 

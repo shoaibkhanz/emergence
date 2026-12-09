@@ -696,10 +696,65 @@ wide for it), read with `head` when picked, never kept: code in `shared/code-vie
 - While the Herdr window is out of sight, Changes reads nothing and says "Focus a terminal…" for up to 1 s, and Pull requests keeps polling.
 - After a tab change, old buttons still work: Compare branches, the branch picker, ⇄ and tags.
 
+## Jump
+
+- **No prefix, typed.** Jump's rows as `s:` has them (its pick, New worktree included), then "Commits" with the best
+  3 of the newest 1,000 (`matchCommits`) and "c: shows all N". Typing reads the commits once, as `c:` does, but only
+  `c:` builds the older commits' file, so a plain search in a big repo never writes the whole history.
+- **Sessions' matching** (`lib.js` `jumpRows`). A typed word ranks a row 0 when it starts a word of its names, 1
+  inside its names, 2 when its letters fit in order inside one word of a name (`fuzzy.js`, the rule `c:` uses: `chk`
+  finds "checkout"), 3 in its agent, what it's on or its state, 4 in its folder; the row takes its worst word.
+  Agent, state and folder stay plain runs, so long "what it's on" text doesn't match loosely. Only a plain word of
+  3+ letters matches in order: 2 are too loose (`pi`: "polish" would outrank an agent named pi), and a branch name
+  like `feat/x` would match in pieces and take ↵ from "New worktree".
+- **"new".** Herdr's worktree dialog makes a branch it's given at once, so "new" (on its way to "new worktree") adds
+  "New worktree…", which gives no name: the dialog asks for one.
+- **`c:`, one commit list.** The first time `c:` is typed, Jump reads the focused pane's repo (a panel's: its tab's terminal's) once, with the Git log's
+  own command and parser (`shared/log-format.js`): the blank filter, HEAD and every worktree's head, the newest
+  1,000 (the log's first read, so ↵ always finds the commit listed there); an unborn head (all zeros) isn't one. Every read starts with `READ`, so a repo
+  whose committed files are also a Git folder runs none of its programs (`commits.test.js`). No repo under the
+  pane, no commits, or a Git error is one plain row.
+- **Matching** (`fuzzyHit`, ⌘E's one fuzzy rule). Each typed word must fit one word of the subject: the whole word,
+  then its start, then inside it, then its letters in order from the word's first letter (`chk`: "check",
+  "checkpoint"); never letters spread over several words. A commit ranks by its worst-fitting word; 4+ hex starting
+  the ID ranks first, the author (same rule) last. The log's order within each. A match past the 24th character draws the subject from 12 before it, after "…". 200 rows are drawn, then "N more: keep typing": Jump draws every row it has.
+- **↵.** It writes `git.goto` `{repo, machine, oid, at}` and shows the Git panel (`tabs-plus.prs`) if it's hidden or
+  on another tab; with no Git panel in the layout it opens pr-review, which takes it in its window.
+- **Older commits** (`older.js`). When the newest read is a full 1,000, Git writes the whole history (the same
+  revisions, `--topo-order`), one `ID US author US date US subject` line a commit, to
+  `${TMPDIR:-/tmp}/emergence-commits-<uid>/<repo>-<refs>.log` on the repo's machine. The folder is the user's own
+  (`umask 077`, not a link, owned by them: a remote's `/tmp` is shared); each build writes its own `mktemp` file and
+  moves it in, so two at once both leave the file whole. It's kept while the refs' fingerprint is the same, else
+  rewritten, and that repo's other files removed. Once typing pauses 250 ms, one search at a time, of the subject
+  only: fzf (fuzzy, `-i`, its best first, none of the user's `FZF_DEFAULT_OPTS`) when `command -v fzf` finds it, then
+  `/usr/bin/grep -E -i` once per word for its letters inside one word or the word itself; else the same patterns
+  without `-i` on a copy whose lines start with the subject lowercased (`LC_ALL=C`; `grep -i` is ~8x slower on macOS
+  over the whole file). Either hands back at most 5,000 lines, the same set until then; Jump keeps those that fit
+  the fuzzy rule (`fuzzyHit`) and aren't in the newest 1,000, ranked by it, then by newest author date, up to 200.
+  At 5,000 lines the list ends "More may match: type more", since the two engines may then differ. Neither engine
+  lowercases past ASCII, so a non-ASCII letter with a capital goes into grep's pattern as both (`(ä|Ä)`). The file is
+  named after the repo's Git folder (`--git-common-dir`; the work tree on Git before 2.31) and the refs the log walks
+  (`refs/heads`, `refs/remotes`, `refs/tags`, worktrees' heads), so all its worktrees share one; it's built only when
+  Git has a commit past the newest 1,000 (`readCommits` `more`). 4+ hex is also looked up as an ID, at any age, and
+  kept only when its ID starts with it (a branch named `face` isn't one). An answer for text no longer typed is never shown. Scripts are fixed strings;
+  what's typed goes in as arguments, and only letters and digits (`wordsOf`) reach fzf or grep. ↵ on one sends
+  `start: true`, so the Git log starts at it. Measured 2026-12-08: fzf 28 ms on 85,520 commits and 94 ms on 500,000;
+  the file 0.9 s and 3.3 s. Its commands keep `exec`'s own 30 s limit. Not yet run on a remote machine.
+- **Speed.** `render()` has ~100 ms: each commit's subject and author are split into words once, while
+  `readCommits` reads them (a `WeakMap`), and a letters-in-order check skips the rest; 1,000 commits take 1–3 ms a
+  keystroke with the JIT off.
+
 ## The Git log
 
 - **What it is.** The Git panel's middle tab, read-only, with no key or forge: the repo of the worktree Changes shows.
   The newest 1,000 commits of every branch, remote branch, tag and worktree HEAD, in `--topo-order`, to 10,000.
+- **Another mod's commit** (`git.goto` `{ repo: a worktree's top, machine, oid: a full ID, at }`, ⌘E's `c:`). The copy
+  you see takes it: the Git window while it's open (the panel under it yields), else the panel, else a window when the
+  layout has no panel. It opens the log with a blank filter on that commit (`openLog`), a frame later, so after any
+  `git.tab` taken in the same draw; each is taken once and cleared a second later, like `git.tab`. A hidden panel
+  doesn't show itself: the sender runs `tabs-plus.prs` first. A value that isn't a repo and a full commit ID is ignored.
+  `start: true` opens it with Branch set to that commit instead, for one older than the log lists (any other `start`
+  is ignored).
 - **Its dividers** (`log-sizes.js`). In a window: the list (224 px until dragged, 160 to 400), the details (320, from
   240 to 560 while the log keeps 400) and the diff under the log (290, from 120 to the window's height less 300); in a
   panel from 1,100 px, the log beside the file (440, or the panel less 842, until dragged; then 320 to the panel less

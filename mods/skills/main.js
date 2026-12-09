@@ -321,7 +321,7 @@ export default class Skills extends View {
         .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(count))
         .child(div().id("sk-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(this.overlay)).child("Esc")))
+          .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => closeOverlay(this.overlay)).child("Esc")))
       .child(tabs)
       .when(Boolean(crumbs), (el) => el.child(crumbs))
       .child(body)

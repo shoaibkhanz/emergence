@@ -1,6 +1,6 @@
 // Our parts of the Excalidraw mod (SOURCE.md): the theme and the agent handoff.
 import { test, expect } from "bun:test";
-import { isDark, darkInk, canvasColor, uiColors, LIGHT_UI } from "./theme.js";
+import { isDark, darkInk, canvasColor, uiColors, LIGHT_UI, setDark, ink, withInk } from "./theme.js";
 import { requestedFile, openRecord } from "./handoff.js";
 import { placed } from "./placed.js";
 
@@ -77,4 +77,13 @@ test("coords: paths draw at the view's zoom, the pointer reads at the view's zoo
   // on_size_change and pointer positions arrive zoomed: dividing by vz × zoom gives scene units.
   expect(pointerScale(0.3, 1.3)).toBeCloseTo(0.39);
   expect(pointerScale(2, 1)).toBe(2);
+});
+
+test("withInk: colours as asked inside, the old setting back after, even on a throw", () => {
+  setDark(true);
+  expect(withInk(false, () => ink("#1e1e1e"))).toBe("#1e1e1e");
+  expect(ink("#1e1e1e")).not.toBe("#1e1e1e");
+  expect(() => withInk(false, () => { throw new Error("x"); })).toThrow("x");
+  expect(ink("#1e1e1e")).not.toBe("#1e1e1e");
+  setDark(false);
 });

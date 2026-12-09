@@ -4,7 +4,7 @@
 // Reads go through Object.hasOwn and writes through computed keys, so "__proto__" is just a name.
 // A file's mark is worked out once, by markFiles, and kept on the file object (`mark`): undefined until then, null for
 // a file that can't be ticked. isViewed, setViewed and viewedCount only compare marks, so drawing never hashes.
-import { webHost } from "./lib.js";
+import { webHost } from "./web-url.js";
 
 const KEEP = 50;
 const STEP = 20000; // characters hashed in one turn (markFiles)

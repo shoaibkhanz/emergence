@@ -11,8 +11,8 @@ cut window 1360x52+1840+1942 status-context 1360
 cut details-overview 2380x1240+410+140 subagent-overview
 cut details-steps 2380x1240+410+140 subagent-steps
 cut details-files 2380x1240+410+140 subagent-files
-cut jump 1612x1000+794+243 jump
-cut jump-needs-you 1612x320+794+243 jump-needs-you
+cut jump 2092x1372+610+326 jump
+cut jump-needs-you 2092x620+610+326 jump-needs-you # the box, the two rows and the preview's lines
 cut settings 1324x1420+938+291 settings 900
 cut side 3200x1500+0+0 side 2000
 for v in cpu mem disk; do cut "system-$v" 1324x1516+938+243 "system-$v" 900; done
