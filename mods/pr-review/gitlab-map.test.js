@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { forgeOrder, mapMR, glStates, mapThreads, commitDiffText, position, versionFor } from "./gitlab-map.js";
+import { mapMR, glStates, mapThreads, commitDiffText, position, versionFor } from "./gitlab-map.js";
 import { parseDiff, carryThreads, anchorThreads } from "./lib.js";
 
 test("mapMR: GitLab fields to the PR shape; counts unknown", () => {
@@ -102,13 +102,6 @@ test("mapThreads: a range stored as line codes only (as GitLab returns it) still
   expect(mapThreads([d], MR, "sk").threads[0]).toMatchObject({ line: 8, startLine: 7, diffSide: "RIGHT" });
 });
 
-test("forgeOrder: the likely forge first, the other as fallback (GitHub Enterprise or an alias has no 'github' in it)", () => {
-  expect(forgeOrder("https://github.com/a/b.git")).toEqual(["github", "gitlab"]);
-  expect(forgeOrder("git@github.com:a/b.git")).toEqual(["github", "gitlab"]);
-  expect(forgeOrder("https://gitlab.com/neatly-health-agents/agent-factory.git")).toEqual(["gitlab", "github"]);
-  expect(forgeOrder("git@ghe-corp:team/app.git")).toEqual(["gitlab", "github"]);
-  expect(forgeOrder("")).toEqual(["gitlab", "github"]);
-});
 
 const ranged = (position) => mapThreads([{ id: "r", individual_note: false, notes: [note(1, { type: "DiffNote", resolvable: true, resolved: false, position: { head_sha: "H2", new_path: "a.py", old_path: "a.py", ...position } })] }], MR, "sk").threads[0];
 

@@ -17,6 +17,7 @@ import { previewOf } from "./preview.js";
 import { readCommits, matchCommits, windowed, wordsOf, LIMIT } from "./commits.js";
 import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ } from "./git-read.js";
+import { commitWebUrl } from "./web-url.js";
 
 const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
 const ago = (ms) => {
@@ -94,7 +95,7 @@ export default class Jump extends View {
     this.scrolled = null; // the row last scrolled to
     this.expanded = new Set(); // repos whose unopened worktrees are all shown ("N more" ↵)
     this.wts = [];
-    this.commits = null; // c:'s one read (readOnce): null until c: is typed, then { reading } | { top, commits, machine } | { error }
+    this.commits = null; // c:'s one read (readOnce): null until c: is typed, then { reading } | { top, commits, machine, remote } | { error }
     this.older = null; // past the newest LIMIT (older.js): null (none, or fewer), { building } | { file, fzf, run } | { error }
     this.olderHits = null; // the last search: { text, commits } | { text, error }
     this.olderRun = null; // the text being searched, one at a time; null: none
@@ -175,7 +176,8 @@ export default class Jump extends View {
     return [{ kind: "label", text: "Commits" }, ...rows, ...(hits.length > MIXED_COMMITS ? [{ kind: "label", text: `c: shows all ${hits.length}` }] : [])];
   }
 
-  // The focused repo's commits, read once: the first time c:, or text with no prefix, is typed (render calls this).
+  // The focused repo's commits, and origin's address for ⌘O, read once: the first time c:, or text with no prefix,
+  // is typed (render calls this).
   readOnce(cx) {
     const q = parseQuery(this.input.value());
     if (this.commits || !(q.source === "c" || (q.source === null && q.text.trim()))) return;
@@ -185,8 +187,8 @@ export default class Jump extends View {
     this.commits = { reading: true };
     const git = (args, cwd) => exec("git", [...READ, ...args], { cwd, on: machine ?? undefined }).catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
     cx.spawn(async (cx) => {
-      const got = await readCommits(git, cwd).catch(() => ({ error: "Git couldn't read the log" }));
-      this.commits = { ...got, machine };
+      const [got, origin] = await Promise.all([readCommits(git, cwd).catch(() => ({ error: "Git couldn't read the log" })), git(["remote", "get-url", "origin"], cwd)]);
+      this.commits = { ...got, machine, remote: origin.code === 0 ? origin.stdout.trim() : null };
       cx.notify();
       if (got.more && parseQuery(this.input.value()).source === "c") await this.buildOlder(got, machine, cx);
     });
@@ -255,14 +257,28 @@ export default class Jump extends View {
     return { rows: all, pick: Math.max(0, all.findIndex((r) => r.kind === "commit")), shown: hits.length, total: c.commits.length, noun: "commits" };
   }
 
-  // ctrl-y: a commit's whole ID, or a session's branch; the key line says what was copied until the row or text changes.
+  // What the key line says in place of the keys, until the row or text changes ("Copied …").
+  say(r, text, cx) {
+    this.said = { key: r ? rowKey(r) : null, query: this.input.value(), text };
+    cx.notify();
+  }
+
+  // ctrl-y: a commit's whole ID, or a session's branch.
   copy(cx) {
     const l = this.list(), r = l.rows[selected(l, this.sel)];
     const text = r?.kind === "commit" ? r.oid : ["tab", "space", "wt"].includes(r?.kind) ? (r.tab ?? r).branch ?? r.wt?.branch : null;
     if (!text) return;
     cx.write_to_clipboard(text);
-    this.copied = { key: rowKey(r), query: this.input.value(), text: r.kind === "commit" ? text.slice(0, 7) : text };
-    cx.notify();
+    this.say(r, `Copied ${r.kind === "commit" ? text.slice(0, 7) : text}`, cx);
+  }
+
+  // ⌘O: a commit's page on the web, from origin's address (shared/web-url.js); ⌘E stays open, as for ctrl-y.
+  openWeb(cx) {
+    const l = this.list(), r = l.rows[selected(l, this.sel)];
+    if (r?.kind !== "commit") return this.say(r, "⌘O opens a commit's page", cx);
+    const url = commitWebUrl(this.commits?.remote, r.oid);
+    if (url) cx.open_url(url);
+    else this.say(r, "No web address for this repo", cx);
   }
 
   go(r, cx, window = false) {
@@ -287,7 +303,7 @@ export default class Jump extends View {
     this.buildOlderOnce(cx);
     this.searchOlderSoon(cx);
     const t = theme(), l = this.list(), { rows } = l, at = selected(l, this.sel), noun = l.noun ?? "spaces";
-    const c = this.copied, copied = c && c.query === this.input.value() && rows[at] && rowKey(rows[at]) === c.key ? c : null;
+    const c = this.said, said = c && c.query === this.input.value() && c.key === (rows[at] ? rowKey(rows[at]) : null) ? c.text : null;
     if (rows[at] && rowKey(rows[at]) !== this.scrolled) { this.scrolled = rowKey(rows[at]); this.scroll.scroll_to_item(at); } // it follows its row as the list shifts
     const dim = (x) => div().flex_none().text_size(12).text_color(t.dim).child(x);
     const mark = (p) => (p?.icon ? (p.tint ? svg(p.icon).size(14).text_color(t.muted) : image(p.icon).size(14)) : null);
@@ -334,18 +350,20 @@ export default class Jump extends View {
     return v_flex().id("jump").size_full().bg(t.popover).text_size(13)
       .on_key_down((e, cx) => { // ctrl keys read from the modifiers: GPUI spells chords its own way
         const ctrl = e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
+        const cmd = e.modifiers?.platform && !e.modifiers?.control && !e.modifiers?.alt && !e.modifiers?.shift;
         if (e.key === "escape") return this.dialog.dismiss();
         const by = e.key === "down" || (ctrl && e.key === "j") ? 1 : e.key === "up" || (ctrl && e.key === "k") ? -1 : 0;
         if (by && !(this.commanded?.by === by && Date.now() - this.commanded.at < MOVE_TWICE_MS)) { this.keyed = { by, at: Date.now() }; this.move(by, cx); }
         if (by) cx.stop_propagation();
         else if (ctrl && e.key === "r") { cx.stop_propagation(); this.restore(cx); }
         else if (ctrl && e.key === "y") { cx.stop_propagation(); this.copy(cx); }
+        else if (cmd && e.key === "o") { cx.stop_propagation(); this.openWeb(cx); }
       })
       .child(h_flex().h(52).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
         .child(svg("mods/workspace-chrome/search.svg").size(16).flex_none().text_color(t.dim))
         .child(Input.new(this.input).id("jump-input").flex_1().h_full().text_size(15).text_color(t.foreground))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(parseQuery(this.input.value()).text.trim() ? `${l.shown} of ${l.total} ${noun}` : `${l.total} ${noun}`))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(copied ? `Copied ${copied.text}` : "↑↓ · ↵ go · ⌘↵ window · ctrl-y copy · ctrl-r last search"))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(said ?? `↑↓ · ↵ go · ⌘↵ window · ctrl-y copy${rows[at]?.kind === "commit" ? " · ⌘O web" : ""} · ctrl-r last search`))
         .child(this.dialog.escChip(t)))
       .child(h_flex().flex_none().px(16).py(6).gap(12).items_center().text_size(12).text_color(t.muted) // the prefixes (query.js), as board B1
         .child("Type a prefix for one place:")

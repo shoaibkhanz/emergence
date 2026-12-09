@@ -48,5 +48,5 @@ test("clashes: a global binding of a key Jump handles is caught; Jump's own sect
 
 test("the Keys window lists ⌘E's own keys", async () => {
   const jump = GROUPS.flatMap(([, list]) => list).filter(([k]) => k.mod === "jump" || k.section === "mod:jump");
-  expect(jump.map(([k]) => k.keys ?? k.action)).toEqual([["jump.down", "jump.up"], "↵ · ⌘↵", "⌃Y · ⌃R"]);
+  expect(jump.map(([k]) => k.keys ?? k.action)).toEqual([["jump.down", "jump.up"], "↵ · ⌘↵", "⌃Y · ⌃R", "⌘O"]);
 });

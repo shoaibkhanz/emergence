@@ -20,7 +20,7 @@ export function previewOf(r, helpers) {
   if (r.kind === "new") return { title: r.branch ?? "A new worktree", lines: [r.branch ? `A new worktree and branch, from ${r.repo}` : "Herdr asks for its name"], action: "↵ make it" }; // not the row's own words
   if (r.kind === "commit") {
     const labels = r.refs.filter((ref) => ref.kind !== "head").map((ref) => ref.name).join(", ");
-    return { title: r.subject, lines: [`${r.oid.slice(0, 7)} · ${r.author}`, helpers.ago(Date.parse(r.at)), labels].filter(Boolean), action: "↵ open in the Git log" };
+    return { title: r.subject, lines: [`${r.oid.slice(0, 7)} · ${r.author}`, helpers.ago(Date.parse(r.at)), labels].filter(Boolean), action: "↵ open in the Git log · ⌘O on the web" };
   }
   if (r.kind === "more") return { title: `${r.count} worktrees not open`, lines: [], action: "↵ show them" };
   return null;

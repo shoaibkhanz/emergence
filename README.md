@@ -113,8 +113,8 @@ One key to every tab, agent and worktree, from anywhere in Herdr, even outside t
   worktrees. `c:` searches the newest 1,000 commits of the repo you're in, and ↵ opens the Git log on the one you
   pick. In a bigger repo, "Older commits" lists the rest the same way (faster with [fzf](#install)). With no
   prefix, you search sessions, spaces and worktrees, and the best 3 commits follow them.
-- **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `⌘↵` opens a commit in the Git window, `ctrl-y` copies a commit's ID or
-  a session's branch, `ctrl-r` brings back your last search.
+- **Keys**: `↑`/`↓` or `ctrl-j`/`ctrl-k` move, `⌘↵` opens a commit in the Git window, `⌘O` opens it on GitHub or
+  GitLab, `ctrl-y` copies a commit's ID or a session's branch, `ctrl-r` brings back your last search.
 
 Unnamed tabs take their branch's name.
 

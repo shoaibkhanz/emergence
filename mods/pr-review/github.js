@@ -2,7 +2,7 @@
 // and throws Error(gh's message) on failure. All but repoInfo also take what repoInfo gave (info), and put its host
 // and repository in their command, so gh takes neither from the folder. gitlab.js exports the same functions.
 import { exec } from "herdr";
-import { webHost, webUrl } from "./lib.js";
+import { webHost, webUrl, commitPath } from "./web-url.js";
 import { githubChecks } from "./health.js";
 
 async function run(id, args, timeout) {
@@ -11,7 +11,7 @@ async function run(id, args, timeout) {
   return r.stdout;
 }
 // The host and repository a lookup loaded, for a command. It throws unless the address is exactly
-// http(s)://host/owner/name (lib webHost). Only repoInfo runs gh without it.
+// http(s)://host/owner/name (web-url.js webHost). Only repoInfo runs gh without it.
 function named(info) {
   const host = webHost(info?.url, info?.nwo), [owner, name, more] = host ? info.nwo.split("/") : [];
   if (!host || more !== undefined) throw new Error(`Nothing was read or sent: PR review needs an address like https://host/owner/name, with no port or subfolder. This repository's is ${info?.url ?? "missing"}.`);
@@ -45,8 +45,8 @@ export async function prHealth(id, info, number) {
 // The 100 last merged, each as { number, oid: the commit it was merged as, title }. One without that commit is left out.
 export const mergedPRs = async (id, info) => (await json(pulls(id, info, "list", ["--state", "merged", "--limit", "100", "--json", "number,title,mergeCommit"], 30000)))
   .flatMap((p) => (p.mergeCommit?.oid ? [{ number: p.number, oid: p.mergeCommit.oid, title: p.title }] : []));
-// A commit's page, or null (lib webUrl). Nothing is run.
-export const commitUrl = (info, oid) => webUrl(info, ["commit", oid]);
+// A commit's page, or null (web-url.js webUrl). Nothing is run.
+export const commitUrl = (info, oid) => webUrl(info, commitPath("github", oid));
 
 export const prDiff = (id, info, number) => pulls(id, info, "diff", [String(number)], 120000);
 // Oldest first: [{ oid, headline, author, at }].

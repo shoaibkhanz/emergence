@@ -170,9 +170,9 @@ const sub = (args) => { let i = 0; while (args[i].startsWith("-")) i += args[i] 
 
 // Jump open on `text`, with the focused pane in `cwd`. Git answers only when release() is called; reads counts the
 // `git log`s. layout: Herdr's layout (null: none).
-// older: answers older.js's calls (sh, for-each-ref, an ID's lookup), maybe as a promise; sleeps: cx.sleep resolves.
+// remote: origin's address (null: no origin). older: answers older.js's calls (sh, for-each-ref, an ID's lookup), maybe as a promise; sleeps: cx.sleep resolves.
 const isOlder = (cmd, args) => cmd === "sh" || args.includes("for-each-ref") || args.includes("--git-common-dir") || args.includes("-1") || args.some((a) => a.endsWith("^{commit}"));
-function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved, tabPanes, older = () => ({ code: 1, stdout: "" }), sleeps = false } = {}) {
+function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax rounding"), cwd = "/r/app", layout = null, saved, tabPanes, older = () => ({ code: 1, stdout: "" }), sleeps = false, remote = null } = {}) {
   const writes = [], runs = [], waiting = [], asked = [], olderCalls = [];
   let reads = 0, open = false;
   const answer = (args, at) => {
@@ -181,6 +181,7 @@ function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax
     if (s === "rev-parse") return { code: 0, stdout: `${ID(1)}\n` };
     if (s === "worktree") return { code: 0, stdout: `worktree /r/app\nHEAD ${ID(1)}\n\n` };
     if (s === "log") { reads++; return { code: 0, stdout: log, stderr: "" }; }
+    if (s === "remote") return remote ? { code: 0, stdout: `${remote}\n` } : { code: 2, stdout: "", stderr: "error: No such remote 'origin'" };
     return { code: 1, stdout: "", stderr: "" };
   };
   stand.herdr = { ...stand.herdr, focused: () => ({ tab: "t1", space: "s1", cwd }), layout: () => layout, ...(tabPanes ? { panes: () => tabPanes } : {}),
@@ -276,8 +277,9 @@ test("every Git read c: runs starts with READ, so a repo's own Git settings can'
   const c = withCommits("c:");
   c.draw();
   await c.release();
-  expect(c.asked.length).toBe(4);
+  expect(c.asked.length).toBe(5);
   for (const args of c.asked) expect(args.slice(0, READ.length)).toEqual(READ);
+  expect(c.asked.map((a) => a.slice(READ.length).join(" "))).toContain("remote get-url origin");
 });
 
 // ---- c: past the newest 1,000 (older.js): Older commits, by whole words ----
@@ -529,4 +531,50 @@ test("⌘↵ with the Git window already open names the commit to it and opens n
   submit({ secondary: true }, c.cx);
   expect(c.writes.filter(([k]) => k === "git.goto").map(([, g]) => g.oid)).toEqual([ID(2)]);
   expect(c.runs).toEqual([]);
+});
+
+// ---- ⌘O opens a commit's page on the web (shared/web-url.js) ----
+
+const cmd = (key) => ({ key, keystroke: `cmd-${key}`, modifiers: { control: false, platform: true, alt: false, shift: false, function: false } });
+// Jump on `text` with origin at `remote`, read; ⌘O on the row `pick` chooses -> what was opened, and the key line.
+async function cmdO(text, remote, pick = (rows) => rows.find((r) => r.kind === "commit" && r.oid === ID(2))) {
+  const c = withCommits(text, { remote }), urls = [];
+  c.cx.open_url = (u) => urls.push(u);
+  c.draw();
+  await c.release();
+  const row = pick(c.view.list().rows);
+  if (row) c.view.sel = rowKey(row);
+  c.keys(c.draw())(cmd("o"), c.cx);
+  stand.said.length = 0;
+  c.draw();
+  return { urls, said: [...stand.said], runs: c.runs };
+}
+
+test("⌘O on a commit opens its page: GitHub's /commit/ from an SSH remote, GitLab's /-/commit/ from https; ⌘E stays open", async () => {
+  const gh = await cmdO("c:tax", "git@github.com:own/shop.git");
+  expect([gh.urls, gh.runs]).toEqual([[`https://github.com/own/shop/commit/${ID(2)}`], []]);
+  const gl = await cmdO("tax", "https://gitlab.com/grp/sub/shop.git");
+  expect(gl.urls).toEqual([`https://gitlab.com/grp/sub/shop/-/commit/${ID(2)}`]);
+});
+
+test("⌘O with no web address, or on a session, opens nothing and says why on the key line", async () => {
+  for (const remote of [null, "/srv/git/shop.git"]) {
+    const none = await cmdO("c:tax", remote);
+    expect([none.urls, none.said.includes("No web address for this repo")]).toEqual([[], true]);
+  }
+  const session = await cmdO("s:app", "git@github.com:own/shop.git", (rows) => rows.find((r) => r.kind === "tab" || r.kind === "space"));
+  expect([session.urls, session.said.includes("⌘O opens a commit's page")]).toEqual([[], true]);
+});
+
+test("the key line names ⌘O only on a commit", async () => {
+  const c = withCommits("c:tax");
+  c.draw();
+  await c.release();
+  stand.said.length = 0;
+  c.draw();
+  expect(stand.said.some((t) => t.includes("⌘↵ window · ctrl-y copy · ⌘O web"))).toBe(true);
+  const s = withCommits("s:app");
+  stand.said.length = 0;
+  s.draw();
+  expect(stand.said.some((t) => t.includes("⌘O"))).toBe(false);
 });
