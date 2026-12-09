@@ -406,15 +406,16 @@ Drawings stay in `~/.config/herdr-app/data/excalidraw`, and side chats' conversa
 
 ## Optional: ctrl-h/j/k/l between panes
 
-`nav-keys` moves between panes, handing the key to (n)vim where it runs. Bind it (the keys then stop reaching your
-shell):
+`nav-keys` moves between panes, handing the key to (n)vim where it runs. At the leftmost pane, ctrl-h goes on to
+Spaces in the sidebar (when it's open), and ctrl-l comes back. Bind it (the keys then stop reaching your shell):
 
 ```json
 "terminal": { "ctrl-h": "nav-keys.left", "ctrl-j": "nav-keys.down", "ctrl-k": "nav-keys.up", "ctrl-l": "nav-keys.right" }
 ```
 
 To also leave (n)vim at a split edge, add [herdr-nav-plus](https://github.com/shoaibkhanz/herdr-nav-plus)'s editor
-map (`editor/vim.vim` for Vim):
+map (`editor/vim.vim` for Vim). At its edge it runs `herdr-app do nav-keys.edge-left` (or `-down`, `-up`, `-right`),
+which moves like the keys but never hands them back to the editor:
 
 ```sh
 mkdir -p ~/.config/nvim/after/plugin
