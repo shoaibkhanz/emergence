@@ -1,0 +1,99 @@
+// Rename a worktree's branch (Spaces' r on an open linked worktree). It opens with the branch's name selected; ↵ or
+// Rename checks HEAD is still that branch, runs `git branch -m`, renames the spaces that follow the branch's name, says
+// so, and runs spaces-plus.renamed (Spaces reads Git again). The folder keeps its name: terminals and agents are in it.
+// Props (spaces-plus worktree-keys.js): { on, path, branch, branches, pushed, agent, spaces, kept }.
+// Every close gives the keyboard back to where it was (shared emergence.over).
+
+import { View, div } from "gpui-kit";
+import { h_flex, v_flex, Input, InputState } from "gpui-base";
+import { run, props, theme, exec, notify } from "herdr";
+import { READ, headOf } from "./git-read.js";
+import { SAFE, nameProblem } from "./lib.js";
+import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
+
+const P0 = { on: null, path: "", branch: "", branches: [], pushed: null, agent: false, spaces: [], kept: false }; // herdr-app check: no props
+
+export default class RenameBranch extends View {
+  init(_props, cx) {
+    const p = this.p();
+    this.error = null;
+    this.renaming = null; // the rename under way: a second ↵ waits for it
+    this.input = InputState.new({ placeholder: "Branch name" });
+    this.input.set_value(p.branch);
+    this.input.set_selected_range({ start: 0, end: p.branch.length }); // once: the dialog's later focus() keeps what's typed
+    this.input.on("change", (_e, cx) => { this.error = null; cx.notify(); });
+    this.input.on("submit", (_e, cx) => this.rename(cx));
+    this.dialog = holdKeyboard(cx, () => this.input.focus()); // the keyboard goes back where it was when this closes
+  }
+
+  p() { return { ...P0, ...props() }; }
+
+  // ↵ or Rename: nothing while one is under way or the name can't be used.
+  rename(cx) {
+    const p = this.p(), name = this.input.value().trim();
+    if (this.renaming || nameProblem(name, { old: p.branch, branches: p.branches }) !== null) return this.renaming;
+    this.renaming = this.run(p, name).then((error) => {
+      this.renaming = null;
+      this.error = error;
+      cx?.notify();
+    });
+    return this.renaming;
+  }
+
+  // The rename itself -> null when done (the dialog has closed), else what to show.
+  async run(p, name) {
+    const git = (args) => exec("git", args, { on: p.on });
+    try {
+      const head = headOf(await git([...READ, "-C", p.path, "symbolic-ref", "-q", "HEAD"]));
+      if (!head.known) return "Couldn't read the branch.";
+      if (!head.branch) return "It isn't on a branch now.";
+      if (head.branch !== p.branch) return `The branch is now ${head.branch}. Close and try again.`;
+      const r = await git([...SAFE, "-C", p.path, "branch", "-m", p.branch, name]);
+      if (r.code !== 0) return r.stderr?.trim() || "git branch -m failed.";
+    } catch {
+      return p.on ? `Couldn't reach ${p.on}.` : "Couldn't run git.";
+    }
+    for (const id of p.spaces) run("space.rename", { id, name });
+    notify({ title: `Renamed ${p.branch} → ${name}` });
+    run("spaces-plus.renamed");
+    this.dialog.dismiss();
+    return null;
+  }
+
+  // Herdr closes a dialog on Esc itself (and on a click outside), past key(): this still runs.
+  async close() { this.dialog.closed(); }
+
+  key(e, cx) {
+    if (e.key !== "escape") return;
+    this.dialog.dismiss();
+    cx.stop_propagation();
+  }
+
+  // The lines under the name: the folder always, then what the rename leaves behind.
+  lines(p) {
+    return ["The folder keeps its name.",
+      p.pushed && `Pushed as ${p.pushed}: the remote branch and its PR keep the old name, and its PR stops showing here.`,
+      p.agent && "An agent here still knows the old name.",
+      p.kept && "Your space name stays."].filter(Boolean);
+  }
+
+  render() {
+    const t = theme(), p = this.p();
+    const problem = nameProblem(this.input.value(), { old: p.branch, branches: p.branches }), ready = problem === null && !this.renaming;
+    const click = (go) => (e, cx) => { if (!(e?.click_count > 1)) go(cx); }; // a double-click's rest, from before this opened: ignored
+    const said = this.error ?? problem; // "" says nothing
+    return v_flex().id("rename-branch").on_key_down((e, cx) => this.key(e, cx))
+      .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
+      .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
+        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child("Rename branch"))
+        .child(this.dialog.escChip(t)))
+      .child(v_flex().flex_1().min_h(0).gap(10)
+        .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(12.8).text_color(t.foreground))
+        .when(Boolean(said), (el) => el.child(div().text_size(12).text_color(this.error ? t.blocked : t.muted).child(said ?? "")))
+        .children(this.lines(p).map((w, i) => h_flex().gap(8).items_center().text_color(t.muted)
+          .child(div().size(6).flex_none().rounded(3).bg(i ? t.working : t.dim)).child(div().flex_1().min_w(0).child(w)))))
+      .child(h_flex().gap(8).child(div().flex_1())
+        .child(dialogButton(t, "b0", "Cancel", false, false, click(() => this.dialog.dismiss())))
+        .child(dialogButton(t, "b1", "Rename", ready, false, click((cx) => this.rename(cx)))));
+  }
+}
