@@ -42,15 +42,19 @@ beforeEach(() => {
 
 const press = (cur, k, held = false) => { cx.focus = true; view.cur = cur; view.render(cx); view.key(k, cx, held); };
 const settle = () => new Promise((r) => setTimeout(r, 0));
-const worktreeDialogs = () => opened.filter((o) => o.mod === "worktree").map((o) => [o.kind, o.width, o.height, o.props]);
+// Herdr's worktree dialog rides in a layout overlay with dialog-return (0 px), which says when it closes: the keyboard
+// comes back to Spaces (Herdr's dialog never hands it back).
+const worktreeDialogs = () => opened.filter((o) => o.layout).map((o) => [o.kind, o.width, o.height,
+  o.layout.children.map((b) => [b.content.mod, b.size?.px ?? null, b.content.props ?? null])]);
 const renames = () => opened.filter((o) => o.mod === "rename-branch");
 
-test("n and o open Herdr's worktree dialog for the row's repo, from its main checkout, on every row under it", () => {
+test("n and o open Herdr's worktree dialog for the row's repo, from its main checkout, on every row under it, with dialog-return beside it", () => {
   for (const cur of ["s:shop", "s:checkout", `p:${TAX}`, "o:shop", "c:shop"]) {
     for (const [k, action] of [["n", "new"], ["o", "open"]]) {
       opened = [];
       press(cur, k);
-      expect([cur, k, worktreeDialogs()]).toEqual([cur, k, [["dialog", 560, 480, { space: "shop", folder: "/r/shop", action }]]]);
+      expect([cur, k, worktreeDialogs()]).toEqual([cur, k, [["dialog", 560, 480,
+        [["worktree", null, { space: "shop", folder: "/r/shop", action }], ["dialog-return", 0, null]]]]]);
     }
   }
 });

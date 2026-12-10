@@ -238,7 +238,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     listing that row's repo's linked worktrees (open and archived too; never a main checkout, a bare or a prunable one:
     `lib.js` `sweepItems`), the row's ticked (Clean up…: merged ones). Each row's checks, the question and its buttons, and what runs: [Delete worktrees](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#delete-worktrees). Never a branch.
   - n and o in Spaces open Herdr's worktree dialog (`worktree`, action `new` / `open`) for the row's repo, from its
-    main checkout (`worktree-keys-lib.js` `checkoutOf`): n branches from there. r on an open linked worktree (not main
+    main checkout (`worktree-keys-lib.js` `checkoutOf`): n branches from there. Esc gives Spaces the keyboard back (`dialog-return`). r on an open linked worktree (not main
     or master) opens `rename-branch`: [Renaming a branch](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#renaming-a-branch). Elsewhere r is Herdr's
     `space.rename`; on greyed rows, nothing. All three wait while the filter box is open, and ignore a held key.
   - Right-click on a worktree opens `row-menu` (Herdr's `menu` has fixed items): Open (greyed) or Rename and Close

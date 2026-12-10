@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { seed, decide, settle, listKey, overSignal } from "./keyboard-lib.js";
+import { seed, decide, settle, listKey, overSignal, movedOn } from "./keyboard-lib.js";
 
 const base = { id: "excalidraw", panel: true, shown: true, held: false, opened: null, back: null, over: null };
 const run = (state, sig, now) => decide(state, { ...base, ...sig }, now);
@@ -145,4 +145,12 @@ test("overSignal: what a dialog writes (shared/dialog.js) is what decide reads: 
   expect(overSignal(true, true, 1010)).toEqual({ at: 1010, open: true }); // opening never says went
   expect(run(s, { over: overSignal(false, false, 1500) }, 1500).focus).toEqual({ after: 80, check: "no-dialog" });
   expect(run(s, { over: overSignal(false, true, 1500) }, 1500).focus).toBe(null);
+});
+
+test("movedOn: one of Herdr's dialogs (dialog-return's from) moved you on: another space shown, or a space more", () => {
+  const from = { space: "s1", count: 3 };
+  expect(movedOn(from, { space: "s1", count: 3 })).toBe(false); // closed: Esc, Cancel
+  expect(movedOn(from, { space: "s2", count: 3 })).toBe(true); // an open worktree selected (after the dialog closed)
+  expect(movedOn(from, { space: "s1", count: 4 })).toBe(true); // a space made but not shown
+  expect(movedOn(from, { space: "s1", count: 2 })).toBe(false); // one closed elsewhere
 });
