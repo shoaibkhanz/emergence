@@ -153,7 +153,7 @@ what git refused (`sweepReport`). Never a branch.
 
 From RECIPE (r in Spaces). r on an open linked worktree on a branch, not main or master (`worktree-keys-lib.js`
 `renameTarget`), reads `git symbolic-ref -q HEAD` and `git for-each-ref refs/heads refs/remotes` there first: detached or
-unreadable, a notice and no dialog; moved to another branch, that one. `rename-branch` (440 px wide, as tall as its
+unreadable, a notice and no dialog; moved to another branch, that one. `rename-branch` (titled "Rename branch in <folder>", 440 px wide, as tall as its
 rows: `renameHeight`, since a window can't resize once open) opens with the branch's name selected once (the dialog's refocus at 150 and 600 ms doesn't
 select it again). Checks as you type never call Git (slow over ssh): not empty, not unchanged, no leading `-` (git would
 read it as an option), not a name git refuses, not an existing branch (`nameProblem`); `git branch -m` refuses the rest
@@ -165,7 +165,8 @@ panel and the Agents graph match PRs by local branch name); an agent in one of i
 gave, which stays. Amber dots mark what you'd lose track of (pushed, an agent); the rest are grey. Rename is dimmed
 (↵ does nothing) while there's nothing to rename, and after an error until the name changes. `scripts/verify-live.sh` opens it plain and with every note (`rename`, `renameall`).
 ↵ reads HEAD again (moved: nothing is renamed), runs `git branch -m old new`, then `space.rename` for
-each space on that worktree that's unnamed or named after the branch or folder, a notice "Renamed old → new", then
+each space on that worktree that's unnamed or named after the branch or folder, a notice "Renamed old → new" (Herdr's `run` throws when a space can't be renamed: the rest still runs and the
+notice adds "a space kept its old name"), then
 `spaces-plus.renamed` (Spaces reads Git again: a remote repo isn't watched). The upstream setting is left as git leaves
 it. Its close gives the keyboard back to Spaces; Herdr's own dialogs (n, o, r elsewhere) end in the terminal.
 

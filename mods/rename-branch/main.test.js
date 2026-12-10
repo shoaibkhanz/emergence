@@ -159,6 +159,21 @@ test("Esc and Cancel close it, running nothing; Herdr's close hands the keyboard
   expect(over?.open).toBe(false);
 });
 
+test("a space rename that fails (Herdr's run throws) after git renamed: the others, the notice, Spaces and the close still happen", async () => {
+  const view = open();
+  const herdrRun = stand.herdr.run;
+  stand.herdr.run = (name, args) => { if (args?.id === "checkout") throw new Error("no layout"); return herdrRun(name, args); };
+  box.type("feat/y");
+  box.submit();
+  await view.renaming;
+  expect(did).toEqual([["space.rename", { id: "two", name: "feat/y" }],
+    ["notify", "Renamed feat/x → feat/y; a space kept its old name"], ["spaces-plus.renamed"], "closed"]);
+});
+
+test("its title names the worktree's folder, so you can see r was on the right row", () => {
+  expect(shows(open(), "Rename branch in checkout")).toBe(true);
+});
+
 test("with real Git: the worktree's branch is renamed and its folder stays", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "rename-branch-"))), main = join(dir, "main"), wt = join(dir, "wt");
   const git = (...a) => spawnSync("git", a, { encoding: "utf8" });

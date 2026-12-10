@@ -9,6 +9,8 @@ import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { run, props, theme, exec, notify } from "herdr";
 import { READ, headOf } from "./git-read.js";
 import { SAFE, nameProblem } from "./lib.js";
+
+const base = (path) => path.split("/").filter(Boolean).at(-1) ?? path;
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 
 const P0 = { on: null, path: "", branch: "", branches: [], pushed: null, agent: false, spaces: [], kept: false }; // herdr-app check: no props
@@ -62,9 +64,11 @@ export default class RenameBranch extends View {
     } catch {
       return p.on ? `Couldn't reach ${p.on}.` : "Couldn't run git.";
     }
-    for (const id of p.spaces) run("space.rename", { id, name });
-    notify({ title: `Renamed ${p.branch} → ${name}` });
-    run("spaces-plus.renamed");
+    // Git has renamed it: a space that can't be renamed (Herdr's run throws: it closed, its machine's layout is away)
+    // mustn't stop the notice, Spaces' new read or the close, so the dialog never shows a branch that's already gone.
+    const kept = p.spaces.filter((id) => { try { run("space.rename", { id, name }); return false; } catch { return true; } });
+    notify({ title: `Renamed ${p.branch} → ${name}${kept.length ? "; a space kept its old name" : ""}` });
+    try { run("spaces-plus.renamed"); } catch {} // else Spaces reads Git again when the window comes back or a command ends
     this.dialog.dismiss();
     return null;
   }
@@ -97,7 +101,7 @@ export default class RenameBranch extends View {
     return v_flex().id("rename-branch").on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
-        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child("Rename branch"))
+        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child(`Rename branch in ${base(p.path)}`))
         .child(this.dialog.escChip(t)))
       .child(v_flex().flex_1().min_h(0).gap(10)
         .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(12.8).text_color(t.foreground))
