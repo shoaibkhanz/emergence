@@ -37,3 +37,10 @@ test("rows over the repo's keys.json: every sidebar move and the side chat key s
   expect(b.filter((x) => x.keys === "cmd-alt-b" || x.action === "tabs-plus.thinner")).toEqual([]);
   expect(all["Inbox → Side chats"]).toBeUndefined(); // Side chats is last, after Ports
 });
+
+test("rows: Spaces' n, o and r, after the delete keys", () => {
+  expect(rows([], "worktree").find(([s]) => s === "Sidebar")[1].slice(4)).toEqual([
+    ["n", "New worktree, branched from the repo's main checkout (Herdr's dialog)"],
+    ["o", "Open one of the repo's worktrees (Herdr's dialog)"],
+    ["r", "Rename: on an open worktree, its branch and space (asks first); elsewhere, the space"]]);
+});
