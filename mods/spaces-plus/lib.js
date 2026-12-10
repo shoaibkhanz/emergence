@@ -94,12 +94,21 @@ export function actionTarget(r) {
   return { repo: r.g.repo, on: JSON.parse(r.g.repo)[0], path: r.g.top, label: r.g.branch, branch: r.g.branch ?? null, space: r.w.id };
 }
 
+// The space ← closes (close-key.js): a space row with no worktree for ← to delete and no rows under it to fold: a folder
+// Git said is no repo, or a main checkout with nothing listed under it. null for any other row, and while Git hasn't
+// answered (it could still be a worktree, or a repo with rows to fold).
+export function closeTarget(r) {
+  if (r?.kind !== "space" || r.kids || actionTarget(r) || !(r.g || r.noGit)) return null;
+  return { id: r.w.id, name: r.w.name, folder: r.w.folder };
+}
+
 // What the keys do on the cursor's row (main.js key(), in its order), for the header while the list has the keyboard.
 export function hintOf(r, folded) {
   if (!r) return "";
   if (r.kind === "others") return r.open ? "← hide" : "→ show";
   if (r.kind === "clean") return "↵ choose";
   if (actionTarget(r)) return "← delete  → archive";
+  if (closeTarget(r)) return "← close  ↵ open";
   return r.kids ? (folded ? "→ unfold" : "← fold") : "↵ open";
 }
 

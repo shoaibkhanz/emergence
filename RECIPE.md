@@ -220,6 +220,8 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     other keys reach `key()`, whose first line returns unless the list has the keyboard. In the box, Esc closes it, and
     ↵ or ↓ goes to the first match: no other key moves the keyboard to the list. Any other way of closing it calls the
     input's `blur()` first. `takeKeys` gives the keyboard to an open box, else the list.
+  - On any other space (no worktree to delete, no rows to fold: lib.js `closeTarget`), ← asks "Close space?" in
+    `confirm-safe` (red Close), then `space.close`; the folder stays (close-key.js). Keyboard as for delete, below.
   - On a worktree (greyed, or an open space in a linked worktree; not a main checkout: lib.js `actionTarget`), ←
     deletes and → archives, each after `confirm-safe` (Herdr's confirm with Cancel selected: Enter alone cancels;
     a short title, one sentence, the branch (none or unknown: the folder's name) and its path (shortened in the

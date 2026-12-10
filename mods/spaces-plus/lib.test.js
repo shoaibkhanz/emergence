@@ -236,7 +236,8 @@ test("hintOf: what the arrows and ↵ do on each kind of row, as main.js key() d
   expect(hintOf({ kind: "others", open: false }, false)).toBe("→ show");
   expect(hintOf({ kind: "others", open: true }, false)).toBe("← hide");
   expect(hintOf({ kind: "clean" }, false)).toBe("↵ choose");
-  expect(hintOf({ kind: "space", w: { id: "s1" }, g: null, kids: 0 }, false)).toBe("↵ open");
+  expect(hintOf({ kind: "space", w: { id: "s1" }, g: null, noGit: true, kids: 0 }, false)).toBe("← close  ↵ open"); // close-key.js
+  expect(hintOf({ kind: "space", w: { id: "s1" }, g: null, kids: 0 }, false)).toBe("↵ open"); // Git not read yet
   expect(hintOf(undefined, false)).toBe("");
 });
 

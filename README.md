@@ -276,8 +276,10 @@ A focused section's heading names the keys for the selected row, such as **← d
   - `⇧←` ticks several. Delete skips any with uncommitted changes, a failed check or commits on no branch, and says
     why; only the red **Delete all N permanently** removes those.
   - Deleting a worktree also deletes its git-ignored files, such as `.env`, even when it says "clean".
+- **Close a space**: ← on a space with no worktree to delete and nothing to fold (a folder outside git, or a repo's
+  main checkout with no worktrees listed under it) asks first, with Cancel selected, then closes it and its terminals. The folder stays.
 - **Find a space**: point at the Spaces heading for **Filter**, **Show the current space**, **Expand all** and
-  **Collapse all**. While the filter box is open, ← and → don't delete or archive; right-click and clicking
+  **Collapse all**. While the filter box is open, ← and → don't delete, archive or close; right-click and clicking
   **Clean up…** still can.
 - **See a branch's Git state**: point at a space or worktree for a card: what's to push or pull, what's not committed,
   how far behind main it is, whether it would conflict with main, and what its agent is on. A space without Git gets a
@@ -344,7 +346,7 @@ lists them all.
 | ⌘⇧O | layout | worktrees of this repo |
 | ⌘B | layout | hide the sidebar, or show it with the keyboard in Spaces (unless Spaces is folded) |
 | ↑ ↓ (or j k) · ↵ | sidebar | move · open (h l fold in Spaces) |
-| ← → | Spaces | repo: fold · worktree: delete / archive (neither while its filter box is open) |
+| ← → | Spaces | repo: fold · worktree: delete / archive · other space: ← closes (none while its filter box is open) |
 | ↵ ↓ · Esc | Spaces' filter box | to the first match · close it |
 | ctrl-j · ctrl-k · ctrl-l | sidebar | down (Spaces → Inbox → Ports → Side chats) · up · back to the terminal (also Esc) |
 | ↵ · ← | Ports | the port's card · stop it (asks first) |
