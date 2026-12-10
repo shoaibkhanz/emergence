@@ -35,6 +35,7 @@ export function addWorktrees(rows, trees, folded, archived = {}, othersOpen = ne
     out.push(row);
     if (!r.g || (r.g.linked && !trees[r.g.repo]?.list.some((wt) => wt.bare)) || placed.has(r.g.repo)) continue;
     placed.add(r.g.repo);
+    if (!trees[r.g.repo]) row.unread = true; // its worktrees aren't read yet: ← mustn't close it (closeTarget)
     const kids = [], rest = [];
     for (let k = n + 1; k < rows.length && rows[k].tree; k++) kids.push({ ...rows[k], kind: "space", key: `s:${rows[k].w.id}`, kids: 0, parent: row.key });
     const same = rows.filter((s) => s.g?.repo === r.g.repo);
@@ -96,9 +97,9 @@ export function actionTarget(r) {
 
 // The space ← closes (close-key.js): a space row with no worktree for ← to delete and no rows under it to fold: a folder
 // Git said is no repo, or a main checkout with nothing listed under it. null for any other row, and while Git hasn't
-// answered (it could still be a worktree, or a repo with rows to fold).
+// answered, or a main checkout's worktrees haven't been read (it could still be a worktree, or have rows to fold).
 export function closeTarget(r) {
-  if (r?.kind !== "space" || r.kids || actionTarget(r) || !(r.g || r.noGit)) return null;
+  if (r?.kind !== "space" || r.kids || r.unread || actionTarget(r) || !(r.g || r.noGit)) return null;
   return { id: r.w.id, name: r.w.name, folder: r.w.folder };
 }
 

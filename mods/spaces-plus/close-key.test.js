@@ -108,3 +108,10 @@ test("a space whose Git hasn't answered yet closes nothing: it could still be a 
   press("s:notes", "left");
   expect([ran, opened]).toEqual([[], []]);
 });
+
+test("a main checkout whose worktree list hasn't been read yet closes nothing: it may have worktrees to fold", () => {
+  list = list.filter((s) => s.id !== "checkout");
+  view.trees = {};
+  press("s:shop", "left");
+  expect([ran, opened]).toEqual([[], []]);
+});
