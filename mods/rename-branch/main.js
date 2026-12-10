@@ -69,9 +69,10 @@ export default class RenameBranch extends View {
     return null;
   }
 
-  // Herdr closes a dialog on Esc itself (and on a click outside), past key(): this still runs.
+  // Herdr's hook: runs on every close (Esc, Cancel, a rename that's done).
   async close() { this.dialog.closed(); }
 
+  // A window gets its own Esc (Herdr doesn't close it): the key comes up from the text field to here (checked live).
   key(e, cx) {
     if (e.key !== "escape") return;
     this.dialog.dismiss();
