@@ -145,3 +145,33 @@ test("the dialog's spaces-plus.renamed reads Git again for every space", async (
   await settle();
   expect(asked).toEqual([Object.keys(view.git)]);
 });
+
+test("r uses the key's cx only while the key is handled: after Git answers it asks nothing of it (stale by then)", async () => {
+  press("s:checkout", "r");
+  const late = [];
+  cx.notify = () => late.push("notify");
+  await settle();
+  expect([late, renames().length]).toEqual([[], 1]);
+});
+
+test("r opens no dialog once the keyboard has left the list, or the cursor has moved, while Git was read", async () => {
+  press("s:checkout", "r");
+  cx.focus = false; // typed on into a terminal
+  await settle();
+  expect(renames()).toEqual([]);
+  press("s:checkout", "r");
+  view.cur = "s:shop";
+  await settle();
+  expect(renames()).toEqual([]);
+  press("s:checkout", "r");
+  await settle();
+  expect(renames().length).toBe(1);
+});
+
+test("r: HEAD moved to main once the keyboard has left the list asks nothing either", async () => {
+  answers["symbolic-ref"] = ok("refs/heads/main\n");
+  press("s:checkout", "r");
+  cx.focus = false;
+  await settle();
+  expect([ran, renames()]).toEqual([[], []]);
+});

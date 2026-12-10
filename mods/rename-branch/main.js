@@ -28,15 +28,23 @@ export default class RenameBranch extends View {
 
   p() { return { ...P0, ...props() }; }
 
-  // ↵ or Rename: nothing while one is under way or the name can't be used.
+  // ↵ or Rename: nothing while one is under way or the name can't be used. The work runs in cx.spawn: a handler's cx
+  // is stale after an await, so the redraw that shows an error comes from the spawned context.
   rename(cx) {
     const p = this.p(), name = this.input.value().trim();
     if (this.renaming || nameProblem(name, { old: p.branch, branches: p.branches }) !== null) return this.renaming;
-    this.renaming = this.run(p, name).then((error) => {
-      this.renaming = null;
-      this.error = error;
-      cx?.notify();
+    let done;
+    this.renaming = new Promise((resolve) => { done = resolve; });
+    cx.spawn(async (later) => {
+      try {
+        this.error = await this.run(p, name);
+      } finally {
+        this.renaming = null;
+        done();
+      }
+      if (this.error) later.notify(); // on success the dialog has closed
     });
+    cx.notify(); // Rename greys while it runs
     return this.renaming;
   }
 

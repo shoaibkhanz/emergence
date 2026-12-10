@@ -19,12 +19,14 @@ export const worktreeKeys = {
     }
     const t = renameTarget(r, this.allSpaces(), agents() ?? []);
     if (t?.kind === "space") run("space.rename", { id: t.id });
-    else if (t) this.askRename(r, t, cx);
+    else if (t) this.askRename(r, t);
   },
 
   // The branch is read again in the worktree first: the row's can be old. Moved to another branch: that one (main or
   // master: the space only); detached or unreadable: a notice, no dialog. One at a time (a second r waits for none).
-  async askRename(r, t, cx) {
+  // No cx: a key's is stale after an await. Git can be slow (ssh): once the keyboard has left the list or the cursor has
+  // moved, no dialog opens to take the keys typed meanwhile.
+  async askRename(r, t) {
     if (this.renaming) return;
     this.renaming = true;
     try {
@@ -34,6 +36,7 @@ export const worktreeKeys = {
       const head = headOf(h);
       if (!head.known) return notify({ title: `Couldn't read the branch in ${base(t.path)}.` });
       if (!head.branch) return notify({ title: `${base(t.path)} isn't on a branch now.` });
+      if (!this.fh.is_focused() || this.cur !== r.key) return;
       const now = head.branch === t.branch ? t : renameTarget({ ...r, g: { ...r.g, branch: head.branch } }, this.allSpaces(), agents() ?? []);
       if (now.kind === "space") return run("space.rename", { id: now.id });
       const { branches, remotes } = refs.code === 0 ? parseRefs(refs.stdout) : { branches: [], remotes: [] };
@@ -42,7 +45,6 @@ export const worktreeKeys = {
         props: { on: now.on, path: now.path, branch: now.branch, branches, pushed, agent: now.agent, spaces: now.spaces, kept: now.kept } });
     } finally {
       this.renaming = false;
-      cx.notify();
     }
   },
 

@@ -105,16 +105,16 @@ test("a name it can't use: ↵ and Rename do nothing, and it says why; a double-
   box.submit();
   await view.renaming;
   view.render(cx);
-  clicks.b1({ click_count: 1 });
+  clicks.b1({ click_count: 1 }, cx);
   await view.renaming;
   expect([execs, did]).toEqual([[], []]);
   expect(shows(view, "A branch name can't start with -.")).toBe(true);
   box.type("feat/y");
   view.render(cx);
-  clicks.b1({ click_count: 2 });
+  clicks.b1({ click_count: 2 }, cx);
   await view.renaming;
   expect([execs, did]).toEqual([[], []]);
-  clicks.b1({ click_count: 1 });
+  clicks.b1({ click_count: 1 }, cx);
   await view.renaming;
   expect(did.at(-1)).toBe("closed");
 });
@@ -155,4 +155,20 @@ test("with real Git: the worktree's branch is renamed and its folder stays", asy
   expect(git("-C", wt, "symbolic-ref", "HEAD").stdout).toBe("refs/heads/feat/y\n");
   expect(existsSync(wt)).toBe(true);
   expect(did.at(-1)).toBe("closed");
+});
+
+test("an error shows after Git answers: the redraw comes from a spawned context, never the handler's (stale after an await)", async () => {
+  for (const via of ["enter", "click"]) {
+    const view = open();
+    answers.branch = { code: 128, stdout: "", stderr: "fatal: x\n" };
+    box.type("feat/y");
+    view.render(cx);
+    let stale = false;
+    const later = { notified: 0, notify() { later.notified++; } };
+    Object.assign(cx, { notify() { if (stale) throw new Error("stale context"); }, spawn: (f) => f(later) }); // cx: the handler's
+    if (via === "enter") box.submit(); else clicks.b1({ click_count: 1 }, cx);
+    stale = true;
+    await view.renaming;
+    expect([via, later.notified > 0, shows(view, "fatal: x")]).toEqual([via, true, true]);
+  }
 });
