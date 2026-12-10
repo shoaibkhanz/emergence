@@ -15,7 +15,8 @@ import { parseWorktrees, headOf } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
 import { hover } from "./hover.js";
 import { worktreeKeys } from "./worktree-keys.js";
-import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
+import { closeKey } from "./close-key.js";
+import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf, closeTarget } from "./lib.js";
 import { zoom } from "./window-fit.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
@@ -97,6 +98,7 @@ export default class Spaces extends View {
         else if (c === "ask-sweep") this.askSweep(repoOf(this.menuFor), this.menuFor); // row-menu
         else if (c === "sweep") this.sweep(cx); // the bulk delete dialog's choice (see askSweep)
         else if (c === "renamed") this.renamed(cx); // the rename dialog's (worktree-keys.js)
+        else if (c === "close") this.closeAsked(cx); // the close confirm's (close-key.js)
         cx.notify();
       }
     });
@@ -729,6 +731,7 @@ export default class Spaces extends View {
     else if (!r) return;
     else if (vim && this.filtering) this.cur = (k === "left" && r.parent) || this.cur; // no saved fold changes
     else if (!vim && (k === "left" || k === "right") && actionTarget(r)) this.ask(k === "left" ? "delete" : "archive", actionTarget(r), cx);
+    else if (!vim && k === "left" && closeTarget(r)) this.askClose(closeTarget(r)); // close-key.js
     else if (r.kind === "others" && (k === "enter" || (k === "right" && !r.open) || (k === "left" && r.open))) this.toggleOthers(r.id, cx); // → opens, ← closes
     else if (r.kind === "clean" && k === "enter") this.askSweep(r.repo, null, r.ticks);
     else if (k === "right" && r.kids && this.foldedSpaces.has(r.w.id)) this.fold(r.w.id, cx);
@@ -794,4 +797,4 @@ export default class Spaces extends View {
   }
 }
 
-Object.assign(Spaces.prototype, tools, hover, worktreeKeys);
+Object.assign(Spaces.prototype, tools, hover, worktreeKeys, closeKey);
