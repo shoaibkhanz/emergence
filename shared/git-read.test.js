@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { READ, parseStatus, defaultBase, conflictsWith, isMergeCheck } from "./git-read.js";
+import { READ, parseStatus, defaultBase, conflictsWith, isMergeCheck, headOf } from "./git-read.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 // The empty tree's ID, as hash-object gives it in a SHA-1 repo and in a SHA-256 one.
@@ -180,4 +180,14 @@ test("a branch named like an option never becomes one", async () => {
   const seen = []; await defaultBase(async (args) => { seen.push(args); return { code: 0, stdout: args[0] === "symbolic-ref" ? "refs/remotes/origin/-x\n" : "abc\n" }; });
   expect(seen.map((a) => a.at(-1))).toEqual(["refs/remotes/origin/HEAD", "refs/remotes/origin/-x^{commit}"]);
   for (const args of seen.filter((a) => a[0] === "rev-parse")) expect(args.indexOf("--end-of-options")).toBe(args.length - 2);
+});
+
+test("headOf: git symbolic-ref's answer is a branch, detached or unknown", () => {
+  const is = (code, stdout = "", stderr = "") => headOf({ code, stdout, stderr }), unknown = { known: false, branch: null };
+  for (const b of ["main", "feat/x/y", "(detached)", "x-(detached)", "refs/heads/x", "café x"]) expect(is(0, `refs/heads/${b}\n`)).toEqual({ known: true, branch: b });
+  expect(is(1)).toEqual({ known: true, branch: null });
+  for (const out of ["", "\n", "main\n", "refs/heads/\n", "refs/heads/a\nb\n", "refs/heads/a\n\n", " refs/heads/a\n", "refs/heads/a b\n", "refs/heads/a\r\n",
+    "refs/remotes/origin/a\n", "refs/foo/a\n"]) expect([out, is(0, out)]).toEqual([out, unknown]);
+  for (const r of [is(1, "x"), is(1, "\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(129, "refs/heads/a\n"),
+    headOf({ code: 0 }), headOf({ code: 1 }), headOf({ code: null })]) expect(r).toEqual(unknown); // a result with no output at all isn't "nothing printed"
 });

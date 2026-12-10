@@ -127,13 +127,6 @@ export function forceWarn(n) {
   return `Delete permanently loses ${what}. Can't be undone.`;
 }
 
-// `git symbolic-ref -q HEAD`'s exec result -> { known, branch }: the branch; null when detached (Git exits with 1 and
-// prints nothing); known: false for anything else (it failed, or HEAD isn't one of refs/heads/), never taken as either.
-export function headOf(r) {
-  const branch = r.code === 0 ? /^refs\/heads\/([^\0-\x20\x7f]+)\n?$/.exec(r.stdout)?.[1] ?? null : null;
-  return { known: branch !== null || (r.code === 1 && r.stdout === "" && r.stderr === ""), branch };
-}
-
 // The delete confirm's sentence, for headOf's answer and onlyHereCount's. HEAD can name a branch that doesn't exist, so
 // its branch stays only if its commits check gave a number (that check fails without one).
 export function removes({ known, branch }, n) {
