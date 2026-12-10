@@ -28,11 +28,11 @@ export default class RenameBranch extends View {
 
   p() { return { ...P0, ...props() }; }
 
-  // ↵ or Rename: nothing while one is under way or the name can't be used. The work runs in cx.spawn: a handler's cx
-  // is stale after an await, so the redraw that shows an error comes from the spawned context.
+  // ↵ or Rename: nothing while one is under way, after an error until the name changes, or if the name can't be used.
+  // The work runs in cx.spawn: a handler's cx is stale after an await, so the redraw that shows an error comes from it.
   rename(cx) {
     const p = this.p(), name = this.input.value().trim();
-    if (this.renaming || nameProblem(name, { old: p.branch, branches: p.branches }) !== null) return this.renaming;
+    if (this.renaming || this.error || nameProblem(name, { old: p.branch, branches: p.branches }) !== null) return this.renaming;
     let done;
     this.renaming = new Promise((resolve) => { done = resolve; });
     cx.spawn(async (later) => {
@@ -83,7 +83,7 @@ export default class RenameBranch extends View {
   // behind. Amber marks what you'd lose track of (the remote, its PR, an agent); the rest is information.
   lines(p) {
     return [["The folder keeps its name.", false],
-      p.pushed && [`Pushed as ${p.pushed}: the remote keeps the old name.`, true],
+      p.pushed && [`The remote keeps the old name: ${p.pushed}`, true], // a long remote is cut short, not what it means
       p.pushed && ["Its PR stops showing here.", true],
       p.agent && ["An agent here still knows the old name.", true],
       p.kept && ["Your space name stays.", false]].filter(Boolean);
@@ -91,7 +91,7 @@ export default class RenameBranch extends View {
 
   render() {
     const t = theme(), p = this.p();
-    const problem = nameProblem(this.input.value(), { old: p.branch, branches: p.branches }), ready = problem === null && !this.renaming;
+    const problem = nameProblem(this.input.value(), { old: p.branch, branches: p.branches }), ready = problem === null && !this.renaming && !this.error; // after an error, until the name changes
     const click = (go) => (e, cx) => { if (!(e?.click_count > 1)) go(cx); }; // a double-click's rest, from before this opened: ignored
     const said = this.error ?? problem; // "" says nothing
     return v_flex().id("rename-branch").on_key_down((e, cx) => this.key(e, cx))

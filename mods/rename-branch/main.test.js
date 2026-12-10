@@ -70,6 +70,11 @@ test("the branch moved since r: nothing is renamed, and it says what the branch 
   expect(execs.map(([, a]) => a.at(-3))).toEqual(["symbolic-ref"]);
   expect(did).toEqual([]);
   // Two lines of their own: a long branch name is cut short on the first, and what to do always shows on the second.
+  expect(shows(view, "↵")).toBe(false); // Rename isn't filled: pressing again can't help, until the name changes
+  box.type("z");
+  expect(shows(view, "↵")).toBe(true);
+  box.set_value("feat/y");
+  await view.rename(cx);
   shows(view, ""); // draws it
   expect(stand.said.filter((s) => s === "The branch is now other." || s === "Close and try again.")).toEqual(["The branch is now other.", "Close and try again."]);
 });
@@ -122,7 +127,8 @@ test("a name it can't use: ↵ and Rename do nothing, and it says why; a double-
 });
 
 test("its lines: the folder always; pushed, an agent and a kept name only when so", () => {
-  const PUSHED = "Pushed as origin/feat/x: the remote keeps the old name.", PR = "Its PR stops showing here.";
+  // What it means first: a long remote is cut short, not that.
+  const PUSHED = "The remote keeps the old name: origin/feat/x", PR = "Its PR stops showing here.";
   const AGENT = "An agent here still knows the old name.", KEPT = "Your space name stays.";
   let view = open();
   expect([shows(view, "The folder keeps its name."), shows(view, "Pushed as"), shows(view, PR), shows(view, AGENT), shows(view, KEPT)]).toEqual([true, false, false, false, false]);

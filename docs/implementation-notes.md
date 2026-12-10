@@ -159,11 +159,11 @@ select it again). Checks as you type never call Git (slow over ssh): not empty, 
 read it as an option), not a name git refuses, not an existing branch (`nameProblem`); `git branch -m` refuses the rest
 and the first line of its message shows. What it says sits left of the buttons (RECIPE), two lines at most, so nothing
 moves as you type; a moved branch is two lines of their own, the name cut short with "…" and "Close and try again."
-always under it. Notes, one line each (cut short, never wrapped, so the height is exact): the folder keeps its name (terminals and agents are in it, so it never moves); pushed (a
-remote branch with the same name: two notes, the remote keeps the old name and its PR stops showing, since the Git
+always under it. Notes, one line each (cut short, never wrapped, so the height is exact; what each means comes first): the folder keeps its name (terminals and agents are in it, so it never moves); pushed (a
+remote branch with the same name: two notes, the remote keeps the old name (then its name) and its PR stops showing, since the Git
 panel and the Agents graph match PRs by local branch name); an agent in one of its spaces, idle too; a space name you
 gave, which stays. Amber dots mark what you'd lose track of (pushed, an agent); the rest are grey. Rename is dimmed
-while there's nothing to rename. `scripts/verify-live.sh` opens it plain and with every note (`rename`, `renameall`).
+(↵ does nothing) while there's nothing to rename, and after an error until the name changes. `scripts/verify-live.sh` opens it plain and with every note (`rename`, `renameall`).
 ↵ reads HEAD again (moved: nothing is renamed), runs `git branch -m old new`, then `space.rename` for
 each space on that worktree that's unnamed or named after the branch or folder, a notice "Renamed old → new", then
 `spaces-plus.renamed` (Spaces reads Git again: a remote repo isn't watched). The upstream setting is left as git leaves
