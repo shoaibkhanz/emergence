@@ -57,7 +57,7 @@ test("↵ checks HEAD, renames the branch, then the spaces that follow it, says 
   await view.renaming;
   expect(execs).toEqual([
     ["git", [...READ, "-C", "/r/checkout", "symbolic-ref", "-q", "HEAD"], { on: null }],
-    ["git", ["-c", "safe.bareRepository=explicit", "-C", "/r/checkout", "branch", "-m", "feat/x", "feat/y"], { on: null }]]);
+    ["git", ["-c", "safe.bareRepository=explicit", "-C", "/r/checkout", "branch", "-m", "--end-of-options", "feat/x", "feat/y"], { on: null }]]);
   expect(did).toEqual([["space.rename", { id: "checkout", name: "feat/y" }], ["space.rename", { id: "two", name: "feat/y" }],
     ["notify", "Renamed feat/x → feat/y"], ["spaces-plus.renamed"], "closed"]);
 });
@@ -171,4 +171,23 @@ test("an error shows after Git answers: the redraw comes from a spawned context,
     await view.renaming;
     expect([via, later.notified > 0, shows(view, "fatal: x")]).toEqual([via, true, true]);
   }
+});
+
+test("with real Git: an old name starting with - is a name, not an option: it can't force over another branch", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rename-branch-"))), main = join(dir, "main"), wt = join(dir, "wt");
+  const git = (...a) => spawnSync("git", a, { encoding: "utf8" });
+  git("init", "-q", "-b", "main", main);
+  git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
+  git("-C", main, "worktree", "add", "-q", "-b", "other", wt);
+  git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "main moves on");
+  git("-C", main, "update-ref", "refs/heads/-f", "main");
+  git("-C", wt, "symbolic-ref", "HEAD", "refs/heads/-f");
+  const before = git("-C", main, "rev-parse", "other").stdout;
+  const exec = async (cmd, args) => { const r = spawnSync(cmd, args, { encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; };
+  const view = open({ ...PROPS, path: wt, branch: "-f", branches: ["main", "-f"] }, exec); // the list is old: it lacks other
+  box.type("other");
+  await view.rename(cx);
+  expect(git("-C", main, "rev-parse", "other").stdout).toBe(before);
+  expect(git("-C", wt, "symbolic-ref", "HEAD").stdout).toBe("refs/heads/-f\n");
+  expect(did).toEqual([]);
 });

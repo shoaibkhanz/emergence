@@ -56,7 +56,8 @@ export default class RenameBranch extends View {
       if (!head.known) return "Couldn't read the branch.";
       if (!head.branch) return "It isn't on a branch now.";
       if (head.branch !== p.branch) return `The branch is now ${head.branch}. Close and try again.`;
-      const r = await git([...SAFE, "-C", p.path, "branch", "-m", p.branch, name]);
+      // --end-of-options: both are names, never options (a hand-made old one can start with -; Git 2.24+).
+      const r = await git([...SAFE, "-C", p.path, "branch", "-m", "--end-of-options", p.branch, name]);
       if (r.code !== 0) return r.stderr?.trim() || "git branch -m failed.";
     } catch {
       return p.on ? `Couldn't reach ${p.on}.` : "Couldn't run git.";
