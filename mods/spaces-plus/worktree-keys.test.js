@@ -65,11 +65,17 @@ test("n and o on a row with no repo open nothing", () => {
   expect(opened).toEqual([]);
 });
 
-test("r on a main checkout or a space with no repo asks Herdr to rename the space; on greyed rows, nothing", () => {
+// Herdr's own Rename space box (its prompt mod, 380 by 216 at zoom 1), with dialog-return beside it: Esc or Save gives
+// the keyboard back to Spaces. A named space's box starts with its name; an unnamed one's is empty, as Herdr's is.
+const spaceRename = (id, value = "") => ["dialog", 380, 216, [["prompt", null, { title: "rename space", hint: "empty: named after its folder",
+  value, command: { name: "space.rename", args: { id } } }], ["dialog-return", 0, null]]];
+
+test("r on a main checkout or a space with no repo opens Herdr's Rename space box with dialog-return; on greyed rows, nothing", () => {
+  list = list.map((s) => s.id === "notes" ? { ...s, name: "my notes", named: true } : s);
   press("s:shop", "r");
   press("s:notes", "r");
-  expect(ran).toEqual([["space.rename", { id: "shop" }], ["space.rename", { id: "notes" }]]);
-  ran = [];
+  expect([ran, worktreeDialogs()]).toEqual([[], [spaceRename("shop"), spaceRename("notes", "my notes")]]);
+  opened = [];
   for (const cur of [`p:${TAX}`, "o:shop", "c:shop"]) press(cur, "r");
   expect([ran, opened]).toEqual([[], []]);
 });
@@ -96,8 +102,8 @@ test("r: HEAD moved to main renames only the space; detached or unreadable says 
   answers["symbolic-ref"] = ok("refs/heads/main\n");
   press("s:checkout", "r");
   await settle();
-  expect([ran, renames()]).toEqual([[["space.rename", { id: "checkout" }]], []]);
-  ran = [];
+  expect([ran, worktreeDialogs(), renames()]).toEqual([[], [spaceRename("checkout")], []]);
+  opened = [];
   answers["symbolic-ref"] = { code: 1, stdout: "", stderr: "" };
   press("s:checkout", "r");
   await settle();

@@ -170,7 +170,7 @@ notice adds "a space kept its old name"), then
 `spaces-plus.renamed` (Spaces reads Git again: a remote repo isn't watched). The upstream setting is left as git leaves
 it. Its close gives the keyboard back to Spaces.
 
-Herdr's own worktree dialog (n, o) never hands the keyboard back: it closes itself, and Herdr gives the keyboard to
+Herdr's own worktree dialog (n, o) and its Rename space box (r elsewhere) never hand the keyboard back: it closes itself, and Herdr gives the keyboard to
 whatever it last focused itself (the terminal, or the Inbox after a `pane.go` into the sidebar), never to Spaces, which
 takes the keyboard with its own focus handle. No mod can list the open overlays, so Spaces opens it in a layout overlay
 (`{ type: "column", children: [blocks] }`, each `{ type: "block", content: { mod, props } }`) beside `dialog-return`, a
@@ -179,8 +179,9 @@ of spaces when it opened). Herdr's dialog selects or makes a space only after it
 80 ms later (`shared/keyboard.js`, `movedOn`): nothing changed (Esc, Cancel), Spaces takes the keyboard; another space
 or a space more, that space's pane takes it (`pane.focus`). In a layout overlay Herdr doesn't close the top dialog on
 Esc itself; the dialog's own Esc does, so an Esc before its first draw (the first open after a reload) can be lost.
-Herdr's rename prompt (r on a main checkout) is opened by `space.rename` and can't be wrapped: it still ends where Herdr
-last focused.
+`run("space.rename")` with no name opens that box out of reach, so Spaces opens Herdr's `prompt` mod itself, as Herdr
+does (380 by 216; title "rename space", hint "empty: named after its folder", the name if the space was named, else
+empty; Save runs `space.rename {id, name}`), in the same kind of overlay.
 
 ## The Git card
 

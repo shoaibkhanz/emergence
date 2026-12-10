@@ -240,7 +240,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   - n and o in Spaces open Herdr's worktree dialog (`worktree`, action `new` / `open`) for the row's repo, from its
     main checkout (`worktree-keys-lib.js` `checkoutOf`): n branches from there. Esc gives Spaces the keyboard back (`dialog-return`). r on an open linked worktree (not main
     or master) opens `rename-branch`: [Renaming a branch](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#renaming-a-branch). Elsewhere r is Herdr's
-    `space.rename`; on greyed rows, nothing. All three wait while the filter box is open, and ignore a held key.
+    Rename space box (`prompt`, with `dialog-return`); on greyed rows, nothing. All three wait while the filter box is open, and ignore a held key.
   - Right-click on a worktree opens `row-menu` (Herdr's `menu` has fixed items): Open (greyed) or Rename and Close
     space (open), then Archive worktree… (→), Delete worktree… (←) and Delete worktrees… (⇧←), which run
     `spaces-plus.ask-archive` / `ask-delete` / `ask-sweep`; the target waits in `menuFor`. Main checkouts keep Herdr's space menu.
