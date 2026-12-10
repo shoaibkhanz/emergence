@@ -69,7 +69,9 @@ test("the branch moved since r: nothing is renamed, and it says what the branch 
   await view.rename(cx);
   expect(execs.map(([, a]) => a.at(-3))).toEqual(["symbolic-ref"]);
   expect(did).toEqual([]);
-  expect(shows(view, "The branch is now other. Close and try again.")).toBe(true);
+  // Two lines of their own: a long branch name is cut short on the first, and what to do always shows on the second.
+  shows(view, ""); // draws it
+  expect(stand.said.filter((s) => s === "The branch is now other." || s === "Close and try again.")).toEqual(["The branch is now other.", "Close and try again."]);
 });
 
 test("detached, or a HEAD it can't read: nothing is renamed", async () => {
@@ -120,12 +122,21 @@ test("a name it can't use: ↵ and Rename do nothing, and it says why; a double-
 });
 
 test("its lines: the folder always; pushed, an agent and a kept name only when so", () => {
-  const PUSHED = "Pushed as origin/feat/x: the remote branch and its PR keep the old name, and its PR stops showing here.";
+  const PUSHED = "Pushed as origin/feat/x: the remote keeps the old name.", PR = "Its PR stops showing here.";
   const AGENT = "An agent here still knows the old name.", KEPT = "Your space name stays.";
   let view = open();
-  expect([shows(view, "The folder keeps its name."), shows(view, "Pushed as"), shows(view, AGENT), shows(view, KEPT)]).toEqual([true, false, false, false]);
+  expect([shows(view, "The folder keeps its name."), shows(view, "Pushed as"), shows(view, PR), shows(view, AGENT), shows(view, KEPT)]).toEqual([true, false, false, false, false]);
   view = open({ ...PROPS, pushed: "origin/feat/x", agent: true, kept: true });
-  expect([shows(view, PUSHED), shows(view, AGENT), shows(view, KEPT)]).toEqual([true, true, true]);
+  expect([shows(view, PUSHED), shows(view, PR), shows(view, AGENT), shows(view, KEPT)]).toEqual([true, true, true, true]);
+});
+
+test("what it says about the name sits left of the buttons, after the notes (RECIPE: asking never moves the rows)", () => {
+  const view = open({ ...PROPS, kept: true });
+  box.set_value("main");
+  stand.said = [];
+  view.render(cx);
+  const at = (t) => stand.said.findIndex((s) => s.includes(t));
+  expect(at("Your space name stays.") < at("That's already a branch.") && at("That's already a branch.") < at("Cancel")).toBe(true);
 });
 
 test("Esc and Cancel close it, running nothing; Herdr's close hands the keyboard back", () => {

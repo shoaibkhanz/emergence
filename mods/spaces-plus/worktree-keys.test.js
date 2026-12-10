@@ -76,7 +76,7 @@ test("r on an open linked worktree reads HEAD and the refs there, then opens the
   expect(execs).toEqual([
     ["git", [...READ, "-C", "/r/checkout", "symbolic-ref", "-q", "HEAD"], { on: null }],
     ["git", [...READ, "-C", "/r/checkout", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], { on: null }]]);
-  expect(renames().map((o) => [o.kind, o.key, o.width, o.height, o.props])).toEqual([["window", "rename-branch", 440, 290,
+  expect(renames().map((o) => [o.kind, o.key, o.width, o.height, o.props])).toEqual([["window", "rename-branch", 440, 265,
     { on: null, path: "/r/checkout", branch: "feat/checkout", branches: ["spike", "feat/checkout"], pushed: "origin/feat/checkout",
       agent: false, spaces: ["checkout"], kept: false }]]);
 });
@@ -113,7 +113,7 @@ test("r: refs it can't read still open the dialog, with no branches and no pushe
   answers["for-each-ref"] = new Error("away");
   press("s:checkout", "r");
   await settle();
-  expect(renames().map((o) => [o.props.branches, o.props.pushed, o.height])).toEqual([[[], null, 250]]);
+  expect(renames().map((o) => [o.props.branches, o.props.pushed, o.height])).toEqual([[[], null, 203]]);
 });
 
 test("r pressed again before the first has read Git opens one dialog", async () => {

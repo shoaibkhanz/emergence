@@ -13,6 +13,6 @@ export function nameProblem(name, { old, branches }) {
   if (n === old) return "";
   if (n.startsWith("-")) return "A branch name can't start with -.";
   if (BAD.test(n)) return "Git won't take that name.";
-  if (branches.includes(n)) return `"${n}" is already a branch.`;
+  if (branches.includes(n)) return "That's already a branch."; // the name is in the field: a long one would wrap here
   return null;
 }

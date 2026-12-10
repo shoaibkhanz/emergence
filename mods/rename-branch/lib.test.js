@@ -28,6 +28,6 @@ test("nameProblem: names Git won't take", () => {
 });
 
 test("nameProblem: an existing branch is taken", () => {
-  expect(nameProblem("feat/taken", ctx)).toBe('"feat/taken" is already a branch.');
-  expect(nameProblem("main", ctx)).toBe('"main" is already a branch.');
+  expect(nameProblem("feat/taken", ctx)).toBe("That's already a branch.") // the name is in the field above;
+  expect(nameProblem("main", ctx)).toBe("That's already a branch.");
 });

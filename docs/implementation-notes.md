@@ -153,14 +153,18 @@ what git refused (`sweepReport`). Never a branch.
 
 From RECIPE (r in Spaces). r on an open linked worktree on a branch, not main or master (`worktree-keys-lib.js`
 `renameTarget`), reads `git symbolic-ref -q HEAD` and `git for-each-ref refs/heads refs/remotes` there first: detached or
-unreadable, a notice and no dialog; moved to another branch, that one. `rename-branch` (440 px wide, 40 px taller per
-warning: `renameHeight`) opens with the branch's name selected once (the dialog's refocus at 150 and 600 ms doesn't
+unreadable, a notice and no dialog; moved to another branch, that one. `rename-branch` (440 px wide, as tall as its
+rows: `renameHeight`, since a window can't resize once open) opens with the branch's name selected once (the dialog's refocus at 150 and 600 ms doesn't
 select it again). Checks as you type never call Git (slow over ssh): not empty, not unchanged, no leading `-` (git would
 read it as an option), not a name git refuses, not an existing branch (`nameProblem`); `git branch -m` refuses the rest
-and its message shows. Lines: the folder keeps its name (terminals and agents are in it, so it never moves); pushed (a
-remote branch with the same name: the remote branch and its PR keep the old name, and its PR stops showing, since the Git
+and the first line of its message shows. What it says sits left of the buttons (RECIPE), two lines at most, so nothing
+moves as you type; a moved branch is two lines of their own, the name cut short with "…" and "Close and try again."
+always under it. Notes, one line each (cut short, never wrapped, so the height is exact): the folder keeps its name (terminals and agents are in it, so it never moves); pushed (a
+remote branch with the same name: two notes, the remote keeps the old name and its PR stops showing, since the Git
 panel and the Agents graph match PRs by local branch name); an agent in one of its spaces, idle too; a space name you
-gave, which stays. ↵ reads HEAD again (moved: nothing is renamed), runs `git branch -m old new`, then `space.rename` for
+gave, which stays. Amber dots mark what you'd lose track of (pushed, an agent); the rest are grey. Rename is dimmed
+while there's nothing to rename. `scripts/verify-live.sh` opens it plain and with every note (`rename`, `renameall`).
+↵ reads HEAD again (moved: nothing is renamed), runs `git branch -m old new`, then `space.rename` for
 each space on that worktree that's unnamed or named after the branch or folder, a notice "Renamed old → new", then
 `spaces-plus.renamed` (Spaces reads Git again: a remote repo isn't watched). The upstream setting is left as git leaves
 it. Its close gives the keyboard back to Spaces; Herdr's own dialogs (n, o, r elsewhere) end in the terminal.

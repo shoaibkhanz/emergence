@@ -22,7 +22,9 @@ export const DIALOGS = {
     note: null, action: "Verify", danger: false, command: { name: "verify.noop" }, extra: null }],
   menu: ["row-menu", "popup", 230, 190, { items: [["Verify", "verify.noop", {}, "mods/row-menu/trash.svg"]] }],
   sweep: ["worktree-sweep", "window", 0.7, 0.85, { items: [], ticked: [] }],
-  rename: ["rename-branch", "window", 440, 250, { on: null, path: "/tmp", branch: "verify", branches: [], pushed: null, agent: false, spaces: [], kept: false }],
+  rename: ["rename-branch", "window", 440, 203, { on: null, path: "/tmp", branch: "verify", branches: [], pushed: null, agent: false, spaces: [], kept: false }],
+  // Every note at once (renameHeight's 327): the tallest it gets, with nothing to rename (path /tmp isn't on "verify").
+  renameall: ["rename-branch", "window", 440, 327, { on: null, path: "/tmp", branch: "verify", branches: [], pushed: "origin/verify", agent: true, spaces: [], kept: true }],
   port: ["port-card", "window", 560, 308, { server: SERVER, who: ORPHAN, ask: false }],
   details: ["agent-graph", "window", 1000, 0.9, { detail: { session: "00000000-0000-0000-0000-000000000000", harness: "claude",
     top: "/tmp", id: "a0000000000000000" }, owner: "ended:verify", name: "Verify", sub: null, panel: false }],

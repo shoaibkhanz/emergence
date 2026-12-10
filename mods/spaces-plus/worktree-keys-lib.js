@@ -47,4 +47,6 @@ export function pushedAs(remotes, branch) {
 }
 
 // The rename dialog's height: room for its fixed lines, and 40 more for each warning it shows.
-export const renameHeight = ({ pushed, agent, kept }) => 250 + 40 * [pushed, agent, kept].filter(Boolean).length;
+// The rename dialog's height: its frame (padding, title, field, button row: 172) and 31 for each one-line note under the
+// field (the folder's always; pushed is two). The notes never wrap and what it says sits beside the buttons, so it's exact.
+export const renameHeight = ({ pushed, agent, kept }) => 172 + 31 * (1 + (pushed ? 2 : 0) + (agent ? 1 : 0) + (kept ? 1 : 0));

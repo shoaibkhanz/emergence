@@ -44,7 +44,7 @@ export default class RenameBranch extends View {
       }
       if (this.error) later.notify(); // on success the dialog has closed
     });
-    cx.notify(); // Rename greys while it runs
+    cx.notify(); // Rename dims while it runs
     return this.renaming;
   }
 
@@ -55,10 +55,10 @@ export default class RenameBranch extends View {
       const head = headOf(await git([...READ, "-C", p.path, "symbolic-ref", "-q", "HEAD"]));
       if (!head.known) return "Couldn't read the branch.";
       if (!head.branch) return "It isn't on a branch now.";
-      if (head.branch !== p.branch) return `The branch is now ${head.branch}. Close and try again.`;
+      if (head.branch !== p.branch) return `The branch is now ${head.branch}.\nClose and try again.`; // two lines: see render
       // --end-of-options: both are names, never options (a hand-made old one can start with -; Git 2.24+).
       const r = await git([...SAFE, "-C", p.path, "branch", "-m", "--end-of-options", p.branch, name]);
-      if (r.code !== 0) return r.stderr?.trim() || "git branch -m failed.";
+      if (r.code !== 0) return r.stderr?.trim().split("\n")[0] || "Git couldn't rename the branch."; // its first line: two fit
     } catch {
       return p.on ? `Couldn't reach ${p.on}.` : "Couldn't run git.";
     }
@@ -79,12 +79,14 @@ export default class RenameBranch extends View {
     cx.stop_propagation();
   }
 
-  // The lines under the name: the folder always, then what the rename leaves behind.
+  // The notes under the name, one line each (renameHeight counts them): the folder always, then what the rename leaves
+  // behind. Amber marks what you'd lose track of (the remote, its PR, an agent); the rest is information.
   lines(p) {
-    return ["The folder keeps its name.",
-      p.pushed && `Pushed as ${p.pushed}: the remote branch and its PR keep the old name, and its PR stops showing here.`,
-      p.agent && "An agent here still knows the old name.",
-      p.kept && "Your space name stays."].filter(Boolean);
+    return [["The folder keeps its name.", false],
+      p.pushed && [`Pushed as ${p.pushed}: the remote keeps the old name.`, true],
+      p.pushed && ["Its PR stops showing here.", true],
+      p.agent && ["An agent here still knows the old name.", true],
+      p.kept && ["Your space name stays.", false]].filter(Boolean);
   }
 
   render() {
@@ -99,11 +101,15 @@ export default class RenameBranch extends View {
         .child(this.dialog.escChip(t)))
       .child(v_flex().flex_1().min_h(0).gap(10)
         .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(12.8).text_color(t.foreground))
-        .when(Boolean(said), (el) => el.child(div().text_size(12).text_color(this.error ? t.blocked : t.muted).child(said ?? "")))
-        .children(this.lines(p).map((w, i) => h_flex().gap(8).items_center().text_color(t.muted)
-          .child(div().size(6).flex_none().rounded(3).bg(i ? t.working : t.dim)).child(div().flex_1().min_w(0).child(w)))))
-      .child(h_flex().gap(8).child(div().flex_1())
+        .children(this.lines(p).map(([w, heed]) => h_flex().h(21).flex_none().gap(8).items_center().text_color(t.muted)
+          .child(div().size(6).flex_none().rounded(3).bg(heed ? t.working : t.dim)).child(div().flex_1().min_w(0).truncate().child(w)))))
+      // RECIPE "Dialogs": what it says sits left of the buttons, two lines at most, so nothing moves as you type.
+      .child(h_flex().h(34).flex_none().gap(8).items_center()
+        // Lines of its own (a \n) are each cut short with "…", so the last, what to do, always shows; one line wraps.
+        .child(v_flex().flex_1().min_w(0).max_h(34).overflow_hidden().text_size(12).text_color(this.error ? t.blocked : t.muted)
+          .children((said || "").includes("\n") ? said.split("\n").map((l) => div().truncate().child(l)) : [div().child(said || "")]))
         .child(dialogButton(t, "b0", "Cancel", false, false, click(() => this.dialog.dismiss())))
-        .child(dialogButton(t, "b1", "Rename", ready, false, click((cx) => this.rename(cx)))));
+        .child(dialogButton(t, "b1", "Rename", ready, false, click((cx) => this.rename(cx)))
+          .when(!ready, (el) => el.text_color(t.dim).cursor_default()))); // nothing to press yet: it says so
   }
 }

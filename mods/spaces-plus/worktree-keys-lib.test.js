@@ -81,8 +81,8 @@ test("pushedAs: the remote branch with the same name, whole names only", () => {
   expect(pushedAs([], "feat/x")).toBe(null);
 });
 
-test("renameHeight: 250, and 40 more for each warning line", () => {
-  expect(renameHeight({})).toBe(250);
-  expect(renameHeight({ pushed: "origin/x", agent: false, kept: false })).toBe(290);
-  expect(renameHeight({ pushed: "o/x", agent: true, kept: true })).toBe(370);
+test("renameHeight: as tall as its rows (172 of frame, 31 a one-line note; pushed is two notes): no empty band", () => {
+  expect(renameHeight({})).toBe(203);
+  expect(renameHeight({ pushed: "origin/x", agent: false, kept: false })).toBe(265);
+  expect(renameHeight({ pushed: "o/x", agent: true, kept: true })).toBe(327);
 });
