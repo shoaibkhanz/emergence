@@ -98,7 +98,7 @@ export async function live(name, { saved = {}, has = SECTIONS[name].has, focus =
 
 // acts: the keys that act on its rows. leaves: those that leave or change section, and what each runs.
 export const KEYS = {
-  "spaces-plus": { acts: ["up", "down", "left", "right", "enter", "shift-left", "h", "j", "k", "l"], leaves: { "ctrl-j": ["inbox.focus"] } },
+  "spaces-plus": { acts: ["up", "down", "left", "right", "enter", "shift-left", "h", "j", "k", "l", "n", "o", "r"], leaves: { "ctrl-j": ["inbox.focus"] } },
   inbox: { acts: ["up", "down", "enter", "j", "k"], leaves: { "ctrl-k": ["spaces-plus.focus"] } },
   ports: { acts: ["up", "down", "enter", "left", "j", "k"], leaves: { "ctrl-k": ["inbox.focus"], "ctrl-j": ["side-chats.down"] } },
   "side-chats": { acts: ["up", "down", "enter", "j", "k"], leaves: {} },

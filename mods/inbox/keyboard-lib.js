@@ -56,6 +56,11 @@ export function decide(state, sig, now) {
   return { state: next, focus };
 }
 
+// One of Herdr's own dialogs (mods/dialog-return rides beside it) closes before it moves you: its worktree dialog
+// selects a space after closing. So its closed signal carries where you were (from: { space, count }), and the way back,
+// once its wait is over, checks: another space shown, or a space more, is moving on.
+export const movedOn = (from, now) => now.space !== from.space || now.count > from.count;
+
 // After a dialog-return's wait found no dialog open again: the way back is used up.
 export const settle = (state) => ({ ...state, resume: false });
 

@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { step, tick, plan, tally, question, choices, onlyHereArgs, commitsMark } from "./lib.js";
 import * as sweep from "./lib.js";
 import * as spaces from "../spaces-plus/lib.js";
+import { headOf as sharedHead } from "../../shared/git-read.js"; // Spaces' headOf (shared/git-read.js since the n/o/r keys)
 import { count, NO_COUNT } from "../stand-ins.js";
 
 const items = [{ key: "a", label: "a" }, { key: "b", label: "b" }, { key: "c", label: "c" }, { key: "d", label: "d" }];
@@ -71,7 +72,7 @@ test("headOf: git symbolic-ref's answer is a branch, detached or unknown; the sa
       "refs/remotes/origin/a\n", "refs/foo/a\n"].map((out) => [is(0, out), unknown]),
     ...[is(1, "x"), is(1, "\n"), is(1, "refs/heads/a\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(129, "refs/heads/a\n"), is(null, "refs/heads/a\n"),
       { code: 0 }, { code: 1 }, { code: null }].map((r) => [r, unknown])];
-  for (const { headOf } of [sweep, spaces]) for (const [r, head] of answers) expect([r, headOf(r)]).toEqual([r, head]);
+  for (const { headOf } of [sweep, { headOf: sharedHead }]) for (const [r, head] of answers) expect([r, headOf(r)]).toEqual([r, head]);
 });
 
 test("commitsMark: a row's words and tooltip, with Spaces' words for a failed check and for commits on no branch", () => {

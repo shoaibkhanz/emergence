@@ -437,7 +437,7 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 | `mods/emergence-keys` | ⌘⇧/ |
 | `mods/emergence-settings` | ⌘⌥, |
 | `mods/emergence-welcome` | the [welcome page](#welcome) (tabs-plus opens it once) |
-| `mods/confirm-safe`, `row-menu`, `worktree-sweep` | Cancel-first confirm; right-click menu; bulk worktree delete |
+| `mods/confirm-safe`, `row-menu`, `worktree-sweep`, `rename-branch`, `dialog-return` | Cancel-first confirm; right-click menu; bulk worktree delete; rename a worktree's branch; the keyboard back after Herdr's worktree dialog |
 | `mods/nav-keys` | ctrl-h/j/k/l |
 | `skills/herdr-orchestrate`, `herdr-excalidraw` | the [agent skills](#agent-skills): running other agents; drawing on Excalidraw |
 | `layouts/emergence.json` | the layout |

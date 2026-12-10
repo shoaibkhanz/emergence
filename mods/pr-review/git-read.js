@@ -108,3 +108,10 @@ export function conflictsWith(git, baseOid, headOid, cache) {
   if (cache.size > MAX_PAIRS) cache.delete(cache.keys().next().value);
   return p;
 }
+
+// `git symbolic-ref -q HEAD`'s exec result -> { known, branch }: the branch; null when detached (Git exits with 1 and
+// prints nothing); known: false for anything else (it failed, or HEAD isn't one of refs/heads/), never taken as either.
+export function headOf(r) {
+  const branch = r.code === 0 ? /^refs\/heads\/([^\0-\x20\x7f]+)\n?$/.exec(r.stdout)?.[1] ?? null : null;
+  return { known: branch !== null || (r.code === 1 && r.stdout === "" && r.stderr === ""), branch };
+}

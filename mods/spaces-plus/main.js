@@ -11,10 +11,11 @@ import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, set
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
-import { parseWorktrees } from "./git-read.js";
+import { parseWorktrees, headOf } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
 import { hover } from "./hover.js";
-import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, headOf, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
+import { worktreeKeys } from "./worktree-keys.js";
+import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf } from "./lib.js";
 import { zoom } from "./window-fit.js";
 
 // Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
@@ -95,6 +96,7 @@ export default class Spaces extends View {
         else if (c === "ask-archive" || c === "ask-delete") { if (this.menuFor) this.ask(c.slice(4), this.menuFor, cx); } // row-menu
         else if (c === "ask-sweep") this.askSweep(repoOf(this.menuFor), this.menuFor); // row-menu
         else if (c === "sweep") this.sweep(cx); // the bulk delete dialog's choice (see askSweep)
+        else if (c === "renamed") this.renamed(cx); // the rename dialog's (worktree-keys.js)
         cx.notify();
       }
     });
@@ -715,12 +717,13 @@ export default class Spaces extends View {
     if (!this.fh.is_focused()) return;
     this.mouse = false;
     const rows = this.rows ?? [], i = rows.findIndex((r) => r.key === this.cur), r = rows[i];
-    if (this.filtering && (["left", "right", "shift-left"].includes(k) || (k === "enter" && (held || r?.kind === "clean")))) return;
+    if (this.filtering && (["left", "right", "shift-left", "n", "o", "r"].includes(k) || (k === "enter" && (held || r?.kind === "clean")))) return;
     const vim = k === "h" || k === "l";
     k = listKey(k); // h/j/k/l beside the arrows; h/l only move and fold (with the box open, h only moves), never delete or archive
     if (k === "ctrl-j") return run("inbox.focus");
     if (k === "ctrl-l" || k === "escape") return back();
-    if (["up", "down", "left", "right", "enter", "shift-left"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
+    if (["up", "down", "left", "right", "enter", "shift-left", "n", "o", "r"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
+    if (["n", "o", "r"].includes(k)) { if (r && !held) this.worktreeKey(k, r, cx); return; } // worktree-keys.js
     if (k === "shift-left") return this.askSweep(repoOf(r), r && actionTarget(r)); // ← deletes one; ⇧← ticks several
     if (k === "up" || k === "down") this.cur = rows[Math.max(0, Math.min(rows.length - 1, i + (k === "up" ? -1 : 1)))]?.key ?? null;
     else if (!r) return;
@@ -735,6 +738,9 @@ export default class Spaces extends View {
     this.scrollTo(this.cur);
     cx.notify();
   }
+
+  // Every space with its Git info, shown or not (r renames each space on a worktree).
+  allSpaces() { const ps = panes(); return spaces().map((w) => ({ w, g: this.git[where(w, ps)] })); }
 
   // The height the layout really gave this block, for the inbox's sum of the column (shared "spaces.h").
   shown(size) {
@@ -788,4 +794,4 @@ export default class Spaces extends View {
   }
 }
 
-Object.assign(Spaces.prototype, tools, hover);
+Object.assign(Spaces.prototype, tools, hover, worktreeKeys);

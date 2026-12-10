@@ -39,9 +39,9 @@ focus() { /bin/ls "$app/data" | grep '^verify-focus-' | sort | tail -1 | grep -o
 zoom=$(herdr-app status | python3 -c "import json,sys; print(json.load(sys.stdin).get('zoom', 1))")
 # name -> width height (px at zoom 1, or up to 1: a share of the window), as dev/verify opens them. Only dialogs whose
 # content is fixed get the pixel check; the port card's uptime, System's CPU and Jump's sessions change by themselves.
-declare -a PIXEL=(confirm sweep details keys settings excalidraw)
+declare -a PIXEL=(confirm sweep details keys settings rename renameall excalidraw)
 declare -a NOHANDOFF=(excalidraw) # a canvas, not a dialog: only its drawing is checked
-size() { case $1 in confirm) echo "440 242" ;; sweep) echo "0.7 0.85" ;; details) echo "1000 0.9" ;; keys) echo "680 0.9" ;; settings) echo "560 600" ;; excalidraw) echo "720 480" ;; esac; }
+size() { case $1 in confirm) echo "440 242" ;; sweep) echo "0.7 0.85" ;; details) echo "1000 0.9" ;; keys) echo "680 0.9" ;; settings) echo "560 600" ;; rename) echo "440 203" ;; renameall) echo "440 327" ;; excalidraw) echo "720 480" ;; esac; }
 crop() { # crop <dialog> <shot>: the dialog's own area (it opens centred), 12px inside its edge
   read -r W H < <(magick identify -format "%w %h" "$2")
   read -r w h < <(size "$1")
@@ -53,7 +53,7 @@ print(f'{int(pw)}x{int(ph)}+{int((W-pw)/2)}+{int((H-ph)/2)}')"
 
 fail=0
 printf '%-9s %-28s %s\n' dialog "keyboard: before/open/after" frame
-for d in confirm menu sweep port details system keys settings jump excalidraw; do
+for d in confirm menu sweep port details system keys settings rename renameall jump excalidraw; do
   [ "$(focus)" = held ] || { herdr-app do verify.focus >/dev/null; sleep 1; }
   pre=$(focus)
   herdr-app do "verify.open-$d" >/dev/null; sleep 2.2

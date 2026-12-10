@@ -5,8 +5,8 @@
 //   render:        this.kb.tick(cx);   // with handle and cx, it also asks for a redraw when the keyboard moves
 //   command loop:  this.kb.command(c);   // Herdr's "focus" (pane.go, ctrl-h/l: mod.json focusable)
 // id: a panel's layout block id (tabs-plus's emergence.opened), or the mod's name for a sidebar list (panel: false, no shown).
-import { shared, layout } from "herdr";
-import { seed, decide, settle, OVER } from "./keyboard-lib.js";
+import { shared, layout, focused, spaces, run } from "herdr";
+import { seed, decide, settle, movedOn, OVER } from "./keyboard-lib.js";
 export { listKey } from "./keyboard-lib.js"; // a mod imports everything from here
 
 const signals = (o) => ({ id: o.id, panel: !!o.panel, shown: o.shown?.() ?? true, held: o.held(),
@@ -25,8 +25,15 @@ export function holder(given, cx) {
       state = r.state;
       if (r.focus) cx.timer.after(r.focus.after, (cx2) => {
         if (r.focus.check === "no-dialog") {
-          if (shared(OVER)?.open) return; // straight into another dialog: wait for that one
+          const ov = shared(OVER);
+          if (ov?.open) return; // straight into another dialog: wait for that one
           state = settle(state);
+          // See movedOn. Moved on: the space you went to takes the keyboard (Herdr would leave it where it last put it).
+          const at = focused();
+          if (ov?.from && movedOn(ov.from, { space: at?.space ?? null, count: (spaces() ?? []).length })) {
+            try { if (at?.pane) run("pane.focus", { pane: at.pane }); } catch {} // no pane there (a layout block): it stays
+            return;
+          }
         }
         o.focus();
         cx2.notify();

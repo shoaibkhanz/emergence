@@ -134,6 +134,55 @@ the text. If a key meant for the box reaches the list, it can open a delete dial
   fold. If Spaces is still folded 1 s after the click, one timer closes the box. After the box has been drawn, a late fold closes it at once.
 - `mods/sidebar-filter.test.js` tries every key that acts on rows, new and held, on every row, wherever the keyboard is, after many orders of events.
 
+## Delete worktrees
+
+From RECIPE (⇧← in Spaces, right-click's Delete worktrees…, or Clean up…). A 32px row: checkbox, branch (13/500; its
+tooltip adds the path), repo · open · archived (12 `dim`), then its uncommitted changes from `git status --porcelain` (a
+6px `blocked` dot and "3 changes" in `blocked`, else its commits ("1 on no branch") or "clean" `dim`; "couldn't check"
+counts as changed; changes and commits show together; "…" for a check that hasn't ended, as in "1 change · …", and never
+"clean" before both end). ↑/↓ move, Space or a click ticks, ↵ asks once both checks of each ticked one end: the line
+under the list becomes the question ("Delete 3? Delete skips 1: 1 with changes.") and the buttons Back (selected),
+Delete the other N, and far left in red Delete all N permanently (one: Delete permanently; ←/→/Tab; as confirm-safe's,
+ignore a double-click's rest). Delete skips any with changes, a failed check or, detached, commits on no branch or
+remote (`lib.js` `plan`, `choices`). The plan goes back in shared `spaces.sweep` and `spaces-plus.sweep` runs it (the
+dialog is gone by then): `space.close` for open ones, then `git worktree remove` one at a time, `--force` only for a
+changed one on the red choice, dropping removed ones from `spaces.archived`; a notice says what went, what was skipped,
+what git refused (`sweepReport`). Never a branch.
+
+## Renaming a branch
+
+From RECIPE (r in Spaces). r on an open linked worktree on a branch, not main or master (`worktree-keys-lib.js`
+`renameTarget`), reads `git symbolic-ref -q HEAD` and `git for-each-ref refs/heads refs/remotes` there first: detached or
+unreadable, a notice and no dialog; moved to another branch, that one. `rename-branch` (titled "Rename branch in <folder>", 440 px wide, as tall as its
+rows: `renameHeight`, since a window can't resize once open) opens with the branch's name selected once (the dialog's refocus at 150 and 600 ms doesn't
+select it again). Checks as you type never call Git (slow over ssh): not empty, not unchanged, no leading `-` (git would
+read it as an option), not a name git refuses, not an existing branch (`nameProblem`); `git branch -m` refuses the rest
+and the first line of its message shows. What it says sits left of the buttons (RECIPE), two lines at most, so nothing
+moves as you type; a moved branch is two lines of their own, the name cut short with "…" and "Close and try again."
+always under it. Notes, one line each (cut short, never wrapped, so the height is exact; what each means comes first): the folder keeps its name (terminals and agents are in it, so it never moves); pushed (a
+remote branch with the same name: two notes, the remote keeps the old name (then its name) and its PR stops showing, since the Git
+panel and the Agents graph match PRs by local branch name); an agent in one of its spaces, idle too; a space name you
+gave, which stays. Amber dots mark what you'd lose track of (pushed, an agent); the rest are grey. Rename is dimmed
+(↵ does nothing) while there's nothing to rename, and after an error until the name changes. `scripts/verify-live.sh` opens it plain and with every note (`rename`, `renameall`).
+↵ reads HEAD again (moved: nothing is renamed), runs `git branch -m old new`, then `space.rename` for
+each space on that worktree that's unnamed or named after the branch or folder, a notice "Renamed old → new" (Herdr's `run` throws when a space can't be renamed: the rest still runs and the
+notice adds "a space kept its old name"), then
+`spaces-plus.renamed` (Spaces reads Git again: a remote repo isn't watched). The upstream setting is left as git leaves
+it. Its close gives the keyboard back to Spaces.
+
+Herdr's own worktree dialog (n, o) and its Rename space box (r elsewhere) never hand the keyboard back: it closes itself, and Herdr gives the keyboard to
+whatever it last focused itself (the terminal, or the Inbox after a `pane.go` into the sidebar), never to Spaces, which
+takes the keyboard with its own focus handle. No mod can list the open overlays, so Spaces opens it in a layout overlay
+(`{ type: "column", children: [blocks] }`, each `{ type: "block", content: { mod, props } }`) beside `dialog-return`, a
+0 px mod that closes with it: it writes `emergence.over` open, then closed with `from` (the focused space and the count
+of spaces when it opened). Herdr's dialog selects or makes a space only after it closes, so the way back decides
+80 ms later (`shared/keyboard.js`, `movedOn`): nothing changed (Esc, Cancel), Spaces takes the keyboard; another space
+or a space more, that space's pane takes it (`pane.focus`). In a layout overlay Herdr doesn't close the top dialog on
+Esc itself; the dialog's own Esc does, so an Esc before its first draw (the first open after a reload) can be lost.
+`run("space.rename")` with no name opens that box out of reach, so Spaces opens Herdr's `prompt` mod itself, as Herdr
+does (380 by 216; title "rename space", hint "empty: named after its folder", the name if the space was named, else
+empty; Save runs `space.rename {id, name}`), in the same kind of overlay.
+
 ## The Git card
 
 - **A departure may never be reported.** In real Herdr, pointing opened an early version of the card. On two occasions,

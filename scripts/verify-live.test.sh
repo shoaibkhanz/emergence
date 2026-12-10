@@ -45,7 +45,7 @@ sums() { (cd "$1" && cksum ./*.png); }
 window 1200x800 '#101010'
 fails "a window size with no images passed" 'no image for 1200x800'
 run --record; [ "$code" = 0 ] || fail "recording failed"
-[ "$(images "$live/1200x800")" = 6 ] && [ "$(images "$live")" = 6 ] || fail "1200x800 doesn't hold exactly its six images"
+[ "$(images "$live/1200x800")" = 8 ] && [ "$(images "$live")" = 8 ] || fail "1200x800 doesn't hold exactly its eight images"
 passes "the recorded window size doesn't match itself"
 
 # 2. Another size is never compared with the first one's images, and recording it leaves those alone.
@@ -53,7 +53,7 @@ first=$(sums "$live/1200x800")
 window 1600x900 '#202020'
 fails "a second window size used the first one's images" 'no image for 1600x900'
 run --record; [ "$code" = 0 ] || fail "recording a second size failed"
-[ "$(images "$live/1600x900")" = 6 ] && [ "$(images "$live")" = 12 ] || fail "1600x900 doesn't hold exactly its six images"
+[ "$(images "$live/1600x900")" = 8 ] && [ "$(images "$live")" = 16 ] || fail "1600x900 doesn't hold exactly its eight images"
 [ "$(sums "$live/1200x800")" = "$first" ] || fail "recording one size changed the other's images"
 passes "the second window size doesn't match itself"
 window 1200x800 '#101010'; passes "going back to the first window size doesn't match"

@@ -129,7 +129,7 @@ file paths, commit hashes, counts) is Geist. Sizes: title 15/600, body 13, a nam
 `muted`, labels and section headers 11.5 `dim`, hints and chips 11 `dim`, buttons 12/500. Our icons are drawn at 1.5 on a 24-unit
 grid (`mods/icons.test.js`), but for the window buttons, PR review's spinner and Excalidraw's tools.
 
-Dialogs (Emergence's own: confirm-safe, the port card, System, the keys list, settings and Delete worktrees; Jump and
+Dialogs (Emergence's own: confirm-safe, the port card, System, the keys list, settings, Delete worktrees and Rename branch; Jump and
 the Library are palettes with their search field as the header) share one frame: `popover`, radius 10, 24px padding,
 16px gaps, a 22px title row (15px semibold title, Herdr's "Esc" chip: 11px `dim`, `hover` background, closes on click),
 sections headed 11.5px `dim` with their columns named at the same widths as the rows'. Buttons are 32px, 12/500, and
@@ -236,18 +236,11 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     deleted; the folder's uncommitted changes and untracked files go). Its red line counts them from the same `git status --porcelain` (`lib.js` `forceWarn`).
   - ⇧← in Spaces, right-click's Delete worktrees…, or Clean up… opens `worktree-sweep`, a dialog 70% of the window wide
     listing that row's repo's linked worktrees (open and archived too; never a main checkout, a bare or a prunable one:
-    `lib.js` `sweepItems`), the row's ticked (Clean up…: merged ones). A 32px row: checkbox, branch (13/500; its tooltip
-    adds the path), repo · open · archived (12 `dim`), then its uncommitted changes from `git status --porcelain` (a 6px
-    `blocked` dot and "3 changes" in `blocked`, else its commits ("1 on no branch") or "clean" `dim`; "couldn't check"
-    counts as changed; changes and commits show together; "…" for a check that hasn't ended, as in "1 change · …", and
-    never "clean" before both end). ↑/↓ move, Space or a click ticks, ↵ asks once both checks of each ticked one end:
-    the line under the list becomes the question ("Delete 3? Delete skips 1: 1 with changes.") and the buttons Back
-    (selected), Delete the other N, and far left in red Delete all N permanently (one: Delete permanently; ←/→/Tab; as
-    confirm-safe's, ignore a double-click's rest). Delete skips any with changes, a failed check or, detached, commits
-    on no branch or remote (`lib.js` `plan`, `choices`). The plan goes back in shared `spaces.sweep` and
-    `spaces-plus.sweep` runs it (the dialog is gone by then): `space.close` for open ones, then `git worktree remove`
-    one at a time, `--force` only for a changed one on the red choice, dropping removed ones from `spaces.archived`; a
-    notice says what went, what was skipped, what git refused (`sweepReport`). Never a branch.
+    `lib.js` `sweepItems`), the row's ticked (Clean up…: merged ones). Each row's checks, the question and its buttons, and what runs: [Delete worktrees](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#delete-worktrees). Never a branch.
+  - n and o in Spaces open Herdr's worktree dialog (`worktree`, action `new` / `open`) for the row's repo, from its
+    main checkout (`worktree-keys-lib.js` `checkoutOf`): n branches from there. Esc gives Spaces the keyboard back (`dialog-return`). r on an open linked worktree (not main
+    or master) opens `rename-branch`: [Renaming a branch](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#renaming-a-branch). Elsewhere r is Herdr's
+    Rename space box (`prompt`, with `dialog-return`); on greyed rows, nothing. All three wait while the filter box is open, and ignore a held key.
   - Right-click on a worktree opens `row-menu` (Herdr's `menu` has fixed items): Open (greyed) or Rename and Close
     space (open), then Archive worktree… (→), Delete worktree… (←) and Delete worktrees… (⇧←), which run
     `spaces-plus.ask-archive` / `ask-delete` / `ask-sweep`; the target waits in `menuFor`. Main checkouts keep Herdr's space menu.
