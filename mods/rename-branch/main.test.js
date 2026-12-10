@@ -2,7 +2,8 @@
 // stand-in answers and, at the end, with real Git in a temporary repo.
 import { test, expect, mock, beforeEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, existsSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, existsSync, realpathSync, readFileSync, rmSync } from "node:fs";
+import { gitEnv } from "../../shared/hostile-repo.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stand, colors, initCx, textBox, booking } from "../stand-ins.js";
@@ -174,19 +175,53 @@ test("its title names the worktree's folder, so you can see r was on the right r
   expect(shows(open(), "Rename branch in checkout")).toBe(true);
 });
 
+// Real Git in a temp folder of its own (removed by done()): `git` for the test, `exec` standing in for Herdr's. Its own
+// HOME and none of Git's variables (shared/hostile-repo.js gitEnv): a pre-push hook sets GIT_DIR, which would point every
+// command here at this repo (it once committed onto the branch being pushed, switched it to "-f" and made the repo bare).
+const realGit = () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rename-branch-"))), env = gitEnv(dir);
+  mkdirSync(env.HOME);
+  const run = (cmd, args) => spawnSync(cmd, args, { encoding: "utf8", env });
+  return { dir, git: (...a) => run("git", a), exec: async (cmd, args) => { const r = run(cmd, args); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; },
+    done: () => rmSync(dir, { recursive: true, force: true }) };
+};
+
+test("with real Git and GIT_DIR pointing elsewhere (a pre-push hook sets it): only the test's own repo changes", async () => {
+  const decoy = realpathSync(mkdtempSync(join(tmpdir(), "rename-decoy-")));
+  spawnSync("git", ["init", "-q", "-b", "main", decoy], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: decoy } });
+  const config = readFileSync(join(decoy, ".git", "config"), "utf8"), was = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(decoy, ".git");
+  const { dir, git, exec, done } = realGit();
+  try {
+    const main = join(dir, "main"), wt = join(dir, "wt");
+    git("init", "-q", "-b", "main", main);
+    git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
+    git("-C", main, "worktree", "add", "-q", "-b", "feat/x", wt);
+    const view = open({ ...PROPS, path: wt }, exec);
+    box.type("feat/y");
+    await view.rename(cx);
+    expect(git("-C", wt, "symbolic-ref", "HEAD").stdout).toBe("refs/heads/feat/y\n");
+  } finally {
+    if (was === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = was;
+    done();
+  }
+  expect([readFileSync(join(decoy, ".git", "config"), "utf8"), existsSync(join(decoy, ".git", "worktrees"))]).toEqual([config, false]);
+  rmSync(decoy, { recursive: true, force: true });
+});
+
 test("with real Git: the worktree's branch is renamed and its folder stays", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rename-branch-"))), main = join(dir, "main"), wt = join(dir, "wt");
-  const git = (...a) => spawnSync("git", a, { encoding: "utf8" });
-  git("init", "-q", "-b", "main", main);
-  git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
-  git("-C", main, "worktree", "add", "-q", "-b", "feat/x", wt);
-  const exec = async (cmd, args) => { const r = spawnSync(cmd, args, { encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; };
-  const view = open({ ...PROPS, path: wt }, exec);
-  box.type("feat/y");
-  await view.rename(cx);
-  expect(git("-C", wt, "symbolic-ref", "HEAD").stdout).toBe("refs/heads/feat/y\n");
-  expect(existsSync(wt)).toBe(true);
-  expect(did.at(-1)).toBe("closed");
+  const { dir, git, exec, done } = realGit(), main = join(dir, "main"), wt = join(dir, "wt");
+  try {
+    git("init", "-q", "-b", "main", main);
+    git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
+    git("-C", main, "worktree", "add", "-q", "-b", "feat/x", wt);
+    const view = open({ ...PROPS, path: wt }, exec);
+    box.type("feat/y");
+    await view.rename(cx);
+    expect(git("-C", wt, "symbolic-ref", "HEAD").stdout).toBe("refs/heads/feat/y\n");
+    expect(existsSync(wt)).toBe(true);
+    expect(did.at(-1)).toBe("closed");
+  } finally { done(); }
 });
 
 test("an error shows after Git answers: the redraw comes from a spawned context, never the handler's (stale after an await)", async () => {
@@ -206,20 +241,20 @@ test("an error shows after Git answers: the redraw comes from a spawned context,
 });
 
 test("with real Git: an old name starting with - is a name, not an option: it can't force over another branch", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rename-branch-"))), main = join(dir, "main"), wt = join(dir, "wt");
-  const git = (...a) => spawnSync("git", a, { encoding: "utf8" });
-  git("init", "-q", "-b", "main", main);
-  git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
-  git("-C", main, "worktree", "add", "-q", "-b", "other", wt);
-  git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "main moves on");
-  git("-C", main, "update-ref", "refs/heads/-f", "main");
-  git("-C", wt, "symbolic-ref", "HEAD", "refs/heads/-f");
-  const before = git("-C", main, "rev-parse", "other").stdout;
-  const exec = async (cmd, args) => { const r = spawnSync(cmd, args, { encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; };
-  const view = open({ ...PROPS, path: wt, branch: "-f", branches: ["main", "-f"] }, exec); // the list is old: it lacks other
-  box.type("other");
-  await view.rename(cx);
-  expect(git("-C", main, "rev-parse", "other").stdout).toBe(before);
-  expect(git("-C", wt, "symbolic-ref", "HEAD").stdout).toBe("refs/heads/-f\n");
-  expect(did).toEqual([]);
+  const { dir, git, exec, done } = realGit(), main = join(dir, "main"), wt = join(dir, "wt");
+  try {
+    git("init", "-q", "-b", "main", main);
+    git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
+    git("-C", main, "worktree", "add", "-q", "-b", "other", wt);
+    git("-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "main moves on");
+    git("-C", main, "update-ref", "refs/heads/-f", "main");
+    git("-C", wt, "symbolic-ref", "HEAD", "refs/heads/-f");
+    const before = git("-C", main, "rev-parse", "other").stdout;
+    const view = open({ ...PROPS, path: wt, branch: "-f", branches: ["main", "-f"] }, exec); // the list is old: it lacks other
+    box.type("other");
+    await view.rename(cx);
+    expect(git("-C", main, "rev-parse", "other").stdout).toBe(before);
+    expect(git("-C", wt, "symbolic-ref", "HEAD").stdout).toBe("refs/heads/-f\n");
+    expect(did).toEqual([]);
+  } finally { done(); }
 });
