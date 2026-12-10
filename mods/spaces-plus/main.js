@@ -432,10 +432,10 @@ export default class Spaces extends View {
     const sp = spaces(), ps = panes();
     const ready = (w) => this.seen.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.seen.has(w.id) && ready(w)) this.seen.add(w.id);
-    // noGit: Git said for sure that the folder the space shows is no repo (not "couldn't ask", nor not asked yet).
+    // noRepo: Git said for sure the folder its terminal is in is no repo (not "couldn't ask", nor not asked yet); noGit: and that's the space's own.
     const list = sp.map((w, i) => {
-      const k = where(w, ps);
-      return { w, i, g: this.git[k] ?? null, noGit: this.git[k] === null && !this.unsure.has(k) && JSON.parse(k)[1] === w.folder };
+      const k = where(w, ps), noRepo = this.git[k] === null && !this.unsure.has(k);
+      return { w, i, g: this.git[k] ?? null, noRepo, noGit: noRepo && JSON.parse(k)[1] === w.folder };
     });
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);

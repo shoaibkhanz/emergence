@@ -99,7 +99,7 @@ export function actionTarget(r) {
 // Git said is no repo, or a main checkout with nothing listed under it. null for any other row, and while Git hasn't
 // answered, or a main checkout's worktrees haven't been read (it could still be a worktree, or have rows to fold).
 export function closeTarget(r) {
-  if (r?.kind !== "space" || r.kids || r.unread || actionTarget(r) || !(r.g || r.noGit)) return null;
+  if (r?.kind !== "space" || r.kids || r.unread || actionTarget(r) || !(r.g || r.noRepo)) return null;
   return { id: r.w.id, name: r.w.name, folder: r.w.folder };
 }
 
