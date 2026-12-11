@@ -115,3 +115,11 @@ test("a main checkout whose worktree list hasn't been read yet closes nothing: i
   press("s:shop", "left");
   expect([ran, opened]).toEqual([[], []]);
 });
+
+test("a space whose terminal moved to another folder outside Git still closes on ←: Git answered for that folder", () => {
+  list = list.map((s) => (s.id === "notes" ? { ...s, tabs: [{ id: "tb-notes" }] } : s));
+  stand.herdr.panes = () => [{ tab: "tb-notes", cwd: "/r/elsewhere" }];
+  view.git = { ...view.git, [key("/r/elsewhere")]: null };
+  press("s:notes", "left");
+  expect(opened.map((o) => [o.props.title, o.props.name, o.props.path])).toEqual([["Close space?", "notes", "/r/notes"]]);
+});
