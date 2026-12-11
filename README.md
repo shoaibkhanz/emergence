@@ -276,8 +276,6 @@ A focused section's heading names the keys for the selected row, such as **← d
   - `⇧←` ticks several. Delete skips any with uncommitted changes, a failed check or commits on no branch, and says
     why; only the red **Delete all N permanently** removes those.
   - Deleting a worktree also deletes its git-ignored files, such as `.env`, even when it says "clean".
-- **Close a space**: ← on a space with no worktree to delete and nothing to fold (a folder outside git, or a repo's
-  main checkout with no worktrees listed under it) asks first, with Cancel selected, then closes it and its terminals. The folder stays.
 - **Find a space**: point at the Spaces heading for **Filter**, **Show the current space**, **Expand all** and
   **Collapse all**. While the filter box is open, ← and → don't delete, archive or close; right-click and clicking
   **Clean up…** still can.
@@ -294,6 +292,7 @@ A focused section's heading names the keys for the selected row, such as **← d
 - **Working N**, under Ports, opens the graph on what's working.
 - **Sizes**: drag the edge (200 to 480 px) or the lines between sections. Under 200 px it hides.
 - **Settings** can hide the Inbox, Ports and Side chats. With Ports hidden, nothing checks for servers.
+- **Close a space**: ← on a space with no worktrees asks first, then ends its terminals. The folder stays.
 
 ### Settings (⌘⌥,)
 
@@ -346,7 +345,7 @@ lists them all.
 | ⌘⇧O | layout | worktrees of this repo |
 | ⌘B | layout | hide the sidebar, or show it with the keyboard in Spaces (unless Spaces is folded) |
 | ↑ ↓ (or j k) · ↵ | sidebar | move · open (h l fold in Spaces) |
-| ← → | Spaces | repo: fold · worktree: delete / archive · other space: ← closes (none while its filter box is open) |
+| ← → | Spaces | fold · worktree: delete / archive · other space: close (not while filtering) |
 | ↵ ↓ · Esc | Spaces' filter box | to the first match · close it |
 | ctrl-j · ctrl-k · ctrl-l | sidebar | down (Spaces → Inbox → Ports → Side chats) · up · back to the terminal (also Esc) |
 | ↵ · ← | Ports | the port's card · stop it (asks first) |
