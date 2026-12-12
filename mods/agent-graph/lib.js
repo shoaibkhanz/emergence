@@ -250,13 +250,22 @@ export const shellItems = (items, scan) => items.flatMap((i) => {
   if (!all.length) return [];
   const base = { owner: i.id, machine: i.machine, cwd: i.cwd, agent: true, program: i.program, tab: null, space: i.space ?? null, status: "idle" };
   return [{ ...base, id: gid, parent: i.id, name: `${all.length} shell${all.length > 1 ? "s" : ""}`, shellCard: all.length, oldest: all[0].startedAt,
-    overran: all.filter((s) => s.overran).length, order: 2 },
+    overran: all.filter((s) => s.overran).length, lastOutput: Math.max(...all.map((s) => s.outputAt ?? -Infinity)), order: 2 },
     ...all.map((s) => ({ ...base, id: `${gid}#${s.id}`, parent: gid, name: s.label, shell: s, order: s.startedAt }))];
 });
 
 // A shell row's line: "open 11h · output 3m ago · ran past its time limit". Facts, not a verdict: no "idle"/"running".
 export const shellLine = (s, now) => [`open ${ago(s.startedAt, now)}`, s.outputAt ? `output ${ago(s.outputAt, now)} ago` : "no output",
   s.overran && "ran past its time limit", s.byDone && "its sub-agent finished"].filter(Boolean).join(" · ");
+
+// A shell blinks while it's writing: output in the last few minutes (outputAt is to the minute, so 2–3). One that
+// printed nothing for hours (a wait loop, a stuck command) sits still, however long it's been open.
+export const WRITING_MS = 3 * 60_000;
+export const shellWriting = (outputAt, now) => Number.isFinite(outputAt) && now - outputAt < WRITING_MS;
+// Which shells blink now, "t1:b1 t3:c1": the graph reads again while any does, and redraws when this changes (the scan's
+// answer doesn't, when a shell just goes quiet).
+export const writingShells = (subs, now) => Object.entries(subs ?? {})
+  .flatMap(([a, o]) => (Array.isArray(o?.shells) ? o.shells : []).filter((s) => shellWriting(s.outputAt, now)).map((s) => `${a}:${s.id}`)).join(" ");
 
 // A shells card's line: "oldest 11h · 2 ran past their time limit" ("open 3h" for one shell).
 export const shellsLine = (d, now) => [d.shellCard > 1 ? `oldest ${ago(d.oldest, now)}` : `open ${ago(d.oldest, now)}`,

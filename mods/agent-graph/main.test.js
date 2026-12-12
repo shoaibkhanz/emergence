@@ -49,3 +49,25 @@ test("a shell card opens its window over the graph (its command and output), not
   expect(overlays.length).toBe(1);
   expect(ran).toEqual([["agent.focus", { terminal: "t9" }]]);
 });
+
+test("a writing shell keeps the graph checking, and it redraws when the shell goes quiet, though the scan's answer didn't change", async () => {
+  const NOW = Date.now(), notes = [];
+  const agents = { t9: { edited: [], subagents: [], shells: [{ id: "b1", label: "x", by: null, startedAt: NOW - 3_600_000, outputAt: Math.floor(NOW / 60000) * 60000, overran: false, byDone: false }] } };
+  stand.herdr = { exec: async () => ({ code: 0, stdout: JSON.stringify({ v: 1, agents }) }), shared: () => ({}), setShared() {} };
+  const view = Object.assign(Object.create(AgentGraph.prototype), { git: new Map(), sessions: {}, subs: {}, shown: () => false,
+    items: () => [{ id: "t9", agent: true, harness: "claude", pid: 42, machine: null, cwd: "/m", status: "idle" }] });
+  const cx = { notify: () => notes.push(1) };
+  await view.readSubs(cx);
+  expect(view.lively()).toBe(true); // a writing shell: read again in 5 s
+  await view.readSubs(cx);
+  expect(notes.length).toBe(1); // nothing changed
+  const real = Date.now;
+  Date.now = () => NOW + 5 * 60_000; // five minutes on, it hasn't written again
+  try {
+    await view.readSubs(cx);
+    expect(notes.length).toBe(2); // its blink stops
+    expect(view.lively()).toBe(false);
+  } finally {
+    Date.now = real;
+  }
+});

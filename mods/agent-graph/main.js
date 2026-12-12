@@ -7,7 +7,7 @@ import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, exec, run, theme, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
 import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
-  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH, shellItems } from "./lib.js";
+  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH, shellItems, writingShells } from "./lib.js";
 import { Detail } from "./detail.js";
 import { ShellDetail } from "./shell-detail.js";
 import { holder } from "./keyboard.js";
@@ -193,7 +193,8 @@ export default class AgentGraph extends View {
   }
 
   lively() {
-    return this.items().some((i) => i.status === "working") || Object.values(this.subs).some((a) => a.subagents?.some((s) => s.running));
+    return this.items().some((i) => i.status === "working") || Object.values(this.subs).some((a) => a.subagents?.some((s) => s.running))
+      || writingShells(this.subs, Date.now()) !== ""; // a shell writing: its blink stops on time
   }
 
   // One subagents.py run for this computer's claude and omp agents; redraws only when its answer changed. A failed run
@@ -215,9 +216,10 @@ export default class AgentGraph extends View {
     const t = trackSessions(this.sessions, items, agents, top, Date.now(), historySince(7, Date.now())); // kept the longest window; shown by the setting
     this.sessions = t.sessions;
     if (t.save) setShared("agent-graph.ended", t.sessions);
-    const json = JSON.stringify(agents);
-    if (json === this.subsJSON) return;
+    const json = JSON.stringify(agents), writing = writingShells(agents, Date.now());
+    if (json === this.subsJSON && writing === this.writing) return; // also when a shell just went quiet: its blink stops
     this.subsJSON = json;
+    this.writing = writing;
     this.subs = agents;
     cx.notify();
   }

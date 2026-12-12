@@ -3,7 +3,7 @@ import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_
 import harnesses from "./fixtures/harnesses.json"; // the harnesses it has an adapter for, pinned there too
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests, shellItems, shellLine, shellsLine, shellRequest } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests, shellItems, shellLine, shellsLine, shellRequest, shellWriting, writingShells } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -703,4 +703,15 @@ test("shellRequest: a shell row asks its agent's session for it by task id; only
   expect(shellRequest(row, [{ ...agent, pid: null }], top)).toBe(null); // ended: its shells went with it
   expect(shellRequest(row, [{ ...agent, harness: "omp" }], top)).toBe(null);
   expect(shellRequest({ id: "t1", owner: "t1" }, [agent], top)).toBe(null); // not a shell
+});
+
+test("shellWriting: a shell blinks while it wrote in the last few minutes; the group while any of its shells did", () => {
+  expect(shellWriting(NOW - 2 * MIN, NOW)).toBe(true);
+  expect(shellWriting(NOW - 3 * MIN, NOW)).toBe(false); // to the minute: written 3–4 minutes ago
+  expect(shellWriting(null, NOW)).toBe(false); // never wrote: a wait loop sits still
+  const [g] = shellItems(AGENTS, { t1: { shells: [SHELL("b1", 11, { outputAt: NOW - 30 * MIN }), SHELL("b2", 3, { outputAt: NOW - MIN }), SHELL("b3", 2)] } });
+  expect(g.lastOutput).toBe(NOW - MIN);
+  expect(writingShells({ t1: { shells: [SHELL("b1", 1, { outputAt: NOW - MIN }), SHELL("b2", 1)] }, t2: { error: "x" }, t3: { shells: [SHELL("c1", 1, { outputAt: NOW })] } }, NOW))
+    .toBe("t1:b1 t3:c1"); // which ones blink: the graph redraws when this changes, so a blink stops on time
+  expect(writingShells({}, NOW)).toBe("");
 });
