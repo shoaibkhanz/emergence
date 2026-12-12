@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from datetime import datetime, timezone
@@ -191,7 +192,7 @@ class ClaudeTest(Base):
 
     def test_no_session_is_empty_not_error(self):
         out = sa.scan([{"address": "t1", "pid": 5, "harness": "claude"}], env(self.home))
-        self.assertEqual(out["agents"]["t1"], {"edited": [], "subagents": [], "tools": 0, "tokens": 0, "cost": None, "costKind": None})
+        self.assertEqual(out["agents"]["t1"], {"edited": [], "subagents": [], "shells": [], "tools": 0, "tokens": 0, "cost": None, "costKind": None})
 
     def test_metrics_dedupe_by_message_and_call(self):
         procs = self.claude()
@@ -467,7 +468,8 @@ class BackgroundTest(Base):
                 unittest.mock.patch.object(sa, "run", run):
             out = sa.scan([{"address": "t", "pid": 100, "harness": "claude", "top": None}], sa.real_env())["agents"]["t"]
         self.assertEqual(out["session"], "S-b")
-        self.assertEqual([a[1:] for a in ran], [["-axo", "pid=,ppid=,tty="], ["eww", "-o", "command=", "-p", "400"]])
+        self.assertEqual([a[1:] for a in ran], [["-axo", "pid=,ppid=,tty="], ["eww", "-o", "command=", "-p", "400"],
+                                                ["LC_ALL=C", "ps", "-axo", "pid=,ppid=,lstart=,command="]])  # its shells: no children, no lsof
 
 
 class DetailTest(Base):
@@ -901,31 +903,111 @@ class ProtocolTest(Base):
 
 SNAP = "/bin/zsh -c source /u/.claude/shell-snapshots/snapshot-zsh-1.sh 2>/dev/null || true && eval 'SECRET_CMD'"
 TASK_OUT = "/private/tmp/claude-501/-p/14c6/tasks/bf9bt0la5.output"
+STARTED = (NOW - 19_753_000) // 1000 * 1000  # ps gives whole seconds
+
+
+def lstart(ms):
+    return time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(ms / 1000))
 
 
 class Shells(unittest.TestCase):
     """A Claude session's background shells: its snapshot-zsh children writing to a tasks/<id>.output file."""
 
-    def test_etime_ms(self):
-        self.assertEqual(tr.etime_ms("05:32"), 332_000)
-        self.assertEqual(tr.etime_ms("09:56:37"), 35_797_000)
-        self.assertEqual(tr.etime_ms("2-15:40:19"), 229_219_000)
-        self.assertIsNone(tr.etime_ms("x"))
+    def test_lstart_ms(self):
+        self.assertEqual(tr.lstart_ms(lstart(STARTED)), STARTED)
+        self.assertEqual(tr.lstart_ms("Sat Dec  2 03:18:40 2026"), tr.lstart_ms("Sat Dec 02 03:18:40 2026"))  # ps pads the day
+        self.assertIsNone(tr.lstart_ms("x"))
 
     def test_shells_from_keeps_only_task_shells(self):
         ps = "\n".join([
-            f"86246  4607   05:29:13 {SNAP}",
-            "  7413  4607 2-15:40:19 node /opt/homebrew/bin/pyright-langserver --stdio",
-            "65224  4607 3-06:19:06 npm exec @plaud-ai/mcp@latest",
-            f"  999   123      01:00 {SNAP}",
-            f"  777  4607   11:00:00 {SNAP}",
+            f"86246  4607 {lstart(STARTED)}     {SNAP}",
+            f"  7413  4607 {lstart(STARTED)}     node /opt/homebrew/bin/pyright-langserver --stdio",
+            f"65224  4607 {lstart(STARTED)}     npm exec @plaud-ai/mcp@latest",
+            f"  999   123 {lstart(STARTED)}     {SNAP}",
+            f"  777  4607 {lstart(STARTED)}     {SNAP}",
         ])
         lsof = f"p86246\nn{TASK_OUT}\np777\nn/dev/null\np999\nn{TASK_OUT}\n"
-        self.assertEqual(tr.shells_from(ps, lsof, 4607, NOW), [tr.Shell(86246, "bf9bt0la5", NOW - 19_753_000, TASK_OUT)])
+        self.assertEqual(tr.shells_from(ps, lsof, 4607), [tr.Shell(86246, "bf9bt0la5", STARTED, TASK_OUT)])
 
     def test_shells_from_bad_input(self):
-        self.assertEqual(tr.shells_from("", "", 4607, NOW), [])
-        self.assertEqual(tr.shells_from("junk\n12 x\n", "pjunk\nnzz\n", 4607, NOW), [])
+        self.assertEqual(tr.shells_from("", "", 4607), [])
+        self.assertEqual(tr.shells_from("junk\n12 x\n", "pjunk\nnzz\n", 4607), [])
+
+
+class ShellScanTest(Base):
+    """The scan's shells: the session's open ones, named from the transcripts' backgroundTaskId lines."""
+    claude = ClaudeTest.claude
+
+    def scan_shells(self, shells, now=NOW, req=None):
+        procs = self.claude()
+        out = self.tasks = os.path.join(self.home, "tasks")
+        os.makedirs(out, exist_ok=True)
+        live = [tr.Shell(1000 + i, task, started, os.path.join(out, f"{task}.output")) for i, (task, started) in enumerate(shells)]
+        for s in live:
+            if not os.path.exists(s.out):
+                open(s.out, "w").close()
+        e = tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=now, procs=procs, git_status=lambda top: None,
+                   shells=lambda pid: live if pid == 300 else [])
+        req = req or [{"address": "t1", "pid": 100, "harness": "claude", "top": self.wt}]
+        return sa.scan(req, e)["agents"]["t1"]["shells"]
+
+    def test_shell_labelled_from_transcript(self):
+        self.claude()
+        jsonl(os.path.join(self.proj, "S1.jsonl"), [
+            use(NOW - 300 * MIN, "u1", "Bash", {"command": "SECRET_CMD", "description": "Wait for the rebuild chain", "run_in_background": True}),
+            result(NOW - 300 * MIN, "u1", {"stdout": "", "backgroundTaskId": "be8e8xl3r"}),
+        ])
+        self.assertEqual(self.scan_shells([("be8e8xl3r", NOW - 300 * MIN)]), [{
+            "id": "be8e8xl3r", "label": "Wait for the rebuild chain", "by": None, "startedAt": NOW - 300 * MIN,
+            "outputAt": None, "overran": False, "byDone": False}])
+
+    def test_shell_started_by_subagent(self):
+        self.claude()
+        write(os.path.join(self.subs, "agent-af30.meta.json"), {"description": "Build Myelin 9b", "finished": True})
+        jsonl(os.path.join(self.subs, "agent-af30.jsonl"), [
+            use(NOW - 600 * MIN, "u1", "Bash", {"command": "SECRET_CMD", "description": "Patch margin.css"}),
+            result(NOW - 598 * MIN, "u1", {"stdout": "", "backgroundTaskId": "bphh9l2sg", "timedOutAfterMs": 120000}),
+        ])
+        [s] = self.scan_shells([("bphh9l2sg", NOW - 600 * MIN)])
+        self.assertEqual((s["label"], s["by"], s["overran"], s["byDone"]), ("Patch margin.css", "Build Myelin 9b", True, True))
+        self.assertNotIn("SECRET", json.dumps(s))
+
+    def test_shell_without_description_named_by_its_program(self):
+        self.claude()
+        jsonl(os.path.join(self.proj, "S1.jsonl"), [
+            use(NOW - 600 * MIN, "u1", "Bash", {"command": "cd /w/app && python3 - <<'E'\nSECRET_CMD\nE"}),
+            result(NOW - 598 * MIN, "u1", {"stdout": "", "backgroundTaskId": "bpe2dvrlv", "timedOutAfterMs": 120000}),
+        ])
+        [s] = self.scan_shells([("bpe2dvrlv", NOW - 600 * MIN)])
+        self.assertEqual(s["label"], "Run python3")
+        self.assertNotIn("SECRET", json.dumps(s))
+
+    def test_shell_output_time(self):
+        self.claude()
+        [s] = self.scan_shells([("bout", NOW - 60 * MIN)])
+        self.assertIsNone(s["outputAt"])  # an empty output file: nothing written yet
+        with open(os.path.join(self.tasks, "bout.output"), "w") as f:
+            f.write("x")
+        os.utime(os.path.join(self.tasks, "bout.output"), (NOW / 1000 - 180, NOW / 1000 - 180))
+        [s] = self.scan_shells([("bout", NOW - 60 * MIN)])
+        self.assertEqual(s["outputAt"], NOW - 3 * MIN)
+
+    def test_young_unnamed_shell_not_counted(self):
+        self.claude()
+        self.assertEqual(self.scan_shells([("bfresh", NOW - 3 * MIN)]), [])  # a foreground call still running
+        [s] = self.scan_shells([("bfresh", NOW - 11 * MIN)])
+        self.assertEqual(s["label"], tr.RUN_LABEL)
+
+    def test_shells_stable_across_scans(self):
+        self.claude()
+        a = self.scan_shells([("bold", NOW - 90 * MIN)])
+        b = self.scan_shells([("bold", NOW - 90 * MIN)], now=NOW + MIN)
+        self.assertEqual(json.dumps(a), json.dumps(b))
+
+    def test_ended_agent_has_no_shells(self):
+        self.claude()
+        out = self.scan_shells([("bold", NOW - 90 * MIN)], req=[{"address": "t1", "session": "S1", "harness": "claude", "top": self.wt}])
+        self.assertEqual(out, [])
 
 
 if __name__ == "__main__":
