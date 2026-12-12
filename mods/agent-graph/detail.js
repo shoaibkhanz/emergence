@@ -11,7 +11,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, Editor } from "gpui-base";
 import { run, exec, props, theme, setShared, home } from "herdr";
-import { subState, groupSteps, toolMix, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
+import { subState, groupSteps, toolMix, stepStatus, RUN_BREATH, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
 import { codeView } from "./code-view.js";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 import { detail as readDetail, step as readStep } from "./subagents.js";
@@ -158,7 +158,8 @@ export class Detail {
   // ---- Drawing ----
 
   kindColor(t, kind) {
-    return { read: t.ansi4, edit: t.accent, run: t.working, search: t.ansi5, web: t.ansi6, agent: t.done }[kind] ?? t.dim;
+    // Not the "Working" amber for shell commands, the commonest kind: every finished one looked still running.
+    return { read: t.ansi4, edit: t.accent, run: t.muted, search: t.ansi5, web: t.ansi6, agent: t.done }[kind] ?? t.dim;
   }
 
   card(t, id, child) {
@@ -214,9 +215,18 @@ export class Detail {
         : this.text(t, "result", d.result, FOLD.result, d.running ? "Still working." : "It ended without a report."))));
   }
 
-  // One timeline row: offset, kind dot, what it did, on what, how long, failed.
+  // A step's dot: done, in its tool's colour; running, the "Working" amber, a size up and breathing; stopped (its agent
+  // ended before an answer), a still ring in its tool's colour; failed, a red ✕.
+  stepDot(t, kind, status) {
+    if (status === "failed") return div().size(9).flex().items_center().justify_center().text_size(10).text_color(t.blocked).child("✕");
+    if (status === "running") return div().size(9).rounded(5).bg(t.working).loop("opacity", RUN_BREATH);
+    if (status === "stopped") return div().size(7).rounded(4).border_1().border_color(this.kindColor(t, kind));
+    return div().size(7).rounded(4).bg(this.kindColor(t, kind));
+  }
+
+  // One timeline row: offset, its dot, what it did, on what, then how long, or running / stopped, or failed and how long.
   stepRow(t, s, depth, d) {
-    const id = s.group ? s.id : s.call, on = this.cur === id, open = this.open.has(id), kind = s.kind;
+    const id = s.group ? s.id : s.call, on = this.cur === id, open = this.open.has(id), kind = s.kind, status = stepStatus(s, d.running);
     const bare = !s.group && s.bare && s.target; // a command with no words of its own: its program says it
     const what = s.group ? `${WORD[kind]} · ${s.steps.length} calls` : bare ? s.target : s.label;
     const target = s.group ? groupTarget(s.steps) : bare ? "" : stepTarget(s);
@@ -224,12 +234,14 @@ export class Detail {
       .when(on, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => { this.sel = { ...this.sel, steps: id }; this.followed = false; this.toggle(id, cx); cx.notify(); })
       .child(div().w(52).flex_none().text_size(11.5).text_color(t.dim).child(d.startedAt != null ? offset(s.at - d.startedAt) : ""))
-      .child(div().pl(depth * 16).flex_none().child(div().size(7).rounded(4).bg(this.kindColor(t, kind))))
+      .child(div().pl(depth * 16).flex_none().child(div().w(9).flex().justify_center().child(this.stepDot(t, kind, status))))
       .child(div().flex_shrink(1).min_w(0).truncate().text_color(t.foreground).child(what))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(target ?? ""))
-      .child(s.ok === false ? div().flex_none().px(6).py(1).rounded(4).bg(alpha(t.blocked, 0.15)).text_size(11).text_color(t.blocked).child("failed")
-        : s.ok == null && d.running ? div().flex_none().text_size(11).text_color(t.working).child("running")
-        : div().flex_none().text_size(11).text_color(t.dim).child(dur(s.ms)))
+      .child(status === "failed" ? h_flex().flex_none().gap(8).items_center() // the tag, and still how long it took
+          .child(div().px(6).py(1).rounded(4).bg(alpha(t.blocked, 0.15)).text_size(11).text_color(t.blocked).child("failed"))
+          .child(div().text_size(11).text_color(t.dim).child(dur(s.ms)))
+        : status === "running" ? div().flex_none().text_size(11).text_color(t.working).child("running")
+        : div().flex_none().text_size(11).text_color(t.dim).child(status === "stopped" ? "stopped" : dur(s.ms)))
       .when(s.group, (el) => el.child(div().flex_none().w(10).text_size(11).text_color(t.dim).child(open ? "▾" : "▸")));
     const info = !s.group && open ? this.stepInfo[s.call] : null;
     return [row, ...(info ? [this.stepOpen(t, s, info)] : [])];
