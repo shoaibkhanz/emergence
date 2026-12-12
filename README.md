@@ -71,7 +71,8 @@ Every agent in one tree: repo → worktree (with its PR) → agent → sub-agent
   it, and ✎ counts the files a sub-agent edited.
 - Finished sub-agents fold into "4 earlier sub-agents"; ← / → fold any card.
 - Background shells a Claude Code agent left open fold into a dashed "7 shells" card: how long each has been open,
-  when it last wrote, and which sub-agent started it. ↵ on one goes to the agent, whose Background list can stop it.
+  when it last wrote, and which sub-agent started it. Click one for its whole command and the end of its output; ↵
+  there goes to the agent, which can stop it.
 - **Active | All** (`A`) filters, and **Graph | List** switches the view. The list adds each Claude Code and omp
   agent's context (`69%` to compacting).
 - Click an agent to jump to it, or a PR to review it.

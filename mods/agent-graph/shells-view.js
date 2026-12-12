@@ -3,7 +3,21 @@
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { shellLine, shellsLine } from "./lib.js";
+import { openOverlay } from "herdr";
+import { shellLine, shellsLine, shellRequest } from "./lib.js";
+import { windowSize } from "./window-fit.js";
+
+// One shell opened: its window over the graph (shell-detail.js), with its command and output. One that can't be read
+// from here (another machine's) goes to its agent instead. top: an agent -> its repo's top folder.
+export function openShell(n, top) {
+  const owners = this.items(), req = shellRequest(n, owners, top);
+  if (!req) return this.focusAgent(n);
+  this.handoff = true; // the window takes the keyboard: the side panel mustn't (close's emergence.back)
+  this.dismiss();
+  const width = Math.max(640, Math.min(960, Math.round(windowSize().width * 0.8)));
+  openOverlay({ mod: "agent-graph", kind: "window", key: "shell-details", width, height: 0.8,
+    props: { shell: req, owner: n.owner, ownerName: owners.find((i) => i.id === n.owner)?.name ?? null, name: n.name, info: n.shell, panel: this.panel } });
+}
 
 // A shell's mark: a still ring, never the breathing dot (that means an agent is working; a dev server would breathe for days).
 export function shellMark(t, z) {
@@ -24,7 +38,7 @@ export function shellsCard(t, n, x, y, z) {
       .child(div().flex_1().min_w(0).truncate().text_size(12 * z).text_color(t.muted).child(shellsLine(d, this.now))));
 }
 
-// One shell: a click (or Enter) goes to its agent, whose own Background list can stop it.
+// One shell: a click (or Enter) opens its window (openShell).
 export function shellCard(t, n, x, y, z) {
   const d = n.data, sel = this.sel === d.id;
   return this.card(t, n, x, y, z).border_dashed().cursor_pointer()

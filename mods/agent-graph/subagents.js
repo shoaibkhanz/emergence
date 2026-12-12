@@ -18,6 +18,8 @@ export const scan = (agents) => ask("--json", agents);
 export const detail = (req) => ask("--detail", req);
 // One step's input and the start of its output, read when opened -> {step} | {error}
 export const step = (req, call) => ask("--step", { ...req, call });
+// One open shell's command and the end of its output, read when its window opens and while it's open -> {shell} | {error}
+export const shell = (req) => ask("--shell", req);
 
 // And status-plus's context.py, for the list's figures: lib ctxRequests -> {address: its answer}, or null when it failed.
 export async function contexts(req) {

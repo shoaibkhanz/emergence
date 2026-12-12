@@ -382,6 +382,13 @@ export function detailRequest(card, items, top) {
   return o.pid ? { pid: o.pid, harness: o.harness, top: top(o), id: card.sub.id } : null;
 }
 
+// A shell row's window request: its agent's session, by the shell's task id. Only a local Claude agent that's running
+// (subagents.py --shell reads the shells open under its process now).
+export function shellRequest(card, items, top) {
+  const o = card?.shell && items.find((i) => i.id === card.owner);
+  return o && !o.machine && o.harness === "claude" && o.pid ? { pid: o.pid, harness: "claude", top: top(o), task: card.shell.id } : null;
+}
+
 // "45s", "6m 26s", "1h 13m".
 export function took(ms) {
   const s = Math.max(0, Math.round(ms / 1000));

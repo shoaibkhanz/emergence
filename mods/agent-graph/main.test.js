@@ -33,3 +33,19 @@ test("in an ordinary repo, the graph's refresh gives its real ahead/behind", asy
   })).toEqual({ ran: [], refused: [] });
   expect(facts).toMatchObject([{ branch: "main", ahead: 1, behind: 0 }]);
 }, 30000);
+
+test("a shell card opens its window over the graph (its command and output), not its agent's terminal", () => {
+  const overlays = [], ran = [];
+  stand.herdr = { openOverlay: (o) => overlays.push(o), run: (...a) => ran.push(a), closeOverlay() {}, props: () => ({ overlay: "o" }) };
+  const agent = { id: "t9", name: "Margo", agent: true, pid: 42, harness: "claude", machine: null, cwd: "/m" };
+  const shell = { id: "bdev1", label: "Start the dev server" };
+  const view = Object.assign(Object.create(AgentGraph.prototype), { git: new Map(), sessions: {}, subs: {}, items: () => [agent] });
+  view.open({ id: "t9#~shells#bdev1", owner: "t9", name: shell.label, shell });
+  expect(ran).toEqual([]);
+  expect(overlays).toMatchObject([{ mod: "agent-graph", kind: "window", key: "shell-details",
+    props: { shell: { pid: 42, harness: "claude", task: "bdev1" }, owner: "t9", ownerName: "Margo", name: "Start the dev server", info: shell } }]);
+  view.items = () => [{ ...agent, machine: "box" }]; // another machine's: not readable from here, so its agent instead
+  view.open({ id: "t9#~shells#bdev1", owner: "t9", name: shell.label, shell });
+  expect(overlays.length).toBe(1);
+  expect(ran).toEqual([["agent.focus", { terminal: "t9" }]]);
+});

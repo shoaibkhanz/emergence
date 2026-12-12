@@ -3,7 +3,7 @@ import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_
 import harnesses from "./fixtures/harnesses.json"; // the harnesses it has an adapter for, pinned there too
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests, shellItems, shellLine, shellsLine } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests, shellItems, shellLine, shellsLine, shellRequest } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -693,4 +693,14 @@ test("ctxRequests: each local agent the scan found a session for, by that sessio
   const agents = { t1: { session: "abc" }, t2: { session: "/h/.omp/agent/s.jsonl" }, t3: {}, "m/t4": { session: "x" }, "ended:x": { session: "x" } };
   expect(ctxRequests(items, agents)).toEqual([{ address: "t1", harness: "claude", session: "abc", cwd: "/w/app", pid: 300 },
     { address: "t2", harness: "omp", session: "/h/.omp/agent/s.jsonl", cwd: null, pid: null }]);
+});
+
+test("shellRequest: a shell row asks its agent's session for it by task id; only a local Claude agent that's running", () => {
+  const row = { id: "t1#~shells#b1", owner: "t1", shell: { id: "b1" } }, top = () => "/repo";
+  const agent = { id: "t1", pid: 42, harness: "claude", machine: null, top: null };
+  expect(shellRequest(row, [agent], top)).toEqual({ pid: 42, harness: "claude", top: "/repo", task: "b1" });
+  expect(shellRequest(row, [{ ...agent, machine: "box" }], top)).toBe(null); // another machine's: not read from here
+  expect(shellRequest(row, [{ ...agent, pid: null }], top)).toBe(null); // ended: its shells went with it
+  expect(shellRequest(row, [{ ...agent, harness: "omp" }], top)).toBe(null);
+  expect(shellRequest({ id: "t1", owner: "t1" }, [agent], top)).toBe(null); // not a shell
 });

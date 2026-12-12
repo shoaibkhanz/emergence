@@ -38,7 +38,7 @@ const pathBuilder = (path) => new Proxy({}, { get: (_t, k) => (k === "build" ? (
   : k === "dash_array" ? (dash) => pathBuilder({ ...path, dash }) : (...a) => pathBuilder({ ...path, ops: [...path.ops, [k, ...a]] })) });
 export const paintPath = (path, color) => make("paint_path", path, color);
 export const colors = new Proxy({}, { get: () => "#808080" });
-export const stand = { herdr: {}, input: null, inputOptions: null, said: [], tips: [], bars: [], clicks: {}, visible: null };
+export const stand = { herdr: {}, input: null, inputOptions: null, said: [], texts: [], tips: [], bars: [], clicks: {}, visible: null };
 
 // exec's answers when asked for a count: count(n) is one; none of NO_COUNT is (git failed, odd output, too big).
 export const count = (n) => ({ code: 0, stdout: `${n}\n` });
@@ -56,7 +56,7 @@ mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (p
   PathBuilder: { stroke: (stroke) => pathBuilder({ stroke, ops: [] }), fill: () => pathBuilder({ fill: true, ops: [] }) } }));
 mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: (options) => { stand.inputOptions = options; return stand.input ?? textBox(initCx()); } },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) },
-  v_virtual_list: virtualList, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {} }) }, Popup: { new: (id, trigger) => make("Popup", id, trigger) }, TextView: { markdown: () => make("markdown") }, Editor: { new: () => make("Editor") },
+  v_virtual_list: virtualList, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {} }) }, Popup: { new: (id, trigger) => make("Popup", id, trigger) }, TextView: { markdown: (_id, text) => { stand.texts.push(text); return make("markdown"); } }, Editor: { new: () => make("Editor") },
   EditorState: { new: () => ({ release() {} }) }, Textarea: { new: () => make("Textarea") }, TextareaState: { new: () => stand.input } }));
 
 // A cx for a view's init(): its timers are kept ({ ms, fn }) in cx.timers and cx.every(ms) calls those of that period;

@@ -331,7 +331,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     one by itself, and a finished one never keeps its agent there). Running ones stand alone; the
     session's finished ones sit under one history card per agent, "12 earlier sub-agents" with their calls and
     cost, folded by default; opened, their cards newest first. A Claude agent's open background shells: a dashed
-    "N shells" card (`shellItems`). Only those finished within Emergence settings' Sub-agent
+    "N shells" card (`shellItems`); one opens `shell-detail.js` (`subagents.py --shell`: command, output's end). Only those finished within Emergence settings' Sub-agent
     history (1 day, 3 days or 1 week, the default and most; `lib.js`
     `historySince`); the panel says it reads that (shared `agent-graph.historyOffered`), which shows the row. The card: the task's title; its state line
     "Working · <what it's doing now>" (a Bash call's description, omp's intent, else "Edit <file>") or "Finished 4m";
