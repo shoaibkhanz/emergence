@@ -396,6 +396,11 @@ export function groupSteps(steps) {
   return rows;
 }
 
+// How a step (or a folded run) went: "failed", "running" while its agent runs and it has no answer yet, else "done".
+export function stepStatus(s, running) {
+  return s.ok === false ? "failed" : s.ok == null && running ? "running" : "done";
+}
+
 // "+0:04", "+12:34", "+1:02:03".
 export function offset(ms) {
   const s = Math.max(0, Math.round(ms / 1000)), p = (n) => String(n).padStart(2, "0");
