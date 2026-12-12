@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.1 (2026-12-12)
+
+- **Background shells in the Agents graph:** shells a Claude Code agent left running (`run_in_background`, or a command moved to the background after its time limit) fold into a dashed "7 shells" card under it, named from the call that started them: how long each has been open, when it last wrote, which sub-agent started it, and whether it ran past its time limit. An idle agent with open shells stays on Active. Works with zsh, bash and sh ([#169](https://github.com/shoaibkhanz/emergence/pull/169)).
+- **A shell's window:** click a shell (or ↵) for its whole command and the last 60 lines of its output, refreshed every 5 s while open; a shell that ends keeps what it wrote. ↵ there goes to its agent, which can stop it ([#170](https://github.com/shoaibkhanz/emergence/pull/170)).
+- **A shell blinks while it's writing:** its ring blinks while it wrote in the last few minutes, and is still otherwise, so a busy dev server blinks and a quiet wait loop doesn't ([#170](https://github.com/shoaibkhanz/emergence/pull/170)).
+- **Docs:** the README's sub-agent pictures show v0.6.0's step dots ([#168](https://github.com/shoaibkhanz/emergence/pull/168)).
+- **Under the hood:** the sub-agent scan's cache moves to `subagents-3.json`, so the first scan after updating reads each transcript once more.
+
 ## v0.6.0 (2026-12-12)
 
 - **Sub-agent steps show their state:** in a sub-agent's Steps, a dot's colour is the tool and its shape the state. A running step's dot is amber, a little bigger and breathing; a failed step is a red ✕ with its time; a step cut off shows a ring and "stopped". The Steps tab counts failures, and `f` jumps to the next one ([#166](https://github.com/shoaibkhanz/emergence/pull/166), [#167](https://github.com/shoaibkhanz/emergence/pull/167)).
