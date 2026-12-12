@@ -825,6 +825,30 @@ class OmpTest(Base):
         self.assertNotIn("SECRET", json.dumps(out))
         self.assertEqual((g["tools"], g["cost"], g["costKind"]), (3, None, None))  # no usage recorded: nothing to show
 
+    def test_omp_19_finished_subagent_and_its_change_journal(self):
+        # omp 19: a finished sub-agent writes no session_exit; its result goes beside its log (<name>.md). And the
+        # session folder holds changes.jsonl, omp's journal of file changes: not a sub-agent.
+        sdir = os.path.join(self.home, ".omp", "agent", "sessions", "-repo")
+        session = os.path.join(sdir, "s19.jsonl")
+        jsonl(session, [{"type": "session", "cwd": self.wt}])
+        write_ptr = os.path.join(self.home, ".omp", "agent", "terminal-sessions", "ttys009")
+        os.makedirs(os.path.dirname(write_ptr))
+        with open(write_ptr, "w") as f:
+            f.write(f"{self.wt}\n{session}\n")
+        tasks = session[:-6]
+        jsonl(os.path.join(tasks, "HelloReader.jsonl"), [
+            {"type": "session", "cwd": self.wt}, call(NOW - 2 * MIN, "c1", "read", {"path": "hello.py"}), oresult(NOW - 2 * MIN, "c1", "read"),
+            {"type": "message", "timestamp": iso(NOW - MIN), "message": {"role": "assistant", "stopReason": "stop", "content": [{"type": "text", "text": "SECRET_SAY"}]}},
+        ], mtime=NOW - MIN)
+        with open(os.path.join(tasks, "HelloReader.md"), "w") as f:
+            f.write("SECRET_RESULT")
+        jsonl(os.path.join(tasks, "Working.jsonl"), [{"type": "session", "cwd": self.wt}, call(NOW - MIN, "c1", "bash", {"command": "SECRET_CMD"})], mtime=NOW - MIN)
+        jsonl(os.path.join(tasks, "changes.jsonl"), [{"type": "change", "at": NOW, "agent": "Main", "tool": "write", "path": "/x/notes.md"}])
+        procs = lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
+        out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}], env(self.home, procs))["agents"]["t2"]
+        subs = {s["id"]: s["running"] for s in out["subagents"]}
+        self.assertEqual(subs, {"HelloReader": False, "Working": True})
+
     def test_omp_recorded_cost(self):
         sdir = os.path.join(self.home, ".omp", "agent", "sessions", "-repo")
         session = os.path.join(sdir, "s1.jsonl")
