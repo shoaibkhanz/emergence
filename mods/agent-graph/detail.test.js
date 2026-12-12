@@ -72,3 +72,23 @@ test("a call its agent ended before answering: a still ring in its tool's colour
   expect(look("c1")).toEqual({ size: 7, fill: null, ring: tone.ansi4, pulse: null, mark: null, color: null });
   expect(said("c1")).toContain("stopped");
 });
+
+// With 155 steps and two failures, f jumps to the next failure (from any tab), and the Steps tab and the footer say so.
+test("f jumps from failure to failure, round to the first; the Steps tab counts them and the footer names the key", () => {
+  stand.said = [];
+  const view = new Detail({ focus_handle: () => handle, spawn() {}, timer: { after() {} }, notify() {} });
+  const steps = ["run", "read", "run", "read", "edit"].map((kind, i) => ({ call: `c${i}`, at: i, tool: "x", kind, label: `s${i}`, target: "a/b", ok: i === 1 || i === 3 ? false : true, ms: 5 }));
+  view.d = { running: true, startedAt: 0, steps, read: [], edited: [] };
+  view.tab = "overview";
+  view.render();
+  expect(stand.said).toContain("2 failed");
+  expect(stand.said.some((x) => /f next failure/.test(x))).toBe(true);
+  const cx = { stop_propagation() {}, notify() {} };
+  const press = () => { view.key({ key: "f", key_char: "f" }, cx); view.render(); return [view.tab, view.selected()]; };
+  expect([press(), press(), press()]).toEqual([["steps", "c1"], ["steps", "c3"], ["steps", "c1"]]);
+  view.d = { ...view.d, steps: steps.map((x) => ({ ...x, ok: true })) };
+  stand.said = [];
+  view.render();
+  expect(stand.said.some((x) => /failed|f next failure/.test(x))).toBe(false); // none: no count, no key named
+  expect(press()).toEqual(["steps", "c1"]); // and f does nothing
+});
