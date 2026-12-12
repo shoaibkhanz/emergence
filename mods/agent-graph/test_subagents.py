@@ -936,8 +936,7 @@ class ShellDetailTest(Base):
         self.started_by(os.path.join(self.proj, "S1.jsonl"))
         lines = [f"line {i}" for i in range(100)]
         out = self.ask(output=("\n".join(lines) + "\n").encode())["shell"]
-        self.assertEqual((out["command"], out["description"], out["by"], out["startedAt"]),
-                         ("npm run dev -- --port 3000", "Start the dev server", None, NOW - 120 * MIN))
+        self.assertEqual((out["command"], out["by"], out["startedAt"]), ("npm run dev -- --port 3000", None, NOW - 120 * MIN))
         self.assertEqual(out["output"], "\n".join(lines[-sa.SHELL_LINES:]))
         self.assertEqual((out["more"], out["bytes"]), (True, os.path.getsize(self.out)))
 
@@ -966,7 +965,26 @@ class ShellDetailTest(Base):
         self.claude()
         jsonl(os.path.join(self.proj, "S1.jsonl"), [use(NOW - MIN, "u9", "Read", {"file_path": "/x"})])
         out = self.ask(output=b"x\n")["shell"]
-        self.assertEqual((out["command"], out["description"], out["output"]), (None, None, "x"))
+        self.assertEqual((out["command"], out["output"]), (None, "x"))
+
+    def test_a_refresh_skips_the_transcripts(self):
+        self.claude()
+        self.started_by(os.path.join(self.proj, "S1.jsonl"))
+        with unittest.mock.patch.object(claude, "background_call", side_effect=AssertionError("read the transcripts")):
+            out = self.ask(output=b"x\n", req={"pid": 100, "harness": "claude", "top": self.wt, "task": "bdev1", "command": False})["shell"]
+        self.assertEqual((out["output"], "command" in out, "by" in out), ("x", False, False))  # the window keeps the first answer's
+
+    def test_one_line_longer_than_what_is_read(self):
+        self.claude()
+        out = self.ask(output=b"x" * (claude.SHELL_BYTES + 5000) + b"\n")["shell"]
+        self.assertEqual((len(out["output"]), out["more"]), (claude.SHELL_BYTES - 1, True))  # its end, not "nothing yet"
+        out = self.ask(output=b"".join(b"%d%%\r" % (i % 100) for i in range(60000)))["shell"]  # a progress bar, no newline
+        self.assertTrue(out["output"].endswith("%"), out["output"][-20:])
+
+    def test_codes_after_the_last_redraw(self):
+        self.claude()
+        out = self.ask(output=b"text\r\x1b[0m\nmore\r\x1b[?25h\n")["shell"]
+        self.assertEqual(out["output"], "text\nmore")
 
     def test_ended_unknown_or_bad(self):
         self.claude()

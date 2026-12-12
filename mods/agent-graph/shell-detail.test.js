@@ -53,3 +53,41 @@ test("Enter goes to its agent; Esc closes", () => {
   v.key({ key: "escape" }, cx);
   expect(closed.length).toBe(2); // Enter's went (dismiss) and Esc's
 });
+
+// The live loop, run to its end: answers is what each read gets (subagents.py's JSON), in order.
+async function live(answers) {
+  const asked = [], loops = [];
+  stand.herdr.exec = async (_py, args) => { asked.push(JSON.parse(args[3])); return { code: 0, stdout: JSON.stringify(answers[asked.length - 1] ?? answers.at(-1)) }; };
+  const v = new ShellDetail({ ...cx, spawn: (f) => loops.push(f) });
+  let scrolls = 0;
+  v.scroll = { scroll_to_item: () => scrolls++ };
+  await loops[0]({ sleep: async () => {}, notify() {} });
+  return { v, asked, scrolls: () => scrolls };
+}
+const READ = { id: "bdev1", command: "npm run dev", by: null, output: "ready", more: false, bytes: 6, outputAt: null };
+const REFRESH = { id: "bdev1", output: "ready", more: false, bytes: 6, outputAt: null };
+
+test("refreshes leave the transcripts alone and keep the command; the end is scrolled to only when it wrote", async () => {
+  const { v, asked, scrolls } = await live([{ shell: READ }, { shell: REFRESH }, { shell: { ...REFRESH, output: "ready\nGET /", bytes: 12 } },
+    { error: { code: "gone", message: "This shell has ended." } }]);
+  expect(asked.map((r) => r.command)).toEqual([undefined, false, false, false]);
+  expect(v.d).toMatchObject({ command: "npm run dev", output: "ready\nGET /" });
+  expect(scrolls()).toBe(2); // its first read, and when it wrote; never when nothing changed
+  v.render();
+  expect(stand.said).toContain("This shell has ended. What it wrote is below.");
+  expect(stand.texts).toContain("``````\nready\nGET /\n``````"); // a crash's last lines stay
+});
+
+test("its agent went: three missed refreshes say it stopped updating, and what it showed stays", async () => {
+  const { v } = await live([{ shell: READ }, { error: { code: "no-session", message: "Its agent's session isn't running any more." } }]);
+  v.render();
+  expect(stand.said).toContain("Stopped updating: Its agent's session isn't running any more.");
+  expect(stand.texts).toContain("``````\nready\n``````");
+});
+
+test("a run of backticks in its output can't close the code block early", () => {
+  const v = new ShellDetail(cx);
+  v.d = { command: "echo", output: "a\n``````````\n# not a heading", more: false, bytes: 30, outputAt: null, by: null };
+  v.render();
+  expect(stand.texts[1]).toBe("```````````\na\n``````````\n# not a heading\n```````````");
+});

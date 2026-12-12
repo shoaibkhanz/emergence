@@ -196,24 +196,21 @@ def output_tail(path: str, lines: int) -> tuple:
     except OSError:
         return "", False, 0
     rows = raw.decode("utf-8", errors="replace").split("\n")
-    if size > SHELL_BYTES:
-        rows = rows[1:]  # the first is cut
     if rows and rows[-1] == "":
         rows = rows[:-1]
-    rows = [CONTROL.sub("", next((x for x in reversed(r.split("\r")) if x), "")) for r in rows]
+    if size > SHELL_BYTES and len(rows) > 1:
+        rows = rows[1:]  # the first is cut (one line longer than what's read keeps its end)
+    rows = [next((x for x in reversed([CONTROL.sub("", p) for p in r.split("\r")]) if x), "") for r in rows]
     return "\n".join(rows[-lines:]), size > SHELL_BYTES or len(rows) > lines, size
 
 
 def background_call(log: str, task: str) -> dict | None:
-    """The Bash call's input that sent this task to the background, from its log, else None."""
+    """The Bash call's input that sent this task to the background, from its log, else None. Read a line at a time: some
+    logs are hundreds of MB."""
+    key, tid = task.encode(), None
     with open(log, "rb") as f:
-        data = f.read()
-    key = task.encode()
-    if key not in data:
-        return None
-    tid = None
-    for line in data.split(b"\n"):
-        if key in line and b"backgroundTaskId" in line:
+        lines = [line for line in f if key in line and b"backgroundTaskId" in line]
+    for line in lines:
             try:
                 o = json.loads(line)
             except ValueError:
@@ -223,8 +220,10 @@ def background_call(log: str, task: str) -> dict | None:
                 tid = next((p.get("tool_use_id") for p in _parts(o) if p.get("type") == "tool_result"), None)
     if not isinstance(tid, str) or not tid:
         return None
-    for line in data.split(b"\n"):
-        if tid.encode() in line and b'"tool_use"' in line:
+    with open(log, "rb") as f:
+        for line in f:
+            if tid.encode() not in line or b'"tool_use"' not in line:
+                continue
             try:
                 o = json.loads(line)
             except ValueError:
@@ -236,9 +235,9 @@ def background_call(log: str, task: str) -> dict | None:
 
 
 def shell_detail(req: dict, env: Env, lines: int) -> dict:
-    """One open shell, for its window: {id, command, description, by, startedAt, outputAt, output, more, bytes}. Only a
-    shell open under its agent's session now (Env.shells) is read; its command comes from the line that started it
-    (None when no transcript has it). Read on demand, printed, never cached."""
+    """One open shell, for its window: {id, command, by, startedAt, outputAt, output, more, bytes}. Only a shell open under
+    its agent's session now (Env.shells) is read; its command comes from the line that started it (None when no
+    transcript has it), and a refresh (command: false) leaves command and by out. Read on demand, printed, never cached."""
     task = req.get("task")
     if not isinstance(task, str) or not TASK_ID.match(task):
         return error("bad-request", "expected {pid, harness, top, task}")
@@ -248,6 +247,10 @@ def shell_detail(req: dict, env: Env, lines: int) -> dict:
     s = next((x for x in env.shells(pid) if x.task == task), None)
     if not s:
         return error("gone", "This shell has ended.")
+    text, more, size = output_tail(s.out, lines)
+    out = {"id": task, "startedAt": s.started, "outputAt": output_at(s.out), "output": text, "more": more, "bytes": size}
+    if req.get("command") is False:  # a refresh: the window keeps its command (reading it means the transcripts)
+        return out
     inp, by = None, None
     own = glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{sid}.jsonl"))[:1]
     subs = glob.glob(os.path.join(env.home, ".claude", "projects", "*", sid, "subagents", "agent-*.jsonl"))
@@ -263,11 +266,8 @@ def shell_detail(req: dict, env: Env, lines: int) -> dict:
                 meta = meta if isinstance(meta, dict) else {}
                 by = first_line(meta.get("description")) or first_line(meta.get("agentType")) or "Sub-agent"
             break
-    text, more, size = output_tail(s.out, lines)
     cmd = inp.get("command") if inp else None
-    return {"id": task, "command": cmd if isinstance(cmd, str) else None,
-            "description": first_line(inp.get("description")) if inp else None, "by": by, "startedAt": s.started,
-            "outputAt": output_at(s.out), "output": text, "more": more, "bytes": size}
+    return {**out, "command": cmd if isinstance(cmd, str) else None, "by": by}
 
 
 def claude_events(o: dict) -> list:

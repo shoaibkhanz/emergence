@@ -134,14 +134,13 @@ def step(req, env: Env) -> dict:
 
 
 def shell(req, env: Env) -> dict:
-    """One open background shell, for its window: {shell: {id, command, description, by, startedAt, outputAt, output, more,
-    bytes}}: its command and the end of its output (SHELL_LINES). Claude Code's only. Read on demand, printed, never cached."""
+    """One open background shell, for its window: {shell: {id, command, by, startedAt, outputAt, output, more, bytes}}: its command and the end of its output (SHELL_LINES). Claude Code's only. Read on demand, printed, never cached."""
     if not isinstance(req, dict):
         return error("bad-request", "expected {pid, harness, top, task}")
     if req.get("harness") != "claude":
         return error("unsupported", "Only Claude Code's shells are read.")
     out = claude_shell(req, env, SHELL_LINES)
-    return out if "error" in out else {"v": V, "shell": {**out, "command": _cut(out["command"])}}
+    return out if "error" in out else {"v": V, "shell": {**out, "command": _cut(out["command"])} if "command" in out else out}
 
 
 def detail(req, env: Env) -> dict:

@@ -11,16 +11,18 @@ import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 import { shell as readShell } from "./subagents.js";
 
 const LIVE_MS = 5000;
-const FENCE = "`".repeat(6); // longer than any run of backticks a command or its output is likely to hold
-const code = (text) => `${FENCE}\n${text}\n${FENCE}`;
+// A code block whose fence is longer than any run of backticks in the text, so the text can't close it (a shell's
+// output is anyone's: a page it fetched, a file it printed).
+const code = (text) => { const f = "`".repeat(Math.max(6, ...(text.match(/`+/g) ?? []).map((r) => r.length + 1))); return `${f}\n${text}\n${f}`; };
 const size = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.floor(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 export class ShellDetail {
   constructor(cx) {
     const p = props() ?? {};
     this.info = p.info ?? {};
-    this.d = null; // subagents.py's answer: { command, description, by, output, more, bytes, outputAt }
-    this.err = null;
+    this.d = null; // subagents.py's answer: { command, by, output, more, bytes, outputAt } (a refresh's has no command, by)
+    this.err = null; // the first read failed: nothing to show
+    this.ended = null; // it ended, or stopped updating, after it showed something: that stays, with this note
     this.scroll = ScrollHandle.new();
     this.h = cx.focus_handle();
     this.dialog = holdKeyboard(cx, () => this.h.focus()); // the keyboard goes back where it was when this closes
@@ -28,14 +30,16 @@ export class ShellDetail {
       await cx.sleep(16); // host calls made before a copy's first frame never resolve
       let misses = 0; // refreshes that failed in a row: three end the live loop
       for (;;) {
-        const out = await readShell(p.shell);
+        const out = await readShell(this.d ? { ...p.shell, command: false } : p.shell); // its command once: it never changes
         if (this.closed) return;
-        if (out?.shell) { this.d = out.shell; this.err = null; misses = 0; }
-        else if (!this.d || out?.error?.code === "gone") this.err = out?.error ?? { code: "failed", message: "Couldn't read it." };
-        else misses++;
+        const wrote = out?.shell && out.shell.bytes !== this.d?.bytes;
+        if (out?.shell) { this.d = { ...this.d, ...out.shell }; misses = 0; }
+        else if (!this.d) this.err = out?.error ?? { code: "failed", message: "Couldn't read it." };
+        else if (out?.error?.code === "gone") this.ended = `${out.error.message} What it wrote is below.`;
+        else if (++misses >= 3) this.ended = `Stopped updating: ${out?.error?.message ?? "Couldn't read it."}`;
         cx.notify();
-        if (this.d && !this.err) this.scroll.scroll_to_item(1); // the output's end: the newest lines
-        if (this.err || misses >= 3) return;
+        if (wrote) this.scroll.scroll_to_item(1); // to its newest lines, only when there are new ones: you may be reading up
+        if (this.err || this.ended) return;
         await cx.sleep(LIVE_MS);
         if (this.closed) return;
       }
@@ -95,7 +99,8 @@ export class ShellDetail {
           .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child(p.name ?? "Shell"))
           .when(i.startedAt != null, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`open ${ago(i.startedAt, now)}`)))
           .child(this.dialog.escChip(t)))
-        .when(Boolean(facts), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(facts))))
+        .when(Boolean(facts), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(facts)))
+        .when(Boolean(this.ended), (el) => el.child(div().truncate().text_size(12).text_color(t.foreground).child(this.ended))))
       .child(this.err ? div().flex_1().text_color(t.muted).child(this.err.message)
         : v_flex().flex_1().min_h(0).gap(DIALOG.gap).child(this.command(t)).child(this.output(t, now)))
       .child(h_flex().flex_none().gap(8).items_center()
