@@ -338,7 +338,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     still uncommitted. A click (or ↵) opens its details (`detail.js`, the mod's own dialog: 680 × 0.9): title and state,
     type · "from <agent>" · its worktree, then three tabs (←/→): Overview (its numbers, task and result), Steps (every
     call, failures in red) and Files (edited and read, the picked one beside the list): [what each shows](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#a-sub-agents-details).
-    ↑/↓ move, Space opens, ↵ "Go to agent", Esc closes. `subagents.py --detail` (via `subagents.js`) reads the transcript when it opens and every 5 s
+    ↑/↓ move, Space opens, f the next failed step, ↵ "Go to agent", Esc closes. `subagents.py --detail` (via `subagents.js`) reads the transcript when it opens and every 5 s
     while it runs, `--step` one call when opened; nothing is cached, and a transcript past Claude Code's ~30 days says
     so. Claude Code and omp alike (an adapter per harness, the same events); one on another machine focuses its agent.
     The large popup closes first. Read each refresh and every 5 s while anything works and the graph shows, in the

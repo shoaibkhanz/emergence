@@ -86,7 +86,7 @@ Every agent in one tree: repo → worktree (with its PR) → agent → sub-agent
 ![A sub-agent's files: the one it edited, as it is now](docs/images/subagent-files.png)
 
 Click a sub-agent (or ↵) for **what it did**: an **Overview** (task, result, run time, tokens, model, cost, kinds of
-work), its **Steps** on a timeline (failures in red; Space shows a step's command and output), and its **Files**,
+work), its **Steps** on a timeline (failures in red, counted on the tab; f jumps to the next; Space shows a step's command and output), and its **Files**,
 edited or read, with the selected one shown as it is now. **Go to agent** (↵) jumps to the agent that started it.
 
 When an agent ends, its sub-agents stay under an **· ended** card for Settings' Sub-agent history (1 day, 3 days or
@@ -350,7 +350,7 @@ lists them all.
 | ctrl-j · ctrl-k · ctrl-l | sidebar | down (Spaces → Inbox → Ports → Side chats) · up · back to the terminal (also Esc) |
 | ↵ · ← | Ports | the port's card · stop it (asks first) |
 | ↑ ↓ · ← → · A · ↵ | Agents | select · fold / unfold · Active or All · open (a sub-agent: its details) |
-| ← → · ↑ ↓ · Space · ↵ | sub-agent details | tabs · move · open a step · go to its agent |
+| ← → · ↑ ↓ · Space · f · ↵ | sub-agent details | tabs · move · open a step · next failed step · go to its agent |
 | ↑ ↓ · ← → · ↵ · Esc | panels | list · tabs · open · step back, then back to the terminal |
 | ⌘F · [ ] · ⌘\\ | Git: Pull requests | find · previous / next commit · hide / show the pull requests |
 | ↑ ↓ · ← → · ↵ · / or ⌘F | Git: Git log | move · parent / child · into the commit's files (an uncommitted row: Changes) · search |

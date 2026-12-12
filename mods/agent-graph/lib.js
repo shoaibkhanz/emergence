@@ -396,6 +396,26 @@ export function groupSteps(steps) {
   return rows;
 }
 
+// A pulse for work still going: the Agents graph's working dot and a running step's (Herdr's native loop, no timer).
+export const BREATH = { from: 0.4, to: 1, period: 1600 };
+
+// A running step's: a higher floor, as the "Working" amber at 0.4 on black is a mud close to a grey done dot.
+export const RUN_BREATH = { from: 0.6, to: 1, period: 1600 };
+
+// How a step (or a folded run) went: "failed"; with no answer yet, "running" while its agent runs and "stopped" once it
+// has ended; else "done".
+export function stepStatus(s, running) {
+  return s.ok === false ? "failed" : s.ok == null ? (running ? "running" : "stopped") : "done";
+}
+
+// The next failed step after `cur` in the Steps list's ids, round to the first; null with none. A failed call never
+// folds (groupSteps), so each is in the list.
+export function nextFailed(ids, failed, cur) {
+  const at = ids.indexOf(cur);
+  for (let k = 1; k <= ids.length; k++) { const id = ids[(at + k) % ids.length]; if (failed.has(id)) return id; }
+  return null;
+}
+
 // "+0:04", "+12:34", "+1:02:03".
 export function offset(ms) {
   const s = Math.max(0, Math.round(ms / 1000)), p = (n) => String(n).padStart(2, "0");

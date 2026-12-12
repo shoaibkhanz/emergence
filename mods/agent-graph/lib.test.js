@@ -3,7 +3,7 @@ import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_
 import harnesses from "./fixtures/harnesses.json"; // the harnesses it has an adapter for, pinned there too
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -390,6 +390,22 @@ test("groupSteps: three or more of a kind in a row fold into one row; a failed c
   expect(rows.map((r) => (r.group ? `${r.kind}×${r.steps.length}` : r.call))).toEqual(["c1", "c2", "c3", "read×3", "c7", "c8", "read×3"]);
   expect(rows[3]).toMatchObject({ id: "g:c4", at: 4, ms: 30, ok: true });
   expect(rows[6]).toMatchObject({ ok: null, ms: null }); // still running inside
+});
+
+test("stepStatus: failed, running while its agent runs, stopped once it ended unanswered, or done; a folded run's too", () => {
+  const st = (ok, running) => stepStatus({ ok }, running);
+  expect([st(false, true), st(false, false), st(null, true), st(null, false), st(undefined, true), st(undefined, false), st(true, true)])
+    .toEqual(["failed", "failed", "running", "stopped", "running", "stopped", "done"]);
+  const [open] = groupSteps([1, 2, 3].map((i) => ({ call: `c${i}`, kind: "run", ok: i < 3 ? true : null, at: i })));
+  expect(stepStatus(open, true)).toBe("running");
+});
+
+test("nextFailed: the next failed step after the selected one, round to the first; null with none", () => {
+  const ids = ["a", "b", "c", "d"], failed = new Set(["b", "d"]);
+  expect([nextFailed(ids, failed, "a"), nextFailed(ids, failed, "b"), nextFailed(ids, failed, "d"), nextFailed(ids, failed, null)]).toEqual(["b", "d", "b", "b"]);
+  expect(nextFailed(ids, new Set(["c"]), "c")).toBe("c"); // the only one: stays
+  expect(nextFailed(ids, new Set(), "a")).toBe(null);
+  expect(nextFailed([], failed, null)).toBe(null);
 });
 
 test("offset: a step's time from the start", () => {
