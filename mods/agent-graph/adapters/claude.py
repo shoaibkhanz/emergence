@@ -157,12 +157,13 @@ def _background(st: dict, o: dict, label) -> None:
 
 
 def output_at(path: str) -> int | None:
-    """When a shell last wrote: its output file's mtime, None while it's empty or gone."""
+    """When a shell last wrote: its output file's mtime, to the minute (a shell writing all the time would otherwise change
+    the scan's answer, and redraw the panel, every run), None while it's empty or gone."""
     try:
         st = os.stat(path)
     except OSError:
         return None
-    return int(st.st_mtime * 1000) if st.st_size > 0 else None
+    return int(st.st_mtime) // 60 * 60_000 if st.st_size > 0 else None  # to the minute: what the row shows
 
 
 def open_shells(live: list, named: dict, now: int) -> list:
@@ -293,7 +294,12 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
             named.update({t: {**v, "by": title, "byDone": bool(meta.get("finished"))} for t, v in st.get("bg", {}).items()})
         except (OSError, ValueError, AttributeError, TypeError) as ex:
             print(f"subagents: {log}: {type(ex).__name__}: {ex}", file=sys.stderr)
-    out["shells"] = open_shells(env.shells(pid) if pid else [], named, env.now)
+    try:  # the shells are extra: a ps or lsof that fails never costs the agent its sub-agents
+        live = env.shells(pid) if pid else []
+    except Exception as ex:
+        print(f"subagents: shells of {pid}: {type(ex).__name__}: {ex}", file=sys.stderr)
+        live = []
+    out["shells"] = open_shells(live, named, env.now)
     return out
 
 

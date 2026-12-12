@@ -344,7 +344,7 @@ the one `"kind": "bg"` record with that `jobId` instead, if its process is runni
 <sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`; omp by tty → `~/.omp/agent/terminal-sessions/<tty>` → the
 session's `<session>/<Task>.jsonl` (nested a level down; `__*` skipped). Edited = Edit/Write paths plus the files a
 Bash call changed (`bashEditDiff`), omp's edit/write paths; uncommitted from `git --no-optional-locks -c safe.bareRepository=explicit status --porcelain -z` (no index.lock while agents commit; the option: "A repo's committed Git folder" below). Each log
-is read from a byte offset kept in `data/agent-graph/subagents-2.json`, with its totals; a first read takes the
+is read from a byte offset kept in `data/agent-graph/subagents-3.json`, with its totals; a first read takes the
 whole log, skipping lines that hold nothing it counts (an agent's own transcript: only usage lines before its last
 8 MiB), and a finished sub-agent's entry drops the ids it deduplicated by. Metrics: Claude counts `tool_use`
 parts by call id and usage once per `message.id` (a message is written once per content block, and may repeat far

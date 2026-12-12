@@ -929,6 +929,17 @@ class Shells(unittest.TestCase):
         lsof = f"p86246\nn{TASK_OUT}\np777\nn/dev/null\np999\nn{TASK_OUT}\n"
         self.assertEqual(tr.shells_from(ps, lsof, 4607), [tr.Shell(86246, "bf9bt0la5", STARTED, TASK_OUT)])
 
+    def test_shell_candidates_only_snapshot_shells(self):
+        ps = "\n".join([f"86246  4607 {lstart(STARTED)}     {SNAP}",
+                        f"  7413  4607 {lstart(STARTED)}     node /opt/homebrew/bin/pyright-langserver --stdio",
+                        f"  999   123 {lstart(STARTED)}     {SNAP}"])
+        self.assertEqual(tr.shell_candidates(ps, 4607), {86246: STARTED})
+        self.assertEqual(tr.shell_candidates(ps.splitlines()[1], 4607), {})  # no candidates: lsof isn't run
+        for shell in ("/bin/bash", "/opt/homebrew/bin/zsh", "/usr/local/bin/bash"):  # Claude Code runs calls in the person's own shell
+            line = f"5  4607 {lstart(STARTED)}     {SNAP.replace('/bin/zsh', shell)}"
+            self.assertEqual(tr.shell_candidates(line, 4607), {5: STARTED}, shell)
+        self.assertEqual(tr.shell_candidates(f"5  4607 {lstart(STARTED)}     /bin/sh -c x /u/.claude/shell-snapshots/", 4607), {5: STARTED})
+
     def test_shells_from_bad_input(self):
         self.assertEqual(tr.shells_from("", "", 4607), [])
         self.assertEqual(tr.shells_from("junk\n12 x\n", "pjunk\nnzz\n", 4607), [])
@@ -982,15 +993,41 @@ class ShellScanTest(Base):
         self.assertEqual(s["label"], "Run python3")
         self.assertNotIn("SECRET", json.dumps(s))
 
+    def test_shell_named_before_the_tail_cut(self):
+        self.claude()
+        call = use(NOW - 600 * MIN, "u1", "Bash", {"command": "SECRET_CMD", "description": "Wait for the rebuild chain"})
+        call["message"].update({"id": "m1", "model": "claude-opus-5-5", "usage": {"input_tokens": 1}})  # Claude's lines carry usage
+        jsonl(os.path.join(self.proj, "S1.jsonl"), [call, result(NOW - 598 * MIN, "u1", {"backgroundTaskId": "be8e8xl3r", "timedOutAfterMs": 120000})]
+              + [{"type": "attachment", "pad": "x" * 200}] * 5)
+        tail, tr.TAIL = tr.TAIL, 400
+        try:
+            [s] = self.scan_shells([("be8e8xl3r", NOW - 600 * MIN)])
+        finally:
+            tr.TAIL = tail
+        self.assertEqual((s["label"], s["overran"]), ("Wait for the rebuild chain", True))
+
+    def test_shells_failing_keeps_the_agent(self):
+        procs = self.claude()
+        write(os.path.join(self.subs, "agent-a1.meta.json"), {"description": "Run the tests"})
+        jsonl(os.path.join(self.subs, "agent-a1.jsonl"), [use(NOW - 2 * MIN, "u1", "Bash", {"command": "x", "description": "Run"})])
+
+        def boom(pid):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad lsof text")
+        e = tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=NOW, procs=procs, git_status=lambda top: None, shells=boom)
+        out = sa.scan([{"address": "t1", "pid": 100, "harness": "claude", "top": self.wt}], e)["agents"]["t1"]
+        self.assertEqual((out.get("error"), out["shells"], [s["id"] for s in out["subagents"]]), (None, [], ["a1"]))
+
     def test_shell_output_time(self):
         self.claude()
         [s] = self.scan_shells([("bout", NOW - 60 * MIN)])
         self.assertIsNone(s["outputAt"])  # an empty output file: nothing written yet
         with open(os.path.join(self.tasks, "bout.output"), "w") as f:
             f.write("x")
-        os.utime(os.path.join(self.tasks, "bout.output"), (NOW / 1000 - 180, NOW / 1000 - 180))
-        [s] = self.scan_shells([("bout", NOW - 60 * MIN)])
-        self.assertEqual(s["outputAt"], NOW - 3 * MIN)
+        m = NOW // MIN * MIN - 3 * MIN  # a minute's start
+        for sec in (10, 40):  # a shell writing all the time: the answer changes once a minute, not every scan
+            os.utime(os.path.join(self.tasks, "bout.output"), (m / 1000 + sec, m / 1000 + sec))
+            [s] = self.scan_shells([("bout", NOW - 60 * MIN)])
+            self.assertEqual(s["outputAt"], m)
 
     def test_young_unnamed_shell_not_counted(self):
         self.claude()

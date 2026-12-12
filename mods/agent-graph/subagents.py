@@ -27,7 +27,7 @@ import time
 from adapters import HARNESSES
 from transcripts import (
     RUN_LABEL, STALE, V, blank, Cache, Dirty, edited, Env, error, first_line, Harness, load, metrics, ms,
-    mtime_ms, procs_from, shells_from, bash_target,
+    mtime_ms, procs_from, shell_candidates, shells_from, bash_target,
 )
 
 CACHE = "subagents-3.json"  # -3: entries carry background task ids (shells); -2: metrics; the first version's had none
@@ -252,9 +252,8 @@ def real_env() -> Env:
     def shells(pid: int) -> list:
         if not long_ps:
             long_ps.append(run(["env", "LC_ALL=C", "ps", "-axo", "pid=,ppid=,lstart=,command="])[1])
-        rows = [line.split(None, 3) for line in long_ps[0].splitlines()]
-        kids = [r[0] for r in rows if len(r) == 4 and r[0].isdigit() and r[1] == str(pid)]
-        out = run(["lsof", "-a", "-d", "1", "-Fpn", "-p", ",".join(kids)])[1] if kids else ""
+        kids = shell_candidates(long_ps[0], pid)  # its Bash calls only: no lsof for a session with none open
+        out = run(["lsof", "-a", "-d", "1", "-Fpn", "-p", ",".join(map(str, kids))])[1] if kids else ""
         return shells_from(long_ps[0], out, pid)
 
     return Env(home=home, app=os.environ.get("HERDR_APP_HOME") or os.path.join(home, ".config", "herdr-app"),

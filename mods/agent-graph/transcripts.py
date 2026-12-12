@@ -57,23 +57,31 @@ def lstart_ms(text: str) -> int | None:
         return None
 
 
-SNAPSHOT_SHELL = "/.claude/shell-snapshots/"  # how Claude Code starts every Bash call: zsh -c source <snapshot> … eval '<cmd>'
+SNAPSHOT_SHELL = "/.claude/shell-snapshots/"  # how Claude Code starts every Bash call: <shell> -c source <snapshot> … eval '<cmd>'
+SHELL_CALL = re.compile(r"^\S*/(?:ba|z)?sh -c ")  # the person's own shell: zsh, bash or sh, wherever it lives
 TASK_FILE = re.compile(r"/tasks/([A-Za-z0-9]{1,32})\.output$")
+
+
+def shell_candidates(ps: str, pid: int) -> dict:
+    """`LC_ALL=C ps -axo pid=,ppid=,lstart=,command=` text -> {pid: start ms} of pid's own children that are a Claude Code
+    Bash call (a snapshot shell); only these are worth an lsof."""
+    starts = {}
+    for line in ps.splitlines():
+        parts = line.split(None, 7)
+        if len(parts) < 8 or not parts[0].isdigit() or parts[1] != str(pid):
+            continue
+        if SHELL_CALL.match(parts[7]) and SNAPSHOT_SHELL in parts[7]:
+            at = lstart_ms(" ".join(parts[2:7]))
+            if at is not None:
+                starts[int(parts[0])] = at
+    return starts
 
 
 def shells_from(ps: str, lsof: str, pid: int) -> list:
     """`LC_ALL=C ps -axo pid=,ppid=,lstart=,command=` and `lsof -a -d 1 -Fpn -p <those>` text -> pid's own children that are a
     Claude Code Bash call (a snapshot zsh) writing to a tasks/<id>.output file. Its other children (a language server,
     an MCP server) and its calls writing elsewhere are left out."""
-    starts = {}
-    for line in ps.splitlines():
-        parts = line.split(None, 7)
-        if len(parts) < 8 or not parts[0].isdigit() or parts[1] != str(pid):
-            continue
-        if parts[7].startswith("/bin/zsh -c ") and SNAPSHOT_SHELL in parts[7]:
-            at = lstart_ms(" ".join(parts[2:7]))
-            if at is not None:
-                starts[int(parts[0])] = at
+    starts = shell_candidates(ps, pid)
     out, cur = [], None
     for line in lsof.splitlines():
         if line.startswith("p"):
@@ -200,6 +208,9 @@ def blank() -> dict:
 # Lines worth parsing: the rest (attachments, snapshots, Claude's api-request copies) are most of a log's bytes.
 KEYS = (b'"usage"', b'"tool_use"', b'"toolCall"', b'"tool_result"', b"bashEditDiff", b'"toolResult"', b'"session"', b"session_exit",
         b"tool_execution_start")
+# Before the tail cut: usage (totals), and a call sent to the background (its shell may still be open; its call's line,
+# with usage, is read already, so the shell keeps its name).
+EARLY = (b'"usage"', b"backgroundTaskId")
 
 
 def read(path: str, cache: Cache, parse, mtime: int, tail: bool = False, final: bool = False) -> dict:
@@ -223,7 +234,7 @@ def read(path: str, cache: Cache, parse, mtime: int, tail: bool = False, final: 
     pos = e["off"]
     for line in chunk[:end].split(b"\n"):
         at, pos = pos, pos + len(line) + 1
-        if not any(k in line for k in (KEYS[:1] if at < cut else KEYS)) or line.startswith(b'{"type":"api-request'):
+        if not any(k in line for k in (EARLY if at < cut else KEYS)) or line.startswith(b'{"type":"api-request'):
             continue
         try:
             o = json.loads(line)
