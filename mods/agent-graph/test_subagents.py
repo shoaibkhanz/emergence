@@ -899,5 +899,34 @@ class ProtocolTest(Base):
         self.assertEqual(json.loads(r.stdout)["error"]["code"], "bad-request")
 
 
+SNAP = "/bin/zsh -c source /u/.claude/shell-snapshots/snapshot-zsh-1.sh 2>/dev/null || true && eval 'SECRET_CMD'"
+TASK_OUT = "/private/tmp/claude-501/-p/14c6/tasks/bf9bt0la5.output"
+
+
+class Shells(unittest.TestCase):
+    """A Claude session's background shells: its snapshot-zsh children writing to a tasks/<id>.output file."""
+
+    def test_etime_ms(self):
+        self.assertEqual(tr.etime_ms("05:32"), 332_000)
+        self.assertEqual(tr.etime_ms("09:56:37"), 35_797_000)
+        self.assertEqual(tr.etime_ms("2-15:40:19"), 229_219_000)
+        self.assertIsNone(tr.etime_ms("x"))
+
+    def test_shells_from_keeps_only_task_shells(self):
+        ps = "\n".join([
+            f"86246  4607   05:29:13 {SNAP}",
+            "  7413  4607 2-15:40:19 node /opt/homebrew/bin/pyright-langserver --stdio",
+            "65224  4607 3-06:19:06 npm exec @plaud-ai/mcp@latest",
+            f"  999   123      01:00 {SNAP}",
+            f"  777  4607   11:00:00 {SNAP}",
+        ])
+        lsof = f"p86246\nn{TASK_OUT}\np777\nn/dev/null\np999\nn{TASK_OUT}\n"
+        self.assertEqual(tr.shells_from(ps, lsof, 4607, NOW), [tr.Shell(86246, "bf9bt0la5", NOW - 19_753_000, TASK_OUT)])
+
+    def test_shells_from_bad_input(self):
+        self.assertEqual(tr.shells_from("", "", 4607, NOW), [])
+        self.assertEqual(tr.shells_from("junk\n12 x\n", "pjunk\nnzz\n", 4607, NOW), [])
+
+
 if __name__ == "__main__":
     unittest.main()

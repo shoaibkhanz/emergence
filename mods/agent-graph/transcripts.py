@@ -7,6 +7,7 @@ from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` m
 
 import json
 import os
+import re
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
@@ -34,6 +35,54 @@ class Env:
     procs: Callable[[int], list]  # pid -> that pid, then its descendants, breadth-first
     git_status: Callable[[str], "str | None"]  # worktree top -> `git status --porcelain -z` stdout, None on failure
     penv: Callable[[int], str] = lambda pid: ""  # pid -> `ps eww` text (its command, then its environment)
+    shells: Callable[[int], list] = lambda pid: []  # a Claude session's pid -> its background shells (shells_from)
+
+
+@dataclass(frozen=True)
+class Shell:
+    pid: int
+    task: str  # Claude Code's task id: its output is <session>/tasks/<task>.output
+    started: int  # ms
+    out: str  # that output file
+
+
+def etime_ms(s: str) -> int | None:
+    """`ps` etime, `[[dd-]hh:]mm:ss` -> ms."""
+    days, _, rest = s.rpartition("-") if "-" in s else ("0", "", s)
+    parts = rest.split(":")
+    if not days.isdigit() or not 2 <= len(parts) <= 3 or not all(p.isdigit() for p in parts):
+        return None
+    h, m, sec = ([0] * (3 - len(parts)) + [int(p) for p in parts])
+    return ((int(days) * 24 + h) * 60 + m) * 60_000 + sec * 1000
+
+
+SNAPSHOT_SHELL = "/.claude/shell-snapshots/"  # how Claude Code starts every Bash call: zsh -c source <snapshot> … eval '<cmd>'
+TASK_FILE = re.compile(r"/tasks/([A-Za-z0-9]{1,32})\.output$")
+
+
+def shells_from(ps: str, lsof: str, pid: int, now: int) -> list:
+    """`ps -axo pid=,ppid=,etime=,command=` and `lsof -a -d 1 -Fpn -p <those>` text -> pid's own children that are a
+    Claude Code Bash call (a snapshot zsh) writing to a tasks/<id>.output file. Its other children (a language server,
+    an MCP server) and its calls writing elsewhere are left out."""
+    starts = {}
+    for line in ps.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 4 or not parts[0].isdigit() or parts[1] != str(pid):
+            continue
+        if parts[3].startswith("/bin/zsh -c ") and SNAPSHOT_SHELL in parts[3]:
+            age = etime_ms(parts[2])
+            if age is not None:
+                starts[int(parts[0])] = now - age
+    out, cur = [], None
+    for line in lsof.splitlines():
+        if line.startswith("p"):
+            cur = int(line[1:]) if line[1:].isdigit() else None
+        elif line.startswith("n") and cur in starts:
+            m = TASK_FILE.search(line[1:])
+            if m:
+                out.append(Shell(cur, m.group(1), starts[cur], line[1:]))
+            cur = None
+    return sorted(out, key=lambda s: s.started)
 
 
 def procs_from(ps: str, pid: int) -> list:

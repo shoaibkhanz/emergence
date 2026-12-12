@@ -26,7 +26,7 @@ import time
 from adapters import HARNESSES
 from transcripts import (
     RUN_LABEL, STALE, V, blank, Cache, Dirty, edited, Env, error, first_line, Harness, load, metrics, ms,
-    mtime_ms, procs_from,
+    mtime_ms, procs_from, shells_from,
 )
 
 CACHE = "subagents-2.json"  # -2: entries carry metrics; the first version's had none
@@ -246,6 +246,7 @@ def run(argv: list) -> tuple:
 
 def real_env() -> Env:
     home = os.path.expanduser("~")
+    now = int(time.time() * 1000)
     ps = []  # one ps per run, only once an agent asks
 
     def procs(pid: int) -> list:
@@ -266,8 +267,18 @@ def real_env() -> Env:
     def penv(pid: int) -> str:
         return run(["ps", "eww", "-o", "command=", "-p", str(pid)])[1]
 
+    long_ps = []  # one more ps per run, only once a session's shells are asked for
+
+    def shells(pid: int) -> list:
+        if not long_ps:
+            long_ps.append(run(["ps", "-axo", "pid=,ppid=,etime=,command="])[1])
+        rows = [line.split(None, 3) for line in long_ps[0].splitlines()]
+        kids = [r[0] for r in rows if len(r) == 4 and r[0].isdigit() and r[1] == str(pid)]
+        out = run(["lsof", "-a", "-d", "1", "-Fpn", "-p", ",".join(kids)])[1] if kids else ""
+        return shells_from(long_ps[0], out, pid, now)
+
     return Env(home=home, app=os.environ.get("HERDR_APP_HOME") or os.path.join(home, ".config", "herdr-app"),
-               now=int(time.time() * 1000), procs=procs, git_status=git_status, penv=penv)
+               now=now, procs=procs, git_status=git_status, penv=penv, shells=shells)
 
 
 def main(argv: list) -> None:
