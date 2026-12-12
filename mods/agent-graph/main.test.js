@@ -33,3 +33,41 @@ test("in an ordinary repo, the graph's refresh gives its real ahead/behind", asy
   })).toEqual({ ran: [], refused: [] });
   expect(facts).toMatchObject([{ branch: "main", ahead: 1, behind: 0 }]);
 }, 30000);
+
+test("a shell card opens its window over the graph (its command and output), not its agent's terminal", () => {
+  const overlays = [], ran = [];
+  stand.herdr = { openOverlay: (o) => overlays.push(o), run: (...a) => ran.push(a), closeOverlay() {}, props: () => ({ overlay: "o" }) };
+  const agent = { id: "t9", name: "Margo", agent: true, pid: 42, harness: "claude", machine: null, cwd: "/m" };
+  const shell = { id: "bdev1", label: "Start the dev server" };
+  const view = Object.assign(Object.create(AgentGraph.prototype), { git: new Map(), sessions: {}, subs: {}, items: () => [agent] });
+  view.open({ id: "t9#~shells#bdev1", owner: "t9", name: shell.label, shell });
+  expect(ran).toEqual([]);
+  expect(overlays).toMatchObject([{ mod: "agent-graph", kind: "window", key: "shell-details",
+    props: { shell: { pid: 42, harness: "claude", task: "bdev1" }, owner: "t9", ownerName: "Margo", name: "Start the dev server", info: shell } }]);
+  view.items = () => [{ ...agent, machine: "box" }]; // another machine's: not readable from here, so its agent instead
+  view.open({ id: "t9#~shells#bdev1", owner: "t9", name: shell.label, shell });
+  expect(overlays.length).toBe(1);
+  expect(ran).toEqual([["agent.focus", { terminal: "t9" }]]);
+});
+
+test("a writing shell keeps the graph checking, and it redraws when the shell goes quiet, though the scan's answer didn't change", async () => {
+  const NOW = Date.now(), notes = [];
+  const agents = { t9: { edited: [], subagents: [], shells: [{ id: "b1", label: "x", by: null, startedAt: NOW - 3_600_000, outputAt: Math.floor(NOW / 60000) * 60000, overran: false, byDone: false }] } };
+  stand.herdr = { exec: async () => ({ code: 0, stdout: JSON.stringify({ v: 1, agents }) }), shared: () => ({}), setShared() {} };
+  const view = Object.assign(Object.create(AgentGraph.prototype), { git: new Map(), sessions: {}, subs: {}, shown: () => false,
+    items: () => [{ id: "t9", agent: true, harness: "claude", pid: 42, machine: null, cwd: "/m", status: "idle" }] });
+  const cx = { notify: () => notes.push(1) };
+  await view.readSubs(cx);
+  expect(view.lively()).toBe(true); // a writing shell: read again in 5 s
+  await view.readSubs(cx);
+  expect(notes.length).toBe(1); // nothing changed
+  const real = Date.now;
+  Date.now = () => NOW + 5 * 60_000; // five minutes on, it hasn't written again
+  try {
+    await view.readSubs(cx);
+    expect(notes.length).toBe(2); // its blink stops
+    expect(view.lively()).toBe(false);
+  } finally {
+    Date.now = real;
+  }
+});

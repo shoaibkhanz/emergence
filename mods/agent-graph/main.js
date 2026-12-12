@@ -7,12 +7,13 @@ import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, exec, run, theme, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
 import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
-  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH, shellItems } from "./lib.js";
+  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH, shellItems, writingShells } from "./lib.js";
 import { Detail } from "./detail.js";
+import { ShellDetail } from "./shell-detail.js";
 import { holder } from "./keyboard.js";
 import { scan, contexts } from "./subagents.js";
 import { list } from "./list.js";
-import { shellMark, shellsCard, shellCard } from "./shells-view.js";
+import { shellMark, shellsCard, shellCard, openShell } from "./shells-view.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
@@ -79,6 +80,7 @@ const GRAIN = 256; // grain.png's tile (logical px at zoom 1); how strong is Set
 export default class AgentGraph extends View {
   init(_props, cx) {
     if (props()?.detail) { this.detail = new Detail(cx); return; } // a sub-agent's details (openDetail): its own view
+    if (props()?.shell) { this.detail = new ShellDetail(cx); return; } // a shell's window (openShell): its own view
     setShared("agent-graph.historyOffered", true); // Emergence settings shows Sub-agent history once this reads it
     this.sessions = shared("agent-graph.ended") ?? {}; // agents' sessions, so an ended one keeps its sub-agents (lib trackSessions)
     this.panel = props()?.panel === true;
@@ -191,7 +193,8 @@ export default class AgentGraph extends View {
   }
 
   lively() {
-    return this.items().some((i) => i.status === "working") || Object.values(this.subs).some((a) => a.subagents?.some((s) => s.running));
+    return this.items().some((i) => i.status === "working") || Object.values(this.subs).some((a) => a.subagents?.some((s) => s.running))
+      || writingShells(this.subs, Date.now()) !== ""; // a shell writing: its blink stops on time
   }
 
   // One subagents.py run for this computer's claude and omp agents; redraws only when its answer changed. A failed run
@@ -213,9 +216,10 @@ export default class AgentGraph extends View {
     const t = trackSessions(this.sessions, items, agents, top, Date.now(), historySince(7, Date.now())); // kept the longest window; shown by the setting
     this.sessions = t.sessions;
     if (t.save) setShared("agent-graph.ended", t.sessions);
-    const json = JSON.stringify(agents);
-    if (json === this.subsJSON) return;
+    const json = JSON.stringify(agents), writing = writingShells(agents, Date.now());
+    if (json === this.subsJSON && writing === this.writing) return; // also when a shell just went quiet: its blink stops
     this.subsJSON = json;
+    this.writing = writing;
     this.subs = agents;
     cx.notify();
   }
@@ -246,6 +250,7 @@ export default class AgentGraph extends View {
   // (omp, another machine) still goes to its agent. The large popup closes first: a dialog doesn't sit over a popup.
   open(n) {
     if (noTerminal(n)) return this.toggle(n); // an ended agent, a history card, a worktree: nothing to go to
+    if (n.shell) return this.openShell(n, (i) => this.git.get(key(i.machine, i.cwd))?.v?.top ?? null);
     if (!n.sub) return this.focusAgent(n);
     const owners = [...this.items(), ...endedItems(this.sessions, this.subs, 0)];
     const req = detailRequest(n, owners, (i) => this.git.get(key(i.machine, i.cwd))?.v?.top ?? null);
@@ -689,7 +694,7 @@ export default class AgentGraph extends View {
   // A card's hover: what a sub-agent touched, else its tab; then its calls and cost, and with what's under it.
   tip(d) {
     if (d.shellCard) return `${d.name} this agent left open: click to ${d.folded ? "open" : "fold"}`;
-    if (d.shell) return [d.shell.by ? `Started by its sub-agent: ${d.shell.by}` : "Started by this agent", "Click: go to the agent (its Background list can stop it)"].join("\n");
+    if (d.shell) return [d.shell.by ? `Started by its sub-agent: ${d.shell.by}` : "Started by this agent", "Click: its command and output"].join("\n");
     const head = d.sub ? this.fileTip(d.sub, d.machine) : d.history ? `${d.name}: click to ${d.folded ? "open" : "fold"}` : d.tab;
     const own = d.m && metricLine(d.m), all = d.below && (d.below.tools || d.below.tokens) ? metricLine(d.total) : "";
     return [head, own && `${own}${all ? " (its own)" : ""}`, all && `${d.history ? "" : "with sub-agents: "}${all}`,
@@ -774,4 +779,4 @@ export default class AgentGraph extends View {
 }
 
 AgentGraph.prototype.list = list; // the List view (list.js): a method of this view, kept in its own file
-Object.assign(AgentGraph.prototype, { shellMark, shellsCard, shellCard }); // shells' cards (shells-view.js)
+Object.assign(AgentGraph.prototype, { shellMark, shellsCard, shellCard, openShell }); // shells' cards (shells-view.js)

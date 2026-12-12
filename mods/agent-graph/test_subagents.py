@@ -910,6 +910,99 @@ def lstart(ms):
     return time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(ms / 1000))
 
 
+class ShellDetailTest(Base):
+    """One shell opened (--shell): its command from the line that started it, and the end of its output, read then."""
+    claude = ClaudeTest.claude
+
+    def ask(self, task="bdev1", output=None, req=None, started=NOW - 120 * MIN):
+        procs = self.claude()
+        self.out = os.path.join(self.home, "tasks", "bdev1.output")
+        os.makedirs(os.path.dirname(self.out), exist_ok=True)
+        if output is not None:
+            with open(self.out, "wb") as f:
+                f.write(output)
+        live = [tr.Shell(1000, "bdev1", started, self.out)]
+        e = tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=NOW, procs=procs, git_status=lambda top: None,
+                   shells=lambda pid: live if pid == 300 else [])
+        return sa.shell(req or {"pid": 100, "harness": "claude", "top": self.wt, "task": task}, e)
+
+    def started_by(self, log):
+        jsonl(log, [use(NOW - 120 * MIN, "u1", "Bash", {"command": "npm run dev -- --port 3000", "description": "Start the dev server",
+                                                       "run_in_background": True}),
+                    result(NOW - 120 * MIN, "u1", {"stdout": "", "backgroundTaskId": "bdev1"})])
+
+    def test_command_and_the_end_of_its_output(self):
+        self.claude()
+        self.started_by(os.path.join(self.proj, "S1.jsonl"))
+        lines = [f"line {i}" for i in range(100)]
+        out = self.ask(output=("\n".join(lines) + "\n").encode())["shell"]
+        self.assertEqual((out["command"], out["by"], out["startedAt"]), ("npm run dev -- --port 3000", None, NOW - 120 * MIN))
+        self.assertEqual(out["output"], "\n".join(lines[-sa.SHELL_LINES:]))
+        self.assertEqual((out["more"], out["bytes"]), (True, os.path.getsize(self.out)))
+
+    def test_output_is_plain_text(self):
+        self.claude()
+        self.started_by(os.path.join(self.proj, "S1.jsonl"))
+        raw = b"\x1b[32mready\x1b[0m in 3s\r\n10%\r50%\r100%\n\x1b]0;title\x07done \xff\n"
+        out = self.ask(output=raw)["shell"]
+        self.assertEqual(out["output"], "ready in 3s\n100%\ndone \ufffd")  # colours, a title and redrawn progress dropped
+        self.assertEqual(out["more"], False)
+
+    def test_no_output_yet(self):
+        self.claude()
+        self.started_by(os.path.join(self.proj, "S1.jsonl"))
+        out = self.ask(output=b"")["shell"]
+        self.assertEqual((out["output"], out["more"], out["bytes"]), ("", False, 0))
+
+    def test_started_by_a_subagent(self):
+        self.claude()
+        write(os.path.join(self.subs, "agent-a1.meta.json"), {"description": "Run the UI recipes", "finished": True})
+        self.started_by(os.path.join(self.subs, "agent-a1.jsonl"))
+        out = self.ask(output=b"x\n")["shell"]
+        self.assertEqual((out["command"], out["by"]), ("npm run dev -- --port 3000", "Run the UI recipes"))
+
+    def test_no_line_names_it(self):
+        self.claude()
+        jsonl(os.path.join(self.proj, "S1.jsonl"), [use(NOW - MIN, "u9", "Read", {"file_path": "/x"})])
+        out = self.ask(output=b"x\n")["shell"]
+        self.assertEqual((out["command"], out["output"]), (None, "x"))
+
+    def test_a_refresh_skips_the_transcripts(self):
+        self.claude()
+        self.started_by(os.path.join(self.proj, "S1.jsonl"))
+        with unittest.mock.patch.object(claude, "background_call", side_effect=AssertionError("read the transcripts")):
+            out = self.ask(output=b"x\n", req={"pid": 100, "harness": "claude", "top": self.wt, "task": "bdev1", "command": False})["shell"]
+        self.assertEqual((out["output"], "command" in out, "by" in out), ("x", False, False))  # the window keeps the first answer's
+
+    def test_one_line_longer_than_what_is_read(self):
+        self.claude()
+        out = self.ask(output=b"x" * (claude.SHELL_BYTES + 5000) + b"\n")["shell"]
+        self.assertEqual((len(out["output"]), out["more"]), (claude.SHELL_BYTES - 1, True))  # its end, not "nothing yet"
+        out = self.ask(output=b"".join(b"%d%%\r" % (i % 100) for i in range(60000)))["shell"]  # a progress bar, no newline
+        self.assertTrue(out["output"].endswith("%"), out["output"][-20:])
+
+    def test_codes_after_the_last_redraw(self):
+        self.claude()
+        out = self.ask(output=b"text\r\x1b[0m\nmore\r\x1b[?25h\n")["shell"]
+        self.assertEqual(out["output"], "text\nmore")
+
+    def test_ended_unknown_or_bad(self):
+        self.claude()
+        self.assertEqual(self.ask(task="bother")["error"]["code"], "gone")  # not one of its session's open shells now
+        for bad in ("../x", "", None, "a" * 40):
+            self.assertEqual(self.ask(task=bad)["error"]["code"], "bad-request", bad)
+        self.assertEqual(self.ask(req={"pid": 100, "harness": "omp", "top": self.wt, "task": "bdev1"})["error"]["code"], "unsupported")
+        self.assertEqual(self.ask(req={"pid": 999, "harness": "claude", "top": self.wt, "task": "bdev1"})["error"]["code"], "no-session")
+
+    def test_shell_flag_answers_json(self):
+        self.claude()
+        self.started_by(os.path.join(self.proj, "S1.jsonl"))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            sa.main(["subagents.py", "--shell", "not json"])
+        self.assertEqual(json.loads(buf.getvalue())["error"]["code"], "bad-request")
+
+
 class Shells(unittest.TestCase):
     """A Claude session's background shells: its snapshot-zsh children writing to a tasks/<id>.output file."""
 

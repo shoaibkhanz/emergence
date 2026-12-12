@@ -3,7 +3,7 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
-import { subState, metricLine, ctxFigure, CTX_COLS, shellLine, shellsLine } from "./lib.js";
+import { subState, metricLine, ctxFigure, CTX_COLS, shellLine, shellsLine, shellWriting } from "./lib.js";
 import { ctxDots } from "./ctx-dots.js";
 
 const MAX_FILES = 8; // a selected sub-agent's edited files listed under its row
@@ -28,7 +28,7 @@ export function list(t, tree) {
       .when(!!tip, (el) => el.tooltip(tip))
       .on_click((_e, cx) => { if (sub || group || a.shell) this.sel = a.id; if (group) { this.toggle(a); cx.notify(); } else this.open(a); })
       .child(this.chevron(t, a, 1))
-      .child(shell ? this.shellMark(t, 1) : this.dot(t, a.status, 8))
+      .child(shell ? this.shellMark(t, 1, shellWriting(a.shell ? a.shell.outputAt : a.lastOutput, this.now)) : this.dot(t, a.status, 8))
       .when(!!ic && !group && !shell, (el) => el.child(ic))
       .when(!!shell, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(">_")))
       .child(div().flex_1().min_w(0).truncate().text_color(group ? t.muted : t.foreground).child(a.name))

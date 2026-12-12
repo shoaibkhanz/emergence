@@ -37,3 +37,16 @@ test("an agent's shells: a group row and a row each, with how long it's been ope
   expect(opened).toEqual(["t1#~shells#b1"]); // open() takes a shell row to its agent's terminal (main.js)
   expect(toggled).toEqual(["t1#~shells"]);
 });
+
+test("a shell row's ring blinks while it's writing", () => {
+  const NOW = 1_790_000_000_000, marks = [];
+  const view = { now: NOW, ctx: {}, owners: new Map(), cardConflicts: () => [], worktreeConflicts: () => [], tip: () => null, totalLine: () => "",
+    chevron: () => div(), dot: () => div(), branchTag: (_t, el) => el, measure: (el) => el, summaryChip: () => div(), open() {}, toggle() {},
+    shellMark: (_t, _z, writing) => { marks.push(writing); return div(); } };
+  const shell = (id, outputAt) => ({ id, label: id, by: null, startedAt: NOW - 3_600_000, outputAt, overran: false, byDone: false });
+  const rows = [shell("b1", NOW - 60_000), shell("b2", null)].map((s) => ({ id: `t1#~shells#${s.id}`, owner: "t1", name: s.label, status: "idle", agent: true, shell: s, total: {}, children: [] }));
+  const group = { id: "t1#~shells", owner: "t1", name: "2 shells", status: "idle", agent: true, shellCard: 2, oldest: NOW - 3_600_000, overran: 0, lastOutput: NOW - 60_000, total: {}, children: rows };
+  const agent = { id: "t1", name: "agent", status: "idle", agent: true, total: {}, children: [group] };
+  list.call(view, colors, [{ id: "r", kind: "repo", name: "app", worktrees: [{ id: "w", kind: "worktree", branch: "main", total: {}, agents: [agent] }] }]);
+  expect(marks).toEqual([true, true, false]); // the group (one of its shells writes), b1, b2
+});
