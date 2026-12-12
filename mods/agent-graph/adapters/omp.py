@@ -125,6 +125,11 @@ def omp_session(a: dict, env: Env) -> str | None:
     return None
 
 
+def finished(log: str) -> bool:
+    """omp 19 writes a finished sub-agent's result beside its log (<name>.md) and no session_exit line."""
+    return os.path.isfile(log[:-6] + ".md")
+
+
 def journal(log: str) -> bool:
     """omp's journal of file changes in a session folder (changes.jsonl, {"type":"change"} lines), not a sub-agent."""
     with open(log, "rb") as f:
@@ -158,8 +163,8 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
                     continue
                 mt = mtime_ms(log)
                 st = read(log, cache, parse_omp, mt)
-                # done: its session_exit (omp before 19), or its result beside its log (19 writes <name>.md, no exit line)
-                running = not st.get("done") and not os.path.isfile(log[:-6] + ".md") and env.now - mt < STALE
+                # done: its session_exit (omp before 19), or its result beside its log (omp 19)
+                running = not st.get("done") and not finished(log) and env.now - mt < STALE
                 rel = os.path.relpath(log, root)[:-6]
                 out["subagents"].append(subagent(rel, name[:-6], st, running, None, top, mt, dirty, "recorded"))
             except (OSError, ValueError) as ex:
@@ -172,7 +177,8 @@ def locate(req: dict, sid: str, env: Env) -> dict:
     if not session:
         return error("no-session", "Its agent's session isn't running any more.")
     log = os.path.join(session[:-6], sid + ".jsonl")
-    return {"log": log if os.path.isfile(log) else None, "kind": "recorded", "meta": {"description": os.path.basename(sid)}}
+    return {"log": log if os.path.isfile(log) else None, "kind": "recorded",
+            "meta": {"description": os.path.basename(sid), "finished": finished(log)}}
 
 
 KINDS = {"read": "read", "edit": "edit", "write": "edit", "bash": "run", "grep": "search", "glob": "search",

@@ -848,6 +848,8 @@ class OmpTest(Base):
         out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}], env(self.home, procs))["agents"]["t2"]
         subs = {s["id"]: s["running"] for s in out["subagents"]}
         self.assertEqual(subs, {"HelloReader": False, "Working": True})
+        detail = lambda sid: sa.detail({"pid": 7, "harness": "omp", "top": self.wt, "id": sid}, env(self.home, procs))["detail"]["running"]
+        self.assertEqual((detail("HelloReader"), detail("Working")), (False, True))  # its details window agrees with its card
 
     def test_omp_recorded_cost(self):
         sdir = os.path.join(self.home, ".omp", "agent", "sessions", "-repo")
