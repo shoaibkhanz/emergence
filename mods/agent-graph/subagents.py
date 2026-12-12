@@ -25,6 +25,7 @@ import sys
 import time
 
 from adapters import HARNESSES
+from adapters.claude import shell_detail as claude_shell
 from transcripts import (
     RUN_LABEL, STALE, V, blank, Cache, Dirty, edited, Env, error, first_line, Harness, load, metrics, ms,
     mtime_ms, procs_from, shell_candidates, shells_from, bash_target,
@@ -34,6 +35,7 @@ CACHE = "subagents-3.json"  # -3: entries carry background task ids (shells); -2
 TEXT_MAX = 20_000  # a task or result longer than this is cut (…): the dialog shows the start; the transcript has it all
 SUB_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}(/[A-Za-z0-9_.-]{1,64}){0,3}$")  # claude: agent-<id>; omp: Task[/Task.Sub]
 STEP_LINES, STEP_CHARS = 40, 4000  # an opened step's output: its start
+SHELL_LINES = 60  # an opened shell's output: its end
 
 
 def _cut(t):
@@ -129,6 +131,17 @@ def step(req, env: Env) -> dict:
                 lines = (_result_text(e[3]) or "")[:STEP_CHARS].split("\n")
                 out = {**out, "ok": e[2], "output": "\n".join(lines[:STEP_LINES] + (["…"] if len(lines) > STEP_LINES else []))}
     return {"v": V, "step": out} if out else error("gone", "That step isn't in its transcript.")
+
+
+def shell(req, env: Env) -> dict:
+    """One open background shell, for its window: {shell: {id, command, description, by, startedAt, outputAt, output, more,
+    bytes}}: its command and the end of its output (SHELL_LINES). Claude Code's only. Read on demand, printed, never cached."""
+    if not isinstance(req, dict):
+        return error("bad-request", "expected {pid, harness, top, task}")
+    if req.get("harness") != "claude":
+        return error("unsupported", "Only Claude Code's shells are read.")
+    out = claude_shell(req, env, SHELL_LINES)
+    return out if "error" in out else {"v": V, "shell": {**out, "command": _cut(out["command"])}}
 
 
 def detail(req, env: Env) -> dict:
@@ -261,7 +274,7 @@ def real_env() -> Env:
 
 
 def main(argv: list) -> None:
-    for flag, fn in (("--detail", detail), ("--step", step)):
+    for flag, fn in (("--detail", detail), ("--step", step), ("--shell", shell)):
         if flag not in argv:
             continue
         try:

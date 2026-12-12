@@ -181,6 +181,95 @@ def open_shells(live: list, named: dict, now: int) -> list:
     return out
 
 
+SHELL_BYTES = 64 << 10  # an opened shell's output: read from this far before its end
+CONTROL = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]|[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def output_tail(path: str, lines: int) -> tuple:
+    """(text, more, bytes): the last `lines` lines of a shell's output as plain text: colours, titles and other terminal
+    codes dropped, a line redrawn with \\r (a progress bar) as it was last drawn. more: earlier output isn't shown."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            f.seek(max(0, size - SHELL_BYTES))
+            raw = f.read(SHELL_BYTES)
+    except OSError:
+        return "", False, 0
+    rows = raw.decode("utf-8", errors="replace").split("\n")
+    if size > SHELL_BYTES:
+        rows = rows[1:]  # the first is cut
+    if rows and rows[-1] == "":
+        rows = rows[:-1]
+    rows = [CONTROL.sub("", next((x for x in reversed(r.split("\r")) if x), "")) for r in rows]
+    return "\n".join(rows[-lines:]), size > SHELL_BYTES or len(rows) > lines, size
+
+
+def background_call(log: str, task: str) -> dict | None:
+    """The Bash call's input that sent this task to the background, from its log, else None."""
+    with open(log, "rb") as f:
+        data = f.read()
+    key = task.encode()
+    if key not in data:
+        return None
+    tid = None
+    for line in data.split(b"\n"):
+        if key in line and b"backgroundTaskId" in line:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            r = o.get("toolUseResult") if isinstance(o, dict) else None
+            if isinstance(r, dict) and r.get("backgroundTaskId") == task:
+                tid = next((p.get("tool_use_id") for p in _parts(o) if p.get("type") == "tool_result"), None)
+    if not isinstance(tid, str) or not tid:
+        return None
+    for line in data.split(b"\n"):
+        if tid.encode() in line and b'"tool_use"' in line:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            for p in _parts(o) if isinstance(o, dict) else []:
+                if p.get("type") == "tool_use" and p.get("id") == tid and isinstance(p.get("input"), dict):
+                    return p["input"]
+    return None
+
+
+def shell_detail(req: dict, env: Env, lines: int) -> dict:
+    """One open shell, for its window: {id, command, description, by, startedAt, outputAt, output, more, bytes}. Only a
+    shell open under its agent's session now (Env.shells) is read; its command comes from the line that started it
+    (None when no transcript has it). Read on demand, printed, never cached."""
+    task = req.get("task")
+    if not isinstance(task, str) or not TASK_ID.match(task):
+        return error("bad-request", "expected {pid, harness, top, task}")
+    sid, pid = claude_session(req, env)
+    if not sid or not pid:
+        return error("no-session", "Its agent's session isn't running any more.")
+    s = next((x for x in env.shells(pid) if x.task == task), None)
+    if not s:
+        return error("gone", "This shell has ended.")
+    inp, by = None, None
+    own = glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{sid}.jsonl"))[:1]
+    subs = glob.glob(os.path.join(env.home, ".claude", "projects", "*", sid, "subagents", "agent-*.jsonl"))
+    for log, sub in [(x, False) for x in own] + [(x, True) for x in subs]:
+        try:
+            inp = background_call(log, task)
+        except OSError as ex:
+            print(f"subagents: {log}: {type(ex).__name__}: {ex}", file=sys.stderr)
+        if inp is not None:
+            if sub:
+                meta_f = log[:-6] + ".meta.json"
+                meta = load(meta_f) if os.path.isfile(meta_f) else {}
+                meta = meta if isinstance(meta, dict) else {}
+                by = first_line(meta.get("description")) or first_line(meta.get("agentType")) or "Sub-agent"
+            break
+    text, more, size = output_tail(s.out, lines)
+    cmd = inp.get("command") if inp else None
+    return {"id": task, "command": cmd if isinstance(cmd, str) else None,
+            "description": first_line(inp.get("description")) if inp else None, "by": by, "startedAt": s.started,
+            "outputAt": output_at(s.out), "output": text, "more": more, "bytes": size}
+
+
 def claude_events(o: dict) -> list:
     t, m = o.get("type"), o.get("message") if isinstance(o.get("message"), dict) else {}
     if t == "user":
