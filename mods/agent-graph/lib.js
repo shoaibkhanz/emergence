@@ -249,13 +249,18 @@ export const shellItems = (items, scan) => items.flatMap((i) => {
   const all = [...(scan?.[i.id]?.shells ?? [])].sort((a, b) => a.startedAt - b.startedAt), gid = `${i.id}#~shells`;
   if (!all.length) return [];
   const base = { owner: i.id, machine: i.machine, cwd: i.cwd, agent: true, program: i.program, tab: null, space: i.space ?? null, status: "idle" };
-  return [{ ...base, id: gid, parent: i.id, name: `${all.length} shell${all.length > 1 ? "s" : ""}`, shellCard: all.length, oldest: all[0].startedAt, order: 2 },
+  return [{ ...base, id: gid, parent: i.id, name: `${all.length} shell${all.length > 1 ? "s" : ""}`, shellCard: all.length, oldest: all[0].startedAt,
+    overran: all.filter((s) => s.overran).length, order: 2 },
     ...all.map((s) => ({ ...base, id: `${gid}#${s.id}`, parent: gid, name: s.label, shell: s, order: s.startedAt }))];
 });
 
 // A shell row's line: "open 11h · output 3m ago · ran past its time limit". Facts, not a verdict: no "idle"/"running".
 export const shellLine = (s, now) => [`open ${ago(s.startedAt, now)}`, s.outputAt ? `output ${ago(s.outputAt, now)} ago` : "no output",
   s.overran && "ran past its time limit", s.byDone && "its sub-agent finished"].filter(Boolean).join(" · ");
+
+// A shells card's line: "oldest 11h · 2 ran past their time limit" ("open 3h" for one shell).
+export const shellsLine = (d, now) => [d.shellCard > 1 ? `oldest ${ago(d.oldest, now)}` : `open ${ago(d.oldest, now)}`,
+  d.overran && (d.shellCard > 1 ? `${d.overran} ran past their time limit` : "ran past its time limit")].filter(Boolean).join(" · ");
 
 export { PATTERNS, backdrop, grainOpacity, DOTS_DEFAULT, dotsAlpha } from "./backdrop.js"; // shared/backdrop.js: the canvas backdrop
 

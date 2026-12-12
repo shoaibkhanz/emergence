@@ -7,11 +7,12 @@ import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, exec, run, theme, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
 import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
-  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH } from "./lib.js";
+  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH, shellItems } from "./lib.js";
 import { Detail } from "./detail.js";
 import { holder } from "./keyboard.js";
 import { scan, contexts } from "./subagents.js";
 import { list } from "./list.js";
+import { shellMark, shellsCard, shellCard } from "./shells-view.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
@@ -26,7 +27,7 @@ const key = (m, p) => `${m ?? ""}|${p}`;
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 const clamp = (z) => Math.min(ZMAX, Math.max(ZMIN, z));
 const ESTIMATE = "≈ at API prices (subscription)";
-const noTerminal = (d) => !!d.history || !!d.ended || Array.isArray(d.agents); // a history card, an ended agent, a worktree: Enter / a click folds it
+const noTerminal = (d) => !!d.history || !!d.shellCard || !!d.ended || Array.isArray(d.agents); // a history or shells card, an ended agent, a worktree: Enter / a click folds it
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -351,7 +352,7 @@ export default class AgentGraph extends View {
     this.ov = overlaps(this.subs, this.now); // files two live writers both have uncommitted (lib)
     const since = historySince(shared("agent-graph.history"), Date.now());
     const withEnded = [...items, ...endedItems(this.sessions, this.subs, since)]; // ended agents with sub-agents in the window
-    const subs = subItems(withEnded, this.subs, since);
+    const subs = [...subItems(withEnded, this.subs, since), ...shellItems(items, this.subs)]; // shells: live agents only
     this.owners = worktreeOwners(withEnded, subs); // worktree card id -> the sub-agent working there (lib)
     const whole = buildTree(metered(withEnded, this.subs), (m, c) => this.git.get(key(m, c))?.v ?? null, (m, c) => this.prs.get(key(m, c))?.v ?? undefined,
       { activeOnly: this.activeOnly, cursor, focused: foc, subs }); // marks here: lib
@@ -548,7 +549,7 @@ export default class AgentGraph extends View {
       const x = X(n.x), y = Y(n.y), w = n.w * z;
       els.push(this.chevron(t, n.data, z).absolute().left(x + w - 9 * z).top(y + (n.h / 2 - 9) * z).size(18 * z).rounded_full().justify_center()
         .border(1).border_color(t.border).bg(t.surface));
-      if (n.data.folded && !n.data.history) els.push(h_flex().absolute().left(x + 12 * z).top(y + (n.h - 10) * z).w(w - 36 * z).justify_end()
+      if (n.data.folded && !n.data.history && !n.data.shellCard) els.push(h_flex().absolute().left(x + 12 * z).top(y + (n.h - 10) * z).w(w - 36 * z).justify_end()
         .child(this.summaryChip(t, n.data, z)));
     }
     // Zoom controls (pinch, ⌘/ctrl-scroll and - / = zoom too): − · the zoom (click: fit) · +.
@@ -614,6 +615,8 @@ export default class AgentGraph extends View {
           .when(!!d.pr, (el) => el.child(this.chip(t, d, z))));
     }
     if (d.history) return this.historyCard(t, n, x, y, z);
+    if (d.shellCard) return this.shellsCard(t, n, x, y, z);
+    if (d.shell) return this.shellCard(t, n, x, y, z);
     const loud = d.status === "blocked", tone = loud ? t.blocked : d.status === "working" ? t.working : null; // working stands out too
     const sel = this.sel === d.id, line = metricLine(d.m ?? d.total), tip = this.tip(d);
     const sub = d.sub, warn = this.cardConflicts(d); // sub: an in-process sub-agent (lib subItems)
@@ -685,6 +688,8 @@ export default class AgentGraph extends View {
 
   // A card's hover: what a sub-agent touched, else its tab; then its calls and cost, and with what's under it.
   tip(d) {
+    if (d.shellCard) return `${d.name} this agent left open: click to ${d.folded ? "open" : "fold"}`;
+    if (d.shell) return [d.shell.by ? `Started by its sub-agent: ${d.shell.by}` : "Started by this agent", "Click: go to the agent (its Background list can stop it)"].join("\n");
     const head = d.sub ? this.fileTip(d.sub, d.machine) : d.history ? `${d.name}: click to ${d.folded ? "open" : "fold"}` : d.tab;
     const own = d.m && metricLine(d.m), all = d.below && (d.below.tools || d.below.tokens) ? metricLine(d.total) : "";
     return [head, own && `${own}${all ? " (its own)" : ""}`, all && `${d.history ? "" : "with sub-agents: "}${all}`,
@@ -769,3 +774,4 @@ export default class AgentGraph extends View {
 }
 
 AgentGraph.prototype.list = list; // the List view (list.js): a method of this view, kept in its own file
+Object.assign(AgentGraph.prototype, { shellMark, shellsCard, shellCard }); // shells' cards (shells-view.js)

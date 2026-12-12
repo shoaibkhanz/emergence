@@ -3,7 +3,7 @@ import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_
 import harnesses from "./fixtures/harnesses.json"; // the harnesses it has an adapter for, pinned there too
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests, shellItems, shellLine } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests, shellItems, shellLine, shellsLine } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -241,6 +241,14 @@ test("summary counts shells; a folded agent's chip says so", () => {
   expect(t1.below.shells).toBe(2);
   expect(summary(t1.below)).toBe("2 shells");
   expect(summary({ ...own(null), subs: 3, shells: 1 })).toBe("3 sub-agents · 1 shell");
+});
+
+test("shellsLine: a shells card's line, its oldest and how many ran past their time limit", () => {
+  const [g] = shellItems(AGENTS, { t1: { shells: [SHELL("b1", 11, { overran: true }), SHELL("b2", 1, { overran: true }), SHELL("b3", 2)] } });
+  expect(g.overran).toBe(2);
+  expect(shellsLine(g, NOW)).toBe("oldest 11h · 2 ran past their time limit");
+  expect(shellsLine(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 3, { overran: true })] } })[0], NOW)).toBe("open 3h · ran past its time limit");
+  expect(shellsLine(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 3)] } })[0], NOW)).toBe("open 3h");
 });
 
 test("shellLine: how long a shell has been open and when it last wrote", () => {
