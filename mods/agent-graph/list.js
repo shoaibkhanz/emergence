@@ -3,7 +3,7 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
-import { subState, metricLine, ctxFigure, CTX_COLS } from "./lib.js";
+import { subState, metricLine, ctxFigure, CTX_COLS, shellLine, shellsLine } from "./lib.js";
 import { ctxDots } from "./ctx-dots.js";
 
 const MAX_FILES = 8; // a selected sub-agent's edited files listed under its row
@@ -20,19 +20,22 @@ export function list(t, tree) {
     const loud = a.status === "blocked", tone = loud ? t.blocked : a.status === "working" ? t.working : null, sel = this.sel === a.id, p = a.program;
     const ic = p?.icon ? (p.tint ? svg(p.icon).size(14).flex_none().text_color(t.foreground) : image(p.icon).w(14).h(14).flex_none()) : null;
     const sub = a.sub, warn = this.cardConflicts(a), tip = this.tip(a), line = metricLine(a.history ? a.total : a.m ?? a.total);
+    const group = a.history || a.shellCard, shell = a.shell || a.shellCard; // a card that folds open; a background shell (lib shellItems)
     const c = this.ctx?.[a.id], fig = ctxFigure(c, p?.name ?? c?.harness); // live agents only: none is read for the others
     rows.push(row(`l:${a.id}`, depth).border_1().border_color(a.here ? t.accent : alpha(t.border, 0)).cursor_pointer()
       .when(!!tone, (el) => el.bg(alpha(tone, 0.08))).when(sel && !tone, (el) => el.bg(t.selected))
       .hover((s) => s.bg(tone ? alpha(tone, 0.14) : t.hover))
       .when(!!tip, (el) => el.tooltip(tip))
-      .on_click((_e, cx) => { if (sub || a.history) this.sel = a.id; if (a.history) { this.toggle(a); cx.notify(); } else this.open(a); })
+      .on_click((_e, cx) => { if (sub || group || a.shell) this.sel = a.id; if (group) { this.toggle(a); cx.notify(); } else this.open(a); })
       .child(this.chevron(t, a, 1))
-      .child(this.dot(t, a.status, 8))
-      .when(!!ic && !a.history, (el) => el.child(ic))
-      .child(div().flex_1().min_w(0).truncate().text_color(a.history ? t.muted : t.foreground).child(a.name))
+      .child(shell ? this.shellMark(t, 1) : this.dot(t, a.status, 8))
+      .when(!!ic && !group && !shell, (el) => el.child(ic))
+      .when(!!shell, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(">_")))
+      .child(div().flex_1().min_w(0).truncate().text_color(group ? t.muted : t.foreground).child(a.name))
       .map((el) => this.branchTag(t, el, a, 1, true))
       .when(warn.length > 0, (el) => el.child(this.warn(t, `w-${a.id}`, warn, 1, false)))
-      .when(!a.history, (el) => el.child(sub // what it's doing now shares the row with its title
+      .when(!!shell, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(a.shell ? shellLine(a.shell, this.now) : shellsLine(a, this.now))))
+      .when(!a.history && !shell, (el) => el.child(sub // what it's doing now shares the row with its title
         ? div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(subState(sub, this.now))
         : div().flex_none().text_size(11).text_color(loud ? t.blocked : t.dim).when(loud, (el) => el.font_semibold())
           .child(a.agent ? WORD[a.status] : a.kind)))
@@ -40,7 +43,7 @@ export function list(t, tree) {
         .child(div().text_size(11).text_color({ warn: t.working, crit: t.blocked }[fig.level] ?? t.dim).child(fig.short))))
       .when(!!sub?.edited.length, (el) => el.child(dim(`✎ ${sub.edited.length}`)))
       .when(!!line, (el) => el.child(dim(line)))
-      .when(a.folded && !a.history, (el) => el.child(this.summaryChip(t, a, 1))));
+      .when(a.folded && !group, (el) => el.child(this.summaryChip(t, a, 1))));
     if (sub && sel) {
       for (const e of sub.edited.slice(0, MAX_FILES)) rows.push(row(`l:${a.id}|${e.path}`, depth + 1).h(22).child(this.file(t, e, 1)));
       const more = sub.edited.length - MAX_FILES;

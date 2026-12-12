@@ -10,11 +10,14 @@ import sys
 from functools import partial
 
 from transcripts import (
-    RECENT, RUN_LABEL, STALE, _abs, Dirty, edited, Env, error, first_line, Harness, load, metrics, mtime_ms, _parts,
-    _pend, read, subagent, _text,
+    RECENT, RUN_LABEL, STALE, _abs, bash_target, Dirty, edited, Env, error, first_line, Harness, load, metrics, mtime_ms, _parts,
+    _pend, PENDING, read, subagent, _text,
 )
 
 CLAUDE_EDITS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
+TASK_ID = re.compile(r"^[A-Za-z0-9]{1,32}$")  # Claude Code's background task ids ("bf9bt0la5")
+BACKGROUND = 200  # background calls remembered per log, the newest
+UNNAMED = 10 * 60_000  # a shell no transcript line names counts once it's this old (a foreground call times out sooner)
 
 # Claude API list prices, $ per million tokens: (input, output, cache-read multiplier of input). Cache writes are
 # input x1.25 (5 min) or x2 (1 h); "fast" speed doubles everything. From the Claude API reference, 2026-11-03. This is
@@ -120,8 +123,16 @@ def parse_claude(o: dict, st: dict, at: int, own: str | None = None) -> None:
                 if path:
                     st["edits"][path] = at
             _pend(st, p.get("id"), claude_label(name, inp))
+            if name == "Bash" and not first_line(inp.get("description")):  # a shell's name if it goes to the background
+                prog = bash_target(inp.get("command"))
+                if prog and p.get("id"):
+                    progs = st.setdefault("progs", {})
+                    progs[p["id"]] = f"Run {prog}"
+                    while len(progs) > PENDING:
+                        progs.pop(next(iter(progs)))
         elif kind == "user" and p.get("type") == "tool_result":
-            st["pending"].pop(p.get("tool_use_id"), None)
+            label = st["pending"].pop(p.get("tool_use_id"), None)
+            _background(st, o, st.get("progs", {}).pop(p.get("tool_use_id"), None) or label)
     diff = o.get("toolUseResult", {}).get("bashEditDiff") if isinstance(o.get("toolUseResult"), dict) else None
     if isinstance(diff, dict):
         files = [f.get("filePath") for f in diff.get("files") or [] if isinstance(f, dict)]
@@ -129,6 +140,45 @@ def parse_claude(o: dict, st: dict, at: int, own: str | None = None) -> None:
             path = _abs(f, cwd)
             if path:
                 st["edits"][path] = at
+
+
+def _background(st: dict, o: dict, label) -> None:
+    """A call that went to the background (Claude Code's toolUseResult.backgroundTaskId, also when a foreground call ran
+    past its time limit: timedOutAfterMs): its task id -> its label, for the session's open shells."""
+    r = o.get("toolUseResult") if isinstance(o.get("toolUseResult"), dict) else {}
+    task = r.get("backgroundTaskId")
+    if not isinstance(task, str) or not TASK_ID.match(task):
+        return
+    bg = st.setdefault("bg", {})
+    bg.pop(task, None)
+    bg[task] = {"label": label or RUN_LABEL, "overran": bool(r.get("timedOutAfterMs"))}
+    while len(bg) > BACKGROUND:
+        bg.pop(next(iter(bg)))
+
+
+def output_at(path: str) -> int | None:
+    """When a shell last wrote: its output file's mtime, to the minute (a shell writing all the time would otherwise change
+    the scan's answer, and redraw the panel, every run), None while it's empty or gone."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return int(st.st_mtime) // 60 * 60_000 if st.st_size > 0 else None  # to the minute: what the row shows
+
+
+def open_shells(live: list, named: dict, now: int) -> list:
+    """The session's shells (Env.shells), each named by the transcript line that sent it to the background (named: task
+    id -> {label, overran, by, byDone}). A shell no line names counts only once it's UNNAMED old: younger, it may be
+    a foreground call still running."""
+    out = []
+    for s in live:
+        n = named.get(s.task)
+        if not n and now - s.started < UNNAMED:
+            continue
+        out.append({"id": s.task, "label": n["label"] if n else RUN_LABEL, "by": n["by"] if n else None,
+                    "startedAt": s.started, "outputAt": output_at(s.out), "overran": bool(n and n["overran"]),
+                    "byDone": bool(n and n["byDone"])})
+    return out
 
 
 def claude_events(o: dict) -> list:
@@ -220,14 +270,16 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
     session's while it shows one: claude_session) -> the transcript beside
     ~/.claude/projects/*/<sessionId>/subagents/agent-<id>.jsonl (+ .meta.json)."""
     sid, pid = claude_session(a, env)
-    out = {"edited": [], "subagents": [], **metrics(None, None)}
+    out = {"edited": [], "subagents": [], "shells": [], **metrics(None, None)}
     if not sid:
         return out
+    named = {}  # background task id -> what started it
     top, kind = a.get("top"), cost_kind(a, env, pid)
     out["session"] = sid  # remembered by the graph, to read it after the agent ends
     for log in glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{sid}.jsonl"))[:1]:
         st = read(log, cache, partial(parse_claude, own=sid), mtime_ms(log), tail=True)
         out = {**out, "edited": edited(st, top, dirty, env.now - RECENT), **metrics(st, kind)}
+        named.update({t: {**v, "by": None, "byDone": False} for t, v in st.get("bg", {}).items()})
     for log in glob.glob(os.path.join(env.home, ".claude", "projects", "*", sid, "subagents", "agent-*.jsonl")):
         try:
             meta_f = log[:-6] + ".meta.json"
@@ -239,8 +291,15 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
             title = first_line(meta.get("description")) or first_line(meta.get("agentType")) or "Sub-agent"
             wt = meta.get("worktreePath") if isinstance(meta.get("worktreePath"), str) else None
             out["subagents"].append(subagent(os.path.basename(log)[6:-6], title, st, running, wt, top, mt, dirty, kind))
+            named.update({t: {**v, "by": title, "byDone": bool(meta.get("finished"))} for t, v in st.get("bg", {}).items()})
         except (OSError, ValueError, AttributeError, TypeError) as ex:
             print(f"subagents: {log}: {type(ex).__name__}: {ex}", file=sys.stderr)
+    try:  # the shells are extra: a ps or lsof that fails never costs the agent its sub-agents
+        live = env.shells(pid) if pid else []
+    except Exception as ex:
+        print(f"subagents: shells of {pid}: {type(ex).__name__}: {ex}", file=sys.stderr)
+        live = []
+    out["shells"] = open_shells(live, named, env.now)
     return out
 
 

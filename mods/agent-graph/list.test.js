@@ -16,3 +16,24 @@ test("a row draws its agent's context share; a row with none read draws none", (
   expect(stand.said.filter((s) => s.endsWith("%"))).toEqual(["50%"]);
   expect(stand.tips.filter((t) => /compacts/.test(t))).toEqual([]); // the meter shows no hover text
 });
+
+test("an agent's shells: a group row and a row each, with how long it's been open; a row goes to its agent", () => {
+  const NOW = 1_790_000_000_000, H = 3_600_000, opened = [], toggled = [];
+  const view = { now: NOW, ctx: {}, owners: new Map(), cardConflicts: () => [], worktreeConflicts: () => [], tip: () => null, totalLine: () => "",
+    chevron: () => div(), dot: () => div(), branchTag: (_t, el) => el, measure: (el) => el, summaryChip: () => div(),
+    open: (a) => opened.push(a.id), toggle: (a) => toggled.push(a.id), shellMark: () => div() };
+  const shell = { id: "b1", label: "Wait for the rebuild", by: null, startedAt: NOW - 11 * H, outputAt: null, overran: false, byDone: false };
+  const row = { id: "t1#~shells#b1", owner: "t1", name: shell.label, status: "idle", agent: true, shell, total: {}, children: [] };
+  const group = { id: "t1#~shells", owner: "t1", name: "1 shell", status: "idle", agent: true, shellCard: 1, oldest: shell.startedAt, overran: 0, total: {}, children: [row] };
+  const agent = { id: "t1", name: "agent", status: "idle", agent: true, total: {}, children: [group] };
+  const tree = [{ id: "r", kind: "repo", name: "app", worktrees: [{ id: "w", kind: "worktree", branch: "main", total: {}, agents: [agent] }] }];
+  stand.said = [];
+  stand.clicks = {};
+  list.call(view, colors, tree);
+  for (const s of ["1 shell", "open 11h", "Wait for the rebuild", "open 11h · no output", ">_"]) expect(stand.said).toContain(s);
+  expect(stand.said.filter((x) => x === "Idle")).toEqual(["Idle"]); // the agent's only: a shell isn't an agent, no state word
+  stand.clicks["l:t1#~shells#b1"]({}, { notify() {} });
+  stand.clicks["l:t1#~shells"]({}, { notify() {} });
+  expect(opened).toEqual(["t1#~shells#b1"]); // open() takes a shell row to its agent's terminal (main.js)
+  expect(toggled).toEqual(["t1#~shells"]);
+});

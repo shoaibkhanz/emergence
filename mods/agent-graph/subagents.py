@@ -4,21 +4,22 @@ Herdr knows nothing about (it sees only terminals). pi, Codex and OpenCode: not 
 `python3 subagents.py --json '[{address, pid, harness, top}]'` (the live local agent terminals: foreground pid, "claude"
 or "omp", the git top of their folder; an agent that has ended comes as {address, session, harness, top, kind}, its
 session as remembered from a live answer's `session`) prints {"v": 1, "agents": {address: {session, edited, subagents,
-...metrics}}}, or
+shells, ...metrics}}}, or
 {"v": 1, "error": {code, message}}; it always exits 0. edited: [{path, rel, at, dirty}], newest first (rel:
 worktree-relative, dirty: still uncommitted). A sub-agent: {id, title, running, action, edited, worktree, updatedAt,
-finishedAt, ...metrics}: every one the session ran. Metrics, the agent's own and each sub-agent's: {tools, tokens,
+finishedAt, ...metrics}: every one the session ran. A shell (Claude only, a live agent's): {id, label, by, startedAt,
+outputAt, overran, byDone}: a background Bash call still open (its task id, its description, the sub-agent that started
+it, when it started and last wrote, whether it ran past its time limit, whether that sub-agent finished). Metrics, the agent's own and each sub-agent's: {tools, tokens,
 cost, costKind}: tool calls, tokens (input, output, cache reads and writes), USD; costKind "recorded" (omp's own
 figure), "api" (Claude billed to an API key), "estimate" (Claude on a subscription: tokens at API prices), null with
 no price. Only file paths, short labels (a Bash call's description, omp's intent) and numbers come out, never commands,
-prompts, output or keys. Logs are read from a byte offset kept per file in <app>/data/agent-graph/subagents-2.json.
+prompts, output or keys. Logs are read from a byte offset kept per file in <app>/data/agent-graph/subagents-3.json.
 """
 from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` must not evaluate at import
 
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import time
@@ -26,10 +27,10 @@ import time
 from adapters import HARNESSES
 from transcripts import (
     RUN_LABEL, STALE, V, blank, Cache, Dirty, edited, Env, error, first_line, Harness, load, metrics, ms,
-    mtime_ms, procs_from,
+    mtime_ms, procs_from, shell_candidates, shells_from, bash_target,
 )
 
-CACHE = "subagents-2.json"  # -2: entries carry metrics; the first version's had none
+CACHE = "subagents-3.json"  # -3: entries carry background task ids (shells); -2: metrics; the first version's had none
 TEXT_MAX = 20_000  # a task or result longer than this is cut (…): the dialog shows the start; the transcript has it all
 SUB_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}(/[A-Za-z0-9_.-]{1,64}){0,3}$")  # claude: agent-<id>; omp: Task[/Task.Sub]
 STEP_LINES, STEP_CHARS = 40, 4000  # an opened step's output: its start
@@ -54,27 +55,6 @@ def _rel(path, top) -> str | None:
         return os.path.relpath(path, top)
     home = os.path.expanduser("~")
     return "~" + path[len(home):] if path.startswith(home + "/") else path
-
-
-SUBCOMMANDS = {"git", "bun", "npm", "pnpm", "yarn", "uv", "cargo", "go", "docker", "kubectl", "make", "gh", "glab", "pip", "brew", "hc", "herdr-app"}
-
-
-def bash_target(cmd) -> str | None:
-    """A command's program ("ls", "curl"), with its subcommand for tools that have them ("git status", "bun test"),
-    never its arguments: VAR=value prefixes, a leading cd and subshell brackets go; unparseable quoting: None."""
-    if not isinstance(cmd, str):
-        return None
-    parts = [x.strip().lstrip("({ ") for x in re.split(r"&&|;|\|\|", cmd) if x.strip().lstrip("({ ")]
-    while len(parts) > 1 and parts[0].split()[0] == "cd":
-        parts = parts[1:]
-    try:
-        words = [w for w in shlex.split(parts[0] if parts else "") if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w)]
-    except ValueError:
-        return None
-    if not words:
-        return None
-    prog, sub = os.path.basename(words[0].rstrip(")}")), words[1].rstrip(")}") if len(words) > 1 else None
-    return f"{prog} {sub}" if prog in SUBCOMMANDS and sub and re.match(r"^[a-z][a-z0-9-]{1,20}$", sub) else prog
 
 
 def called_path(inp: dict, path):
@@ -246,6 +226,7 @@ def run(argv: list) -> tuple:
 
 def real_env() -> Env:
     home = os.path.expanduser("~")
+    now = int(time.time() * 1000)
     ps = []  # one ps per run, only once an agent asks
 
     def procs(pid: int) -> list:
@@ -266,8 +247,17 @@ def real_env() -> Env:
     def penv(pid: int) -> str:
         return run(["ps", "eww", "-o", "command=", "-p", str(pid)])[1]
 
+    long_ps = []  # one more ps per run, only once a session's shells are asked for
+
+    def shells(pid: int) -> list:
+        if not long_ps:
+            long_ps.append(run(["env", "LC_ALL=C", "ps", "-axo", "pid=,ppid=,lstart=,command="])[1])
+        kids = shell_candidates(long_ps[0], pid)  # its Bash calls only: no lsof for a session with none open
+        out = run(["lsof", "-a", "-d", "1", "-Fpn", "-p", ",".join(map(str, kids))])[1] if kids else ""
+        return shells_from(long_ps[0], out, pid)
+
     return Env(home=home, app=os.environ.get("HERDR_APP_HOME") or os.path.join(home, ".config", "herdr-app"),
-               now=int(time.time() * 1000), procs=procs, git_status=git_status, penv=penv)
+               now=now, procs=procs, git_status=git_status, penv=penv, shells=shells)
 
 
 def main(argv: list) -> None:

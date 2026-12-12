@@ -7,6 +7,9 @@ from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` m
 
 import json
 import os
+import re
+import shlex
+import time
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
@@ -34,6 +37,61 @@ class Env:
     procs: Callable[[int], list]  # pid -> that pid, then its descendants, breadth-first
     git_status: Callable[[str], "str | None"]  # worktree top -> `git status --porcelain -z` stdout, None on failure
     penv: Callable[[int], str] = lambda pid: ""  # pid -> `ps eww` text (its command, then its environment)
+    shells: Callable[[int], list] = lambda pid: []  # a Claude session's pid -> its background shells (shells_from)
+
+
+@dataclass(frozen=True)
+class Shell:
+    pid: int
+    task: str  # Claude Code's task id: its output is <session>/tasks/<task>.output
+    started: int  # ms
+    out: str  # that output file
+
+
+def lstart_ms(text: str) -> int | None:
+    """`LC_ALL=C ps -o lstart` ("Sat Dec 12 03:18:40 2026", local time) -> epoch ms. A fixed start, unlike etime,
+    so a scan's answer doesn't change between runs."""
+    try:
+        return int(time.mktime(time.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y")) * 1000)
+    except (ValueError, OverflowError):
+        return None
+
+
+SNAPSHOT_SHELL = "/.claude/shell-snapshots/"  # how Claude Code starts every Bash call: <shell> -c source <snapshot> … eval '<cmd>'
+SHELL_CALL = re.compile(r"^\S*/(?:ba|z)?sh -c ")  # the person's own shell: zsh, bash or sh, wherever it lives
+TASK_FILE = re.compile(r"/tasks/([A-Za-z0-9]{1,32})\.output$")
+
+
+def shell_candidates(ps: str, pid: int) -> dict:
+    """`LC_ALL=C ps -axo pid=,ppid=,lstart=,command=` text -> {pid: start ms} of pid's own children that are a Claude Code
+    Bash call (a snapshot shell); only these are worth an lsof."""
+    starts = {}
+    for line in ps.splitlines():
+        parts = line.split(None, 7)
+        if len(parts) < 8 or not parts[0].isdigit() or parts[1] != str(pid):
+            continue
+        if SHELL_CALL.match(parts[7]) and SNAPSHOT_SHELL in parts[7]:
+            at = lstart_ms(" ".join(parts[2:7]))
+            if at is not None:
+                starts[int(parts[0])] = at
+    return starts
+
+
+def shells_from(ps: str, lsof: str, pid: int) -> list:
+    """`LC_ALL=C ps -axo pid=,ppid=,lstart=,command=` and `lsof -a -d 1 -Fpn -p <those>` text -> pid's own children that are a
+    Claude Code Bash call (a snapshot zsh) writing to a tasks/<id>.output file. Its other children (a language server,
+    an MCP server) and its calls writing elsewhere are left out."""
+    starts = shell_candidates(ps, pid)
+    out, cur = [], None
+    for line in lsof.splitlines():
+        if line.startswith("p"):
+            cur = int(line[1:]) if line[1:].isdigit() else None
+        elif line.startswith("n") and cur in starts:
+            m = TASK_FILE.search(line[1:])
+            if m:
+                out.append(Shell(cur, m.group(1), starts[cur], line[1:]))
+            cur = None
+    return sorted(out, key=lambda s: s.started)
 
 
 def procs_from(ps: str, pid: int) -> list:
@@ -76,6 +134,27 @@ def first_line(s, n: int = 80) -> str:
 
 
 RUN_LABEL = "Running a command"  # a command call with no words of its own; its step says bare, so no reader matches this text
+
+
+SUBCOMMANDS = {"git", "bun", "npm", "pnpm", "yarn", "uv", "cargo", "go", "docker", "kubectl", "make", "gh", "glab", "pip", "brew", "hc", "herdr-app"}
+
+
+def bash_target(cmd) -> str | None:
+    """A command's program ("ls", "curl"), with its subcommand for tools that have them ("git status", "bun test"),
+    never its arguments: VAR=value prefixes, a leading cd and subshell brackets go; unparseable quoting: None."""
+    if not isinstance(cmd, str):
+        return None
+    parts = [x.strip().lstrip("({ ") for x in re.split(r"&&|;|\|\|", cmd) if x.strip().lstrip("({ ")]
+    while len(parts) > 1 and parts[0].split()[0] == "cd":
+        parts = parts[1:]
+    try:
+        words = [w for w in shlex.split(parts[0] if parts else "") if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w)]
+    except ValueError:
+        return None
+    if not words:
+        return None
+    prog, sub = os.path.basename(words[0].rstrip(")}")), words[1].rstrip(")}") if len(words) > 1 else None
+    return f"{prog} {sub}" if prog in SUBCOMMANDS and sub and re.match(r"^[a-z][a-z0-9-]{1,20}$", sub) else prog
 
 
 def load(path: str):
@@ -122,13 +201,16 @@ class Cache(dict):
 
 
 def blank() -> dict:
-    return {"edits": {}, "pending": {}, "done": False, "cwd": None,
+    return {"edits": {}, "pending": {}, "done": False, "cwd": None, "bg": {},
             "n": {"tools": 0, "tokens": 0, "cost": 0.0, "priced": 0, "unpriced": 0, "msgs": {}, "calls": {}}}
 
 
 # Lines worth parsing: the rest (attachments, snapshots, Claude's api-request copies) are most of a log's bytes.
 KEYS = (b'"usage"', b'"tool_use"', b'"toolCall"', b'"tool_result"', b"bashEditDiff", b'"toolResult"', b'"session"', b"session_exit",
         b"tool_execution_start")
+# Before the tail cut: usage (totals), and a call sent to the background (its shell may still be open; its call's line,
+# with usage, is read already, so the shell keeps its name).
+EARLY = (b'"usage"', b"backgroundTaskId")
 
 
 def read(path: str, cache: Cache, parse, mtime: int, tail: bool = False, final: bool = False) -> dict:
@@ -152,7 +234,7 @@ def read(path: str, cache: Cache, parse, mtime: int, tail: bool = False, final: 
     pos = e["off"]
     for line in chunk[:end].split(b"\n"):
         at, pos = pos, pos + len(line) + 1
-        if not any(k in line for k in (KEYS[:1] if at < cut else KEYS)) or line.startswith(b'{"type":"api-request'):
+        if not any(k in line for k in (EARLY if at < cut else KEYS)) or line.startswith(b'{"type":"api-request'):
             continue
         try:
             o = json.loads(line)

@@ -62,14 +62,15 @@ export function buildTree(items, git, prs, { activeOnly = false, cursor = null, 
   const nodes = all.map((i) => ({ ...i, children: [] }));
   for (const n of nodes) if (n.parent && ids.has(n.parent) && n.parent !== n.id) (kids.get(n.parent) ?? kids.set(n.parent, []).get(n.parent)).push(n);
   const inSpace = (n) => cursor?.kind === "space" && n.space === cursor.id;
-  const inproc = (n) => n.sub || n.history; // in-process sub-agents and their history card
+  const inproc = (n) => n.sub || n.history || n.shellCard || n.shell; // in-process sub-agents, their history card, shells
   // Most urgent status in a subtree; Active only drops idle ones, but not the sidebar cursor's, a space's agents, or one
   // holding them (an idle child that survived was kept).
   const settle = (n) => {
     n.children = (kids.get(n.id) ?? []).map(settle).filter(Boolean).sort(byRank);
     n.rank = Math.min(rank(n.status), ...n.children.map((c) => c.rank));
     n.here = cursor ? cursor.kind === "agent" && n.id === cursor.id : n.id === focused;
-    const kept = (cursor && n.here) || inSpace(n) || n.children.some((c) => c.rank === RANK.idle && !inproc(c));
+    // open shells keep their agent too: an agent that's done but left scripts running is still news
+    const kept = (cursor && n.here) || inSpace(n) || n.children.some((c) => (c.rank === RANK.idle && !inproc(c)) || c.shellCard);
     return activeOnly && n.rank === RANK.idle && !kept && !inproc(n) ? null : n;
   };
   const spaceIn = (a) => inSpace(a) || a.children.some(spaceIn);
@@ -242,6 +243,25 @@ export const subItems = (items, scan, since = 0) => items.flatMap((i) => {
     ...done.map((s) => card(s, hid))];
 });
 
+// subagents.py's shells (a live Claude agent's background shells still open) -> items for buildTree's subs: one group
+// card per agent ("7 shells", folded at first like the history card) and a row per shell under it, oldest first.
+export const shellItems = (items, scan) => items.flatMap((i) => {
+  const all = [...(scan?.[i.id]?.shells ?? [])].sort((a, b) => a.startedAt - b.startedAt), gid = `${i.id}#~shells`;
+  if (!all.length) return [];
+  const base = { owner: i.id, machine: i.machine, cwd: i.cwd, agent: true, program: i.program, tab: null, space: i.space ?? null, status: "idle" };
+  return [{ ...base, id: gid, parent: i.id, name: `${all.length} shell${all.length > 1 ? "s" : ""}`, shellCard: all.length, oldest: all[0].startedAt,
+    overran: all.filter((s) => s.overran).length, order: 2 },
+    ...all.map((s) => ({ ...base, id: `${gid}#${s.id}`, parent: gid, name: s.label, shell: s, order: s.startedAt }))];
+});
+
+// A shell row's line: "open 11h · output 3m ago · ran past its time limit". Facts, not a verdict: no "idle"/"running".
+export const shellLine = (s, now) => [`open ${ago(s.startedAt, now)}`, s.outputAt ? `output ${ago(s.outputAt, now)} ago` : "no output",
+  s.overran && "ran past its time limit", s.byDone && "its sub-agent finished"].filter(Boolean).join(" · ");
+
+// A shells card's line: "oldest 11h · 2 ran past their time limit" ("open 3h" for one shell).
+export const shellsLine = (d, now) => [d.shellCard > 1 ? `oldest ${ago(d.oldest, now)}` : `open ${ago(d.oldest, now)}`,
+  d.overran && (d.shellCard > 1 ? `${d.overran} ran past their time limit` : "ran past its time limit")].filter(Boolean).join(" · ");
+
 export { PATTERNS, backdrop, grainOpacity, DOTS_DEFAULT, dotsAlpha } from "./backdrop.js"; // shared/backdrop.js: the canvas backdrop
 
 // The oldest finished sub-agent shown: Emergence settings' Sub-agent history (shared agent-graph.history: 1, 3 or 7
@@ -283,10 +303,11 @@ export const conflictsOf = (ov, mine) => [...ov.values()].filter((o) => o.who.so
 // subagents.py's {tools, tokens, cost, costKind} -> a total that adds up: cost sums what has a price; unpriced: some
 // tokens had none (the sum is then a floor); estimate: some of it is Claude at API prices on a subscription.
 export const own = (x) => ({ tools: x?.tools ?? 0, tokens: x?.tokens ?? 0, cost: x?.cost ?? 0,
-  unpriced: x?.cost == null && (x?.tokens ?? 0) > 0, estimate: x?.costKind === "estimate", agents: 0, subs: 0 });
+  unpriced: x?.cost == null && (x?.tokens ?? 0) > 0, estimate: x?.costKind === "estimate", agents: 0, subs: 0, shells: 0 });
 const NONE = own(null);
 export const addUp = (a, b) => ({ tools: a.tools + b.tools, tokens: a.tokens + b.tokens, cost: a.cost + b.cost,
-  unpriced: a.unpriced || b.unpriced, estimate: a.estimate || b.estimate, agents: a.agents + b.agents, subs: a.subs + b.subs });
+  unpriced: a.unpriced || b.unpriced, estimate: a.estimate || b.estimate, agents: a.agents + b.agents, subs: a.subs + b.subs,
+  shells: (a.shells ?? 0) + (b.shells ?? 0) });
 
 // "$0.42", "$12", "$1.2k", "$15k".
 export const money = (x) => (x < 9.995 ? `$${x.toFixed(2)}` : x < 999.5 ? `$${Math.round(x)}` : x < 9950 ? `$${(x / 1000).toFixed(1)}k` : `$${Math.round(x / 1000)}k`);
@@ -300,13 +321,14 @@ export const costLabel = (t) => (t.cost > 0 || (!t.unpriced && t.tokens > 0)
 export const metricLine = (t) => [t.tools ? `⚒ ${t.tools}` : "", costLabel(t)].filter(Boolean).join(" · ");
 // What a folded card hides: "3 agents · 5 sub-agents · ≈ $14".
 export const summary = (t) => [t.agents && `${t.agents} agent${t.agents > 1 ? "s" : ""}`, t.subs && `${t.subs} sub-agent${t.subs > 1 ? "s" : ""}`,
-  costLabel(t)].filter(Boolean).join(" · ");
+  t.shells && `${t.shells} shell${t.shells > 1 ? "s" : ""}`, costLabel(t)].filter(Boolean).join(" · ");
 
 const under = (n) => n.agents ?? n.children ?? [];
-// Folded or not: the person's choice (id -> true folded / false open), else history folds and live work stays open.
-export const isFolded = (n, choices) => choices?.[n.id] ?? Boolean(n.history);
-// Earlier sub-agents can be many: an opened history card folds again each time the panel opens. Other choices stay.
-export const refold = (choices) => Object.fromEntries(Object.entries(choices).filter(([id, v]) => !(v === false && id.endsWith("#~earlier"))));
+// Folded or not: the person's choice (id -> true folded / false open), else history and shells fold, live work stays open.
+export const isFolded = (n, choices) => choices?.[n.id] ?? Boolean(n.history || n.shellCard);
+// Earlier sub-agents and shells can be many: an opened history or shells card folds again each time the panel opens.
+// Other choices stay.
+export const refold = (choices) => Object.fromEntries(Object.entries(choices).filter(([id, v]) => !(v === false && (id.endsWith("#~earlier") || id.endsWith("#~shells")))));
 
 /**
  * repos (buildTree) -> the same tree with, on every worktree and agent card: total (its own metrics plus everything
@@ -316,7 +338,8 @@ export const refold = (choices) => Object.fromEntries(Object.entries(choices).fi
 export function fold(repos, choices) {
   const walk = (n) => {
     const kids = under(n).map(walk);
-    const self = { ...(n.m ?? NONE), agents: n.agent && !n.sub && !n.history ? 1 : 0, subs: n.sub ? 1 : 0 };
+    const self = { ...(n.m ?? NONE), agents: n.agent && !n.sub && !n.history && !n.shellCard && !n.shell ? 1 : 0, subs: n.sub ? 1 : 0,
+      shells: n.shellCard ?? 0 };
     const below = kids.reduce((t, k) => addUp(t, k.total), NONE);
     const foldable = kids.length > 0, folded = foldable && isFolded(n, choices);
     const shown = folded ? [] : kids;

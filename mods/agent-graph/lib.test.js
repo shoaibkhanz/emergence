@@ -3,7 +3,7 @@ import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_
 import harnesses from "./fixtures/harnesses.json"; // the harnesses it has an adapter for, pinned there too
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests, shellItems, shellLine, shellsLine } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -206,6 +206,55 @@ test("Active only: finished sub-agents stay under a shown agent but never keep a
   expect(subsOf(both, "t1").map((c) => c.id)).toEqual(["t1#y", "t1#~earlier"]);
   expect(subsOf(both, "t1")[1].children.map((c) => c.id)).toEqual(["t1#x"]);
   expect(filterCounts(AGENTS)).toEqual({ active: 1, all: 2 }); // counts are terminals' only
+});
+
+// Background shells (subagents.py's shells): one folded group card under their agent, a row per shell.
+const SHELL = (id, h, extra = {}) => ({ id, label: `Shell ${id}`, by: null, startedAt: NOW - h * 60 * MIN, outputAt: null, overran: false, byDone: false, ...extra });
+
+test("shellItems: an agent's shells as one group card and a row each, oldest first", () => {
+  const items = shellItems(AGENTS, { t1: { shells: [SHELL("b2", 3), SHELL("b1", 11)] } });
+  expect(items.map((s) => [s.id, s.parent, s.owner, s.status, s.name])).toEqual([["t1#~shells", "t1", "t1", "idle", "2 shells"],
+    ["t1#~shells#b1", "t1#~shells", "t1", "idle", "Shell b1"], ["t1#~shells#b2", "t1#~shells", "t1", "idle", "Shell b2"]]);
+  expect(items[0]).toMatchObject({ shellCard: 2, oldest: NOW - 11 * 60 * MIN, agent: true, space: "s1" });
+  expect(items[1].shell.id).toBe("b1");
+  expect(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 1)] } })[0].name).toBe("1 shell");
+  expect(shellItems(AGENTS, { t1: { shells: [] }, t2: { error: "boom" } })).toEqual([]);
+});
+
+test("buildTree keeps an idle agent with open shells on Active", () => {
+  const shells = shellItems(AGENTS, { t1: { shells: [SHELL("b1", 11)] } });
+  expect(subsOf(buildTree(AGENTS, git, prs, { activeOnly: true, subs: shells }), "t1").map((c) => c.id)).toEqual(["t1#~shells"]);
+  const ids = buildTree(AGENTS, git, prs, { activeOnly: true, subs: [] }).flatMap((r) => r.worktrees.flatMap((w) => w.agents.map((a) => a.id)));
+  expect(ids).toEqual(["t2"]); // without shells the idle agent goes
+});
+
+test("shells fold by default, and stay folded when the panel opens again", () => {
+  expect(isFolded({ id: "t1#~shells", shellCard: 2 }, {})).toBe(true);
+  expect(isFolded({ id: "t1#~shells", shellCard: 2 }, { "t1#~shells": false })).toBe(false);
+  expect(refold({ "t1#~shells": false, "w": false })).toEqual({ w: false });
+});
+
+test("summary counts shells; a folded agent's chip says so", () => {
+  const shells = shellItems(AGENTS, { t1: { shells: [SHELL("b1", 11), SHELL("b2", 1)] } });
+  const tree = fold(buildTree(AGENTS, git, prs, { subs: shells }), { t1: true });
+  const t1 = tree[0].worktrees[0].agents.find((a) => a.id === "t1");
+  expect(t1.below.shells).toBe(2);
+  expect(summary(t1.below)).toBe("2 shells");
+  expect(summary({ ...own(null), subs: 3, shells: 1 })).toBe("3 sub-agents · 1 shell");
+});
+
+test("shellsLine: a shells card's line, its oldest and how many ran past their time limit", () => {
+  const [g] = shellItems(AGENTS, { t1: { shells: [SHELL("b1", 11, { overran: true }), SHELL("b2", 1, { overran: true }), SHELL("b3", 2)] } });
+  expect(g.overran).toBe(2);
+  expect(shellsLine(g, NOW)).toBe("oldest 11h · 2 ran past their time limit");
+  expect(shellsLine(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 3, { overran: true })] } })[0], NOW)).toBe("open 3h · ran past its time limit");
+  expect(shellsLine(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 3)] } })[0], NOW)).toBe("open 3h");
+});
+
+test("shellLine: how long a shell has been open and when it last wrote", () => {
+  expect(shellLine(SHELL("b", 11), NOW)).toBe("open 11h · no output");
+  expect(shellLine(SHELL("b", 11, { outputAt: NOW - 3 * MIN, overran: true }), NOW)).toBe("open 11h · output 3m ago · ran past its time limit");
+  expect(shellLine(SHELL("b", 1, { byDone: true }), NOW)).toBe("open 1h · no output · its sub-agent finished");
 });
 
 test("subState: what a sub-agent card's state line says", () => {

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from datetime import datetime, timezone
@@ -191,7 +192,7 @@ class ClaudeTest(Base):
 
     def test_no_session_is_empty_not_error(self):
         out = sa.scan([{"address": "t1", "pid": 5, "harness": "claude"}], env(self.home))
-        self.assertEqual(out["agents"]["t1"], {"edited": [], "subagents": [], "tools": 0, "tokens": 0, "cost": None, "costKind": None})
+        self.assertEqual(out["agents"]["t1"], {"edited": [], "subagents": [], "shells": [], "tools": 0, "tokens": 0, "cost": None, "costKind": None})
 
     def test_metrics_dedupe_by_message_and_call(self):
         procs = self.claude()
@@ -467,7 +468,8 @@ class BackgroundTest(Base):
                 unittest.mock.patch.object(sa, "run", run):
             out = sa.scan([{"address": "t", "pid": 100, "harness": "claude", "top": None}], sa.real_env())["agents"]["t"]
         self.assertEqual(out["session"], "S-b")
-        self.assertEqual([a[1:] for a in ran], [["-axo", "pid=,ppid=,tty="], ["eww", "-o", "command=", "-p", "400"]])
+        self.assertEqual([a[1:] for a in ran], [["-axo", "pid=,ppid=,tty="], ["eww", "-o", "command=", "-p", "400"],
+                                                ["LC_ALL=C", "ps", "-axo", "pid=,ppid=,lstart=,command="]])  # its shells: no children, no lsof
 
 
 class DetailTest(Base):
@@ -897,6 +899,152 @@ class ProtocolTest(Base):
                            capture_output=True, text=True, env={**os.environ, "HERDR_APP_HOME": self.home})
         self.assertEqual(r.returncode, 0)
         self.assertEqual(json.loads(r.stdout)["error"]["code"], "bad-request")
+
+
+SNAP = "/bin/zsh -c source /u/.claude/shell-snapshots/snapshot-zsh-1.sh 2>/dev/null || true && eval 'SECRET_CMD'"
+TASK_OUT = "/private/tmp/claude-501/-p/14c6/tasks/bf9bt0la5.output"
+STARTED = (NOW - 19_753_000) // 1000 * 1000  # ps gives whole seconds
+
+
+def lstart(ms):
+    return time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(ms / 1000))
+
+
+class Shells(unittest.TestCase):
+    """A Claude session's background shells: its snapshot-zsh children writing to a tasks/<id>.output file."""
+
+    def test_lstart_ms(self):
+        self.assertEqual(tr.lstart_ms(lstart(STARTED)), STARTED)
+        self.assertEqual(tr.lstart_ms("Sat Dec  2 03:18:40 2026"), tr.lstart_ms("Sat Dec 02 03:18:40 2026"))  # ps pads the day
+        self.assertIsNone(tr.lstart_ms("x"))
+
+    def test_shells_from_keeps_only_task_shells(self):
+        ps = "\n".join([
+            f"86246  4607 {lstart(STARTED)}     {SNAP}",
+            f"  7413  4607 {lstart(STARTED)}     node /opt/homebrew/bin/pyright-langserver --stdio",
+            f"65224  4607 {lstart(STARTED)}     npm exec @plaud-ai/mcp@latest",
+            f"  999   123 {lstart(STARTED)}     {SNAP}",
+            f"  777  4607 {lstart(STARTED)}     {SNAP}",
+        ])
+        lsof = f"p86246\nn{TASK_OUT}\np777\nn/dev/null\np999\nn{TASK_OUT}\n"
+        self.assertEqual(tr.shells_from(ps, lsof, 4607), [tr.Shell(86246, "bf9bt0la5", STARTED, TASK_OUT)])
+
+    def test_shell_candidates_only_snapshot_shells(self):
+        ps = "\n".join([f"86246  4607 {lstart(STARTED)}     {SNAP}",
+                        f"  7413  4607 {lstart(STARTED)}     node /opt/homebrew/bin/pyright-langserver --stdio",
+                        f"  999   123 {lstart(STARTED)}     {SNAP}"])
+        self.assertEqual(tr.shell_candidates(ps, 4607), {86246: STARTED})
+        self.assertEqual(tr.shell_candidates(ps.splitlines()[1], 4607), {})  # no candidates: lsof isn't run
+        for shell in ("/bin/bash", "/opt/homebrew/bin/zsh", "/usr/local/bin/bash"):  # Claude Code runs calls in the person's own shell
+            line = f"5  4607 {lstart(STARTED)}     {SNAP.replace('/bin/zsh', shell)}"
+            self.assertEqual(tr.shell_candidates(line, 4607), {5: STARTED}, shell)
+        self.assertEqual(tr.shell_candidates(f"5  4607 {lstart(STARTED)}     /bin/sh -c x /u/.claude/shell-snapshots/", 4607), {5: STARTED})
+
+    def test_shells_from_bad_input(self):
+        self.assertEqual(tr.shells_from("", "", 4607), [])
+        self.assertEqual(tr.shells_from("junk\n12 x\n", "pjunk\nnzz\n", 4607), [])
+
+
+class ShellScanTest(Base):
+    """The scan's shells: the session's open ones, named from the transcripts' backgroundTaskId lines."""
+    claude = ClaudeTest.claude
+
+    def scan_shells(self, shells, now=NOW, req=None):
+        procs = self.claude()
+        out = self.tasks = os.path.join(self.home, "tasks")
+        os.makedirs(out, exist_ok=True)
+        live = [tr.Shell(1000 + i, task, started, os.path.join(out, f"{task}.output")) for i, (task, started) in enumerate(shells)]
+        for s in live:
+            if not os.path.exists(s.out):
+                open(s.out, "w").close()
+        e = tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=now, procs=procs, git_status=lambda top: None,
+                   shells=lambda pid: live if pid == 300 else [])
+        req = req or [{"address": "t1", "pid": 100, "harness": "claude", "top": self.wt}]
+        return sa.scan(req, e)["agents"]["t1"]["shells"]
+
+    def test_shell_labelled_from_transcript(self):
+        self.claude()
+        jsonl(os.path.join(self.proj, "S1.jsonl"), [
+            use(NOW - 300 * MIN, "u1", "Bash", {"command": "SECRET_CMD", "description": "Wait for the rebuild chain", "run_in_background": True}),
+            result(NOW - 300 * MIN, "u1", {"stdout": "", "backgroundTaskId": "be8e8xl3r"}),
+        ])
+        self.assertEqual(self.scan_shells([("be8e8xl3r", NOW - 300 * MIN)]), [{
+            "id": "be8e8xl3r", "label": "Wait for the rebuild chain", "by": None, "startedAt": NOW - 300 * MIN,
+            "outputAt": None, "overran": False, "byDone": False}])
+
+    def test_shell_started_by_subagent(self):
+        self.claude()
+        write(os.path.join(self.subs, "agent-af30.meta.json"), {"description": "Build Myelin 9b", "finished": True})
+        jsonl(os.path.join(self.subs, "agent-af30.jsonl"), [
+            use(NOW - 600 * MIN, "u1", "Bash", {"command": "SECRET_CMD", "description": "Patch margin.css"}),
+            result(NOW - 598 * MIN, "u1", {"stdout": "", "backgroundTaskId": "bphh9l2sg", "timedOutAfterMs": 120000}),
+        ])
+        [s] = self.scan_shells([("bphh9l2sg", NOW - 600 * MIN)])
+        self.assertEqual((s["label"], s["by"], s["overran"], s["byDone"]), ("Patch margin.css", "Build Myelin 9b", True, True))
+        self.assertNotIn("SECRET", json.dumps(s))
+
+    def test_shell_without_description_named_by_its_program(self):
+        self.claude()
+        jsonl(os.path.join(self.proj, "S1.jsonl"), [
+            use(NOW - 600 * MIN, "u1", "Bash", {"command": "cd /w/app && python3 - <<'E'\nSECRET_CMD\nE"}),
+            result(NOW - 598 * MIN, "u1", {"stdout": "", "backgroundTaskId": "bpe2dvrlv", "timedOutAfterMs": 120000}),
+        ])
+        [s] = self.scan_shells([("bpe2dvrlv", NOW - 600 * MIN)])
+        self.assertEqual(s["label"], "Run python3")
+        self.assertNotIn("SECRET", json.dumps(s))
+
+    def test_shell_named_before_the_tail_cut(self):
+        self.claude()
+        call = use(NOW - 600 * MIN, "u1", "Bash", {"command": "SECRET_CMD", "description": "Wait for the rebuild chain"})
+        call["message"].update({"id": "m1", "model": "claude-opus-5-5", "usage": {"input_tokens": 1}})  # Claude's lines carry usage
+        jsonl(os.path.join(self.proj, "S1.jsonl"), [call, result(NOW - 598 * MIN, "u1", {"backgroundTaskId": "be8e8xl3r", "timedOutAfterMs": 120000})]
+              + [{"type": "attachment", "pad": "x" * 200}] * 5)
+        tail, tr.TAIL = tr.TAIL, 400
+        try:
+            [s] = self.scan_shells([("be8e8xl3r", NOW - 600 * MIN)])
+        finally:
+            tr.TAIL = tail
+        self.assertEqual((s["label"], s["overran"]), ("Wait for the rebuild chain", True))
+
+    def test_shells_failing_keeps_the_agent(self):
+        procs = self.claude()
+        write(os.path.join(self.subs, "agent-a1.meta.json"), {"description": "Run the tests"})
+        jsonl(os.path.join(self.subs, "agent-a1.jsonl"), [use(NOW - 2 * MIN, "u1", "Bash", {"command": "x", "description": "Run"})])
+
+        def boom(pid):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad lsof text")
+        e = tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=NOW, procs=procs, git_status=lambda top: None, shells=boom)
+        out = sa.scan([{"address": "t1", "pid": 100, "harness": "claude", "top": self.wt}], e)["agents"]["t1"]
+        self.assertEqual((out.get("error"), out["shells"], [s["id"] for s in out["subagents"]]), (None, [], ["a1"]))
+
+    def test_shell_output_time(self):
+        self.claude()
+        [s] = self.scan_shells([("bout", NOW - 60 * MIN)])
+        self.assertIsNone(s["outputAt"])  # an empty output file: nothing written yet
+        with open(os.path.join(self.tasks, "bout.output"), "w") as f:
+            f.write("x")
+        m = NOW // MIN * MIN - 3 * MIN  # a minute's start
+        for sec in (10, 40):  # a shell writing all the time: the answer changes once a minute, not every scan
+            os.utime(os.path.join(self.tasks, "bout.output"), (m / 1000 + sec, m / 1000 + sec))
+            [s] = self.scan_shells([("bout", NOW - 60 * MIN)])
+            self.assertEqual(s["outputAt"], m)
+
+    def test_young_unnamed_shell_not_counted(self):
+        self.claude()
+        self.assertEqual(self.scan_shells([("bfresh", NOW - 3 * MIN)]), [])  # a foreground call still running
+        [s] = self.scan_shells([("bfresh", NOW - 11 * MIN)])
+        self.assertEqual(s["label"], tr.RUN_LABEL)
+
+    def test_shells_stable_across_scans(self):
+        self.claude()
+        a = self.scan_shells([("bold", NOW - 90 * MIN)])
+        b = self.scan_shells([("bold", NOW - 90 * MIN)], now=NOW + MIN)
+        self.assertEqual(json.dumps(a), json.dumps(b))
+
+    def test_ended_agent_has_no_shells(self):
+        self.claude()
+        out = self.scan_shells([("bold", NOW - 90 * MIN)], req=[{"address": "t1", "session": "S1", "harness": "claude", "top": self.wt}])
+        self.assertEqual(out, [])
 
 
 if __name__ == "__main__":
