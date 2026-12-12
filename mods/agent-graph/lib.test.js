@@ -3,7 +3,7 @@ import protocol from "./fixtures/detail.json"; // subagents.py --detail as test_
 import harnesses from "./fixtures/harnesses.json"; // the harnesses it has an adapter for, pinned there too
 import { buildTree, layout, prChip, prsByBranch, mrsAsPRs, parseRevParse, cleanTitle, SIZE, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   RANK, subItems, subState, ago, harnessOf, subRequests, overlaps, conflictsOf, metered, own, addUp, money, tokens, costLabel, metricLine,
-  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests } from "./lib.js";
+  summary, fold, foldables, isFolded, refold, worktreeOwners, worktreeNote, GONE, detailRequest, took, modelName, READ, groupSteps, toolMix, stepStatus, nextFailed, offset, stepTarget, groupTarget, historySince, filePreview, historyHint, ctxFigure, ctxDue, ctxRequests } from "./lib.js";
 
 const GIT = {
   "/r/app": { top: "/r/app", common: "/r/app/.git", branch: "main" },
@@ -398,6 +398,14 @@ test("stepStatus: failed, running while its agent runs, stopped once it ended un
     .toEqual(["failed", "failed", "running", "stopped", "running", "stopped", "done"]);
   const [open] = groupSteps([1, 2, 3].map((i) => ({ call: `c${i}`, kind: "run", ok: i < 3 ? true : null, at: i })));
   expect(stepStatus(open, true)).toBe("running");
+});
+
+test("nextFailed: the next failed step after the selected one, round to the first; null with none", () => {
+  const ids = ["a", "b", "c", "d"], failed = new Set(["b", "d"]);
+  expect([nextFailed(ids, failed, "a"), nextFailed(ids, failed, "b"), nextFailed(ids, failed, "d"), nextFailed(ids, failed, null)]).toEqual(["b", "d", "b", "b"]);
+  expect(nextFailed(ids, new Set(["c"]), "c")).toBe("c"); // the only one: stays
+  expect(nextFailed(ids, new Set(), "a")).toBe(null);
+  expect(nextFailed([], failed, null)).toBe(null);
 });
 
 test("offset: a step's time from the start", () => {

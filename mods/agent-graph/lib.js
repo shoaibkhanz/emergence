@@ -408,6 +408,14 @@ export function stepStatus(s, running) {
   return s.ok === false ? "failed" : s.ok == null ? (running ? "running" : "stopped") : "done";
 }
 
+// The next failed step after `cur` in the Steps list's ids, round to the first; null with none. A failed call never
+// folds (groupSteps), so each is in the list.
+export function nextFailed(ids, failed, cur) {
+  const at = ids.indexOf(cur);
+  for (let k = 1; k <= ids.length; k++) { const id = ids[(at + k) % ids.length]; if (failed.has(id)) return id; }
+  return null;
+}
+
 // "+0:04", "+12:34", "+1:02:03".
 export function offset(ms) {
   const s = Math.max(0, Math.round(ms / 1000)), p = (n) => String(n).padStart(2, "0");

@@ -5,13 +5,13 @@
 //          input and the start of its output (read then, never kept);
 //   Files: what it edited (uncommitted marked) and what it read, beside the selected one as it is now (read when
 //          picked, never kept): code in Herdr's code view (highlighted, line numbers), Markdown rendered.
-// ←/→ switch tabs, ↑/↓ move, Space opens, ↵ goes to its agent (the one filled button), Esc closes. subagents.py reads
+// ←/→ switch tabs, ↑/↓ move, Space opens, f goes to the next failed step, ↵ goes to its agent (the one filled button), Esc closes. subagents.py reads
 // the transcript when this opens and every 5 s while the sub-agent runs; nothing is cached.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, Editor } from "gpui-base";
 import { run, exec, props, theme, setShared, home } from "herdr";
-import { subState, groupSteps, toolMix, stepStatus, RUN_BREATH, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
+import { subState, groupSteps, toolMix, stepStatus, RUN_BREATH, nextFailed, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
 import { codeView } from "./code-view.js";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 import { detail as readDetail, step as readStep } from "./subagents.js";
@@ -143,11 +143,22 @@ export class Detail {
       this.sel = { ...this.sel, [this.tab]: list[Math.max(0, Math.min(list.length - 1, at + (e.key === "down" ? 1 : -1)))] };
       if (this.tab === "steps") this.followed = false;
     } else if (e.key === "space" || e.key_char === " ") this.toggle(this.selected(), cx);
+    else if (e.key === "f" && !e.modifiers?.platform && !e.modifiers?.control) this.nextFailure();
     else return;
     this.openFile(cx);
     this.scrollTo(this.selected());
     cx.stop_propagation();
     cx.notify();
+  }
+
+  // f: the Steps tab, on the next failed step after the selected one (round to the first).
+  nextFailure() {
+    const failed = new Set((this.d?.steps ?? []).filter((s) => s.ok === false).map((s) => s.call));
+    if (!failed.size) return;
+    const was = this.tab === "steps" ? this.selected() : this.sel.steps;
+    this.tab = "steps";
+    this.sel = { ...this.sel, steps: nextFailed(this.items(), failed, was) };
+    this.followed = false;
   }
 
   scrollTo(id) {
@@ -315,13 +326,16 @@ export class Detail {
   }
 
   tabs(t, d) {
-    const n = { steps: d.steps?.length || null, files: (d.edited?.length ?? 0) + (d.read?.length ?? 0) || null };
+    const n = { steps: d.steps?.length || null, files: (d.edited?.length ?? 0) + (d.read?.length ?? 0) || null }, failed = this.failures(d);
     return h_flex().flex_none().p(2).gap(2).rounded(8).bg(t.raised).border_1().border_color(t.input).self_start()
       .children(TABS.map((k) => h_flex().id(`dt-tab-${k}`).h(26).px(12).gap(6).items_center().rounded(6).text_size(12.5).cursor_pointer()
         .map((el) => (k === this.tab ? el.bg(t.background).text_color(t.foreground) : el.text_color(t.muted)))
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.tab = k; this.openFile(cx); cx.notify(); })
-        .child(k[0].toUpperCase() + k.slice(1)).when(n[k] != null, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(n[k]))))));
+        .child(k[0].toUpperCase() + k.slice(1)).when(n[k] != null, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(n[k]))))
+        .when(k === "steps" && failed > 0, (el) => el.child(div().text_size(11).text_color(t.blocked).child(`${failed} failed`)))));
   }
+
+  failures(d) { return (d.steps ?? []).filter((s) => s.ok === false).length; }
 
   render() {
     const t = theme(), d = this.d ?? {}, now = Date.now(), p = props() ?? {};
@@ -347,7 +361,7 @@ export class Detail {
       .child(this.tabs(t, d))
       .child(body)
       .child(h_flex().flex_none().gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child("←/→ tabs · ↑/↓ move · space opens"))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(`←/→ tabs · ↑/↓ move · space opens${this.failures(d) ? " · f next failure" : ""}`))
         .child(button));
   }
 }
