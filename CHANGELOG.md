@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.6.0 (2026-12-12)
+
+- **Sub-agent steps show their state:** in a sub-agent's Steps, a dot's colour is the tool and its shape the state. A running step's dot is amber, a little bigger and breathing; a failed step is a red ✕ with its time; a step cut off shows a ring and "stopped". The Steps tab counts failures, and `f` jumps to the next one ([#166](https://github.com/shoaibkhanz/emergence/pull/166), [#167](https://github.com/shoaibkhanz/emergence/pull/167)).
+- **Worktree keys in Spaces:** `n` new worktree, `o` open one, `r` rename. On a linked worktree, `r` renames its branch and the spaces that follow it ([#162](https://github.com/shoaibkhanz/emergence/pull/162)).
+- **Close a space with ←:** on a space with no worktrees, after a Cancel-first confirm. Its terminals end; the folder stays ([#163](https://github.com/shoaibkhanz/emergence/pull/163), [#164](https://github.com/shoaibkhanz/emergence/pull/164)).
+- **Keyboard after dialogs:** Esc in Herdr's worktree and rename dialogs gives the keyboard back to Spaces; a worktree you open takes it ([#162](https://github.com/shoaibkhanz/emergence/pull/162)).
+- **ctrl-h** at the leftmost pane goes on to Spaces ([#161](https://github.com/shoaibkhanz/emergence/pull/161)).
+- **Docs:** the README and Jump's pictures show ⌘E's commits and drawings ([#159](https://github.com/shoaibkhanz/emergence/pull/159), [#160](https://github.com/shoaibkhanz/emergence/pull/160)).
+
 ## v0.5.2 (2026-12-09)
 
 - **Under the hood:** every mod sizes and places its popups, windows and full-window panels by Herdr's window through `shared/window-fit.js`, and turns window pixels into its own through the same zoom. Nothing looks different, except that Usage and the Git panel no longer go wrong with no zoom set, and the PR review window no longer opens off the left edge of a very small Herdr ([#157](https://github.com/shoaibkhanz/emergence/pull/157)).
