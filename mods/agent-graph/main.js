@@ -7,7 +7,7 @@ import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, exec, run, theme, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
 import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
-  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests } from "./lib.js";
+  subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH } from "./lib.js";
 import { Detail } from "./detail.js";
 import { holder } from "./keyboard.js";
 import { scan, contexts } from "./subagents.js";
@@ -74,7 +74,6 @@ async function pulls(on, cwd) {
 const GRAIN = 256; // grain.png's tile (logical px at zoom 1); how strong is Settings' Grain (grainOpacity)
 // A working agent's dot breathes so it reads as running at a glance: Herdr's native loop (AGENTS.md: animate
 // natively, never with a timer), which runs without this script and stops while the graph isn't drawn.
-const BREATH = { from: 0.4, to: 1, period: 1600 };
 
 export default class AgentGraph extends View {
   init(_props, cx) {

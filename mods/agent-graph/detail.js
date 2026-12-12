@@ -11,7 +11,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, Editor } from "gpui-base";
 import { run, exec, props, theme, setShared, home } from "herdr";
-import { subState, groupSteps, toolMix, stepStatus, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
+import { subState, groupSteps, toolMix, stepStatus, BREATH, stepTarget, groupTarget, offset, took, tokens, costLabel, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
 import { codeView } from "./code-view.js";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 import { detail as readDetail, step as readStep } from "./subagents.js";
@@ -215,12 +215,10 @@ export class Detail {
         : this.text(t, "result", d.result, FOLD.result, d.running ? "Still working." : "It ended without a report."))));
   }
 
-  // A step's dot: its colour the kind of tool, its shape how it went. Filled: done; a ring: running; a red ✕: failed.
+  // A step's dot: its colour the kind of tool. Still: done; breathing, as the graph's working agents do: running; a red ✕: failed.
   stepDot(t, kind, status) {
-    const c = this.kindColor(t, kind);
     return status === "failed" ? div().size(9).flex().items_center().justify_center().text_size(10).text_color(t.blocked).child("✕")
-      : status === "running" ? div().size(7).rounded(4).border_1().border_color(c)
-      : div().size(7).rounded(4).bg(c);
+      : div().size(7).rounded(4).bg(this.kindColor(t, kind)).when(status === "running", (el) => el.loop("opacity", BREATH));
   }
 
   // One timeline row: offset, its dot, what it did, on what, how long, failed.
