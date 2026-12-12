@@ -3,7 +3,7 @@
 import { test, expect, beforeEach } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
 const { Detail } = await import("./detail.js");
-const { BREATH } = await import("./lib.js");
+const { RUN_BREATH } = await import("./lib.js");
 
 const handle = { focus() {}, is_focused: () => false };
 beforeEach(() => {
@@ -33,27 +33,42 @@ test("a draw looks at each row a few times however many there are, so a long sub
   }
 });
 
-// A step's dot: its colour says what kind of tool, and it says how the call went. Still: done; breathing (the Agents
-// graph's working pulse): running; a red ✕: failed. The header's "Working" amber marks no step: it said every shell command was still running.
-test("a step's dot: kind by colour; done still, running breathing, failed a red ✕", () => {
-  const tone = { working: "#aa0001", blocked: "#aa0002", ansi4: "#aa0003", muted: "#aa0004" };
+// A step's dot says how the call went, and when it's done what kind of tool: done, still in its tool's colour; running,
+// the "Working" amber, a size up and breathing; stopped (its agent ended before an answer), a ring; failed, a red ✕.
+// No done step is amber: shell commands were, and every finished one looked still running.
+function drawSteps(running, steps) {
+  const tone = { working: "#aa0001", blocked: "#aa0002", ansi4: "#aa0003", muted: "#aa0004", dim: "#aa0005" };
   stand.herdr.theme = () => new Proxy(tone, { get: (o, k) => o[k] ?? "#808080" });
+  stand.said = [];
   const view = new Detail({ focus_handle: () => handle, spawn() {}, timer: { after() {} }, notify() {} });
-  const step = (call, kind, ok) => ({ call, at: Number(call.slice(1)), tool: kind === "read" ? "Read" : "Bash", kind, label: call, target: "a/b", ok, ms: ok == null ? null : 5 });
-  view.d = { running: true, startedAt: 0, steps: [step("c1", "run", true), step("c2", "read", false), step("c3", "read", null)], read: [], edited: [] };
+  view.d = { running, startedAt: 0, read: [], edited: [], steps: steps.map(([call, kind, ok]) => ({ call, at: Number(call.slice(1)), tool: kind === "read" ? "Read" : "Bash",
+    kind, label: call, target: "a/b", ok, ms: ok == null ? null : 5 })) };
   view.tab = "steps";
   const root = view.render();
   const kids = (el) => (el.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])).filter((x) => x?.calls);
   const all = (el) => [el, ...kids(el).flatMap(all)];
   const row = (id) => all(root).find((el) => el.calls.some(([k, a]) => k === "id" && a === `st-${id}`));
-  const has = (els, name, value) => els.some((el) => el.calls.some(([k, a]) => k === name && a === value));
+  const said = (id) => all(row(id)).flatMap((el) => el.calls.filter(([k, a]) => k === "child" && typeof a === "string").map(([, a]) => a));
   const dot = (id) => kids(kids(kids(row(id))[1])[0])[0]; // offset, then the indent, its 9px slot, the dot
-  const call = (d, name) => d.calls.find(([k, a]) => k === name && (name !== "child" || typeof a === "string"))?.[1] ?? null;
-  const look = (id) => { const d = dot(id); return { fill: call(d, "bg") ?? false, pulse: call(d, "loop"), mark: call(d, "child") }; };
-  expect(look("c1")).toEqual({ fill: tone.muted, pulse: null, mark: null }); // a finished shell command: filled, grey
-  expect(look("c2")).toMatchObject({ pulse: null, mark: "✕" }); // failed: a red ✕
-  expect(has([dot("c2")], "text_color", tone.blocked)).toBe(true);
-  expect(look("c3")).toEqual({ fill: tone.ansi4, pulse: "opacity", mark: null }); // a read still running: the read colour, breathing
-  expect(dot("c3").calls.find(([k]) => k === "loop")[2]).toEqual(BREATH);
-  expect(["c1", "c2", "c3"].flatMap((id) => all(row(id))).some((el) => el.calls.some(([k, a]) => k === "bg" && a === tone.working))).toBe(false); // the header's "Working" keeps it
+  const call = (d, name) => d.calls.find(([k, a]) => k === name && (name !== "child" || typeof a === "string"))?.slice(1) ?? null;
+  const look = (id) => { const d = dot(id); return { size: call(d, "size")?.[0], fill: call(d, "bg")?.[0] ?? null, ring: call(d, "border_color")?.[0] ?? null,
+    pulse: call(d, "loop"), mark: call(d, "child")?.[0] ?? null, color: call(d, "text_color")?.[0] ?? null }; };
+  return { tone, look, said, rowEls: (id) => all(row(id)) };
+}
+
+test("a step's dot: done in its tool's colour, running amber, bigger and breathing, failed a red ✕ beside its time", () => {
+  const { tone, look, said, rowEls } = drawSteps(true, [["c1", "run", true], ["c2", "read", false], ["c3", "read", null]]);
+  expect(look("c1")).toEqual({ size: 7, fill: tone.muted, ring: null, pulse: null, mark: null, color: null }); // a finished shell command: grey
+  expect(look("c2")).toMatchObject({ fill: null, ring: null, pulse: null, mark: "✕", color: tone.blocked });
+  expect(said("c2")).toEqual(expect.arrayContaining(["failed", "5ms"])); // a failure still says how long it took
+  expect(look("c3")).toEqual({ size: 9, fill: tone.working, ring: null, pulse: ["opacity", RUN_BREATH], mark: null, color: null });
+  expect(RUN_BREATH.from).toBeGreaterThanOrEqual(0.6); // amber at 0.4 on black is a mud close to a grey done dot
+  expect(said("c3")).toContain("running");
+  expect(["c1", "c2"].flatMap(rowEls).some((el) => el.calls.some(([k, a]) => k === "bg" && a === tone.working))).toBe(false); // the header's "Working" keeps it
+});
+
+test("a call its agent ended before answering: a still ring in its tool's colour, and it says stopped, not a blank time", () => {
+  const { tone, look, said } = drawSteps(false, [["c1", "read", null]]);
+  expect(look("c1")).toEqual({ size: 7, fill: null, ring: tone.ansi4, pulse: null, mark: null, color: null });
+  expect(said("c1")).toContain("stopped");
 });

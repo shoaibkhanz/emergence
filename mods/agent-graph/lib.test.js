@@ -392,10 +392,10 @@ test("groupSteps: three or more of a kind in a row fold into one row; a failed c
   expect(rows[6]).toMatchObject({ ok: null, ms: null }); // still running inside
 });
 
-test("stepStatus: failed, running (only while its agent runs) or done; a folded run's too", () => {
+test("stepStatus: failed, running while its agent runs, stopped once it ended unanswered, or done; a folded run's too", () => {
   const st = (ok, running) => stepStatus({ ok }, running);
-  expect([st(false, true), st(false, false), st(null, true), st(null, false), st(undefined, true), st(true, true)])
-    .toEqual(["failed", "failed", "running", "done", "running", "done"]); // an ended agent's unanswered call isn't running
+  expect([st(false, true), st(false, false), st(null, true), st(null, false), st(undefined, true), st(undefined, false), st(true, true)])
+    .toEqual(["failed", "failed", "running", "stopped", "running", "stopped", "done"]);
   const [open] = groupSteps([1, 2, 3].map((i) => ({ call: `c${i}`, kind: "run", ok: i < 3 ? true : null, at: i })));
   expect(stepStatus(open, true)).toBe("running");
 });

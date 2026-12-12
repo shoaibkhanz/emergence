@@ -399,9 +399,13 @@ export function groupSteps(steps) {
 // A pulse for work still going: the Agents graph's working dot and a running step's (Herdr's native loop, no timer).
 export const BREATH = { from: 0.4, to: 1, period: 1600 };
 
-// How a step (or a folded run) went: "failed", "running" while its agent runs and it has no answer yet, else "done".
+// A running step's: a higher floor, as the "Working" amber at 0.4 on black is a mud close to a grey done dot.
+export const RUN_BREATH = { from: 0.6, to: 1, period: 1600 };
+
+// How a step (or a folded run) went: "failed"; with no answer yet, "running" while its agent runs and "stopped" once it
+// has ended; else "done".
 export function stepStatus(s, running) {
-  return s.ok === false ? "failed" : s.ok == null && running ? "running" : "done";
+  return s.ok === false ? "failed" : s.ok == null ? (running ? "running" : "stopped") : "done";
 }
 
 // "+0:04", "+12:34", "+1:02:03".
