@@ -11,6 +11,8 @@ import { holdKeyboard } from "./dialog.js";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
   parseIostat, withMem, cpuRest, topProcs, level, fmtBytes, fmtDisk, worktreePaths, parseDu, portsByPid, splitAgents, chipPort } from "./lib.js";
 import { tilde } from "./tilde.js";
+import { infoDot } from "./info-dot.js"; // shared/info-dot.js
+import { cpuInfo, memInfo, diskInfo } from "./metric-info.js";
 import { parseTop, TOP_ARGS, TOP_MS } from "./top-mem.js"; // shared/top-mem.js
 
 const FIRST_MS = 1000; // the second sample comes quickly, so CPU shows within a second
@@ -40,6 +42,7 @@ export class Popup {
     this.dialog = holdKeyboard(cx, () => this.handle.focus());
     this.tab = props()?.tab ?? "cpu";
     this.cur = 0; // the keyboard's row among the actionable ones
+    this.info = false; // the ⓘ card, open (i)
     this.ports = new Map();
     this.sizes = shared("system.du")?.at > Date.now() - DU_KEEP_MS ? shared("system.du").sizes : null;
     this.poll(cx);
@@ -63,6 +66,7 @@ export class Popup {
       ]);
       this.sys = sys && parseSysctl(sys);
       const v = vm && parseVmStat(vm);
+      this.vm = v;
       this.mem = this.sys && v ? { used: memUsed(v), total: this.sys.total, pressure: this.sys.pressure, swap: swap && parseSwap(swap) } : null;
       if (ps && this.sys) {
         const next = { at: Date.now(), procs: parseProcs(ps) };
@@ -131,6 +135,7 @@ export class Popup {
   switchTab(k, cx) {
     this.tab = k;
     this.cur = 0;
+    this.info = false;
     if (k === "disk") this.measure(cx);
     this.footprints(cx);
     cx.notify();
@@ -139,7 +144,9 @@ export class Popup {
   key(e, cx) {
     const acts = this.acts ?? [];
     const i = TABS.findIndex(([k]) => k === this.tab);
-    if (e.key === "escape") this.dialog.dismiss();
+    if (e.key === "escape" && this.info) { this.info = false; cx.notify(); }
+    else if (e.key === "escape") this.dialog.dismiss();
+    else if (e.key === "i") { this.info = !this.info; cx.notify(); }
     else if (e.key === "left" || e.key === "right") this.switchTab(TABS[(i + (e.key === "left" ? -1 : 1) + TABS.length) % TABS.length][0], cx);
     else if (e.key === "up" || e.key === "down") { this.cur = Math.max(0, Math.min(acts.length - 1, this.cur + (e.key === "up" ? -1 : 1))); cx.notify(); }
     else if (e.key === "enter") acts[this.cur]?.();
@@ -175,9 +182,11 @@ export class Popup {
         .when(tab !== k, (el) => el.text_color(t.muted).hover((x) => x.text_color(t.foreground)))
         .on_click((_e, cx) => this.switchTab(k, cx)).child(label)));
 
+    const about = infoDot(t, { mod: "status-plus", id: tab, open: this.info, onOpen: (open, cx) => { this.info = open; cx.notify(); },
+      info: tab === "cpu" ? cpuInfo(this.total) : tab === "mem" ? memInfo(this.vm) : diskInfo(this.disk) });
     const headline = (big, caption, fill, lvl) => v_flex().gap(10).flex_none()
       .child(h_flex().items_baseline().gap(8)
-        .child(div().text_size(15).font_semibold().text_color(t.foreground).child(big))
+        .child(h_flex().gap(4).items_center().child(div().text_size(15).font_semibold().text_color(t.foreground).child(big)).child(about))
         .child(div().flex_1()).child(div().text_size(12).text_color(t.muted).child(caption)))
       .child(div().h(6).w_full().rounded(3).bg(t.raised)
         .child(div().h_full().rounded(3).bg(ink[lvl] ?? t.accent).w(`${Math.max(0, Math.min(100, (fill ?? 0) * 100))}%`)));
