@@ -17,6 +17,7 @@ import { outputTab } from "./output.js";
 import { compare } from "./compare.js";
 import { lasted } from "./lasted.js";
 import { keepOutcomes } from "./outcomes.js";
+import { ciCard } from "./ci-card.js";
 import { skills } from "./skills.js";
 import { windowSize, zoom } from "./window-fit.js";
 
@@ -54,6 +55,12 @@ const work = keepOutcomes(async () => {
   const r = await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 600000 });
   if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `outcomes.py exited ${r.code}`);
   return JSON.parse(r.stdout).pieces;
+});
+// Whether CI passed first time on the pull requests agents opened: asked of GitHub beside the work, the same way.
+const checks = keepOutcomes(async () => {
+  const r = await exec("python3", [`${appHome()}/mods/usage/ci.py`], { timeout: 600000 });
+  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `ci.py exited ${r.code}`);
+  return JSON.parse(r.stdout); // { prs, error: GitHub's trouble on this run, or null }
 });
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 
@@ -166,7 +173,7 @@ export default class Usage extends View {
       this.busy = false;
       cx.notify();
       if (this.error) return;
-      await work.ask(quick);
+      await Promise.all([work.ask(quick), checks.ask(quick)]);
       cx.notify();
     });
   }
@@ -279,14 +286,14 @@ export default class Usage extends View {
     // The sums run after this frame: Herdr interrupts a render after ~100 ms, and a heavy year of sessions takes
     // longer than that (async work has no limit). Until they land, the last ones show. r0 and o0 are the whole
     // period, for the chart something was picked on; r and o are what's picked (the same, with nothing picked).
-    if (this.memoKey !== key || this.memoOut !== output || this.memoPieces !== work.pieces) {
+    if (this.memoKey !== key || this.memoOut !== output || this.memoPieces !== work.pieces || this.memoCi !== checks.pieces) {
       this.memoKey = key;
-      const was = (this.memoPieces = work.pieces);
+      const was = (this.memoPieces = work.pieces), ci = (this.memoCi = checks.pieces);
       const out = (this.memoOut = output);
       cx.spawn(async (cx) => {
         await cx.sleep(0);
-        if (this.memoKey !== key || this.memoOut !== out || this.memoPieces !== was) return; // superseded
-        const base = { harnesses: on, sameRepos: this.same, kind: this.kind, pieces: was };
+        if (this.memoKey !== key || this.memoOut !== out || this.memoPieces !== was || this.memoCi !== ci) return; // superseded
+        const base = { harnesses: on, sameRepos: this.same, kind: this.kind, pieces: was, prs: ci?.prs ?? null };
         const r0 = summarize(sessions, { ...base, from: p.from, to: p.to }), r = sel ? summarize(sessions, { ...base, ...win, keep }) : r0;
         const o0 = out && outputOf(out, { from: p.from, to: p.to, step: r0.step }), o = sel ? out && outputOf(out, { from: win.from, to: win.to, step: r.step, keep }) : o0;
         const slots = sel?.kind === "slots";
@@ -313,7 +320,8 @@ export default class Usage extends View {
             .child(v_flex().flex_1().min_w(0).gap(12).child(this.parallel(t, r0, r)).child(lengths).child(days))
           : v_flex().gap(12).child(this.punch(t, r0, r)).child(this.parallel(t, r0, r)).child(lengths).child(days)];
       })() : [empty])
-      : [this.tiles(t, r), ...(r.tiles.sessions ? [this.lastedCard(t, r, work.error)] : []), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
+      : [this.tiles(t, r), ...(r.tiles.sessions ? [this.lastedCard(t, r, work.error)] : []),
+        ...(r.tiles.sessions && (checks.pieces?.prs?.length || checks.error) ? [this.ciCard(t, r, checks.pieces?.error, checks.error)] : []), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
         ...(r.tiles.sessions ? [this.pair(this.spendCard(t, r), this.workCard(t, r)), this.tokensCard(t, r)]
         : this.sel ? [div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${this.selLabel()}. Clear it (✕, top right) to see ${p.label}.`)] : [])];
     return root.child(v_flex().id("usage-body").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar().children(view));
@@ -321,4 +329,4 @@ export default class Usage extends View {
 }
 
 // The views' methods live beside this file, one file per tab (plus the shared widgets); each keeps using `this`.
-Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, lasted, skills);
+Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, lasted, ciCard, skills);

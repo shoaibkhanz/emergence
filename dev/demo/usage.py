@@ -1,5 +1,5 @@
 """Made-up Usage data for the README screenshots (the README promises made-up data): a year of sessions across the
-five harnesses, their git output and what became of their work, in scan.py's, output.py's and outcomes.py's shapes. Seeded, so reruns match."""
+five harnesses, their git output and what became of their work, in scan.py's, output.py's, outcomes.py's and ci.py's shapes. Seeded, so reruns match."""
 import json
 import math
 import random
@@ -115,4 +115,16 @@ for s in (s for s in sessions if s["repo"] and s["commits"]):
                  near=[round(min(again, kept) / again, 4), round(rnd.uniform(0.7, 1), 4)] if again and rnd.random() < 0.8 else None)
     pieces.append(p)
 json.dump({"pieces": pieces}, open(sys.argv[3], "w"))
+
+# The pull requests sessions opened and CI's first answer on each (ci.py's shape): most pass, a test or lint fails now and then.
+FIRST, rnd, prs = {"claude": 0.9, "omp": 0.84, "codex": 0.86, "opencode": 0.74, "pi": 0.8}, random.Random(13), []
+for s in (s for s in sessions if s["repo"] and s["commits"] and not s["sub"]):
+    if rnd.random() > 0.4:
+        continue
+    age = (NOW - s["start"]) / DAY
+    ci = ("old" if age > 250 else "waiting" if age < 0.5 else "none" if rnd.random() < 0.06
+          else "passed" if rnd.random() < FIRST[s["h"]] else "failed")
+    failed = sorted(set(rnd.choices(["test", "lint", "typecheck", "build", "e2e"], [5, 3, 2, 1, 1], k=rnd.choice([1, 1, 2])))) if ci == "failed" else []
+    prs.append({"h": s["h"], "id": s["id"], "url": f"https://github.com/acme/{s['repo'].rsplit('/', 1)[-1]}/pull/{len(prs) + 1}", "ci": ci, "failed": failed})
+json.dump({"prs": prs, "error": None}, open(sys.argv[4], "w"))
 print(len(sessions), "sessions,", len(commits), "commits,", len(prs), "PRs")

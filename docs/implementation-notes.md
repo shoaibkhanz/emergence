@@ -418,6 +418,8 @@ thousands, memory in 1024s, as macOS does.
 - `outcomes.py` works out whether each piece of an agent's work lasted ("Did the work last?" below), from `scan.py`'s
   cache and local git (`mainline.py`). The panel runs it after a scan and beside the next ones (the first can take
   minutes), at most every 15 min on the timer, and shows it on Overview and in Compare's "Held up".
+- `ci.py` asks GitHub whether the pull requests agents opened passed CI first time ("Did CI pass first time?" below),
+  run beside `outcomes.py` and kept the same way (`keepOutcomes`); Overview's card.
 - Every copy shares one scan (a copy opened mid-scan waits for it), and the sessions show as soon as `scan.py`
   returns; Output fills in after `output.py`. While nothing is read yet the panel counts the seconds, and past 5 s
   says why ("The first scan reads every session these harnesses have kept…").
@@ -461,7 +463,9 @@ a branch before it landed.
 ## Did CI pass first time?
 
 For projects that run CI on GitHub. `ci.py` asks, of each pull request an agent opened, whether the first answer its
-checks gave was a pass. Nothing shows it yet.
+checks gave was a pass. Overview shows it as its own card (`ci-card.js`; `ciOf` in `lib.js`), for people who have
+opened one: the share with its 95% interval (no rate under 5), passed and failed as a bar, the three checks that failed
+first most often, and what isn't in the rate.
 
 - **Which pull requests:** those a session (or its sub-agents) opened with `gh pr create`; `scan.py` already keeps their
   URLs. Each once, the oldest session's. One GitHub says was opened before that session isn't its own (gh's "already
@@ -1069,7 +1073,7 @@ file opens or it closes).
   to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and smoothest and roughest go by the low end of the rate's interval.
 - **A smooth run isn't a good one:** no abort, API error or compaction, under 10% failed tool calls. It was called
   "Success" and picked a "best for you", which said more than it knows. Nothing ranks by it now. Whether the
-  work held up is shown beside it; squash merges and CI are to come.
+  work held up is shown beside it, and CI on its own card; squash merges are to come.
 
 ## The System popup
 
