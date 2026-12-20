@@ -46,11 +46,13 @@ def _background(job, env) -> tuple | None:
 
 def owner(pid, env) -> tuple:
     """(the process, its session record) of the session the Claude Code under this pid shows: the background session
-    it's parked on, else its own; (None, None) without one."""
+    it's parked on, else its own; (None, None) without one. The first process with a record is the pane's, also when
+    that record is damaged: one below it is another Claude Code that it runs."""
     for p in env.procs(int(pid)):
-        own = _record(os.path.join(env.home, ".claude", "sessions", f"{p.pid}.json"))
-        if own:
-            return _background(own.get("parkedJobId"), env) or (p, own)
+        f = os.path.join(env.home, ".claude", "sessions", f"{p.pid}.json")
+        if os.path.exists(f):
+            own = _record(f)
+            return (_background(own.get("parkedJobId"), env) or (p, own)) if own else (None, None)
     return None, None
 
 

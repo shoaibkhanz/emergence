@@ -35,12 +35,18 @@ def _own(path: str, root: str) -> dict:
     return m if THREAD.match(str(m.get("id") or "")) and not (isinstance(source, dict) and "subagent" in source) else {}
 
 
+def _codex(args: list[str]) -> bool:
+    """Is it Codex: its program, or a path to it further on (`node …/bin/codex`, or a folder with a space, which ps
+    splits)? Its tools aren't (an MCP server, `rg codex`): the files they hold open aren't its own."""
+    return bool(args) and (os.path.basename(args[0]).startswith("codex")
+                           or any("/" in a and os.path.basename(a) in ("codex", "codex.js") for a in args[1:]))
+
+
 def locate(req: dict, env) -> dict:
     cwd = req.get("cwd") or ""
     if not req.get("pid"):
         return {"error": {"code": "not-found", "message": "no process for this pane"}}
-    # Any argument, not only the first: Codex can run as `node …/codex`. Its tools' files (an MCP server's) aren't its own.
-    pids = [p.pid for p in env.procs(int(req["pid"])) if any("codex" in os.path.basename(a) for a in p.args)]
+    pids = [p.pid for p in env.procs(int(req["pid"])) if _codex(p.args)]
     root = os.path.realpath(os.path.join(env.home, ".codex", "sessions")) + os.sep
     own = [(f, m) for f in sorted(set(env.files(pids) if pids else [])) for m in [_own(f, root)] if m]
     if len(own) != 1:

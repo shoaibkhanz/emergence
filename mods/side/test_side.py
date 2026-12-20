@@ -303,6 +303,15 @@ class CodexTest(unittest.TestCase):
         self.assertEqual(r["confidence"], "exact")
         self.assertEqual(calls, [[200]])  # only its codex process: an MCP server's files aren't its
 
+    def test_locate_asks_only_about_codex(self):
+        # its program, or the script node runs (a path with a space comes split); not a tool with codex in its words
+        own = (["codex"], ["/x/codex-aarch64-apple-darwin"], ["node", "/opt/homebrew/bin/codex", "-m", "x"], ["node", "/x/bin/codex.js"], ["/x/Application", "Support/bin/codex"])
+        others = (["rg", "codex"], ["python3", "codex_usage.py"], ["python3", "/x/codex_usage.py"], ["sh", "-c", "make"], [])
+        asked = []
+        tree = [side.Proc(i, args) for i, args in enumerate((*own, *others), 1)]
+        side.handle("locate", {"harness": "codex", "pid": 1, "cwd": "/w"}, env(self.home, files=lambda pids: asked.extend(pids) or [], procs=lambda pid: tree))
+        self.assertEqual(asked, list(range(1, len(own) + 1)))
+
     def test_locate_needs_a_process(self):
         for pid in ({}, {"pid": None}):  # never a walk from pid 0, which is every process here
             r = side.handle("locate", {"harness": "codex", "cwd": "/w", **pid}, env(self.home, procs=lambda pid: self.fail("looked")))

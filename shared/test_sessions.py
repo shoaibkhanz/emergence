@@ -131,6 +131,15 @@ class SameSessionTest(unittest.TestCase):
         self.claude(400, "background", kind="bg", jobId="job-1")  # its record was left behind
         self.all_say("claude", "own")
 
+    def test_claude_with_a_damaged_record_is_never_another_claude_it_runs(self):
+        self.proc(300, 100, "claude")
+        self.proc(310, 300, "claude -p")
+        self.claude(310, "nested")
+        for text in ("", "{broken", "[]", "{}"):
+            with self.subTest(text):
+                self.put(".claude/sessions/300.json", text)
+                self.assertNotIn("nested", self.answers("claude").values())
+
     def test_codex_the_rollout_it_holds_open_past_its_sub_agents(self):
         main, sub = self.rollout("main"), self.rollout("sub", {"subagent": {"thread_spawn": {"parent_thread_id": "main"}}})
         self.proc(300, 100, "codex", [sub, main])
