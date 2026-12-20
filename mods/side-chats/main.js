@@ -14,9 +14,9 @@ import { foldTitle } from "./fold-title.js";
 import { rowsOf, wantOf, holdsKeys, HEADER_H, ROW_H } from "./lib.js";
 import { show as showSlot } from "./slots.js"; // shared/slots.js: the Side panel shows a slot the same way
 import { zoom } from "./window-fit.js";
+import { back } from "./back.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
-import { back } from "./back.js";
 const FOCUS_CHECK_MS = 250; // no blur event: the cursor ring follows the keyboard by polling is_focused
 const ROOMY_W = 340; // narrower than this, a row drops "from …" (its tooltip still has it): the label comes first
 const STATUS = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };

@@ -9,9 +9,9 @@ import { exec, home, appHome, focused, spaces, theme, props, layout, run, openOv
 import { holder } from "./keyboard.js";
 import { parseFrontMatter, mergeSkills, pickPlugins, rankSkills, fileKind, parseListing, resolveLink, formatSize } from "./lib.js";
 import { windowSize, centerAt, zoom } from "./window-fit.js";
+import { tilde } from "./tilde.js";
 
 const ORDER = ["Agents", "Claude", "OpenCode", "Codex", "Project"];
-import { tilde } from "./tilde.js";
 const MAX = 1048576; // readTextFile's limit
 const PICTURES = "data/skills/pictures"; // where its pictures are copied for Herdr to draw (file-image.js)
 const icon = (name) => svg(`mods/skills/${name}.svg`);

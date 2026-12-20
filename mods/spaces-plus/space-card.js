@@ -1,10 +1,10 @@
 // What the card says for a space that isn't a Git repo (a plain folder, or one that has gone): parts for card() (card.js),
 // from what's already known, so it needs no read. No Herdr import.
 import { clean } from "./git-hover.js";
+import { tilde } from "./tilde.js";
 
 // Agents' states, most urgent first, in the Ports card's words (mods/port-card/main.js STATUS).
 const WORDS = { blocked: "needs you", done: "finished", working: "working", idle: "idle" };
-import { tilde } from "./tilde.js";
 const ORDER = Object.keys(WORDS);
 
 // The space's most urgent agent (of agents(), the first in its order), whose task the card shows; null with none.

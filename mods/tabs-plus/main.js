@@ -7,11 +7,11 @@ import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 import { isFolded, withFold } from "./fold.js";
 import { OVER, overSignal } from "./keyboard-lib.js";
 import { windowSize, zoom } from "./window-fit.js";
+import { back } from "./back.js";
+import { tried } from "./tried.js";
 
 // Herdr's tab bar plus the Emergence panels beside Files.
 // [layout block id in panel-body, label, icon, default panel width px]; a button's tooltip names its key from keys.json
-import { back } from "./back.js";
-import { tried } from "./tried.js";
 const PANELS = [
   ["files", "Files", "mods/files/file.svg", 368],
   ["graph", "Agents", "mods/tabs-plus/graph.svg", 620],

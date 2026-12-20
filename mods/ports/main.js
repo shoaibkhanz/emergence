@@ -14,9 +14,9 @@ import { foldTitle } from "./fold-title.js";
 import { cleanTitle, taskOf } from "./task.js"; // shared/task.js
 import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, cardHeight, isLocal, rootOf, CARD, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
 import { zoom } from "./window-fit.js";
+import { back } from "./back.js";
 
 const POLL_MS = 5000;
-import { back } from "./back.js";
 const FOCUS_CHECK_MS = 250;
 const OPEN_AFTER_MS = 150; // after the System popup has closed
 const FORGOTTEN_S = 3600; // an orphan older than this reads as forgotten (amber age)
