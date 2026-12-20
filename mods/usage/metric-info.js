@@ -34,7 +34,16 @@ export const INFO = {
     means: "Sessions that went smoothly: nothing stopped them, and few of their tool calls failed. It says nothing about the quality of the work.",
     formula: ["Smooth = not interrupted, no API error, no compaction, under 10% of tool calls failed", "Share = smooth ÷ sessions"],
     now: r.tiles.smooth == null ? null : `${Math.round(r.tiles.smooth * r.tiles.sessions)} ÷ ${r.tiles.sessions} = ${pct(r.tiles.smooth)}`,
-    notes: ["Whether the work was merged, passed its checks or held up isn't measured yet."],
+    notes: ["For the work itself, see \"Did the work last?\"."],
+  }),
+  lasted: (r) => ({
+    title: "Did the work last?",
+    means: "Whether what your agents committed is still there once its project has really moved on. Anyone's later work counts, yours and the same agent's too. Days when nobody changed the project don't.",
+    formula: ["A piece of work = a session's commits to one repo, with no gap over a day", "Tested = on main, and main's code then changed on 7 more days", "Held up = at least half its lines are still there on the 7th", "Share = held up ÷ tested"],
+    now: r.lasted?.rate ? `${r.lasted.held} ÷ ${r.lasted.tested} = ${pct(r.lasted.rate.p)}` : null,
+    notes: ["Held up isn't the same as correct: good code gets replaced, and a bug fixed by adding lines doesn't show. Code moved to another file counts as replaced. What happens after the 7th day isn't looked at.",
+      "Not on main can also mean squash-merged: this can't tell yet. Whether checks (CI) passed isn't measured yet either.",
+      "From your local Git history. Blank lines, comments, data and generated files don't count."],
   }),
   tokens: (r) => ({
     title: "Where the tokens go",
@@ -46,7 +55,7 @@ export const INFO = {
   models: () => ({
     title: "Model comparison",
     means: "How each tool and model ran on your own work, from pairs with 3 or more runs, the most used first. It doesn't say whose work was better.",
-    formula: ["Smooth runs = smooth ÷ all runs", "Cost / smooth run = all spend ÷ smooth runs", "Tool loops = median tool calls in a run"],
+    formula: ["Smooth runs = smooth ÷ all runs", "Held up = work still there ÷ work tested", "Cost / smooth run = all spend ÷ smooth runs", "Tool loops = median tool calls in a run"],
     notes: ["The bar is the range the true rate likely lies in (95%): few runs, a wide bar. Overlapping bars may be chance.",
       "Failed runs and sub-agents count in the spend, at API prices. Only runs with a recorded cost are in it: for a pair with none, as Codex's, tokens stand in.",
       "Smooth: not interrupted, no API error, no compaction, under 10% of tool calls failed. A run's model is the one with most tokens."],

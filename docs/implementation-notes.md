@@ -416,7 +416,8 @@ thousands, memory in 1024s, as macOS does.
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
   `gh pr list` or `glab mr list` and `git worktree list`.
 - `outcomes.py` works out whether each piece of an agent's work lasted ("Did the work last?" below), from `scan.py`'s
-  cache and local git (`mainline.py`). The panel doesn't show it yet.
+  cache and local git (`mainline.py`). The panel runs it after a scan and beside the next ones (the first can take
+  minutes), at most every 15 min on the timer, and shows it on Overview and in Compare's "Held up".
 - Every copy shares one scan (a copy opened mid-scan waits for it), and the sessions show as soon as `scan.py`
   returns; Output fills in after `output.py`. While nothing is read yet the panel counts the seconds, and past 5 s
   says why ("The first scan reads every session these harnesses have kept…").
@@ -1009,7 +1010,9 @@ file opens or it closes).
 ## Usage's Overview and Compare tabs
 
 - **Overview:** tiles for sessions, cost (and per day), agent commits (and cost per commit) and smooth runs, each
-  against the period before only when the history covers it (`tiles.before`). "Day by day" (weeks past a month):
+  against the period before only when the history covers it (`tiles.before`). "Did the work last?" (`lastedOf`): the
+  share that held up with its 95% interval, the three answers as a bar, and what isn't in the rate; no rate under 5
+  tested pieces. A piece belongs to its session's period, so a short period has few tested. "Day by day" (weeks past a month):
   stacked areas by harness of sessions, cost or commits, straight with a dot per day up to a month, smooth beyond,
   a day label under each point up to two weeks. The year's calendar, its cells growing to fill the card (11 to
   18px), days outside the period grey at their level, its readout the period's totals and busiest day. "Where the
@@ -1017,13 +1020,13 @@ file opens or it closes).
   folder", "home folder") and the rest in one row, so it adds up to the Cost tile. "What the work was": all six
   kinds, and per harness its runs, cost per run and spend. "Where the tokens go", its legend on one row.
 - **Compare:** kind-of-work chips and Same repos only; a smooth-runs-vs-cost scatter (log x, dot size = runs, 95%
-  interval line, each price under its own point); a model comparison table, the most used first; the cost anatomy. "Smooth runs by kind
+  interval line, each price under its own point); a model comparison table, the most used first, with each pair's work that held up ("2 of 3" under 5); the cost anatomy. "Smooth runs by kind
   of work" (`strengthsOf`): pairs with 10+ sessions, the six busiest. A grid of pairs by kind, each cell tinted by
   its smooth-run rate, the smoothest per column outlined; then a radar per pair with each kind's numbers beside it, two
   to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and smoothest and roughest go by the low end of the rate's interval.
 - **A smooth run isn't a good one:** no abort, API error or compaction, under 10% failed tool calls. It was called
-  "Success" and picked a "best for you", which said more than it knows. Nothing ranks by it now; whether work was merged,
-  passed CI and held up is to come.
+  "Success" and picked a "best for you", which said more than it knows. Nothing ranks by it now. Whether the
+  work held up is shown beside it; squash merges and CI are to come.
 
 ## The System popup
 

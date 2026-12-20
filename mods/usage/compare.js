@@ -1,4 +1,4 @@
-// Usage's Compare tab: smooth runs against cost per harness x model, and by kind of work; cost anatomy.
+// Usage's Compare tab: smooth runs against cost, and work that held up, per harness x model, and by kind of work; cost anatomy.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { radar, alpha } from "./charts.js";
@@ -7,9 +7,8 @@ import { columnsOf } from "./columns.js";
 import { HARNESS, MIX, short, pct } from "./format.js";
 
 export const compare = {
-  // Model comparison, after Artificial Analysis' success-vs-cost charts, but of smooth runs (nothing here knows yet
-  // if the work was any good): their rate up, cost of one smooth run
-  // across (log), one dot per harness x main model sized by runs, its 95% interval as a line.
+  // Model comparison, after Artificial Analysis' success-vs-cost charts, but of smooth runs (too little
+  // work is tested per pair to plot what held up): their rate up, cost of one smooth run across (log), one dot per harness x main model sized by runs, its 95% interval as a line.
   compare(t, r) {
     const chip = (id, label, n) => {
       const on = this.kind === id;
@@ -61,6 +60,7 @@ export const compare = {
     const table = v_flex().gap(2)
       .child(h_flex().h(20).gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child("Harness · main model"))
         .when(cols.has("runs"), (el) => el.child(head("Runs", 36))).child(head("Smooth runs", 108))
+        .when(cols.has("held"), (el) => el.child(head("Held up", 108)))
         .when(cols.has("cost"), (el) => el.child(head(byCost ? "Cost / smooth run" : "Tokens / smooth run", 104)))
         .when(cols.has("loops"), (el) => el.child(head("Tool loops", 64))).when(cols.has("commit"), (el) => el.child(head("Led to a commit", 108))))
       .children(rows.map((x) => h_flex().id(`score-${x.h}-${x.model}`).h(28).gap(8).items_center().rounded(6)
@@ -70,11 +70,13 @@ export const compare = {
           .child(div().flex_none().text_size(12).child(HARNESS[x.h].name)).child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(x.model)))
         .when(cols.has("runs"), (el) => el.child(div().w(36).flex_none().text_size(12).child(String(x.n))))
         .child(this.ci(t, x.smooth, t.done))
+        .when(cols.has("held"), (el) => el.child(x.lasted?.rate ? this.ci(t, x.lasted.rate, t.done)
+          : div().w(108).flex_none().text_size(11).text_color(t.dim).child(x.lasted?.tested ? `${x.lasted.held} of ${x.lasted.tested}` : "–")))
         .when(cols.has("cost"), (el) => el.child(div().w(104).flex_none().text_size(12).child(xOf(x) != null ? money(xOf(x)) : "–")))
         .when(cols.has("loops"), (el) => el.child(div().w(64).flex_none().text_size(12).child(String(x.loops))))
         .when(cols.has("commit"), (el) => el.child(this.ci(t, x.commit, t.accent)))));
     const verdict = !rows.length ? "Not enough runs here yet: a harness × model needs 3 or more."
-      : "Smooth isn't the same as good: nothing here knows yet whether the work was merged, passed its checks or held up.";
+      : "Smooth isn't the same as good. Held up is closer: work still there after its project changed on 7 more days. It shows counts until 5 pieces are tested.";
     return v_flex().gap(12)
       .child(kinds)
       .child(this.card(t, "Smooth runs against cost", div().text_size(11).text_color(t.dim).child(`↖ smoother and cheaper · across: ${byCost ? "cost of one smooth run" : "tokens per smooth run"}, log scale`), v_flex().gap(8)

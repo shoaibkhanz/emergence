@@ -25,6 +25,7 @@ step "RECIPE.md is under 64,000 bytes (herdr.dev's gallery skips one over 64 KB)
 step "unit tests (bun)" bun test --parallel mods shared
 step "shared copies match shared/" bash scripts/sync-shared.sh --check
 step "usage scanner tests" python3 mods/usage/test_scan.py
+step "usage did-the-work-last tests" python3 mods/usage/test_outcomes.py
 step "side helper tests" python3 mods/side/test_side.py
 step "context reader tests" python3 mods/status-plus/test_context.py
 step "sub-agent reader tests" python3 mods/agent-graph/test_subagents.py

@@ -184,7 +184,7 @@ for n, (name, about) in enumerate(SKILLS.items()):
 
 usage = os.path.join(APP, "data", "usage")
 os.makedirs(usage, exist_ok=True)
-subprocess.run([sys.executable, os.path.join(HERE, "usage.py"), os.path.join(usage, "demo-sessions.json"), os.path.join(usage, "demo-output.json")], check=True, stdout=subprocess.DEVNULL)
+subprocess.run([sys.executable, os.path.join(HERE, "usage.py"), os.path.join(usage, "demo-sessions.json"), os.path.join(usage, "demo-output.json"), os.path.join(usage, "demo-outcomes.json")], check=True, stdout=subprocess.DEVNULL)
 
 write(os.path.join(ROOT, "checkout.dot"), '''digraph {
   rankdir=TB

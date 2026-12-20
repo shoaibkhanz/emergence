@@ -1,5 +1,5 @@
 """Made-up Usage data for the README screenshots (the README promises made-up data): a year of sessions across the
-five harnesses and their git output, in scan.py's and output.py's shapes. Seeded, so reruns match."""
+five harnesses, their git output and what became of their work, in scan.py's, output.py's and outcomes.py's shapes. Seeded, so reruns match."""
 import json
 import math
 import random
@@ -98,4 +98,21 @@ for d in range(300, 0, -2):
 out = {"commits": commits, "prs": prs, "worktrees": [{"repo": "/w/acme-shop", "n": 5}, {"repo": "/w/payments-api", "n": 2}, {"repo": "/w/docs-site", "n": 2}]}
 json.dump({"scanned_at": NOW, "sessions": sessions}, open(sys.argv[1], "w"))
 json.dump(out, open(sys.argv[2], "w"))
+
+# What became of each session's commits: newer ones still wait, and how often they last differs a little by harness.
+LASTS, rnd, pieces = {"claude": 0.9, "omp": 0.82, "codex": 0.85, "opencode": 0.7, "pi": 0.8}, random.Random(11), []
+for s in (s for s in sessions if s["repo"] and s["commits"]):
+    age, p = (NOW - s["start"]) / DAY, {"h": s["h"], "id": s["id"], "repo": s["repo"], "t": s["end"], "n": s["commits"]}
+    if rnd.random() < 0.12:
+        p["group"] = rnd.choice(["unknown", "unknown", "not_on_main" if age > 14 else "recent", "no_lines"])
+    elif age < rnd.randint(8, 16):
+        p.update(group="waiting", days=min(6, int(age * 0.6)), lines=rnd.randint(5, 400))
+    else:
+        lines, held, hub = rnd.randint(10, 600), rnd.random() < LASTS[s["h"]], rnd.random() < 0.6
+        kept = round(lines * (rnd.uniform(0.75, 1) if held else rnd.uniform(0, 0.45)))
+        again = lines if hub or not held else lines // 4
+        p.update(group="replaced" if not held else "stayed" if hub else "alone", lines=lines, kept=kept, again=[again, min(again, kept)],
+                 near=[round(min(again, kept) / again, 4), round(rnd.uniform(0.7, 1), 4)] if again and rnd.random() < 0.8 else None)
+    pieces.append(p)
+json.dump({"pieces": pieces}, open(sys.argv[3], "w"))
 print(len(sessions), "sessions,", len(commits), "commits,", len(prs), "PRs")

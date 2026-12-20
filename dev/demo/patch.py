@@ -23,6 +23,7 @@ def sub(name, a, b):
 cat = 'await exec("cat", [`${appHome()}/data/usage/demo-%s.json`])'
 sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/scan.py`], { timeout: 600000 })', cat % "sessions")
 sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/output.py`, String(addDays(Date.now(), -365)), ...repos], { timeout: 180000 })', cat % "output")
+sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 900000 })', cat % "outcomes")
 sub("usage/main.js", "  render(cx) {\n", '  render(cx) {\n    if (shared("demo.usage")) { this.tab = shared("demo.usage"); this.range = 90; }\n')
 box = '    this.input = InputState.new({ placeholder: "Jump to a space, session or branch…" });\n'
 sub("jump/main.js", box, box + '    if (shared("demo.jump")) this.input.set_value(shared("demo.jump"));\n')

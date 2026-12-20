@@ -15,6 +15,7 @@ import { harnesses } from "./harnesses.js";
 import { rhythm } from "./rhythm.js";
 import { outputTab } from "./output.js";
 import { compare } from "./compare.js";
+import { lasted } from "./lasted.js";
 import { skills } from "./skills.js";
 import { windowSize, zoom } from "./window-fit.js";
 
@@ -25,6 +26,7 @@ const TABS = [["overview", "Overview"], ["compare", "Compare"], ["output", "Outp
 let data = null; // shared by every copy, so reopening is instant (↻ rescans)
 let output = null; // git and gh facts for the Output tab, read after the sessions (they name the repos)
 let scanned = 0, outputAt = 0; // when the last scan (started or) finished, and the last Output read: copies share them
+let pieces = null, piecesAt = 0, judging = null; // what became of the agents' work (outcomes.py), when it was last worked out, and the run going on now
 let inflight = null; // the scan running now, shared: a copy opened meanwhile waits for it rather than starting its own
 const SLOW_MS = 5000; // a scan running past this says why (a first scan reads every session on the machine)
 
@@ -46,6 +48,17 @@ function startScan(quick) {
     if (o.code === 0) { output = JSON.parse(o.stdout); outputAt = Date.now(); }
   }).finally(() => { scanned = Date.now(); inflight = null; });
   return { sessions, done };
+}
+// What became of the agents' work, after a scan and beside the next ones: the first run can take minutes, later ones
+// seconds, at most every 15 min on the timer. Shared by every copy, like the scan.
+function judge(quick) {
+  if (judging || (quick && Date.now() - piecesAt <= 15 * 60000)) return judging ?? Promise.resolve();
+  judging = (async () => {
+    const r = await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 900000 });
+    if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `outcomes.py exited ${r.code}`);
+    pieces = JSON.parse(r.stdout).pieces;
+  })().finally(() => { piecesAt = Date.now(); judging = null; });
+  return judging;
 }
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 
@@ -156,6 +169,9 @@ export default class Usage extends View {
         await job.done;
       } catch (e) { this.error = String(e?.message ?? e ?? "The scan stopped before it finished. Rescan (↻) to try again."); }
       this.busy = false;
+      cx.notify();
+      if (this.error) return;
+      try { await judge(quick); this.lastedError = null; } catch (e) { this.lastedError = `Couldn't read your repos' history: ${e?.message ?? e}`; }
       cx.notify();
     });
   }
@@ -268,13 +284,14 @@ export default class Usage extends View {
     // The sums run after this frame: Herdr interrupts a render after ~100 ms, and a heavy year of sessions takes
     // longer than that (async work has no limit). Until they land, the last ones show. r0 and o0 are the whole
     // period, for the chart something was picked on; r and o are what's picked (the same, with nothing picked).
-    if (this.memoKey !== key || this.memoOut !== output) {
+    if (this.memoKey !== key || this.memoOut !== output || this.memoPieces !== pieces) {
       this.memoKey = key;
+      const was = (this.memoPieces = pieces);
       const out = (this.memoOut = output);
       cx.spawn(async (cx) => {
         await cx.sleep(0);
-        if (this.memoKey !== key || this.memoOut !== out) return; // superseded
-        const base = { harnesses: on, sameRepos: this.same, kind: this.kind };
+        if (this.memoKey !== key || this.memoOut !== out || this.memoPieces !== was) return; // superseded
+        const base = { harnesses: on, sameRepos: this.same, kind: this.kind, pieces: was };
         const r0 = summarize(sessions, { ...base, from: p.from, to: p.to }), r = sel ? summarize(sessions, { ...base, ...win, keep }) : r0;
         const o0 = out && outputOf(out, { from: p.from, to: p.to, step: r0.step }), o = sel ? out && outputOf(out, { from: win.from, to: win.to, step: r.step, keep }) : o0;
         const slots = sel?.kind === "slots";
@@ -301,7 +318,7 @@ export default class Usage extends View {
             .child(v_flex().flex_1().min_w(0).gap(12).child(this.parallel(t, r0, r)).child(lengths).child(days))
           : v_flex().gap(12).child(this.punch(t, r0, r)).child(this.parallel(t, r0, r)).child(lengths).child(days)];
       })() : [empty])
-      : [this.tiles(t, r), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
+      : [this.tiles(t, r), ...(r.tiles.sessions ? [this.lastedCard(t, r)] : []), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
         ...(r.tiles.sessions ? [this.pair(this.spendCard(t, r), this.workCard(t, r)), this.tokensCard(t, r)]
         : this.sel ? [div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${this.selLabel()}. Clear it (✕, top right) to see ${p.label}.`)] : [])];
     return root.child(v_flex().id("usage-body").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar().children(view));
@@ -309,4 +326,4 @@ export default class Usage extends View {
 }
 
 // The views' methods live beside this file, one file per tab (plus the shared widgets); each keeps using `this`.
-Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, skills);
+Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, lasted, skills);

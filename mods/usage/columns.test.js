@@ -28,5 +28,5 @@ test("every table fits its card at any width the panel can have, and shows a fig
 });
 
 test("wide panels keep every column", () => {
-  for (const { name, cols, edge } of Object.values(TABLES)) expect(fitColumns(760 - edge, name, cols).size).toBe(cols.length);
+  for (const { name, cols, edge } of Object.values(TABLES)) expect(fitColumns(800 - edge, name, cols).size).toBe(cols.length);
 });
