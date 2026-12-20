@@ -148,11 +148,16 @@ def span(r, lo, hi):
 def parse_pi(path, h, sub):
     """omp and pi share the pi session format; pi just records fewer fields."""
     r = blank(h, os.path.basename(path)[:-6], sub)
-    eff, level, lo, hi, log = Counter(), None, None, None, Log()
+    eff, level, lo, hi, log, forked = Counter(), None, None, None, Log(), None
     with open(path, "rb") as f:
         for line in f:
             m = TS.search(line, 0, 400)
-            if m:
+            # a fork copies its parent's entries with their times: the parent's own file counts those (the thinking level
+            # it goes on with still holds)
+            copied = bool(forked and m and m.group(1) < forked)
+            if copied and b'"type":"thinking_level_change"' not in line[:60]:
+                continue
+            if m and not copied:
                 ts = m.group(1)
                 lo = ts if lo is None or ts < lo else lo
                 hi = ts if hi is None or ts > hi else hi
@@ -189,6 +194,7 @@ def parse_pi(path, h, sub):
                     o = json.loads(line)
                     r["id"] = o.get("id") or r["id"]
                     r["cwd"] = o.get("cwd")
+                    forked = ts if m and o.get("parentSession") else None
                 elif b'"type":"thinking_level_change"' in head[:60]:
                     level = norm_effort(json.loads(line).get("thinkingLevel"))
                 elif b'"type":"compaction"' in head[:40]:
@@ -226,7 +232,7 @@ def cost_state(line):
 def parse_claude(path, sub):
     sid = os.path.basename(path)[:-6]
     r = blank("claude", sid, sub)
-    msgs, tools, skills, commits, cost, inherited, lo, hi, log = {}, {}, {}, {}, None, 0, None, None, Log()
+    msgs, tools, skills, commits, costs, inherited, lo, hi, log = {}, {}, {}, {}, [], 0, None, None, Log()
     # resuming copies earlier records (keeping their old sessionId) into the new session file;
     # those belong to the original session, so a top-level file only counts its own records
     own = None if sub else f'"sessionId":"{sid}"'.encode()
@@ -248,6 +254,8 @@ def parse_claude(path, sub):
             except ValueError:
                 continue
             t = o.get("type")
+            if sub and o.get("sessionId"):  # the session that started it, in a fork's copy of this file too
+                r["parent"] = o["sessionId"]
             if t == "assistant":
                 r["cwd"] = r["cwd"] or o.get("cwd")
                 msg = o.get("message") or {}
@@ -278,9 +286,10 @@ def parse_claude(path, sub):
                 r["apiErr"] += o.get("subtype") == "api_error"
                 r["compactions"] += o.get("subtype") == "compact_boundary"
             elif t == "cost-state":
-                cost = o.get("totalCostUSD")
-    # a fork's total goes on from its parent's, which the parent's own file already counts
-    cost = (cost or 0) - (inherited if (cost or 0) >= inherited else 0)
+                costs.append(o.get("totalCostUSD") or 0)
+    # a fork's total goes on from its parent's, which the parent's own file already counts; its first total says whether
+    # it did, or started again from 0
+    cost = costs[-1] - (inherited if costs[0] >= inherited else 0) if costs else 0
     eff = Counter()
     for model, u, e in msgs.values():
         # the advisor's requests ride in the message's usage.iterations, each with its own model
@@ -662,10 +671,11 @@ def place_of(repo, cwd):
     return os.path.basename(path.rstrip("/")) or None
 
 
-def parent_of(key, r, cache):
-    """A sub-agent's session, as (harness, id): OpenCode and Codex record it; a tree harness keeps a sub-agent's file in a
-    folder named after the session's file (<slug>/<session>/subagents/<agent>.jsonl, <slug>/<session>/<agent>.jsonl)."""
-    if r.get("parent"):
+def parent_of(key, r, cache, known):
+    """A sub-agent's session, as (harness, id): its log names it (Claude Code, OpenCode, Codex). Where it doesn't, or that
+    session isn't `known`, a tree harness keeps a sub-agent's file in a folder named after the session's file
+    (<slug>/<session>/subagents/<agent>.jsonl, <slug>/<session>/<agent>.jsonl)."""
+    if r.get("parent") and (r["h"], r["parent"]) in known:
         return r["h"], r["parent"]
     d = os.path.dirname(key)
     for _ in range(2):
@@ -729,7 +739,7 @@ def scan(home):
                 uniq_recs[k] = (r, key)
     recs = [r for r, _ in uniq_recs.values()]
     # a sub-agent's work is its session's work too, however deep
-    parents = {(r["h"], r["id"]): parent_of(key, r, cache) for r, key in uniq_recs.values() if r["sub"]}
+    parents = {(r["h"], r["id"]): parent_of(key, r, cache, uniq_recs) for r, key in uniq_recs.values() if r["sub"]}
     subs = {}
     for r in recs:
         if r["sub"]:

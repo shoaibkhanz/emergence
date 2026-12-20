@@ -374,8 +374,35 @@ class ScanTest(unittest.TestCase):
     def test_claude_fork_with_a_fresh_total_keeps_it(self):  # started again from 0: nothing inherited to take off
         self.assertEqual(self.fork(100.0, [0.25]), 0.25)
 
+    def test_claude_fork_with_a_fresh_total_keeps_it_past_the_parents(self):  # the first total says it started again
+        self.assertEqual(self.fork(10.0, [3.0, 15.0]), 15.0)
+
     def test_claude_fork_without_its_own_total_has_no_cost(self):
         self.assertIsNone(self.fork(100.0, []))
+
+    def test_claude_forks_copy_of_a_sub_agent_is_its_parents(self):  # its records keep the parent's sessionId
+        proj = os.path.join(self.home, ".claude/projects/-slug")
+        def a(sid, mid, n):
+            return {"type": "assistant", "sessionId": sid, "timestamp": iso(T), "cwd": self.repo, "message": {
+                "id": mid, "model": "opus", "content": [], "usage": {"input_tokens": n, "output_tokens": 0}}}
+        for sid in ("a-fork", "z-parent"):  # the fork's copy is found first
+            jsonl(f"{proj}/{sid}.jsonl", [a(sid, "m-" + sid, 1)])
+            jsonl(f"{proj}/{sid}/subagents/agent-z9.jsonl", [a("z-parent", "m-sub", 500)])
+        r = self.by_id()
+        self.assertEqual(r["z-parent"]["all"]["tok"], 501)
+        self.assertNotIn("all", r["a-fork"])
+
+    def test_pi_fork_counts_only_its_own_replies(self):  # it copies its parent's entries, with their times
+        def reply(sec):
+            return {"type": "message", "id": "x", "timestamp": iso(sec), "message": {"role": "assistant", "model": "m", "content": [],
+                    "usage": {"input": 10, "output": 5, "cacheRead": 0, "cacheWrite": 0, "cost": {"total": 0.5}}}}
+        head = {"type": "session", "version": 3, "id": "pf", "timestamp": iso(T + 100), "cwd": self.repo, "parentSession": "/p.jsonl"}
+        level = {"type": "thinking_level_change", "id": "x", "timestamp": iso(T), "thinkingLevel": "high"}
+        path = os.path.join(self.home, ".pi/agent/sessions/--x--/pf.jsonl")
+        jsonl(path, [head, level, reply(T + 1), {"type": "compaction", "timestamp": iso(T + 2)}, reply(T + 101)])
+        r = scan.parse_pi(path, "pi", False)[0]
+        self.assertEqual((r["req"], r["tok"], r["cost"], r["compactions"], r["effort"]), (1, 15, 0.5, 0, "high"))
+        self.assertEqual(r["start"], (T + 100) * 1000)
 
 
 class SkillsTest(unittest.TestCase):
