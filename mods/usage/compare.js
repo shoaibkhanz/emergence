@@ -59,7 +59,7 @@ export const compare = {
     const head = (label, w) => div().w(w).flex_none().text_size(11).text_color(t.dim).child(label);
     const table = v_flex().gap(2)
       .child(h_flex().h(20).gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child("Harness · main model"))
-        .when(cols.has("runs"), (el) => el.child(head("Runs", 36))).child(head("Smooth runs", 108))
+        .when(cols.has("runs"), (el) => el.child(head("Runs", 36))).when(cols.has("smooth"), (el) => el.child(head("Smooth runs", 108)))
         .when(cols.has("held"), (el) => el.child(head("Held up", 108)))
         .when(cols.has("cost"), (el) => el.child(head(byCost ? "Cost / smooth run" : "Tokens / smooth run", 104)))
         .when(cols.has("loops"), (el) => el.child(head("Tool loops", 64))).when(cols.has("commit"), (el) => el.child(head("Led to a commit", 108))))
@@ -69,7 +69,7 @@ export const compare = {
         .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(div().size(8).rounded(4).flex_none().bg(HARNESS[x.h].color)).child(this.icon(t, x.h, 14))
           .child(div().flex_none().text_size(12).child(HARNESS[x.h].name)).child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(x.model)))
         .when(cols.has("runs"), (el) => el.child(div().w(36).flex_none().text_size(12).child(String(x.n))))
-        .child(this.ci(t, x.smooth, t.done))
+        .when(cols.has("smooth"), (el) => el.child(this.ci(t, x.smooth, t.done)))
         .when(cols.has("held"), (el) => el.child(x.lasted?.rate ? this.ci(t, x.lasted.rate, t.done)
           : div().w(108).flex_none().text_size(11).text_color(t.dim).child(x.lasted?.tested ? `${x.lasted.held} of ${x.lasted.tested}` : "–")))
         .when(cols.has("cost"), (el) => el.child(div().w(104).flex_none().text_size(12).child(xOf(x) != null ? money(xOf(x)) : "–")))

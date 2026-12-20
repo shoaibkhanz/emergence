@@ -16,16 +16,16 @@ export const asideOf = (x) => ASIDE.filter(([k]) => x[k]).map(([k, label]) => `$
 const quiet = (t, text) => div().text_size(12).text_color(t.muted).child(text);
 
 export const lasted = {
-  lastedCard(t, r) {
-    const body = r.lasted ? this.lastedBody(t, r.lasted) : quiet(t, this.lastedError ?? "Reading your repos' history. The first time can take a few minutes.");
-    return this.card(t, "Did the work last?", div().text_size(11).text_color(t.dim).child("after its project changed on 7 more days"), body, this.about(t, "lasted", r));
+  lastedCard(t, r, error) {
+    const body = r.lasted ? this.lastedBody(t, r.lasted) : quiet(t, error ? `Couldn't read your repos' history: ${error}. Rescan (↻) to try again.` : "Reading your repos' history. The first time can take a few minutes.");
+    return this.card(t, "Did the work last?", div().text_size(11).text_color(t.dim).child("after 7 days of changes"), body, this.about(t, "lasted", r));
   },
 
   lastedBody(t, x) {
     const ink = { stayed: t.done, alone: alpha(t.done, 0.45), replaced: alpha(t.muted, 0.55) };
     const aside = asideOf(x), W = this.width - 32 - 30, unit = `piece${x.tested === 1 ? "" : "s"} of work`;
     const head = x.rate
-      ? h_flex().flex_wrap().gap_x(8).gap_y(2).items_baseline().child(div().text_size(20).font_semibold().child(pct(x.rate.p))).child(div().text_size(13).child("held up"))
+      ? h_flex().flex_wrap().gap_x(8).gap_y(2).items_baseline().child(div().text_size(20).line_height("26px").font_semibold().child(pct(x.rate.p))).child(div().text_size(13).child("held up"))
         .child(quiet(t, `${x.held} of ${x.tested} tested ${unit} · likely ${pct(x.rate.lo)}–${pct(x.rate.hi)}`))
       : quiet(t, x.tested ? `${x.held} of ${x.tested} tested ${unit} held up: too few for a rate (${FEW} or more).`
         : "Nothing tested yet in this period: a project has to change on 7 more days first. Try a longer one.");

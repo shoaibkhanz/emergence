@@ -16,6 +16,7 @@ import { rhythm } from "./rhythm.js";
 import { outputTab } from "./output.js";
 import { compare } from "./compare.js";
 import { lasted } from "./lasted.js";
+import { keepOutcomes } from "./outcomes.js";
 import { skills } from "./skills.js";
 import { windowSize, zoom } from "./window-fit.js";
 
@@ -26,7 +27,6 @@ const TABS = [["overview", "Overview"], ["compare", "Compare"], ["output", "Outp
 let data = null; // shared by every copy, so reopening is instant (↻ rescans)
 let output = null; // git and gh facts for the Output tab, read after the sessions (they name the repos)
 let scanned = 0, outputAt = 0; // when the last scan (started or) finished, and the last Output read: copies share them
-let pieces = null, piecesAt = 0, judging = null; // what became of the agents' work (outcomes.py), when it was last worked out, and the run going on now
 let inflight = null; // the scan running now, shared: a copy opened meanwhile waits for it rather than starting its own
 const SLOW_MS = 5000; // a scan running past this says why (a first scan reads every session on the machine)
 
@@ -49,17 +49,12 @@ function startScan(quick) {
   }).finally(() => { scanned = Date.now(); inflight = null; });
   return { sessions, done };
 }
-// What became of the agents' work, after a scan and beside the next ones: the first run can take minutes, later ones
-// seconds, at most every 15 min on the timer. Shared by every copy, like the scan.
-function judge(quick) {
-  if (judging || (quick && Date.now() - piecesAt <= 15 * 60000)) return judging ?? Promise.resolve();
-  judging = (async () => {
-    const r = await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 900000 });
-    if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `outcomes.py exited ${r.code}`);
-    pieces = JSON.parse(r.stdout).pieces;
-  })().finally(() => { piecesAt = Date.now(); judging = null; });
-  return judging;
-}
+// What became of the agents' work: asked after a scan, beside the next ones.
+const work = keepOutcomes(async () => {
+  const r = await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 900000 });
+  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `outcomes.py exited ${r.code}`);
+  return JSON.parse(r.stdout).pieces;
+});
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 
 export default class Usage extends View {
@@ -171,7 +166,7 @@ export default class Usage extends View {
       this.busy = false;
       cx.notify();
       if (this.error) return;
-      try { await judge(quick); this.lastedError = null; } catch (e) { this.lastedError = `Couldn't read your repos' history: ${e?.message ?? e}`; }
+      await work.ask(quick);
       cx.notify();
     });
   }
@@ -284,9 +279,9 @@ export default class Usage extends View {
     // The sums run after this frame: Herdr interrupts a render after ~100 ms, and a heavy year of sessions takes
     // longer than that (async work has no limit). Until they land, the last ones show. r0 and o0 are the whole
     // period, for the chart something was picked on; r and o are what's picked (the same, with nothing picked).
-    if (this.memoKey !== key || this.memoOut !== output || this.memoPieces !== pieces) {
+    if (this.memoKey !== key || this.memoOut !== output || this.memoPieces !== work.pieces) {
       this.memoKey = key;
-      const was = (this.memoPieces = pieces);
+      const was = (this.memoPieces = work.pieces);
       const out = (this.memoOut = output);
       cx.spawn(async (cx) => {
         await cx.sleep(0);
@@ -318,7 +313,7 @@ export default class Usage extends View {
             .child(v_flex().flex_1().min_w(0).gap(12).child(this.parallel(t, r0, r)).child(lengths).child(days))
           : v_flex().gap(12).child(this.punch(t, r0, r)).child(this.parallel(t, r0, r)).child(lengths).child(days)];
       })() : [empty])
-      : [this.tiles(t, r), ...(r.tiles.sessions ? [this.lastedCard(t, r)] : []), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
+      : [this.tiles(t, r), ...(r.tiles.sessions ? [this.lastedCard(t, r, work.error)] : []), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
         ...(r.tiles.sessions ? [this.pair(this.spendCard(t, r), this.workCard(t, r)), this.tokensCard(t, r)]
         : this.sel ? [div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${this.selLabel()}. Clear it (✕, top right) to see ${p.label}.`)] : [])];
     return root.child(v_flex().id("usage-body").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar().children(view));
