@@ -246,7 +246,7 @@ describe("errors", () => {
     await open();
     const { replace } = String.prototype, names = (first) => Array.from({ length: 1001 }, (_, i) => ["?", String(i).padStart(4, "0").padEnd(i ? 250 : first, "\x01")]);
     let worked = 0;
-    String.prototype.replace = function (by, ...more) { if (by instanceof RegExp && by.source.includes("x00")) worked++; return replace.call(this, by, ...more); };
+    String.prototype.replace = function (by, ...more) { if (by instanceof RegExp && "\x00".search(by) === 0) worked++; return replace.call(this, by, ...more); };
     try {
       for (const [total, shows, works] of [[250001, 18, 0], [250000, 250000, 1000], [250001, 250000, 0], [249999, 249999, 1000]]) {
         w.git.status = () => ok(listed(...names(total - 999 * 250)));

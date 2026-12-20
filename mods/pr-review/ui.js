@@ -27,10 +27,13 @@ export const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 // every control character, the two Unicode line and paragraph separators, and the bidi controls, written out as an escape.
 const CUT = 300; // characters drawn of a subject, name or path; the rest is cut off first
 const ch = (...codes) => String.fromCharCode(...codes);
-const UNSEEN = new RegExp(`[\\x00-\\x1f\\x7f-\\x9f${ch(0x2028, 0x2029, 0x200e, 0x200f)}${ch(0x202a)}-${ch(0x202e)}${ch(0x2066)}-${ch(0x2069)}]`, "g");
-const escape = (ch) => { const json = JSON.stringify(ch).slice(1, -1); return json !== ch ? json : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`; };
-// Each escape, worked out once, as a list of files can have a lot of them.
-const ESCAPES = Object.fromEntries(Array.from({ length: 0x206a }, (_, code) => ch(code)).filter((c) => c.match(UNSEEN)).map((c) => [c, escape(c)]));
+const hex = (code) => `\\u${code.toString(16).padStart(4, "0")}`;
+const RANGES = [[0, 0x1f], [0x7f, 0x9f], [0x200e, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069]];
+const UNSEEN = new RegExp(`[${RANGES.map(([from, to]) => `${hex(from)}-${hex(to)}`).join("")}]`, "g");
+const escape = (c) => { const json = JSON.stringify(c).slice(1, -1); return json !== c ? json : hex(c.charCodeAt(0)); };
+// Each escape, worked out once, as a list of files can have a lot of them. From the ranges: looking through every
+// character for them took Herdr's engine over 60 ms on a busy Mac, and it sometimes stopped the mod as it loaded.
+const ESCAPES = Object.fromEntries(RANGES.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => ch(from + i))).map((c) => [c, escape(c)]));
 export const writtenOut = (text) => String(text ?? "").replace(UNSEEN, (c) => ESCAPES[c]); // the same, with nothing cut
 export function shown(text) {
   const s = String(text ?? "");
