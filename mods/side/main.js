@@ -18,6 +18,7 @@ import { exec, hc, run, theme, props, nextCommand, focused, panes, agents, termi
 import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, BANNER, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
 import { slotView, show as showSlot } from "./slots.js";
 import { holder } from "./keyboard.js";
+import { tried } from "./tried.js";
 
 const SUPPORTED = ["claude", "codex", "opencode", "pi", "omp"]; // harnesses with an adapter in side.py
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
@@ -66,7 +67,6 @@ function here() {
 }
 const choice = (h) => decide(h, choices(), SUPPORTED);
 
-const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
 export default class Side extends View {
   init(_props, cx) {
     const p = props() ?? {};

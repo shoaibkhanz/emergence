@@ -1,9 +1,6 @@
 // The rename dialog's checks, pure. They run on every keystroke, so they never call Git (slow over ssh): what they
 // miss, `git branch -m` refuses, and the dialog shows Git's message.
 
-// For the rename itself: Git refuses a folder that committed files made a repo (see git-read.js READ).
-export const SAFE = ["-c", "safe.bareRepository=explicit"];
-
 const BAD = /[\s~^:?*[\\]|\.\.|@\{|^\/|\/$|\/\/|\.$|\.lock$/;
 
 // Whether `name` (trimmed) can replace `old`: null, it can; "" it can't, with nothing to say (unchanged); else why not.

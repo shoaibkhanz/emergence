@@ -7,8 +7,8 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { run, props, theme, exec, notify } from "herdr";
-import { READ, headOf } from "./git-read.js";
-import { SAFE, nameProblem } from "./lib.js";
+import { READ, SAFE, headOf } from "./git-read.js";
+import { nameProblem } from "./lib.js";
 
 const base = (path) => path.split("/").filter(Boolean).at(-1) ?? path;
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";

@@ -9,12 +9,12 @@ import { exec, home, appHome, focused, spaces, theme, props, layout, run, openOv
 import { holder } from "./keyboard.js";
 import { parseFrontMatter, mergeSkills, pickPlugins, rankSkills, fileKind, parseListing, resolveLink, formatSize } from "./lib.js";
 import { windowSize, centerAt, zoom } from "./window-fit.js";
+import { tilde } from "./tilde.js";
 
 const ORDER = ["Agents", "Claude", "OpenCode", "Codex", "Project"];
 const MAX = 1048576; // readTextFile's limit
 const PICTURES = "data/skills/pictures"; // where its pictures are copied for Herdr to draw (file-image.js)
 const icon = (name) => svg(`mods/skills/${name}.svg`);
-const tilde = (p) => (p.startsWith(home()) ? `~${p.slice(home().length)}` : p);
 const stop = (_e, cx) => cx.stop_propagation();
 
 // One line per SKILL.md found under each source: label, folder as found, real folder.
@@ -246,7 +246,7 @@ export default class Skills extends View {
         .child(v_flex().flex_1().min_w(0).gap(4)
           .child(div().truncate().text_size(15).font_semibold().text_color(t.foreground).child(sel.name))
           .child(h_flex().gap(8).text_size(11).text_color(t.dim)
-            .child(div().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().child(tilde(sel.real)))
+            .child(div().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().child(tilde(sel.real, home())))
             .child(div().flex_none().child(files ? plural(files.length, "file") : "…"))))
         .child(h_flex().id("sk-open").flex_none().h(28).px(12).gap(6).items_center().rounded(6).bg(t.solid).text_color(t.solid_foreground)
           .text_size(12).cursor_pointer().hover((st) => st.opacity(0.9)).on_click((_e, cx) => { this.open(sel); cx.notify(); })
@@ -333,7 +333,7 @@ export default class Skills extends View {
         .child(h_flex().gap(6).items_center().child(key("↵")).child("open"))
         .child(h_flex().gap(6).items_center().child(key("⌘R")).child(this.loading && cache ? "rescanning…" : "rescan"))
         .child(div().flex_1())
-        .when(Boolean(cache?.repo), (el) => el.child(div().truncate().child(`+ ${tilde(cache.repo)}`))));
+        .when(Boolean(cache?.repo), (el) => el.child(div().truncate().child(`+ ${tilde(cache.repo, home())}`))));
   }
 
   // ── Window role ────────────────────────────────────────────────────────────
@@ -483,7 +483,7 @@ export default class Skills extends View {
             ? v_flex().p(12).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface)
               .when(Boolean(desc), (el) => el.child(div().text_size(13).line_height("20px").text_color(t.muted).child(desc)))
               .child(h_flex().gap(8).items_center().text_size(11).text_color(t.dim)
-                .child(div().flex_1().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().child(tilde(this.dir)))
+                .child(div().flex_1().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().child(tilde(this.dir, home())))
                 .child(div().flex_none().child(`${files.length} file${files.length === 1 ? "" : "s"}`)))
             : div().text_size(11).text_color(t.dim).child(cur))
           .child(div().text_size(13).text_color(t.foreground).child(TextView.markdown(`md-${this.dir}/${cur}`, v.text).selectable(true)

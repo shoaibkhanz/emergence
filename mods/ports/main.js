@@ -7,13 +7,14 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { exec, home, agents, terminals, panes, spaces, layout, run, theme, shared, setShared, nextCommand, focused, openOverlay } from "herdr";
+import { exec, home, agents, terminals, panes, spaces, layout, run, theme, shared, setShared, nextCommand, openOverlay } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { cleanTitle, taskOf } from "./task.js"; // shared/task.js
 import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, cardHeight, isLocal, rootOf, CARD, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
 import { zoom } from "./window-fit.js";
+import { back } from "./back.js";
 
 const POLL_MS = 5000;
 const FOCUS_CHECK_MS = 250;
@@ -35,12 +36,6 @@ function find(node, id) {
 }
 
 const isOff = () => Boolean(shared("sidebar.off")?.ports); // Emergence settings
-
-// Back to the pane the keyboard came from (as inbox's back).
-function back() {
-  const f = focused();
-  if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
-}
 
 const NOBODY = { program: null, task: "", status: null, address: null, sub: false, probable: false, agent: false, tab: null, folder: null, branch: null };
 

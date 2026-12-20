@@ -42,21 +42,6 @@ export function plan(items, ticked, counts, only, branches, force) {
   };
 }
 
-// `git symbolic-ref -q HEAD`'s answer -> { known, branch }, as Spaces' (spaces-plus lib headOf; a test keeps them equal).
-export function headOf(r) {
-  const branch = r.code === 0 ? /^refs\/heads\/([^\0-\x20\x7f]+)\n?$/.exec(r.stdout)?.[1] ?? null : null;
-  return { known: branch !== null || (r.code === 1 && r.stdout === "" && r.stderr === ""), branch };
-}
-
-// Spaces' git question for commits only on a worktree's branch (spaces-plus lib onlyHereArgs; a test keeps them equal).
-export const onlyHereArgs = (branch) => ["rev-list", "--count", "HEAD", "--not", "--remotes", ...(branch ? [`--exclude=${branch}`] : []), "--branches"];
-
-// Its answer -> how many commits; null: couldn't check, never 0. As Spaces'.
-export function onlyHereCount(r) {
-  const n = r.code === 0 && /^\d+\n?$/.test(r.stdout) ? Number(r.stdout) : null;
-  return Number.isSafeInteger(n) ? n : null;
-}
-
 // A row's commits mark: its words and tooltip for that count (Spaces' keptNote's words, unless a branch has them), or
 // null with none or not finished. `branch`: null when detached.
 export function commitsMark(n, branch) {

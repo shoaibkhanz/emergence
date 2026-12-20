@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseWorktrees } from "./git-read.js";
-import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, onlyHereArgs, keptNote, removes, branchNote, matchSpaces, isMatch, hoverKey, isOutside, hasRoom, agentIn } from "./lib.js";
+import { parseTrack,mergedBranches, addWorktrees, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, sweepItems, sweepReport, keptNote, removes, branchNote, matchSpaces, isMatch, hoverKey, isOutside, hasRoom, agentIn } from "./lib.js";
 import { headOf } from "./git-read.js";
 
 const PORCELAIN = ["worktree /r", "HEAD a", "branch refs/heads/main", "",
@@ -202,11 +202,6 @@ test("sweepReport: what went, what was skipped because it could lose work, what 
   expect(sweepReport(["a"], ["c", "d"], [])).toEqual({ title: "Deleted 1 worktree", body: "Skipped 2 that could lose work: c, d.", level: "warning" });
   expect(sweepReport([], ["c"], [])).toEqual({ title: "No worktrees deleted", body: "Skipped 1 that could lose work: c.", level: "warning" });
   expect(sweepReport([], [], [["e", "fatal: locked"]])).toEqual({ title: "No worktrees deleted", body: "Couldn't delete e: fatal: locked.", level: "error" });
-});
-
-test("onlyHereArgs: commits on HEAD that no remote and no other local branch has (git's --exclude takes the bare name)", () => {
-  expect(onlyHereArgs("feat/x")).toEqual(["rev-list", "--count", "HEAD", "--not", "--remotes", "--exclude=feat/x", "--branches"]);
-  expect(onlyHereArgs(null)).toEqual(["rev-list", "--count", "HEAD", "--not", "--remotes", "--branches"]);
 });
 
 test("keptNote: the amber line saying where a clean worktree's unshared commits stay", () => {

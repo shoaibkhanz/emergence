@@ -434,7 +434,7 @@ safe.**
 ### What delete and archive say about commits
 
 - **The branch:** before its other checks, Spaces reads it from the folder it will act on (`git symbolic-ref -q
-  HEAD`; `headOf` in lib.js). It never uses the row's, which can be old, or come from another folder: a committed Git
+  HEAD`; `headOf` in shared/git-read.js). It never uses the row's, which can be old, or come from another folder: a committed Git
   folder whose config acts on the worktree around it names its own. Exit 0 and one `refs/heads/<name>` line is a
   branch. Exit 1 with nothing printed is detached: "It isn't on a branch.", and commits that are on no branch or
   remote get their own warning. Anything else is unknown: nothing is said about a branch, the commits check doesn't
@@ -442,13 +442,12 @@ safe.**
   name, also in errors and notices. A greyed row keeps its label. If two are asked for at once, an older one that
   finishes later doesn't replace a newer one's dialog.
 - **A "commits only here" check that fails never counts as 0.** Git must exit with 0 and print only digits, then at
-  most one newline (`onlyHereCount` in each mod's lib.js). Anything else, such as a `\r\n` ending, is "Couldn't check for commits that are only here.".
+  most one newline (`onlyHereCount` in shared/git-read.js). Anything else, such as a `\r\n` ending, is "Couldn't check for commits that are only here.".
 - **A branch "stays" only if it was just read and its commits check gave a number.** HEAD can name a branch that
   doesn't exist: after `git switch --orphan`, or when the branch was deleted. Its commits can then be on no branch,
   even if it looks like a worktree with no commits. The check fails there, so the dialog says that it couldn't check,
   and nothing about the branch. Before a check finishes, or if it fails, neither dialog says that a branch stays.
-- **The bulk delete** also reads each worktree's branch first, with the same rule (its own `headOf`; a test keeps the
-  two the same). The branch in Spaces' list can be old, so only the row's name uses it, and that can differ from the
+- **The bulk delete** also reads each worktree's branch first, with the same rule (the same `headOf`). The branch in Spaces' list can be old, so only the row's name uses it, and that can differ from the
   branch in its tooltip, which is the one just read. When the branch is unknown, the commits check doesn't run, its
   commits count as not checked, and nothing says that branches stay.
 - **A row in the bulk delete** shows its changes, its commits, or both, such as "1 change · 1 on no branch". Its

@@ -17,15 +17,16 @@ import { previewOf } from "./preview.js";
 import { readCommits, matchCommits, windowed, LIMIT } from "./commits.js";
 import { wordsOf } from "./fuzzy.js";
 import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
-import { READ } from "./git-read.js";
+import { READ, SAFE } from "./git-read.js";
 import { commitWebUrl } from "./web-url.js";
 import { DIR as drawingsDir, WANT, wantRecord } from "./handoff.js";
 import { fitWindow } from "./window-fit.js";
 import { parseIndex, prepDrawings, matchDrawings, pngOf, pngSize, pictureFit, toRead, drawingOf, withFolder } from "./drawings.js";
 import { LIST, listed, eachAtMost } from "./drawing-files.js";
 import { showInPanel, openWindow } from "./open.js";
+import { tried } from "./tried.js";
+import { tilde } from "./tilde.js";
 
-const tilde = (p) => (p && home() && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p ?? "");
 const ago = (ms) => {
   const s = Math.max(0, (Date.now() - ms) / 1000);
   return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
@@ -70,7 +71,7 @@ async function worktrees() {
       // The option stops Git using a folder that a repo's ordinary files also make a Git folder: its author's config
       // could name a download program, which this would run. Git older than 2.38 isn't protected. Its cost: from inside
       // a real bare repo Git refuses too, so its worktrees stay listed, but with no dates (0), not newest first.
-      git(cwd, machine, "-c", "safe.bareRepository=explicit", "for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads")]);
+      git(cwd, machine, ...SAFE, "for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads")]);
     if (list.code !== 0) return [];
     const when = new Map((refs.stdout ?? "").trim().split("\n").map((l) => l.split("\t")).map(([b, at]) => [b, Number(at) * 1000 || 0]));
     const out = [];
@@ -87,7 +88,6 @@ async function worktrees() {
   return lists.flat().sort((a, b) => b.at - a.at);
 }
 
-const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
 export default class Jump extends View {
   init(_props, cx) {
     this.input = InputState.new({ placeholder: "Jump to a space, session or branch…" });
@@ -442,9 +442,9 @@ export default class Jump extends View {
       if (r.kind === "more") return line(r, on, null, `${r.count} worktrees not open`, [], null, on ? dim("↵ show them") : null);
       if (r.kind === "new") return line(r, on, div().text_size(14).text_color(t.accent).child("+"), r.branch ? "New worktree" : "New worktree…", [r.branch, `from ${r.repo}`], null, null); // …: Herdr asks its name
       if (r.kind === "wt") return line(r, on, svg("mods/agent-graph/branch.svg").size(14).text_color(t.muted), r.branch ?? "(detached)",
-        [r.repo !== r.branch ? r.repo : null], tilde(r.path), dim(on ? "↵ open as space" : r.at > 0 ? `committed ${ago(r.at)}` : "not open"));
+        [r.repo !== r.branch ? r.repo : null], tilde(r.path, home()), dim(on ? "↵ open as space" : r.at > 0 ? `committed ${ago(r.at)}` : "not open"));
       if (r.kind === "tab") return line(r, on, mark(r.program), r.tb.name, [r.recent && r.s.name !== r.tb.name ? r.s.name : null, r.branch !== r.tb.name ? r.branch : null],
-        r.on || tilde(r.cwd), state(r));
+        r.on || tilde(r.cwd, home()), state(r));
       const s = r.tab; // a space: one session's row, or the heading over its sessions
       return line(r, on, s ? mark(s.program) : svg(r.wt && !r.wt.main ? "mods/agent-graph/branch.svg" : "mods/workspace-chrome/folder.svg").size(13).text_color(t.dim),
         r.s.name, [r.wt?.branch, r.s.machine], s ? s.on || "" : "", s ? state(s) : r.here ? dim("you're here") : null);
@@ -481,7 +481,7 @@ export default class Jump extends View {
 
   // The pane beside the list (preview.js): the highlighted row's title, a few lines, and what ↵ does.
   preview(t, r, real, room = { width: Infinity, height: Infinity }) {
-    const p = previewOf(r, { ago, tilde }), fit = real ? pictureFit(real, { width: Math.min(REAL_W, room.width), height: Math.min(REAL_H, room.height) }) : null;
+    const p = previewOf(r, { ago, tilde: (p) => tilde(p, home()) }), fit = real ? pictureFit(real, { width: Math.min(REAL_W, room.width), height: Math.min(REAL_H, room.height) }) : null;
     return v_flex().id("jump-preview").flex_1().min_w(0).h_full().mt(6).p(12).gap(6).rounded(8).border_1().border_color(t.border)
       .when(Boolean(p), (x) => x
         .when(Boolean(real), (x) => x.child(image(real.file).w(fit.width).h(fit.height).flex_none()))
