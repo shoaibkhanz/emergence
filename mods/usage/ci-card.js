@@ -13,7 +13,7 @@ export const ciCard = {
   ciCard(t, r, asked, error) {
     const body = r.ci ? this.ciBody(t, r.ci, asked, error)
       : quiet(t, error ? `Couldn't work out CI: ${error}. Rescan (↻) to try again.` : "Asking GitHub about your agents' pull requests.");
-    return this.card(t, "Did CI pass first time?", div().text_size(11).text_color(t.dim).child("pull requests agents opened"), body, this.about(t, "ci", r));
+    return this.card(t, "Did CI pass first time?", div().text_size(11).text_color(t.dim).child("agents' pull requests"), body, this.about(t, "ci", r));
   },
 
   ciBody(t, x, asked, error) {
