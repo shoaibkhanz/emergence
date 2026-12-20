@@ -432,7 +432,8 @@ A commit proves nothing by itself, and neither does a quiet week: a project nobo
   logs (a copied session) is the older one's.
 - **Found** means by SHA, or by the same subject on main with an author time from 10 s before the command to 15 min
   after, when only one fits. A found commit that isn't on main stands for its rebased copy there when subject, author
-  time and patch-id all agree. Never guessed beyond that.
+  time and patch-id all agree. A removed folder whose repo isn't known is given the one repo where a commit made there
+  agrees in short SHA, subject and time. Never guessed beyond that.
 - **Main** is the remote's default branch or the local one of that name, whichever holds the other; the local one when
   they split. Work **lands** when main first holds the last of its commits.
 - **The clock** is days (this computer's calendar) after the landing day on which main changed a code file, by anyone:

@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import mainline
 import scan
+from pin import SHORT
 
 VERSION = 1
 DAY = 86400
@@ -66,6 +67,11 @@ def runs(cache):
     return [(k, made(calls[k])) for k in sorted(calls, key=lambda k: (recs[k]["start"], k))]
 
 
+def near(main, c):
+    """[(author time, sha)] on main with the recorded subject, from about when the command ran."""
+    return [x for x in main.alike.get(c.get("s"), ()) if NEAR[0] <= x[0] - c["t"] <= NEAR[1]]
+
+
 class Finder:
     """Where each recorded commit is: {"repo", "sha", "t", "on": its sha on main or None}, or no "sha" when not found."""
 
@@ -87,6 +93,17 @@ class Finder:
                     self.mains[repo], self.have[repo] = got
                 else:
                     self.failed.add(repo)
+        self.repos = {**repos, **self.placed(commits)}
+
+    def placed(self, commits):
+        """{folder: repo} for folders whose repo isn't known (a removed worktree), from what was committed there: a short
+        sha, subject and time that all agree with one commit, in one repo only."""
+        fits = {}
+        for c in commits:
+            if not self.repos.get(c.get("dir")) and SHORT.fullmatch(c.get("sha") or ""):
+                fits.setdefault(c.get("dir"), set()).update(
+                    r for r, main in self.mains.items() if any(s.startswith(c["sha"].lower()) for _, s in near(main, c)))
+        return {folder: next(iter(rs)) for folder, rs in fits.items() if len(rs) == 1}
 
     def find(self, c):
         repo, sha = self.repos.get(c.get("dir")), c.get("sha")
@@ -95,7 +112,7 @@ class Finder:
             if sha in self.have.get(r, ()):
                 return {**at, "repo": r, "sha": sha, "t": self.have[r][sha][0], "on": self.on_main(r, sha)}
         main = self.mains.get(repo)
-        close = [x for x in main.alike.get(c.get("s"), ()) if NEAR[0] <= x[0] - c["t"] <= NEAR[1]] if main else []
+        close = near(main, c) if main else []
         return {**at, "sha": close[0][1], "t": close[0][0], "on": close[0][1]} if len(close) == 1 else at
 
     def on_main(self, repo, sha):
