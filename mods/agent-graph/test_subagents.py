@@ -788,6 +788,25 @@ class PriceTest(unittest.TestCase):
         self.assertAlmostEqual(c({"input_tokens": M}, "claude-sonnet-4-6-20260101"), 3)
         self.assertIsNone(c({"input_tokens": M}, "gpt-9"))
 
+    def test_haiku_costs_more_past_100k_tokens_of_prompt(self):  # every kind of input counts; a request priced alone
+        c = lambda u: claude.claude_cost("claude-haiku-5-5", u) * 1e6
+        self.assertAlmostEqual(c({"input_tokens": 100_000, "output_tokens": 1000}), 100_000 * 0.10 + 1000 * 0.50)
+        self.assertAlmostEqual(c({"input_tokens": 1, "cache_read_input_tokens": 90_000, "output_tokens": 1000,
+                                  "cache_creation_input_tokens": 10_000}),
+                               0.50 + 90_000 * 0.05 + 10_000 * 0.625 + 1000 * 2.50)
+
+    def test_us_only_inference_and_web_searches_cost_extra(self):
+        c = lambda u, m="claude-opus-5-5": claude.claude_cost(m, {"input_tokens": 1_000_000, **u})
+        self.assertAlmostEqual(c({"inference_geo": "us"}), 4.4)
+        self.assertAlmostEqual(c({"inference_geo": "global"}), 4)
+        self.assertAlmostEqual(c({"server_tool_use": {"web_search_requests": 3}}), 4.03)  # $10 per 1,000
+        self.assertAlmostEqual(c({"inference_geo": "us", "server_tool_use": {"web_search_requests": 3}}), 4.43)
+        self.assertAlmostEqual(c({"server_tool_use": None}), 4)
+
+    def test_models_still_sold_have_a_price(self):
+        self.assertEqual(claude.price("claude-opus-4-5-20251101"), (5, 25, 0.1))
+        self.assertEqual(claude.price("claude-mythos-5"), (10, 50, 0.1))
+
 
 class OmpTest(Base):
     def test_task_files_running_finished_nested(self):

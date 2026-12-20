@@ -369,14 +369,15 @@ names a `session_id` and no exit is running until a CommandExecution with that `
 rollout keeps only labels and times; its window reads the command and the last output Codex read from the rollout,
 since Codex keeps no output file). pi has no background shells. Edited = Edit/Write paths plus the files a
 Bash call changed (`bashEditDiff`), omp's edit/write paths; uncommitted from `git --no-optional-locks -c safe.bareRepository=explicit status --porcelain -z` (no index.lock while agents commit; the option: "A repo's committed Git folder" below). Each log
-is read from a byte offset kept in `data/agent-graph/subagents-3.json`, with its totals; a first read takes the
+is read from a byte offset kept in `data/agent-graph/subagents-4.json`, with its totals; a first read takes the
 whole log, skipping lines that hold nothing it counts (an agent's own transcript: only usage lines before its last
 8 MiB), and a finished sub-agent's entry drops the ids it deduplicated by. Metrics: Claude counts `tool_use`
 parts by call id and usage once per `message.id` (a message is written once per content block, and may repeat far
 down the log; `api-request-blob` lines repeat calls and are skipped), including the advisor's requests in
 `usage.iterations`; an agent's own transcript counts only its session's records (a resume copies the earlier
 session's in). Cost = tokens at the Claude API list prices in `PRICES` (one table, dated, longest model-id prefix;
-cache writes x1.25 for 5 min, x2 for 1 h, `speed: "fast"` x2); `<synthetic>` costs nothing. "api" when the agent's
+cache writes x1.25 for 5 min, x2 for 1 h, `speed: "fast"` x2, `inference_geo: "us"` x1.1, a web
+search $0.01, Haiku 5.5's dearer price past a 100k prompt); `<synthetic>` costs nothing. "api" when the agent's
 environment (`ps eww`) holds an ANTHROPIC_API_KEY whose last 20 characters are in `~/.claude.json`
 `customApiKeyResponses.approved`, else "estimate". omp: `usage.cost.total` as recorded, `toolCall` parts. Checked
 against Claude Code's own `cost-state` on this machine: within about 1% of a $1,092 session (its sub-agents

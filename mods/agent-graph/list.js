@@ -9,7 +9,7 @@ import { ctxDots } from "./ctx-dots.js";
 const MAX_FILES = 8; // a selected sub-agent's edited files listed under its row
 const WORD = { blocked: "Blocked", done: "Done", working: "Working", idle: "Idle" };
 const ICON = (f) => `mods/agent-graph/${f}.svg`;
-const ESTIMATE = "≈ at API prices (subscription)";
+const ESTIMATE = "≈ its tokens at API prices; not a bill on a subscription";
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 
 export function list(t, tree) {

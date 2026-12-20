@@ -313,7 +313,7 @@ export const conflictsOf = (ov, mine) => [...ov.values()].filter((o) => o.who.so
 // ---- Metrics: tool calls and cost, summed up the tree, and folding ----
 
 // subagents.py's {tools, tokens, cost, costKind} -> a total that adds up: cost sums what has a price; unpriced: some
-// tokens had none (the sum is then a floor); estimate: some of it is Claude at API prices on a subscription.
+// tokens had none (the sum is then a floor); estimate: some of it is Claude at API prices with no API key seen.
 export const own = (x) => ({ tools: x?.tools ?? 0, tokens: x?.tokens ?? 0, cost: x?.cost ?? 0,
   unpriced: x?.cost == null && (x?.tokens ?? 0) > 0, estimate: x?.costKind === "estimate", agents: 0, subs: 0, shells: 0 });
 const NONE = own(null);
@@ -418,8 +418,9 @@ export function took(ms) {
 
 // "opus-5-5" from "claude-opus-5-5" or omp's "anthropic/claude-opus-5-5".
 export const modelName = (m) => m?.replace(/^.*\//, "").replace(/^claude-/, "").replace(/:[a-z]+$/, "") || null; // pi: model:thinking
-// What a cost tile's figure is: an estimate, an API key's bill, or the figure its agent recorded (omp, pi).
-export const costNote = (m, d) => (m.estimate ? "at API prices" : d.costKind === "api" ? "API key" : d.costKind === "recorded" ? "its agent's own figure" : "");
+// What a cost tile's figure is: at API prices (our estimate, or what omp and pi record, on a subscription too), or an
+// API key's bill.
+export const costNote = (m, d) => (m.estimate || d.costKind === "recorded" ? "at API prices" : d.costKind === "api" ? "API key" : "");
 
 // ---- A sub-agent's steps (its tool calls, the dialog's Steps tab) ----
 // A step's kind (read, edit, run, search, web, agent, other) comes with it: each harness's adapter knows its own tools.
