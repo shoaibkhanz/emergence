@@ -58,7 +58,7 @@ export const INFO = {
     notes: [PAID, "Only sessions with a recorded cost count: Codex has none, so its $ columns stay empty, and OpenCode often has none."],
   }),
   skills: () => ({
-    title: "Which skills do well",
+    title: "Skills compared",
     means: "Sessions that used a skill against the same tools' sessions that didn't. A link between the two, not proof the skill did it.",
     formula: ["Commits and cost = median per session", "Cost per commit = spend ÷ commits", "Smooth runs = smooth ÷ sessions"],
     notes: [`Fewer than ${FEW} sessions are dimmed: too few to tell. A session that used several skills counts for each.`,

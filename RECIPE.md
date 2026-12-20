@@ -471,7 +471,7 @@ its card together.
     `charts.js` draws them with `PathBuilder` and `window.paint_path`: stacked areas in a vertical gradient of each
     harness's colour, its top line only where the layer is more than a sliver, and radars. The geometry (monotone
     curves, stacking, radar points) is pure, in `geom.js` (tested).
-    - **Skills:** which skills do well. A skill counts when Claude Code calls its Skill tool, or another harness's
+    - **Skills:** skills compared. A skill counts when Claude Code calls its Skill tool, or another harness's
       agent reads its `SKILL.md` (a listing in a prompt, a glob or a write doesn't; a plugin prefix is dropped; `scan.py`
       records `skills` per session). Tiles: sessions with a skill, skills used, median cost with and without one,
       categories. A table per skill, or per category (Code review, Planning and design, Testing and debugging, Writing

@@ -181,7 +181,7 @@ export default class Usage extends View {
         .child(div().flex_none().text_size(13).font_semibold().child("Usage"))
         .child(this.segmented(t, "range", RANGES, this.range, (v) => { this.range = v; this.picking = false; this.setSel(null); localStorage.setItem("range", String(v)); }))
         .child(div().flex_1())
-        .when(Boolean(data), (el) => el.child(div().flex_none().max_w(260).truncate().text_size(11).text_color(this.error ? t.blocked : t.dim)
+        .when(Boolean(data) && (this.width >= 440 || this.error), (el) => el.child(div().min_w(0).max_w(260).truncate().text_size(11).text_color(this.error ? t.blocked : t.dim)
           .child(this.busy ? "scanning…" : this.error ? `rescan failed: ${this.error}` : `scanned ${ago(data.scanned_at)}`)))
         .child(button("usage-refresh", "Rescan the session logs", svg("mods/agent-graph/refresh.svg").size(13), (_e, cx) => { this.scan(cx); cx.notify(); }))
         .when(this.panel, (el) => el.child(button("usage-expand", "Open large", svg("mods/agent-graph/expand.svg").size(13), () => run("mod.open", { name: "usage" }))))
@@ -190,7 +190,7 @@ export default class Usage extends View {
       .when(this.range === "custom", (el) => el.child(h_flex().px(14).pb(10).gap(8).items_center().text_size(12).text_color(t.muted)
         .child("From").child(field(this.fromInput)).child("to").child(field(this.toInput))
         .child(div().text_size(11).text_color(t.dim).child(`${p.days} day${p.days === 1 ? "" : "s"}, both dates included · or click two days on the calendar`))))
-      .when(present.length > 0, (el) => el.child(h_flex().px(14).pb(10).gap(6).items_center().children(present.map((h) => {
+      .when(present.length > 0, (el) => el.child(h_flex().flex_wrap().px(14).pb(10).gap(6).items_center().children(present.map((h) => {
         const on = !this.off.has(h);
         return h_flex().id(`harness-${h}`).h(24).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer()
           .border(1).border_color(on ? alpha(HARNESS[h].color, 0.5) : t.border).when(on, (el) => el.bg(alpha(HARNESS[h].color, 0.1)))
@@ -200,7 +200,7 @@ export default class Usage extends View {
           .child(div().text_size(11).text_color(t.dim).child(String(counts[h] ?? 0)));
       }))))
       // The views, one at a time, so none needs scrolling; then what's picked, if anything (click to clear).
-      .child(h_flex().h(36).px(14).gap(18).items_end().children(TABS.map(([id, label]) => {
+      .child(h_flex().h(36).px(14).gap(this.width < 420 ? 10 : 18).items_end().children(TABS.map(([id, label]) => {
         const on = this.tab === id;
         return div().id(`tab-${id}`).h(36).flex().flex_none().items_center().text_size(13).cursor_pointer()
           .text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_medium().border_b(2).border_color(t.accent))

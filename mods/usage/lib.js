@@ -281,7 +281,7 @@ export function tabAfter(tabs, cur, key, typing) {
   return tabs[(i + (key === "right" ? 1 : tabs.length - 1)) % tabs.length][0];
 }
 
-// ---- Skills: which do well ----
+// ---- Skills, compared ----
 
 // A skill's category, from how a word of its name starts (words split at - _ :; the first category that matches), so
 // "writing-plans" is planning but "clear-explanations" isn't. The person may regroup later.
