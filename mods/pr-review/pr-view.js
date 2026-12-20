@@ -25,7 +25,7 @@ function headerFit(s, d, pr, room, texts) {
   const top = textW(`#${s.entry}`, 13) + 8 + TITLE_FLOOR + 8 + CHIP + health.reduce((n, h) => n + 8 + 16 + textW(h.words, 12), 0);
   return { health: top <= col, line: Math.max(...texts.filter(Boolean).map(pillW)) <= col - 16 - author };
 }
-const LINE = "28px"; // the height of the counts' buttons, so of a line of the PR header's second row
+const LINE = 28; // a line of the PR header's second row: every button and count in it, so the text beside them lines up
 const RAIL_ROOM = 280 + 260 + 500; // the list, the file tree and a readable diff
 const NOT_HERE = "This branch isn't on this computer.", BEHIND = "This branch here is behind the pull request. Fetch it to see the newest commit.";
 
@@ -112,8 +112,8 @@ export const prView = {
       d.talk && `${d.talk.length - 1} comments`, d.commits?.length && `${d.commits.length} commits`]);
     const short = fit ? !fit.line : compact;
     const stats = [
-      files.length > 0 && this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0)),
-      files.length > 0 && h_flex().id("files-toggle").h(28).px(8).gap(4).flex_none().items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.muted)
+      files.length > 0 && this.counts(t, files.reduce((a, f) => a + f.additions, 0), files.reduce((a, f) => a + f.deletions, 0)).h(LINE),
+      files.length > 0 && h_flex().id("files-toggle").h(LINE).px(8).gap(4).flex_none().items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.muted)
         .hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip(`${short ? `${nFiles}: ` : ""}${treeOn ? (short ? "hide" : "Hide") : (short ? "show" : "Show")} the file tree`)
         .on_click((_e, cx) => { if (side) this.filesOpen = !treeOn; else d.view = treeOn ? "diff" : "files"; cx.notify(); })
         .child(icon(treeOn ? "chevron-down" : "chevron-right").size(14))
@@ -162,7 +162,6 @@ export const prView = {
   // title shrinks. Then its branches, author, Compare branches, Show in Git log and the counts (stats): the branches
   // shrink first, then the buttons and counts go under each other, whole, and the header grows. fit (headerFit) says
   // which keep their words; the others draw icons, their words in their tooltips.
-  // The first two are as high as the counts' buttons (LINE), so they keep to the first line.
   prTop(t, s, { d, pr, title, sub, fit, railBtn, stats }) {
     return h_flex().min_h(56).py(4).flex_none().pl(8).pr(16).gap(12).items_center().border_b(1).border_color(t.border)
       .child(railBtn)
@@ -172,10 +171,10 @@ export const prView = {
           .child(div().min_w(0).truncate().text_size(15).font_semibold().child(title))
           .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, !fit.health).map((h) => h.flex_none()))))
         .child(h_flex().gap(8).items_start().text_size(12).text_color(t.muted)
-          .child(div().min_w(0).flex_shrink(10000).truncate().line_height(LINE).text_size(11).text_color(t.dim).child(sub))
-          .when(Boolean(pr), (el) => el.child(div().flex_none().line_height(LINE).child(`${shown(pr.author?.login)} · ${ago(pr.updatedAt)}`))
+          .child(div().min_w(0).flex_shrink(10000).truncate().line_height(`${LINE}px`).text_size(11).text_color(t.dim).child(sub))
+          .when(Boolean(pr), (el) => el.child(div().flex_none().line_height(`${LINE}px`).child(`${shown(pr.author?.login)} · ${ago(pr.updatedAt)}`))
             .child(h_flex().min_w(0).flex_wrap().gap_x(8).gap_y(4).items_center()
-              .child(h_flex().id("pr-compare").h(22).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
+              .child(h_flex().id("pr-compare").h(LINE).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
                 .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
                 .tooltip(`Open ${shown(pr.headRefName)} against ${shown(pr.baseRefName)} in Compare branches, to swap them or pick another base`)
                 .on_click((_e, cx) => this.comparePR(s, pr, cx))
@@ -190,7 +189,7 @@ export const prView = {
   logShows(s, pr) { return pr.isCrossRepository !== false || Boolean(s.here?.names.has(pr.headRefName)); },
 
   logBtn(t, s, pr, compact) {
-    return h_flex().id("pr-log").h(22).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
+    return h_flex().id("pr-log").h(LINE).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
       .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
       .tooltip(`Show ${shown(pr.headRefName)} in the Git log, at the PR's head commit`)
       .on_click((_e, cx) => { this.showInLog(s, pr, cx); cx.notify(); })

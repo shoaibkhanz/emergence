@@ -472,8 +472,10 @@ test("a PR's header: the branches and the author keep to the buttons' first line
   await press(...OPEN);
   const second = inside(inside(inside(rest(view.render(cx)))[0])[1])[1], [branches, author, buttons] = inside(second);
   expect([calls(second, "items_start").length, calls(second, "items_center").length]).toEqual([1, 0]);
-  const tallest = Math.max(...inside(buttons).map((el) => el.calls.find(([k]) => k === "h")?.[1] ?? 0)); // the first line's height
-  for (const el of [branches, author]) expect(el.calls.find(([k]) => k === "line_height")?.[1]).toBe(`${tallest}px`);
+  // Every button and count has the one height, so the first line has it whichever of them wrap.
+  const heights = new Set(inside(buttons).map((el) => el.calls.findLast(([k]) => k === "h")?.[1]));
+  expect([...heights]).toEqual([28]);
+  for (const el of [branches, author]) expect(el.calls.find(([k]) => k === "line_height")?.[1]).toBe("28px");
 });
 
 // The PR header's room is the panel less the 281 px list beside it. The toggles and Compare branches keep their words
