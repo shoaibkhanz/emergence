@@ -2,8 +2,7 @@
 
 `python3 context.py --json '{"harness", "pid", "cwd"}'` prints one line: {harness, model, name, effort, used, point,
 window, estimate, source, set_by} or {harness, error}. Claude Code, omp, Codex and pi (set_by: Claude Code and omp
-only). The session is found exactly or not at all: Claude Code's by ~/.claude/sessions/<pid>.json, omp's and pi's by
-side's adapters (mods/side), and Codex's by the rollout its process holds open. Its file is read backwards from the
+only). The session is found exactly or not at all: by side's adapters (mods/side). Its file is read backwards from the
 end, at most LIMIT bytes. From it, the settings files and the agent's own environment (one variable, ENV_KEY) only
 numbers, the model id and name, the effort and the deciding key's name leave this file.
 `--sessions '[{address, harness, session, cwd, pid}]'`: the same for the Agents list (agent-graph), by the sessions its
@@ -22,6 +21,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "side"))
 import side  # noqa: E402
+from adapters import claude  # noqa: E402 (side's)
 
 CHUNK = 256 << 10
 LIMIT = 4 << 20  # the last usage record has been seen 380 KB from the end; single lines run past 1 MB
@@ -34,7 +34,6 @@ KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"comp
 PI_RESERVE = 16384  # pi's default compaction.reserveTokens
 SETTINGS_MAX = 1 << 20  # a settings file is read this far at most: a project's could be anything
 SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude Code session id: a path part, never a path
-JOB_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")  # a background job's (its form isn't documented): only ever compared
 
 
 def backwards(path: str, chunk: int = CHUNK, limit: int = LIMIT):
@@ -317,36 +316,6 @@ def codex_point(home: str, cwd, window) -> tuple:
     return min(limit, cap), f"model_auto_compact_token_limit {limit // 1000}k" + (", capped at 90% of the window" if limit > cap else "")
 
 
-def codex_main(path: str) -> bool:
-    """Whether a rollout is a top-level session: its session_meta's source names no sub-agent."""
-    try:
-        with open(path, "rb") as f:
-            o = json.loads(f.readline())
-    except (OSError, ValueError):
-        return False
-    source = _dict(o, "payload").get("source") if isinstance(o, dict) else None
-    return not (isinstance(source, dict) and "subagent" in source)
-
-
-def codex_locate(req: dict, env) -> dict:
-    """The rollout file a Codex in this pane holds open, past its sub-agents' (side has no Codex adapter yet). lsof is
-    asked only about processes an argument of which names codex: lsof -p fails whole when one pid has exited."""
-    if not req.get("pid"):
-        return {"error": {"code": "not-found", "message": "no process for this pane"}}
-    pids = ",".join(str(p.pid) for p in env.procs(int(req["pid"])) if any("codex" in os.path.basename(a) for a in p.args))
-    code, out = env.run(["lsof", "-nP", "-Fn", "-p", pids]) if pids else (1, "")
-    if code != 0:
-        return {"error": {"code": "not-found", "message": "couldn't list the files open in this pane"}}
-    root = os.path.realpath(os.path.join(env.home, ".codex", "sessions")) + os.sep
-    files = [line[1:] for line in out.splitlines() if line.startswith("n") and os.path.basename(line).startswith("rollout-")
-             and line.endswith(".jsonl") and os.path.realpath(line[1:]).startswith(root)]
-    mains = sorted(set(f for f in files if codex_main(f)))
-    if len(mains) != 1:
-        return {"error": {"code": "not-found", "message": "several Codex sessions open in this pane" if mains else
-                          "no Codex session file open in this pane"}}
-    return {"session": {"harness": "codex", "file": mains[0]}, "confidence": "exact", "why": "held open by its process"}
-
-
 def pi_models() -> str | None:
     """pi-ai's generated model list for the pi on PATH: the copy pi loads, its own node_modules first."""
     pi = shutil.which("pi")
@@ -402,30 +371,10 @@ def pi_point(home: str, cwd, window) -> tuple:
     return window - PI_RESERVE, f"pi's default, {PI_RESERVE // 1000}k below the window"
 
 
-def background_session(job, env) -> tuple | None:
-    """(sessionId, pid) of the background session that has this job (a record's parkedJobId), else None: only one
-    running "bg" record with that jobId, under its own pid. Claude Code's own fields, undocumented; agent-graph's
-    adapters/claude.py reads them the same way."""
-    if not isinstance(job, str) or not JOB_ID.fullmatch(job):
-        return None
-    found = [(f, r) for f in glob.glob(os.path.join(env.home, ".claude", "sessions", "*.json"))
-             if (r := _json(f)).get("kind") == "bg" and r.get("jobId") == job]
-    if len(found) != 1:
-        return None
-    f, r = found[0]
-    pid, sid = r.get("pid"), r.get("sessionId")
-    good = type(pid) is int and os.path.basename(f) == f"{pid}.json" and isinstance(sid, str) and SESSION_ID.match(sid)
-    return (sid, pid) if good and any(p.pid == pid for p in env.procs(pid)) else None
-
-
 def claude_owner(pid, env) -> tuple:
-    """(session id, the pid it belongs to) the Claude Code under this pid shows: the background session it's parked on,
-    else its own (~/.claude/sessions/<pid>.json); (None, None) without one."""
-    for p in env.procs(int(pid)):
-        own = _json(os.path.join(env.home, ".claude", "sessions", f"{p.pid}.json"))
-        if own:
-            return background_session(own.get("parkedJobId"), env) or (own.get("sessionId"), p.pid)
-    return None, None
+    """(session id, the pid it belongs to) the Claude Code under this pid shows, as side's adapter finds it."""
+    p, r = claude.owner(pid, env)
+    return (r.get("sessionId"), p.pid) if p else (None, None)
 
 
 def claude_locate(req: dict, env) -> dict:
@@ -449,7 +398,7 @@ def agent_environ(pid, env) -> dict:
 
 def session_file(h: str, req: dict, env) -> tuple:
     """(the pane's session file, the pid it belongs to or None, None), or (None, None, why) when it isn't found exactly."""
-    found = codex_locate(req, env) if h == "codex" else claude_locate(req, env) if h == "claude" else \
+    found = claude_locate(req, env) if h == "claude" else \
         side.handle("locate", {"harness": h, "pid": req.get("pid"), "cwd": req.get("cwd")}, env)
     err = found.get("error")
     if err:

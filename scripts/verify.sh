@@ -28,6 +28,7 @@ step "usage scanner tests" python3 mods/usage/test_scan.py
 step "side helper tests" python3 mods/side/test_side.py
 step "context reader tests" python3 mods/status-plus/test_context.py
 step "sub-agent reader tests" python3 mods/agent-graph/test_subagents.py
+step "the three session lookups agree" python3 shared/test_sessions.py
 step "excalidraw converter tests" python3 skills/herdr-excalidraw/test_dot2excalidraw.py
 step "installer tests" bash install.test.sh
 if command -v magick >/dev/null; then step "live check's image sets" bash scripts/verify-live.test.sh

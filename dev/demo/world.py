@@ -168,7 +168,7 @@ subprocess.run([sys.executable, os.path.join(HERE, "subagents.py"), SID, project
 # The tax agent's Codex rollout, numbers only: what the status bar's context reads.
 codex = os.path.join(HOME, ".codex/sessions/2026/11/29/rollout-2026-11-29T00-50-00-0a1b2c3d-4e5f-4a53-9c57-5d0c1f5e4a53.jsonl")
 write(codex, "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in [
-    {"type": "session_meta", "payload": {"source": "cli", "cwd": tax}}, {"type": "turn_context", "payload": {"model": "gpt-6.2-sol", "cwd": tax}},
+    {"type": "session_meta", "payload": {"id": "0a1b2c3d-4e5f-4a53-9c57-5d0c1f5e4a53", "source": "cli", "cwd": tax}}, {"type": "turn_context", "payload": {"model": "gpt-6.2-sol", "cwd": tax}},
     {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 186000}, "model_context_window": 475000}}}]))
 
 SKILLS = {"api-design": "Design an HTTP API people can guess: names, errors, paging and versions.", "code-review": "Review a branch for bugs, security and missing tests.",
