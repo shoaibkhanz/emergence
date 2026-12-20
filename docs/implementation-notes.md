@@ -382,6 +382,15 @@ environment (`ps eww`) holds an ANTHROPIC_API_KEY whose last 20 characters are i
 against Claude Code's own `cost-state` on this machine: within about 1% of a $1,092 session (its sub-agents
 included); the rest is side requests Claude Code doesn't write to the transcript.
 
+## System's figures
+
+Each is the one macOS shows, checked against it on 2026-12-20. Memory used is Activity Monitor's (app + wired +
+compressed). A process's memory is its footprint, from `top`: `ps`'s rss leaves out what was compressed or moved to disk
+(a virtual machine: 523 MB for 2.5 GB), so rows can add up to more than the memory used, or than the Mac has. CPU is
+`iostat`'s, not a sum over `ps`: while tests ran, the sum said 24–31% and the Mac was at 100%, since processes that
+start and end between two looks, and the kernel, are in no `ps` sample; they're in "Everything else". Disks count in
+thousands, memory in 1024s, as macOS does.
+
 ## Usage's scripts
 
 - `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one record per session (tokens by kind,

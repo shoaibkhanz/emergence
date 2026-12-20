@@ -1,5 +1,5 @@
-// System's numbers, as pure functions over recorded command output: memory, pressure, swap, disk, battery, and CPU
-// from two `ps` samples. main.js runs the commands and draws; lib.test.js pins every parser and rule.
+// System's numbers, as pure functions over recorded command output: memory, pressure, swap, disk, battery, the Mac's
+// CPU (iostat) and each process's (two `ps` samples). main.js runs the commands and draws; lib.test.js pins every parser and rule.
 import { ctxMeter, kTok } from "./ctx-meter.js";
 import { harnessOf } from "./harness.js"; // shared/harness.js
 
@@ -13,11 +13,12 @@ export function parseVmStat(text) {
   const page = Number(/page size of (\d+) bytes/.exec(text ?? "")?.[1]);
   if (!page) return null;
   const pages = (label) => Number(new RegExp(`^${label}:\\s+(\\d+)`, "m").exec(text)?.[1] ?? 0);
-  return { page, active: pages("Pages active"), wired: pages("Pages wired down"), compressed: pages("Pages occupied by compressor") };
+  return { page, app: pages("Anonymous pages") - pages("Pages purgeable"), wired: pages("Pages wired down"), compressed: pages("Pages occupied by compressor") };
 }
 
-// What Activity Monitor calls used: app (active), wired and compressed memory.
-export const memUsed = (vm) => (vm.active + vm.wired + vm.compressed) * vm.page;
+// Activity Monitor's "Memory Used": app memory (anonymous pages, less what can be purged), wired and compressed. Never
+// the file cache, which macOS gives back when it's needed.
+export const memUsed = (vm) => (vm.app + vm.wired + vm.compressed) * vm.page;
 
 // `sysctl -n hw.memsize hw.ncpu kern.memorystatus_vm_pressure_level` -> { total, cores, pressure }.
 export function parseSysctl(text) {
@@ -47,6 +48,14 @@ export function parseBattery(text) {
   return { onBattery: /'Battery Power'/.test(text), percent: Number(pct[1]) };
 }
 
+// `iostat -n 0 -w <s> -c 2` -> the whole Mac's CPU (0–100) over its last line's interval: all but idle. ps can't say
+// it: it misses the kernel, and whatever starts and ends between two looks (half the work while tests run). Its
+// columns (user, system, idle) are 3 wide and may touch.
+export function parseIostat(text) {
+  const m = /^[ \d]{3}[ \d]{3}([ \d]{3}) /.exec((text ?? "").trimEnd().split("\n").pop());
+  return m?.[1].trim() ? 100 - Number(m[1]) : null;
+}
+
 // ps's cumulative CPU time (m:ss.cc, h:mm:ss[.cc], d-hh:mm:ss) -> seconds.
 export function parseCpuTime(s) {
   const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec((s ?? "").trim());
@@ -55,19 +64,22 @@ export function parseCpuTime(s) {
   return ((Number(d) * 24 + Number(h)) * 60 + Number(min)) * 60 + Number(sec);
 }
 
-// `ps -axo pid=,ppid=,rss=,time=,comm=` -> Map pid -> { pid, ppid, rss (KB), cpu (s), comm }. comm is last: on macOS
+// `ps -axo pid=,ppid=,time=,comm=` -> Map pid -> { pid, ppid, cpu (s), comm }. comm is last: on macOS
 // it's a full path that may hold spaces.
 export function parseProcs(text) {
   const out = new Map();
   for (const line of (text ?? "").split("\n")) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(line);
-    const cpu = m && parseCpuTime(m[4]);
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(line);
+    const cpu = m && parseCpuTime(m[3]);
     if (!m || cpu == null) continue;
     const pid = Number(m[1]);
-    out.set(pid, { pid, ppid: Number(m[2]), rss: Number(m[3]), cpu, comm: m[5].trim() });
+    out.set(pid, { pid, ppid: Number(m[2]), cpu, comm: m[4].trim() });
   }
   return out;
 }
+
+// Those processes with each one's footprint (KB, from top-mem.js) as mem.
+export const withMem = (procs, kb) => new Map([...procs].map(([pid, p]) => [pid, { ...p, mem: kb.get(pid) ?? 0 }]));
 
 // ---- CPU ----
 
@@ -75,7 +87,7 @@ export function parseProcs(text) {
 // of the whole machine (0–100). `ps -ax` lists every process, so a pid missing from the last sample started since,
 // and all its time is this interval's (as is a reused pid's, whose time went down). One pid never counts more than the
 // whole interval. Null on the first poll or when no time passed.
-// ponytail: children that start and exit between two polls are never seen; `ps -S` would roll them into the parent.
+// Children that start and exit between two polls are never seen: the Mac's own total comes from parseIostat.
 export function cpuSample(prev, next, cores) {
   if (!prev || !next || next.at <= prev.at || !cores) return null;
   const capacity = ((next.at - prev.at) / 1000) * cores;
@@ -96,7 +108,7 @@ export function cpuSample(prev, next, cores) {
 
 const MAX_HOPS = 64;
 const GB = 1024 * MB;
-const VISIBLE = { cpu: 1, rssKB: 100 * 1024 }; // a By-agent row: at least 1% CPU or 100 MB
+const VISIBLE = { cpu: 1, memKB: 100 * 1024 }; // a By-agent row: at least 1% CPU or 100 MB
 
 // Shell and foreground pids of this computer's live terminals -> the top-level agent's address (a sub-agent counts for
 // the agent that started it). Remote terminals carry a machine and a "<machine>/" address; their pids are another
@@ -123,35 +135,38 @@ export function chainOwner(pid, procs, byPid) {
   return null;
 }
 
-// Every process's CPU (cpu: Map pid -> %) and memory (rss KB) summed into its owning agent; the rest apart.
+// Every process's CPU (cpu: Map pid -> %) and memory (KB) summed into its owning agent; the rest apart.
 export function byAgent(procs, cpu, byPid) {
-  const sums = new Map(), rest = { cpu: 0, rss: 0 };
+  const sums = new Map(), rest = { cpu: 0, mem: 0 };
   for (const [pid, p] of procs) {
     const address = chainOwner(pid, procs, byPid), c = cpu?.get(pid) ?? 0;
-    if (!address) { rest.cpu += c; rest.rss += p.rss; continue; }
-    const s = sums.get(address) ?? { address, cpu: 0, rss: 0 };
-    sums.set(address, { ...s, cpu: s.cpu + c, rss: s.rss + p.rss });
+    if (!address) { rest.cpu += c; rest.mem += p.mem ?? 0; continue; }
+    const s = sums.get(address) ?? { address, cpu: 0, mem: 0 };
+    sums.set(address, { ...s, cpu: s.cpu + c, mem: s.mem + (p.mem ?? 0) });
   }
   return { rows: [...sums.values()], rest };
 }
 
-// The rows worth showing, largest first by the tab's own measure ("cpu": ≥ 1%, "rss": ≥ 100 MB).
-const worth = (r, key) => (key === "cpu" ? r.cpu >= VISIBLE.cpu : r.rss >= VISIBLE.rssKB);
+// The rows worth showing, largest first by the tab's own measure ("cpu": ≥ 1%, "mem": ≥ 100 MB).
+const worth = (r, key) => (key === "cpu" ? r.cpu >= VISIBLE.cpu : r.mem >= VISIBLE.memKB);
 export const visibleAgents = (rows, key) => rows.filter((r) => worth(r, key)).sort((a, b) => b[key] - a[key]);
 
 // The By-agent rows for a tab, and "Everything else" with the agents left out added in, so the rows add up.
 export function splitAgents(rows, rest, key) {
   const left = rows.filter((r) => !worth(r, key));
   return { shown: visibleAgents(rows, key),
-    rest: left.reduce((acc, r) => ({ cpu: acc.cpu + r.cpu, rss: acc.rss + r.rss }), { ...rest }) };
+    rest: left.reduce((acc, r) => ({ cpu: acc.cpu + r.cpu, mem: acc.mem + r.mem }), { ...rest }) };
 }
+
+// The CPU tab's "Everything else": the Mac's total less the agents shown, so the kernel and short-lived processes are in it.
+export const cpuRest = (total, shown) => Math.max(0, total - shown.reduce((sum, r) => sum + r.cpu, 0));
 
 // The port a process's chip opens: the first of its ports Ports has a row for (rowKeys: "pid:port"), else none.
 export const chipPort = (pid, ports, rowKeys) => (ports ?? []).find((port) => rowKeys.has(`${pid}:${port}`));
 
 // The n processes using the most CPU (cpu: Map pid -> %) or memory.
 export function topProcs(procs, cpu, key, n = 8) {
-  const value = (p) => (key === "cpu" ? cpu?.get(p.pid) ?? 0 : p.rss);
+  const value = (p) => (key === "cpu" ? cpu?.get(p.pid) ?? 0 : p.mem ?? 0);
   return [...procs.values()].sort((a, b) => value(b) - value(a)).slice(0, n);
 }
 
@@ -166,6 +181,8 @@ const LEVELS = {
 export const level = (kind, value) => LEVELS[kind](value);
 
 export const fmtBytes = (b) => (b >= GB ? `${(b / GB).toFixed(1)} GB` : `${Math.round(b / MB)} MB`);
+// Disks count in thousands, as Finder and Disk Utility do (memory doesn't).
+export const fmtDisk = (b) => (b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
 
 // The status bar's widths (px) below which battery, then disk, drop out.
 export const WIDE = 1100, MEDIUM = 900;

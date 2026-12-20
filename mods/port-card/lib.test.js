@@ -1,15 +1,15 @@
 import { test, expect } from "bun:test";
 import { agePrecise, portList, formatMem, parseStat, parseLsof, holds, shortArgs, canStop, statOutcome, heldOutcome } from "./lib.js";
 
-test("formatMem: KB from ps rss to MB or GB", () => {
+test("formatMem: KB to MB or GB", () => {
   expect(formatMem(18848)).toBe("18 MB");
   expect(formatMem(213792)).toBe("209 MB");
   expect(formatMem(3 * 1024 * 1024 + 300 * 1024)).toBe("3.3 GB");
 });
 
-test("parseStat: `ps -o etime=,rss=,%cpu=` line, CPU shown from the first sample; null when the process is gone", () => {
-  expect(parseStat("    12:52:51 213792  15.0\n")).toEqual({ age: 12 * 3600 + 52 * 60 + 51, rss: 213792, cpu: 15 });
-  expect(parseStat(" 2-19:19:53   3376 103.6")).toEqual({ age: 2 * 86400 + 19 * 3600 + 19 * 60 + 53, rss: 3376, cpu: 104 }); // two cores
+test("parseStat: `ps -o etime=,%cpu=` line, CPU shown from the first sample; null when the process is gone", () => {
+  expect(parseStat("    12:52:51  15.0\n")).toEqual({ age: 12 * 3600 + 52 * 60 + 51, cpu: 15 });
+  expect(parseStat(" 2-19:19:53 103.6")).toEqual({ age: 2 * 86400 + 19 * 3600 + 19 * 60 + 53, cpu: 104 }); // two cores
   expect(parseStat("")).toBe(null);
 });
 
@@ -39,7 +39,7 @@ test("statOutcome: a failed or timed-out ps is an error to retry, not a stopped 
   expect(statOutcome(null)).toBe("error");
   expect(statOutcome({ code: -1, stdout: "", stderr: "timed out" })).toBe("error");
   expect(statOutcome({ code: 1, stdout: "", stderr: "" })).toBe("gone");
-  expect(statOutcome({ code: 0, stdout: "    12:52:51 213792   0.0\n" })).toEqual({ age: 46371, rss: 213792, cpu: 0 });
+  expect(statOutcome({ code: 0, stdout: "    12:52:51   0.0\n" })).toEqual({ age: 46371, cpu: 0 });
 });
 
 test("heldOutcome: lsof's no-match exit is 'not held'; a failure is unknown (null), never 'not held'", () => {
