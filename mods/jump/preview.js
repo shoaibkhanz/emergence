@@ -16,7 +16,7 @@ export function previewOf(r, helpers) {
     const tabs = r.s.tabs ?? [];
     return { title: r.s.name, lines: [`${tabs.length} session${tabs.length === 1 ? "" : "s"}`, ...tabs.map((tb) => (tb.status ? `${tb.name} · ${STATE[tb.status]}` : tb.name))], action: "↵ go to the space" };
   }
-  if (r.kind === "wt") return { title: r.branch ?? "(detached)", lines: [r.repo, helpers.tilde(r.path), r.at > 0 ? `committed ${helpers.ago(r.at)}` : "not open"], action: "↵ open as a space" };
+  if (r.kind === "wt") return { title: r.branch ?? "detached", lines: [r.repo, helpers.tilde(r.path), r.at > 0 ? `committed ${helpers.ago(r.at)}` : "not open"], action: "↵ open as a space" };
   if (r.kind === "new") return { title: r.branch ?? "A new worktree", lines: [r.branch ? `A new worktree and branch, from ${r.repo}` : "Herdr asks for its name"], action: "↵ make it" }; // not the row's own words
   if (r.kind === "commit") {
     const labels = r.refs.filter((ref) => ref.kind !== "head").map((ref) => ref.name).join(", ");

@@ -178,12 +178,15 @@ export function sweepReport(removed, skipped, failed) {
     level: failed.length ? "error" : skipped.length ? "warning" : "success" };
 }
 
+// A branch as it's written out; on none (Spaces keeps git's "(detached)"), the word every view of ours uses.
+export const branchText = (branch) => (!branch || branch === "(detached)" ? "detached" : branch);
+
 // A row's note: the repo its first terminal is in and its branch, each only where it says something new. The repo goes
 // when it's the name, or under its main checkout (`tree`); main and master go (nearly every space is on one), and a
 // branch that is the name, or whose part after the last slash is.
 export function branchNote({ name, repo, branch, tree }) {
   const same = (a) => a.toLowerCase() === name.toLowerCase();
-  const on = branch ?? "detached";
+  const on = branchText(branch);
   const said = on === "main" || on === "master" || same(on) || same(on.split("/").pop());
   return [tree || same(repo) ? "" : repo, said ? "" : on].filter(Boolean).join(" \u00b7 ");
 }

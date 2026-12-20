@@ -389,7 +389,7 @@ const STATES = {
   "the branches swapped, with nothing to show": { answers: { "git diff": "" }, go: () => press(...LOCAL, "swap-sides"),
     says: ["[Hide pull requests  ⌘\\]", "Changes on", "[main: its changes are shown. Click to pick another]", "main", "[Swap: show what the other branch adds]",
       "⇄", "against", "[feat/7: compared against; its own changes aren't shown. Click to pick another]", "feat/7", "What it adds to feat/7, since they split",
-      "[Commit history: review one commit at a time]", "2 commits", "No changes."],
+      "[Commit history: review one commit at a time]", "2 commits", "No changes"],
     ids: "rail-toggle head-chip swap-sides base-chip commits-toggle" },
   "narrow: the list": { ...NARROW, of: rail,
     says: [...LIST, "Fix the tax", "Open", "[feat/7 → main · by ann]", "#7 ·", "feat/7", "→ main", "7h", "Add a search", "Draft", "[feat/8 → main · by ann]",
