@@ -27,12 +27,16 @@ export function levels(values) {
 }
 
 // Cost per commit: spend over the commits of top-level sessions that recorded a cost (Codex records none). The spend
-// is theirs by default (Skills); Overview passes the spend its Cost tile shows, sub-agents included, so its tiles and
+// is theirs by default (Skills, Compare); Overview passes the spend its Cost tile shows, sub-agents included, so its tiles and
 // rows divide.
 export function perCommitOf(top, spend = null) {
   const paid = top.filter((s) => s.cost != null && s.commits != null), made = sum(paid, (s) => s.commits);
   return made ? (spend ?? sum(paid, (s) => s.cost)) / made : null;
 }
+
+// A session with its sub-agents' tokens and spend in (scan.py's `all`), as Claude Code's own total has them already. To
+// compare sessions, never to add up beside the sub-agents' own records.
+const whole = (s) => (s.all ? { ...s, ...s.all } : s);
 
 export const topModel = (s) => Object.entries(s.models ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "unknown";
 
@@ -183,24 +187,24 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   for (const s of pool) { const k = `${s.h}\u0000${topModel(s)}`; (groups.get(k) ?? groups.set(k, []).get(k)).push(s); }
   const score = [...groups].filter(([, g]) => g.length >= 3).map(([k, g]) => {
     const [h, model] = k.split("\u0000"), known = g.filter((s) => s.commits != null), ok = g.filter(clean).length;
-    const costed = g.filter((s) => s.cost != null), costedOk = costed.filter(clean).length, priced = costed.length >= 3;
-    const spend = sum(costed, (s) => s.cost), m = mixOf(g), tools = sum(g, (s) => s.tools);
+    const full = g.map(whole), costed = full.filter((s) => s.cost != null), costedOk = costed.filter(clean).length, priced = costed.length >= 3;
+    const spend = sum(costed, (s) => s.cost), m = mixOf(full), tools = sum(g, (s) => s.tools);
     return {
       h, model, n: g.length,
       clean: wilson(ok, g.length),
       commit: wilson(known.filter((s) => s.commits > 0).length, known.length),
       // What one clean run costs you: all spend over the clean runs (failed runs are paid for too).
       cps: priced && costedOk ? spend / costedOk : null,
-      tps: ok ? sum(g, (s) => s.tok) / ok : null,
+      tps: ok ? sum(full, (s) => s.tok) / ok : null,
       loops: median(g.map((s) => s.tools ?? 0)),
-      medTok: median(g.map((s) => s.tok ?? 0)),
+      medTok: median(full.map((s) => s.tok ?? 0)),
       // Cost anatomy: the token mix behind the spend, what a token and an output token cost, and how
       // much context is read per token written (agent loops re-read their context every step).
       mix: m,
       per1M: priced ? spend / Math.max(1, sum(costed, (s) => s.tok)) * 1e6 : null,
       per1kOut: priced ? spend / Math.max(1, sum(costed, (s) => s.tout)) * 1e3 : null,
       readPerOut: m.tout ? (m.tin + m.tcw + m.tcr) / m.tout : null,
-      perCommit: priced && costed.some((s) => s.commits > 0) ? spend / costed.filter((s) => s.commits > 0).length : null,
+      perCommit: priced ? perCommitOf(full) : null,
       toolErr: tools ? sum(g, (s) => s.toolErr) / tools : null,
     };
   }).sort((a, b) => b.clean.lo - a.clean.lo);
@@ -296,8 +300,8 @@ export const FEW = 5; // fewer sessions than this: shown, but "too few to tell"
 // How a group of sessions did: median commits per session (the `git commit`s its agents ran), cost per commit (spend
 // over commits, where both are recorded), the median cost per session (one runaway session can't swing it), and the
 // clean-run rate with its Wilson interval.
-function skillStats(g) {
-  const known = g.filter((s) => s.commits != null), costed = g.filter((s) => s.cost != null);
+function skillStats(sessions) {
+  const g = sessions.map(whole), known = g.filter((s) => s.commits != null), costed = g.filter((s) => s.cost != null);
   return {
     n: g.length,
     commitsMed: median(known.map((s) => s.commits)),

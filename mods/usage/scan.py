@@ -26,8 +26,9 @@ from commits import Log, commit_calls
 from pin import carry, pin_cache
 import repos as repo_memory
 
-CACHE_VERSION = 10  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
-# 9: Codex code mode's commands, failures and commits; 10: a fork's cost without its parent's, the advisor's tokens
+CACHE_VERSION = 11  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
+# 9: Codex code mode's commands, failures and commits; 10: a fork's cost without its parent's, the advisor's tokens;
+# 11: a Codex sub-agent's session
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')
@@ -336,11 +337,19 @@ def codex_output(out):
     return text, bool(code) or (m is not None and m.group(1) != "0")
 
 
+def codex_parent(source):
+    """The thread that started a Codex sub-agent ({"subagent": {"thread_spawn": {"parent_thread_id"}}}), else None."""
+    try:
+        return json.loads(source)["subagent"]["thread_spawn"]["parent_thread_id"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def codex_record(row, path):
     tid, start, end, source, model, effort, tokens, cwd = row
     sub = "subagent" in (source or "")
     r = blank("codex", tid, sub)
-    r.update(start=int(start), end=int(end), cwd=cwd, tok=tokens or 0,
+    r.update(start=int(start), end=int(end), cwd=cwd, tok=tokens or 0, parent=codex_parent(source) if sub else None,
              tin=None, tout=None, tcr=None, tcw=None, cost=None, effort=norm_effort(effort), commits=None)
     if model and tokens:
         r["models"] = {model: tokens}
@@ -654,7 +663,7 @@ def place_of(repo, cwd):
 
 
 def parent_of(key, r, cache):
-    """A sub-agent's session, as (harness, id): OpenCode records it; a tree harness keeps a sub-agent's file in a
+    """A sub-agent's session, as (harness, id): OpenCode and Codex record it; a tree harness keeps a sub-agent's file in a
     folder named after the session's file (<slug>/<session>/subagents/<agent>.jsonl, <slug>/<session>/<agent>.jsonl)."""
     if r.get("parent"):
         return r["h"], r["parent"]
@@ -665,6 +674,24 @@ def parent_of(key, r, cache):
             return e["r"][0]["h"], e["r"][0]["id"]
         d = os.path.dirname(d)
     return None
+
+
+WHOLE = ("tok", "tin", "tout", "tcr", "tcw", "cost")  # what a session's "all" holds: its own plus its sub-agents'
+
+
+def session_of(k, parents):
+    """The top-level session a sub-agent works for, as (harness, id); None when a link on the way is missing."""
+    seen = set()
+    while k in parents and k not in seen:
+        seen.add(k)
+        k = parents[k]
+    return None if k in seen else k
+
+
+def known_sum(values):
+    """The sum of the known values, None when none is."""
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
 
 
 # ---------- main ----------
@@ -701,24 +728,26 @@ def scan(home):
                     k not in uniq_recs or r["req"] > uniq_recs[k][0]["req"]):
                 uniq_recs[k] = (r, key)
     recs = [r for r, _ in uniq_recs.values()]
-    # a sub-agent's commits are its session's work too (one level: a sub-agent's own sub-agents stay with it)
-    from_subs = Counter()
-    for r, key in uniq_recs.values():
-        p = r["sub"] and r.get("commits") and parent_of(key, r, cache)
-        if p:
-            from_subs[p] += r["commits"]
+    # a sub-agent's work is its session's work too, however deep
+    parents = {(r["h"], r["id"]): parent_of(key, r, cache) for r, key in uniq_recs.values() if r["sub"]}
+    subs = {}
+    for r in recs:
+        if r["sub"]:
+            subs.setdefault(session_of((r["h"], r["id"]), parents), []).append(r)
     out = []
     for r in recs:
         repo, commits = repos.get(r["cwd"]), r.get("commits")
+        own = subs.get((r["h"], r["id"]), []) if not r["sub"] else []
         if commits is not None:
-            commits += from_subs[(r["h"], r["id"])]
+            commits += sum(x.get("commits") or 0 for x in own)
         out.append({"h": r["h"], "id": r["id"], "start": r["start"], "end": r["end"], "repo": repo,
                     "where": place_of(repo, r["cwd"]),
                     "sub": r["sub"], "models": r["models"], "effort": r["effort"], "tok": r["tok"],
                     "tin": r["tin"], "tout": r["tout"], "tcr": r["tcr"], "tcw": r["tcw"], "cost": r["cost"],
                     "req": r["req"], "tools": r["tools"], "toolErr": r["toolErr"], "tc": r["tc"], "aborts": r["aborts"],
                     "apiErr": r["apiErr"], "compactions": r["compactions"], "commits": commits,
-                    "skills": r.get("skills") or {}})
+                    "skills": r.get("skills") or {},
+                    **({"all": {k: known_sum(x[k] for x in (r, *own)) for k in WHOLE}} if own else {})})
     return {"scanned_at": int(time.time() * 1000), "sessions": out}
 
 

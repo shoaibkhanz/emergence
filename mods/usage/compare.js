@@ -174,7 +174,7 @@ export const compare = {
         .child(div().w(72).flex_none().text_size(12).child(usd(x.per1kOut, 3)))
         .when(wide, (el) => el.child(div().w(72).flex_none().text_size(12).child(x.readPerOut == null ? "–" : `${Math.round(x.readPerOut)} : 1`)).child(div().w(72).flex_none().text_size(12).child(usd(x.perCommit))))))
       .child(h_flex().pt(6).gap(12).items_center().children(MIX.map(([, label, ink]) => h_flex().gap(5).items_center().text_size(11).text_color(t.muted).child(div().size(10).rounded(2).bg(ink)).child(label))))
-      .child(div().text_size(11).text_color(t.dim).child("$ / 1M tok: recorded spend over all tokens (the blended price you actually paid, cache discounts included). $ / 1K out: spend per thousand output tokens, the text and code delivered. Read : write: context tokens read (fresh, cache write, cache read) per token written. $ / commit: spend over the runs that led to a commit. Codex records no cost, so its $ columns stay empty.")));
+      .child(div().text_size(11).text_color(t.dim).child("$ / 1M tok: recorded spend over all tokens (the blended price you actually paid, cache discounts included). $ / 1K out: spend per thousand output tokens, the text and code delivered. Read : write: context tokens read (fresh, cache write, cache read) per token written. $ / commit: spend over the commits made. Sub-agents count in every column. Codex records no cost, so its $ columns stay empty.")));
   },
   // The interval as a bar: the 95% range shaded, the observed rate as a tick.
   ci(t, w, color) {

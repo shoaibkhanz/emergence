@@ -96,6 +96,21 @@ test("cost anatomy: price per token and per output token, context read per token
   expect(x.perCommit).toBe(1);
 });
 
+test("the comparison and Skills count a session's sub-agents; its tool calls stay its own", () => {
+  const all = { cost: 4, tok: 3000, tin: 300, tcw: 300, tcr: 2100, tout: 300 };
+  const runs = [1, 2, 3].map((d) => s("omp", d, { cost: 1, commits: 2, skills: { tdd: 1 }, all }));
+  const x = summarize(runs, { from: NOW - 30 * DAY, to: NOW, harnesses: new Set(["omp"]) }).score[0];
+  expect(x.cps).toBe(4);
+  expect([x.tps, x.medTok]).toEqual([3000, 3000]);
+  expect(x.per1M).toBeCloseTo(4 / 3000 * 1e6);
+  expect(x.per1kOut).toBeCloseTo(4 / 300 * 1e3);
+  expect(x.mix.tcr).toBe(6300);
+  expect(x.loops).toBe(10);
+  const skill = skillsOf(runs, { from: NOW - 30 * DAY, to: NOW }).rows[0];
+  expect([skill.costMed, skill.perCommit]).toEqual([4, 2]);
+  expect(x.perCommit).toBe(skill.perCommit); // $ / commit is one sum everywhere: spend over commits
+});
+
 test("rhythm: lengths binned, parallel runs counted, long resumed runs capped", () => {
   const at = (h, mins) => ({ start: NOW + h * 3600000, end: NOW + h * 3600000 + mins * 60000 });
   const r = rhythmOf([at(0, 3), at(0.01, 90), at(0.02, 60 * 48), at(30, 10)]);

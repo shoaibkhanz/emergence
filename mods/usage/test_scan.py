@@ -308,6 +308,29 @@ class ScanTest(unittest.TestCase):
         self.assertIn("uuid-1", r)
         self.assertIn("agent-a1", r)
 
+    def test_a_session_carries_its_sub_agents_tokens_and_cost(self):  # to the top, however deep
+        omp = os.path.join(self.home, ".omp/agent/sessions/-slug-")
+        before = self.by_id()
+        jsonl(f"{omp}/2026_ompmain/Sub/Deep.jsonl", omp_entries(self.repo, "omp-deep"))
+        r = self.by_id()
+        one = r["omp-main"]
+        self.assertEqual(before["omp-main"]["all"]["tok"], 2 * one["tok"])
+        self.assertEqual({k: r["omp-main"]["all"][k] for k in ("tok", "tin", "tout", "tcr", "tcw")},
+                         {k: 3 * one[k] for k in ("tok", "tin", "tout", "tcr", "tcw")})
+        self.assertAlmostEqual(r["omp-main"]["all"]["cost"], 3 * one["cost"])
+        self.assertEqual(r["omp-main"]["commits"], 3)
+        self.assertNotIn("all", r["omp-sub"])  # a sub-agent's work is told once, by its session
+        self.assertEqual((r["uuid-1"]["all"]["cost"], r["s1"]["all"]["tok"]), (1.25, 45))
+        self.assertNotIn("all", r["c1"])  # no sub-agents: its own figures are the whole
+
+    def test_codex_names_a_sub_agents_session(self):
+        con = sqlite3.connect(os.path.join(self.home, ".codex/state_5.sqlite"))
+        src = json.dumps({"subagent": {"thread_spawn": {"parent_thread_id": "c3", "depth": 1}}})
+        con.execute("insert into threads values ('c4', null, ?, ?, ?, 'gpt', 'none', 11, null, 'secret')", (T, T + 60, src))
+        con.commit()
+        con.close()
+        self.assertEqual(self.by_id()["c3"]["all"], {"tok": 20, "tin": None, "tout": None, "tcr": None, "tcw": None, "cost": None})
+
     def test_claude_resume_copies_not_double_counted(self):
         proj = os.path.join(self.home, ".claude/projects/-slug")
         rec = lambda sid, mid, sec: {"type": "assistant", "sessionId": sid, "timestamp": iso(sec), "cwd": self.repo,
