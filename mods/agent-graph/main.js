@@ -27,7 +27,7 @@ const ICON = (f) => `mods/agent-graph/${f}.svg`;
 const key = (m, p) => `${m ?? ""}|${p}`;
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 const clamp = (z) => Math.min(ZMAX, Math.max(ZMIN, z));
-const ESTIMATE = "≈ at API prices (subscription)";
+const ESTIMATE = "≈ its tokens at API prices; not a bill on a subscription";
 const noTerminal = (d) => !!d.history || !!d.shellCard || !!d.ended || Array.isArray(d.agents); // a history or shells card, an ended agent, a worktree: Enter / a click folds it
 
 function find(node, id) {

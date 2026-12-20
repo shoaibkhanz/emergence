@@ -12,9 +12,10 @@ finishedAt, ...metrics}: every one the session ran. A shell (Claude only, a live
 outputAt, overran, byDone}: a background Bash call still open (its task id, its description, the sub-agent that started
 it, when it started and last wrote, whether it ran past its time limit, whether that sub-agent finished). Metrics, the agent's own and each sub-agent's: {tools, tokens,
 cost, costKind}: tool calls, tokens (input, output, cache reads and writes), USD; costKind "recorded" (omp's own
-figure), "api" (Claude billed to an API key), "estimate" (Claude on a subscription: tokens at API prices), null with
+figure), "api" (Claude billed to an API key), "estimate" (Claude on a subscription, or paid in a way
+it can't see, as Bedrock or a token: tokens at API prices), null with
 no price. Only file paths, short labels (a Bash call's description, omp's intent) and numbers come out, never commands,
-prompts, output or keys. Logs are read from a byte offset kept per file in <app>/data/agent-graph/subagents-3.json.
+prompts, output or keys. Logs are read from a byte offset kept per file in <app>/data/agent-graph/subagents-4.json.
 """
 from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` must not evaluate at import
 
@@ -33,7 +34,7 @@ from transcripts import (
     lstart_ms, mtime_ms, shell_candidates, shells_from, bash_target,
 )
 
-CACHE = "subagents-3.json"  # -3: entries carry background task ids (shells); -2: metrics; the first version's had none
+CACHE = "subagents-4.json"  # -4: 2026-12-20's prices (entries hold dollars: change a price, change this); -3: entries carry background task ids (shells); -2: metrics; the first version's had none
 TEXT_MAX = 20_000  # a task or result longer than this is cut (…): the dialog shows the start; the transcript has it all
 SUB_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}(/[A-Za-z0-9_.-]{1,64}){0,3}$")  # claude: agent-<id>; omp: Task[/Task.Sub]
 STEP_LINES, STEP_CHARS = 40, 4000  # an opened step's output: its start

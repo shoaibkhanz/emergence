@@ -313,7 +313,7 @@ export const conflictsOf = (ov, mine) => [...ov.values()].filter((o) => o.who.so
 // ---- Metrics: tool calls and cost, summed up the tree, and folding ----
 
 // subagents.py's {tools, tokens, cost, costKind} -> a total that adds up: cost sums what has a price; unpriced: some
-// tokens had none (the sum is then a floor); estimate: some of it is Claude at API prices on a subscription.
+// tokens had none (the sum is then a floor); estimate: some of it is Claude at API prices with no API key seen.
 export const own = (x) => ({ tools: x?.tools ?? 0, tokens: x?.tokens ?? 0, cost: x?.cost ?? 0,
   unpriced: x?.cost == null && (x?.tokens ?? 0) > 0, estimate: x?.costKind === "estimate", agents: 0, subs: 0, shells: 0 });
 const NONE = own(null);
