@@ -56,6 +56,12 @@ export function lastedOf(pieces) {
     near: near.length >= FEW ? { own: sum(near, (x) => x[0]) / near.length, older: sum(near, (x) => x[1]) / near.length, n: near.length } : null };
 }
 
+// Why nothing is tested yet, when nothing is.
+export function untested(x) {
+  if (x.waiting + x.recent + x.pending) return "Nothing tested yet in this period: a project has to change on 7 more days first. Try a longer one.";
+  return x.not_on_main + x.no_lines + x.unknown ? "Nothing to test in this period." : "No agent commits in this period.";
+}
+
 // The kind of work, read off the run's mix of tool calls (no prompt is read).
 export const KINDS = [["build", "Build"], ["investigate", "Investigate"], ["debug", "Run & debug"], ["research", "Research"], ["orchestrate", "Orchestrate"], ["chat", "Chat"]];
 export function kindOf(s) {
@@ -111,7 +117,7 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   const ss = pick(from, to), top = ss.filter((s) => !s.sub);
   const by = new Map();
   for (const p of pieces ?? []) { const k = `${p.h}\u0000${p.id}`; (by.get(k) ?? by.set(k, []).get(k)).push(p); }
-  const lasting = (g) => lastedOf(pieces && g.flatMap((s) => by.get(`${s.h}\u0000${s.id}`) ?? []));
+  const lasting = (g, repos = null) => lastedOf(pieces && g.flatMap((s) => by.get(`${s.h}\u0000${s.id}`) ?? []).filter((p) => !repos || repos.has(p.repo)));
   const days = n ?? Math.max(1, Math.round((startOfDay(to - 1) - startOfDay(from)) / DAY) + 1);
 
   // Tiles. Active days and the streak count top-level sessions; the streak may end yesterday.
@@ -193,11 +199,12 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   // two or more harnesses worked in, so a harness isn't judged on easier work than another.
   const kinds = {};
   for (const s of top) kinds[kindOf(s)] = (kinds[kindOf(s)] ?? 0) + 1;
-  let pool = kind ? top.filter((s) => kindOf(s) === kind) : top;
+  let pool = kind ? top.filter((s) => kindOf(s) === kind) : top, shared = null; // the repos, when only the same ones count
   if (sameRepos) {
     const hs = new Map();
     for (const s of pool) if (s.repo) (hs.get(s.repo) ?? hs.set(s.repo, new Set()).get(s.repo)).add(s.h);
-    pool = pool.filter((s) => s.repo && hs.get(s.repo).size > 1);
+    shared = new Set([...hs].filter(([, h]) => h.size > 1).map(([repo]) => repo));
+    pool = pool.filter((s) => shared.has(s.repo));
   }
   const groups = new Map();
   for (const s of pool) { const k = `${s.h}\u0000${topModel(s)}`; (groups.get(k) ?? groups.set(k, []).get(k)).push(s); }
@@ -208,7 +215,7 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
     return {
       h, model, n: g.length,
       smooth: wilson(ok, g.length),
-      lasted: lasting(g),
+      lasted: lasting(g, shared), // a session can commit outside its own repo
       commit: wilson(known.filter((s) => s.commits > 0).length, known.length),
       // What one smooth run costs you: all spend over the smooth runs (failed runs are paid for too).
       cps: priced && costedOk ? spend / costedOk : null,

@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf, lastedOf } from "./lib.js";
+import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf, lastedOf, untested } from "./lib.js";
 
 const NOW = new Date(2026, 10, 12, 15).getTime(); // Thu 12 Nov 2026, 15:00 local
 const s = (h, daysAgo, extra = {}) => ({
@@ -311,4 +311,19 @@ test("summarize: work that lasted follows the period, the harnesses and the mode
   expect([r.score[0].h, r.score[0].lasted.tested, r.score[0].lasted.held]).toEqual(["omp", 6, 5]);
   expect(summarize(all, { ...opts, pieces, harnesses: new Set(["claude"]) }).lasted.tested).toBe(1);
   expect(summarize(all, opts).lasted).toBeNull();
+});
+
+test("summarize: Same repos only leaves out what a session committed to a repo only one harness worked in", () => {
+  const all = [...["a", "b", "c"].map((id) => s("omp", 1, { id, repo: "/r" })), s("claude", 1, { id: "x", repo: "/r" })];
+  const pieces = [piece("stayed"), piece("replaced", { repo: "/only-omp" })];
+  const opts = { from: NOW - 7 * DAY, to: NOW + 1, harnesses: new Set(["omp", "claude"]), pieces };
+  expect(summarize(all, opts).score[0].lasted.tested).toBe(2);
+  expect(summarize(all, { ...opts, sameRepos: true }).score[0].lasted.tested).toBe(1);
+});
+
+test("lasted: with nothing tested, the reason is the real one", () => {
+  expect(untested(lastedOf([]))).toContain("No agent commits");
+  expect(untested(lastedOf([piece("unknown"), piece("not_on_main")]))).toBe("Nothing to test in this period.");
+  expect(untested(lastedOf([piece("unknown"), piece("waiting")]))).toContain("change on 7 more days first");
+  expect(untested(lastedOf([piece("recent")]))).toContain("change on 7 more days first");
 });

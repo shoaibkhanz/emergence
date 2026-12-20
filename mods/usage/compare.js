@@ -71,7 +71,7 @@ export const compare = {
         .when(cols.has("runs"), (el) => el.child(div().w(36).flex_none().text_size(12).child(String(x.n))))
         .when(cols.has("smooth"), (el) => el.child(this.ci(t, x.smooth, t.done)))
         .when(cols.has("held"), (el) => el.child(x.lasted?.rate ? this.ci(t, x.lasted.rate, t.done)
-          : div().w(108).flex_none().text_size(11).text_color(t.dim).child(x.lasted?.tested ? `${x.lasted.held} of ${x.lasted.tested}` : "–")))
+          : div().w(108).flex_none().text_size(11).text_color(t.dim).child(x.lasted?.tested ? `${x.lasted.held} of ${x.lasted.tested}` : x.lasted ? "–" : "not read yet")))
         .when(cols.has("cost"), (el) => el.child(div().w(104).flex_none().text_size(12).child(xOf(x) != null ? money(xOf(x)) : "–")))
         .when(cols.has("loops"), (el) => el.child(div().w(64).flex_none().text_size(12).child(String(x.loops))))
         .when(cols.has("commit"), (el) => el.child(this.ci(t, x.commit, t.accent)))));

@@ -51,7 +51,7 @@ function startScan(quick) {
 }
 // What became of the agents' work: asked after a scan, beside the next ones.
 const work = keepOutcomes(async () => {
-  const r = await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 900000 });
+  const r = await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 600000 });
   if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `outcomes.py exited ${r.code}`);
   return JSON.parse(r.stdout).pieces;
 });

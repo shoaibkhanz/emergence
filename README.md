@@ -211,8 +211,8 @@ Wider panels show more at once. Changes and Git log are read-only and work witho
 ### Usage (⌘⇧U)
 
 Cost and output across omp, Claude Code, Codex, OpenCode and pi, from their local logs and your git history, for any
-period. **Did the work last?** says how much of what your agents committed is still there once its project has changed on
-7 more days, whoever changed it; a week when nobody touched the project proves nothing. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
+period. **Did the work last?** takes the agents' work that reached main and says how much is still there once its project
+has changed on 7 more days, whoever changed it; a week when nobody touched the project proves nothing. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
 its sessions compare with sessions without it, by harness, model and category. An **ⓘ** beside a
 figure says what it means and how it's worked out. Costs are at API prices: close to your bill on an API key, not what you
 pay on a subscription.
