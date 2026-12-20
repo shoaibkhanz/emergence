@@ -442,7 +442,8 @@ A commit proves nothing by itself, and neither does a quiet week: a project nobo
   lock, generated, data, image and over-1 MB files don't count. Commits in the repo's `.git-blame-ignore-revs` are
   looked past: they don't move the clock, change a file or take a line.
 
-The first group that fits: `unknown` (under half of its recorded commits found, or no main branch), `recent` / `not_on_main`
+The first group that fits: `unknown` (under half of its recorded commits found, no main branch, or a shallow clone that
+starts at its commit), `recent` / `not_on_main`
 (under half of those on main; under / over 14 days old: a squash merge looks the same from here), `no_lines`, `waiting`,
 then the answers: `replaced` (under half of its lines left), `stayed` (half or more left, and at least half were in files
 that were changed again: the stronger proof) and `alone` (half or more left, mostly in files nobody touched). `near`

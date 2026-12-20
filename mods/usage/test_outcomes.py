@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -189,6 +190,20 @@ class ItsCommits(Work):
         self.others([10])
         self.assertEqual([self.one(self.call(sha, 0))[k] for k in ("group", "days")], ["waiting", 1])
 
+    def test_a_file_renamed_on_the_branch_before_it_landed_keeps_its_lines(self):
+        self.git("checkout", "-qb", "topic"); sha = self.commit({"src/m.py": text(*CODE)}, 0)
+        self.commit({"src/m.py": None, "lib/n.py": text(*CODE)}, 2, "move"); self.git("checkout", "-q", "main")
+        self.others([1]); self.git("merge", "-q", "--no-ff", "-m", "merge", "topic", at=T0 + 3 * DAY)
+        self.assertEqual([self.one(self.call(sha, 0))[k] for k in ("group", "lines")], ["waiting", 10])
+        self.commit({"lib/n.py": None}, 4); self.others(range(5, 11))
+        self.assertEqual(self.one(self.call(sha, 0))["group"], "replaced")
+
+    def test_a_shallow_clones_oldest_commit_cannot_be_told(self):
+        sha = self.commit({"m.py": text(*CODE)}, 0)
+        far, self.repo = self.repo, os.path.realpath(tempfile.mkdtemp())
+        subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{far}", self.repo], check=True, capture_output=True)
+        self.assertEqual(self.one(self.call(sha, 0))["group"], "unknown")
+
     def test_a_rebased_copy_counts_only_with_the_same_change(self):
         self.git("checkout", "-qb", "topic"); sha = self.commit({"m.py": text(*CODE)}, 0); self.git("checkout", "-q", "main")
         self.others([1]); self.git("cherry-pick", sha, at=T0 + 2 * DAY)
@@ -244,11 +259,18 @@ class WhichMain(Work):
         sha = self.commit({"m.py": text(*CODE)}, 0); self.git("branch", "-m", "main", "trunk")
         self.assertEqual(self.one(self.call(sha, 0))["group"], "unknown")
 
-    def test_learning_older_changes_never_empties_what_another_thread_reads(self):
-        for d in range(5): self.commit({"m.py": text(f"v = {d} + {d}")}, d)
-        main = mainline.Main(self.repo, T0 - 9 * DAY); main.read_changes(3); before = main.touched
-        kept = {i: set(p) for i, p in before.items()}; main.read_changes(0)
-        self.assertEqual((before, main.changes(5), main.changes(1)), (kept, {"m.py"}, {"m.py"}))
+    def test_threads_reading_one_repos_changes_never_lose_any(self):
+        for d in range(9): self.commit({f"f{d}.py": text(f"v = {d} + {d}")}, d)
+        main, real, started, go = mainline.Main(self.repo, T0 - 9 * DAY), mainline.git, threading.Event(), threading.Event()
+
+        def git(repo, *args, **kw):  # the narrow read is slow: the wide one comes while it runs
+            out = real(repo, *args, **kw)
+            if threading.current_thread().name == "narrow": started.set(); go.wait(1)
+            return out
+        with mock.patch.object(mainline, "git", git):
+            narrow = threading.Thread(target=main.read_changes, args=(6,), name="narrow"); narrow.start(); started.wait()
+            wide = threading.Thread(target=main.read_changes, args=(0,)); wide.start(); wide.join(.5); go.set(); narrow.join(); wide.join()
+        self.assertEqual([main.changes(i) for i in range(1, 10)], [{f"f{d}.py"} for d in range(9)])
 
 
 class Keeping(Work):
@@ -275,6 +297,12 @@ class Keeping(Work):
             blob = self.git("rev-parse", f"{rev}:mine.py"); os.remove(os.path.join(self.repo, ".git", "objects", blob[:2], blob[2:]))
             with self.subTest(rev): self.assertEqual((self.one(self.call(self.sha, 0))["group"], self.known), ("pending", {}))
 
+    def test_one_odd_piece_does_not_stop_the_others(self):
+        other = self.commit({"n.py": text(*CODE)}, 20, "more"); real = outcomes.measure
+        with mock.patch.object(outcomes, "measure", lambda m, mine, old: 1 / 0 if other in mine else real(m, mine, old)):
+            got = self.judge(self.session(self.call(self.sha, 0), self.call(other, 20, s="more")))
+        self.assertEqual([p["group"] for p in got], ["stayed", "pending"])
+
     def test_an_answer_is_worked_out_once(self):
         first = self.one(self.call(self.sha, 0))
         with self.failing("blame"):
@@ -291,6 +319,13 @@ class Keeping(Work):
         self.assertEqual(self.one(self.call(self.sha, 0), known=self.known, deadline=0)["group"], "stayed")
 
     def test_no_program_of_a_repos_author_runs(self):
+        self.commit({".gitattributes": "*.py diff=x\n"}, 8)  # first: committing runs fsmonitor itself
+        for name, value in (("diff.external", "touch ran; true"), ("diff.x.textconv", "touch ran; cat"), ("core.fsmonitor", "touch ran; false"),
+                            ("gpg.program", "touch ran; false"), ("log.showSignature", "true")):
+            self.git("config", name, value.replace("ran", os.path.join(self.repo, "ran")))
+        self.assertEqual(self.one(self.call(self.sha, 0))["group"], "stayed")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "ran")))
+
         def read(kit):
             call = {**self.call(ABSENT, 0), "dir": kit}
             outcomes.judge({"/l": {"r": [self.session(call)]}}, {kit: kit}, {}, now=T0 + DAY, deadline=float("inf"))

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import threading
 from collections import defaultdict
 
 from output import GENERATED, SAFE_GIT
@@ -100,7 +101,8 @@ class Main:
                     self.brings[i].add(x)
                     todo += self.parents[x]
         self.ignored = self._ignored()
-        self.touched, self.read_from = {}, len(self.line)
+        self.shallow = git(repo, "rev-parse", "--is-shallow-repository").strip() == "true"
+        self.touched, self.read_from, self.reading = {}, len(self.line), threading.Lock()
 
     def _ignored(self):
         """Commits the repo says to look past (bulk reformatting), as its newest main lists them."""
@@ -110,7 +112,12 @@ class Main:
         return {w for w in words if w in self.parents}
 
     def read_changes(self, start):
-        """Learn the files every landing after `start` (a place in `line`) changed."""
+        """Learn the files every landing after `start` (a place in `line`) changed. One thread at a time: a narrower answer
+        must never take the place of a wider one."""
+        with self.reading:
+            self._read_changes(start)
+
+    def _read_changes(self, start):
         if start >= self.read_from or start + 1 >= len(self.line):
             return
         out = git(self.repo, "log", "-z", "--first-parent", "-m", "--name-only", "--no-renames", "--format=%x1e%H",
@@ -121,7 +128,7 @@ class Main:
                 now = touched[self.place[part[1:41]]] = set()
             elif part.strip("\n"):
                 now.add(part.lstrip("\n"))
-        self.touched, self.read_from = touched, start  # whole, never filled in place: other threads are reading it
+        self.touched, self.read_from = touched, start  # whole, never filled in place: other threads look at it
 
     def changes(self, i):
         """The code files landing i changed; none when all it brought is ignored."""
@@ -159,11 +166,21 @@ class Main:
         return out
 
     def added_to(self, shas):
-        """The code files these commits added lines to."""
-        out = git(self.repo, "diff-tree", "--stdin", "-r", "--root", "--no-commit-id", "--numstat", "-z", "--no-renames",
+        """{code file these commits added lines to: one of the commits that did}."""
+        out = git(self.repo, "diff-tree", "--stdin", "-r", "--root", "--numstat", "-z", "--no-renames",
                   "--no-ext-diff", "--no-textconv", stdin="".join(f"{s}\n" for s in sorted(shas)))
-        rows = [row.split("\t", 2) for row in out.split("\0") if row.count("\t") >= 2]
-        return {path for added, _, path in rows if added.isdigit() and int(added) and is_code(path)}
+        found, sha = {}, None
+        for row in out.split("\0"):
+            added, *rest = row.split("\t", 2)
+            if not rest:
+                sha = row
+            elif added.isdigit() and int(added) and is_code(rest[-1]):
+                found[rest[-1]] = sha
+        return found
+
+    def cut_off(self, shas):
+        """Whether one of these is where a shallow clone starts: Git would call the whole project its work."""
+        return self.shallow and any(not self.parents[s] for s in shas)
 
 
 def known(repo, shas):

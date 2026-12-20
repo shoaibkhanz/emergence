@@ -10,7 +10,8 @@ there), "alone" (the same, but most are in files left alone), "replaced" (under 
 lines; "waiting" (with "days" so far, of 7); "no_lines"; "recent" and "not_on_main"; "unknown"; "pending" (git failed or
 time ran out: asked again next time). The rules, and why, are in docs/implementation-notes.md.
 
-Reads scan.py's cache and local git, writes only its own data/usage/outcomes.json: an answer is worked out once.
+Reads scan.py's cache and local git. Writes only Usage's own outcomes.json (an answer is worked out once) and, with a
+folder's repo newly learned, repos.json.
 """
 from __future__ import annotations
 
@@ -77,8 +78,8 @@ class Finder:
         def read(repo):
             try:
                 return mainline.Main(repo, since), mainline.known(repo, shas)
-            except mainline.GitFailed as ex:
-                print(f"usage outcomes: {ex}", file=sys.stderr)
+            except Exception as ex:  # one odd repo: the others go on
+                print(f"usage outcomes: {type(ex).__name__}: {ex}", file=sys.stderr)
                 return None
         with ThreadPoolExecutor(WORKERS) as ex:
             for repo, got in zip(places, ex.map(read, places)):
@@ -145,7 +146,12 @@ def wait(main, landed):
 
 def lines_at(main, rev, mine):
     """{file: who each of its counted lines is from} for the files holding lines of `mine`."""
-    sizes = main.files(rev, main.added_to(mine))
+    added = main.added_to(mine)
+    sizes = main.files(rev, added)
+    moved = {f: sha for f, sha in added.items() if f not in sizes}  # or gone: renamed on the branch before it landed
+    for sha in set(moved.values()):
+        new = main.renames(sha, rev)
+        sizes.update(main.files(rev, {new[f] for f, at in moved.items() if at == sha and f in new}))
     got = {f: main.owners(rev, f) for f, size in sorted(sizes.items()) if size <= mainline.BIG}
     return {f: who for f, who in got.items() if any(s in mine for s in who)}
 
@@ -224,7 +230,7 @@ def judge(cache, repos, known, now, deadline):
             piece = {"h": h, "id": id, "repo": repo, "t": int(part[-1]["t"] * 1000), "n": len(part)}
             if repo in finder.failed or any(c.get("failed") for c in part):
                 piece["group"] = "pending"
-            elif len(have) * 2 < len(part) or not finder.mains[repo].tip:
+            elif len(have) * 2 < len(part) or not finder.mains[repo].tip or finder.mains[repo].cut_off(on):
                 piece["group"] = "unknown"
             elif len(on) * 2 < len(have):
                 piece["group"] = "recent" if now - part[-1]["t"] < SETTLE else "not_on_main"
@@ -240,8 +246,8 @@ def judge(cache, repos, known, now, deadline):
             return key, {"group": "pending"}, kept
         try:
             return (key, *measure(main, mine, kept))
-        except mainline.GitFailed as ex:
-            print(f"usage outcomes: {ex}", file=sys.stderr)
+        except Exception as ex:  # a Git call that failed, or one odd repo: the others go on
+            print(f"usage outcomes: {type(ex).__name__}: {ex}", file=sys.stderr)
             return key, {"group": "pending"}, kept
     todo.sort(key=lambda job: job[0]["t"])
     with ThreadPoolExecutor(WORKERS) as ex:
