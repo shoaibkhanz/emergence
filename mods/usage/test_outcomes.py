@@ -271,8 +271,9 @@ class Keeping(Work):
         self.assertEqual(self.one(self.call(self.sha, 0))["group"], "stayed")
 
     def test_a_file_git_has_lost_is_not_a_replaced_one(self):
-        blob = self.git("rev-parse", "HEAD:mine.py"); os.remove(os.path.join(self.repo, ".git", "objects", blob[:2], blob[2:]))
-        self.assertEqual((self.one(self.call(self.sha, 0))["group"], self.known), ("pending", {}))
+        for rev in ("HEAD~3", "HEAD"):  # on the way there (only blame needs it), then at the end
+            blob = self.git("rev-parse", f"{rev}:mine.py"); os.remove(os.path.join(self.repo, ".git", "objects", blob[:2], blob[2:]))
+            with self.subTest(rev): self.assertEqual((self.one(self.call(self.sha, 0))["group"], self.known), ("pending", {}))
 
     def test_an_answer_is_worked_out_once(self):
         first = self.one(self.call(self.sha, 0))
