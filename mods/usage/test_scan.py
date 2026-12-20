@@ -308,6 +308,29 @@ class ScanTest(unittest.TestCase):
         self.assertIn("uuid-1", r)
         self.assertIn("agent-a1", r)
 
+    def test_a_session_carries_its_sub_agents_tokens_and_cost(self):  # to the top, however deep
+        omp = os.path.join(self.home, ".omp/agent/sessions/-slug-")
+        before = self.by_id()
+        jsonl(f"{omp}/2026_ompmain/Sub/Deep.jsonl", omp_entries(self.repo, "omp-deep"))
+        r = self.by_id()
+        one = r["omp-main"]
+        self.assertEqual(before["omp-main"]["all"]["tok"], 2 * one["tok"])
+        self.assertEqual({k: r["omp-main"]["all"][k] for k in ("tok", "tin", "tout", "tcr", "tcw")},
+                         {k: 3 * one[k] for k in ("tok", "tin", "tout", "tcr", "tcw")})
+        self.assertAlmostEqual(r["omp-main"]["all"]["cost"], 3 * one["cost"])
+        self.assertEqual(r["omp-main"]["commits"], 3)
+        self.assertNotIn("all", r["omp-sub"])  # a sub-agent's work is told once, by its session
+        self.assertEqual((r["uuid-1"]["all"]["cost"], r["s1"]["all"]["tok"]), (1.25, 45))
+        self.assertNotIn("all", r["c1"])  # no sub-agents: its own figures are the whole
+
+    def test_codex_names_a_sub_agents_session(self):
+        con = sqlite3.connect(os.path.join(self.home, ".codex/state_5.sqlite"))
+        src = json.dumps({"subagent": {"thread_spawn": {"parent_thread_id": "c3", "depth": 1}}})
+        con.execute("insert into threads values ('c4', null, ?, ?, ?, 'gpt', 'none', 11, null, 'secret')", (T, T + 60, src))
+        con.commit()
+        con.close()
+        self.assertEqual(self.by_id()["c3"]["all"], {"tok": 20, "tin": None, "tout": None, "tcr": None, "tcw": None, "cost": None})
+
     def test_claude_resume_copies_not_double_counted(self):
         proj = os.path.join(self.home, ".claude/projects/-slug")
         rec = lambda sid, mid, sec: {"type": "assistant", "sessionId": sid, "timestamp": iso(sec), "cwd": self.repo,
@@ -321,6 +344,65 @@ class ScanTest(unittest.TestCase):
         self.assertEqual([s["id"] for s in out].count("agent-a1"), 1)
         r = {s["id"]: s for s in out}["uuid-2"]
         self.assertEqual((r["tok"], r["req"], r["start"]), (5, 1, T * 1000))
+
+    def fork(self, inherited, own):
+        """A forked session's file: its parent's records first (the parent's running total too), then its own."""
+        def a(sid, mid):
+            return {"type": "assistant", "sessionId": sid, "timestamp": iso(T), "cwd": self.repo, "message": {
+                "id": mid, "model": "opus", "content": [], "usage": {"input_tokens": 1, "output_tokens": 1}}}
+        cost = lambda sid, usd: {"type": "cost-state", "sessionId": sid, "totalCostUSD": usd}
+        path = os.path.join(self.home, ".claude/projects/-slug/fork.jsonl")
+        jsonl(path, [a("parent", "m1"), cost("parent", 40.0), a("parent", "m2"), cost("parent", inherited),
+                     a("fork", "m3"), *(cost("fork", usd) for usd in own)])
+        return scan.parse_claude(path, False)[0]["cost"]
+
+    def test_claude_counts_the_advisors_tokens(self):  # its requests ride in the message's usage.iterations
+        path = os.path.join(self.home, ".claude/projects/-slug/adv.jsonl")
+        usage = {"input_tokens": 1, "output_tokens": 2, "iterations": [
+            {"type": "message", "input_tokens": 1, "output_tokens": 2},
+            {"type": "advisor_message", "model": "fable", "input_tokens": 30, "output_tokens": 4,
+             "cache_read_input_tokens": 5, "cache_creation_input_tokens": 6}]}
+        jsonl(path, [{"type": "assistant", "sessionId": "adv", "timestamp": iso(T), "cwd": self.repo,
+                      "message": {"id": "m1", "model": "opus", "content": [], "usage": usage}}] * 2)
+        r = scan.parse_claude(path, False)[0]
+        self.assertEqual((r["tok"], r["tin"], r["tout"], r["tcr"], r["tcw"], r["req"]), (48, 31, 6, 5, 6, 1))
+        self.assertEqual(r["models"], {"opus": 3, "fable": 45})
+
+    def test_claude_fork_costs_only_what_it_added(self):  # its total goes on from its parent's
+        self.assertEqual(self.fork(100.0, [100.5, 103.25]), 3.25)
+
+    def test_claude_fork_with_a_fresh_total_keeps_it(self):  # started again from 0: nothing inherited to take off
+        self.assertEqual(self.fork(100.0, [0.25]), 0.25)
+
+    def test_claude_fork_with_a_fresh_total_keeps_it_past_the_parents(self):  # the first total says it started again
+        self.assertEqual(self.fork(10.0, [3.0, 15.0]), 15.0)
+
+    def test_claude_fork_without_its_own_total_has_no_cost(self):
+        self.assertIsNone(self.fork(100.0, []))
+
+    def test_claude_forks_copy_of_a_sub_agent_is_its_parents(self):  # its records keep the parent's sessionId
+        proj = os.path.join(self.home, ".claude/projects/-slug")
+        def a(sid, mid, n):
+            return {"type": "assistant", "sessionId": sid, "timestamp": iso(T), "cwd": self.repo, "message": {
+                "id": mid, "model": "opus", "content": [], "usage": {"input_tokens": n, "output_tokens": 0}}}
+        for sid in ("a-fork", "z-parent"):  # the fork's copy is found first
+            jsonl(f"{proj}/{sid}.jsonl", [a(sid, "m-" + sid, 1)])
+            jsonl(f"{proj}/{sid}/subagents/agent-z9.jsonl", [a("z-parent", "m-sub", 500)])
+        r = self.by_id()
+        self.assertEqual(r["z-parent"]["all"]["tok"], 501)
+        self.assertNotIn("all", r["a-fork"])
+
+    def test_pi_fork_counts_only_its_own_replies(self):  # it copies its parent's entries, with their times
+        def reply(sec):
+            return {"type": "message", "id": "x", "timestamp": iso(sec), "message": {"role": "assistant", "model": "m", "content": [],
+                    "usage": {"input": 10, "output": 5, "cacheRead": 0, "cacheWrite": 0, "cost": {"total": 0.5}}}}
+        head = {"type": "session", "version": 3, "id": "pf", "timestamp": iso(T + 100), "cwd": self.repo, "parentSession": "/p.jsonl"}
+        level = {"type": "thinking_level_change", "id": "x", "timestamp": iso(T), "thinkingLevel": "high"}
+        path = os.path.join(self.home, ".pi/agent/sessions/--x--/pf.jsonl")
+        jsonl(path, [head, level, reply(T + 1), {"type": "compaction", "timestamp": iso(T + 2)}, reply(T + 101)])
+        r = scan.parse_pi(path, "pi", False)[0]
+        self.assertEqual((r["req"], r["tok"], r["cost"], r["compactions"], r["effort"]), (1, 15, 0.5, 0, "high"))
+        self.assertEqual(r["start"], (T + 100) * 1000)
 
 
 class SkillsTest(unittest.TestCase):

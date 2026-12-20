@@ -45,7 +45,7 @@ test("summarize: tiles, streak through yesterday, filters by harness", () => {
   const r = summarize(all, { from: startOfDay(NOW) - 6 * DAY, to: NOW, harnesses: new Set(["omp"]) });
   expect(r.tiles.sessions).toBe(2);
   expect(r.tiles.streak).toBe(2); // yesterday and the day before; today has none yet
-  expect(r.tiles.cacheHit).toBeCloseTo(0.875);
+  expect(r.tiles.cacheShare).toBeCloseTo(7 / 9); // of each 900 tokens read: 700 from the cache, 100 written to it, 100 fresh
   expect(r.tiles.costKnown).toBe(false);
   expect(r.step).toBe(DAY);
 });
@@ -94,6 +94,21 @@ test("cost anatomy: price per token and per output token, context read per token
   expect(x.per1kOut).toBeCloseTo(10); // $3 over 300 output tokens
   expect(x.readPerOut).toBe(9);
   expect(x.perCommit).toBe(1);
+});
+
+test("the comparison and Skills count a session's sub-agents; its tool calls stay its own", () => {
+  const all = { cost: 4, tok: 3000, tin: 300, tcw: 300, tcr: 2100, tout: 300 };
+  const runs = [1, 2, 3].map((d) => s("omp", d, { cost: 1, commits: 2, skills: { tdd: 1 }, all }));
+  const x = summarize(runs, { from: NOW - 30 * DAY, to: NOW, harnesses: new Set(["omp"]) }).score[0];
+  expect(x.cps).toBe(4);
+  expect([x.tps, x.medTok]).toEqual([3000, 3000]);
+  expect(x.per1M).toBeCloseTo(4 / 3000 * 1e6);
+  expect(x.per1kOut).toBeCloseTo(4 / 300 * 1e3);
+  expect(x.mix.tcr).toBe(6300);
+  expect(x.loops).toBe(10);
+  const skill = skillsOf(runs, { from: NOW - 30 * DAY, to: NOW }).rows[0];
+  expect([skill.costMed, skill.perCommit]).toEqual([4, 2]);
+  expect(x.perCommit).toBe(skill.perCommit); // $ / commit is one sum everywhere: spend over commits
 });
 
 test("rhythm: lengths binned, parallel runs counted, long resumed runs capped", () => {

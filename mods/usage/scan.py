@@ -26,8 +26,9 @@ from commits import Log, commit_calls
 from pin import carry, pin_cache
 import repos as repo_memory
 
-CACHE_VERSION = 9  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
-# 9: Codex code mode's commands, failures and commits
+CACHE_VERSION = 11  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
+# 9: Codex code mode's commands, failures and commits; 10: a fork's cost without its parent's, the advisor's tokens;
+# 11: a Codex sub-agent's session
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')
@@ -147,11 +148,16 @@ def span(r, lo, hi):
 def parse_pi(path, h, sub):
     """omp and pi share the pi session format; pi just records fewer fields."""
     r = blank(h, os.path.basename(path)[:-6], sub)
-    eff, level, lo, hi, log = Counter(), None, None, None, Log()
+    eff, level, lo, hi, log, forked = Counter(), None, None, None, Log(), None
     with open(path, "rb") as f:
         for line in f:
             m = TS.search(line, 0, 400)
-            if m:
+            # a fork copies its parent's entries with their times: the parent's own file counts those (the thinking level
+            # it goes on with still holds)
+            copied = bool(forked and m and m.group(1) < forked)
+            if copied and b'"type":"thinking_level_change"' not in line[:60]:
+                continue
+            if m and not copied:
                 ts = m.group(1)
                 lo = ts if lo is None or ts < lo else lo
                 hi = ts if hi is None or ts > hi else hi
@@ -188,6 +194,7 @@ def parse_pi(path, h, sub):
                     o = json.loads(line)
                     r["id"] = o.get("id") or r["id"]
                     r["cwd"] = o.get("cwd")
+                    forked = ts if m and o.get("parentSession") else None
                 elif b'"type":"thinking_level_change"' in head[:60]:
                     level = norm_effort(json.loads(line).get("thinkingLevel"))
                 elif b'"type":"compaction"' in head[:40]:
@@ -212,16 +219,28 @@ CLAUDE_KEYS = (b'"type":"assistant"', b'"is_error":true', b'"interrupted":true',
 INTERRUPT = "[Request interrupted by user"  # fixed marker Claude writes on Esc; not user prose
 
 
+def cost_state(line):
+    """The running total of a cost-state record's line, None when it has none."""
+    try:
+        o = json.loads(line)
+    except ValueError:
+        return None
+    usd = o.get("totalCostUSD") if o.get("type") == "cost-state" else None
+    return usd if isinstance(usd, (int, float)) else None
+
+
 def parse_claude(path, sub):
     sid = os.path.basename(path)[:-6]
     r = blank("claude", sid, sub)
-    msgs, tools, skills, commits, cost, lo, hi, log = {}, {}, {}, {}, None, None, None, Log()
+    msgs, tools, skills, commits, costs, inherited, lo, hi, log = {}, {}, {}, {}, [], 0, None, None, Log()
     # resuming copies earlier records (keeping their old sessionId) into the new session file;
     # those belong to the original session, so a top-level file only counts its own records
     own = None if sub else f'"sessionId":"{sid}"'.encode()
     with open(path, "rb") as f:
         for line in f:
             if own and own not in line and b'"sessionId":"' in line:
+                if b'"type":"cost-state"' in line:
+                    inherited = cost_state(line) or inherited
                 continue
             m = TS.search(line)
             if m:
@@ -235,6 +254,8 @@ def parse_claude(path, sub):
             except ValueError:
                 continue
             t = o.get("type")
+            if sub and o.get("sessionId"):  # the session that started it, in a fork's copy of this file too
+                r["parent"] = o["sessionId"]
             if t == "assistant":
                 r["cwd"] = r["cwd"] or o.get("cwd")
                 msg = o.get("message") or {}
@@ -265,11 +286,18 @@ def parse_claude(path, sub):
                 r["apiErr"] += o.get("subtype") == "api_error"
                 r["compactions"] += o.get("subtype") == "compact_boundary"
             elif t == "cost-state":
-                cost = o.get("totalCostUSD")
+                costs.append(o.get("totalCostUSD") or 0)
+    # a fork's total goes on from its parent's, which the parent's own file already counts; its first total says whether
+    # it did, or started again from 0
+    cost = costs[-1] - (inherited if costs[0] >= inherited else 0) if costs else 0
     eff = Counter()
     for model, u, e in msgs.values():
-        add_usage(r, model, u.get("input_tokens"), u.get("output_tokens"),
-                  u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens"))
+        # the advisor's requests ride in the message's usage.iterations, each with its own model
+        advisor = [(x.get("model"), x) for x in u.get("iterations") or ()
+                   if isinstance(x, dict) and x.get("type") == "advisor_message"]
+        for who, x in [(model, u), *advisor]:
+            add_usage(r, who, x.get("input_tokens"), x.get("output_tokens"),
+                      x.get("cache_read_input_tokens"), x.get("cache_creation_input_tokens"))
         e = norm_effort(e)
         if e:
             eff[e] += 1
@@ -277,7 +305,7 @@ def parse_claude(path, sub):
         add_tool(r, name)
     for name in skills.values():
         add_skill(r, name)
-    r["req"], r["cost"], r["commits"] = len(msgs), cost or 0, sum(commits.values())
+    r["req"], r["cost"], r["commits"] = len(msgs), cost, sum(commits.values())
     log.into(r)
     span(r, lo, hi)
     return [finish(r, eff)]
@@ -318,11 +346,19 @@ def codex_output(out):
     return text, bool(code) or (m is not None and m.group(1) != "0")
 
 
+def codex_parent(source):
+    """The thread that started a Codex sub-agent ({"subagent": {"thread_spawn": {"parent_thread_id"}}}), else None."""
+    try:
+        return json.loads(source)["subagent"]["thread_spawn"]["parent_thread_id"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def codex_record(row, path):
     tid, start, end, source, model, effort, tokens, cwd = row
     sub = "subagent" in (source or "")
     r = blank("codex", tid, sub)
-    r.update(start=int(start), end=int(end), cwd=cwd, tok=tokens or 0,
+    r.update(start=int(start), end=int(end), cwd=cwd, tok=tokens or 0, parent=codex_parent(source) if sub else None,
              tin=None, tout=None, tcr=None, tcw=None, cost=None, effort=norm_effort(effort), commits=None)
     if model and tokens:
         r["models"] = {model: tokens}
@@ -635,10 +671,11 @@ def place_of(repo, cwd):
     return os.path.basename(path.rstrip("/")) or None
 
 
-def parent_of(key, r, cache):
-    """A sub-agent's session, as (harness, id): OpenCode records it; a tree harness keeps a sub-agent's file in a
-    folder named after the session's file (<slug>/<session>/subagents/<agent>.jsonl, <slug>/<session>/<agent>.jsonl)."""
-    if r.get("parent"):
+def parent_of(key, r, cache, known):
+    """A sub-agent's session, as (harness, id): its log names it (Claude Code, OpenCode, Codex). Where it doesn't, or that
+    session isn't `known`, a tree harness keeps a sub-agent's file in a folder named after the session's file
+    (<slug>/<session>/subagents/<agent>.jsonl, <slug>/<session>/<agent>.jsonl)."""
+    if r.get("parent") and (r["h"], r["parent"]) in known:
         return r["h"], r["parent"]
     d = os.path.dirname(key)
     for _ in range(2):
@@ -647,6 +684,24 @@ def parent_of(key, r, cache):
             return e["r"][0]["h"], e["r"][0]["id"]
         d = os.path.dirname(d)
     return None
+
+
+WHOLE = ("tok", "tin", "tout", "tcr", "tcw", "cost")  # what a session's "all" holds: its own plus its sub-agents'
+
+
+def session_of(k, parents):
+    """The top-level session a sub-agent works for, as (harness, id); None when a link on the way is missing."""
+    seen = set()
+    while k in parents and k not in seen:
+        seen.add(k)
+        k = parents[k]
+    return None if k in seen else k
+
+
+def known_sum(values):
+    """The sum of the known values, None when none is."""
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
 
 
 # ---------- main ----------
@@ -683,24 +738,26 @@ def scan(home):
                     k not in uniq_recs or r["req"] > uniq_recs[k][0]["req"]):
                 uniq_recs[k] = (r, key)
     recs = [r for r, _ in uniq_recs.values()]
-    # a sub-agent's commits are its session's work too (one level: a sub-agent's own sub-agents stay with it)
-    from_subs = Counter()
-    for r, key in uniq_recs.values():
-        p = r["sub"] and r.get("commits") and parent_of(key, r, cache)
-        if p:
-            from_subs[p] += r["commits"]
+    # a sub-agent's work is its session's work too, however deep
+    parents = {(r["h"], r["id"]): parent_of(key, r, cache, uniq_recs) for r, key in uniq_recs.values() if r["sub"]}
+    subs = {}
+    for r in recs:
+        if r["sub"]:
+            subs.setdefault(session_of((r["h"], r["id"]), parents), []).append(r)
     out = []
     for r in recs:
         repo, commits = repos.get(r["cwd"]), r.get("commits")
+        own = subs.get((r["h"], r["id"]), []) if not r["sub"] else []
         if commits is not None:
-            commits += from_subs[(r["h"], r["id"])]
+            commits += sum(x.get("commits") or 0 for x in own)
         out.append({"h": r["h"], "id": r["id"], "start": r["start"], "end": r["end"], "repo": repo,
                     "where": place_of(repo, r["cwd"]),
                     "sub": r["sub"], "models": r["models"], "effort": r["effort"], "tok": r["tok"],
                     "tin": r["tin"], "tout": r["tout"], "tcr": r["tcr"], "tcw": r["tcw"], "cost": r["cost"],
                     "req": r["req"], "tools": r["tools"], "toolErr": r["toolErr"], "tc": r["tc"], "aborts": r["aborts"],
                     "apiErr": r["apiErr"], "compactions": r["compactions"], "commits": commits,
-                    "skills": r.get("skills") or {}})
+                    "skills": r.get("skills") or {},
+                    **({"all": {k: known_sum(x[k] for x in (r, *own)) for k in WHOLE}} if own else {})})
     return {"scanned_at": int(time.time() * 1000), "sessions": out}
 
 
