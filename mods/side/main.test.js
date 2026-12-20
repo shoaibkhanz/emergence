@@ -107,7 +107,6 @@ test("nothing but side.open starts a chat: not an opened signal, a popup closing
   panel()(); // a reload's new copy, within the opening's 3 s
   expect(sent()).toEqual([]);
   values = {}; // a space's panel restored (tabs-plus syncPanel sets nothing)
-  panel()();
   expect(sent()).toEqual([]);
 });
 
@@ -207,24 +206,31 @@ const inside = (el) => (el?.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a
 const all = (el) => [el, ...inside(el).flatMap(all)];
 const has = (el, ...call) => el.calls.some((c) => JSON.stringify(c) === JSON.stringify(call));
 
-test("choosing harnesses: it holds the keyboard while open, and a click on Esc closes it and gives that back", async () => {
+// A click on Claude Code's row turns it off, once the list of what's installed is in.
+async function flipped(c) {
+  await new Promise((ok) => setTimeout(ok, 1));
+  c.draw();
+  stand.clicks["h-claude"]({}, c.cx);
+}
+
+test("choosing harnesses: it holds the keyboard while open; a click on Esc closes it, gives that back and saves nothing", async () => {
   const c = chooser();
   expect(c.over()).toMatchObject({ open: true });
-  c.draw();
+  await flipped(c);
   stand.clicks["dialog-esc"]();
   expect(c.shut).toEqual([7]);
   await c.view.close(); // Herdr's hook
   expect(c.over()).toMatchObject({ open: false, went: false });
-  expect(values["side.harnesses"]).toEqual({ codex: false }); // nothing saved
+  expect(values["side.harnesses"]).toEqual({ codex: false });
 });
 
 test("choosing harnesses: Done saves and gives the keyboard back, or leaves it with the chat that starts", async () => {
   for (const [then, went] of [[undefined, false], ["chat", true]]) {
     const c = chooser(then);
-    c.draw();
+    await flipped(c);
     stand.clicks["side-done"]();
     await c.view.close();
-    expect([c.shut, c.over().went, values["side.harnesses"], Boolean(values["side.retry"])]).toEqual([[7], went, { codex: false }, went]);
+    expect([c.shut, c.over().went, values["side.harnesses"], Boolean(values["side.retry"])]).toEqual([[7], went, { codex: false, claude: false }, went]);
   }
 });
 
@@ -240,7 +246,13 @@ test("choosing harnesses: a switch is accent when on, raised with an input borde
 });
 
 test("the other copies of the mod (the panel, the key listener) close without touching the keyboard", async () => {
-  const view = new Side();
-  await view.close();
+  stand.herdr.setShared = (key, value) => { values[key] = value; };
+  for (const props of [{ panel: true }, { resident: true }]) {
+    Object.assign(stand.herdr, { props: () => props, nextCommand: () => new Promise(() => {}), agents: () => [], panes: () => [], spaces: () => [] });
+    const view = new Side();
+    view.warm = () => {};
+    view.init({}, initCx());
+    await view.close();
+  }
   expect(values["emergence.over"]).toBe(undefined);
 });

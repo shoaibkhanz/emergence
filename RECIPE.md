@@ -129,7 +129,7 @@ file paths, commit hashes, counts) is Geist. Sizes: title 15/600, body 13, a nam
 `muted`, labels and section headers 11.5 `dim`, hints and chips 11 `dim`, buttons 12/500. Our icons are drawn at 1.5 on a 24-unit
 grid (`mods/icons.test.js`), but for the window buttons, PR review's spinner and Excalidraw's tools.
 
-Dialogs (Emergence's own: confirm-safe, the port card, System, Context, the keys list, settings, Side sessions, Drawings, Delete worktrees and Rename branch; Jump and
+Dialogs (Emergence's own: confirm-safe, the port card, System, Context, the keys list, settings, Side sessions, Delete worktrees and Rename branch; Jump and
 the Library are palettes with their search field as the header) share one frame: `popover`, radius 10, 24px padding,
 16px gaps, a 22px title row (15px semibold title, Herdr's "Esc" chip: 11px `dim`, `hover` background, closes on click),
 sections headed 11.5px `dim` with their columns named at the same widths as the rows'. Buttons are 32px, 12/500, and

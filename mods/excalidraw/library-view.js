@@ -287,7 +287,7 @@ export class LibraryView {
     return v_flex().id("excalidraw-library").size_full().p(24).gap(14).bg(t.popover).text_color(t.foreground)
       .track_focus(this.focus).on_key_down((e, cx) => this.key(e, cx))
       .child(h_flex().items_center().justify_between()
-        .child(h_flex().gap(8).items_end().child(div().text_size(15).font_weight(600).child("Drawings")).child(div().text_size(12).text_color(t.dim).child(String(this.entries.length))))
+        .child(h_flex().gap(8).items_baseline().child(div().text_size(15).font_weight(600).child("Drawings")).child(div().text_size(12).text_color(t.dim).child(String(this.entries.length))))
         .child(h_flex().gap(8).on_mouse_down("left", hold)
           .child(div().id("new").h(28).px(10).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.raised).text_size(12).cursor_pointer()
             .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.newDrawing(cx)).child("+ New drawing"))
