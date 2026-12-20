@@ -74,7 +74,7 @@ export const railView = {
   baseRow(t, s, r, i, cur) {
     const picked = (r?.ref ?? null) === (cur ?? null), name = r ? r.name : `${s.branch ?? "detached"} (with uncommitted)`, [h0, h1] = r?.hit ?? [0, 0];
     const local = r?.tag === "local";
-    return h_flex().id(`base-${i}`).h(30).mx(6).px(8).gap(8).items_center().rounded(6).cursor_pointer().text_size(12.5).tooltip(r ? r.ref : name)
+    return h_flex().id(`base-${i}`).h(30).mx(6).px(8).gap(8).items_center().rounded(6).cursor_pointer().text_size(13).tooltip(r ? r.ref : name)
       .when(i === this.baseCursor, (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
       .on_click((_e, cx) => { this.pickBase(s, r?.ref ?? null, cx); cx.notify(); })
       .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(picked ? "✓" : ""))
@@ -82,7 +82,7 @@ export const railView = {
         .child(div().flex_none().child(name.slice(0, h0)))
         .when(h1 > h0, (el) => el.child(div().flex_none().font_semibold().child(name.slice(h0, h1))))
         .child(div().min_w(0).truncate().child(name.slice(h1))))
-      .child(r ? h_flex().h(18).px(6).flex_none().items_center().rounded(5).text_size(10.5)
+      .child(r ? h_flex().h(18).px(6).flex_none().items_center().rounded(5).text_size(11)
         .bg(local ? tint(t.accent, "1f") : t.raised).text_color(local ? t.accent : t.muted).child(r.tag) : div())
       .child(div().w(26).flex_none().text_size(11).text_color(t.dim).child(r ? ago(r.at) : "now"));
   },

@@ -67,7 +67,7 @@ export default class EmergenceWelcome extends View {
 
   agents(t, cx) {
     const line = (color, name, rest) => v_flex().gap(2)
-      .child(div().text_size(12.5).text_color(color).child(name)).child(div().text_size(12).text_color(t.muted).child(rest));
+      .child(div().text_size(13).text_color(color).child(name)).child(div().text_size(12).text_color(t.muted).child(rest));
     return this.box(t, "Your agents can now",
       line(t.accent, "Run other agents", "In a tab you can watch, then report back."),
       line(t.working, "Explain with a drawing", "On the whiteboard: simple parts, then the whole."),
@@ -86,7 +86,7 @@ export default class EmergenceWelcome extends View {
     return this.box(t, "Setup", ...rows.map((r) => h_flex().gap(10).items_start()
       .child(div().w(8).h(8).mt(5).flex_none().rounded(4).bg(dot[r.state]))
       .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_size(12.5).text_color(t.foreground).child(r.name))
+        .child(div().text_size(13).text_color(t.foreground).child(r.name))
         .when(Boolean(r.note), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(r.note)))) // a fine row needs no note
       .when(Boolean(r.fix), (el) => el.child(dialogButton(t, `ew-fix-${r.id}`, "Turn on", false, false, () => run(...r.fix))))));
   }

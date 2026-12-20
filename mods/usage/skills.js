@@ -29,7 +29,7 @@ export const skills = {
       const d = x != null && base ? (x - base) / Math.abs(base) : null, big = !few && d != null && Math.abs(d) >= 0.2;
       const good = big && (d > 0) === higherIsBetter;
       return v_flex().w(W.v).flex_none().items_end().gap(2)
-        .child(h_flex().gap(4).items_center().child(div().text_size(12.5).child(fmt(x)))
+        .child(h_flex().gap(4).items_center().child(div().text_size(13).child(fmt(x)))
           .when(big, (el) => el.child(div().text_size(10).text_color(good ? t.done : t.blocked).child(d > 0 ? "▲" : "▼"))))
         .child(div().text_size(11).text_color(t.dim).child(`${fmt(base)} without`));
     };
@@ -67,11 +67,11 @@ export const skills = {
           .on_click((_e, cx) => { this.skillSel = on ? null : x.key; cx.notify(); })
           .child(v_flex().flex_1().min_w(0).gap(2).child(div().truncate().text_size(13).child(x.key))
             .child(div().truncate().text_size(11).text_color(t.dim).child(by === "skill" ? x.category : `${x.base.n} sessions without it`)))
-          .child(div().w(W.n).flex_none().text_right().text_size(12.5).child(String(x.n)))
+          .child(div().w(W.n).flex_none().text_right().text_size(13).child(String(x.n)))
           .child(vs(x.commitsMed, x.base.commitsMed, num, true, x.few))
           .child(vs(x.perCommit, x.base.perCommit, usd, false, x.few))
           .child(vs(x.costMed, x.base.costMed, usd, false, x.few))
-          .child(v_flex().w(W.clean).flex_none().items_end().gap(2).child(div().text_size(12.5).child(pct(x.clean?.p)))
+          .child(v_flex().w(W.clean).flex_none().items_end().gap(2).child(div().text_size(13).child(pct(x.clean?.p)))
             .child(div().text_size(11).text_color(t.dim).child(x.clean ? `${pct(x.clean.lo)}–${pct(x.clean.hi)}` : ""))))
         .when(on, (el) => el.child(breakdown(x)));
     };

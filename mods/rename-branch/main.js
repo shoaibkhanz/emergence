@@ -104,7 +104,7 @@ export default class RenameBranch extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child(`Rename branch in ${base(p.path)}`))
         .child(this.dialog.escChip(t)))
       .child(v_flex().flex_1().min_h(0).gap(10)
-        .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(12.8).text_color(t.foreground))
+        .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(13).text_color(t.foreground))
         .children(this.lines(p).map(([w, heed]) => h_flex().h(21).flex_none().gap(8).items_center().text_color(t.muted)
           .child(div().size(6).flex_none().rounded(3).bg(heed ? t.working : t.dim)).child(div().flex_1().min_w(0).truncate().child(w)))))
       // RECIPE "Dialogs": what it says sits left of the buttons, two lines at most, so nothing moves as you type.
