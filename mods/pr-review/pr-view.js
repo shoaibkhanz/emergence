@@ -25,6 +25,7 @@ function headerFit(s, d, pr, room, texts) {
   const top = textW(`#${s.entry}`, 13) + 8 + TITLE_FLOOR + 8 + CHIP + health.reduce((n, h) => n + 8 + 16 + textW(h.words, 12), 0);
   return { health: top <= col, line: Math.max(...texts.filter(Boolean).map(pillW)) <= col - 16 - author };
 }
+const LINE = "28px"; // the height of the counts' buttons, so of a line of the PR header's second row
 const RAIL_ROOM = 280 + 260 + 500; // the list, the file tree and a readable diff
 const NOT_HERE = "This branch isn't on this computer.", BEHIND = "This branch here is behind the pull request. Fetch it to see the newest commit.";
 
@@ -161,6 +162,7 @@ export const prView = {
   // title shrinks. Then its branches, author, Compare branches, Show in Git log and the counts (stats): the branches
   // shrink first, then the buttons and counts go under each other, whole, and the header grows. fit (headerFit) says
   // which keep their words; the others draw icons, their words in their tooltips.
+  // The first two are as high as the counts' buttons (LINE), so they keep to the first line.
   prTop(t, s, { d, pr, title, sub, fit, railBtn, stats }) {
     return h_flex().min_h(56).py(4).flex_none().pl(8).pr(16).gap(12).items_center().border_b(1).border_color(t.border)
       .child(railBtn)
@@ -169,9 +171,9 @@ export const prView = {
           .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${s.entry}`))
           .child(div().min_w(0).truncate().text_size(15).font_semibold().child(title))
           .when(Boolean(pr), (el) => el.child(this.stateChip(t, pr)).children(this.health(t, d, pr, !fit.health).map((h) => h.flex_none()))))
-        .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
-          .child(div().min_w(0).flex_shrink(10000).truncate().text_size(11).text_color(t.dim).child(sub))
-          .when(Boolean(pr), (el) => el.child(div().flex_none().child(`${shown(pr.author?.login)} · ${ago(pr.updatedAt)}`))
+        .child(h_flex().gap(8).items_start().text_size(12).text_color(t.muted)
+          .child(div().min_w(0).flex_shrink(10000).truncate().line_height(LINE).text_size(11).text_color(t.dim).child(sub))
+          .when(Boolean(pr), (el) => el.child(div().flex_none().line_height(LINE).child(`${shown(pr.author?.login)} · ${ago(pr.updatedAt)}`))
             .child(h_flex().min_w(0).flex_wrap().gap_x(8).gap_y(4).items_center()
               .child(h_flex().id("pr-compare").h(22).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
                 .text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
