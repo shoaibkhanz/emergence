@@ -56,6 +56,31 @@ export function lastedOf(pieces) {
     near: near.length >= FEW ? { own: sum(near, (x) => x[0]) / near.length, older: sum(near, (x) => x[1]) / near.length, n: near.length } : null };
 }
 
+// Whether CI passed first time (ci.py's rows: the pull requests a session opened with `gh pr create`). Passed and failed
+// make the rate; the rest is counted beside it. Null until ci.py has run, which isn't the same as none.
+const CI = ["passed", "failed", "waiting", "queued", "unasked", "none", "old"];
+export function ciOf(prs) {
+  if (!prs) return null;
+  const n = Object.fromEntries(CI.map((k) => [k, 0])), names = new Map();
+  for (const p of prs) if (p.ci in n) n[p.ci]++;
+  for (const p of prs) if (p.ci === "failed") for (const f of p.failed ?? []) names.set(f, (names.get(f) ?? 0) + 1);
+  const tested = n.passed + n.failed;
+  return { ...n, prs: prs.length, tested, rate: tested >= FEW ? wilson(n.passed, tested) : null,
+    failedFirst: [...names].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3) };
+}
+
+// Why no pull request has an answer yet, when none has.
+export function unanswered(x) {
+  if (!x.prs) return "No pull requests opened by agents (gh pr create) in this period.";
+  if (x.waiting + x.queued) return "This period's pull requests are not answered yet: CI is still running, or GitHub is still to be asked.";
+  if (x.unasked) return "GitHub couldn't be asked about this period's pull requests.";
+  return "This period's pull requests had no CI to answer.";
+}
+
+// What isn't in CI's rate, the likeliest to be in it soon first.
+const CI_ASIDE = [["waiting", "still running"], ["queued", "not asked yet"], ["unasked", "couldn't be asked"], ["none", "with no CI"], ["old", "too old to ask"]];
+export const ciAsideOf = (x) => CI_ASIDE.filter(([k]) => x[k]).map(([k, label]) => `${x[k]} ${label}`).join(" · ");
+
 // Why nothing is tested yet, when nothing is.
 export function untested(x) {
   if (x.waiting + x.recent + x.pending) return "Nothing tested yet in this period: a project has to change on 7 more days first. Try a longer one.";
@@ -112,11 +137,13 @@ export function heat(sessions, { weeks, metric, now = Date.now() }) {
 
 // Everything else the panel draws, for sessions started in [from, to) by the chosen harnesses (and, with a
 // selection, only those `keep(start)` accepts; `days` is then how many days it covers).
-export function summarize(all, { from, to, harnesses, sameRepos = false, kind = null, keep = () => true, days: n = null, pieces = null }) {
+export function summarize(all, { from, to, harnesses, sameRepos = false, kind = null, keep = () => true, days: n = null, pieces = null, prs = null }) {
   const pick = (a, b) => all.filter((s) => s.start >= a && s.start < b && harnesses.has(s.h) && keep(s.start));
   const ss = pick(from, to), top = ss.filter((s) => !s.sub);
   const by = new Map();
   for (const p of pieces ?? []) { const k = `${p.h}\u0000${p.id}`; (by.get(k) ?? by.set(k, []).get(k)).push(p); }
+  const opened = new Map();
+  for (const p of prs ?? []) { const k = `${p.h}\u0000${p.id}`; (opened.get(k) ?? opened.set(k, []).get(k)).push(p); }
   const lasting = (g, repos = null) => lastedOf(pieces && g.flatMap((s) => by.get(`${s.h}\u0000${s.id}`) ?? []).filter((p) => !repos || repos.has(p.repo)));
   const days = n ?? Math.max(1, Math.round((startOfDay(to - 1) - startOfDay(from)) / DAY) + 1);
 
@@ -233,7 +260,7 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
     };
   }).sort((a, b) => b.n - a.n); // the most used first: a smooth run isn't a good one, so it ranks nobody
 
-  return { tiles, lasted: lasting(top), mix, split, step, buckets, spend, strengths: strengthsOf(top), models: modelRows, effort, punch, rhythm, kinds, score };
+  return { tiles, lasted: lasting(top), ci: ciOf(prs && top.flatMap((s) => opened.get(`${s.h}\u0000${s.id}`) ?? [])), mix, split, step, buckets, spend, strengths: strengthsOf(top), models: modelRows, effort, punch, rhythm, kinds, score };
 }
 
 // What the work delivered in [from, to): your commits and lines, PRs, worktrees, per day or week, per repo.

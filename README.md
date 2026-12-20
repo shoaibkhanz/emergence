@@ -212,7 +212,9 @@ Wider panels show more at once. Changes and Git log are read-only and work witho
 
 Cost and output across omp, Claude Code, Codex, OpenCode and pi, from their local logs and your git history, for any
 period. **Did the work last?** takes the agents' work that reached main and says how much is still there once its project
-has changed on 7 more days, whoever changed it; a week when nobody touched the project proves nothing. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
+has changed on 7 more days, whoever changed it; a week when nobody touched the project proves nothing. **Did CI pass
+first time?** asks GitHub about the pull requests agents opened with `gh pr create`: was CI's first answer a pass, and
+which checks failed first most often. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
 its sessions compare with sessions without it, by harness, model and category. An **ⓘ** beside a
 figure says what it means and how it's worked out. Costs are at API prices: close to your bill on an API key, not what you
 pay on a subscription.
@@ -402,7 +404,9 @@ What it reads, and what it writes:
   the command's message and output (keeping the commit's subject, SHA, branch, folder and PR links), never prompts,
   and caches them in Herdr's `data/usage/`. It runs local `git log` in the folders agents committed in
   (`git cat-file` in a removed worktree's repo), and remembers each folder's repo there. For work that lasted it reads
-  those repos' history and who wrote each line (`git blame`), keeping line counts and commit SHAs, never code.
+  those repos' history and who wrote each line (`git blame`), keeping line counts and commit SHAs, never code. For the
+  pull requests agents opened it asks GitHub for their commits' checks (`gh api graphql`, your own sign-in, at most 40
+  calls a run), keeping the answer and failed checks' names in `data/usage/ci.json`.
 - **Status bar** context reads the last 4 MB of the focused agent's session, two keys of `~/.claude/settings.json`,
   Claude Code's model catalog cache, and omp's `config.yml` and `models.db`, keeping numbers and model names only.
 - **Side chats** copy the conversation to Herdr's `data/side/chats/` (the last 20) for Claude Code, pi and omp, and
@@ -498,7 +502,7 @@ worktree of the previewed branch again (`git worktree add`). Never use an older 
 
 ```sh
 herdr-app check ~/.config/herdr-app/mods/<name>   # load and render once
-(cd mods && bun test)                              # every mod; also python3 mods/usage/test_scan.py, test_outcomes.py,
+(cd mods && bun test)                              # every mod; also python3 mods/usage/test_scan.py, test_outcomes.py, test_ci.py,
                                                   # python3 mods/agent-graph/test_subagents.py, python3 mods/side/test_side.py,
                                                   # python3 skills/herdr-excalidraw/test_dot2excalidraw.py
 bash install.test.sh                              # the installer and updater, in throwaway homes

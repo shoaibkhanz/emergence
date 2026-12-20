@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf, lastedOf, untested } from "./lib.js";
+import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf, lastedOf, untested, ciOf, unanswered, ciAsideOf } from "./lib.js";
 
 const NOW = new Date(2026, 10, 12, 15).getTime(); // Thu 12 Nov 2026, 15:00 local
 const s = (h, daysAgo, extra = {}) => ({
@@ -326,4 +326,51 @@ test("lasted: with nothing tested, the reason is the real one", () => {
   expect(untested(lastedOf([piece("unknown"), piece("not_on_main")]))).toBe("Nothing to test in this period.");
   expect(untested(lastedOf([piece("unknown"), piece("waiting")]))).toContain("change on 7 more days first");
   expect(untested(lastedOf([piece("recent")]))).toContain("change on 7 more days first");
+});
+
+// ---- did CI pass first time ----
+const pr = (ci, extra = {}) => ({ h: "omp", id: "a", url: "https://github.com/o/r/pull/1", ci, failed: ci === "failed" ? ["test"] : [], ...extra });
+
+test("ci: passed and failed make the rate; everything else is counted beside it", () => {
+  const x = ciOf([...Array(6).fill(pr("passed")), pr("failed", { failed: ["test", "lint"] }), pr("failed"),
+    pr("waiting"), pr("none"), pr("old"), pr("queued"), pr("unasked"), pr("unasked")]);
+  expect([x.prs, x.tested, x.passed, x.failed, x.rate.p]).toEqual([14, 8, 6, 2, 0.75]);
+  expect([x.waiting, x.none, x.old, x.queued, x.unasked]).toEqual([1, 1, 1, 1, 2]);
+  expect(x.failedFirst).toEqual([["test", 2], ["lint", 1]]);
+});
+
+test("ci: under 5 answered there are counts and no rate; not read yet isn't none", () => {
+  const x = ciOf([pr("passed"), pr("passed"), pr("failed"), pr("none")]);
+  expect([x.tested, x.passed, x.rate]).toEqual([3, 2, null]);
+  expect(ciOf([]).prs).toBe(0);
+  expect(ciOf(null)).toBeNull();
+});
+
+test("ci: the checks that failed first most often, three at most, ties by name", () => {
+  const x = ciOf([["b"], ["a"], ["a", "c"], ["d"], ["c"]].map((failed) => pr("failed", { failed })));
+  expect(x.failedFirst).toEqual([["a", 2], ["c", 2], ["b", 1]]);
+});
+
+test("ci: with nothing answered, the reason is the real one", () => {
+  expect(unanswered(ciOf([]))).toContain("No pull requests opened by agents");
+  expect(unanswered(ciOf([pr("unasked"), pr("queued")]))).toContain("not answered yet");
+  expect(unanswered(ciOf([pr("none"), pr("waiting")]))).toContain("not answered yet");
+  expect(unanswered(ciOf([pr("none"), pr("unasked")]))).toContain("couldn't be asked");
+  expect(unanswered(ciOf([pr("none"), pr("old")]))).toContain("had no CI");
+});
+
+test("ci: what isn't in the rate, the likeliest to be in it soon first", () => {
+  expect(ciAsideOf(ciOf([pr("old"), pr("none"), pr("unasked"), pr("queued"), pr("waiting"), pr("waiting")])))
+    .toBe("2 still running · 1 not asked yet · 1 couldn't be asked · 1 with no CI · 1 too old to ask");
+  expect(ciAsideOf(ciOf([pr("passed")]))).toBe("");
+});
+
+test("summarize: CI follows the period and the harnesses", () => {
+  const all = [s("omp", 1, { id: "a" }), s("omp", 40, { id: "old" }), s("claude", 1, { id: "a" })];
+  const prs = [pr("passed"), pr("failed", { h: "claude" }), pr("passed", { id: "old" }), pr("passed", { id: "gone" })];
+  const opts = { from: NOW - 7 * DAY, to: NOW + 1, harnesses: new Set(["omp", "claude"]) };
+  const r = summarize(all, { ...opts, prs });
+  expect([r.ci.prs, r.ci.passed, r.ci.failed]).toEqual([2, 1, 1]);
+  expect(summarize(all, { ...opts, prs, harnesses: new Set(["claude"]) }).ci.failed).toBe(1);
+  expect(summarize(all, opts).ci).toBeNull();
 });
