@@ -117,7 +117,7 @@ export class Bar {
     this.loading = true;
     try {
       const cpu = parseIostat(await run_("iostat", CPU_ARGS, CPU_EXEC));
-      if (cpu != null) this.cpus = [...this.cpus, cpu].slice(-CPU_SAMPLES);
+      this.cpus = cpu == null ? [] : [...this.cpus, cpu].slice(-CPU_SAMPLES);
       this.changed(cx);
     } finally {
       this.loading = false;

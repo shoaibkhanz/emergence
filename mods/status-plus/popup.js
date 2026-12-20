@@ -79,7 +79,8 @@ export class Popup {
   async load(cx, secs) {
     if (this.loading) return;
     this.loading = true;
-    this.total = parseIostat(await out("iostat", ["-n", "0", "-w", String(secs), "-c", "2"], LONG)) ?? this.total;
+    this.total = parseIostat(await out("iostat", ["-n", "0", "-w", String(secs), "-c", "2"], LONG));
+    this.asked = true;
     this.loading = false;
     cx.notify();
   }
@@ -209,7 +210,7 @@ export class Popup {
       const measuring = key === "cpu" ? !this.cpu : !this.foot;
       const fmt = (v) => (key === "cpu" ? pct(v) : fmtBytes(v * 1024));
       head = tab === "cpu"
-        ? (total != null ? headline(pct(total), `of ${this.sys?.cores ?? "?"} cores`, total / 100, level("cpu", total)) : headline("…", "measuring", 0, "ok"))
+        ? (total != null ? headline(pct(total), `of ${this.sys?.cores ?? "?"} cores`, total / 100, level("cpu", total)) : headline("–", this.asked ? "iostat gave no figure" : "measuring", 0, "ok"))
         : (this.mem ? headline(`${fmtBytes(this.mem.used)} of ${fmtBytes(this.mem.total)}`,
           `pressure ${this.mem.pressure}${this.mem.swap != null ? ` · swap ${fmtBytes(this.mem.swap)}` : ""}`, this.mem.used / this.mem.total, level("mem", this.mem.pressure))
           : headline("…", "", 0, "ok"));

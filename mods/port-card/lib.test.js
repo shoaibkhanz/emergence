@@ -10,6 +10,7 @@ test("formatMem: KB to MB or GB", () => {
 test("parseStat: `ps -o etime=,%cpu=` line, CPU shown from the first sample; null when the process is gone", () => {
   expect(parseStat("    12:52:51  15.0\n")).toEqual({ age: 12 * 3600 + 52 * 60 + 51, cpu: 15 });
   expect(parseStat(" 2-19:19:53 103.6")).toEqual({ age: 2 * 86400 + 19 * 3600 + 19 * 60 + 53, cpu: 104 }); // two cores
+  expect(parseStat(" 01:05  15,4")).toEqual({ age: 65, cpu: 15 }); // a locale with decimal commas
   expect(parseStat("")).toBe(null);
 });
 

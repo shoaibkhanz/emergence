@@ -24,8 +24,8 @@ export const formatMem = (kb) => (kb >= KB_PER_GB ? `${(kb / KB_PER_GB).toFixed(
 // `ps -p <pid> -o etime=,%cpu=` -> { age: s, cpu: % (one core = 100) }, or null when the process is gone.
 // %cpu is ps's own recent average, so the card shows it from the first sample (no second sample to wait for).
 export function parseStat(text) {
-  const m = /^\s*(\S+)\s+(\d+(?:\.\d+)?)\s*$/.exec((text ?? "").trim());
-  return m ? { age: parseEtime(m[1]), cpu: Math.round(Number(m[2])) } : null;
+  const m = /^\s*(\S+)\s+(\d+(?:[.,]\d+)?)\s*$/.exec((text ?? "").trim()); // ps writes the locale's decimal point
+  return m ? { age: parseEtime(m[1]), cpu: Math.round(Number(m[2].replace(",", "."))) } : null;
 }
 
 // Whether that pid still holds that port (the Stop recheck).
