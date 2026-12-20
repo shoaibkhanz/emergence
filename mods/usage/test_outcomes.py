@@ -224,6 +224,26 @@ class ItsCommits(Work):
         self.assertEqual(self.one(self.call(None, 0), repos={})["group"], "unknown")
         self.assertEqual(self.one(self.call(ABSENT, 0), repos={self.repo: "/gone/repo"})["group"], "unknown")
 
+    def test_a_removed_folder_is_placed_by_a_commit_whose_short_sha_subject_and_time_all_agree(self):
+        a = self.commit({"m.py": text(*CODE)}, 0, "first"); self.commit({"n.py": text(*CODE)}, .1, "second")
+        repos = {"/gone/tree": None, self.repo: self.repo}
+        calls = [self.call(a[:7], 0, s="first", dir="/gone/tree"), self.call(None, .1, s="second", dir="/gone/tree")]
+        p = self.one(*calls, repos=repos)  # the second is found by subject and time, now its repo is known
+        self.assertEqual((p["group"], p["repo"], p["n"], p["lines"]), ("waiting", self.repo, 2, 20))
+        for wrong in ({"sha": "abcdef0"}, {"s": "other"}, {"t": int(T0 + DAY) * 1000}, {"sha": None}, {"sha": a[:4]}):
+            with self.subTest(wrong): self.assertEqual(self.one({**calls[0], **wrong}, repos=repos)["group"], "unknown")
+
+    def test_a_removed_folder_that_fits_two_repos_is_not_placed(self):
+        a = self.commit({"m.py": text(*CODE)}, 0)
+        copy = os.path.realpath(tempfile.mkdtemp()); subprocess.run(["git", "clone", "-q", self.repo, copy], check=True, capture_output=True)
+        p = self.one(self.call(a[:7], 0, dir="/gone/tree"), repos={"/gone/tree": None, self.repo: self.repo, copy: copy})
+        self.assertEqual(p["group"], "unknown")
+
+    def test_commits_with_no_folder_are_not_taken_for_one_folders(self):
+        a = self.commit({"m.py": text(*CODE)}, 0, "first")
+        calls = [self.call(a[:7], 0, s="first", dir=None), self.call("abcdef0", .1, s="elsewhere", dir=None)]
+        self.assertEqual([(p["group"], p["repo"]) for p in self.judge(self.session(*calls))], [("unknown", None)])
+
     def test_half_of_the_recorded_commits_must_be_found(self):
         sha = self.commit({"m.py": text(*CODE)}, 0)
         lost = [self.call(None, 0.1, s=f"lost {i}") for i in range(2)]
