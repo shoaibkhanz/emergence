@@ -11,12 +11,12 @@ import re
 import shlex
 import sys
 
+from sessions import codex_meta, codex_own, codex_rollout
 from transcripts import (
     bash_target, ms, RECENT, RUN_LABEL, STALE, _abs, Cache, Dirty, edited, Env, error, Harness, metrics, mtime_ms, _pend, read,
     subagent,
 )
 
-FIRST = 4 << 20  # a rollout's first line, its session_meta, carries Codex's instructions: tens of KB
 TOOLS = {"CommandExecution", "FileChange", "McpToolCall", "WebSearch", "ImageGeneration"}  # items that are its work
 LABELS = {"exec": RUN_LABEL, "exec_command": RUN_LABEL, "shell": RUN_LABEL, "local_shell": RUN_LABEL,
           "spawn_agent": "Starting a sub-agent", "wait_agent": "Waiting for a sub-agent", "wait": "Waiting for a sub-agent",
@@ -269,35 +269,14 @@ def codex_events(o: dict) -> list:
     return []
 
 
-def first_meta(path: str) -> dict:
-    """A rollout's own session_meta (its first line), {} if it isn't one."""
-    try:
-        with open(path, "rb") as f:
-            o = json.loads(f.readline(FIRST))
-    except (OSError, ValueError):
-        return {}
-    return _payload(o) if isinstance(o, dict) and o.get("type") == "session_meta" else {}
-
-
-def _rollout(path, env: Env) -> bool:
-    root = os.path.realpath(os.path.join(env.home, ".codex", "sessions")) + os.sep
-    return isinstance(path, str) and os.path.basename(path).startswith("rollout-") and path.endswith(".jsonl") \
-        and os.path.realpath(path).startswith(root) and os.path.isfile(path)
-
-
-def _main(path: str) -> bool:
-    source = first_meta(path).get("source")
-    return bool(first_meta(path)) and not (isinstance(source, dict) and "subagent" in source)
-
-
 def codex_session(a: dict, env: Env) -> str | None:
     """An ended Codex's remembered rollout (only one under ~/.codex/sessions), else the one rollout of its own (not a
     sub-agent's) its process holds open; two of its own: None, never a guess."""
-    if _rollout(a.get("session"), env):
+    if codex_rollout(a.get("session"), env.home):
         return a["session"]
     if not a.get("pid"):
         return None
-    mains = sorted({f for f in env.files(int(a["pid"])) if _rollout(f, env) and _main(f)})
+    mains = codex_own(env.files(int(a["pid"])), env.home)
     return mains[0] if len(mains) == 1 else None
 
 
@@ -306,7 +285,7 @@ def thread_log(tid: str, env: Env) -> str | None:
     if not THREAD.match(tid):
         return None
     hits = glob.glob(os.path.join(glob.escape(os.path.join(env.home, ".codex", "sessions")), "*", "*", "*", f"rollout-*-{tid}.jsonl"))
-    return hits[0] if len(hits) == 1 and _rollout(hits[0], env) else None  # two: never a guess
+    return hits[0] if len(hits) == 1 and codex_rollout(hits[0], env.home) else None  # two: never a guess
 
 
 def _nickname(meta: dict):
@@ -328,7 +307,7 @@ def _subs(session: str, env: Env, cache) -> list:
             if not log:
                 continue
             st = read(log, cache, parse_codex, mtime_ms(log))
-            name, nick = _name(sub["path"]), _nickname(first_meta(log))
+            name, nick = _name(sub["path"]), _nickname(codex_meta(log))
             title = name.split("/")[-1].replace("_", " ")
             done = sub.get("doneAt") is not None and sub["doneAt"] >= (st.get("turnAt") or 0)
             out.append((name, f"{nick}: {title}" if isinstance(nick, str) and nick else title, log, st, done))

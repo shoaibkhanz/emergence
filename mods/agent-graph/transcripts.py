@@ -10,7 +10,6 @@ import os
 import re
 import shlex
 import time
-from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, NamedTuple
@@ -21,12 +20,6 @@ RECENT = 30 * MIN  # the agent's own edits shown this long
 STALE = 10 * MIN  # a sub-agent silent this long isn't running, finished or not
 TAIL = 8 << 20  # before this far from its end, an agent's own transcript's first read takes only usage lines
 PENDING = 20  # calls in flight remembered per log (an interrupted one never gets its result)
-
-
-@dataclass(frozen=True)
-class Proc:
-    pid: int
-    tty: str | None = None
 
 
 @dataclass(frozen=True)
@@ -94,25 +87,6 @@ def shells_from(ps: str, lsof: str, pid: int) -> list:
                 out.append(Shell(cur, m.group(1), starts[cur], line[1:]))
             cur = None
     return sorted(out, key=lambda s: s.started)
-
-
-def procs_from(ps: str, pid: int) -> list:
-    """`ps -axo pid=,ppid=,tty=` text -> pid and its descendants, breadth-first (as mods/side/side.py)."""
-    rows, kids = {}, {}
-    for line in ps.splitlines():
-        parts = line.split()
-        if len(parts) < 3 or not parts[0].isdigit() or not parts[1].isdigit():
-            continue
-        p = int(parts[0])
-        rows[p] = Proc(p, None if parts[2] in ("??", "-") else parts[2])
-        kids.setdefault(int(parts[1]), []).append(p)
-    out, todo = [], deque([pid])
-    while todo:
-        p = todo.popleft()
-        if p in rows:
-            out.append(rows[p])
-        todo.extend(kids.get(p, []))
-    return out
 
 
 def error(code: str, message: str) -> dict:

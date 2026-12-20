@@ -5,23 +5,17 @@ write back to any --tools list (18.20.2), so always-ask makes it wait for the pe
 judge model, and omp won't start at all when one isn't there (18.20.3)."""
 from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` must not evaluate at import
 
-import os
+from sessions import omp_session
 
 from . import pi_format
 
 
 def locate(req: dict, env) -> dict:
-    for p in env.procs(int(req["pid"])):
-        ptr = os.path.join(env.home, ".omp", "agent", "terminal-sessions", p.tty or "")
-        if not p.tty or not os.path.isfile(ptr):
-            continue
-        with open(ptr, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-        if len(lines) > 1 and os.path.isfile(lines[1]):
-            return {"session": {"harness": "omp", "id": pi_format.session_id(lines[1]), "file": lines[1],
-                                "cwd": req.get("cwd") or lines[0]},
-                    "confidence": "exact"}
-    return {"error": {"code": "not-found", "message": "no ~/.omp/agent/terminal-sessions/<tty> for this pane"}}
+    file, folder = omp_session(int(req["pid"]), env.home, env.procs)
+    if not file:
+        return {"error": {"code": "not-found", "message": "no ~/.omp/agent/terminal-sessions/<tty> for this pane"}}
+    return {"session": {"harness": "omp", "id": pi_format.session_id(file), "file": file, "cwd": req.get("cwd") or folder},
+            "confidence": "exact"}
 
 
 def copy(req: dict, env) -> dict:

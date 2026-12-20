@@ -12,9 +12,11 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import sessions  # noqa: E402
 import subagents as sa  # noqa: E402
 import transcripts as tr  # noqa: E402
 from adapters import claude, omp  # noqa: E402
+from sessions import Proc, procs_from  # noqa: E402
 sys.path.insert(1, os.path.join(HERE, "..", "..", "shared"))
 from hostile_repo import programs_run  # noqa: E402
 
@@ -94,7 +96,7 @@ class ClaudeTest(Base):
         write(os.path.join(self.home, ".claude", "sessions", "300.json"), {"sessionId": sid, "cwd": self.wt})
         self.proj = os.path.join(self.home, ".claude", "projects", "-repo")
         self.subs = os.path.join(self.proj, sid, "subagents")
-        return lambda pid: [tr.Proc(100, "ttys001"), tr.Proc(300, "ttys001")] if pid == 100 else []
+        return lambda pid: [Proc(100, tty="ttys001"), Proc(300, tty="ttys001")] if pid == 100 else []
 
     def run_scan(self, procs, status=None, now=NOW):
         req = [{"address": "t1", "pid": 100, "harness": "claude", "top": self.wt}]
@@ -352,7 +354,7 @@ class BackgroundTest(Base):
             f.write(data)
 
     def env(self, ps=PS, **kw):
-        return env(self.home, lambda pid: tr.procs_from(ps, pid), **kw)
+        return env(self.home, lambda pid: procs_from(ps, pid), **kw)
 
     def scan(self, ps=PS, pid=100, **kw):
         with contextlib.redirect_stderr(io.StringIO()):  # a damaged record is named there
@@ -425,7 +427,7 @@ class BackgroundTest(Base):
                 self.record(300, "S-a", kind="interactive", parkedJobId=job)
                 self.record(400, "S-b", kind="bg", jobId=job)  # even when a record has the same
                 write(os.path.join(self.home, ".claude", "x.json"), {"pid": 400, "sessionId": "S-c", "kind": "bg", "jobId": job})
-                with unittest.mock.patch.object(claude, "load", wraps=tr.load) as load:
+                with unittest.mock.patch.object(sessions, "_record", wraps=sessions._record) as load:
                     self.reads("S-a")
                 read = {os.path.realpath(c.args[0]) for c in load.call_args_list}
                 self.assertNotIn(os.path.join(self.home, ".claude", "x.json"), read)
@@ -657,7 +659,7 @@ class OmpDetailTest(Base):
             msg(NOW - 2 * MIN, "assistant", [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "Fixed the edge in a.py."}]),
             {"type": "custom", "customType": "session_exit", "timestamp": iso(NOW - 2 * MIN), "data": {}},
         ], mtime=NOW - 2 * MIN)
-        return lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
+        return lambda pid: [Proc(7), Proc(8, tty="ttys009")] if pid == 7 else []
 
     def req(self, sid="Tests/Tests.Unit"):
         return {"pid": 7, "harness": "omp", "top": self.wt, "id": sid}
@@ -812,7 +814,7 @@ class OmpTest(Base):
         jsonl(os.path.join(tasks, "Tests", "Tests.Unit.jsonl"), [
             {"type": "custom", "customType": "session_exit", "data": {"reason": "dispose"}}], mtime=NOW - 5 * MIN)
         jsonl(os.path.join(tasks, "__advisor.jsonl"), [])
-        procs = lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
+        procs = lambda pid: [Proc(7), Proc(8, tty="ttys009")] if pid == 7 else []
         out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}],
                       env(self.home, procs, lambda top: "?? b.py\0"))["agents"]["t2"]
         subs = {s["id"]: s for s in out["subagents"]}
@@ -844,7 +846,7 @@ class OmpTest(Base):
             f.write("SECRET_RESULT")
         jsonl(os.path.join(tasks, "Working.jsonl"), [{"type": "session", "cwd": self.wt}, call(NOW - MIN, "c1", "bash", {"command": "SECRET_CMD"})], mtime=NOW - MIN)
         jsonl(os.path.join(tasks, "changes.jsonl"), [{"type": "change", "at": NOW, "agent": "Main", "tool": "write", "path": "/x/notes.md"}])
-        procs = lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
+        procs = lambda pid: [Proc(7), Proc(8, tty="ttys009")] if pid == 7 else []
         out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}], env(self.home, procs))["agents"]["t2"]
         subs = {s["id"]: s["running"] for s in out["subagents"]}
         self.assertEqual(subs, {"HelloReader": False, "Working": True})
@@ -864,7 +866,7 @@ class OmpTest(Base):
         os.makedirs(os.path.dirname(ptr))
         with open(ptr, "w") as f:
             f.write(f"{self.wt}\n{session}\n")
-        procs = lambda pid: [tr.Proc(8, "ttys009")] if pid == 7 else []
+        procs = lambda pid: [Proc(8, tty="ttys009")] if pid == 7 else []
         out = sa.scan([{"address": "t2", "pid": 7, "harness": "omp", "top": self.wt}], env(self.home, procs))["agents"]["t2"]
         self.assertEqual((out["tools"], out["tokens"], out["cost"], out["costKind"]), (3, 300, 0.875, "recorded"))
         [s] = out["subagents"]
@@ -1208,7 +1210,7 @@ class PiTest(Base):
         return path
 
     def scan(self, reqs, argv=""):
-        e = tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=NOW, procs=lambda pid: [tr.Proc(pid)],
+        e = tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=NOW, procs=lambda pid: [Proc(pid)],
                    git_status=lambda top: None, penv=lambda pid: argv, started=lambda pid: self.START)
         return sa.scan(reqs, e)["agents"], e
 
@@ -1418,7 +1420,7 @@ class CodexBase(Base):
         return self.parent
 
     def env(self, files=None):
-        return tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=NOW, procs=lambda pid: [tr.Proc(pid)],
+        return tr.Env(home=self.home, app=os.path.join(self.home, "app"), now=NOW, procs=lambda pid: [Proc(pid)],
                       git_status=lambda top: None, files=files or (lambda pid: [self.parent, self.s1, self.s2, "/dev/null"]))
 
     def req(self, **kw):
@@ -1541,7 +1543,7 @@ class OmpShellTest(Base):
         os.utime(out, ((NOW - 2 * MIN) / 1000, (NOW - 2 * MIN) / 1000))
 
     def env(self):
-        procs = lambda pid: [tr.Proc(7, None), tr.Proc(8, "ttys009")] if pid == 7 else []
+        procs = lambda pid: [Proc(7), Proc(8, tty="ttys009")] if pid == 7 else []
         return env(self.home, procs)
 
     def test_its_sessions_running_services_are_its_shells(self):

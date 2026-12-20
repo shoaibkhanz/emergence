@@ -31,7 +31,7 @@ jobs:
         run: n=$(wc -c < RECIPE.md) && echo "$n bytes" && [ "$n" -le 64000 ]
       - name: Unit tests
         run: bun test --parallel mods
-      - name: Shared copies (keyboard, side slots) match shared/
+      - name: Shared copies match shared/
         run: bash scripts/sync-shared.sh --check && bun test --parallel shared
       - name: Usage scanner tests
         run: python3 mods/usage/test_scan.py

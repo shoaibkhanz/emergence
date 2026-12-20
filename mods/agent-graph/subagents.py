@@ -27,9 +27,10 @@ import time
 from collections import Counter
 
 from adapters import HARNESSES
+from sessions import procs_from
 from transcripts import (
     RUN_LABEL, STALE, V, blank, Cache, Dirty, edited, Env, error, first_line, Harness, load, metrics, ms,
-    lstart_ms, mtime_ms, procs_from, shell_candidates, shells_from, bash_target,
+    lstart_ms, mtime_ms, shell_candidates, shells_from, bash_target,
 )
 
 CACHE = "subagents-3.json"  # -3: entries carry background task ids (shells); -2: metrics; the first version's had none

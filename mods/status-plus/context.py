@@ -21,7 +21,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "side"))
 import side  # noqa: E402
-from adapters import claude  # noqa: E402 (side's)
+from sessions import CLAUDE_ID, claude_owner, under  # noqa: E402 (side's copy)
 
 CHUNK = 256 << 10
 LIMIT = 4 << 20  # the last usage record has been seen 380 KB from the end; single lines run past 1 MB
@@ -33,7 +33,6 @@ KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"comp
         "codex": (b"token_count", b"turn_context")}
 PI_RESERVE = 16384  # pi's default compaction.reserveTokens
 SETTINGS_MAX = 1 << 20  # a settings file is read this far at most: a project's could be anything
-SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # a Claude Code session id: a path part, never a path
 
 
 def backwards(path: str, chunk: int = CHUNK, limit: int = LIMIT):
@@ -371,18 +370,18 @@ def pi_point(home: str, cwd, window) -> tuple:
     return window - PI_RESERVE, f"pi's default, {PI_RESERVE // 1000}k below the window"
 
 
-def claude_owner(pid, env) -> tuple:
-    """(session id, the pid it belongs to) the Claude Code under this pid shows, as side's adapter finds it."""
-    p, r = claude.owner(pid, env)
+def claude_session(pid, env) -> tuple:
+    """(session id, the pid it belongs to) the Claude Code under this pid shows."""
+    p, r = claude_owner(int(pid), env.home, env.procs)
     return (r.get("sessionId"), p.pid) if p else (None, None)
 
 
 def claude_locate(req: dict, env) -> dict:
     """The Claude Code session this pane shows, with the pid it belongs to (side's adapter has no owner)."""
-    sid, owner = claude_owner(req["pid"], env) if req.get("pid") else (None, None)
+    sid, owner = claude_session(req["pid"], env) if req.get("pid") else (None, None)
     if not isinstance(sid, str):
         return {"error": {"code": "not-found", "message": "no ~/.claude/sessions/<pid>.json under this pane"}}
-    path = claude_file(env.home, sid) if SESSION_ID.match(sid) else None
+    path = claude_file(env.home, sid) if CLAUDE_ID.fullmatch(sid) else None
     if not path:
         return {"error": {"code": "not-found", "message": "this Claude session has no conversation yet"}}
     return {"session": {"harness": "claude", "file": path}, "confidence": "exact", "owner": owner}
@@ -480,11 +479,10 @@ def given_file(h, session, home: str):
     if not isinstance(session, str):
         return None
     if h == "claude":
-        return claude_file(home, session) if SESSION_ID.match(session) else None
+        return claude_file(home, session) if CLAUDE_ID.fullmatch(session) else None
     if h not in GIVEN_ROOTS:
         return None
-    root = os.path.realpath(os.path.join(home, *GIVEN_ROOTS[h])) + os.sep
-    return session if session.endswith(".jsonl") and os.path.realpath(session).startswith(root) and os.path.isfile(session) else None
+    return session if under(session, home, *GIVEN_ROOTS[h]) else None
 
 
 def listed_environ(r: dict, env) -> dict:
@@ -492,7 +490,7 @@ def listed_environ(r: dict, env) -> dict:
     list read."""
     if r.get("harness") != "claude" or not str(r.get("pid") or "").isdigit():
         return {}
-    sid, owner = claude_owner(r["pid"], env)
+    sid, owner = claude_session(r["pid"], env)
     return agent_environ(owner, env) if sid == r.get("session") else {}
 
 
