@@ -2,10 +2,11 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { alpha } from "./charts.js";
+import { columnsOf } from "./columns.js";
 import { HARNESS, pct, usd, num } from "./format.js";
 
 export const skills = {
-  // ---- Skills: which do well ----
+  // ---- Skills, compared ----
 
   // Each skill (or category) against the same harnesses' sessions without it: sessions, median commits, cost per
   // commit, median cost per session, smooth runs. Sortable; a row opens its harnesses and models. Correlation, not cause.
@@ -22,7 +23,7 @@ export const skills = {
     if (!rows.length) return [head, div().p(12).text_center().text_size(13).text_color(t.muted).child(`No skills used in ${p.label}. A skill counts when Claude Code calls it, or another harness's agent reads its SKILL.md.`)];
     const key = { n: (x) => x.n, commits: (x) => x.commitsMed ?? -1, perCommit: (x) => -(x.perCommit ?? Infinity), cost: (x) => -(x.costMed ?? Infinity), smooth: (x) => x.smooth?.lo ?? -1 }[sort];
     const sorted = [...rows].sort((a, b) => key(b) - key(a) || b.n - a.n || a.key.localeCompare(b.key));
-    const W = { n: 64, v: 104, smooth: 88 };
+    const W = { n: 64, v: 104, smooth: 88 }, cols = columnsOf("skills", this.width, sort);
     // A value against its baseline: ▲ / ▼ only when the difference is real (20%+) and the sample isn't tiny.
     const vs = (x, base, fmt, higherIsBetter, few) => {
       const d = x != null && base ? (x - base) / Math.abs(base) : null, big = !few && d != null && Math.abs(d) >= 0.2;
@@ -36,22 +37,21 @@ export const skills = {
       .text_color(sort === sortKey ? t.foreground : t.dim).hover((x) => x.text_color(t.foreground))
       .on_click((_e, cx) => { this.skillSort = sortKey; cx.notify(); }).child(label + (sort === sortKey ? " ↓" : ""));
     const header = h_flex().h(28).px(10).gap(8).items_center().text_size(11.5).font_medium().border_b(1).border_color(t.border)
-      .child(div().flex_1().min_w(0).text_color(t.dim).child(by === "category" ? "Category" : "Skill"))
-      .child(hcell("n", "Sessions", W.n, "n")).child(hcell("commits", "Commits", W.v, "commits"))
-      .child(hcell("perCommit", "Cost per commit", W.v, "perCommit"))
-      .child(hcell("cost", "Median cost", W.v, "cost")).child(hcell("smooth", "Smooth runs", W.smooth, "smooth"));
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(by === "category" ? "Category" : "Skill"))
+      .children([["n", "Sessions", W.n], ["commits", "Commits", W.v], ["perCommit", "Cost per commit", W.v], ["cost", "Median cost", W.v],
+        ["smooth", "Smooth runs", W.smooth]].filter(([id]) => cols.has(id)).map(([id, label, w]) => hcell(id, label, w, id)));
     // An open skill is one block: its row and this breakdown share a tinted, outlined box; the breakdown sits inset in a
     // slightly deeper shade of that tint, each harness with its colour, so it never reads as the next skill.
+    const parts = columnsOf("breakdown", this.width);
     const breakdown = (x) => {
       const table = (title, list, label, color) => v_flex().flex_1().min_w(0).gap(4)
         .child(div().text_size(11.5).font_medium().text_color(t.muted).child(title))
         .children(list.map((g) => h_flex().h(22).gap(8).items_center().text_size(12)
           .child(div().size(8).flex_none().rounded(2).bg(color(g.key)))
           .child(div().flex_1().min_w(0).truncate().child(label(g.key)))
-          .child(div().w(70).flex_none().text_right().text_color(t.muted).child(`${g.n} run${g.n === 1 ? "" : "s"}`))
-          .child(div().w(90).flex_none().text_right().text_color(t.muted).child(`${num(g.commitsMed)} commits`))
-          .child(div().w(110).flex_none().text_right().text_color(t.muted).child(g.perCommit == null ? "–" : `${usd(g.perCommit)} / commit`))
-          .child(div().w(70).flex_none().text_right().text_color(t.muted).child(usd(g.costMed)))));
+          .children([["n", 70, `${g.n} run${g.n === 1 ? "" : "s"}`], ["commits", 90, `${num(g.commitsMed)} commits`],
+            ["perCommit", 110, g.perCommit == null ? "–" : `${usd(g.perCommit)} / commit`], ["cost", 70, usd(g.costMed)]].filter(([id]) => parts.has(id))
+            .map(([, w, text]) => div().w(w).flex_none().text_right().text_color(t.muted).child(text)))));
       return v_flex().mx(8).px(12).py(10).gap(12).bg(alpha(t.background, 0.35)).rounded(6)
         .child(table("By harness", x.harnesses, (h) => HARNESS[h]?.name ?? h, (h) => HARNESS[h]?.color ?? t.dim))
         .child(table("By model", x.models, (m) => m, () => t.dim));
@@ -66,19 +66,19 @@ export const skills = {
           .on_click((_e, cx) => { this.skillSel = on ? null : x.key; cx.notify(); })
           .child(v_flex().flex_1().min_w(0).gap(2).child(div().truncate().text_size(13).child(x.key))
             .child(div().truncate().text_size(11).text_color(t.dim).child(by === "skill" ? x.category : `${x.base.n} sessions without it`)))
-          .child(div().w(W.n).flex_none().text_right().text_size(13).child(String(x.n)))
-          .child(vs(x.commitsMed, x.base.commitsMed, num, true, x.few))
-          .child(vs(x.perCommit, x.base.perCommit, usd, false, x.few))
-          .child(vs(x.costMed, x.base.costMed, usd, false, x.few))
-          .child(v_flex().w(W.smooth).flex_none().items_end().gap(2).child(div().text_size(13).child(pct(x.smooth?.p)))
-            .child(div().text_size(11).text_color(t.dim).child(x.smooth ? `${pct(x.smooth.lo)}–${pct(x.smooth.hi)}` : ""))))
+          .when(cols.has("n"), (el) => el.child(div().w(W.n).flex_none().text_right().text_size(13).child(String(x.n))))
+          .when(cols.has("commits"), (el) => el.child(vs(x.commitsMed, x.base.commitsMed, num, true, x.few)))
+          .when(cols.has("perCommit"), (el) => el.child(vs(x.perCommit, x.base.perCommit, usd, false, x.few)))
+          .when(cols.has("cost"), (el) => el.child(vs(x.costMed, x.base.costMed, usd, false, x.few)))
+          .when(cols.has("smooth"), (el) => el.child(v_flex().w(W.smooth).flex_none().items_end().gap(2).child(div().text_size(13).child(pct(x.smooth?.p)))
+            .child(div().text_size(11).text_color(t.dim).child(x.smooth ? `${pct(x.smooth.lo)}–${pct(x.smooth.hi)}` : "")))))
         .when(on, (el) => el.child(breakdown(x)));
     };
     const switcher = h_flex().h(24).p(2).gap(2).flex_none().items_center().rounded(7).bg(t.raised).children([["skill", "Skills"], ["category", "Categories"]].map(([v, label]) =>
       div().id(`sk-by-${v}`).h(20).px(8).flex().items_center().rounded(5).text_size(12).cursor_pointer()
         .text_color(v === by ? t.foreground : t.muted).when(v === by, (el) => el.bg(t.background))
         .hover((x) => x.text_color(t.foreground)).on_click((_e, cx) => { this.skillBy = v; this.skillSel = null; cx.notify(); }).child(label)));
-    const table = this.card(t, "Which skills do well", switcher, v_flex().gap(2).child(header).children(sorted.map(row)), this.about(t, "skills"));
+    const table = this.card(t, "Skills compared", switcher, v_flex().gap(2).child(header).children(sorted.map(row)), this.about(t, "skills"));
     return [head, table];
   },
 };

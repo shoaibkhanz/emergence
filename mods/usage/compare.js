@@ -3,10 +3,12 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { radar, alpha } from "./charts.js";
 import { KINDS } from "./lib.js";
+import { columnsOf } from "./columns.js";
 import { HARNESS, MIX, short, pct } from "./format.js";
 
 export const compare = {
-  // Model comparison, after Artificial Analysis' success-vs-cost charts, but of smooth runs (nothing here knows yet if the work was any good): their rate up, cost of one smooth run
+  // Model comparison, after Artificial Analysis' success-vs-cost charts, but of smooth runs (nothing here knows yet
+  // if the work was any good): their rate up, cost of one smooth run
   // across (log), one dot per harness x main model sized by runs, its 95% interval as a line.
   compare(t, r) {
     const chip = (id, label, n) => {
@@ -21,7 +23,7 @@ export const compare = {
       .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.same = !this.same; cx.notify(); })
       .child(div().size(10).rounded(3).border(1).border_color(this.same ? t.accent : t.input).when(this.same, (el) => el.bg(t.accent))).child("Same repos only");
     const total = Object.values(r.kinds).reduce((a, n) => a + n, 0);
-    const kinds = h_flex().gap(6).items_center().child(chip(null, "All work", total))
+    const kinds = h_flex().flex_wrap().gap(6).items_center().child(chip(null, "All work", total))
       .children(KINDS.filter(([k]) => r.kinds[k]).map(([k, label]) => chip(k, label, r.kinds[k]))).child(div().flex_1()).child(same);
 
     const rows = r.score, byCost = rows.some((x) => x.cps != null);
@@ -54,22 +56,23 @@ export const compare = {
       .child(this.icon(t, focus.h, 14)).child(div().font_semibold().child(`${HARNESS[focus.h].name} · ${focus.model}`))
       .child(div().truncate().text_color(t.muted).child(`${pct(focus.smooth.p)} smooth (${pct(focus.smooth.lo)}–${pct(focus.smooth.hi)}) · ${xOf(focus) != null ? `${money(xOf(focus))} per smooth run` : "no cost recorded"} · ${focus.loops} tool loops per run · ${focus.n} runs`));
 
-    const wide = this.width >= 640;
+    const cols = columnsOf("compare", this.width);
     const head = (label, w) => div().w(w).flex_none().text_size(11).text_color(t.dim).child(label);
     const table = v_flex().gap(2)
-      .child(h_flex().h(20).gap(8).items_center().child(div().flex_1().text_size(11).text_color(t.dim).child("Harness · main model"))
-        .child(head("Runs", 36)).child(head("Smooth runs", 108)).child(head(byCost ? "Cost / smooth run" : "Tokens / smooth run", 104)).child(head("Tool loops", 64))
-        .when(wide, (el) => el.child(head("Led to a commit", 108))))
+      .child(h_flex().h(20).gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child("Harness · main model"))
+        .when(cols.has("runs"), (el) => el.child(head("Runs", 36))).child(head("Smooth runs", 108))
+        .when(cols.has("cost"), (el) => el.child(head(byCost ? "Cost / smooth run" : "Tokens / smooth run", 104)))
+        .when(cols.has("loops"), (el) => el.child(head("Tool loops", 64))).when(cols.has("commit"), (el) => el.child(head("Led to a commit", 108))))
       .children(rows.map((x) => h_flex().id(`score-${x.h}-${x.model}`).h(28).gap(8).items_center().rounded(6)
         .when(this.hoverRow === `${x.h}|${x.model}`, (el) => el.bg(t.hover))
         .on_hover((h, cx) => { const key = `${x.h}|${x.model}`; if (h) this.hoverRow = key; else if (this.hoverRow === key) this.hoverRow = null; cx.notify(); })
         .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(div().size(8).rounded(4).flex_none().bg(HARNESS[x.h].color)).child(this.icon(t, x.h, 14))
           .child(div().flex_none().text_size(12).child(HARNESS[x.h].name)).child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(x.model)))
-        .child(div().w(36).flex_none().text_size(12).child(String(x.n)))
+        .when(cols.has("runs"), (el) => el.child(div().w(36).flex_none().text_size(12).child(String(x.n))))
         .child(this.ci(t, x.smooth, t.done))
-        .child(div().w(104).flex_none().text_size(12).child(xOf(x) != null ? money(xOf(x)) : "–"))
-        .child(div().w(64).flex_none().text_size(12).child(String(x.loops)))
-        .when(wide, (el) => el.child(this.ci(t, x.commit, t.accent)))));
+        .when(cols.has("cost"), (el) => el.child(div().w(104).flex_none().text_size(12).child(xOf(x) != null ? money(xOf(x)) : "–")))
+        .when(cols.has("loops"), (el) => el.child(div().w(64).flex_none().text_size(12).child(String(x.loops))))
+        .when(cols.has("commit"), (el) => el.child(this.ci(t, x.commit, t.accent)))));
     const verdict = !rows.length ? "Not enough runs here yet: a harness × model needs 3 or more."
       : "Smooth isn't the same as good: nothing here knows yet whether the work was merged, passed its checks or held up.";
     return v_flex().gap(12)
@@ -83,7 +86,8 @@ export const compare = {
   },
 
   // Where each harness and model runs smoothly, two ways. A grid first, pairs by kind of work, for "who gets
-  // through Build without trouble?": each cell's smooth-run rate as its tint, the smoothest in each column outlined. Then a radar per pair (10+
+  // through Build without trouble?": each cell's smooth-run rate as its tint, the smoothest in each column
+  // outlined. Then a radar per pair (10+
   // sessions, the six busiest) with each kind's numbers beside it, two to a row, for each pair's shape. A kind needs 5+
   // runs to be measured; smoothest and roughest go by the low end of the rate's interval.
   strengthsCard(t, r) {
@@ -108,6 +112,7 @@ export const compare = {
     const who = (x) => h_flex().w(Math.min(300, W * 0.3)).flex_none().gap(6).items_center().text_size(12)
       .child(this.icon(t, x.h, 14)).child(div().flex_none().font_medium().child(HARNESS[x.h]?.name ?? x.h))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(x.model));
+    const tight = (W - Math.min(300, W * 0.3)) / KINDS.length - 4 < 44; // no room for "37 runs" in a cell: the number alone
     const grid = v_flex().gap(4)
       .child(h_flex().gap(4).child(div().w(Math.min(300, W * 0.3)).flex_none())
         .children(KINDS.map(([, label]) => div().flex_1().min_w(0).truncate().text_center().text_size(11).text_color(t.dim).child(label))))
@@ -118,7 +123,7 @@ export const compare = {
           .bg(v.smooth == null ? t.raised : alpha(t.done, 0.12 + 0.55 * v.smooth))
           .border(1).border_color(lit ? t.accent : on ? t.foreground : alpha(t.border, 0))
           .child(div().text_size(12).font_medium().text_color(v.smooth == null ? t.dim : t.foreground).child(v.smooth == null ? "" : pct(v.smooth)))
-          .child(div().text_size(10).text_color(v.smooth == null ? t.dim : t.muted).child(v.n ? `${v.n} run${v.n === 1 ? "" : "s"}` : ""));
+          .child(div().text_size(10).text_color(v.smooth == null ? t.dim : t.muted).child(!v.n ? "" : tight ? String(v.n) : `${v.n} run${v.n === 1 ? "" : "s"}`));
       }))));
     // two to a row from 900pt; a tile from 440pt carries its table beside a 190pt radar
     const cols = W >= 900 ? Math.min(2, list.length) : 1, tw = (W - 12 * (cols - 1)) / cols, wide = tw >= 440;
@@ -157,20 +162,24 @@ export const compare = {
   // What the spend is made of, per harness x main model: the token mix and what a token, an output token and a
   // run that led to a commit cost. Agent loops re-read their context every step, so read per written dominates.
   anatomy(t, r) {
-    const rows = r.score, wide = this.width >= 640, bar = Math.max(80, this.width - 32 - 28 - 210 - (wide ? 4 * 72 : 2 * 72) - 40);
+    // The names give way before the token bar does: 122 to 210 wide beside a bar of 80 or more.
+    const rows = r.score, cols = columnsOf("anatomy", this.width), left = this.width - 60 - cols.size * 80 - 8;
+    const name = Math.max(122, Math.min(210, left - 80)), bar = left - name;
     const head = (label, w) => div().w(w).flex_none().text_size(11).text_color(t.dim).child(label);
     const usd = (v, d = 2) => (v == null ? "–" : `$${v < 10 ? v.toFixed(d) : Math.round(v)}`);
     return this.card(t, "Cost anatomy", null, v_flex().gap(4)
-      .child(h_flex().h(20).gap(8).items_center().child(div().w(210).flex_none().text_size(11).text_color(t.dim).child("Harness · main model"))
-        .child(head("Token mix", bar)).child(head("$ / 1M tok", 72)).child(head("$ / 1K out", 72)).when(wide, (el) => el.child(head("Read : write", 72)).child(head("$ / commit", 72))))
+      .child(h_flex().h(20).gap(8).items_center().child(div().w(name).flex_none().truncate().text_size(11).text_color(t.dim).child("Harness · main model"))
+        .child(head("Token mix", bar)).child(head("$ / 1M tok", 72)).when(cols.has("per1kOut"), (el) => el.child(head("$ / 1K out", 72)))
+        .when(cols.has("readPerOut"), (el) => el.child(head("Read : write", 72))).when(cols.has("perCommit"), (el) => el.child(head("$ / commit", 72))))
       .children(rows.map((x) => h_flex().id(`anat-${x.h}-${x.model}`).h(28).gap(8).items_center()
-        .child(h_flex().w(210).flex_none().min_w(0).gap(6).items_center().child(div().size(8).rounded(4).flex_none().bg(HARNESS[x.h].color)).child(this.icon(t, x.h, 14))
+        .child(h_flex().w(name).flex_none().min_w(0).gap(6).items_center().child(div().size(8).rounded(4).flex_none().bg(HARNESS[x.h].color)).child(this.icon(t, x.h, 14))
           .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(x.model)))
         .child(this.stack(t, x.mix, bar, 12))
         .child(div().w(72).flex_none().text_size(12).child(usd(x.per1M)))
-        .child(div().w(72).flex_none().text_size(12).child(usd(x.per1kOut, 3)))
-        .when(wide, (el) => el.child(div().w(72).flex_none().text_size(12).child(x.readPerOut == null ? "–" : `${Math.round(x.readPerOut)} : 1`)).child(div().w(72).flex_none().text_size(12).child(usd(x.perCommit))))))
-      .child(h_flex().pt(6).gap(12).items_center().children(MIX.map(([, label, ink]) => h_flex().gap(5).items_center().text_size(11).text_color(t.muted).child(div().size(10).rounded(2).bg(ink)).child(label)))), this.about(t, "anatomy", r));
+        .when(cols.has("per1kOut"), (el) => el.child(div().w(72).flex_none().text_size(12).child(usd(x.per1kOut, 3))))
+        .when(cols.has("readPerOut"), (el) => el.child(div().w(72).flex_none().text_size(12).child(x.readPerOut == null ? "–" : `${Math.round(x.readPerOut)} : 1`)))
+        .when(cols.has("perCommit"), (el) => el.child(div().w(72).flex_none().text_size(12).child(usd(x.perCommit))))))
+      .child(h_flex().flex_wrap().pt(6).gap(12).items_center().children(MIX.map(([, label, ink]) => h_flex().gap(5).items_center().text_size(11).text_color(t.muted).child(div().size(10).rounded(2).bg(ink)).child(label)))), this.about(t, "anatomy", r));
   },
   // The interval as a bar: the 95% range shaded, the observed rate as a tick.
   ci(t, w, color) {
