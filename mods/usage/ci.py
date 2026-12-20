@@ -39,6 +39,7 @@ SPARE = 500  # points of the hourly 5,000 left for everything else that uses gh
 TIMEOUT = 30
 URL = re.compile(r"https://github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 
+NO_ANSWER = "GitHub didn't answer"
 COUNTED = {"push", "pull_request", "merge_group"}  # Actions runs about the change; not triage, reviews or schedules
 FAILED = {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"}
 VOID = {"CANCELLED", "STALE"}
@@ -88,11 +89,12 @@ def name_of(c):
 
 
 def key_of(c):
-    """One check, across the runs of it on a commit: its workflow's (or app's) and its own name. Two workflows' jobs
-    that share a name are two checks; a workflow run again is the same one."""
+    """One check, across its runs on a commit: its workflow (or app), what started it, and its name. A workflow run
+    again is the same check; its push run and its pull_request run (on the merge with main) are two."""
     suite = c.get("checkSuite") or {}
-    owner = ((suite.get("workflowRun") or {}).get("workflow") or {}).get("name") or (suite.get("app") or {}).get("slug")
-    return owner or c["__typename"], name_of(c)
+    run = suite.get("workflowRun") or {}
+    owner = (run.get("workflow") or {}).get("name") or (suite.get("app") or {}).get("slug") or c["__typename"]
+    return owner, run.get("event"), name_of(c)
 
 
 def outcome(xs):
@@ -131,33 +133,41 @@ def checks(c):
     return (c.get("statusCheckRollup") or {}).get("contexts", {}).get("nodes") or []
 
 
-def decisive(every, merged):
-    """Of each commit's counted checks, those that decide: only the required ones when the repo names some, and, on a
-    merged pull request, not one that failed and never passed (the team merged past it: it's advice)."""
-    required = any(x.get("isRequired") for _, xs in every for x in xs)
-    every = [(c, [x for x in xs if x.get("isRequired") or not required]) for c, xs in every]
-    if not merged:
-        return every
-    passed = {key_of(x) for _, xs in every for x in xs if state_of(x) == "SUCCESS"}
-    advice = {key_of(x) for _, xs in every for x in xs if state_of(x) in FAILED} - passed
-    return [(c, [x for x in xs if key_of(x) not in advice]) for c, xs in every]
-
-
-def stopped(every):
-    """{commit: when the first of its checks was cancelled} for the commits where the next push cancelled a check that
-    finished on another commit: a pass there is unknown, and so is a failure that ended after the cancelling (a summary
-    job fails when the jobs under it are cancelled). A failure that ended first is real: a fail-fast matrix cancels the
-    rest because of it. Any counted check, required or not: a required summary runs even when the others were cancelled."""
-    finished = {}
-    for c, xs in every:
-        for x in xs:
-            if state_of(x) not in VOID | {"RUNNING"}:
-                finished.setdefault(key_of(x), set()).add(c["oid"])
+def grouped(xs):
+    """{check: its runs} on one commit."""
     out = {}
-    for c, xs in every:
-        cut = [ended(x) for x in xs if state_of(x) in VOID and finished.get(key_of(x), set()) - {c["oid"]}]
-        if cut:
-            out[c["oid"]] = min(cut)
+    for x in xs:
+        out.setdefault(key_of(x), []).append(x)
+    return out
+
+
+def advice(per, head, required):
+    """On a merged pull request, the checks the team merged past: not required, failing on the merged head, and never
+    passed on any commit of it (a benchmark report, say). A check that stopped running, or a required one an admin
+    overrode, isn't advice."""
+    if required:
+        return set()
+    passed = {k for _, g in per for k, rs in g.items() if outcome(rs) == "SUCCESS"}
+    last = dict(per).get(head, {})
+    return {k for k, rs in last.items() if outcome(rs) in FAILED and k not in passed}
+
+
+def cancelled(per):
+    """{commit: {workflow: when its first check there was cancelled}} where the next push cancelled a check that finished
+    on another commit. A pass there is unknown, and so is a failure in that workflow that ended after the cancelling (a
+    summary job fails when the jobs under it are cancelled). A failure that ended first is real: a fail-fast matrix
+    cancels the rest because of it. Every counted check, required or not: a required summary runs whatever happens."""
+    finished = {}
+    for oid, g in per:
+        for k, rs in g.items():
+            if outcome(rs) not in VOID | {"RUNNING"}:
+                finished.setdefault(k, set()).add(oid)
+    out = {}
+    for oid, g in per:
+        for k, rs in g.items():
+            if outcome(rs) in VOID and finished.get(k, set()) - {oid}:
+                cut = out.setdefault(oid, {})
+                cut[k[0]] = min(cut.get(k[0], float("inf")), min(ended(x) for x in rs))
     return out
 
 
@@ -165,25 +175,34 @@ def ended(x):
     return secs(x.get("completedAt") or x.get("createdAt")) or float("inf")
 
 
+def started(x):
+    return secs(x.get("startedAt") or x.get("createdAt")) or float("inf")
+
+
 def verdict(pr, since):
     """{"ci", "failed": names, "end": when the deciding commit's checks ended (s) or None}. The deciding commit is the
     first, by when its checks started, whose checks answered."""
-    every = [(c, [x for x in checks(c) if counted(x, since)]) for c in heads(pr)]
-    unknown, every = stopped(every), decisive(every, pr.get("state") == "MERGED")
-    started = lambda xs: min(secs(x.get("startedAt") or x.get("createdAt")) or float("inf") for x in xs)
-    for c, xs in sorted(((c, xs) for c, xs in every if xs), key=lambda cx: started(cx[1])):
-        cut = unknown.get(c["oid"], float("inf"))
-        xs = [x for x in xs if not (state_of(x) in FAILED and ended(x) > cut)]
-        runs = {}
-        for x in xs:
-            runs.setdefault(key_of(x), []).append(x)
-        states = {k: outcome(rs) for k, rs in runs.items()}
-        end = max((e for e in (secs(x.get("completedAt") or x.get("createdAt")) for x in xs) if e), default=None)
-        if FAILED & set(states.values()):  # failure wins, whatever was cancelled beside it (a fail-fast matrix)
-            return {"ci": "failed", "failed": sorted({n for (_, n), st in states.items() if st in FAILED}), "end": end}
+    per = [(c["oid"], grouped(x for x in checks(c) if counted(x, since))) for c in heads(pr)]
+    now = [x["commit"]["oid"] for x in pr["commits"]["nodes"] if x and x.get("commit")]
+    head = now[-1] if now else None
+    stopped = cancelled(per)
+    required = any(x.get("isRequired") for _, g in per for rs in g.values() for x in rs)
+    skip = advice(per, head, required) if pr.get("state") == "MERGED" else set()
+    per = [(oid, {k: rs for k, rs in g.items() if k not in skip and (not required or any(x.get("isRequired") for x in rs))})
+           for oid, g in per]
+    for oid, g in sorted((og for og in per if og[1]), key=lambda og: min(started(x) for rs in og[1].values() for x in rs)):
+        cut = stopped.get(oid, {})
+        states = {k: outcome(rs) for k, rs in g.items()}
+        bad = {k for k, st in states.items() if st in FAILED
+               and min(ended(x) for x in g[k] if state_of(x) in FAILED) <= cut.get(k[0], float("inf"))}
+        end = max((e for e in (ended(x) for rs in g.values() for x in rs) if e != float("inf")), default=None)
+        if bad:  # failure wins, whatever was cancelled beside it (a fail-fast matrix)
+            return {"ci": "failed", "failed": sorted({k[2] for k in bad}), "end": end}
         if "RUNNING" in states.values():
-            return {"ci": "waiting", "failed": [], "end": None}
-        if c["oid"] not in unknown and "SUCCESS" in states.values():
+            if oid == head:
+                return {"ci": "waiting", "failed": [], "end": None}
+            continue  # left running on an old head (a pending status, an approval): no answer there
+        if not cut and "SUCCESS" in states.values():
             return {"ci": "passed", "failed": [], "end": end}
     return {"ci": "none", "failed": [], "end": None}
 
@@ -193,8 +212,8 @@ def settled(v, pr, now):
     closed = secs(pr.get("closedAt"))
     if v["ci"] == "passed":
         return v["end"] is not None and now - v["end"] > SETTLE
-    if v["ci"] == "failed":  # merging past it later would make the check advice
-        return closed is not None and now - max(closed, v["end"] or 0) > SETTLE
+    if v["ci"] == "failed":  # merging past it later would make the check advice; one left open is final after GIVE_UP
+        return (closed is not None and now - max(closed, v["end"] or 0) > SETTLE) or now - (v["end"] or now) > GIVE_UP
     if v["ci"] == "none":
         return (closed is not None and now - closed > SETTLE) or now - secs(pr["createdAt"]) > GIVE_UP
     return False
@@ -235,7 +254,7 @@ def trouble(code, out, err):
         return Refused(sorted(kinds)[0])
     if "RATE_LIMITED" in kinds:
         return Unreachable("GitHub's hourly limit is used up")
-    return Unreachable("GitHub didn't answer")
+    return Unreachable(NO_ANSWER)
 
 
 def gh(query, **values):
@@ -248,7 +267,7 @@ def gh(query, **values):
     except FileNotFoundError:
         raise Unreachable("gh isn't installed") from None
     except (OSError, subprocess.SubprocessError):
-        raise Unreachable("GitHub didn't answer") from None
+        raise Unreachable(NO_ANSWER) from None
     try:
         d = json.loads(p.stdout)
     except ValueError:
@@ -289,51 +308,54 @@ def ask(owner, name, n):
 
 # ---------- the run ----------
 
-UNASKED = {"ci": "unasked", "failed": []}
+UNASKED = {"ci": "unasked", "failed": []}  # GitHub couldn't be asked
+QUEUED = {"ci": "queued", "failed": []}  # not asked yet: its turn comes in a later run
+ODD = (KeyError, TypeError, IndexError, ValueError, AttributeError)  # an answer of a shape not expected
+
+
+def answer_for(p, pr, now):
+    """(the row, what to remember) for one pull request GitHub answered about."""
+    if secs(pr["createdAt"]) < p["since"]:  # opened before this session: gh printed someone else's pull request
+        return None, {"final": True, "row": None}
+    v = verdict(pr, max(p["since"], secs(pr["createdAt"]) - BEFORE))
+    if v["ci"] == "waiting" and now - secs(pr["createdAt"]) > GIVE_UP:
+        v = {**v, "ci": "none"}
+    row = {"ci": v["ci"], "failed": v["failed"]}
+    return row, {"final": settled(v, pr, now), "row": row}
 
 
 def check(wanted, known, ask, now, calls=CALLS):
     """([{"h", "id", "url", "ci", "failed"}], what to remember, why GitHub couldn't be asked or None). The newest pull
-    requests are asked first; one that isn't final yet is asked again next run."""
+    requests are asked first; one that isn't final yet is asked again next run. A pull request GitHub refuses, or
+    fails on twice running, waits a day, so it can't hold up the older ones."""
     known, rows, error = dict(known), {}, None
     for p in sorted(wanted, key=lambda p: (-p["since"], -p["n"])):
-        url, kept = p["url"], known.get(p["url"])
-        if kept and (kept.get("final") or now < kept.get("retry", 0)):
+        url, kept = p["url"], known.get(p["url"]) or {}
+        if kept.get("final") or now < kept.get("retry", 0):
             rows[url] = kept.get("row", UNASKED)
-            continue
-        if now - p["since"] > OLD:
+        elif now - p["since"] > OLD:
             rows[url] = {"ci": "old", "failed": []}
-            continue
-        if error or calls <= 0:
-            rows[url] = (kept or {}).get("row") or UNASKED
-            continue
-        try:
-            pr, used = ask(p["owner"], p["name"], p["n"])
-        except TooBig:
-            known[url] = {"final": True, "row": UNASKED}
-            rows[url] = UNASKED
-            calls -= PER_PR
-            continue
-        except Refused:
-            known[url] = {"retry": now + RETRY}
-            rows[url] = UNASKED
-            calls -= 1
-            continue
-        except Unreachable as ex:
-            error = str(ex)
-            rows[url] = (kept or {}).get("row") or UNASKED
-            continue
-        calls -= used
-        if secs(pr["createdAt"]) < p["since"]:  # opened before this session: gh printed someone else's pull request
-            known[url] = {"final": True, "row": None}
-            rows[url] = None
-            continue
-        v = verdict(pr, max(p["since"], secs(pr["createdAt"]) - BEFORE))
-        if v["ci"] == "waiting" and now - secs(pr["createdAt"]) > GIVE_UP:
-            v = {**v, "ci": "none"}
-        row = {"ci": v["ci"], "failed": v["failed"]}
-        known[url] = {"final": settled(v, pr, now), "row": row}
-        rows[url] = row
+        elif error or calls <= 0:
+            rows[url] = kept.get("row") or (UNASKED if error else QUEUED)
+        else:
+            try:
+                pr, used = ask(p["owner"], p["name"], p["n"])
+                calls -= used
+                rows[url], known[url] = answer_for(p, pr, now)
+            except TooBig:
+                calls -= PER_PR
+                rows[url], known[url] = UNASKED, {"final": True, "row": UNASKED}
+            except (Refused, *ODD) as ex:
+                if isinstance(ex, ODD):
+                    print(f"usage ci: {url}: {type(ex).__name__}: {ex}", file=sys.stderr)
+                calls -= 1
+                rows[url], known[url] = UNASKED, {"retry": now + RETRY}
+            except Unreachable as ex:
+                error = str(ex)
+                rows[url] = kept.get("row") or UNASKED
+                if error == NO_ANSWER:  # this pull request's trouble, maybe: twice running, and it waits a day
+                    fails = kept.get("fails", 0) + 1
+                    known[url] = {**kept, "fails": fails, **({"retry": now + RETRY} if fails >= 2 else {})}
     out = [{"h": p["h"], "id": p["id"], "url": p["url"], **rows[p["url"]]} for p in wanted if rows.get(p["url"])]
     return out, known, error
 

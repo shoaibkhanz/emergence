@@ -466,25 +466,32 @@ checks gave was a pass. Nothing shows it yet.
 - **Which pull requests:** those a session (or its sub-agents) opened with `gh pr create`; `scan.py` already keeps their
   URLs. Each once, the oldest session's. One GitHub says was opened before that session isn't its own (gh's "already
   exists" prints the old URL). github.com only for now.
-- **Its commits:** every head the pull request had, now and before force pushes (GitHub keeps those and their checks).
-  The first answer is the commit whose checks started first, among those that answered. Checks count from the session's
-  start, and from an hour before the pull request was opened: its branch's first push counts; another pull request's
-  run on a commit the two share doesn't.
+- **Its commits:** the ones it has now, and each tip a force push replaced (GitHub keeps those and their checks, but
+  not the commits under them: a failure fixed by the next commit and then rebased away can't be seen). The first answer
+  is the commit whose checks started first, among those that answered. Checks count from the session's start, and from
+  an hour before the pull request was opened: its branch's first push counts (one over an hour earlier doesn't);
+  another pull request's run on a commit the two share doesn't.
 - **Which checks:** Actions runs started by `push`, `pull_request` or `merge_group`, other apps' checks and commit
   statuses; not `pull_request_target` (triage, labels), reviews, schedules or GitHub's own jobs. Only the required ones
-  when the repo names some. One check is a workflow's (or app's) job across its runs on a commit: it passed if any run
-  passed (the code didn't change); two workflows' jobs with one name are two checks.
-- **A commit's answer:** failed if a check failed or timed out; still going (waiting); otherwise passed if one passed;
-  skipped, neutral and waiting-for-approval say nothing. Where the next push cancelled a check that finished on another
-  commit, a pass is unknown, and so is a failure that ended after the cancelling (a summary job fails when its jobs are
-  cancelled); one that ended first is real (a fail-fast matrix cancels the rest because of it). On a merged pull request,
-  a check that failed and never passed is advice: the team merged past it.
+  when the repo names some. One check is a workflow's (or app's) job, by what started it and its name, across its runs on
+  a commit: it passed if any run passed (the code didn't change), and was cancelled only if no run of it answered. A
+  workflow's push run and its pull_request run (on the merge with main) are two checks, and so are two workflows' jobs
+  with one name.
+- **A commit's answer:** failed if a check failed or timed out; still going (waiting, on the head; on an older commit, no
+  answer: a status or an approval can be left pending for ever); otherwise passed if one passed; skipped, neutral and
+  waiting-for-approval say nothing. Where the next push cancelled a check that finished on another commit, a pass is
+  unknown, and so is a failure in that workflow that ended after the cancelling (a summary job fails when its jobs are
+  cancelled); one that ended first is real (a fail-fast matrix cancels the rest because of it). On a merged pull
+  request where no check is required, a check still failing on the merged head that never passed is advice: the team
+  merged past it (a benchmark report). One that stopped running, or a required one an admin overrode, still failed.
 - **Final:** a pass 2 days after its checks ended; a failure 2 days after the pull request closed (merging past it would
-  make it advice); no answer once closed for 2 days or 14 days old; still waiting after 14 days is no CI. Over 250 days
+  make it advice), or 14 days after its checks ended if it stays open; no answer once closed for 2 days or 14 days old; still waiting after 14 days is no CI. Over 250 days
   old isn't asked: GitHub drops checks after about 9 months.
 
-Not in the rate, as counts: no CI, waiting, too old, and couldn't ask (gh missing, signed out, offline, refused, or over
-20 calls to read). A failed ask is never stored; a refused pull request is asked again after a day. `gh api graphql`,
+Not in the rate, as counts: no CI, waiting, too old, queued (its turn comes in a later run), and couldn't ask (gh
+missing, signed out, offline, refused, an answer of an unexpected shape, or over 20 calls to read). A failed ask is
+never stored as an answer. A pull request GitHub refuses, or fails on twice running, is asked again after a day, so it
+can't hold up the older ones. `gh api graphql`,
 the person's own sign-in: one call a pull request (more for over 100 commits or checks), at most 40 calls a run, newest
 first, and it stops with 500 of the hourly 5,000 points left. Answers in `data/usage/ci.json`.
 

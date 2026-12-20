@@ -150,6 +150,34 @@ class Verdict(unittest.TestCase):
         closed = pull([commit("a", run("test", "FAILURE", T0 + 100))], state="CLOSED", closed=T0 + 900)
         self.assertEqual(answer(closed), "failed")  # given up on, not merged past
 
+    def test_advice_is_only_a_check_that_isn_t_required_and_was_still_failing_when_merged(self):
+        removed = pull([commit("a", run("test", "FAILURE", T0 + 100)), commit("b", run("lint", "SUCCESS", T0 + 900))], state="MERGED", closed=T0 + 999)
+        self.assertEqual(answer(removed), "failed")  # the failing job stopped running: not merged past
+        overridden = pull([commit("a", run("test", "FAILURE", T0 + 100, required=True))], state="MERGED", closed=T0 + 999)
+        self.assertEqual(answer(overridden), "failed")  # an admin merged past a required check: an override
+
+    def test_a_workflow_s_push_run_and_pull_request_run_are_two_checks(self):  # the merge with main can fail alone
+        pr = pull([commit("a", run("test", "SUCCESS", T0 + 100, event="push"), run("test", "FAILURE", T0 + 100))])
+        self.assertEqual(answer(pr), "failed")
+
+    def test_a_second_run_s_answer_decides_on_its_commit(self):  # a label re-ran the workflow and cancelled the first run
+        pr = pull([commit("a", run("test", "CANCELLED", T0 + 100), run("test", "FAILURE", T0 + 200)),
+                   commit("b", run("test", "SUCCESS", T0 + 900))])
+        self.assertEqual(answer(pr), "failed")
+        pr = pull([commit("a", run("test", "CANCELLED", T0 + 100), run("test", "SUCCESS", T0 + 200)),
+                   commit("b", run("test", "FAILURE", T0 + 900))])
+        self.assertEqual(answer(pr), "passed")
+
+    def test_a_failure_after_the_cancelling_in_another_workflow_is_real(self):
+        pr = pull([commit("a", run("test", "CANCELLED", T0 + 100, took=300), run("e2e", "FAILURE", T0 + 100, took=900, workflow="e2e")),
+                   commit("b", run("test", "SUCCESS", T0 + 500), run("e2e", "SUCCESS", T0 + 500, workflow="e2e"))])
+        self.assertEqual(answer(pr), "failed")
+
+    def test_something_left_running_on_an_old_head_doesn_t_hold_the_pull_request(self):
+        pr = pull([commit("a", status("deploy", "PENDING", T0 + 100)), commit("b", run("test", "FAILURE", T0 + 900))])
+        self.assertEqual(answer(pr), "failed")
+        self.assertEqual(answer(pull([commit("a", status("deploy", "PENDING", T0 + 100))])), "waiting")  # the head itself
+
     def test_failed_names_are_unique_and_sorted(self):
         pr = pull([commit("a", run("b", "FAILURE", T0 + 100), run("a", "FAILURE", T0 + 100), status("b", "FAILURE", T0 + 100))])
         self.assertEqual(ci.verdict(pr, T0)["failed"], ["a", "b"])
@@ -163,9 +191,13 @@ class Settled(unittest.TestCase):
 
     def test_a_failure_is_final_only_once_the_pull_request_is_closed(self):  # merging past it would make it advice
         v = {"ci": "failed", "failed": ["t"], "end": T0 + 160}
-        self.assertFalse(ci.settled(v, pull([]), T0 + 30 * DAY))
-        self.assertFalse(ci.settled(v, pull([], state="MERGED", closed=T0 + 29 * DAY), T0 + 30 * DAY))
-        self.assertTrue(ci.settled(v, pull([], state="MERGED", closed=T0 + 27 * DAY), T0 + 30 * DAY))
+        self.assertFalse(ci.settled(v, pull([]), T0 + 10 * DAY))
+        self.assertFalse(ci.settled(v, pull([], state="MERGED", closed=T0 + 9 * DAY), T0 + 10 * DAY))
+        self.assertTrue(ci.settled(v, pull([], state="MERGED", closed=T0 + 7 * DAY), T0 + 10 * DAY))
+
+    def test_a_failure_on_a_pull_request_left_open_is_final_after_two_weeks(self):
+        v = {"ci": "failed", "failed": ["t"], "end": T0 + 160}
+        self.assertTrue(ci.settled(v, pull([]), T0 + 160 + 14 * DAY + 1))
 
     def test_waiting_is_never_final(self):
         self.assertFalse(ci.settled({"ci": "waiting", "failed": [], "end": None}, pull([]), T0 + 100 * DAY))
@@ -251,7 +283,7 @@ class Run(unittest.TestCase):
     def test_a_failed_ask_is_never_stored_and_stops_the_run(self):
         calls = []
         rows, known, err = ci.check([wanted(1), wanted(2)], {}, asker({2: ci.Unreachable("GitHub didn't answer")}, calls), T0 + DAY)
-        self.assertEqual((known, err, calls), ({}, "GitHub didn't answer", [2]))  # newest first
+        self.assertEqual((known, err, calls), ({wanted(2)["url"]: {"fails": 1}}, "GitHub didn't answer", [2]))  # newest first; no answer kept
         self.assertEqual(sorted(r["ci"] for r in rows), ["unasked", "unasked"])
 
     def test_one_refused_pull_request_waits_a_day_the_others_go_on(self):
@@ -266,7 +298,22 @@ class Run(unittest.TestCase):
         ok = pull([commit("a", run("t", "SUCCESS", T0 + 100))])
         calls = []
         rows, known, _ = ci.check([wanted(n) for n in range(1, 6)], {}, asker(dict.fromkeys(range(1, 6), ok), calls), T0 + 3 * DAY, calls=2)
-        self.assertEqual((calls, sorted(r["ci"] for r in rows)), ([5, 4], ["passed", "passed", "unasked", "unasked", "unasked"]))
+        self.assertEqual((calls, sorted(r["ci"] for r in rows)), ([5, 4], ["passed", "passed", "queued", "queued", "queued"]))
+
+    def test_one_github_keeps_failing_on_waits_a_day_so_older_ones_get_their_turn(self):
+        ok = pull([commit("a", run("t", "SUCCESS", T0 + 100))])
+        calls, known = [], {}
+        for minute in range(2):
+            _, known, err = ci.check([wanted(1), wanted(2)], known, asker({1: ok, 2: ci.Unreachable("GitHub didn't answer")}, calls), T0 + 3 * DAY + minute * 900)
+            self.assertEqual(err, "GitHub didn't answer")
+        rows, known, err = ci.check([wanted(1), wanted(2)], known, asker({1: ok}, calls), T0 + 3 * DAY + 1800)
+        self.assertEqual((calls, sorted(r["ci"] for r in rows), err), ([2, 2, 1], ["passed", "unasked"], None))
+
+    def test_an_answer_of_an_odd_shape_is_one_pull_request_s_trouble(self):
+        ok = pull([commit("a", run("t", "SUCCESS", T0 + 100))])
+        odd = pull([]) | {"commits": None}
+        rows, known, err = ci.check([wanted(1), wanted(2)], {}, asker({1: ok, 2: odd}), T0 + 3 * DAY)
+        self.assertEqual((sorted(r["ci"] for r in rows), err, "retry" in known[wanted(2)["url"]]), (["passed", "unasked"], None, True))
 
     def test_checks_from_before_the_pull_request_was_opened_dont_count(self):  # a commit it shares with an earlier one
         shared = pull([commit("a", run("check", "FAILURE", T0 + 100)), commit("b", run("check", "SUCCESS", T0 + 9 * 3600))], created=T0 + 8 * 3600)
