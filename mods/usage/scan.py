@@ -26,8 +26,8 @@ from commits import Log, commit_calls
 from pin import carry, pin_cache
 import repos as repo_memory
 
-CACHE_VERSION = 9  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
-# 9: Codex code mode's commands, failures and commits
+CACHE_VERSION = 10  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
+# 9: Codex code mode's commands, failures and commits; 10: a fork's cost without its parent's, the advisor's tokens
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')
@@ -212,16 +212,28 @@ CLAUDE_KEYS = (b'"type":"assistant"', b'"is_error":true', b'"interrupted":true',
 INTERRUPT = "[Request interrupted by user"  # fixed marker Claude writes on Esc; not user prose
 
 
+def cost_state(line):
+    """The running total of a cost-state record's line, None when it has none."""
+    try:
+        o = json.loads(line)
+    except ValueError:
+        return None
+    usd = o.get("totalCostUSD") if o.get("type") == "cost-state" else None
+    return usd if isinstance(usd, (int, float)) else None
+
+
 def parse_claude(path, sub):
     sid = os.path.basename(path)[:-6]
     r = blank("claude", sid, sub)
-    msgs, tools, skills, commits, cost, lo, hi, log = {}, {}, {}, {}, None, None, None, Log()
+    msgs, tools, skills, commits, cost, inherited, lo, hi, log = {}, {}, {}, {}, None, 0, None, None, Log()
     # resuming copies earlier records (keeping their old sessionId) into the new session file;
     # those belong to the original session, so a top-level file only counts its own records
     own = None if sub else f'"sessionId":"{sid}"'.encode()
     with open(path, "rb") as f:
         for line in f:
             if own and own not in line and b'"sessionId":"' in line:
+                if b'"type":"cost-state"' in line:
+                    inherited = cost_state(line) or inherited
                 continue
             m = TS.search(line)
             if m:
@@ -266,10 +278,16 @@ def parse_claude(path, sub):
                 r["compactions"] += o.get("subtype") == "compact_boundary"
             elif t == "cost-state":
                 cost = o.get("totalCostUSD")
+    # a fork's total goes on from its parent's, which the parent's own file already counts
+    cost = (cost or 0) - (inherited if (cost or 0) >= inherited else 0)
     eff = Counter()
     for model, u, e in msgs.values():
-        add_usage(r, model, u.get("input_tokens"), u.get("output_tokens"),
-                  u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens"))
+        # the advisor's requests ride in the message's usage.iterations, each with its own model
+        advisor = [(x.get("model"), x) for x in u.get("iterations") or ()
+                   if isinstance(x, dict) and x.get("type") == "advisor_message"]
+        for who, x in [(model, u), *advisor]:
+            add_usage(r, who, x.get("input_tokens"), x.get("output_tokens"),
+                      x.get("cache_read_input_tokens"), x.get("cache_creation_input_tokens"))
         e = norm_effort(e)
         if e:
             eff[e] += 1
@@ -277,7 +295,7 @@ def parse_claude(path, sub):
         add_tool(r, name)
     for name in skills.values():
         add_skill(r, name)
-    r["req"], r["cost"], r["commits"] = len(msgs), cost or 0, sum(commits.values())
+    r["req"], r["cost"], r["commits"] = len(msgs), cost, sum(commits.values())
     log.into(r)
     span(r, lo, hi)
     return [finish(r, eff)]

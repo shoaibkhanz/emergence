@@ -395,6 +395,12 @@ included); the rest is side requests Claude Code doesn't write to the transcript
   removed (a removed `<repo>/.claude/worktrees/<name>` is also matched to `<repo>` while that's still a repo). For a
   removed folder, `pin.py` expands short SHAs in its repo with one `git cat-file --batch-check` (never by subject: the
   repo may hold a rebased copy under the same one).
+- Claude's cost is its last `cost-state` total, which Claude Code writes when a session ends (a running one has none
+  yet). A fork's file opens with its parent's records and its own total goes on from the parent's, so the parent's last
+  total is taken off. Checked 2026-12-20 on one Mac: each message priced once came to $20.8k for the sessions with a
+  total; the panel says $19.9k, and said $35.4k with the forks' inherited totals in. The advisor's requests
+  (`usage.iterations`) count in the tokens. A message copied to another session under that session's own id still
+  counts in both (about 1% of the tokens).
 - `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
   --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs

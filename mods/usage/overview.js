@@ -88,7 +88,7 @@ export const overview = {
       .child(h_flex().flex_wrap().gap_x(24).gap_y(6).children(MIX.map(([k, label, ink]) => h_flex().gap(6).items_center().text_size(12)
         .child(div().size(10).rounded(2).bg(ink)).child(label)
         .child(div().text_color(t.muted).child(short(m[k]))).child(div().text_size(11).text_color(t.dim).child(tot ? share(m[k] / tot) : "–")))))
-      .child(div().text_size(12).text_color(t.muted).child(m.tout ? `For every token written, agents read ${Math.round(read / m.tout)} of context; ${pct(r.tiles.cacheHit)} of it came from cache.` : "No token split recorded.")));
+      .child(div().text_size(12).text_color(t.muted).child(m.tout ? `For every token written, agents read ${Math.round(read / m.tout)} of context; ${pct(r.tiles.cacheShare)} of it came from cache.` : "No token split recorded.")));
   },
 
   // The period, day by day (weeks past a month), by harness: sessions, spend or agent commits.

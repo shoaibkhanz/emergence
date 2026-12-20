@@ -45,7 +45,7 @@ test("summarize: tiles, streak through yesterday, filters by harness", () => {
   const r = summarize(all, { from: startOfDay(NOW) - 6 * DAY, to: NOW, harnesses: new Set(["omp"]) });
   expect(r.tiles.sessions).toBe(2);
   expect(r.tiles.streak).toBe(2); // yesterday and the day before; today has none yet
-  expect(r.tiles.cacheHit).toBeCloseTo(0.875);
+  expect(r.tiles.cacheShare).toBeCloseTo(7 / 9); // of each 900 tokens read: 700 from the cache, 100 written to it, 100 fresh
   expect(r.tiles.costKnown).toBe(false);
   expect(r.step).toBe(DAY);
 });

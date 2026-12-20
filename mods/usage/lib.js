@@ -99,12 +99,12 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   let streak = 0, t = startOfDay(to - 1);
   if (!active.has(dayKey(t))) t = startOfDay(t - DAY / 2);
   while (active.has(dayKey(t))) { streak++; t = startOfDay(t - DAY / 2); }
-  const tin = sum(ss, (s) => s.tin), tcr = sum(ss, (s) => s.tcr);
+  const mix = mixOf(ss), read = mix.tin + mix.tcw + mix.tcr; // what agents read: fresh, written to the cache, from it
   const was = pick(from - (to - from), from), wasTop = was.filter((s) => !s.sub); // the period before
   const tiles = {
     sessions: top.length, prev: wasTop.length,
     activeDays: active.size, days, streak,
-    tokens: sum(ss, (s) => s.tok), cacheHit: tin + tcr ? tcr / (tin + tcr) : null,
+    tokens: sum(ss, (s) => s.tok), cacheShare: read ? mix.tcr / read : null,
     cost: sum(ss, (s) => s.cost), costKnown: ss.some((s) => s.cost != null),
     costPrev: sum(was, (s) => s.cost),
     // The "vs before" lines need a history reaching back over the whole period before (within a day), any harness.
@@ -115,7 +115,6 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
     cleanPrev: wasTop.length ? wasTop.filter(clean).length / wasTop.length : null,
   };
   // Where tokens go (sub-agents included), and each harness' share of runs, tokens and recorded spend.
-  const mix = mixOf(ss);
   const split = {};
   for (const s of ss) {
     const x = (split[s.h] ??= { runs: 0, tok: 0, cost: 0 });
@@ -202,7 +201,6 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
       per1kOut: priced ? spend / Math.max(1, sum(costed, (s) => s.tout)) * 1e3 : null,
       readPerOut: m.tout ? (m.tin + m.tcw + m.tcr) / m.tout : null,
       perCommit: priced && costed.some((s) => s.commits > 0) ? spend / costed.filter((s) => s.commits > 0).length : null,
-      cacheHit: m.tin + m.tcr ? m.tcr / (m.tin + m.tcr) : null,
       toolErr: tools ? sum(g, (s) => s.toolErr) / tools : null,
     };
   }).sort((a, b) => b.clean.lo - a.clean.lo);

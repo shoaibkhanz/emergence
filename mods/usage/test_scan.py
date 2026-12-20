@@ -322,6 +322,38 @@ class ScanTest(unittest.TestCase):
         r = {s["id"]: s for s in out}["uuid-2"]
         self.assertEqual((r["tok"], r["req"], r["start"]), (5, 1, T * 1000))
 
+    def fork(self, inherited, own):
+        """A forked session's file: its parent's records first (the parent's running total too), then its own."""
+        def a(sid, mid):
+            return {"type": "assistant", "sessionId": sid, "timestamp": iso(T), "cwd": self.repo, "message": {
+                "id": mid, "model": "opus", "content": [], "usage": {"input_tokens": 1, "output_tokens": 1}}}
+        cost = lambda sid, usd: {"type": "cost-state", "sessionId": sid, "totalCostUSD": usd}
+        path = os.path.join(self.home, ".claude/projects/-slug/fork.jsonl")
+        jsonl(path, [a("parent", "m1"), cost("parent", 40.0), a("parent", "m2"), cost("parent", inherited),
+                     a("fork", "m3"), *(cost("fork", usd) for usd in own)])
+        return scan.parse_claude(path, False)[0]["cost"]
+
+    def test_claude_counts_the_advisors_tokens(self):  # its requests ride in the message's usage.iterations
+        path = os.path.join(self.home, ".claude/projects/-slug/adv.jsonl")
+        usage = {"input_tokens": 1, "output_tokens": 2, "iterations": [
+            {"type": "message", "input_tokens": 1, "output_tokens": 2},
+            {"type": "advisor_message", "model": "fable", "input_tokens": 30, "output_tokens": 4,
+             "cache_read_input_tokens": 5, "cache_creation_input_tokens": 6}]}
+        jsonl(path, [{"type": "assistant", "sessionId": "adv", "timestamp": iso(T), "cwd": self.repo,
+                      "message": {"id": "m1", "model": "opus", "content": [], "usage": usage}}] * 2)
+        r = scan.parse_claude(path, False)[0]
+        self.assertEqual((r["tok"], r["tin"], r["tout"], r["tcr"], r["tcw"], r["req"]), (48, 31, 6, 5, 6, 1))
+        self.assertEqual(r["models"], {"opus": 3, "fable": 45})
+
+    def test_claude_fork_costs_only_what_it_added(self):  # its total goes on from its parent's
+        self.assertEqual(self.fork(100.0, [100.5, 103.25]), 3.25)
+
+    def test_claude_fork_with_a_fresh_total_keeps_it(self):  # started again from 0: nothing inherited to take off
+        self.assertEqual(self.fork(100.0, [0.25]), 0.25)
+
+    def test_claude_fork_without_its_own_total_has_no_cost(self):
+        self.assertIsNone(self.fork(100.0, []))
+
 
 class SkillsTest(unittest.TestCase):
     """A skill counts when it's used (Claude's Skill tool; a read of its SKILL.md elsewhere), never when it's only
