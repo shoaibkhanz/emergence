@@ -72,7 +72,7 @@ export const railView = {
 
   // A row: ✓ on the side's pick, the name (the typed text bold), its tag (local, or the remote) and its last commit's age.
   baseRow(t, s, r, i, cur) {
-    const picked = (r?.ref ?? null) === (cur ?? null), name = r ? r.name : `${s.branch} (with uncommitted)`, [h0, h1] = r?.hit ?? [0, 0];
+    const picked = (r?.ref ?? null) === (cur ?? null), name = r ? r.name : `${s.branch ?? "detached"} (with uncommitted)`, [h0, h1] = r?.hit ?? [0, 0];
     const local = r?.tag === "local";
     return h_flex().id(`base-${i}`).h(30).mx(6).px(8).gap(8).items_center().rounded(6).cursor_pointer().text_size(12.5).tooltip(r ? r.ref : name)
       .when(i === this.baseCursor, (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
@@ -112,7 +112,7 @@ export const railView = {
   // One side of the compare in the diff header ("head" or "base"): its branch whole (there's room), a ▾ that opens the
   // picker under the header. Hover says the whole name and its role.
   sideChip(t, s, side) {
-    const on = this.basePick === side, head = side === "head", name = head ? this.headOf(s) ?? s.branch ?? "this branch" : this.baseOf(s);
+    const on = this.basePick === side, head = side === "head", name = head ? this.headName(s) : this.baseOf(s);
     return h_flex().id(`${side}-chip`).min_w(0).h(26).px(8).gap(6).items_center().rounded(6).cursor_pointer()
       .bg(on ? t.selected : t.raised).hover((x) => x.bg(t.hover))
       .tooltip(head ? `${name}: its changes are shown. Click to pick another` : `${name}: compared against; its own changes aren't shown. Click to pick another`)
@@ -138,6 +138,9 @@ export const railView = {
       cx.notify();
     });
   },
+
+  // The head side as it's written: the branch picked, else this worktree's: null when it's on none, undefined until read.
+  headName(s) { return this.headOf(s) ?? s.branch ?? (s.branch === null ? "detached" : "this branch"); },
 
   // ⇄: the other way round, to see what the base adds instead (the head's uncommitted work isn't a branch: the swap
   // takes its branch).
@@ -175,9 +178,9 @@ export const railView = {
       .child(row(0, s.entry === "local", "local", h_flex().flex_1().min_w(0).gap(10).items_center()
         .child(icon("git-branch").size(14).flex_none().text_color(t.muted))
         // The entry; its two sides are picked in the diff header, where the names fit whole (hover here for them).
-        .child(v_flex().id("compare-pair").flex_1().min_w(0).gap(2).tooltip(`Changes on ${this.headOf(s) ?? s.branch ?? "this branch"} against ${this.baseOf(s)}`)
+        .child(v_flex().id("compare-pair").flex_1().min_w(0).gap(2).tooltip(`Changes on ${this.headName(s)} against ${this.baseOf(s)}`)
           .child(div().text_size(13).text_color(t.foreground).child("Compare branches"))
-          .child(div().truncate().text_size(11).text_color(t.dim).child(`${this.headOf(s) ?? s.branch ?? "this branch"} → ${this.baseOf(s)}`)))))
+          .child(div().truncate().text_size(11).text_color(t.dim).child(`${this.headName(s)} → ${this.baseOf(s)}`)))))
       .child(section("Pull requests"))
       .child(v_flex().px(12).pb(8).gap(8).flex_none()
         .child(h_flex().h(32).px(10).gap(8).items_center().rounded(8).bg(t.background).border_1().border_color(this.inSearch ? t.accent : t.input).on_mouse_down("left", field)

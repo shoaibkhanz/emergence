@@ -382,7 +382,7 @@ export default class PrReview extends View {
   loadRepo(s, cx) {
     s.loading = true;
     cx.spawn(async (cx) => {
-      const branch = (await git(s.id, ["branch", "--show-current"]).catch(() => "")).trim() || "detached HEAD";
+      const branch = (await git(s.id, ["branch", "--show-current"]).catch(() => "")).trim() || null; // null: on none (rail-view.js headName)
       if (!s.info) s.branch = branch; // shown while it loads
       try {
         // The repo's forge (findForge); the rest of the panel calls s.api. Refresh can start a second lookup while the

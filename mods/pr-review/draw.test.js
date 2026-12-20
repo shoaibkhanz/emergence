@@ -482,3 +482,14 @@ test.each([["a panel of 920", { width: 920 }, true], ["a panel of 921", { width:
     "[2 commits: commit history: review one commit at a time]", "[Open feat/7 against main in Compare branches, to swap them or pick another base]"]));
   expect(drawn(inside(rest(view.render(cx)))[0]).ids).toContain("pr-compare");
 });
+
+// Git gives no branch for a worktree on none. The word for it is only drawn: kept as the branch, ⇄ saved it as the base
+// to compare with, and git has no such branch.
+test("Compare branches in a worktree on no branch says \"detached\", and ⇄ saves nothing", async () => {
+  await start({ answers: { "git branch --show-current": "\n" } });
+  await press(...LOCAL);
+  const { says } = drawn(view.render(cx));
+  expect([says.includes("detached"), says.some((s) => /HEAD|null|this branch/.test(s))]).toEqual([true, false]);
+  await press("swap-sides");
+  expect(saved["pr-review.bases"]).toBe(undefined);
+});
