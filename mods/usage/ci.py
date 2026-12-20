@@ -179,17 +179,18 @@ def started(x):
     return secs(x.get("startedAt") or x.get("createdAt")) or float("inf")
 
 
-def verdict(pr, since):
+def verdict(pr, since, done=False):
     """{"ci", "failed": names, "end": when the deciding commit's checks ended (s) or None}. The deciding commit is the
-    first, by when its checks started, whose checks answered."""
+    first, by when its checks started, whose checks answered. Once the pull request is done (closed 2 days, or 14 days
+    old), a check still running says nothing: a preview deploy or an approval can stay pending for ever."""
     per = [(c["oid"], grouped(x for x in checks(c) if counted(x, since))) for c in heads(pr)]
     now = [x["commit"]["oid"] for x in pr["commits"]["nodes"] if x and x.get("commit")]
     head = now[-1] if now else None
     stopped = cancelled(per)
     required = any(x.get("isRequired") for _, g in per for rs in g.values() for x in rs)
     skip = advice(per, head, required) if pr.get("state") == "MERGED" else set()
-    per = [(oid, {k: rs for k, rs in g.items() if k not in skip and (not required or any(x.get("isRequired") for x in rs))})
-           for oid, g in per]
+    per = [(oid, {k: rs for k, rs in g.items() if k not in skip and (not required or any(x.get("isRequired") for x in rs))
+                  and not (done and outcome(rs) == "RUNNING")}) for oid, g in per]
     for oid, g in sorted((og for og in per if og[1]), key=lambda og: min(started(x) for rs in og[1].values() for x in rs)):
         cut = stopped.get(oid, {})
         states = {k: outcome(rs) for k, rs in g.items()}
@@ -317,9 +318,9 @@ def answer_for(p, pr, now):
     """(the row, what to remember) for one pull request GitHub answered about."""
     if secs(pr["createdAt"]) < p["since"]:  # opened before this session: gh printed someone else's pull request
         return None, {"final": True, "row": None}
-    v = verdict(pr, max(p["since"], secs(pr["createdAt"]) - BEFORE))
-    if v["ci"] == "waiting" and now - secs(pr["createdAt"]) > GIVE_UP:
-        v = {**v, "ci": "none"}
+    closed = secs(pr.get("closedAt"))
+    done = (closed is not None and now - closed > SETTLE) or now - secs(pr["createdAt"]) > GIVE_UP
+    v = verdict(pr, max(p["since"], secs(pr["createdAt"]) - BEFORE), done)
     row = {"ci": v["ci"], "failed": v["failed"]}
     return row, {"final": settled(v, pr, now), "row": row}
 

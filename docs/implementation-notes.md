@@ -485,8 +485,9 @@ checks gave was a pass. Nothing shows it yet.
   request where no check is required, a check still failing on the merged head that never passed is advice: the team
   merged past it (a benchmark report). One that stopped running, or a required one an admin overrode, still failed.
 - **Final:** a pass 2 days after its checks ended; a failure 2 days after the pull request closed (merging past it would
-  make it advice), or 14 days after its checks ended if it stays open; no answer once closed for 2 days or 14 days old; still waiting after 14 days is no CI. Over 250 days
-  old isn't asked: GitHub drops checks after about 9 months.
+  make it advice), or 14 days after its checks ended if it stays open; no answer once closed for 2 days or 14 days old.
+  From then on a check still running says nothing (a preview deploy or an approval can stay pending for ever), so one
+  that only waited on such a check is no CI. Over 250 days old isn't asked: GitHub drops checks after about 9 months.
 
 Not in the rate, as counts: no CI, waiting, too old, queued (its turn comes in a later run), and couldn't ask (gh
 missing, signed out, offline, refused, an answer of an unexpected shape, or over 20 calls to read). A failed ask is

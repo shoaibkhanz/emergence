@@ -309,6 +309,17 @@ class Run(unittest.TestCase):
         rows, known, err = ci.check([wanted(1), wanted(2)], known, asker({1: ok}, calls), T0 + 3 * DAY + 1800)
         self.assertEqual((calls, sorted(r["ci"] for r in rows), err), ([2, 2, 1], ["passed", "unasked"], None))
 
+    def test_a_check_pending_for_good_on_the_head_says_nothing_once_the_pull_request_is_done(self):
+        deploy = status("preview", "PENDING", T0 + 100)
+        clean = pull([commit("a", run("test", "SUCCESS", T0 + 100), deploy)], state="MERGED", closed=T0 + DAY)
+        fixed = pull([commit("a", run("test", "FAILURE", T0 + 100)), commit("b", run("test", "SUCCESS", T0 + 900), deploy)],
+                     state="MERGED", closed=T0 + DAY)
+        rows, known, _ = ci.check([wanted(1), wanted(2)], {}, asker({1: clean, 2: fixed}), T0 + 4 * DAY)
+        self.assertEqual({r["url"][-1]: r["ci"] for r in rows}, {"1": "passed", "2": "failed"})
+        self.assertTrue(all(k["final"] for k in known.values()))
+        rows, _, _ = ci.check([wanted(1)], {}, asker({1: pull([commit("a", run("test", "SUCCESS", T0 + 100), deploy)])}), T0 + DAY)
+        self.assertEqual(rows[0]["ci"], "waiting")  # open and young: it may still answer
+
     def test_an_answer_of_an_odd_shape_is_one_pull_request_s_trouble(self):
         ok = pull([commit("a", run("t", "SUCCESS", T0 + 100))])
         odd = pull([]) | {"commits": None}
