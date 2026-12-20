@@ -37,12 +37,13 @@ def _own(path: str, root: str) -> dict:
 
 def locate(req: dict, env) -> dict:
     cwd = req.get("cwd") or ""
-    pids = [str(p.pid) for p in env.procs(int(req["pid"])) if p.args and os.path.basename(p.args[0]) == "codex"]
-    code, out = env.run(["lsof", "-nP", "-Fn", "-p", ",".join(pids)]) if pids else (1, "")
+    if not req.get("pid"):
+        return {"error": {"code": "not-found", "message": "no process for this pane"}}
+    # Any argument, not only the first: Codex can run as `node …/codex`. Its tools' files (an MCP server's) aren't its own.
+    pids = [p.pid for p in env.procs(int(req["pid"])) if any("codex" in os.path.basename(a) for a in p.args)]
     root = os.path.realpath(os.path.join(env.home, ".codex", "sessions")) + os.sep
-    files = sorted({line[1:] for line in (out or "").splitlines() if line.startswith("n/")})
-    own = [(f, m) for f in files for m in [_own(f, root)] if m]
-    if len(own) != 1:  # lsof lists the rest when one pid has exited, so its output counts whatever its exit code
+    own = [(f, m) for f in sorted(set(env.files(pids) if pids else [])) for m in [_own(f, root)] if m]
+    if len(own) != 1:
         return {"error": {"code": "not-found", "message": "several Codex sessions open in this pane" if own else
                           "no Codex session open in this pane"}}
     f, m = own[0]

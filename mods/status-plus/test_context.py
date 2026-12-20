@@ -233,7 +233,7 @@ def codex_rollout(path, total=305713, window=475000, source="cli"):
     info = {"last_token_usage": {"input_tokens": total - 148, "output_tokens": 148, "total_tokens": total}}
     if window:
         info["model_context_window"] = window
-    jl(path, [{"type": "session_meta", "payload": {"source": source, "base_instructions": {"text": SECRET}}},
+    jl(path, [{"type": "session_meta", "payload": {"id": "01a26bc6-7654", "source": source, "base_instructions": {"text": SECRET}}},
           {"type": "turn_context", "payload": {"model": "gpt-6.2-sol", "cwd": SECRET}},
           {"type": "event_msg", "payload": {"type": "token_count", "info": {**info, "last_token_usage": {"total_tokens": 9}}}},
           {"type": "response_item", "payload": {"type": "message", "content": SECRET}},
@@ -300,44 +300,19 @@ class CodexTest(unittest.TestCase):
         self.assertEqual(context.codex_point(self.home, self.cwd, 475000),
                          (427500, "model_auto_compact_token_limit 450k, capped at 90% of the window"))
 
-    def test_locate_is_the_main_rollout_its_process_holds_open(self):
-        sub = os.path.join(os.path.dirname(self.f), "rollout-sub.jsonl")
+    def test_the_session_is_the_rollout_side_finds(self):  # how: mods/side, and shared/test_sessions.py
         codex_rollout(self.f)
-        codex_rollout(sub, source={"subagent": {"thread_spawn": {}}})
-        lsof = f"p300\nfcwd\nn{self.cwd}\nf23\nn{sub}\np301\nf24\nn{self.f}\nf25\nn/dev/ttys009\n"
-        calls = []
-        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (0, lsof),
-                       procs=lambda pid: [side.Proc(300, ["codex"]), side.Proc(301, ["codex"])])
-        self.assertEqual(context.codex_locate({"pid": 300}, env)["session"]["file"], self.f)
-        self.assertEqual(calls, [["lsof", "-nP", "-Fn", "-p", "300,301"]])
-        env = side.Env(home=self.home, run=lambda argv: (0, "p300\nfcwd\nn/\n"), procs=lambda pid: [side.Proc(300, ["codex"])])
-        self.assertEqual(context.codex_locate({"pid": 300}, env), {"error": {"code": "not-found", "message": "no Codex session file open in this pane"}})
-
-    def test_locate_asks_lsof_only_about_codex_processes(self):
-        # a tool Codex ran may have exited since ps, and lsof -p fails for the whole list when one pid is gone
-        codex_rollout(self.f)
-        calls = []
-        run = lambda argv: calls.append(argv) or ((1, "lsof: no process 302") if "302" in argv[-1] else (0, f"p301\nf9\nn{self.f}\n"))
-        tree = [side.Proc(300, ["-zsh"]), side.Proc(301, ["node", "/opt/homebrew/bin/codex"]), side.Proc(302, ["sh", "-c", "make"]),
-                side.Proc(303, ["python3", "agent.py", "codex", "done"])]
-        env = side.Env(home=self.home, run=run, procs=lambda pid: tree)
-        self.assertEqual(context.codex_locate({"pid": 300}, env)["session"]["file"], self.f)
-        self.assertEqual(calls, [["lsof", "-nP", "-Fn", "-p", "301,303"]])
-
-    def test_locate_needs_a_pid_and_a_rollout_under_codex_sessions(self):
-        calls, outside = [], os.path.join(self.cwd, "rollout-elsewhere.jsonl")
-        codex_rollout(outside)
-        env = side.Env(home=self.home, run=lambda argv: calls.append(argv) or (0, f"p300\nf9\nn{outside}\n"),
-                       procs=lambda pid: [side.Proc(300, ["codex"])] if pid == 300 else [side.Proc(1, ["codex"])])
-        missing = {"error": {"code": "not-found", "message": "no process for this pane"}}
-        self.assertEqual([context.codex_locate({}, env), context.codex_locate({"pid": None}, env)], [missing, missing])
-        self.assertEqual(calls, [])  # never a walk from pid 0, which is every process here
-        self.assertEqual(context.codex_locate({"pid": 300}, env)["error"]["message"], "no Codex session file open in this pane")
+        held = []
+        env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["codex"])], files=lambda pids: held)
+        self.assertEqual(context.session_file("codex", {"pid": 300}, env), (None, None, "no Codex session open in this pane"))
+        self.assertEqual(context.session_file("codex", {}, env), (None, None, "no process for this pane"))
+        held.append(self.f)
+        self.assertEqual(context.session_file("codex", {"pid": 300}, env), (self.f, None, None))
 
     def test_read_end_to_end_prints_only_numbers_and_names(self):
         codex_rollout(self.f)
         self.config(self.home, f'token = "{SECRET}"\n')
-        env = side.Env(home=self.home, run=lambda argv: (0, f"p300\nf9\nn{self.f}\n"), procs=lambda pid: [side.Proc(300, ["codex"])])
+        env = side.Env(home=self.home, run=lambda argv: (1, ""), procs=lambda pid: [side.Proc(300, ["codex"])], files=lambda pids: [self.f])
         out = context.read({"harness": "codex", "pid": 300, "cwd": self.cwd}, env)
         self.assertEqual(out, {"harness": "codex", "model": "gpt-6.2-sol", "name": "gpt-6.2-sol", "effort": None, "used": 305713,
                                "point": 427500, "window": 475000,

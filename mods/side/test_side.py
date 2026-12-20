@@ -18,8 +18,8 @@ PS = """  100     1 ttys003  -zsh
 """
 
 
-def env(home="/nonexistent", run=None, procs=None):
-    return side.Env(home=home, run=run or (lambda argv: (1, "")), procs=procs or (lambda pid: []))
+def env(home="/nonexistent", run=None, procs=None, files=None):
+    return side.Env(home=home, run=run or (lambda argv: (1, "")), procs=procs or (lambda pid: []), files=files or (lambda pids: []))
 
 
 class ProtocolTest(unittest.TestCase):
@@ -99,6 +99,30 @@ class ClaudeTest(unittest.TestCase):
         session = {"harness": "claude", "id": "11111111-2222-3333-4444-555555555555", "cwd": "/w/margo"}
         r = side.handle("copy", {"session": session, "pid": 100, "dataDir": os.path.join(self.tmp, "data")}, e)
         self.assertEqual(r["error"]["code"], "not-found")
+
+    def test_a_pane_parked_on_a_background_session_copies_that_session(self):
+        d = os.path.join(claude_home(self.tmp, 400), ".claude", "sessions")
+        with open(os.path.join(d, "400.json")) as f:
+            bg = {**json.load(f), "kind": "bg", "jobId": "job-1", "cwd": "/w/bg"}
+        for pid, record in ((400, bg), (300, {"pid": 300, "sessionId": "own", "cwd": "/w/margo", "parkedJobId": "job-1"})):
+            with open(os.path.join(d, f"{pid}.json"), "w") as f:
+                json.dump(record, f)
+        live = {100: TREE, 400: [side.Proc(400, [BIN, "--model", "sonnet"])]}
+        e = env(home=self.tmp, procs=lambda pid: live.get(pid, []))
+        r = side.handle("locate", {"harness": "claude", "pid": 100, "cwd": "/w/margo"}, e)
+        self.assertEqual((r["session"]["id"], r["session"]["cwd"]), (bg["sessionId"], "/w/bg"))
+        made = side.handle("copy", {"session": r["session"], "pid": 100, "dataDir": os.path.join(self.tmp, "data")}, e)["launch"]
+        self.assertEqual((made["argv"][-2:], made["cwd"]), (["--model", "sonnet"], "/w/bg"))  # its model, not the pane's own
+        del live[400]  # it ended: the pane's own
+        self.assertEqual(side.handle("locate", {"harness": "claude", "pid": 100}, e)["session"]["id"], "own")
+
+    def test_locate_a_damaged_session_file(self):
+        f = os.path.join(claude_home(self.tmp, 300), ".claude", "sessions", "300.json")
+        for data in (b"", b"{broken", b"\xff", b"[]"):
+            with open(f, "wb") as fh:
+                fh.write(data)
+            r = side.handle("locate", {"harness": "claude", "pid": 100}, env(home=self.tmp, procs=lambda pid: TREE))
+            self.assertEqual(r["error"]["code"], "not-found", data)
 
     def test_locate_no_session_file(self):
         e = env(home=self.tmp, procs=lambda pid: TREE)
@@ -270,15 +294,19 @@ class CodexTest(unittest.TestCase):
 
     def locate(self, files):
         calls = []
-        out = "".join(f"p200\nn{f}\n" for f in files)
-        e = env(self.home, run=lambda argv: calls.append(argv) or (0, out), procs=lambda pid: self.tree)
+        e = env(self.home, files=lambda pids: calls.append(pids) or files, procs=lambda pid: self.tree)
         return side.handle("locate", {"harness": "codex", "pid": 100, "cwd": "/w"}, e), calls
 
     def test_locate_the_rollout_its_process_holds_open(self):
         r, calls = self.locate([self.sub, self.main, "/dev/null"])
         self.assertEqual(r["session"], {"harness": "codex", "id": self.TID, "file": self.main, "cwd": "/w"})
         self.assertEqual(r["confidence"], "exact")
-        self.assertEqual(calls, [["lsof", "-nP", "-Fn", "-p", "200"]])  # only its codex process: an MCP server's files aren't its
+        self.assertEqual(calls, [[200]])  # only its codex process: an MCP server's files aren't its
+
+    def test_locate_needs_a_process(self):
+        for pid in ({}, {"pid": None}):  # never a walk from pid 0, which is every process here
+            r = side.handle("locate", {"harness": "codex", "cwd": "/w", **pid}, env(self.home, procs=lambda pid: self.fail("looked")))
+            self.assertEqual(r, {"error": {"code": "not-found", "message": "no process for this pane"}})
 
     def test_locate_none_or_two_of_its_own(self):
         self.assertEqual(self.locate([])[0]["error"]["code"], "not-found")

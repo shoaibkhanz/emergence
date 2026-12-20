@@ -26,6 +26,7 @@ class Env:
     home: str
     run: Callable[[list[str]], tuple[int, str]]  # argv -> (exit code, stdout; stderr's last line on failure)
     procs: Callable[[int], list[Proc]]  # pid -> that pid, then its descendants, breadth-first
+    files: Callable[[list[int]], list[str]] = lambda pids: []  # pids -> the files they hold open
 
 
 def procs_from(ps: str, pid: int) -> list[Proc]:
@@ -55,8 +56,18 @@ def run(argv: list[str]) -> tuple[int, str]:
     return r.returncode, r.stdout if r.returncode == 0 else ((r.stderr or r.stdout).strip().splitlines() or [""])[-1]
 
 
+def open_files(pids: list[int]) -> list[str]:
+    """Not through run: when one of the pids has just ended, lsof still lists the others' files but exits 1, and run
+    keeps only a failure's last line."""
+    try:
+        r = subprocess.run(["lsof", "-nP", "-Fn", "-p", ",".join(map(str, pids))], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [line[1:] for line in r.stdout.splitlines() if line.startswith("n/")]
+
+
 def real_env() -> Env:
-    return Env(home=os.path.expanduser("~"), run=run,
+    return Env(home=os.path.expanduser("~"), run=run, files=open_files,
                procs=lambda pid: procs_from(run(["ps", "-axo", "pid=,ppid=,tty=,args="])[1], pid))
 
 
