@@ -107,6 +107,7 @@ test("nothing but side.open starts a chat: not an opened signal, a popup closing
   panel()(); // a reload's new copy, within the opening's 3 s
   expect(sent()).toEqual([]);
   values = {}; // a space's panel restored (tabs-plus syncPanel sets nothing)
+  panel()();
   expect(sent()).toEqual([]);
 });
 

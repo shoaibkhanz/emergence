@@ -1,7 +1,9 @@
 // The folder picker's Esc, the key and a click on its chip: closes the window, or goes back to the pane's drawing.
 import { test, expect } from "bun:test";
 import { stand, colors } from "../stand-ins.js";
+const { setTimeout, clearTimeout } = globalThis;
 const { default: Excalidraw } = await import("./main.js");
+Object.assign(globalThis, { setTimeout, clearTimeout }); // main.js sets its own (Herdr has none): other tests keep Bun's
 
 test("the folder picker's Esc: the key and its chip close the window; in a pane they go back to the drawing", () => {
   const shut = [], opened = [], cx = { notify() {}, stop_propagation() {} };
