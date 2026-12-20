@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { cardParts, readHover, readArgs } from "./git-hover.js";
+import { cardParts, unreadParts, readHover, readArgs } from "./git-hover.js";
 import { READ, isMergeCheck } from "./git-read.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
@@ -306,4 +306,8 @@ test("readArgs: READ first, and --no-lazy-fetch only for a conflict check's merg
   const check = [`--attr-source=${EMPTY}`, "merge-tree", "--write-tree", "--quiet", "B", "H"], tree = ["hash-object", "-t", "tree", "--no-filters", "/dev/null"];
   expect(readArgs(check)).toEqual([...READ, "--no-lazy-fetch", ...check]);
   for (const other of [tree, ["merge-tree", "--write-tree", "B", "H"], ["status"]]) expect(readArgs(other)).toEqual([...READ, ...other]);
+});
+
+test("a card that can't be read calls a worktree on no branch \"detached\", as the read one does", () => {
+  expect(["(detached)", null, "feat/x"].map((name) => unreadParts(name).branch)).toEqual(["detached", "detached", "feat/x"]);
 });

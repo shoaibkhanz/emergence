@@ -177,7 +177,7 @@ export const changesView = {
           .child(this.treeIcon(t, s, repo))
           .child(div().min_w(0).truncate().font_medium().child(writtenOut(s.name)))
           .child(icon("chevron-down").size(12).flex_none().text_color(t.dim)))
-        .when(s.read, (el) => el.child(quiet(s.oid ? shown(s.branch ?? "detached HEAD") : "No commits yet"))))
+        .when(s.read, (el) => el.child(quiet(s.oid ? shown(s.branch ?? "detached") : "No commits yet"))))
       .when(s.read || working.length > 0, (el) => el.child(h_flex().min_w(0).px(8).gap(12).items_center()
         .when(s.read, (x) => x.child(quiet(s.limited ? "Showing the first 1,000 files" : `${n} file${n === 1 ? "" : "s"}`)))
         .when(working.length > 0, (x) => x.child(h_flex().min_w(0).gap(6).items_center().child(mark(t, "working")).child(quiet(`${who} still working here`))))));
@@ -197,7 +197,7 @@ export const changesView = {
         .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(w.path === s.id.repo ? "✓" : ""))
         .child(this.treeIcon(t, s, w.path))
         .child(div().min_w(0).truncate().child(writtenOut(folderName(w.path))))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(shown(w.branch ?? "detached HEAD")))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(shown(w.branch ?? "detached")))
         .when(Boolean(state), (el) => el.child(mark(t, state)).child(div().flex_none().text_size(12).text_color(t.muted).child(URGENT[state])));
     };
     const none = s.treesError ? shown(s.treesError) : tops.length ? null : "Loading worktrees…";

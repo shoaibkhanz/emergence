@@ -347,3 +347,6 @@ test("agentIn: the first working agent whose folder is in that worktree on that 
   expect(agentIn('[null,"/"]', [[null, "/"]], { agents: [{ address: "t", pane: "p", space: "s", status: "working" }], spaces, panes: [{ pane: "p", cwd: "/x" }] })?.address).toBe("t");
 });
 
+test("branchNote: a worktree on no branch is \"detached\", also as Spaces keeps it, \"(detached)\"", () => {
+  for (const branch of ["(detached)", null]) expect(branchNote({ name: "app-wt", repo: "acme", branch, tree: "└─" })).toBe("detached");
+});

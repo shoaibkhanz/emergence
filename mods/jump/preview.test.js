@@ -38,3 +38,7 @@ test("previewOf: a commit says its short ID and author, when, and its branches a
   expect(previewOf(commit, h)).toEqual({ title: "Fix the tax", lines: ["a1b2c3d · ann", "4m", "main, v0.4.7, origin/main"], action: "↵ open in the Git log · ⌘O on the web" });
   expect(previewOf({ ...commit, refs: [] }, h).lines).toEqual(["a1b2c3d · ann", "4m"]);
 });
+
+test("previewOf: a worktree on no branch is \"detached\", as in Spaces, Agents and Git", () => {
+  expect(previewOf({ kind: "wt", branch: null, repo: "app", path: "/home/app-wt", at: 0 }, h)).toEqual({ title: "detached", lines: ["app", "~/app-wt", "not open"], action: "↵ open as a space" });
+});

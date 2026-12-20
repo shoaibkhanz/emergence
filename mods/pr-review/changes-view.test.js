@@ -306,7 +306,7 @@ describe("the heading", () => {
     const heading = async (...rows) => { w.git.status = () => ok([...rows, ""].join("\0")); view.refreshChanges(cx); await settle(); return says().slice(0, 3); };
     await open();
     expect(says().slice(0, 3)).toEqual(["shop", "main", "3 files"]);
-    expect(await heading("# branch.oid abc", "# branch.head (detached)", "? f")).toEqual(["shop", "detached HEAD", "1 file"]);
+    expect(await heading("# branch.oid abc", "# branch.head (detached)", "? f")).toEqual(["shop", "detached", "1 file"]);
     expect(await heading("# branch.oid (initial)", "# branch.head main", "? f")).toEqual(["shop", "No commits yet", "1 file"]);
     expect(await heading("# branch.oid abc", "# branch.head main", ...Array.from({ length: 1001 }, (_, i) => `? f${i}`))).toEqual(["shop", "main", "Showing the first 1,000 files"]);
     expect(rowsOf().length).toBe(1000);
@@ -323,7 +323,7 @@ describe("the worktree picker", () => {
     const put = (...list) => { w.agents = list.map(([, status], i) => ({ address: `t${i}`, pane: `p${i}`, status })); w.panes = list.map(([cwd], i) => ({ pane: `p${i}`, cwd })); };
     put(["/r/shop", "idle"], ["/r/shop/.claude/worktrees/tax", "done"], ["/r/shop/.claude/worktrees/tax", "working"], ["/r/shop-2", "done"], ["/r/shop-2", "working"], ["/r/shop-2/x", "blocked"]);
     await click("changes-worktree");
-    expect(rows()).toEqual([["✓", "shop", "main"], ["", "tax", "feat/tax", "Working"], ["", "shop-2", "detached HEAD", "Needs you"]]);
+    expect(rows()).toEqual([["✓", "shop", "main"], ["", "tax", "feat/tax", "Working"], ["", "shop-2", "detached", "Needs you"]]);
     put(["/r/shop", "done"]);
     expect(rows()[0]).toEqual(["✓", "shop", "main", "Done"]);
     expect([await key("up"), await key("enter")]).toEqual([true, true]); // up from the first: the last
@@ -339,8 +339,8 @@ describe("the worktree picker", () => {
     const trees = (n) => Array.from({ length: n }, (_, i) => (i ? `worktree /r/shop-${i}\ndetached` : "worktree /r/shop\nbranch refs/heads/main")).join("\n\n");
     await open({ git: { worktree: () => ok(trees(250)) } });
     await click("changes-worktree");
-    expect([c().cur.worktrees.length, rows().length, rows()[199], rows()[200], says().some((x) => x.includes("worktrees"))]).toEqual([250, 201, ["", "shop-199", "detached HEAD"], ["50 more"], false]);
-    expect([await key("up"), lit(), await key("enter"), c().cur.name]).toEqual([true, [["", "shop-199", "detached HEAD"]], true, "shop-199"]);
+    expect([c().cur.worktrees.length, rows().length, rows()[199], rows()[200], says().some((x) => x.includes("worktrees"))]).toEqual([250, 201, ["", "shop-199", "detached"], ["50 more"], false]);
+    expect([await key("up"), lit(), await key("enter"), c().cur.name]).toEqual([true, [["", "shop-199", "detached"]], true, "shop-199"]);
     w.git.worktree = () => ok(trees(1284));
     await click("changes-worktree");
     expect([c().cur.worktrees.length, rows().length, rows()[200], says().includes("Showing the first 1,000 worktrees")]).toEqual([1000, 201, ["1,084 more"], true]);
@@ -355,7 +355,7 @@ describe("the worktree picker", () => {
     await click("changes-worktree");
     const kept = c().cur.worktrees.map((x) => x.path);
     expect([kept.length, kept[998], kept[999], rows()[199], rows()[200], says().includes("Showing the first 1,000 worktrees")])
-      .toEqual([1000, "/w998", `/w${at}`, ["✓", `w${at}`, "detached HEAD"], [more], true]);
+      .toEqual([1000, "/w998", `/w${at}`, ["✓", `w${at}`, "detached"], [more], true]);
     expect([await key("enter"), c().cur.name]).toEqual([true, `w${at}`]);
   }, 60000);
 
@@ -366,8 +366,8 @@ describe("the worktree picker", () => {
     await settle();
     draw();
     await click("changes-worktree");
-    expect([rows().length, rows()[199], rows()[200], rows()[199].at(0)]).toEqual([201, ["✓", "shop-700", "detached HEAD"], ["800 more"], "✓"]);
-    expect(lit()).toEqual([["✓", "shop-700", "detached HEAD"]]); // exactly one drawn row, the open one
+    expect([rows().length, rows()[199], rows()[200], rows()[199].at(0)]).toEqual([201, ["✓", "shop-700", "detached"], ["800 more"], "✓"]);
+    expect(lit()).toEqual([["✓", "shop-700", "detached"]]); // exactly one drawn row, the open one
     expect([await key("enter"), c().cur.name]).toEqual([true, "shop-700"]);
     await click("changes-worktree");
     expect([await key("down"), await key("enter"), c().cur.name]).toEqual([true, true, "shop"]); // the next drawn row wraps to the first
@@ -388,26 +388,26 @@ describe("the worktree picker", () => {
       await openAt("/w5");
       now = ten.filter((p) => p !== "/w2");
       await click("changes-worktree");
-      expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached HEAD"]]]);
+      expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached"]]]);
       expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
     });
     test("the highlighted worktree goes: the highlight goes to the open one, and Enter keeps it", async () => {
       await openAt("/w5");
       await click("changes-worktree");
-      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached HEAD"]]]);
+      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached"]]]);
       now = ten.filter((p) => p !== "/w6");
       view.readChanges("list", cx);
       await settle();
-      expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached HEAD"]]]);
+      expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached"]]]);
       expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
     });
     test("opening it again after ↓ and Escape: the highlight is back on the open one, and Enter keeps it", async () => {
       await openAt("/w5");
       await click("changes-worktree");
-      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached HEAD"]]]);
+      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached"]]]);
       await key("escape");
       await click("changes-worktree");
-      expect(lit()).toEqual([["✓", "w5", "detached HEAD"]]);
+      expect(lit()).toEqual([["✓", "w5", "detached"]]);
       expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
     });
     test.each([[null, ["/w5"]], ["down", ["/w5", "/w6"]]])("the open worktree goes too (after %p): nothing is highlighted, Enter does nothing, and the picker stays open", async (keys, gone) => {
@@ -427,7 +427,7 @@ describe("the worktree picker", () => {
       now = ten.filter((p) => p !== "/w5");
       view.readChanges("list", cx);
       await settle();
-      expect([await key("down"), lit()]).toEqual([true, [["", "w1", "detached HEAD"]]]);
+      expect([await key("down"), lit()]).toEqual([true, [["", "w1", "detached"]]]);
       now = ten.filter((p) => p !== "/w5" && p !== "/r/shop");
       view.readChanges("list", cx);
       await settle();

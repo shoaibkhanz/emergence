@@ -389,7 +389,7 @@ const STATES = {
   "the branches swapped, with nothing to show": { answers: { "git diff": "" }, go: () => press(...LOCAL, "swap-sides"),
     says: ["[Hide pull requests  ⌘\\]", "Changes on", "[main: its changes are shown. Click to pick another]", "main", "[Swap: show what the other branch adds]",
       "⇄", "against", "[feat/7: compared against; its own changes aren't shown. Click to pick another]", "feat/7", "What it adds to feat/7, since they split",
-      "[Commit history: review one commit at a time]", "2 commits", "No changes."],
+      "[Commit history: review one commit at a time]", "2 commits", "No changes"],
     ids: "rail-toggle head-chip swap-sides base-chip commits-toggle" },
   "narrow: the list": { ...NARROW, of: rail,
     says: [...LIST, "Fix the tax", "Open", "[feat/7 → main · by ann]", "#7 ·", "feat/7", "→ main", "7h", "Add a search", "Draft", "[feat/8 → main · by ann]",
@@ -481,4 +481,15 @@ test.each([["a panel of 920", { width: 920 }, true], ["a panel of 921", { width:
   expect(says).toEqual(expect.arrayContaining(["6", "2", "[6 files: hide the file tree]", "[2 comments: the conversation: the description, comments on the PR and reviews]",
     "[2 commits: commit history: review one commit at a time]", "[Open feat/7 against main in Compare branches, to swap them or pick another base]"]));
   expect(drawn(inside(rest(view.render(cx)))[0]).ids).toContain("pr-compare");
+});
+
+// Git gives no branch for a worktree on none. The word for it is only drawn: kept as the branch, ⇄ saved it as the base
+// to compare with, and git has no such branch.
+test("Compare branches in a worktree on no branch says \"detached\", and ⇄ saves nothing", async () => {
+  await start({ answers: { "git branch --show-current": "\n" } });
+  await press(...LOCAL);
+  const { says } = drawn(view.render(cx));
+  expect([says.includes("detached"), says.some((s) => /HEAD|null|this branch/.test(s))]).toEqual([true, false]);
+  await press("swap-sides");
+  expect(saved["pr-review.bases"]).toBe(undefined);
 });

@@ -1,6 +1,7 @@
 // What a space's Git card says (cardParts: branch, files, main, latest), and the reads behind it.
 // No Herdr import.
 import { READ, parseStatus, defaultBase, conflictsWith, isMergeCheck } from "./git-read.js";
+import { branchText } from "./lib.js";
 
 // The whole argument list of one Git command (hover.js runs it, and so does hover-git.test.js). merge-tree never downloads
 // (--no-lazy-fetch): if it needs missing files it gives 128. conflictsWith doesn't keep that, so there's no warning
@@ -52,7 +53,7 @@ function latestPart(f, now) {
 // What a space's card says, as parts for the view to draw. Pure: never changes `facts`.
 export function cardParts(facts, now) {
   return {
-    branch: facts.branch ?? "detached",
+    branch: branchText(facts.branch),
     push: facts.push > 0 ? facts.push : 0,
     pull: facts.isBase && facts.pull > 0 ? facts.pull : 0,
     files: filesPart(facts),
@@ -63,7 +64,7 @@ export function cardParts(facts, now) {
 
 // The card when the place's Git can't be read (the folder has gone, or the machine is away): its name and why.
 export const unreadParts = (name) => ({
-  branch: name ?? "detached", push: 0, pull: 0, main: null, latest: null,
+  branch: branchText(name), push: 0, pull: 0, main: null, latest: null,
   files: { text: "Can't read its Git: the folder may be gone", kind: "problem" },
 });
 

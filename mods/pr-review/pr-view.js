@@ -84,10 +84,10 @@ export const prView = {
     const base = local ? this.baseOf(s) : pr?.baseRefName ?? s.info.defaultBranch, head = local && this.headOf(s);
     return {
       d, local, pr, files: d.files ?? [],
-      title: shown(pr?.title ?? (local ? `Changes on ${head ?? s.branch ?? "this branch"}` : "Pull request")),
+      title: shown(pr?.title ?? (local ? `Changes on ${this.headName(s)}` : "Pull request")),
       // what the compare holds: only what the head adds since the two split (the merge-base); the base's own changes since don't show
       sub: pr ? `${shown(pr.headRefName)} → ${shown(base)}` : head ? `What it adds to ${base}, since they split` : local ? `What it adds to ${base}, since they split · includes uncommitted` : "",
-      quiet: d.loading && !d.files ? "Loading diff…" : d.error ?? (d.files?.length ? null : "No changes."),
+      quiet: d.loading && !d.files ? "Loading diff…" : d.error ?? (d.files?.length ? null : "No changes"),
     };
   },
 
