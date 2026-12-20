@@ -51,6 +51,6 @@ with open(path, "w") as f:
     json.dump(layout, f, indent=2)
 
 # An ⓘ's card, open without a press: ["shared", "demo.info", "<its id>"].
-for mod in ("status-plus", "port-card"):
+for mod in ("status-plus", "port-card", "usage", "agent-graph"):
     sub(f"{mod}/info-dot.js", 'from "gpui-base";\n', 'from "gpui-base";\nimport { shared } from "herdr";\n')
     sub(f"{mod}/info-dot.js", ".open(open)", '.open(open || shared("demo.info") === id)')

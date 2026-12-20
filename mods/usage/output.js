@@ -43,7 +43,7 @@ export const outputTab = {
     const cost = this.card(t, "What delivery cost", div().text_size(11).text_color(t.dim).child("agent spend over output"), v_flex().gap(4).children([
       ["Per commit", per(o.commits)], ["Per merged PR", per(o.merged, 0)], ["Per 1K lines changed", per((o.add + o.del) / 1000)],
       ["Tokens per commit", o.commits ? short(r.tiles.tokens / o.commits) : "–"], ["Commits per agent run", r.tiles.sessions ? (o.commits / r.tiles.sessions).toFixed(1) : "–"],
-    ].map(([label, value]) => h_flex().h(22).items_center().justify_between().text_size(12).child(div().text_color(t.muted).child(label)).child(div().font_semibold().child(value)))));
+    ].map(([label, value]) => h_flex().h(22).items_center().justify_between().text_size(12).child(div().text_color(t.muted).child(label)).child(div().font_semibold().child(value)))), this.about(t, "delivery", r, o));
     const prs = o.recent.length ? this.card(t, "Recent pull requests", null, v_flex().gap(2).children(o.recent.map((x) => h_flex().h(24).gap(8).items_center().text_size(12)
       .child(div().w(44).flex_none().text_color(t.muted).child(`#${x.n}`)).child(div().flex_1().min_w(0).truncate().child(base(x.repo)))
       .child(h_flex().h(18).px(6).flex_none().items_center().rounded(5).text_size(11)

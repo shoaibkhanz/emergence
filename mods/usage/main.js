@@ -67,6 +67,7 @@ export default class Usage extends View {
     this.metric = "sessions";
     this.same = false;
     this.kind = null;
+    this.info = null; // the ⓘ card open (metric-info.js)
     this.sel = null; // { kind: "days" | "slots", keys, from }: the part of the period picked on a chart (see press)
     this.selV = 0;
     this.width = 760;
@@ -203,7 +204,7 @@ export default class Usage extends View {
         const on = this.tab === id;
         return div().id(`tab-${id}`).h(36).flex().flex_none().items_center().text_size(13).cursor_pointer()
           .text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_medium().border_b(2).border_color(t.accent))
-          .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.tab = id; localStorage.setItem("tab", id); cx.notify(); }).child(label);
+          .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.show(id); cx.notify(); }).child(label);
       })).when(Boolean(this.sel), (el) => el.child(div().flex_1()).child(h_flex().id("usage-sel").h(24).mb(6).px(8).gap(6).min_w(0).items_center().rounded(6)
         .border(1).border_color(alpha(t.accent, 0.5)).bg(alpha(t.accent, 0.1)).text_size(12).cursor_pointer().tooltip("Show the whole period")
         .hover((s) => s.bg(alpha(t.accent, 0.18))).on_click((_e, cx) => { this.setSel(null); cx.notify(); })
@@ -212,6 +213,13 @@ export default class Usage extends View {
 
   // The large popup (mod.open) closing gives the keyboard back to the side panel showing (emergence.back).
   async close() { if (!this.panel && props()?.overlay) setShared("emergence.back", Date.now()); }
+
+  // Another tab: an open ⓘ card closes with its own.
+  show(tab) {
+    this.tab = tab;
+    this.info = null;
+    localStorage.setItem("tab", tab);
+  }
 
   render(cx) {
     const t = theme(), vis = this.shown();
@@ -228,8 +236,7 @@ export default class Usage extends View {
         if (e.keystroke !== "left" && e.keystroke !== "right") return;
         const next = tabAfter(TABS, this.tab, e.keystroke, this.typing > 0);
         if (!next) return; // a date field's caret
-        this.tab = next;
-        localStorage.setItem("tab", this.tab);
+        this.show(next);
         cx.stop_propagation();
         cx.notify();
       })

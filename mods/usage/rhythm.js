@@ -67,6 +67,6 @@ export const rhythm = {
       .child(h_flex().justify_between().text_size(11).text_color(t.dim)
         .child(date(bins[0]?.t ?? Date.now()))
         .child(div().text_color(t.muted).child(x ? `${step === 7 ? "Week of" : WD[(new Date(x.t).getDay() + 6) % 7]} ${date(x.t)}: ${x.n} at once` : "press or drag to pick days"))
-        .child(date(bins.at(-1)?.t ?? Date.now()))));
+        .child(date(bins.at(-1)?.t ?? Date.now()))), this.about(t, "parallel", r));
   },
 };

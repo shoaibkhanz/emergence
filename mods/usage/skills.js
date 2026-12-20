@@ -2,7 +2,6 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { alpha } from "./charts.js";
-import { FEW } from "./lib.js";
 import { HARNESS, pct, usd, num } from "./format.js";
 
 export const skills = {
@@ -79,8 +78,7 @@ export const skills = {
       div().id(`sk-by-${v}`).h(20).px(8).flex().items_center().rounded(5).text_size(12).cursor_pointer()
         .text_color(v === by ? t.foreground : t.muted).when(v === by, (el) => el.bg(t.background))
         .hover((x) => x.text_color(t.foreground)).on_click((_e, cx) => { this.skillBy = v; this.skillSel = null; cx.notify(); }).child(label)));
-    const table = this.card(t, "Which skills do well", switcher, v_flex().gap(2).child(header).children(sorted.map(row))
-      .child(div().pt(8).text_size(11).text_color(t.dim).child(`Each against the same harnesses' sessions without it. Fewer than ${FEW} sessions: dimmed, too few to tell. Commits: the median per session, made by its agent or its sub-agents. Cost per commit: spend over those commits (Codex records no cost). Correlation, not cause; a session that used several skills counts for each.`)));
+    const table = this.card(t, "Which skills do well", switcher, v_flex().gap(2).child(header).children(sorted.map(row)), this.about(t, "skills"));
     return [head, table];
   },
 };

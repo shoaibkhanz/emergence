@@ -13,6 +13,8 @@ import { v_flex, h_flex, ScrollHandle, TextView, Editor } from "gpui-base";
 import { run, exec, props, theme, setShared, home, appHome } from "herdr";
 import { subState, groupSteps, toolMix, stepStatus, RUN_BREATH, nextFailed, stepTarget, groupTarget, offset, took, tokens, costLabel, costNote, own, modelName, foldMarkdown, filePreview, historyHint } from "./lib.js";
 import { codeView } from "./code-view.js";
+import { infoDot } from "./info-dot.js"; // shared/info-dot.js
+import { tokensInfo, costInfo } from "./metric-info.js";
 import { readImage, dropPictures, pictureSize, imageFacts, BACKDROP } from "./file-image.js";
 import { windowSize } from "./window-fit.js";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
@@ -154,9 +156,10 @@ export class Detail {
 
   key(e, cx) {
     const list = this.items(), at = list.indexOf(this.selected());
-    if (e.key === "escape") this.dialog.dismiss();
+    if (e.key === "escape" && this.info) { this.info = null; cx.notify(); }
+    else if (e.key === "escape") this.dialog.dismiss();
     else if (e.key === "enter") this.goToAgent();
-    else if (e.key === "left" || e.key === "right") this.tab = TABS[(TABS.indexOf(this.tab) + (e.key === "left" ? TABS.length - 1 : 1)) % TABS.length];
+    else if (e.key === "left" || e.key === "right") this.show(TABS[(TABS.indexOf(this.tab) + (e.key === "left" ? TABS.length - 1 : 1)) % TABS.length]);
     else if ((e.key === "down" || e.key === "up") && list.length) {
       this.sel = { ...this.sel, [this.tab]: list[Math.max(0, Math.min(list.length - 1, at + (e.key === "down" ? 1 : -1)))] };
       if (this.tab === "steps") this.followed = false;
@@ -169,12 +172,18 @@ export class Detail {
     cx.notify();
   }
 
+  // Another tab: an open ⓘ card closes with its own.
+  show(tab) {
+    this.tab = tab;
+    this.info = null;
+  }
+
   // f: the Steps tab, on the next failed step after the selected one (round to the first).
   nextFailure() {
     const failed = new Set((this.d?.steps ?? []).filter((s) => s.ok === false).map((s) => s.call));
     if (!failed.size) return;
     const was = this.tab === "steps" ? this.selected() : this.sel.steps;
-    this.tab = "steps";
+    this.show("steps");
     this.sel = { ...this.sel, steps: nextFailed(this.items(), failed, was) };
     this.followed = false;
   }
@@ -215,9 +224,11 @@ export class Detail {
         .child(whole ? "Show less (space)" : `${part.more} more lines (space)`)));
   }
 
-  tile(t, name, value, sub, tone) {
+  tile(t, name, value, sub, tone, info = null) {
     return v_flex().flex_1().min_w(0).gap(2).px(12).py(10).rounded(8).bg(t.surface).border_1().border_color(t.border)
-      .child(div().text_size(11).text_color(t.dim).child(name))
+      .child(h_flex().h(20).gap(2).items_center().child(div().text_size(11).text_color(t.dim).child(name))
+        .when(Boolean(info), (el) => el.child(infoDot(t, { mod: "agent-graph", id: info.title, info, open: this.info === info.title,
+          onOpen: (open, cx) => { this.info = open ? info.title : null; cx.notify(); } }))))
       .child(div().truncate().text_size(18).font_semibold().text_color(t.foreground).child(value))
       .child(div().truncate().text_size(11).text_color(tone ?? t.dim).child(sub || " "));
   }
@@ -228,8 +239,8 @@ export class Detail {
     const tiles = h_flex().gap(8)
       .child(this.tile(t, "Tool calls", String(steps.length || m.tools), failed ? `${failed} failed` : steps.length ? "none failed" : "", failed ? t.blocked : null))
       .child(this.tile(t, d.running ? "Running for" : "Ran for", span != null ? took(span) : "–", d.startedAt ? `started ${clock(d.startedAt)}` : ""))
-      .child(this.tile(t, "Tokens", m.tokens ? tokens(m.tokens) : "–", modelName(d.model) ?? ""))
-      .child(this.tile(t, "Cost", costLabel(m) || "–", costNote(m, d)));
+      .child(this.tile(t, "Tokens", m.tokens ? tokens(m.tokens) : "–", modelName(d.model) ?? "", null, tokensInfo(m)))
+      .child(this.tile(t, "Cost", costLabel(m) || "–", costNote(m, d), null, costInfo(m, d.costKind)));
     const bar = !mix.length ? null : v_flex().gap(8)
       .child(h_flex().h(6).w_full().rounded(3).overflow_hidden().gap(2)
         .children(mix.map((x) => div().h_full().flex_grow(x.n).flex_basis(0).min_w(4).bg(this.kindColor(t, x.kind)))))
@@ -360,7 +371,7 @@ export class Detail {
     return h_flex().flex_none().p(2).gap(2).rounded(8).bg(t.raised).border_1().border_color(t.input).self_start()
       .children(TABS.map((k) => h_flex().id(`dt-tab-${k}`).h(26).px(12).gap(6).items_center().rounded(6).text_size(12).cursor_pointer()
         .map((el) => (k === this.tab ? el.bg(t.background).text_color(t.foreground) : el.text_color(t.muted)))
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.tab = k; this.openFile(cx); cx.notify(); })
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.show(k); this.openFile(cx); cx.notify(); })
         .child(k[0].toUpperCase() + k.slice(1)).when(n[k] != null, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(n[k]))))
         .when(k === "steps" && failed > 0, (el) => el.child(div().text_size(11).text_color(t.blocked).child(`${failed} failed`)))));
   }

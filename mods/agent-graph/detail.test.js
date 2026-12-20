@@ -150,3 +150,20 @@ test("an outdated picture read leaves the shown picture's copy alone", async () 
   await view.close();
   expect(ran.filter((c) => c[0] === "rm").flat()).toContain(shown); // and gone with the window
 });
+
+test("an ⓘ card closes with its tab, so Esc closes the window and the card isn't there on the way back", () => {
+  const view = new Detail({ focus_handle: () => handle, spawn() {}, timer: { after() {} }, notify() {} });
+  const cx = { notify() {}, stop_propagation() {}, spawn() {} }, dismissed = [];
+  view.dialog = { dismiss: () => dismissed.push(1) };
+  view.d = { running: false, startedAt: 0, steps: [{ call: "c1", at: 1, tool: "Bash", kind: "run", label: "x", ok: false }], read: [], edited: [] };
+  view.info = "Cost";
+  view.key({ key: "escape" }, cx);
+  expect([view.info, dismissed.length]).toEqual([null, 0]);
+  for (const key of ["right", "f"]) {
+    Object.assign(view, { tab: "overview", info: "Cost" });
+    view.key({ key }, cx);
+    expect([key, view.info]).toEqual([key, null]);
+  }
+  view.key({ key: "escape" }, cx);
+  expect(dismissed.length).toBe(1);
+});
