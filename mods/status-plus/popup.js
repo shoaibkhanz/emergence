@@ -161,7 +161,7 @@ export class Popup {
     const section = (label, cols = []) => h_flex().flex_none().pt(10).pb(4).px(10).gap(10).items_center().text_size(11.5).text_color(t.dim)
       .child(div().flex_1().child(label))
       .children(cols.map(([text, w, align]) => div().w(w).flex_none().when(align !== "left", (el) => el.text_right()).child(text)));
-    const row = (id, i, children, onClick) => h_flex().id(id).h(ROW_H).px(10).gap(10).flex_none().items_center().rounded(8).text_size(12.5)
+    const row = (id, i, children, onClick) => h_flex().id(id).h(ROW_H).px(10).gap(10).flex_none().items_center().rounded(8).text_size(13)
       .when(!!onClick, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click(() => onClick()))
       .when(i != null && ringed(i), (el) => el.bg(t.selected))
       .children(children);

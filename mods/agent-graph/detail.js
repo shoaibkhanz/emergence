@@ -358,7 +358,7 @@ export class Detail {
   tabs(t, d) {
     const n = { steps: d.steps?.length || null, files: (d.edited?.length ?? 0) + (d.read?.length ?? 0) || null }, failed = this.failures(d);
     return h_flex().flex_none().p(2).gap(2).rounded(8).bg(t.raised).border_1().border_color(t.input).self_start()
-      .children(TABS.map((k) => h_flex().id(`dt-tab-${k}`).h(26).px(12).gap(6).items_center().rounded(6).text_size(12.5).cursor_pointer()
+      .children(TABS.map((k) => h_flex().id(`dt-tab-${k}`).h(26).px(12).gap(6).items_center().rounded(6).text_size(12).cursor_pointer()
         .map((el) => (k === this.tab ? el.bg(t.background).text_color(t.foreground) : el.text_color(t.muted)))
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.tab = k; this.openFile(cx); cx.notify(); })
         .child(k[0].toUpperCase() + k.slice(1)).when(n[k] != null, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(n[k]))))

@@ -26,7 +26,7 @@ export default class RowMenu extends View {
 
   render() {
     const t = theme(), list = props()?.items ?? [];
-    return v_flex().id("row-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+    return v_flex().id("row-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(13)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;

@@ -31,7 +31,7 @@ export default class EmergenceKeys extends View {
       .child(h_flex().h(DIALOG.title).flex_none().items_center().justify_between()
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Emergence keys"))
         .child(this.dialog.escChip(t)))
-      .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(12.8).text_color(t.foreground))
+      .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(13).text_color(t.foreground))
       .child(v_flex().id("ek-list").flex_1().min_h(0).overflow_y_scrollbar().gap(18)
         .when(!groups.length, (el) => el.child(div().text_color(t.dim).child("No key matches.")))
         .children(groups.map(([name, list]) => v_flex().flex_none().gap(6)
