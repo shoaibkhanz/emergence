@@ -1,7 +1,7 @@
 // The Side panel's header drawn with stand-ins for Herdr's modules (mods/stand-ins.js), to see what opening the panel
 // on purpose (shared emergence.opened) or getting the keyboard back asks Herdr for.
 import { test, expect, beforeEach } from "bun:test";
-import { stand, colors } from "../stand-ins.js";
+import { stand, colors, initCx } from "../stand-ins.js";
 const { default: Side } = await import("./main.js");
 
 let ran, values, slots, chats, panelHidden;
@@ -189,4 +189,71 @@ test("warm() asks for a taken host once, not again each time its start window en
   } finally {
     Date.now = clock;
   }
+});
+
+// ---- the window that chooses harnesses: the same frame, keyboard handoff, Esc chip and switches as every dialog ----
+
+function chooser(then) {
+  const shut = [], known = Promise.resolve([{ key: "claude", installed: true }, { key: "codex", installed: true }]);
+  Object.assign(stand.herdr, { props: () => ({ view: "harnesses", overlay: 7, then }), knownAgents: () => known, closeOverlay: (id) => shut.push(id),
+    setShared: (key, value) => { values[key] = value; } });
+  values["side.harnesses"] = { codex: false };
+  const view = new Side(), cx = initCx();
+  stand.clicks = {};
+  view.init({}, cx);
+  return { view, cx, shut, over: () => values["emergence.over"], draw: () => view.render(cx) };
+}
+const inside = (el) => (el?.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])).filter((x) => x?.calls);
+const all = (el) => [el, ...inside(el).flatMap(all)];
+const has = (el, ...call) => el.calls.some((c) => JSON.stringify(c) === JSON.stringify(call));
+
+// A click on Claude Code's row turns it off, once the list of what's installed is in.
+async function flipped(c) {
+  await new Promise((ok) => setTimeout(ok, 1));
+  c.draw();
+  stand.clicks["h-claude"]({}, c.cx);
+}
+
+test("choosing harnesses: it holds the keyboard while open; a click on Esc closes it, gives that back and saves nothing", async () => {
+  const c = chooser();
+  expect(c.over()).toMatchObject({ open: true });
+  await flipped(c);
+  stand.clicks["dialog-esc"]();
+  expect(c.shut).toEqual([7]);
+  await c.view.close(); // Herdr's hook
+  expect(c.over()).toMatchObject({ open: false, went: false });
+  expect(values["side.harnesses"]).toEqual({ codex: false });
+});
+
+test("choosing harnesses: Done saves and gives the keyboard back, or leaves it with the chat that starts", async () => {
+  for (const [then, went] of [[undefined, false], ["chat", true]]) {
+    const c = chooser(then);
+    await flipped(c);
+    stand.clicks["side-done"]();
+    await c.view.close();
+    expect([c.shut, c.over().went, values["side.harnesses"], Boolean(values["side.retry"])]).toEqual([[7], went, { codex: false, claude: false }, went]);
+  }
+});
+
+test("choosing harnesses: a switch is accent when on, raised with an input border when off, as in Emergence settings", async () => {
+  stand.herdr.theme = () => new Proxy({}, { get: (_t, name) => `#${String(name)}` });
+  const c = chooser();
+  await new Promise((ok) => setTimeout(ok, 1));
+  const rows = all(c.draw());
+  for (const el of rows) for (const [k, style] of [...el.calls]) if (k === "map") style(el); // the stand-in only records it
+  const row = (h) => all(rows.find((el) => has(el, "id", `h-${h}`)));
+  expect(row("claude").some((el) => has(el, "bg", "#accent") && has(el, "border_color", "#accent"))).toBe(true);
+  expect(row("codex").some((el) => has(el, "bg", "#raised") && has(el, "border_color", "#input"))).toBe(true);
+});
+
+test("the other copies of the mod (the panel, the key listener) close without touching the keyboard", async () => {
+  stand.herdr.setShared = (key, value) => { values[key] = value; };
+  for (const props of [{ panel: true }, { resident: true }]) {
+    Object.assign(stand.herdr, { props: () => props, nextCommand: () => new Promise(() => {}), agents: () => [], panes: () => [], spaces: () => [] });
+    const view = new Side();
+    view.warm = () => {};
+    view.init({}, initCx());
+    await view.close();
+  }
+  expect(values["emergence.over"]).toBe(undefined);
 });

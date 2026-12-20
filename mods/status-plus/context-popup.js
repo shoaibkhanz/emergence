@@ -53,7 +53,7 @@ export class ContextPopup {
     return v_flex().id("context-card").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(12)
       .child(h_flex().h(DIALOG.title).flex_none().gap(10).items_center()
-        .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Context"))
+        .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Context"))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(d ? `${d.title}, ${d.model}` : ""))
         .child(this.dialog.escChip(t)))
       .children(d ? this.body(t, d) : [div().text_color(t.dim).child("Nothing read for this pane")]);

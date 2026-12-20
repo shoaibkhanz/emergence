@@ -4819,10 +4819,10 @@ var Picker = class {
   }
   /**
    * `t` is Herdr's theme; `actions`: open(name), openInTab?(name), newDrawing(), chooseFolder().
-   * `title` heads it; `escHint` shows "Esc" at the right, as Herdr's popups do; `bg` overrides
+   * `title` heads it; `onEsc` shows the Esc chip at the right, and a click runs it (herdr-mods); `bg` overrides
    * the popover background (a pane uses the terminals' background).
    */
-  render(t, actions, { title, escHint, bg }) {
+  render(t, actions, { title, onEsc, bg }) {
     const row = (id, i, content, onPress) => h_flex().id(id).mx(4).px(10).h(ROW).flex_none().items_center().gap(10).rounded(7).cursor_pointer().when(i === this.index, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_mouse_down("left", (e4, cx) => {
       cx.stop_propagation();
       this.index = i;
@@ -4846,7 +4846,8 @@ var Picker = class {
     return v_flex().w_full().min_h(0).p(18).gap(10).bg(bg ?? t.popover).text_size(13).children([
       h_flex().items_center().gap(10).children([
         div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title),
-        escHint ? div().text_size(11).text_color(t.muted).child("Esc") : div()
+        onEsc ? div().id("picker-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => onEsc(cx)).child("Esc") : div()
       ]),
       div().text_size(11).text_color(t.muted).truncate().child(tildify(this.folder)),
       n ? v_flex().id("file-list").h(listHeight).min_h(0).gap(2).overflow_y_scrollbar().children(files) : div().mx(4).px(10).h(ROW).flex().items_center().text_color(t.muted).child(empty),
@@ -5089,12 +5090,13 @@ var Excalidraw = class extends View {
       })
     };
   }
+  // herdr-mods: Esc, the key or a click on its chip: closes the window, or goes back to the pane's drawing
+  pickerEsc(cx) {
+    if (this.overlay) closeOverlay(this.overlay);
+    else if (this.file) this.openFile(this.file, cx);
+  }
   pickerKey(e4, cx) {
-    if (e4.key === "escape") {
-      if (this.overlay) closeOverlay(this.overlay);
-      else if (this.file) this.openFile(this.file, cx);
-      return;
-    }
+    if (e4.key === "escape") return this.pickerEsc(cx);
     const item = this.picker.key(e4);
     const actions = this.pickerActions();
     if (item?.kind === "file") actions.open(item.name, cx);
@@ -5397,7 +5399,7 @@ var Excalidraw = class extends View {
       cx.notify();
     });
     if (this.status === "pick") {
-      const list = this.picker.render(t, this.pickerActions(), this.overlay ? { title: "Open a drawing", escHint: true } : { title: "Open a drawing in this pane", escHint: Boolean(this.file), bg: t.background });
+      const list = this.picker.render(t, this.pickerActions(), { onEsc: this.overlay || this.file ? (cx) => this.pickerEsc(cx) : null, ...(this.overlay ? { title: "Open a drawing" } : { title: "Open a drawing in this pane", bg: t.background }) });
       const host = this.overlay ? div2().id("excalidraw").w_full() : root;
       return host.track_focus(this.focus).on_key_down((e4, cx) => this.pickerKey(e4, cx)).child(list);
     }

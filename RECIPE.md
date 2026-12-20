@@ -129,7 +129,7 @@ file paths, commit hashes, counts) is Geist. Sizes: title 15/600, body 13, a nam
 `muted`, labels and section headers 11.5 `dim`, hints and chips 11 `dim`, buttons 12/500. Our icons are drawn at 1.5 on a 24-unit
 grid (`mods/icons.test.js`), but for the window buttons, PR review's spinner and Excalidraw's tools.
 
-Dialogs (Emergence's own: confirm-safe, the port card, System, the keys list, settings, Delete worktrees and Rename branch; Jump and
+Dialogs (Emergence's own: confirm-safe, the port card, System, Context, the keys list, settings, Side sessions, Delete worktrees and Rename branch; Jump and
 the Library are palettes with their search field as the header) share one frame: `popover`, radius 10, 24px padding,
 16px gaps, a 22px title row (15px semibold title, Herdr's "Esc" chip: 11px `dim`, `hover` background, closes on click),
 sections headed 11.5px `dim` with their columns named at the same widths as the rows'. Buttons are 32px, 12/500, and
@@ -575,7 +575,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
 - **Focus rule: closing something gives the keyboard back to where it was.** Herdr does this only for a keyboard
   `pane.go` gave; one a mod took itself (⌘B, ⌘⇧I, a panel's key) goes to the terminal when a dialog closes. So:
   - The **keyboard handoff**: every **Dialog** of ours (each dialog, menu and palette: Jump, the keys, settings,
-    `confirm-safe`, `row-menu`, the port card, Delete worktrees, System, a sub-agent's details) holds the keyboard
+    `confirm-safe`, `row-menu`, the port card, Side sessions, Delete worktrees, System, a sub-agent's details) holds the keyboard
     through `shared/dialog.js`: `holdKeyboard(cx, focus)` in `init` writes shared `emergence.over` `{at, open: true}`
     and focuses it (again at 150 and 600 ms while open: Herdr hands an overlay the keyboard late); `dismiss(went)`
     closes it; Herdr's `close()` hook (which also runs on Esc or a click outside) calls `closed()`, which writes
