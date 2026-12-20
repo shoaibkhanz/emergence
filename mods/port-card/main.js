@@ -1,7 +1,7 @@
 // The port card: one listening server in detail, opened by Ports as a popup with props { server, who, ask }
 // (mods/ports/main.js computes both; this mod decides nothing about ownership). Open, copy, Go to agent, Stop.
 // Stop asks here, Cancel selected (Enter alone cancels, as confirm-safe), re-checks that the pid still holds the port
-// (it may have exited, and its pid been reused), then sends SIGTERM. Live CPU / memory from `ps` every 5 s.
+// (it may have exited, and its pid been reused), then sends SIGTERM. Live CPU from `ps` every 5 s, memory from `top` every 10.
 // Every close gives the keyboard back to where it was (shared emergence.over), unless Open or Go to took it elsewhere.
 
 import { View, div, image, svg } from "gpui-kit";
@@ -9,6 +9,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, run, props, theme, notify } from "herdr";
 import { holdKeyboard, dialogButton } from "./dialog.js";
 import { agePrecise, portList, formatMem, shortArgs, canStop, statOutcome, heldOutcome } from "./lib.js";
+import { parseTop, TOP_ARGS, TOP_MS } from "./top-mem.js"; // shared/top-mem.js
 
 const REFRESH_MS = 5000;
 const STOP_CHECK_MS = 1000, STOP_WAIT_MS = 10000; // after SIGTERM: check each second, give up after ten
@@ -19,7 +20,7 @@ const COPIED_MS = 1500;
 const LABEL_W = 72;
 // The same measures as mods/ports/lib.js CARD, which sizes this dialog from them (keep the two in step).
 const M = { pad: 24, gap: 16, header: 22, owner: 40, box: 52, line: 20, fieldGap: 10, buttons: 32 };
-const EXEC = { timeout: 4000 };
+const EXEC = { timeout: 4000 }, TOP_EXEC = { timeout: 8000 };
 const ICON = (name) => `mods/port-card/${name}.svg`;
 const KIND = { web: "app-window", db: "database", debug: "bug", docker: "container", other: "plug" }; // as the Ports row
 const STATUS = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
@@ -33,21 +34,34 @@ export default class PortCard extends View {
     const s = props()?.server;
     this.asking = !!props()?.ask && canStop(props()?.who);
     this.sel = null; // the selected button's id; null: the default
-    this.stat = null; // { age, rss, cpu } from the last ps
+    this.stat = null; // { age, cpu } from the last ps
     this.state = "live"; // live | stopping | stopped | still
     if (!s) return; // herdr-app check: no props
     this.refresh(cx);
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
+    this.footprint(cx);
+    cx.timer.every(TOP_MS, (cx) => this.footprint(cx));
     exec("ps", ["-p", String(s.pid), "-o", "args="], EXEC).then((r) => { this.args = r.stdout.trim(); cx.notify(); }).catch(() => {});
   }
 
   async refresh(cx) {
     if (this.state !== "live") return;
     const s = props().server;
-    const stat = statOutcome(await exec("ps", ["-p", String(s.pid), "-o", "etime=,rss=,%cpu="], EXEC).catch(() => null));
+    const stat = statOutcome(await exec("ps", ["-p", String(s.pid), "-o", "etime=,%cpu="], EXEC).catch(() => null));
     if (stat === "error") return; // a timeout or failed exec: keep what's shown, try again next time
     if (stat === "gone") { this.state = "stopped"; cx.notify(); return; }
     this.stat = stat;
+    cx.notify();
+  }
+
+  // Its memory, as Activity Monitor has it; a failed read keeps the last.
+  async footprint(cx) {
+    if (this.state !== "live" || this.topping) return;
+    this.topping = true;
+    const { pid } = props().server;
+    const r = await exec("top", [...TOP_ARGS, "-pid", String(pid)], TOP_EXEC).catch(() => null);
+    this.mem = (r?.code === 0 ? parseTop(r.stdout).get(pid) : null) ?? this.mem;
+    this.topping = false;
     cx.notify();
   }
 
@@ -207,7 +221,7 @@ export default class PortCard extends View {
       : !st ? div().text_color(t.muted).child("…")
       : h_flex().gap(4).text_color(t.foreground)
         .child(div().when(forgotten, (el) => el.text_color(t.working)).child(agePrecise(st.age)))
-        .child(`· ${st.cpu}% CPU · ${formatMem(st.rss)}`);
+        .child(`· ${st.cpu}% CPU · ${this.mem == null ? "…" : formatMem(this.mem)}`);
 
     // Buttons (RECIPE "Dialogs"): only the one Enter presses is filled (solid; a destructive one in blocked), with ↵.
     const list = this.buttons(), sel = this.selected(list);

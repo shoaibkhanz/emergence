@@ -1,14 +1,32 @@
 import { test, expect } from "bun:test";
-import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample,
+import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample, parseIostat, withMem, cpuRest, fmtDisk,
   localTerminals, chainOwner, byAgent, visibleAgents, topProcs, level, segments, fmtBytes,
   worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, ctxLegend, ctxGrid, CTX_GRID } from "./lib.js";
-import { VM_STAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
+import { VM_STAT, IOSTAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
-test("parseVmStat + memUsed: (active + wired + compressor) pages at the stated page size", () => {
+test("parseVmStat + memUsed: Activity Monitor's Memory Used (app memory, wired, compressed), never the file cache", () => {
   const vm = parseVmStat(VM_STAT);
-  expect(vm).toEqual({ page: 16384, active: 240599, wired: 155379, compressed: 358253 });
-  expect(memUsed(vm)).toBe((240599 + 155379 + 358253) * 16384);
+  expect(vm).toEqual({ page: 16384, app: 126890 - 85, wired: 176599, compressed: 403595 }); // app: anonymous, less what can be purged
+  expect(memUsed(vm)).toBe((126890 - 85 + 176599 + 403595) * 16384);
   expect(parseVmStat("")).toBe(null);
+});
+
+test("parseIostat: the whole Mac's CPU over the last interval; its 3-wide columns may touch", () => {
+  expect(parseIostat(IOSTAT)).toBe(46);
+  expect(parseIostat(" us sy id   1m   5m   15m\n  0100  0  5.67 12.35 12.83\n")).toBe(100);
+  expect(parseIostat(" us sy id   1m   5m   15m\n  0  0100  5.67 12.35 12.83\n")).toBe(0);
+  expect([parseIostat(""), parseIostat(null), parseIostat("      cpu    load average\n us sy id   1m   5m   15m\n")]).toEqual([null, null, null]);
+});
+
+test("cpuRest: what the agents' rows leave of the whole, never below 0 when the two reads disagree", () => {
+  expect(cpuRest(46, [{ cpu: 10 }, { cpu: 6 }])).toBe(30);
+  expect(cpuRest(5, [{ cpu: 10 }])).toBe(0);
+});
+
+test("withMem: each process gets its footprint (KB); one top didn't list has 0", () => {
+  const procs = new Map([[1, { pid: 1, comm: "a" }], [2, { pid: 2, comm: "b" }]]);
+  expect([...withMem(procs, new Map([[1, 2832]])).values()].map((p) => p.mem)).toEqual([2832, 0]);
+  expect(procs.get(1).mem).toBe(undefined);
 });
 
 test("parseSysctl: total bytes, cores, pressure 1/2/4 as normal/warn/critical", () => {
@@ -37,12 +55,12 @@ test("parseBattery: on battery or AC, and the percent", () => {
 
 test("parseProcs: comm keeps its spaces; cpu time in seconds", () => {
   const p = parseProcs(PS);
-  expect(p.get(9940)).toEqual({ pid: 9940, ppid: 9939, rss: 185280, cpu: 8 * 60 + 21.42,
+  expect(p.get(9940)).toEqual({ pid: 9940, ppid: 9939, cpu: 8 * 60 + 21.42,
     comm: "/Users/shoaib/Library/Application Support/Claude/claude-code/2.1.325/485fdac4332e/claude.app/Contents/MacOS/claude" });
   expect(p.get(1).cpu).toBeCloseTo(78 * 60 + 9.72, 5);
 });
 
-const procs = (...rows) => new Map(rows.map(([pid, cpu]) => [pid, { pid, ppid: 1, rss: 1, cpu, comm: "x" }]));
+const procs = (...rows) => new Map(rows.map(([pid, cpu]) => [pid, { pid, ppid: 1, mem: 1, cpu, comm: "x" }]));
 
 test("cpuSample: null on the first poll (Review Focus 1) and when no time passed", () => {
   expect(cpuSample(null, { at: 5000, procs: procs([1, 3]) }, 10)).toBe(null);
@@ -71,7 +89,7 @@ test("cpuSample: no pid counts more than the whole interval on every core (a lin
 
 // ---- Sums, levels, segments ----
 
-const P = (pid, ppid, rss = 1000, comm = "x") => [pid, { pid, ppid, rss, cpu: 0, comm }];
+const P = (pid, ppid, mem = 1000, comm = "x") => [pid, { pid, ppid, mem, cpu: 0, comm }];
 const term = (address, pid, fgPid, extra = {}) => ({ address, state: "live", machine: null, pid, foreground: { pid: fgPid }, parent: null, ...extra });
 
 test("localTerminals: shell and agent pids of this computer's live terminals; sub-agents roll up to their parent", () => {
@@ -91,20 +109,20 @@ test("byAgent: every process summed into its owner; the rest kept apart", () => 
   const procs = new Map([P(300, 200, 100000), P(400, 300, 50000), P(900, 1, 7000)]);
   const cpu = new Map([[300, 2], [400, 3], [900, 1]]);
   const { rows, rest } = byAgent(procs, cpu, localTerminals([term("t1", 200, 300)]));
-  expect(rows).toEqual([{ address: "t1", cpu: 5, rss: 150000 }]);
-  expect(rest).toEqual({ cpu: 1, rss: 7000 });
+  expect(rows).toEqual([{ address: "t1", cpu: 5, mem: 150000 }]);
+  expect(rest).toEqual({ cpu: 1, mem: 7000 });
 });
 
 test("visibleAgents: by the tab's own measure, CPU ≥ 1% or Memory ≥ 100 MB, largest first (Review Focus 3)", () => {
-  const rows = [{ address: "a", cpu: 0.2, rss: 40 * 1024 }, { address: "b", cpu: 3, rss: 10 }, { address: "c", cpu: 0, rss: 200 * 1024 }];
+  const rows = [{ address: "a", cpu: 0.2, mem: 40 * 1024 }, { address: "b", cpu: 3, mem: 10 }, { address: "c", cpu: 0, mem: 200 * 1024 }];
   expect(visibleAgents(rows, "cpu").map((r) => r.address)).toEqual(["b"]);
-  expect(visibleAgents(rows, "rss").map((r) => r.address)).toEqual(["c"]);
+  expect(visibleAgents(rows, "mem").map((r) => r.address)).toEqual(["c"]);
 });
 
 test("topProcs: the n largest by CPU or memory", () => {
   const procs = new Map([P(1, 0, 10), P(2, 0, 30), P(3, 0, 20)]);
   expect(topProcs(procs, new Map([[1, 5], [3, 1]]), "cpu", 2).map((p) => p.pid)).toEqual([1, 3]);
-  expect(topProcs(procs, new Map(), "rss", 2).map((p) => p.pid)).toEqual([2, 3]);
+  expect(topProcs(procs, new Map(), "mem", 2).map((p) => p.pid)).toEqual([2, 3]);
 });
 
 test("level: each threshold edge", () => {
@@ -117,6 +135,10 @@ test("level: each threshold edge", () => {
 test("fmtBytes: MB below a GB, one decimal of GB above", () => {
   expect(fmtBytes(312 * 1024 * 1024)).toBe("312 MB");
   expect(fmtBytes(21.44 * 1024 ** 3)).toBe("21.4 GB");
+});
+
+test("fmtDisk: thousands, as Finder and Disk Utility count disks", () => {
+  expect([fmtDisk(482797652 * 1024), fmtDisk(312e6), fmtDisk(1.995e12)]).toEqual(["494.4 GB", "312 MB", "2.0 TB"]);
 });
 
 test("segments: cpu, memory and disk as dots, battery; dropped battery → disk as the bar narrows; '–' before two samples", () => {
@@ -157,13 +179,13 @@ test("portsByPid: each pid's listening ports from lsof -F, ascending, IPv4/IPv6 
 });
 
 test("splitAgents: rows by the tab's own measure (CPU ≥ 1%, Memory ≥ 100 MB); the rest's sums go to Everything else (review: Important 2)", () => {
-  const rows = [{ address: "idle", cpu: 0.1, rss: 400 * 1024 }, { address: "busy", cpu: 30, rss: 50 * 1024 }];
-  const cpu = splitAgents(rows, { cpu: 5, rss: 1000 }, "cpu");
+  const rows = [{ address: "idle", cpu: 0.1, mem: 400 * 1024 }, { address: "busy", cpu: 30, mem: 50 * 1024 }];
+  const cpu = splitAgents(rows, { cpu: 5, mem: 1000 }, "cpu");
   expect(cpu.shown.map((r) => r.address)).toEqual(["busy"]);
   expect(cpu.rest.cpu).toBeCloseTo(5.1, 5);           // the idle agent's CPU, so the rows add up to the headline
-  const mem = splitAgents(rows, { cpu: 5, rss: 1000 }, "rss");
+  const mem = splitAgents(rows, { cpu: 5, mem: 1000 }, "mem");
   expect(mem.shown.map((r) => r.address)).toEqual(["idle"]);
-  expect(mem.rest.rss).toBe(1000 + 50 * 1024);
+  expect(mem.rest.mem).toBe(1000 + 50 * 1024);
 });
 
 test("chipPort: a chip only for a port Ports has a row for, so it never closes the popup for nothing (review: Important 3)", () => {

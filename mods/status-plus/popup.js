@@ -9,8 +9,9 @@ import { v_flex, h_flex } from "gpui-base";
 import { exec, home, props, theme, terminals, panes, agents, run, shared, setShared } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
-  topProcs, level, fmtBytes, worktreePaths, parseDu, portsByPid, splitAgents, chipPort } from "./lib.js";
+  parseIostat, withMem, cpuRest, topProcs, level, fmtBytes, fmtDisk, worktreePaths, parseDu, portsByPid, splitAgents, chipPort } from "./lib.js";
 import { tilde } from "./tilde.js";
+import { parseTop, TOP_ARGS, TOP_MS } from "./top-mem.js"; // shared/top-mem.js
 
 const FIRST_MS = 1000; // the second sample comes quickly, so CPU shows within a second
 const FAST_MS = 5000;
@@ -22,7 +23,7 @@ const COL = { owner: 150, value: 84, size: 120 }; // fixed columns, so names, ow
 // Emergence's dialog standard (RECIPE "Dialogs"): 24px padding, 16px gaps, a 22px title row with the Esc chip, 32px
 // buttons of which only the one Enter presses is filled; widths 440 / 560 / 680. Type is Herdr's (no font set).
 const PAD = 24, GAP = 16;
-const EXEC = { timeout: 4000 };
+const EXEC = { timeout: 4000 }, LONG = { timeout: 8000 };
 const TABS = [["cpu", "CPU"], ["mem", "Memory"], ["disk", "Disk"]];
 
 async function out(cmd, args, opts = EXEC) {
@@ -42,8 +43,11 @@ export class Popup {
     this.ports = new Map();
     this.sizes = shared("system.du")?.at > Date.now() - DU_KEEP_MS ? shared("system.du").sizes : null;
     this.poll(cx);
+    this.load(cx, 1); // the same second the first two samples are taken in
     cx.timer.after(FIRST_MS, (cx) => this.poll(cx));
-    cx.timer.every(FAST_MS, (cx) => this.poll(cx));
+    cx.timer.every(FAST_MS, (cx) => { this.poll(cx); this.load(cx, 4); });
+    this.footprints(cx);
+    cx.timer.every(TOP_MS, (cx) => this.footprints(cx));
     out("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]).then((t) => { this.ports = portsByPid(t); cx.notify(); });
     out("df", ["-k", home()]).then((t) => { this.disk = t && parseDf(t); cx.notify(); });
     if (this.tab === "disk") this.measure(cx);
@@ -54,7 +58,7 @@ export class Popup {
     this.busy = true;
     try {
       const [ps, vm, sys, swap] = await Promise.all([
-        out("ps", ["-axo", "pid=,ppid=,rss=,time=,comm="]), out("vm_stat", []),
+        out("ps", ["-axo", "pid=,ppid=,time=,comm="]), out("vm_stat", []),
         out("sysctl", ["-n", "hw.memsize", "hw.ncpu", "kern.memorystatus_vm_pressure_level"]), out("sysctl", ["-n", "vm.swapusage"]),
       ]);
       this.sys = sys && parseSysctl(sys);
@@ -69,6 +73,26 @@ export class Popup {
     } finally {
       this.busy = false;
     }
+  }
+
+  // The whole Mac's CPU, measured over `secs`.
+  async load(cx, secs) {
+    if (this.loading) return;
+    this.loading = true;
+    this.total = parseIostat(await out("iostat", ["-n", "0", "-w", String(secs), "-c", "2"], LONG));
+    this.asked = true;
+    this.loading = false;
+    cx.notify();
+  }
+
+  // Each process's memory, only while the Memory tab shows (top-mem.js says what a read costs).
+  async footprints(cx) {
+    if (this.tab !== "mem" || this.topping) return;
+    this.topping = true;
+    const top = await out("top", TOP_ARGS, LONG);
+    if (top) this.foot = parseTop(top);
+    this.topping = false;
+    cx.notify();
   }
 
   // Every worktree of the repos this computer's terminals are in, measured one at a time (du is slow on big trees).
@@ -108,6 +132,7 @@ export class Popup {
     this.tab = k;
     this.cur = 0;
     if (k === "disk") this.measure(cx);
+    this.footprints(cx);
     cx.notify();
   }
 
@@ -139,7 +164,7 @@ export class Popup {
     const where = (address) => paneOf.get(address)?.branch || basename(paneOf.get(address)?.cwd ?? terms.get(address)?.foreground?.cwd) || address;
     const byPid = localTerminals(terminals());
     const rowKeys = new Set(shared("ports.rows") ?? []); // chips only for ports Ports has a row for (it opens the card)
-    const procs = this.sample?.procs ?? new Map(), cpuBy = this.cpu?.byPid ?? new Map();
+    const procs = withMem(this.sample?.procs ?? new Map(), this.foot ?? new Map()), cpuBy = this.cpu?.byPid ?? new Map();
     const acts = [];
     const act = (fn) => { acts.push(fn); return acts.length - 1; };
     const ringed = (i) => i === this.cur;
@@ -172,18 +197,20 @@ export class Popup {
     if (tab === "disk") {
       const d = this.disk, sizes = this.sizes ?? {};
       const items = (this.paths ?? Object.keys(sizes)).map((p) => [p, sizes[p]]).sort((a, b) => (typeof b[1] === "number" ? b[1] : -1) - (typeof a[1] === "number" ? a[1] : -1));
-      head = d ? headline(`${fmtBytes(d.free * 1024)} free`, `of ${fmtBytes(d.size * 1024)}`, 1 - d.free / d.size, level("disk", d.free / d.size)) : headline("…", "", 0, "ok");
+      head = d ? headline(`${fmtDisk(d.free * 1024)} free`, `of ${fmtDisk(d.size * 1024)}`, 1 - d.free / d.size, level("disk", d.free / d.size)) : headline("…", "", 0, "ok");
       list = [section("Worktrees", [["Size", COL.size]]),
         ...(items.length ? items.map(([p, kb]) => row(`du-${p}`, null, [
           div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().text_ellipsis_start().text_size(12).text_color(t.foreground).child(tilde(p, home())),
-          cell(kb == null ? "…" : kb === "big" ? "too big" : fmtBytes(kb * 1024), COL.size, kb == null || kb === "big" ? t.dim : t.foreground),
+          cell(kb == null ? "…" : kb === "big" ? "too big" : fmtDisk(kb * 1024), COL.size, kb == null || kb === "big" ? t.dim : t.foreground),
         ])) : [quiet(this.measuring ? "Finding worktrees…" : "No worktrees in your open terminals")])];
     } else {
-      const key = tab === "cpu" ? "cpu" : "rss", measure = tab === "cpu" ? "CPU" : "Memory";
+      const key = tab === "cpu" ? "cpu" : "mem", measure = tab === "cpu" ? "CPU" : "Memory";
       const { shown, rest } = (({ rows, rest }) => splitAgents(rows, rest, key))(byAgent(procs, cpuBy, byPid));
+      const total = this.total, others = key === "cpu" ? (total == null ? rest.cpu : cpuRest(total, shown)) : rest.mem;
+      const measuring = key === "cpu" ? !this.cpu : !this.foot;
       const fmt = (v) => (key === "cpu" ? pct(v) : fmtBytes(v * 1024));
       head = tab === "cpu"
-        ? (this.cpu ? headline(pct(this.cpu.total), `of ${this.sys?.cores ?? "?"} cores`, this.cpu.total / 100, level("cpu", this.cpu.total)) : headline("…", "measuring", 0, "ok"))
+        ? (total != null ? headline(pct(total), `of ${this.sys?.cores ?? "?"} cores`, total / 100, level("cpu", total)) : headline("–", this.asked ? "iostat gave no figure" : "measuring", 0, "ok"))
         : (this.mem ? headline(`${fmtBytes(this.mem.used)} of ${fmtBytes(this.mem.total)}`,
           `pressure ${this.mem.pressure}${this.mem.swap != null ? ` · swap ${fmtBytes(this.mem.swap)}` : ""}`, this.mem.used / this.mem.total, level("mem", this.mem.pressure))
           : headline("…", "", 0, "ok"));
@@ -195,7 +222,7 @@ export class Popup {
           cell(fmt(r[key]), COL.value),
         ], () => this.goTo(r.address));
       });
-      const procRows = topProcs(procs, cpuBy, key, TOP_N).map((p) => {
+      const procRows = measuring ? [] : topProcs(procs, cpuBy, key, TOP_N).map((p) => {
         const owner = chainOwner(p.pid, procs, byPid), port = chipPort(p.pid, this.ports.get(p.pid), rowKeys);
         const i = port ? act(() => this.openPort(p.pid, port)) : null;
         return row(`pr-${p.pid}`, i, [
@@ -205,13 +232,13 @@ export class Popup {
               .text_size(11).text_color(t.muted).cursor_pointer().hover((x) => x.text_color(t.foreground))
               .tooltip("Open its port card").on_click((_e, cx) => { cx.stop_propagation(); this.openPort(p.pid, port); }).child(`:${port}`))),
           div().w(COL.owner).flex_none().truncate().text_size(12).text_color(t.dim).child(owner ? where(owner) : "—"),
-          cell(key === "cpu" ? pct(cpuBy.get(p.pid) ?? 0) : fmtBytes(p.rss * 1024), COL.value),
+          cell(key === "cpu" ? pct(cpuBy.get(p.pid) ?? 0) : fmtBytes(p.mem * 1024), COL.value),
         ], port ? () => this.openPort(p.pid, port) : null);
       });
       list = [
         section("By agent", [[measure, COL.value]]),
-        ...(agentRows.length ? agentRows : [quiet("No agent is using much")]),
-        row("ag-rest", null, [div().size(14).flex_none(), div().flex_1().text_color(t.dim).child("Everything else"), cell(fmt(rest[key]), COL.value, t.dim)]),
+        ...(agentRows.length ? agentRows : [quiet(measuring ? "Measuring…" : "No agent is using much")]),
+        row("ag-rest", null, [div().size(14).flex_none(), div().flex_1().text_color(t.dim).child("Everything else"), cell(measuring ? "…" : fmt(others), COL.value, t.dim)]),
         section("Top processes", [["Started by", COL.owner, "left"], [measure, COL.value]]),
         ...procRows,
       ];

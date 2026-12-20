@@ -509,11 +509,11 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   `focus`, `down`, `up`, `back`. `lib.js` (`parseLsof`, `owner`, `servers`,
   `urlFor`, …) is pure and tested.
 - **`mods/status-plus`**: the bar (bar.js), the System popup (popup.js) and the Context popup (context-popup.js),
-  picked in main.js. `exec` (`ps`, `vm_stat`, `sysctl`, `df`, `pmset`, `python3 context.py`; System also
+  picked in main.js. `exec` (`iostat`, `vm_stat`, `sysctl`, `df`, `pmset`, `python3 context.py`; System also `ps`, `top`,
   `lsof`, `git worktree list`, `du`), `terminals()`, `panes()`, `agents()`, `openOverlay` (itself), `nextCommand`
   `context`, `write_to_clipboard`, `run("agent.focus" | "pane.focus" | "app.palette")`, `setShared("ports.open" |
   "system.du" | "emergence.over")`. `lib.js` is pure and tested.
-- **`mods/port-card`**: props `{ server, who, ask }` from ports; `exec` (`ps`, `lsof`, `kill`), `open_url`,
+- **`mods/port-card`**: props `{ server, who, ask }` from ports; `exec` (`ps`, `top`, `lsof`, `kill`), `open_url`,
   `write_to_clipboard`, `run("agent.focus" | "pane.focus" | "tab.select" | "terminal.peek")`, `notify`,
   `setShared("emergence.over")`. `lib.js` copies ports' `parseLsof` / `holds`.
 - **`mods/emergence-brand`**: the sidebar's top row, from Herdr's `workspace-chrome`. `run("mod.open" | "tabs-plus.rail")`.

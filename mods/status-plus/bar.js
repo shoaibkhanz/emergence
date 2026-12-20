@@ -7,15 +7,16 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, openOverlay, shared, focused, terminals, appHome, nextCommand } from "herdr";
-import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseProcs, cpuSample, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
+import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseIostat, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
 import { ctxDots } from "./ctx-dots.js";
 import { windowSize, zoom } from "./window-fit.js";
 
-const FAST_MS = 5000; // ps, vm_stat, sysctl; the agent's context
+const FAST_MS = 5000; // vm_stat, sysctl, iostat; the agent's context
 const SLOW_MS = 60000; // df, pmset
 const FOCUS_MS = 500; // how soon a change of focused terminal reads that agent's context
+const CPU_ARGS = ["-n", "0", "-w", "4", "-c", "2"]; // the Mac's CPU over 4 s of every 5
 const CPU_SAMPLES = 2; // the bar's CPU is the mean of the last two samples (10 s)
-const EXEC = { timeout: 4000 };
+const EXEC = { timeout: 4000 }, CPU_EXEC = { timeout: 8000 };
 const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "battery-medium" };
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
 export const CTX_POPUP = { width: 560, height: 282 };
@@ -23,8 +24,8 @@ export const CTX_POPUP = { width: 560, height: 282 };
 export const levelInk = (t) => ({ ok: t.muted, warn: t.working, near: t.accent, crit: t.blocked, off: t.dim }); // near: the context meter's orange
 
 // A command's stdout, or null when it's missing, failed or timed out (that number then isn't shown).
-async function run_(cmd, args) {
-  const r = await exec(cmd, args, EXEC).catch(() => null);
+async function run_(cmd, args, opts = EXEC) {
+  const r = await exec(cmd, args, opts).catch(() => null);
   return r?.code === 0 ? r.stdout : null;
 }
 
@@ -50,8 +51,10 @@ export class Bar {
     this.cpus = []; // the last CPU_SAMPLES totals
     this.width = Infinity;
     this.fast(cx);
+    this.load(cx);
     this.slow(cx);
     cx.timer.every(FAST_MS, (cx) => this.fast(cx));
+    cx.timer.every(FAST_MS, (cx) => this.load(cx));
     cx.timer.every(SLOW_MS, (cx) => this.slow(cx));
     cx.timer.every(FAST_MS, (cx) => this.context(cx));
     cx.timer.every(FOCUS_MS, (cx) => this.watch(cx));
@@ -96,22 +99,28 @@ export class Bar {
     if (this.busy || !isOn()) return;
     this.busy = true;
     try {
-      const [ps, vm, sys] = await Promise.all([
-        run_("ps", ["-axo", "pid=,ppid=,rss=,time=,comm="]),
+      const [vm, sys] = await Promise.all([
         run_("vm_stat", []),
         run_("sysctl", ["-n", "hw.memsize", "hw.ncpu", "kern.memorystatus_vm_pressure_level"]),
       ]);
       const s = sys && parseSysctl(sys), v = vm && parseVmStat(vm);
       this.mem = s && v ? { used: memUsed(v), total: s.total, pressure: s.pressure } : null;
-      if (ps && s) {
-        const next = { at: Date.now(), procs: parseProcs(ps) };
-        const c = cpuSample(this.sample, next, s.cores);
-        this.sample = next;
-        if (c) this.cpus = [...this.cpus, c.total].slice(-CPU_SAMPLES);
-      }
       this.changed(cx);
     } finally {
       this.busy = false;
+    }
+  }
+
+  // The Mac's CPU. Apart from fast(), since iostat answers only when its 4 s are over.
+  async load(cx) {
+    if (this.loading || !isOn()) return;
+    this.loading = true;
+    try {
+      const cpu = parseIostat(await run_("iostat", CPU_ARGS, CPU_EXEC));
+      this.cpus = cpu == null ? [] : [...this.cpus, cpu].slice(-CPU_SAMPLES);
+      this.changed(cx);
+    } finally {
+      this.loading = false;
     }
   }
 
@@ -152,7 +161,7 @@ export class Bar {
   }
 
   render(cx) {
-    if (isOn() && this.off) cx.timer.after(0, (cx) => { this.fast(cx); this.slow(cx); }); // back on: fresh numbers at once
+    if (isOn() && this.off) cx.timer.after(0, (cx) => { this.fast(cx); this.load(cx); this.slow(cx); }); // back on: fresh numbers at once
     this.off = !isOn();
     const t = theme();
     const space = spaces().find((s) => s.active);

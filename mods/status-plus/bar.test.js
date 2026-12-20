@@ -114,6 +114,16 @@ test("memory and disk draw their icon and 16 dots each, with no figures; CPU kee
   expect(stand.said.filter((s) => /GB/.test(s))).toEqual([]);
 });
 
+test("CPU goes blank when iostat stops answering, rather than staying at its last figure", async () => {
+  stand.herdr = { theme: () => colors, shared: () => undefined, focused: () => null, home: () => "/h", spaces: () => [], agents: () => [],
+    exec: () => Promise.resolve({ code: 1 }), nextCommand: () => new Promise(() => {}) };
+  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
+  await new Promise((ok) => setTimeout(ok, 1));
+  bar.cpus = [32, 40];
+  await bar.load(cx);
+  expect(bar.cpus).toEqual([]);
+});
+
 test("the bar's items show no hover text", () => {
   drawn(ANSWER);
   expect(stand.tips).toEqual([]);
