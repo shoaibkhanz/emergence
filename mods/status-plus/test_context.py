@@ -22,16 +22,18 @@ def jl(path, records):
 
 
 def claude_turn(n, model="claude-opus-5-5", side_chain=False, effort=None):
-    u = {"input_tokens": n - 300, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 100, "output_tokens": 9}
+    """A request that leaves n tokens in context: its prompt and the reply, which the next request sends back."""
+    u = {"input_tokens": n - 309, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 100, "output_tokens": 9}
     r = {"type": "assistant", "isSidechain": side_chain, "message": {"model": model, "usage": u, "content": [{"type": "text", "text": SECRET}]}}
     return {**r, "effort": effort} if effort else r
 
 
-def omp_turn(prompt, total=None):
+def omp_turn(n, total=None):
+    """The same for omp; total: what usage says when there's no snapshot of the prompt."""
     m = {"role": "assistant", "provider": "anthropic", "model": "claude-opus-5-5", "content": [{"type": "text", "text": SECRET}],
-         "usage": {"totalTokens": total or prompt + 50}}
-    if prompt:
-        m["contextSnapshot"] = {"promptTokens": prompt}
+         "usage": {"output": 50, "totalTokens": total or n + 7}}
+    if n:
+        m["contextSnapshot"] = {"promptTokens": n - 50}
     return {"type": "message", "message": m}
 
 

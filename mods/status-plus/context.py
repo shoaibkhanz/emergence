@@ -28,7 +28,9 @@ LIMIT = 4 << 20  # the last usage record has been seen 380 KB from the end; sing
 BUFFER = 33_000  # Claude Code compacts this far below its window
 ENV_KEY = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"  # beats every settings file
 DEFAULT_AUTO = 400_000  # Claude Code's documented default: a 1M window compacts near 400K, a 200K one at 200K
-CLAUDE_USAGE = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+# What a request leaves in context: its prompt (fresh, read from the cache, written to it) and the reply, which the next
+# request sends back. Claude Code's own count before a compaction (preTokens) is this sum.
+CLAUDE_USAGE = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
 KEYS = {"claude": (b'"usage"', b"compact_boundary"), "omp": (b'"usage"', b'"compaction"'), "pi": (b'"usage"',),
         "codex": (b"token_count", b"turn_context")}
 PI_RESERVE = 16384  # pi's default compaction.reserveTokens
@@ -74,7 +76,9 @@ def omp_record(o: dict):
     m = _dict(o, "message")
     if o.get("type") != "message" or m.get("role") != "assistant":
         return None
-    n = _dict(m, "contextSnapshot").get("promptTokens") or _dict(m, "usage").get("totalTokens")
+    prompt, u = _dict(m, "contextSnapshot").get("promptTokens"), _dict(m, "usage")
+    reply = u.get("output") if isinstance(u.get("output"), int) else 0
+    n = prompt + reply if isinstance(prompt, int) and prompt else u.get("totalTokens")
     return ("request", n, [m.get("provider"), m.get("model")], None) if isinstance(n, int) and n > 0 else None
 
 
