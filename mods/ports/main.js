@@ -7,7 +7,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { exec, home, agents, terminals, panes, spaces, layout, run, theme, shared, setShared, nextCommand, focused, openOverlay } from "herdr";
+import { exec, home, agents, terminals, panes, spaces, layout, run, theme, shared, setShared, nextCommand, openOverlay } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
@@ -16,6 +16,7 @@ import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago,
 import { zoom } from "./window-fit.js";
 
 const POLL_MS = 5000;
+import { back } from "./back.js";
 const FOCUS_CHECK_MS = 250;
 const OPEN_AFTER_MS = 150; // after the System popup has closed
 const FORGOTTEN_S = 3600; // an orphan older than this reads as forgotten (amber age)
@@ -35,12 +36,6 @@ function find(node, id) {
 }
 
 const isOff = () => Boolean(shared("sidebar.off")?.ports); // Emergence settings
-
-// Back to the pane the keyboard came from (as inbox's back).
-function back() {
-  const f = focused();
-  if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
-}
 
 const NOBODY = { program: null, task: "", status: null, address: null, sub: false, probable: false, agent: false, tab: null, folder: null, branch: null };
 

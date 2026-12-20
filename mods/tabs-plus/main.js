@@ -10,6 +10,8 @@ import { windowSize, zoom } from "./window-fit.js";
 
 // Herdr's tab bar plus the Emergence panels beside Files.
 // [layout block id in panel-body, label, icon, default panel width px]; a button's tooltip names its key from keys.json
+import { back } from "./back.js";
+import { tried } from "./tried.js";
 const PANELS = [
   ["files", "Files", "mods/files/file.svg", 368],
   ["graph", "Agents", "mods/tabs-plus/graph.svg", 620],
@@ -42,13 +44,6 @@ function find(node, id) {
 function maxPanel() {
   const s = find(layout(), "sidebar"), side = !s || s.hidden ? 0 : s.size?.px ?? 0;
   return Math.round(windowSize().width) - side - 25 - 200;
-}
-
-// The keyboard back to the pane it came from (focused() keeps reporting it while a mod holds it). Also the panels'
-// Esc ("tabs-plus.back").
-function back() {
-  const f = focused();
-  if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
 }
 
 // "none" when this layout has no sidebar (lib's sidebarState calls that hidden): nothing here can show or hide it.
@@ -94,7 +89,6 @@ function agentsNow() {
 // Open: the Inbox takes the keyboard (switched off: its next agent). Hidden: show the sidebar with the Inbox holding
 // the keyboard, unfolded if it was down to its heading (open, its own focus does that); with the Inbox switched off
 // nothing shows, and the next agent that needs you is gone to as the Inbox's go() does.
-const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
 
 function attention(view) {
   const state = sidebarNow(), off = shared("sidebar.off")?.inbox;

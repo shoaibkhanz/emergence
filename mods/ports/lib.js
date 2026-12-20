@@ -5,6 +5,7 @@
 
 import { parseLsof, parseEtime } from "./lsof.js"; // shared/lsof.js
 import { subAgents } from "./waiting.js"; // shared/waiting.js
+import { tilde } from "./tilde.js"; // shared/tilde.js
 export { parseLsof, parseEtime, subAgents };
 
 // `lsof -a -p <pids> -d cwd -Fpn` -> Map pid -> folder.
@@ -145,7 +146,6 @@ export function byLine(by, full = false) {
   return ended || by.agent || (full ? "Started outside Herdr" : by.place ? `in ${by.place}` : "outside Herdr");
 }
 
-const tilde = (path, home) => (path && home && inside(path, home) ? `~${path.slice(home.length)}` : path ?? "");
 // The parts of a line, blanks and repeats (of each other or of `seen`) left out, joined with " · ".
 const parts = (list, seen = []) => list.filter((x, i) => x && !seen.includes(x) && list.indexOf(x) === i).join(" · ");
 

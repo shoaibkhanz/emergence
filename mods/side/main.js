@@ -20,6 +20,7 @@ import { slotView, show as showSlot } from "./slots.js";
 import { holder } from "./keyboard.js";
 
 const SUPPORTED = ["claude", "codex", "opencode", "pi", "omp"]; // harnesses with an adapter in side.py
+import { tried } from "./tried.js";
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 // The person's harness switches: only the ones they flipped (never switched = on). Shared, not localStorage: each copy
 // of a mod (key listener, popup) has its own store.
@@ -66,7 +67,6 @@ function here() {
 }
 const choice = (h) => decide(h, choices(), SUPPORTED);
 
-const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
 export default class Side extends View {
   init(_props, cx) {
     const p = props() ?? {};

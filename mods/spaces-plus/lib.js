@@ -144,18 +144,6 @@ export function removes({ known, branch }, n) {
   return `Removes this folder from disk.${branch && typeof n === "number" ? " Its branch stays." : ""}`;
 }
 
-// git's args for commits on a worktree's HEAD that no remote and no other local branch has: what lives only there.
-// --exclude takes the bare branch name under --branches. (A worktree's own branch is kept on delete; detached, they'd
-// be left behind.)
-export const onlyHereArgs = (branch) => ["rev-list", "--count", "HEAD", "--not", "--remotes", ...(branch ? [`--exclude=${branch}`] : []), "--branches"];
-
-// onlyHereArgs' exec result -> how many commits; null: couldn't check (it failed, or its output isn't a number to
-// trust), which is never 0. worktree-sweep lib has both, and null's words below (a test keeps them equal).
-export function onlyHereCount(r) {
-  const n = r.code === 0 && /^\d+\n?$/.test(r.stdout) ? Number(r.stdout) : null;
-  return Number.isSafeInteger(n) ? n : null;
-}
-
 // The amber line on a delete or archive confirm for those commits (n from onlyHereCount), or null when there are none.
 export function keptNote(n, branch) {
   if (n === null) return "Couldn't check for commits that are only here.";

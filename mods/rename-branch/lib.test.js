@@ -1,11 +1,7 @@
 import { test, expect } from "bun:test";
-import { nameProblem, SAFE } from "./lib.js";
+import { nameProblem } from "./lib.js";
 
 const ctx = { old: "feat/x", branches: ["main", "feat/x", "feat/taken"] };
-
-test("SAFE: Git refuses a folder that committed files made a repo", () => {
-  expect(SAFE).toEqual(["-c", "safe.bareRepository=explicit"]);
-});
 
 test("nameProblem: a free, well-formed name can be used, trimmed", () => {
   expect(nameProblem("feat/y", ctx)).toBe(null);

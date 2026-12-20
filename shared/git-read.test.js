@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { READ, parseStatus, defaultBase, conflictsWith, isMergeCheck, headOf } from "./git-read.js";
+import { NO_COUNT, count } from "../mods/stand-ins.js";
+import { READ, SAFE, parseStatus, defaultBase, conflictsWith, isMergeCheck, headOf, onlyHereArgs, onlyHereCount } from "./git-read.js";
 
 const Z = (...rows) => rows.join("\0") + "\0";
 // The empty tree's ID, as hash-object gives it in a SHA-1 repo and in a SHA-256 one.
@@ -10,6 +11,7 @@ const withTree = (git, tree = { code: 0, stdout: `${EMPTY}\n` }) => async (args)
 
 test("READ: the four options, for the caller to put first, the last one stopping a folder that committed files made a repo", () => {
   expect(READ).toEqual(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"]);
+  expect(SAFE).toEqual(["-c", "safe.bareRepository=explicit"]);
 });
 
 test("parseStatus: changed, new and conflicted files, whatever their names", () => {
@@ -185,9 +187,20 @@ test("a branch named like an option never becomes one", async () => {
 test("headOf: git symbolic-ref's answer is a branch, detached or unknown", () => {
   const is = (code, stdout = "", stderr = "") => headOf({ code, stdout, stderr }), unknown = { known: false, branch: null };
   for (const b of ["main", "feat/x/y", "(detached)", "x-(detached)", "refs/heads/x", "café x"]) expect(is(0, `refs/heads/${b}\n`)).toEqual({ known: true, branch: b });
+  expect(is(0, "refs/heads/a")).toEqual({ known: true, branch: "a" });
   expect(is(1)).toEqual({ known: true, branch: null });
-  for (const out of ["", "\n", "main\n", "refs/heads/\n", "refs/heads/a\nb\n", "refs/heads/a\n\n", " refs/heads/a\n", "refs/heads/a b\n", "refs/heads/a\r\n",
+  for (const out of ["", "\n", "main\n", "refs/heads/\n", "refs/heads/a\nb\n", "refs/heads/a\n\n", " refs/heads/a\n", "refs/heads/a b\n", "refs/heads/a\r\n", "refs/heads/a\0\n",
     "refs/remotes/origin/a\n", "refs/foo/a\n"]) expect([out, is(0, out)]).toEqual([out, unknown]);
-  for (const r of [is(1, "x"), is(1, "\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(129, "refs/heads/a\n"),
+  for (const r of [is(1, "x"), is(1, "\n"), is(1, "refs/heads/a\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(null, "refs/heads/a\n"), is(129, "refs/heads/a\n"),
     headOf({ code: 0 }), headOf({ code: 1 }), headOf({ code: null })]) expect(r).toEqual(unknown); // a result with no output at all isn't "nothing printed"
+});
+
+test("onlyHereArgs: commits on HEAD that no remote and no other local branch has (git's --exclude takes the bare name)", () => {
+  expect(onlyHereArgs("feat/x")).toEqual(["rev-list", "--count", "HEAD", "--not", "--remotes", "--exclude=feat/x", "--branches"]);
+  expect(onlyHereArgs(null)).toEqual(["rev-list", "--count", "HEAD", "--not", "--remotes", "--branches"]);
+});
+
+test("onlyHereCount: a whole number, else null, never 0", () => {
+  for (const n of [0, 1, 12]) expect(onlyHereCount(count(n))).toBe(n);
+  for (const r of NO_COUNT) expect([r, onlyHereCount(r)]).toEqual([r, null]);
 });

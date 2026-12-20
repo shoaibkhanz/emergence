@@ -14,11 +14,9 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
-import { step, tick, plan, tally, question, choices, headOf, onlyHereArgs, onlyHereCount, commitsMark } from "./lib.js";
+import { step, tick, plan, tally, question, choices, commitsMark } from "./lib.js";
+import { SAFE, headOf, onlyHereArgs, onlyHereCount } from "./git-read.js";
 
-// Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
-// folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
-const SAFE = ["-c", "safe.bareRepository=explicit"];
 const NEITHER = "Couldn't check for changes, or for commits that are only here."; // a row's tooltip when both checks failed
 
 export default class WorktreeSweep extends View {

@@ -7,12 +7,14 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox } from "./lib.js";
 import { taskOf } from "./task.js"; // shared/task.js
-import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, shared, setShared, nextCommand, focused, notify } from "herdr";
+import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, shared, setShared, nextCommand, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { subAgents, needYou, waiting, agentOrder } from "./waiting.js";
 import { zoom } from "./window-fit.js";
+import { back } from "./back.js";
+import { tried } from "./tried.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -21,12 +23,6 @@ function find(node, id) {
     if (found) return found;
   }
   return null;
-}
-
-// Back to the pane the keyboard came from (as spaces-plus: pane.go doesn't release a keyboard this mod took).
-function back() {
-  const f = focused();
-  if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
 }
 
 function ago(ms) {
@@ -39,7 +35,6 @@ const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
 
-const tried = (id) => { if (id && !shared(`welcome.tried.${id}`)) setShared(`welcome.tried.${id}`, true); }; // a welcome card's tick (mods/emergence-welcome)
 export default class Inbox extends View {
   init(_props, cx) {
     this.shelf = true; // the Settled shelf is open

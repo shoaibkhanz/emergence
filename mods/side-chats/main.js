@@ -7,7 +7,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { run, theme, layout, terminals, shared, setShared, nextCommand, focused } from "herdr";
+import { run, theme, layout, terminals, shared, setShared, nextCommand } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
@@ -16,15 +16,10 @@ import { show as showSlot } from "./slots.js"; // shared/slots.js: the Side pane
 import { zoom } from "./window-fit.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
+import { back } from "./back.js";
 const FOCUS_CHECK_MS = 250; // no blur event: the cursor ring follows the keyboard by polling is_focused
 const ROOMY_W = 340; // narrower than this, a row drops "from …" (its tooltip still has it): the label comes first
 const STATUS = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
-
-// Back to the pane the keyboard came from (as Ports' back).
-function back() {
-  const f = focused();
-  if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
-}
 
 const show = (slot) => showSlot(run, slot);
 

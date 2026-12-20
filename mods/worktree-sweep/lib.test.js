@@ -1,9 +1,6 @@
 import { test, expect } from "bun:test";
-import { step, tick, plan, tally, question, choices, onlyHereArgs, commitsMark } from "./lib.js";
-import * as sweep from "./lib.js";
+import { step, tick, plan, tally, question, choices, commitsMark } from "./lib.js";
 import * as spaces from "../spaces-plus/lib.js";
-import { headOf as sharedHead } from "../../shared/git-read.js"; // Spaces' headOf (shared/git-read.js since the n/o/r keys)
-import { count, NO_COUNT } from "../stand-ins.js";
 
 const items = [{ key: "a", label: "a" }, { key: "b", label: "b" }, { key: "c", label: "c" }, { key: "d", label: "d" }];
 const counts = { a: 0, b: 3, c: null }; // c: git couldn't tell; d: not known yet
@@ -50,29 +47,6 @@ test("choices: the confirm's buttons, the red one first and only when some could
   expect(choices(3, 2)).toEqual({ list: [["Delete all 3 permanently", "force"], ["Back", "back"], ["Delete the other 1", "delete"]], sel: 1 });
   expect(choices(2, 2)).toEqual({ list: [["Delete all 2 permanently", "force"], ["Back", "back"]], sel: 1 });
   expect(choices(1, 1)).toEqual({ list: [["Delete permanently", "force"], ["Back", "back"]], sel: 1 });
-});
-
-test("onlyHereArgs: the same git question as Spaces' (mods can't import each other)", () => {
-  expect(onlyHereArgs("feat/x")).toEqual(spaces.onlyHereArgs("feat/x"));
-  expect(onlyHereArgs(null)).toEqual(spaces.onlyHereArgs(null));
-});
-
-test("onlyHereCount: a whole number, else null, never 0; the same as Spaces'", () => {
-  for (const { onlyHereCount } of [sweep, spaces]) {
-    for (const n of [0, 1, 12]) expect(onlyHereCount(count(n))).toBe(n);
-    for (const r of NO_COUNT) expect([r, onlyHereCount(r)]).toEqual([r, null]);
-  }
-});
-
-test("headOf: git symbolic-ref's answer is a branch, detached or unknown; the same as Spaces'", () => {
-  const is = (code, stdout = "", stderr = "") => ({ code, stdout, stderr }), unknown = { known: false, branch: null };
-  const answers = [...["main", "feat/x/y", "(detached)", "refs/heads/x", "café x"].map((b) => [is(0, `refs/heads/${b}\n`), { known: true, branch: b }]),
-    [is(0, "refs/heads/a"), { known: true, branch: "a" }], [is(1), { known: true, branch: null }],
-    ...["", "\n", "main\n", "refs/heads/\n", "refs/heads/a\nb\n", "refs/heads/a\n\n", " refs/heads/a\n", "refs/heads/a b\n", "refs/heads/a\r\n", "refs/heads/a\0\n",
-      "refs/remotes/origin/a\n", "refs/foo/a\n"].map((out) => [is(0, out), unknown]),
-    ...[is(1, "x"), is(1, "\n"), is(1, "refs/heads/a\n"), is(1, "", "x"), is(128, "", "fatal"), is(128), is(null), is(129, "refs/heads/a\n"), is(null, "refs/heads/a\n"),
-      { code: 0 }, { code: 1 }, { code: null }].map((r) => [r, unknown])];
-  for (const { headOf } of [sweep, { headOf: sharedHead }]) for (const [r, head] of answers) expect([r, headOf(r)]).toEqual([r, head]);
 });
 
 test("commitsMark: a row's words and tooltip, with Spaces' words for a failed check and for commits on no branch", () => {

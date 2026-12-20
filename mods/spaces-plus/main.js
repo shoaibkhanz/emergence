@@ -7,23 +7,18 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, nextCommand, focused, notify } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, nextCommand, notify } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
-import { parseWorktrees, headOf } from "./git-read.js";
+import { SAFE, parseWorktrees, headOf, onlyHereArgs, onlyHereCount } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
 import { hover } from "./hover.js";
 import { worktreeKeys } from "./worktree-keys.js";
 import { closeKey } from "./close-key.js";
-import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, removes, onlyHereArgs, onlyHereCount, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf, closeTarget } from "./lib.js";
+import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, removes, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf, closeTarget } from "./lib.js";
 import { zoom } from "./window-fit.js";
-
-// Back to the pane the keyboard came from (focused() keeps reporting it while a mod holds the keyboard).
-export function back() {
-  const f = focused();
-  if (f) run("pane.focus", f.pane ? { pane: f.pane } : { terminal: f.terminal });
-}
+import { back } from "./back.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -36,9 +31,6 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
-// Before a Git command that can run a program: stops Git using a folder that a repo's ordinary files also make a Git
-// folder, with its author's config (filters, hooks, download programs). Git older than 2.38 isn't protected.
-const SAFE = ["-c", "safe.bareRepository=explicit"];
 
 // A row, left to right (px): PAD at each end and GAP between its parts, the chevron's SLOT (there without one too), its
 // icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all. In a full row

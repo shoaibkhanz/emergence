@@ -8,7 +8,8 @@
 //   Git would then take that folder for a repo and use its config, filters included, which came with the clone. With
 //   this, it refuses, and it also refuses to read in a bare repo. It's new in Git 2.38. Older Git should ignore it, so
 //   it isn't protected, and nothing here checks the version.
-export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit"];
+export const SAFE = ["-c", "safe.bareRepository=explicit"]; // alone: before a command that writes, or can run a program
+export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", ...SAFE];
 
 const MAX_PAIRS = 200;
 const TREE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/; // SHA-1 or SHA-256
@@ -114,4 +115,16 @@ export function conflictsWith(git, baseOid, headOid, cache) {
 export function headOf(r) {
   const branch = r.code === 0 ? /^refs\/heads\/([^\0-\x20\x7f]+)\n?$/.exec(r.stdout)?.[1] ?? null : null;
   return { known: branch !== null || (r.code === 1 && r.stdout === "" && r.stderr === ""), branch };
+}
+
+// git's args for commits on a worktree's HEAD that no remote and no other local branch has: what lives only there.
+// --exclude takes the bare branch name under --branches. (A worktree's own branch is kept on delete; detached, they'd
+// be left behind.)
+export const onlyHereArgs = (branch) => ["rev-list", "--count", "HEAD", "--not", "--remotes", ...(branch ? [`--exclude=${branch}`] : []), "--branches"];
+
+// onlyHereArgs' exec result -> how many commits; null: couldn't check (it failed, or its output isn't a number to
+// trust), which is never 0.
+export function onlyHereCount(r) {
+  const n = r.code === 0 && /^\d+\n?$/.test(r.stdout) ? Number(r.stdout) : null;
+  return Number.isSafeInteger(n) ? n : null;
 }

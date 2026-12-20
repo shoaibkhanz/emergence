@@ -10,6 +10,7 @@ import { exec, home, props, theme, terminals, panes, agents, run, shared, setSha
 import { holdKeyboard } from "./dialog.js";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
   topProcs, level, fmtBytes, worktreePaths, parseDu, portsByPid, splitAgents, chipPort } from "./lib.js";
+import { tilde } from "./tilde.js";
 
 const FIRST_MS = 1000; // the second sample comes quickly, so CPU shows within a second
 const FAST_MS = 5000;
@@ -30,7 +31,6 @@ async function out(cmd, args, opts = EXEC) {
 }
 
 const basename = (p) => (p ?? "").split("/").filter(Boolean).pop() ?? "";
-const tilde = (p) => (p && home() && p.startsWith(home()) ? `~${p.slice(home().length)}` : p ?? "");
 const pct = (v) => (v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`);
 
 export class Popup {
@@ -175,7 +175,7 @@ export class Popup {
       head = d ? headline(`${fmtBytes(d.free * 1024)} free`, `of ${fmtBytes(d.size * 1024)}`, 1 - d.free / d.size, level("disk", d.free / d.size)) : headline("…", "", 0, "ok");
       list = [section("Worktrees", [["Size", COL.size]]),
         ...(items.length ? items.map(([p, kb]) => row(`du-${p}`, null, [
-          div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().text_ellipsis_start().text_size(12).text_color(t.foreground).child(tilde(p)),
+          div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().text_ellipsis_start().text_size(12).text_color(t.foreground).child(tilde(p, home())),
           cell(kb == null ? "…" : kb === "big" ? "too big" : fmtBytes(kb * 1024), COL.size, kb == null || kb === "big" ? t.dim : t.foreground),
         ])) : [quiet(this.measuring ? "Finding worktrees…" : "No worktrees in your open terminals")])];
     } else {
