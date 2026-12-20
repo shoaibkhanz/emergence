@@ -980,7 +980,9 @@ at a time, 30 s each, kept 5 minutes in `shared("system.du")`; "…" until measu
 ## The status bar's context
 
 `mods/status-plus/context.py` reads it (see its docstrings), from the session side's adapters find. Side chats, the
-bar and the Agents graph must name the same session for a terminal: `shared/test_sessions.py` runs all three in one home. Claude Code's point is an estimate, and its
+bar and the Agents graph must name the same session for a terminal: where each harness keeps it is in `shared/sessions.py` (side and agent-graph
+have a copy, the bar reads side's), and `shared/test_sessions.py` runs all three in one home. What each does when
+nothing is certain stays its own. Claude Code's point is an estimate, and its
 auto-compactions here landed at 367–378K and 966–982K, with others scattered between, so it never goes red.
 
 The context popup shows the bar's last answer and doesn't refresh while open. "Set by" limits: the project files are

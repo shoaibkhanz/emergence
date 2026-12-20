@@ -16,44 +16,28 @@ import re
 import sys
 
 from adapters.omp import count_omp, omp_events, parse_omp
+from sessions import pi_folder, session_flag, under
 from transcripts import RECENT, STALE, Cache, Dirty, edited, Env, error, Harness, metrics, mtime_ms, _parts, read, subagent
 
 RUN = re.compile(r"^[\w-]+$")  # a runId: one folder name
 SLACK = 2000  # ms: a session file is created just after its pi starts; mtimes are whole seconds on some disks
 
 
-def folder(env: Env, cwd: str) -> str:
-    """pi's own naming (session-manager.js), as mods/side/adapters/pi.py."""
-    return os.path.join(env.home, ".pi", "agent", "sessions", "--" + re.sub(r"[/\\:]", "-", re.sub(r"^[/\\]", "", cwd)) + "--")
-
-
-def _session_arg(cmd: str) -> str | None:
-    words = cmd.split()
-    for i, w in enumerate(words):
-        if w == "--session" and i + 1 < len(words):
-            return words[i + 1]
-        if w.startswith("--session="):
-            return w.split("=", 1)[1]
-    return None
-
-
 def pi_session(a: dict, env: Env) -> str | None:
     """A remembered session (only one under ~/.pi/agent), else the live pi's: by --session, else the newest file in its
     folder written since it started, if it's the only pi there (a["shared"]: another pi in the folder) and no other
     pane's session, running or ended (a["taken"]: the one a pi that quit wrote may be newer than this one's)."""
-    root = os.path.realpath(os.path.join(env.home, ".pi", "agent")) + os.sep
-    given = a.get("session")
-    if isinstance(given, str) and given.endswith(".jsonl") and os.path.realpath(given).startswith(root) and os.path.isfile(given):
-        return given
+    if under(a.get("session"), env.home, ".pi", "agent"):
+        return a["session"]
     cwd = a.get("cwd")
     if not a.get("pid") or not isinstance(cwd, str) or not cwd.startswith("/"):
         return None
     pid = int(a["pid"])
-    s = _session_arg(env.penv(pid).split("\n")[0])
+    s = session_flag(env.penv(pid).split("\n")[0].split())
     if s:
         path = s if os.path.isabs(s) else os.path.join(cwd, s)
-        hits = [path] if path.endswith(".jsonl") and os.path.isfile(path) else glob.glob(os.path.join(glob.escape(folder(env, cwd)), f"*_{glob.escape(s)}*.jsonl"))
-        hits = [h for h in hits if os.path.realpath(h).startswith(root)]
+        hits = [path] if path.endswith(".jsonl") and os.path.isfile(path) else glob.glob(os.path.join(glob.escape(pi_folder(env.home, cwd)), f"*_{glob.escape(s)}*.jsonl"))
+        hits = [h for h in hits if under(h, env.home, ".pi", "agent")]
         if len(hits) == 1:
             return hits[0]
         if hits:
@@ -62,7 +46,7 @@ def pi_session(a: dict, env: Env) -> str | None:
     if a.get("shared") or started is None:
         return None
     taken = set(a.get("taken") or []) if isinstance(a.get("taken"), list) else set()
-    since = [f for f in glob.glob(os.path.join(glob.escape(folder(env, cwd)), "*.jsonl"))
+    since = [f for f in glob.glob(os.path.join(glob.escape(pi_folder(env.home, cwd)), "*.jsonl"))
              if f not in taken and mtime_ms(f) >= started - SLACK]
     return max(since, key=mtime_ms) if since else None  # pi's /new writes a newer one: the newest is the one it's on
 

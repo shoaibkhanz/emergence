@@ -9,6 +9,7 @@ import sqlite3
 import sys
 from urllib.request import pathname2url
 
+from sessions import omp_session, under
 from transcripts import (
     output_at, output_tail, RECENT, RUN_LABEL, STALE, _abs, Dirty, edited, Env, error, first_line, Harness, metrics, mtime_ms, _parts, _pend,
     read, subagent, _text,
@@ -110,22 +111,12 @@ def omp_events(o: dict) -> list:
     return out
 
 
-def omp_session(a: dict, env: Env) -> str | None:
-    """The remembered session file of an ended omp (only one under ~/.omp/agent: a path out is ignored), else the
-    session file of the omp under a's foreground pid (its tty's terminal-sessions pointer, line 2)."""
-    given, root = a.get("session"), os.path.realpath(os.path.join(env.home, ".omp", "agent")) + os.sep
-    if isinstance(given, str) and given.endswith(".jsonl") and os.path.realpath(given).startswith(root) and os.path.isfile(given):
-        return given
-    if not a.get("pid"):
-        return None
-    for p in env.procs(int(a["pid"])):
-        ptr = os.path.join(env.home, ".omp", "agent", "terminal-sessions", p.tty or "")
-        if p.tty and os.path.isfile(ptr):
-            with open(ptr, encoding="utf-8") as f:
-                lines = f.read().splitlines()
-            if len(lines) > 1 and lines[1].endswith(".jsonl") and os.path.isfile(lines[1]):
-                return lines[1]
-    return None
+def session_of(a: dict, env: Env) -> str | None:
+    """The remembered session file of an ended omp (only one under ~/.omp/agent: a path out is ignored), else that of
+    the omp under a's foreground pid."""
+    if under(a.get("session"), env.home, ".omp", "agent"):
+        return a["session"]
+    return omp_session(int(a["pid"]), env.home, env.procs)[0] if a.get("pid") else None
 
 
 def finished(log: str) -> bool:
@@ -191,7 +182,7 @@ def shell_detail(req: dict, env: Env, lines: int) -> dict:
     task = req.get("task")
     if not isinstance(task, str) or not UNIT.match(task):
         return error("bad-request", "expected {pid, harness, top, task}")
-    session = omp_session(req, env) if req.get("pid") else None
+    session = session_of(req, env) if req.get("pid") else None
     if not session:
         return error("no-session", "Its agent's session isn't running any more.")
     try:
@@ -209,7 +200,7 @@ def shell_detail(req: dict, env: Env, lines: int) -> dict:
 def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
     """An omp agent: its tty -> ~/.omp/agent/terminal-sessions/<tty> (line 2: the session file) -> task sub-agents
     as <session without .jsonl>/<Task>.jsonl, nested ones a level down (<Task>/<Task.Sub>.jsonl); __* are omp's own."""
-    session = omp_session(a, env)
+    session = session_of(a, env)
     out = {"edited": [], "subagents": [], "shells": [], **metrics(None, None)}
     if not session:
         return out
@@ -238,7 +229,7 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
 
 
 def locate(req: dict, sid: str, env: Env) -> dict:
-    session = omp_session(req, env)
+    session = session_of(req, env)
     if not session:
         return error("no-session", "Its agent's session isn't running any more.")
     log = os.path.join(session[:-6], sid + ".jsonl")

@@ -10,16 +10,10 @@ import json
 import os
 import subprocess
 import sys
-from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
-@dataclass(frozen=True)
-class Proc:
-    pid: int
-    args: list[str] = field(default_factory=list)
-    tty: str | None = None
-
+from sessions import Proc, procs_from
 
 @dataclass(frozen=True)
 class Env:
@@ -27,25 +21,6 @@ class Env:
     run: Callable[[list[str]], tuple[int, str]]  # argv -> (exit code, stdout; stderr's last line on failure)
     procs: Callable[[int], list[Proc]]  # pid -> that pid, then its descendants, breadth-first
     files: Callable[[list[int]], list[str]] = lambda pids: []  # pids -> the files they hold open
-
-
-def procs_from(ps: str, pid: int) -> list[Proc]:
-    """`ps -axo pid=,ppid=,tty=,args=` text -> pid and its descendants, breadth-first."""
-    rows, kids = {}, {}
-    for line in ps.splitlines():
-        parts = line.split(None, 3)
-        if len(parts) < 3 or not parts[0].isdigit():
-            continue
-        p, pp, tty = int(parts[0]), int(parts[1]), parts[2]
-        rows[p] = Proc(p, parts[3].split() if len(parts) > 3 else [], None if tty in ("??", "-") else tty)
-        kids.setdefault(pp, []).append(p)
-    out, todo = [], deque([pid])
-    while todo:
-        p = todo.popleft()
-        if p in rows:
-            out.append(rows[p])
-        todo.extend(kids.get(p, []))
-    return out
 
 
 def run(argv: list[str]) -> tuple[int, str]:

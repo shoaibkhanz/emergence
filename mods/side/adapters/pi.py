@@ -6,18 +6,10 @@ from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` m
 
 import glob
 import os
-import re
+
+from sessions import pi_folder, session_flag
 
 from . import pi_format
-
-
-def _session_arg(args: list[str]) -> str | None:
-    for i, a in enumerate(args):
-        if a == "--session" and i + 1 < len(args):
-            return args[i + 1]
-        if a.startswith("--session="):
-            return a.split("=", 1)[1]
-    return None
 
 
 def _found(file: str, cwd: str, confidence: str) -> dict:
@@ -29,7 +21,7 @@ def locate(req: dict, env) -> dict:
     cwd = req.get("cwd") or ""
     root = os.path.join(env.home, ".pi", "agent", "sessions")
     for p in env.procs(int(req["pid"])):
-        s = _session_arg(p.args)
+        s = session_flag(p.args)
         if not s:
             continue
         path = s if os.path.isabs(s) else os.path.join(cwd, s)
@@ -38,8 +30,7 @@ def locate(req: dict, env) -> dict:
             return {"error": {"code": "not-found", "message": "several pi sessions match its --session"}}
         if hits:
             return _found(hits[0], cwd, "exact")
-    folder = "--" + re.sub(r"[/\\:]", "-", re.sub(r"^[/\\]", "", cwd)) + "--"  # pi's own naming (session-manager.js)
-    files = glob.glob(os.path.join(root, glob.escape(folder), "*.jsonl"))
+    files = glob.glob(os.path.join(glob.escape(pi_folder(env.home, cwd)), "*.jsonl"))
     if not files:
         return {"error": {"code": "not-found", "message": f"no pi session in {cwd}"}}
     return _found(max(files, key=os.path.getmtime), cwd, "guess")

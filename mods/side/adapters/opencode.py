@@ -7,20 +7,13 @@ from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` m
 
 import json
 
-
-def _session_arg(args: list[str]) -> str | None:
-    for i, a in enumerate(args):
-        if a in ("-s", "--session") and i + 1 < len(args):
-            return args[i + 1]
-        if a.startswith("--session="):
-            return a.split("=", 1)[1]
-    return None
+from sessions import session_flag
 
 
 def locate(req: dict, env) -> dict:
     cwd = req.get("cwd")
     for p in env.procs(int(req["pid"])):
-        sid = _session_arg(p.args)
+        sid = session_flag(p.args, "-s")
         if sid:
             return {"session": {"harness": "opencode", "id": sid, "cwd": cwd}, "confidence": "exact"}
     code, out = env.run(["opencode", "api", "session.list", "--param", f"directory={cwd}"])

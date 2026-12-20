@@ -9,30 +9,11 @@ import json
 import os
 import re
 
+from sessions import codex_meta, codex_own
+
 THREAD = re.compile(r"^[0-9A-Za-z][0-9A-Za-z-]{0,63}$")  # a thread id (a UUID): never an option in argv
-FIRST = 4 << 20  # a rollout's first line carries Codex's instructions: tens of KB
 TAIL = 4 << 20  # its model: from the last turn_context in this much of its end
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")  # a model name: never an option in argv
-
-
-def meta(path: str) -> dict:
-    """A rollout's own session_meta (its first line), {} if it isn't one."""
-    try:
-        with open(path, "rb") as f:
-            o = json.loads(f.readline(FIRST))
-    except (OSError, ValueError):
-        return {}
-    p = o.get("payload") if isinstance(o, dict) and o.get("type") == "session_meta" else None
-    return p if isinstance(p, dict) else {}
-
-
-def _own(path: str, root: str) -> dict:
-    """Its session_meta when the file is a top-level rollout under ~/.codex/sessions, else {}."""
-    if not (os.path.basename(path).startswith("rollout-") and path.endswith(".jsonl") and os.path.realpath(path).startswith(root)):
-        return {}
-    m = meta(path)
-    source = m.get("source")
-    return m if THREAD.match(str(m.get("id") or "")) and not (isinstance(source, dict) and "subagent" in source) else {}
 
 
 def _codex(args: list[str]) -> bool:
@@ -47,13 +28,12 @@ def locate(req: dict, env) -> dict:
     if not req.get("pid"):
         return {"error": {"code": "not-found", "message": "no process for this pane"}}
     pids = [p.pid for p in env.procs(int(req["pid"])) if _codex(p.args)]
-    root = os.path.realpath(os.path.join(env.home, ".codex", "sessions")) + os.sep
-    own = [(f, m) for f in sorted(set(env.files(pids) if pids else [])) for m in [_own(f, root)] if m]
+    own = [(f, tid) for f in codex_own(env.files(pids) if pids else [], env.home) if THREAD.match(tid := str(codex_meta(f).get("id") or ""))]
     if len(own) != 1:
         return {"error": {"code": "not-found", "message": "several Codex sessions open in this pane" if own else
                           "no Codex session open in this pane"}}
-    f, m = own[0]
-    return {"session": {"harness": "codex", "id": m["id"], "file": f, "cwd": cwd}, "confidence": "exact"}
+    f, tid = own[0]
+    return {"session": {"harness": "codex", "id": tid, "file": f, "cwd": cwd}, "confidence": "exact"}
 
 
 def model(path: str) -> str | None:
