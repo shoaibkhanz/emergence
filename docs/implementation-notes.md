@@ -458,6 +458,41 @@ first run takes about 2 minutes for a year of heavy use (it stops starting new p
 What it can't see: a bug fixed by adding lines, code moved to another file (counted as replaced), and changes made on
 a branch before it landed.
 
+## Did CI pass first time?
+
+For projects that run CI on GitHub. `ci.py` asks, of each pull request an agent opened, whether the first answer its
+checks gave was a pass. Nothing shows it yet.
+
+- **Which pull requests:** those a session (or its sub-agents) opened with `gh pr create`; `scan.py` already keeps their
+  URLs. Each once, the oldest session's. One GitHub says was opened before that session isn't its own (gh's "already
+  exists" prints the old URL). github.com only for now.
+- **Its commits:** every head the pull request had, now and before force pushes (GitHub keeps those and their checks).
+  The first answer is the commit whose checks started first, among those that answered. Checks count from the session's
+  start, and from an hour before the pull request was opened: its branch's first push counts; another pull request's
+  run on a commit the two share doesn't.
+- **Which checks:** Actions runs started by `push`, `pull_request` or `merge_group`, other apps' checks and commit
+  statuses; not `pull_request_target` (triage, labels), reviews, schedules or GitHub's own jobs. Only the required ones
+  when the repo names some. One check is a workflow's (or app's) job across its runs on a commit: it passed if any run
+  passed (the code didn't change); two workflows' jobs with one name are two checks.
+- **A commit's answer:** failed if a check failed or timed out; still going (waiting); otherwise passed if one passed;
+  skipped, neutral and waiting-for-approval say nothing. Where the next push cancelled a check that finished on another
+  commit, a pass is unknown, and so is a failure that ended after the cancelling (a summary job fails when its jobs are
+  cancelled); one that ended first is real (a fail-fast matrix cancels the rest because of it). On a merged pull request,
+  a check that failed and never passed is advice: the team merged past it.
+- **Final:** a pass 2 days after its checks ended; a failure 2 days after the pull request closed (merging past it would
+  make it advice); no answer once closed for 2 days or 14 days old; still waiting after 14 days is no CI. Over 250 days
+  old isn't asked: GitHub drops checks after about 9 months.
+
+Not in the rate, as counts: no CI, waiting, too old, and couldn't ask (gh missing, signed out, offline, refused, or over
+20 calls to read). A failed ask is never stored; a refused pull request is asked again after a day. `gh api graphql`,
+the person's own sign-in: one call a pull request (more for over 100 commits or checks), at most 40 calls a run, newest
+first, and it stops with 500 of the hourly 5,000 points left. Answers in `data/usage/ci.json`.
+
+Checked 2026-12-20: 50 merged pull requests in five busy public repos against their Actions run history, every
+attempt, by a separate script: 47 agree. The other three: a run that failed before any job started (no check, so
+nothing to count), one whose run list didn't go back far enough, and one merged with its tests failing (advice here, a
+failure there). One Mac's 111 recorded pull requests: 105 passed, 1 failed, 4 no CI, 1 too old.
+
 ## A repo's committed Git folder
 
 A repo can commit ordinary files (`HEAD`, `config`, `objects/`, `refs/`) that also make one of its folders a Git

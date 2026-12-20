@@ -713,6 +713,28 @@ class CommitLogTest(unittest.TestCase):
                          [("a", False, "aaaaaaa", "dev", "/other"), ("b", True, "bbbbbbb", "dev", "/other")])
         self.assertEqual(r["commits"], 2)
 
+    def test_every_harness_records_the_pull_request_it_opened(self):  # what "Passed CI first time" starts from
+        url = "https://github.com/o/r/pull/12"
+        want = [{"n": 12, "url": url}]
+        m = lambda sec, x: {"type": "message", "id": "x", "timestamp": iso(sec), "message": x}
+        for h in ("pi", "omp"):
+            path = os.path.join(self.d, f"{h}.jsonl")
+            jsonl(path, [{"type": "session", "id": f"{h}1", "timestamp": iso(T), "cwd": "/w"},
+                         m(T + 1, {"role": "assistant", "content": [{"type": "toolCall", "id": "k1", "name": "bash", "arguments": {"command": "gh pr create --fill"}}]}),
+                         m(T + 2, {"role": "toolResult", "toolCallId": "k1", "content": [{"type": "text", "text": f"{url}\n"}], "isError": False})])
+            self.assertEqual(scan.parse_pi(path, h, False)[0]["prs"], want, h)
+        row = ("c9", T * 1000, (T + 9) * 1000, "cli", "gpt", None, 5, "/cwd")
+        path = os.path.join(self.d, "codex.jsonl")
+        jsonl(path, [{"timestamp": iso(T + 1), "type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": "c1",
+                      "arguments": json.dumps({"command": ["bash", "-lc", "gh pr create --fill"], "workdir": "/wd"})}},
+                     {"timestamp": iso(T + 2), "type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1", "output": f"{url}\n"}}])
+        self.assertEqual(scan.codex_record(row, path)[0]["prs"], want, "codex")
+        path = os.path.join(self.d, "codex-code-mode.jsonl")
+        jsonl(path, [{"timestamp": iso(T + 1), "type": "event_msg", "payload": {"type": "item_completed", "item": {
+            "type": "CommandExecution", "id": "e1", "command": ["/bin/zsh", "-lc", "gh pr create --fill"], "cwd": "file:///wd",
+            "status": "completed", "exit_code": 0, "aggregated_output": f"Creating pull request\n{url}\n"}}}])
+        self.assertEqual(scan.codex_record(row, path)[0]["prs"], want, "codex code mode")
+
     def test_codex(self):
         path = os.path.join(self.d, "r.jsonl")
         out = lambda sec, i, o: {"timestamp": iso(sec), "type": "response_item", "payload": {"type": "function_call_output", "call_id": i, "output": o}}
