@@ -347,7 +347,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
     This computer only; not pi, Codex or OpenCode yet.
   - Tool calls and cost: every agent and sub-agent card ends its state line with its own "⚒ 66 · ≈ $1.20" (`lib.js`
     `metricLine`); an agent's hover adds "with sub-agents: …". A worktree's chip row shows everything under it,
-    cost first ("≈ $14 · ⚒ 900"). "$" is exact: omp's recorded cost, or Claude billed to an API key; "≈" is Claude
+    cost first ("≈ $14 · ⚒ 900"). "$": omp's recorded cost (API prices too), or Claude billed to an API key; "≈" is Claude
     on a subscription at API list prices (hover says so); a sum with an estimate in it is "≈". No listed price: tokens ("1.2M tok"),
     and a sum missing some prices ends in "+". Money: "$0.42", "$12", "$1.2k"; tokens "980", "12k", "1.2M".
   - Folding: a chevron on the right edge of any card with children (worktree, agent, history card) folds them; a folded worktree or agent carries a summary chip on its bottom edge ("3 agents · 5 sub-agents ·

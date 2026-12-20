@@ -447,7 +447,7 @@ test("took and modelName: the dialog's time and model", () => {
   expect([modelName("claude-fable-5-2"), modelName("anthropic/claude-opus-5-5"), modelName(null)]).toEqual(["fable-5-2", "opus-5-5", null]);
   expect([modelName("anthropic/claude-opus-5-5:high"), modelName("gpt-6-luna")]).toEqual(["opus-5-5", "gpt-6-luna"]); // pi's thinking level goes
   expect([costNote({ estimate: true }, {}), costNote({}, { costKind: "api" }), costNote({}, { costKind: "recorded" }), costNote({}, {})])
-    .toEqual(["at API prices", "API key", "its agent's own figure", ""]); // recorded: omp's and pi's alike
+    .toEqual(["at API prices", "API key", "at API prices", ""]); // recorded: omp and pi use API prices on a subscription too
 });
 
 test("READ: the harnesses asked about are the ones subagents.py has an adapter for (fixtures/harnesses.json)", () => {

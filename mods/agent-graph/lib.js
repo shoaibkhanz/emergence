@@ -418,8 +418,9 @@ export function took(ms) {
 
 // "opus-5-5" from "claude-opus-5-5" or omp's "anthropic/claude-opus-5-5".
 export const modelName = (m) => m?.replace(/^.*\//, "").replace(/^claude-/, "").replace(/:[a-z]+$/, "") || null; // pi: model:thinking
-// What a cost tile's figure is: an estimate, an API key's bill, or the figure its agent recorded (omp, pi).
-export const costNote = (m, d) => (m.estimate ? "at API prices" : d.costKind === "api" ? "API key" : d.costKind === "recorded" ? "its agent's own figure" : "");
+// What a cost tile's figure is: at API prices (our estimate, or what omp and pi record, on a subscription too), or an
+// API key's bill.
+export const costNote = (m, d) => (m.estimate || d.costKind === "recorded" ? "at API prices" : d.costKind === "api" ? "API key" : "");
 
 // ---- A sub-agent's steps (its tool calls, the dialog's Steps tab) ----
 // A step's kind (read, edit, run, search, web, agent, other) comes with it: each harness's adapter knows its own tools.

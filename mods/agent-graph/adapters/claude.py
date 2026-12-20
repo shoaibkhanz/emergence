@@ -21,25 +21,31 @@ BACKGROUND = 200  # background calls remembered per log, the newest
 UNNAMED = 10 * 60_000  # a shell no transcript line names counts once it's this old (a foreground call times out sooner)
 
 # Claude API list prices, $ per million tokens: (input, output, cache-read multiplier of input). Cache writes are
-# input x1.25 (5 min) or x2 (1 h); "fast" speed doubles everything. From the Claude API reference, 2026-11-03. This is
+# input x1.25 (5 min) or x2 (1 h); "fast" speed doubles everything, US-only
+# inference adds 10%, a web search is a cent. From the Claude API's pricing page, 2026-12-20. This is
 # what Claude Code itself computes (its cost-state totalCostUSD), even on a subscription. Bedrock, Vertex and
 # negotiated prices differ. A model not listed gets no price, never a guess.
 PRICES = {
     "claude-fable-5-2": (8, 40, 0.025), "claude-fable-5-1": (10, 50, 0.025), "claude-fable-5": (10, 50, 0.1),
-    "claude-mythos-5-2": (8, 40, 0.025), "claude-mythos-5-1": (10, 50, 0.025),
+    "claude-mythos-5-2": (8, 40, 0.025), "claude-mythos-5-1": (10, 50, 0.025), "claude-mythos-5": (10, 50, 0.1),
     "claude-opus-5-5": (4, 20, 0.05), "claude-opus-5": (5, 25, 0.1),
     "claude-opus-4-8": (5, 25, 0.1), "claude-opus-4-7": (5, 25, 0.1), "claude-opus-4-6": (5, 25, 0.1),
+    "claude-opus-4-5": (5, 25, 0.1),
     "claude-sonnet-5-5": (2, 10, 0.05), "claude-sonnet-5": (2, 10, 0.1), "claude-sonnet-4-6": (3, 15, 0.1),
     "claude-haiku-5-5": (0.10, 0.50, 0.1), "claude-haiku-4-5": (1, 5, 0.1),
 }
+LONG_PROMPT = 100_000  # past this many prompt tokens (cached ones too), a request to LONG_PRICES' models costs more
+LONG_PRICES = {"claude-haiku-5-5": (0.50, 2.50, 0.1)}
+US_ONLY = 1.1  # usage.inference_geo "us"
+WEB_SEARCH = 0.01  # each
 
 
-def price(model) -> tuple | None:
+def price(model, prices: dict = PRICES) -> tuple | None:
     """The longest listed prefix that ends at a boundary: "claude-fable-5-20261101" is fable-5 dated, not fable-5-2."""
     if not isinstance(model, str):
         return None
-    hits = [k for k in PRICES if model == k or (model.startswith(k) and model[len(k)] in "-@[")]
-    return PRICES[max(hits, key=len)] if hits else None
+    hits = [k for k in prices if model == k or (model.startswith(k) and model[len(k)] in "-@[")]
+    return prices[max(hits, key=len)] if hits else None
 
 
 def claude_cost(model, u: dict) -> float | None:
@@ -48,12 +54,16 @@ def claude_cost(model, u: dict) -> float | None:
     if not p:
         return None
     n = lambda k, d=u: d.get(k) if isinstance(d.get(k), (int, float)) else 0
+    if n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens") > LONG_PROMPT:
+        p = price(model, LONG_PRICES) or p
     i, o, read = p
     cc = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else None
     write = n("ephemeral_5m_input_tokens", cc) * 1.25 + n("ephemeral_1h_input_tokens", cc) * 2 if cc \
         else n("cache_creation_input_tokens") * 1.25
     usd = (n("input_tokens") * i + n("output_tokens") * o + write * i + n("cache_read_input_tokens") * i * read) / 1e6
-    return usd * 2 if u.get("speed") == "fast" else usd
+    tools = u.get("server_tool_use") if isinstance(u.get("server_tool_use"), dict) else {}
+    return usd * (2 if u.get("speed") == "fast" else 1) * (US_ONLY if u.get("inference_geo") == "us" else 1) \
+        + n("web_search_requests", tools) * WEB_SEARCH
 
 
 def claude_tokens(u: dict) -> int:

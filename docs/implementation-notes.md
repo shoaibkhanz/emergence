@@ -376,7 +376,8 @@ parts by call id and usage once per `message.id` (a message is written once per 
 down the log; `api-request-blob` lines repeat calls and are skipped), including the advisor's requests in
 `usage.iterations`; an agent's own transcript counts only its session's records (a resume copies the earlier
 session's in). Cost = tokens at the Claude API list prices in `PRICES` (one table, dated, longest model-id prefix;
-cache writes x1.25 for 5 min, x2 for 1 h, `speed: "fast"` x2); `<synthetic>` costs nothing. "api" when the agent's
+cache writes x1.25 for 5 min, x2 for 1 h, `speed: "fast"` x2, `inference_geo: "us"` x1.1, a web
+search $0.01, Haiku 5.5's dearer price past a 100k prompt); `<synthetic>` costs nothing. "api" when the agent's
 environment (`ps eww`) holds an ANTHROPIC_API_KEY whose last 20 characters are in `~/.claude.json`
 `customApiKeyResponses.approved`, else "estimate". omp: `usage.cost.total` as recorded, `toolCall` parts. Checked
 against Claude Code's own `cost-state` on this machine: within about 1% of a $1,092 session (its sub-agents
