@@ -10,12 +10,15 @@ import { holdKeyboard, DIALOG } from "./dialog.js";
 import { ctxDetail, ctxLegend, ctxGrid, CTX_GRID } from "./lib.js";
 import { levelInk } from "./bar.js";
 import { ctxDots } from "./ctx-dots.js";
+import { infoDot } from "./info-dot.js"; // shared/info-dot.js
+import { contextInfo } from "./metric-info.js";
 
 export class ContextPopup {
   constructor(cx) {
     this.handle = cx.focus_handle();
     this.dialog = holdKeyboard(cx, () => this.handle.focus());
-    const a = props()?.answer;
+    const a = this.answer = props()?.answer;
+    this.info = false; // the ⓘ card, open (i)
     this.detail = a ? ctxDetail(a) : null;
     this.legend = a ? ctxLegend(a) : [];
     this.grid = a ? ctxGrid(a) : null;
@@ -24,8 +27,10 @@ export class ContextPopup {
   async close() { this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook
 
   key(e, cx) {
-    if (e.key !== "escape") return;
-    this.dialog.dismiss();
+    if (e.key === "i" && this.detail) { this.info = !this.info; cx.notify(); }
+    else if (e.key === "escape" && this.info) { this.info = false; cx.notify(); }
+    else if (e.key === "escape") this.dialog.dismiss();
+    else return;
     cx.stop_propagation();
   }
 
@@ -54,6 +59,8 @@ export class ContextPopup {
       .size_full().p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(12)
       .child(h_flex().h(DIALOG.title).flex_none().gap(10).items_center()
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Context"))
+        .when(Boolean(d), (el) => el.child(infoDot(t, { mod: "status-plus", id: "context", info: contextInfo(this.answer), open: this.info,
+          onOpen: (open, cx) => { this.info = open; cx.notify(); } })))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(d ? `${d.title}, ${d.model}` : ""))
         .child(this.dialog.escChip(t)))
       .children(d ? this.body(t, d) : [div().text_color(t.dim).child("Nothing read for this pane")]);

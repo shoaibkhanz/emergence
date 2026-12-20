@@ -49,3 +49,8 @@ with open(path) as f:
 find(layout, "work")["children"].append({"id": "demo-driver", "type": "block", "content": {"mod": "demo-driver"}, "size": {"px": 0}})
 with open(path, "w") as f:
     json.dump(layout, f, indent=2)
+
+# An ⓘ's card, open without a press: ["shared", "demo.info", "<its id>"].
+for mod in ("status-plus", "port-card"):
+    sub(f"{mod}/info-dot.js", 'from "gpui-base";\n', 'from "gpui-base";\nimport { shared } from "herdr";\n')
+    sub(f"{mod}/info-dot.js", ".open(open)", '.open(open || shared("demo.info") === id)')

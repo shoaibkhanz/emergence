@@ -9,6 +9,8 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, run, props, theme, notify } from "herdr";
 import { holdKeyboard, dialogButton } from "./dialog.js";
 import { agePrecise, portList, formatMem, shortArgs, canStop, statOutcome, heldOutcome } from "./lib.js";
+import { infoDot } from "./info-dot.js"; // shared/info-dot.js
+import { loadInfo } from "./metric-info.js";
 import { parseTop, TOP_ARGS, TOP_MS } from "./top-mem.js"; // shared/top-mem.js
 
 const REFRESH_MS = 5000;
@@ -148,7 +150,8 @@ export default class PortCard extends View {
 
   key(e, cx) {
     const list = this.buttons(), i = list.findIndex((b) => b.id === this.selected(list));
-    if (e.key === "escape") this.dialog.dismiss();
+    if (e.key === "escape" && this.info) { this.info = false; cx.notify(); }
+    else if (e.key === "escape") this.dialog.dismiss();
     else if (e.key === "enter") list[i]?.act(cx);
     else if (["left", "right", "tab"].includes(e.key) && list.length) {
       const step = e.key === "left" ? -1 : 1;
@@ -221,7 +224,8 @@ export default class PortCard extends View {
       : !st ? div().text_color(t.muted).child("…")
       : h_flex().gap(4).text_color(t.foreground)
         .child(div().when(forgotten, (el) => el.text_color(t.working)).child(agePrecise(st.age)))
-        .child(`· ${st.cpu}% CPU · ${this.mem == null ? "…" : formatMem(this.mem)}`);
+        .child(`· ${st.cpu}% CPU · ${this.mem == null ? "…" : formatMem(this.mem)}`)
+        .child(infoDot(t, { mod: "port-card", id: "load", info: loadInfo(st.cpu, this.mem), open: !!this.info, onOpen: (open, cx) => { this.info = open; cx.notify(); } }));
 
     // Buttons (RECIPE "Dialogs"): only the one Enter presses is filled (solid; a destructive one in blocked), with ↵.
     const list = this.buttons(), sel = this.selected(list);

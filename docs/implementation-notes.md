@@ -1035,3 +1035,11 @@ The model's name is Claude Code's model catalog cache (undocumented; the newest 
 omp's and pi's id without its provider, and Codex's id; each is as of the last reply, so a switch shows only after the
 next one. The effort is Claude Code's `effort` on that reply. omp's thinking level isn't shown: it is a separate
 `thinking_level_change` record, often near the session's start and past the 4 MB read.
+
+## Info cards
+
+`shared/info-dot.js` draws the ⓘ (13px, `dim`, a 20px target) and its 320px card: what the figure means, its formula in a
+`surface` box with today's figures under it, then at most three `dim` notes, the source last. In System and Context `i`
+opens it; Esc closes the card before the window. A card about money says what the figure is on an API key and on a
+subscription, as costs are tokens × API price either way. `metric-info.samples.js` gives each card figures, and none, for
+`shared/info-dot.test.js`, which holds them all to one shape.

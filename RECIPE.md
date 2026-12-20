@@ -101,7 +101,7 @@ sets no theme. In the sidebar:
   860, Library 440, Usage 760): a stack of Files, `agent-graph`, `pr-review`, `skills`, `usage`, each with
   `{panel: true}`, in a 10px-radius bordered card.
 - **Status bar** (28px, `status-plus`, Herdr's `workspace-status` plus this Mac's numbers): left as Herdr's; on the
-  right, before the commands hint, CPU (`–` until two samples, then the mean of the last two, 10 s), memory used/total
+  right, before the commands hint, CPU (the last 10 s' mean, `–` until read), memory used/total
   (GB), disk free (home volume) and battery (only on battery), each a 13px Lucide icon and 11.8px text, `muted`,
   `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
@@ -113,11 +113,11 @@ sets no theme. In the sidebar:
   `–`, dim, says why.
   - Click it (or `status-plus.context`): **Context** (`props: { popup: "context", answer }`): 4 × 56 5px dots,
     a legend (used, left, past it), Set by.
-  - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs: each
-    agent's share (click goes to it) and the top processes, or every worktree's size (`du -sk`): [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
+  - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs:
+    [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
 - A 0px `nav-keys` block in the work column.
 
-Colours are theme tokens throughout. The data colours are fixed:
+Colours are theme tokens, but for the data's:
 - Harnesses use Okabe–Ito: omp `#56b4e9`, Claude Code `#e69f00`, Codex `#009e73`, OpenCode `#cc79a7`, pi `#f0e442`.
 - Effort runs blue→red: low `#3b82f6`, medium `#10b981`, high `#eab308`, xhigh `#f97316`, max `#dc2626`, not recorded
   `#4b5563`.
@@ -147,9 +147,12 @@ Grouped rows (settings, the keys list) sit in one card per section: `surface`, a
 12 `muted` about, its whole text on hover) or a `p(4)` card of 28px rows (keys). The keyboard's row has the `hover`
 fill, never a ring, and starts on the first row. A switch is `accent` when on, `raised` with an `input` border when off;
 a choice is segments in a `raised` track, the chosen one `background`. Keys are 11px chips: `raised`, `input` border,
-`foreground`. A list that scrolls keeps an 18px 12 `muted` footer of its keys. `shared/dialog.js` holds the frame
-every dialog draws alike: `DIALOG` (pad, gap, title, radius, button), the Esc chip (`escChip(t)` on the dialog's
+`foreground`. A list that scrolls keeps an 18px 12 `muted` footer of its keys. `shared/dialog.js` holds every
+dialog's frame: `DIALOG` (pad, gap, title, radius, button), the Esc chip (`escChip(t)` on the dialog's
 handle, a click dismisses) and `dialogButton` (filled, destructive, plain), synced into each dialog mod.
+
+Info cards: a 13px ⓘ after a figure's label opens its meaning and sum, from the mod's `metric-info.js`: change a sum and
+its card together.
 
 ## How it behaves
 
@@ -512,7 +515,7 @@ handle, a click dismisses) and `dialogButton` (filled, destructive, plain), sync
   picked in main.js. `exec` (`iostat`, `vm_stat`, `sysctl`, `df`, `pmset`, `python3 context.py`; System also `ps`, `top`,
   `lsof`, `git worktree list`, `du`), `terminals()`, `panes()`, `agents()`, `openOverlay` (itself), `nextCommand`
   `context`, `write_to_clipboard`, `run("agent.focus" | "pane.focus" | "app.palette")`, `setShared("ports.open" |
-  "system.du" | "emergence.over")`. `lib.js` is pure and tested.
+  "system.du" | "emergence.over")`.
 - **`mods/port-card`**: props `{ server, who, ask }` from ports; `exec` (`ps`, `top`, `lsof`, `kill`), `open_url`,
   `write_to_clipboard`, `run("agent.focus" | "pane.focus" | "tab.select" | "terminal.peek")`, `notify`,
   `setShared("emergence.over")`. `lib.js` copies ports' `parseLsof` / `holds`.
