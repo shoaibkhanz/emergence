@@ -239,6 +239,11 @@ class ItsCommits(Work):
         p = self.one(self.call(a[:7], 0, dir="/gone/tree"), repos={"/gone/tree": None, self.repo: self.repo, copy: copy})
         self.assertEqual(p["group"], "unknown")
 
+    def test_commits_with_no_folder_are_not_taken_for_one_folders(self):
+        a = self.commit({"m.py": text(*CODE)}, 0, "first")
+        calls = [self.call(a[:7], 0, s="first", dir=None), self.call("abcdef0", .1, s="elsewhere", dir=None)]
+        self.assertEqual([(p["group"], p["repo"]) for p in self.judge(self.session(*calls))], [("unknown", None)])
+
     def test_half_of_the_recorded_commits_must_be_found(self):
         sha = self.commit({"m.py": text(*CODE)}, 0)
         lost = [self.call(None, 0.1, s=f"lost {i}") for i in range(2)]

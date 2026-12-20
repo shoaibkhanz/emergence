@@ -100,8 +100,8 @@ class Finder:
         sha, subject and time that all agree with one commit, in one repo only."""
         fits = {}
         for c in commits:
-            if not self.repos.get(c.get("dir")) and SHORT.fullmatch(c.get("sha") or ""):
-                fits.setdefault(c.get("dir"), set()).update(
+            if c.get("dir") and not self.repos.get(c["dir"]) and SHORT.fullmatch(c.get("sha") or ""):
+                fits.setdefault(c["dir"], set()).update(
                     r for r, main in self.mains.items() if any(s.startswith(c["sha"].lower()) for _, s in near(main, c)))
         return {folder: next(iter(rs)) for folder, rs in fits.items() if len(rs) == 1}
 
