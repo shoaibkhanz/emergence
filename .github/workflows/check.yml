@@ -35,6 +35,8 @@ jobs:
         run: bash scripts/sync-shared.sh --check && bun test --parallel shared
       - name: Usage scanner tests
         run: python3 mods/usage/test_scan.py
+      - name: Usage's "did the work last" tests
+        run: python3 mods/usage/test_outcomes.py
       - name: Side sessions helper tests
         run: python3 mods/side/test_side.py
       - name: Status bar context reader tests

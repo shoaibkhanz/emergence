@@ -698,6 +698,19 @@ def session_of(k, parents):
     return None if k in seen else k
 
 
+def sessions(cache):
+    """({(harness, id): record}, {a sub-agent's (harness, id): its session's, or None}), each session once: forks copy
+    Claude sub-agent transcripts verbatim into the new session's folder, and the fullest copy is kept."""
+    best = {}
+    for key, e in cache.items():
+        for r in e["r"]:
+            k = (r["h"], r["id"])
+            if r["start"] is not None and (r["req"] or r["tok"]) and (k not in best or r["req"] > best[k][0]["req"]):
+                best[k] = (r, key)
+    parents = {k: parent_of(key, r, cache, best) for k, (r, key) in best.items() if r["sub"]}
+    return {k: r for k, (r, _) in best.items()}, {k: session_of(k, parents) for k in parents}
+
+
 def known_sum(values):
     """The sum of the known values, None when none is."""
     known = [v for v in values if v is not None]
@@ -729,23 +742,12 @@ def scan(home):
         print(f"usage scan: pin: {type(ex).__name__}: {ex}", file=sys.stderr)
     save_cache(cache_path, cache)
 
-    # forks copy Claude sub-agent transcripts verbatim into the new session's folder: keep one per id
-    uniq_recs = {}
-    for key, e in cache.items():
-        for r in e["r"]:
-            k = (r["h"], r["id"])
-            if r["start"] is not None and (r["req"] or r["tok"]) and (
-                    k not in uniq_recs or r["req"] > uniq_recs[k][0]["req"]):
-                uniq_recs[k] = (r, key)
-    recs = [r for r, _ in uniq_recs.values()]
-    # a sub-agent's work is its session's work too, however deep
-    parents = {(r["h"], r["id"]): parent_of(key, r, cache, uniq_recs) for r, key in uniq_recs.values() if r["sub"]}
-    subs = {}
-    for r in recs:
-        if r["sub"]:
-            subs.setdefault(session_of((r["h"], r["id"]), parents), []).append(r)
+    recs, owners = sessions(cache)
+    subs = {}  # a sub-agent's work is its session's work too, however deep
+    for k, owner in owners.items():
+        subs.setdefault(owner, []).append(recs[k])
     out = []
-    for r in recs:
+    for r in recs.values():
         repo, commits = repos.get(r["cwd"]), r.get("commits")
         own = subs.get((r["h"], r["id"]), []) if not r["sub"] else []
         if commits is not None:

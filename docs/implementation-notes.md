@@ -415,9 +415,45 @@ thousands, memory in 1024s, as macOS does.
   --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
   `gh pr list` or `glab mr list` and `git worktree list`.
+- `outcomes.py` works out whether each piece of an agent's work lasted ("Did the work last?" below), from `scan.py`'s
+  cache and local git (`mainline.py`). The panel doesn't show it yet.
 - Every copy shares one scan (a copy opened mid-scan waits for it), and the sessions show as soon as `scan.py`
   returns; Output fills in after `output.py`. While nothing is read yet the panel counts the seconds, and past 5 s
   says why ("The first scan reads every session these harnesses have kept…").
+
+## Did the work last?
+
+A commit proves nothing by itself, and neither does a quiet week: a project nobody touched keeps every line.
+`outcomes.py` asks what is left of the work after its project has changed on 7 more days.
+
+- **A piece of work** is one session's commits (its sub-agents' too) in one repo, with no gap over 24 hours. A session
+  resumed days later adds a piece, so later work can't hide that the first was thrown away. A commit its own
+  `--amend` replaced is dropped, and an amend of someone else's commit isn't the session's. A commit in two sessions'
+  logs (a copied session) is the older one's.
+- **Found** means by SHA, or by the same subject on main with an author time from 10 s before the command to 15 min
+  after, when only one fits. A found commit that isn't on main stands for its rebased copy there when subject, author
+  time and patch-id all agree. Never guessed beyond that.
+- **Main** is the remote's default branch or the local one of that name, whichever holds the other; the local one when
+  they split. Work **lands** when main first holds the last of its commits.
+- **The clock** is days (this computer's calendar) after the landing day on which main changed a code file, by anyone:
+  you, the same agent or another. Idle days don't count. The answer is taken at the landing that begins the 7th such
+  day and never changes; what happens later isn't looked at.
+- **Lines** come from `git blame -w -M` at the landing and again at that point. Blank lines, lone brackets, comments and
+  lock, generated, data, image and over-1 MB files don't count. Commits in the repo's `.git-blame-ignore-revs` are
+  looked past: they don't move the clock, change a file or take a line.
+
+The first group that fits: `unknown` (under half of its recorded commits found, or no main branch), `recent` / `not_on_main`
+(under half of those on main; under / over 14 days old: a squash merge looks the same from here), `no_lines`, `waiting`,
+then the answers: `replaced` (under half of its lines left), `stayed` (half or more left, and at least half were in files
+that were changed again: the stronger proof) and `alone` (half or more left, mostly in files nobody touched). `near`
+compares its lines with the older ones in the same files, each file weighing as much as it has of its lines.
+
+A git call that fails or times out is never an answer: the piece is `pending` and asked again. Answers are kept in
+`data/usage/outcomes.json` by repo and commits, and dropped if main no longer holds the commit they were taken at. A
+first run takes about 2 minutes for a year of heavy use (it stops starting new pieces after 2, oldest first), then 7 s.
+
+What it can't see: a bug fixed by adding lines, code moved to another file (counted as replaced), and changes made on
+a branch before it landed.
 
 ## A repo's committed Git folder
 
@@ -426,7 +462,7 @@ folder. Git run there uses the author's committed config, so some commands run t
 fsmonitor, gpg, a "download"). `-c safe.bareRepository=explicit` makes Git refuse such a folder. It's on Spaces'
 ahead/behind and branch reads, Jump's branch dates, `status` and the "commits only here" check before a delete or
 archive (Spaces and the bulk delete), the branch that both read before them, the graph's ahead/behind and
-`subagents.py`'s `status`, `output.py`'s `log` and `show`, and Usage's `pin.py` `log` and `cat-file`.
+`subagents.py`'s `status`, `output.py`'s `log` and `show`, and everything Usage's `pin.py` and `mainline.py` run.
 
 The other commands don't have it, because they ran nothing:
 - **The committed tests** (`shared/hostile_repo.py`) run the protected commands, and the `rev-parse`,
