@@ -461,8 +461,8 @@ its card together.
     (git and gh) reruns with it at most every 15 min, and on ↻.
   - Tabs:
     - **Overview:** tiles against the period before (only when the history covers it), day by day, the calendar, spend
-      by project (adding up to the Cost tile), kinds of work and tokens. **Compare:** success against cost, a model
-      table, the cost anatomy and strengths by kind of work, from pairs with 10+ sessions and kinds with 5+ runs:
+      by project (adding up to the Cost tile), kinds of work and tokens. **Compare:** smooth runs against cost, a model
+      table, the cost anatomy and smooth runs by kind of work, from pairs with 10+ sessions and kinds with 5+ runs:
       [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#usages-overview-and-compare-tabs).
     - **Output:** commits, lines, PRs/MRs, worktrees; added/removed bars; top repos; spend per commit, merged PR and
       1K lines; recent PRs.
@@ -476,7 +476,7 @@ its card together.
       records `skills` per session). Tiles: sessions with a skill, skills used, median cost with and without one,
       categories. A table per skill, or per category (Code review, Planning and design, Testing and debugging, Writing
       and explaining, Browsing, Other: from how a word of the name starts, `lib.js` `categoryOf`): sessions, the share
-      that led to a commit, median cost, clean runs. Each is shown against the same harnesses' sessions without it, with
+      that led to a commit, median cost, smooth runs. Each is shown against the same harnesses' sessions without it, with
       ▲ / ▼ at a 20% difference; rows under 5 sessions are dimmed. Click a row for its harnesses and models.
       Correlation, not cause; a session using several skills counts for each (`lib.js` `skillsOf`).
     - **Rhythm:** a vertical hour grid (hours down, weekdays across, 11px squares) with a time-of-day split beside it,
@@ -605,7 +605,7 @@ its card together.
 - **Limits.**
   - Usage's first scan reads every log (about 8 s, in parallel); later runs read only what changed.
   - Output looks back one year.
-  - "Led to a commit" counts your own commits from the run's start to at most 8h + 30min later.
+  - A smooth run says nothing of the work's quality.
   - The kind of work is a heuristic over tool calls.
   - Codex records no cost.
 

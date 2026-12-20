@@ -8,7 +8,7 @@ export const skills = {
   // ---- Skills: which do well ----
 
   // Each skill (or category) against the same harnesses' sessions without it: sessions, median commits, cost per
-  // commit, median cost per session, clean runs. Sortable; a row opens its harnesses and models. Correlation, not cause.
+  // commit, median cost per session, smooth runs. Sortable; a row opens its harnesses and models. Correlation, not cause.
   skillsView(t, sk, p) {
     const { rows, tiles } = sk ?? { rows: [], tiles: {} };
     if (!tiles.sessions) return [div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${p.label} for the harnesses shown.`)];
@@ -20,9 +20,9 @@ export const skills = {
       ["Categories", String(new Set(rows.map((x) => x.category)).size), by === "category" ? "grouped by category" : "switch to Categories to group"],
     ]);
     if (!rows.length) return [head, div().p(12).text_center().text_size(13).text_color(t.muted).child(`No skills used in ${p.label}. A skill counts when Claude Code calls it, or another harness's agent reads its SKILL.md.`)];
-    const key = { n: (x) => x.n, commits: (x) => x.commitsMed ?? -1, perCommit: (x) => -(x.perCommit ?? Infinity), cost: (x) => -(x.costMed ?? Infinity), clean: (x) => x.clean?.lo ?? -1 }[sort];
+    const key = { n: (x) => x.n, commits: (x) => x.commitsMed ?? -1, perCommit: (x) => -(x.perCommit ?? Infinity), cost: (x) => -(x.costMed ?? Infinity), smooth: (x) => x.smooth?.lo ?? -1 }[sort];
     const sorted = [...rows].sort((a, b) => key(b) - key(a) || b.n - a.n || a.key.localeCompare(b.key));
-    const W = { n: 64, v: 104, clean: 88 };
+    const W = { n: 64, v: 104, smooth: 88 };
     // A value against its baseline: ▲ / ▼ only when the difference is real (20%+) and the sample isn't tiny.
     const vs = (x, base, fmt, higherIsBetter, few) => {
       const d = x != null && base ? (x - base) / Math.abs(base) : null, big = !few && d != null && Math.abs(d) >= 0.2;
@@ -39,7 +39,7 @@ export const skills = {
       .child(div().flex_1().min_w(0).text_color(t.dim).child(by === "category" ? "Category" : "Skill"))
       .child(hcell("n", "Sessions", W.n, "n")).child(hcell("commits", "Commits", W.v, "commits"))
       .child(hcell("perCommit", "Cost per commit", W.v, "perCommit"))
-      .child(hcell("cost", "Median cost", W.v, "cost")).child(hcell("clean", "Clean runs", W.clean, "clean"));
+      .child(hcell("cost", "Median cost", W.v, "cost")).child(hcell("smooth", "Smooth runs", W.smooth, "smooth"));
     // An open skill is one block: its row and this breakdown share a tinted, outlined box; the breakdown sits inset in a
     // slightly deeper shade of that tint, each harness with its colour, so it never reads as the next skill.
     const breakdown = (x) => {
@@ -70,8 +70,8 @@ export const skills = {
           .child(vs(x.commitsMed, x.base.commitsMed, num, true, x.few))
           .child(vs(x.perCommit, x.base.perCommit, usd, false, x.few))
           .child(vs(x.costMed, x.base.costMed, usd, false, x.few))
-          .child(v_flex().w(W.clean).flex_none().items_end().gap(2).child(div().text_size(13).child(pct(x.clean?.p)))
-            .child(div().text_size(11).text_color(t.dim).child(x.clean ? `${pct(x.clean.lo)}–${pct(x.clean.hi)}` : ""))))
+          .child(v_flex().w(W.smooth).flex_none().items_end().gap(2).child(div().text_size(13).child(pct(x.smooth?.p)))
+            .child(div().text_size(11).text_color(t.dim).child(x.smooth ? `${pct(x.smooth.lo)}–${pct(x.smooth.hi)}` : ""))))
         .when(on, (el) => el.child(breakdown(x)));
     };
     const switcher = h_flex().h(24).p(2).gap(2).flex_none().items_center().rounded(7).bg(t.raised).children([["skill", "Skills"], ["category", "Categories"]].map(([v, label]) =>

@@ -1,7 +1,7 @@
 // Each card with figures in it, and with none, for shared/info-dot.test.js.
 import { INFO } from "./metric-info.js";
-const full = { tiles: { sessions: 276, days: 90, cost: 23257, costKnown: true, perCommit: 4.285, clean: 0.61, cacheShare: 0.974 },
+const full = { tiles: { sessions: 276, days: 90, cost: 23257, costKnown: true, perCommit: 4.285, smooth: 0.61, cacheShare: 0.974 },
   mix: { tin: 1e7, tcw: 1.6e9, tcr: 6.2e10, tout: 4e8 }, rhythm: { peakParallel: 9, typicalParallel: 3 } };
-const none = { tiles: { sessions: 0, days: 1, cost: 0, costKnown: false, perCommit: null, clean: null, cacheShare: null },
+const none = { tiles: { sessions: 0, days: 1, cost: 0, costKnown: false, perCommit: null, smooth: null, cacheShare: null },
   mix: { tin: 0, tcw: 0, tcr: 0, tout: 0 }, rhythm: { peakParallel: 0, typicalParallel: 0 } };
 export const SAMPLES = Object.values(INFO).flatMap((card) => [card(full, { commits: 812 }), card(none, { commits: 0 })]);

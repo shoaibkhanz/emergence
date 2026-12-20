@@ -14,7 +14,7 @@ const r = summarize([s(1), s(2, { commits: 3 }), s(3, { aborts: 1, commits: 0 })
 const num = (x) => { const m = /([\d.,]+)([kMB]?)/.exec(x.replace(/[$,]/g, "")); return Number(m[1]) * ({ k: 1e3, M: 1e6, B: 1e9 }[m[2]] ?? 1); };
 const worked = (now) => { const [sum, said] = now.split(" = "), [a, b] = sum.split(" ÷ ").map(num); return { by: a / b, said: said.replace(" a day", "") }; };
 
-test.each([["cost", () => usd(r.tiles.cost / r.tiles.days)], ["commits", () => usd(r.tiles.perCommit)], ["clean", () => pct(r.tiles.clean)], ["tokens", () => pct(r.tiles.cacheShare)]])(
+test.each([["cost", () => usd(r.tiles.cost / r.tiles.days)], ["commits", () => usd(r.tiles.perCommit)], ["smooth", () => pct(r.tiles.smooth)], ["tokens", () => pct(r.tiles.cacheShare)]])(
   "%s: the sum on the card comes to the tile's figure", (id, shown) => {
     const { by, said } = worked(INFO[id](r).now);
     expect(said).toBe(shown());

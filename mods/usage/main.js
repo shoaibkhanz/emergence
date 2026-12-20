@@ -19,7 +19,7 @@ import { skills } from "./skills.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const RANGES = [[7, "7d"], [30, "30d"], [90, "90d"], [365, "1y"], ["custom", "Custom"]];
-// In the order worth looking at: the picture, which harness serves you best, what got delivered, then the detail.
+// In the order worth looking at: the picture, how the harnesses compare, what got delivered, then the detail.
 const TABS = [["overview", "Overview"], ["compare", "Compare"], ["output", "Output"], ["harnesses", "Harnesses"], ["skills", "Skills"], ["rhythm", "Rhythm"]];
 
 let data = null; // shared by every copy, so reopening is instant (↻ rescans)
