@@ -322,7 +322,7 @@ test("summarize: Same repos only leaves out what a session committed to a repo o
 });
 
 test("lasted: with nothing tested, the reason is the real one", () => {
-  expect(untested(lastedOf([]))).toContain("No agent commits");
+  expect(untested(lastedOf([]))).toBe("No agent commits read yet in this period.");
   expect(untested(lastedOf([piece("unknown"), piece("not_on_main")]))).toBe("Nothing to test in this period.");
   expect(untested(lastedOf([piece("unknown"), piece("waiting")]))).toContain("change on 7 more days first");
   expect(untested(lastedOf([piece("recent")]))).toContain("change on 7 more days first");

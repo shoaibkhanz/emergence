@@ -59,7 +59,7 @@ export function lastedOf(pieces) {
 // Why nothing is tested yet, when nothing is.
 export function untested(x) {
   if (x.waiting + x.recent + x.pending) return "Nothing tested yet in this period: a project has to change on 7 more days first. Try a longer one.";
-  return x.not_on_main + x.no_lines + x.unknown ? "Nothing to test in this period." : "No agent commits in this period.";
+  return x.not_on_main + x.no_lines + x.unknown ? "Nothing to test in this period." : "No agent commits read yet in this period.";
 }
 
 // The kind of work, read off the run's mix of tool calls (no prompt is read).
