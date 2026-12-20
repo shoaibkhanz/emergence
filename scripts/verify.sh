@@ -26,6 +26,7 @@ step "unit tests (bun)" bun test --parallel mods shared
 step "shared copies match shared/" bash scripts/sync-shared.sh --check
 step "usage scanner tests" python3 mods/usage/test_scan.py
 step "usage did-the-work-last tests" python3 mods/usage/test_outcomes.py
+step "usage ci-first-time tests" python3 mods/usage/test_ci.py
 step "side helper tests" python3 mods/side/test_side.py
 step "context reader tests" python3 mods/status-plus/test_context.py
 step "sub-agent reader tests" python3 mods/agent-graph/test_subagents.py

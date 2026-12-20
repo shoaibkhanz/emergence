@@ -37,6 +37,8 @@ jobs:
         run: python3 mods/usage/test_scan.py
       - name: Usage's "did the work last" tests
         run: python3 mods/usage/test_outcomes.py
+      - name: Usage's "did CI pass first time" tests
+        run: python3 mods/usage/test_ci.py
       - name: Side sessions helper tests
         run: python3 mods/side/test_side.py
       - name: Status bar context reader tests
