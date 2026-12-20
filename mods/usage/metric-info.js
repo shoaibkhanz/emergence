@@ -29,12 +29,12 @@ export const INFO = {
     now: r.tiles.perCommit == null ? null : `${usd(r.tiles.cost)} ÷ ${Math.round(r.tiles.cost / r.tiles.perCommit)} = ${usd(r.tiles.perCommit)}`,
     notes: ["Output counts the commits in your Git history instead, yours included, so the two differ."],
   }),
-  clean: (r) => ({
-    title: "Clean runs",
+  smooth: (r) => ({
+    title: "Smooth runs",
     means: "Sessions that went smoothly: nothing stopped them, and few of their tool calls failed. It says nothing about the quality of the work.",
-    formula: ["Clean = not interrupted, no API error, no compaction, under 10% of tool calls failed", "Share = clean ÷ sessions"],
-    now: r.tiles.clean == null ? null : `${Math.round(r.tiles.clean * r.tiles.sessions)} ÷ ${r.tiles.sessions} = ${pct(r.tiles.clean)}`,
-    notes: [],
+    formula: ["Smooth = not interrupted, no API error, no compaction, under 10% of tool calls failed", "Share = smooth ÷ sessions"],
+    now: r.tiles.smooth == null ? null : `${Math.round(r.tiles.smooth * r.tiles.sessions)} ÷ ${r.tiles.sessions} = ${pct(r.tiles.smooth)}`,
+    notes: ["Whether the work was merged, passed its checks or held up isn't measured yet."],
   }),
   tokens: (r) => ({
     title: "Where the tokens go",
@@ -45,11 +45,11 @@ export const INFO = {
   }),
   models: () => ({
     title: "Model comparison",
-    means: "How each tool and model did on your own work, from pairs with 3 or more runs.",
-    formula: ["Success = clean runs ÷ runs", "Cost / clean run = all spend ÷ clean runs", "Tool loops = median tool calls in a run"],
+    means: "How each tool and model ran on your own work, from pairs with 3 or more runs, the most used first. It doesn't say whose work was better.",
+    formula: ["Smooth runs = smooth ÷ all runs", "Cost / smooth run = all spend ÷ smooth runs", "Tool loops = median tool calls in a run"],
     notes: ["The bar is the range the true rate likely lies in (95%): few runs, a wide bar. Overlapping bars may be chance.",
       "Failed runs and sub-agents count in the spend, at API prices. Only runs with a recorded cost are in it: for a pair with none, as Codex's, tokens stand in.",
-      "Clean: not interrupted, no API error, no compaction, under 10% of tool calls failed. A run's model is the one with most tokens."],
+      "Smooth: not interrupted, no API error, no compaction, under 10% of tool calls failed. A run's model is the one with most tokens."],
   }),
   anatomy: () => ({
     title: "Cost anatomy",
@@ -60,7 +60,7 @@ export const INFO = {
   skills: () => ({
     title: "Which skills do well",
     means: "Sessions that used a skill against the same tools' sessions that didn't. A link between the two, not proof the skill did it.",
-    formula: ["Commits and cost = median per session", "Cost per commit = spend ÷ commits", "Clean runs = clean ÷ sessions"],
+    formula: ["Commits and cost = median per session", "Cost per commit = spend ÷ commits", "Smooth runs = smooth ÷ sessions"],
     notes: [`Fewer than ${FEW} sessions are dimmed: too few to tell. A session that used several skills counts for each.`,
       "Sub-agents' commits and cost are in their session's. Costs are at API prices; Codex records none, OpenCode often none."],
   }),

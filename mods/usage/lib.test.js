@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { wilson, levels, clean, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf } from "./lib.js";
+import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf } from "./lib.js";
 
 const NOW = new Date(2026, 10, 12, 15).getTime(); // Thu 12 Nov 2026, 15:00 local
 const s = (h, daysAgo, extra = {}) => ({
@@ -24,12 +24,12 @@ test("levels: zero is empty, quartiles of the rest", () => {
   expect(lvl(100)).toBe(4);
 });
 
-test("clean: abort, API error, compaction or 10%+ tool errors spoil a run", () => {
-  expect(clean(s("omp", 0))).toBe(true);
-  expect(clean(s("omp", 0, { aborts: 1 }))).toBe(false);
-  expect(clean(s("omp", 0, { compactions: 1 }))).toBe(false);
-  expect(clean(s("omp", 0, { toolErr: 1 }))).toBe(false);
-  expect(clean(s("omp", 0, { tools: 0, toolErr: 0 }))).toBe(true);
+test("smooth: abort, API error, compaction or 10%+ tool errors spoil a run", () => {
+  expect(smooth(s("omp", 0))).toBe(true);
+  expect(smooth(s("omp", 0, { aborts: 1 }))).toBe(false);
+  expect(smooth(s("omp", 0, { compactions: 1 }))).toBe(false);
+  expect(smooth(s("omp", 0, { toolErr: 1 }))).toBe(false);
+  expect(smooth(s("omp", 0, { tools: 0, toolErr: 0 }))).toBe(true);
 });
 
 test("heat: ends today, starts on a Monday, sub-agents don't count as sessions", () => {
@@ -50,16 +50,14 @@ test("summarize: tiles, streak through yesterday, filters by harness", () => {
   expect(r.step).toBe(DAY);
 });
 
-test("scorecard: 3+ sessions per harness x model; a winner only when intervals separate", () => {
+test("scorecard: 3+ sessions per harness x model, the most used first; nobody is called best for running smoothly", () => {
   const good = Array.from({ length: 40 }, (_, i) => s("omp", i % 5));
   const bad = Array.from({ length: 40 }, (_, i) => s("claude", i % 5, { aborts: 1, commits: 0 }));
-  const r = summarize([...good, ...bad, s("pi", 1), s("pi", 2)], { from: NOW - 30 * DAY, to: NOW, harnesses: new Set(["omp", "claude", "pi"]) });
-  expect(r.score.map((x) => x.h)).toEqual(["omp", "claude"]); // pi has only 2
-  expect(r.best?.h).toBe("omp");
-  expect(r.score[1].commit.p).toBe(0);
-  const close = summarize([s("omp", 1), s("omp", 2), s("omp", 3), s("claude", 1), s("claude", 2), s("claude", 3, { aborts: 1 })],
-    { from: NOW - 30 * DAY, to: NOW, harnesses: new Set(["omp", "claude"]) });
-  expect(close.best).toBeNull();
+  const r = summarize([...good, ...bad, s("claude", 1, { aborts: 1, commits: 0 }), s("pi", 1), s("pi", 2)], { from: NOW - 30 * DAY, to: NOW, harnesses: new Set(["omp", "claude", "pi"]) });
+  expect(r.score.map((x) => [x.h, x.n])).toEqual([["claude", 33], ["omp", 32]]); // today's start after NOW; pi has only 2
+  expect(r.score.map((x) => x.smooth.p)).toEqual([0, 1]);
+  expect(r).not.toHaveProperty("best");
+  expect(r.score[0].commit.p).toBe(0);
 });
 
 test("same repos: only repos two harnesses worked in", () => {
@@ -81,7 +79,7 @@ test("kindOf: the tool mix names the work", () => {
 test("cost per success counts failed runs' spend; kind filters the comparison", () => {
   const runs = [s("omp", 1, { cost: 2 }), s("omp", 2, { cost: 2 }), s("omp", 3, { cost: 2, aborts: 1 })];
   const r = summarize(runs, { from: NOW - 30 * DAY, to: NOW, harnesses: new Set(["omp"]) });
-  expect(r.score[0].cps).toBe(3); // $6 over 2 clean runs
+  expect(r.score[0].cps).toBe(3); // $6 over 2 smooth runs
   expect(r.score[0].loops).toBe(10);
   expect(r.kinds.chat).toBe(3);
   expect(summarize(runs, { from: NOW - 30 * DAY, to: NOW, harnesses: new Set(["omp"]), kind: "build" }).score).toEqual([]);
@@ -190,7 +188,7 @@ test("skillsOf: per skill, its sessions against the same harnesses' sessions wit
   expect(b.base.commitsMed).toBe(1);      // median of 0 and 2
   expect(b.base.perCommit).toBe(2);       // $4 over 2 commits
   expect(b.base.costMed).toBe(2);         // median of 1 and 3
-  expect(b.clean.p).toBe(0.5);
+  expect(b.smooth.p).toBe(0.5);
   expect(b.few).toBe(true);               // under 5 sessions: too few to tell
   const w = rows.find((r) => r.key === "writing-plans");
   expect(w.n).toBe(2);
@@ -215,9 +213,9 @@ test("skillsOf: by category merges a session's skills in one category once; harn
   expect(skillsOf(sessions, { from: 0, to: 5000, harnesses: new Set(["omp"]) }).rows.map((r) => r.key)).toEqual(["ponytail-review"]);
 });
 
-// Overview: what the spend got (commits, cost per commit), how it went (clean runs), each against the period before;
+// Overview: what the spend got (commits, cost per commit), how it went (smooth runs), each against the period before;
 // the period day by day; and where the spend went, by project.
-test("summarize: commits from top-level sessions, cost per commit from costed ones, clean share, vs the period before", () => {
+test("summarize: commits from top-level sessions, cost per commit from costed ones, smooth share, vs the period before", () => {
   const all = [
     s("claude", 1, { cost: 4, commits: 3, where: "app" }),
     s("claude", 1, { cost: 2, commits: 1, sub: true, where: "app" }), // a sub-agent: its commit is already its parent's
@@ -228,8 +226,8 @@ test("summarize: commits from top-level sessions, cost per commit from costed on
   const r = summarize(all, { from: startOfDay(NOW) - 6 * DAY, to: NOW, harnesses: new Set(["claude", "codex"]) });
   expect(r.tiles.commits).toBe(8);
   expect(r.tiles.perCommit).toBe(13 / 3);  // the Cost tile's $13 (sub-agent included) over the costed sessions' 3 commits
-  expect(r.tiles.clean).toBeCloseTo(2 / 3);
-  expect(r.tiles.cleanPrev).toBe(1);
+  expect(r.tiles.smooth).toBeCloseTo(2 / 3);
+  expect(r.tiles.smoothPrev).toBe(1);
   expect(r.tiles.costPrev).toBe(3);
   const day = r.buckets.find((b) => b.t === startOfDay(NOW - DAY));
   expect([day.sessions, day.cost, day.commits]).toEqual([{ claude: 1 }, { claude: 6 }, { claude: 3 }]); // the sub-agent's cost is the day's
@@ -253,13 +251,13 @@ test("summarize: compares with the period before only when the history covers it
   expect(summarize([s("omp", 1), s("claude", 30)], { from, to: NOW, harnesses: h }).tiles.before).toBe(true); // any harness's history
 });
 
-// Compare's radars: per harness and main model (10+ sessions), the clean-run rate in each kind of work it did 3+ times.
-test("strengthsOf: clean rate per kind for big enough pairs, best and weakest of the measured kinds", async () => {
+// Compare's radars: per harness and main model (10+ sessions), the smooth-run rate in each kind of work it did 3+ times.
+test("strengthsOf: smooth rate per kind for big enough pairs, best and weakest of the measured kinds", async () => {
   const { strengthsOf } = await import("./lib.js");
   const build = { tc: { edit: 8, read: 2, bash: 0, web: 0, agent: 0, other: 0 }, tools: 10 };
   const debug = { tc: { edit: 0, read: 3, bash: 7, web: 0, agent: 0, other: 0 }, tools: 10 };
   const sessions = [
-    ...Array.from({ length: 6 }, (_, i) => s("claude", 1, { ...build, aborts: i < 1 ? 1 : 0 })),  // build: 5 of 6 clean
+    ...Array.from({ length: 6 }, (_, i) => s("claude", 1, { ...build, aborts: i < 1 ? 1 : 0 })),  // build: 5 of 6 smooth
     ...Array.from({ length: 5 }, (_, i) => s("claude", 1, { ...debug, aborts: i < 2 ? 1 : 0 })),  // debug: 3 of 5
     s("claude", 1, { tc: { edit: 0, read: 6, bash: 0, web: 4, agent: 0, other: 0 }, tools: 10 }), // one research: too few
     ...Array.from({ length: 9 }, () => s("omp", 1, build)),                                        // 9 sessions: too few to draw
@@ -267,11 +265,11 @@ test("strengthsOf: clean rate per kind for big enough pairs, best and weakest of
   const [c, ...rest] = strengthsOf(sessions);
   expect(rest).toEqual([]);
   expect([c.h, c.model, c.n]).toEqual(["claude", "claude-m", 12]);
-  expect(c.kinds.build).toMatchObject({ n: 6, ok: 5, clean: 5 / 6 });
-  expect(c.kinds.build.lo).toBeLessThan(c.kinds.build.clean);      // the low end of its range ranks best and weakest
+  expect(c.kinds.build).toMatchObject({ n: 6, ok: 5, smooth: 5 / 6 });
+  expect(c.kinds.build.lo).toBeLessThan(c.kinds.build.smooth);      // the low end of its range ranks best and weakest
   expect(c.kinds.research.lo).toBe(null);
-  expect(c.kinds.debug).toMatchObject({ n: 5, ok: 3, clean: 0.6 });
-  expect(c.kinds.research).toMatchObject({ n: 1, clean: null }); // under 5: not measured
+  expect(c.kinds.debug).toMatchObject({ n: 5, ok: 3, smooth: 0.6 });
+  expect(c.kinds.research).toMatchObject({ n: 1, smooth: null }); // under 5: not measured
   expect([c.best, c.worst]).toEqual(["build", "debug"]);
   // best and weakest go by how sure the rate is (the low end of its interval), not the raw rate
   const few = strengthsOf([...Array.from({ length: 5 }, () => s("omp", 1, build)),

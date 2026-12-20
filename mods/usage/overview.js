@@ -15,8 +15,8 @@ export const overview = {
       ["Cost", x.costKnown ? usd(x.cost) : "–", !x.costKnown ? "no cost recorded" : `${usd(x.cost / x.days)} / day${n || !before || !x.costPrev ? "" : ` · ${vsBefore(x.cost, x.costPrev)}`}`, this.about(t, "cost", r)],
       // The `git commit`s agents ran, by session start (Output counts your git log by commit date).
       ["Agent commits", String(x.commits), x.perCommit == null ? "made by your agents" : `${usd(x.perCommit)} per commit`, this.about(t, "commits", r)],
-      ["Clean runs", pct(x.clean), n || !before || x.cleanPrev == null || x.clean == null ? "no abort, API error or compaction"
-        : `${x.clean >= x.cleanPrev ? "+" : ""}${Math.round((x.clean - x.cleanPrev) * 100)} pts on the period before`, this.about(t, "clean", r)],
+      ["Smooth runs", pct(x.smooth), n || !before || x.smoothPrev == null || x.smooth == null ? "no abort, API error or compaction"
+        : `${x.smooth >= x.smoothPrev ? "+" : ""}${Math.round((x.smooth - x.smoothPrev) * 100)} pts on the period before`, this.about(t, "smooth", r)],
     ]);
   },
 

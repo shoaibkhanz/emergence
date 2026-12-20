@@ -55,7 +55,7 @@ the same order, more slowly (about 0.5 s there).
 | You have a question, but the agent is busy | **⌘⇧S** opens a [side chat](#side-chats-s) that knows its conversation; the agent keeps working |
 | An agent's branch or PR is ready | **⌘⇧R** [reviews it](#git-r), with inline comments, beside the agent's terminal |
 | You want every agent's branch and worktree in one picture | The [Git log](#git-r) draws them in one tree, uncommitted work included |
-| You're choosing a harness, model or skill | **⌘⇧U** compares their [cost, commits and clean runs](#usage-u) on your own work |
+| You're choosing a harness, model or skill | **⌘⇧U** compares their [cost, commits and smooth runs](#usage-u) on your own work |
 | You're juggling tabs, agents and worktrees | **⌘E** [finds any of them](#jump-e) and shows what each agent is on; type "needs you" to see who's waiting |
 | Merged worktrees are piling up | **Clean up…** in the [sidebar](#sidebar) ticks them for you to delete |
 | Something is using a port | [Ports](#sidebar) shows what started it, which agent if it was one, and can stop it |
@@ -219,9 +219,9 @@ pay on a subscription.
 <table>
 <tr>
 <td width="50%"><img src="docs/images/usage-overview.png" alt="Usage overview"><br><b>Overview.</b> Sessions, cost, agent
-commits and clean runs against the period before; the period day by day; where the spend went, by project.</td>
+commits and smooth runs against the period before; the period day by day; where the spend went, by project.</td>
 <td width="50%"><img src="docs/images/usage-compare.png" alt="Usage compare"><br><b>Compare.</b> What each harness and
-model is best at, by kind of work; above it, clean-run rate, cost per clean run and commits per pair.</td>
+model runs most smoothly on, by kind of work; above it, smooth-run rate, cost per smooth run and commits per pair.</td>
 </tr>
 <tr>
 <td><img src="docs/images/usage-harnesses.png" alt="Usage harnesses"><br><b>Harnesses.</b> Tokens, models and effort
@@ -233,7 +233,7 @@ their cost.</td>
 <td><img src="docs/images/usage-rhythm.png" alt="Usage rhythm"><br><b>Rhythm.</b> When you work, agents at once, run
 lengths.</td>
 <td><img src="docs/images/usage-skills.png" alt="Usage skills"><br><b>Skills.</b> Each skill against the same
-harnesses' sessions without it: commits, cost per commit, median cost, clean runs; by harness and model.</td>
+harnesses' sessions without it: commits, cost per commit, median cost, smooth runs; by harness and model.</td>
 </tr>
 </table>
 

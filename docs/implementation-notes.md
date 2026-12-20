@@ -970,7 +970,7 @@ file opens or it closes).
 
 ## Usage's Overview and Compare tabs
 
-- **Overview:** tiles for sessions, cost (and per day), agent commits (and cost per commit) and clean runs, each
+- **Overview:** tiles for sessions, cost (and per day), agent commits (and cost per commit) and smooth runs, each
   against the period before only when the history covers it (`tiles.before`). "Day by day" (weeks past a month):
   stacked areas by harness of sessions, cost or commits, straight with a dot per day up to a month, smooth beyond,
   a day label under each point up to two weeks. The year's calendar, its cells growing to fill the card (11 to
@@ -978,11 +978,14 @@ file opens or it closes).
   spend went": the top four projects (scan.py's `where`: the repo's name, a removed worktree's repo, "temporary
   folder", "home folder") and the rest in one row, so it adds up to the Cost tile. "What the work was": all six
   kinds, and per harness its runs, cost per run and spend. "Where the tokens go", its legend on one row.
-- **Compare:** kind-of-work chips and Same repos only; a success-vs-cost scatter (log x, dot size = runs, 95%
-  interval line, each price under its own point); a model comparison table; the cost anatomy. "Strengths by kind
+- **Compare:** kind-of-work chips and Same repos only; a smooth-runs-vs-cost scatter (log x, dot size = runs, 95%
+  interval line, each price under its own point); a model comparison table, the most used first; the cost anatomy. "Smooth runs by kind
   of work" (`strengthsOf`): pairs with 10+ sessions, the six busiest. A grid of pairs by kind, each cell tinted by
-  its clean-run rate, the best per column outlined; then a radar per pair with each kind's numbers beside it, two
-  to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and best and weakest go by the low end of the rate's interval.
+  its smooth-run rate, the smoothest per column outlined; then a radar per pair with each kind's numbers beside it, two
+  to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and smoothest and roughest go by the low end of the rate's interval.
+- **A smooth run isn't a good one:** no abort, API error or compaction, under 10% failed tool calls. It was called
+  "Success" and picked a "best for you", which said more than it knows. Nothing ranks by it now; whether work was merged,
+  passed CI and held up is to come.
 
 ## The System popup
 

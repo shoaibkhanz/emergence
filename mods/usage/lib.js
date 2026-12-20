@@ -41,7 +41,7 @@ const whole = (s) => (s.all ? { ...s, ...s.all } : s);
 export const topModel = (s) => Object.entries(s.models ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "unknown";
 
 // A run that went smoothly: no abort, no API error, no compaction, under 10% failed tool calls.
-export const clean = (s) => !s.aborts && !s.apiErr && !s.compactions && (!s.tools || s.toolErr / s.tools < 0.1);
+export const smooth = (s) => !s.aborts && !s.apiErr && !s.compactions && (!s.tools || s.toolErr / s.tools < 0.1);
 
 // The kind of work, read off the run's mix of tool calls (no prompt is read).
 export const KINDS = [["build", "Build"], ["investigate", "Investigate"], ["debug", "Run & debug"], ["research", "Research"], ["orchestrate", "Orchestrate"], ["chat", "Chat"]];
@@ -54,7 +54,7 @@ export function kindOf(s) {
   return c.bash > c.read ? "debug" : "investigate";
 }
 
-// Compare's radars: each harness and main model with 10+ top-level sessions (the six busiest), its clean-run rate in
+// Compare's radars: each harness and main model with 10+ top-level sessions (the six busiest), its smooth-run rate in
 // each kind of work it did 5+ times (null under that: not measured), and its best and weakest measured kinds, ranked
 // by the low end of the rate's 95% interval so 5 of 5 doesn't beat 27 of 30.
 const RADAR_MIN = 10, KIND_MIN = 5;
@@ -65,11 +65,11 @@ export function strengthsOf(top) {
     const [h, model] = k.split("\u0000"), kinds = {};
     for (const [kind] of KINDS) {
       const x = g.filter((s) => kindOf(s) === kind);
-      const ok = x.filter(clean).length;
+      const ok = x.filter(smooth).length;
       const w = x.length >= KIND_MIN ? wilson(ok, x.length) : null;
-      kinds[kind] = { n: x.length, ok, clean: w ? ok / x.length : null, lo: w?.lo ?? null };
+      kinds[kind] = { n: x.length, ok, smooth: w ? ok / x.length : null, lo: w?.lo ?? null };
     }
-    const measured = KINDS.map(([kind]) => kind).filter((kind) => kinds[kind].clean != null)
+    const measured = KINDS.map(([kind]) => kind).filter((kind) => kinds[kind].smooth != null)
       .sort((a, b) => kinds[b].lo - kinds[a].lo || kinds[b].n - kinds[a].n);
     return { h, model, n: g.length, kinds, best: measured[0] ?? null, worst: measured.length > 1 ? measured.at(-1) : null };
   });
@@ -115,8 +115,8 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
     before: all.some((s) => s.start <= from - (to - from) + DAY),
     // What the spend got: the agents' `git commit`s (a session's count includes its sub-agents', so top-level only).
     commits: sum(top, (s) => s.commits), perCommit: perCommitOf(top, sum(ss, (s) => s.cost)),
-    clean: top.length ? top.filter(clean).length / top.length : null,
-    cleanPrev: wasTop.length ? wasTop.filter(clean).length / wasTop.length : null,
+    smooth: top.length ? top.filter(smooth).length / top.length : null,
+    smoothPrev: wasTop.length ? wasTop.filter(smooth).length / wasTop.length : null,
   };
   // Where tokens go (sub-agents included), and each harness' share of runs, tokens and recorded spend.
   const split = {};
@@ -186,14 +186,14 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   const groups = new Map();
   for (const s of pool) { const k = `${s.h}\u0000${topModel(s)}`; (groups.get(k) ?? groups.set(k, []).get(k)).push(s); }
   const score = [...groups].filter(([, g]) => g.length >= 3).map(([k, g]) => {
-    const [h, model] = k.split("\u0000"), known = g.filter((s) => s.commits != null), ok = g.filter(clean).length;
-    const full = g.map(whole), costed = full.filter((s) => s.cost != null), costedOk = costed.filter(clean).length, priced = costed.length >= 3;
+    const [h, model] = k.split("\u0000"), known = g.filter((s) => s.commits != null), ok = g.filter(smooth).length;
+    const full = g.map(whole), costed = full.filter((s) => s.cost != null), costedOk = costed.filter(smooth).length, priced = costed.length >= 3;
     const spend = sum(costed, (s) => s.cost), m = mixOf(full), tools = sum(g, (s) => s.tools);
     return {
       h, model, n: g.length,
-      clean: wilson(ok, g.length),
+      smooth: wilson(ok, g.length),
       commit: wilson(known.filter((s) => s.commits > 0).length, known.length),
-      // What one clean run costs you: all spend over the clean runs (failed runs are paid for too).
+      // What one smooth run costs you: all spend over the smooth runs (failed runs are paid for too).
       cps: priced && costedOk ? spend / costedOk : null,
       tps: ok ? sum(full, (s) => s.tok) / ok : null,
       loops: median(g.map((s) => s.tools ?? 0)),
@@ -207,11 +207,9 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
       perCommit: priced ? perCommitOf(full) : null,
       toolErr: tools ? sum(g, (s) => s.toolErr) / tools : null,
     };
-  }).sort((a, b) => b.clean.lo - a.clean.lo);
-  // A winner only when its whole interval clears the runner-up's.
-  const best = score.length > 1 && score[0].clean.lo > score[1].clean.hi ? score[0] : null;
+  }).sort((a, b) => b.n - a.n); // the most used first: a smooth run isn't a good one, so it ranks nobody
 
-  return { tiles, mix, split, step, buckets, spend, strengths: strengthsOf(top), models: modelRows, effort, punch, rhythm, kinds, score, best };
+  return { tiles, mix, split, step, buckets, spend, strengths: strengthsOf(top), models: modelRows, effort, punch, rhythm, kinds, score };
 }
 
 // What the work delivered in [from, to): your commits and lines, PRs, worktrees, per day or week, per repo.
@@ -299,7 +297,7 @@ export const FEW = 5; // fewer sessions than this: shown, but "too few to tell"
 
 // How a group of sessions did: median commits per session (the `git commit`s its agents ran), cost per commit (spend
 // over commits, where both are recorded), the median cost per session (one runaway session can't swing it), and the
-// clean-run rate with its Wilson interval.
+// smooth-run rate with its Wilson interval.
 function skillStats(sessions) {
   const g = sessions.map(whole), known = g.filter((s) => s.commits != null), costed = g.filter((s) => s.cost != null);
   return {
@@ -307,7 +305,7 @@ function skillStats(sessions) {
     commitsMed: median(known.map((s) => s.commits)),
     perCommit: perCommitOf(g),
     costMed: median(costed.map((s) => s.cost)),
-    clean: wilson(g.filter(clean).length, g.length),
+    smooth: wilson(g.filter(smooth).length, g.length),
   };
 }
 
