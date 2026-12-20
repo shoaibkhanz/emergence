@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf } from "./lib.js";
+import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf, lastedOf, untested } from "./lib.js";
 
 const NOW = new Date(2026, 10, 12, 15).getTime(); // Thu 12 Nov 2026, 15:00 local
 const s = (h, daysAgo, extra = {}) => ({
@@ -275,4 +275,55 @@ test("strengthsOf: smooth rate per kind for big enough pairs, best and weakest o
   const few = strengthsOf([...Array.from({ length: 5 }, () => s("omp", 1, build)),
     ...Array.from({ length: 30 }, (_, i) => s("omp", 1, { ...debug, aborts: i < 3 ? 1 : 0 }))])[0];
   expect([few.best, few.worst]).toEqual(["debug", "build"]); // 27/30 beats 5/5
+});
+
+// ---- did the work last ----
+const piece = (group, extra = {}) => ({ h: "omp", id: "a", repo: "/r", t: NOW, n: 1, group,
+  ...(["stayed", "alone", "replaced"].includes(group) ? { lines: 10, kept: group === "replaced" ? 2 : 9, again: [10, 9], near: null } : {}), ...extra });
+
+test("lasted: the three answers make the rate; everything else is counted beside it", () => {
+  const x = lastedOf([...Array(6).fill(piece("stayed")), ...Array(2).fill(piece("alone")), ...Array(2).fill(piece("replaced")),
+    piece("waiting"), piece("recent"), piece("not_on_main"), piece("no_lines"), piece("unknown"), piece("unknown"), piece("pending")]);
+  expect([x.tested, x.held, x.rate.p]).toEqual([10, 8, 0.8]);
+  expect([x.stayed, x.alone, x.replaced, x.waiting, x.recent, x.not_on_main, x.no_lines, x.unknown, x.pending]).toEqual([6, 2, 2, 1, 1, 1, 1, 2, 1]);
+  expect(x.kept).toBe(0.9); // the typical piece's share of lines still there
+});
+
+test("lasted: under 5 tested pieces there are counts and no rate", () => {
+  const x = lastedOf([piece("stayed"), piece("stayed"), piece("stayed"), piece("replaced")]);
+  expect([x.tested, x.held, x.rate, x.kept]).toEqual([4, 3, null, null]);
+  expect(lastedOf([]).tested).toBe(0);
+  expect(lastedOf(null)).toBeNull(); // not worked out yet, which isn't "none"
+});
+
+test("lasted: beside the older lines in the same files, each piece weighs the same, from 5 up", () => {
+  const near = (a, b) => piece("stayed", { near: [a, b] });
+  expect(lastedOf([near(1, 0.5), near(0.5, 1), near(0.5, 1), near(0.5, 1)]).near).toBeNull();
+  expect(lastedOf([near(1, 0.5), near(0.5, 1), near(0.5, 1), near(0.5, 1), near(0.5, 0.5), piece("alone")]).near).toEqual({ own: 0.6, older: 0.8, n: 5 });
+});
+
+test("summarize: work that lasted follows the period, the harnesses and the model", () => {
+  const all = [s("omp", 1, { id: "a" }), s("omp", 2, { id: "b" }), s("omp", 3, { id: "c" }), s("claude", 1, { id: "a" }), s("omp", 40, { id: "old" })];
+  const pieces = [...Array(5).fill(piece("stayed")), piece("replaced", { id: "b" }), piece("stayed", { h: "claude" }), piece("stayed", { id: "old" }), piece("stayed", { id: "gone" })];
+  const opts = { from: NOW - 7 * DAY, to: NOW + 1, harnesses: new Set(["omp", "claude"]) };
+  const r = summarize(all, { ...opts, pieces });
+  expect([r.lasted.tested, r.lasted.held]).toEqual([7, 6]);
+  expect([r.score[0].h, r.score[0].lasted.tested, r.score[0].lasted.held]).toEqual(["omp", 6, 5]);
+  expect(summarize(all, { ...opts, pieces, harnesses: new Set(["claude"]) }).lasted.tested).toBe(1);
+  expect(summarize(all, opts).lasted).toBeNull();
+});
+
+test("summarize: Same repos only leaves out what a session committed to a repo only one harness worked in", () => {
+  const all = [...["a", "b", "c"].map((id) => s("omp", 1, { id, repo: "/r" })), s("claude", 1, { id: "x", repo: "/r" })];
+  const pieces = [piece("stayed"), piece("replaced", { repo: "/only-omp" })];
+  const opts = { from: NOW - 7 * DAY, to: NOW + 1, harnesses: new Set(["omp", "claude"]), pieces };
+  expect(summarize(all, opts).score[0].lasted.tested).toBe(2);
+  expect(summarize(all, { ...opts, sameRepos: true }).score[0].lasted.tested).toBe(1);
+});
+
+test("lasted: with nothing tested, the reason is the real one", () => {
+  expect(untested(lastedOf([]))).toBe("No agent commits read yet in this period.");
+  expect(untested(lastedOf([piece("unknown"), piece("not_on_main")]))).toBe("Nothing to test in this period.");
+  expect(untested(lastedOf([piece("unknown"), piece("waiting")]))).toContain("change on 7 more days first");
+  expect(untested(lastedOf([piece("recent")]))).toContain("change on 7 more days first");
 });

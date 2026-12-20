@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { fitColumns, TABLES } from "./columns.js";
+import { columnsOf, fitColumns, TABLES } from "./columns.js";
 
 test("columns are left out, least useful first, until the names have room", () => {
   const cols = [["a", 100], ["b", 100], ["c", 50]];
@@ -28,5 +28,10 @@ test("every table fits its card at any width the panel can have, and shows a fig
 });
 
 test("wide panels keep every column", () => {
-  for (const { name, cols, edge } of Object.values(TABLES)) expect(fitColumns(760 - edge, name, cols).size).toBe(cols.length);
+  for (const { name, cols, edge } of Object.values(TABLES)) expect(fitColumns(800 - edge, name, cols).size).toBe(cols.length);
+});
+
+test("Compare's last column standing is whether the work held up, which its note is about", () => {
+  expect([...columnsOf("compare", 380)]).toEqual(["held"]);
+  expect([...columnsOf("compare", 450)]).toEqual(["held", "smooth"]);
 });

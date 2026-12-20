@@ -211,7 +211,8 @@ Wider panels show more at once. Changes and Git log are read-only and work witho
 ### Usage (⌘⇧U)
 
 Cost and output across omp, Claude Code, Codex, OpenCode and pi, from their local logs and your git history, for any
-period. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
+period. **Did the work last?** takes the agents' work that reached main and says how much is still there once its project
+has changed on 7 more days, whoever changed it; a week when nobody touched the project proves nothing. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
 its sessions compare with sessions without it, by harness, model and category. An **ⓘ** beside a
 figure says what it means and how it's worked out. Costs are at API prices: close to your bill on an API key, not what you
 pay on a subscription.
@@ -219,9 +220,9 @@ pay on a subscription.
 <table>
 <tr>
 <td width="50%"><img src="docs/images/usage-overview.png" alt="Usage overview"><br><b>Overview.</b> Sessions, cost, agent
-commits and smooth runs against the period before; the period day by day; where the spend went, by project.</td>
+commits and smooth runs against the period before; the work that lasted; the period day by day; where the spend went, by project.</td>
 <td width="50%"><img src="docs/images/usage-compare.png" alt="Usage compare"><br><b>Compare.</b> What each harness and
-model runs most smoothly on, by kind of work; above it, smooth-run rate, cost per smooth run and commits per pair.</td>
+model runs most smoothly on, by kind of work; above it, smooth-run rate, work that held up, cost per smooth run and commits per pair.</td>
 </tr>
 <tr>
 <td><img src="docs/images/usage-harnesses.png" alt="Usage harnesses"><br><b>Harnesses.</b> Tokens, models and effort
@@ -400,7 +401,8 @@ What it reads, and what it writes:
 - **Usage** reads session logs for counts, models, timestamps and, for `git commit` and `gh pr create` calls only,
   the command's message and output (keeping the commit's subject, SHA, branch, folder and PR links), never prompts,
   and caches them in Herdr's `data/usage/`. It runs local `git log` in the folders agents committed in
-  (`git cat-file` in a removed worktree's repo), and remembers each folder's repo there.
+  (`git cat-file` in a removed worktree's repo), and remembers each folder's repo there. For work that lasted it reads
+  those repos' history and who wrote each line (`git blame`), keeping line counts and commit SHAs, never code.
 - **Status bar** context reads the last 4 MB of the focused agent's session, two keys of `~/.claude/settings.json`,
   Claude Code's model catalog cache, and omp's `config.yml` and `models.db`, keeping numbers and model names only.
 - **Side chats** copy the conversation to Herdr's `data/side/chats/` (the last 20) for Claude Code, pi and omp, and
@@ -496,7 +498,7 @@ worktree of the previewed branch again (`git worktree add`). Never use an older 
 
 ```sh
 herdr-app check ~/.config/herdr-app/mods/<name>   # load and render once
-(cd mods && bun test)                              # every mod; also python3 mods/usage/test_scan.py,
+(cd mods && bun test)                              # every mod; also python3 mods/usage/test_scan.py, test_outcomes.py,
                                                   # python3 mods/agent-graph/test_subagents.py, python3 mods/side/test_side.py,
                                                   # python3 skills/herdr-excalidraw/test_dot2excalidraw.py
 bash install.test.sh                              # the installer and updater, in throwaway homes

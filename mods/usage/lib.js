@@ -43,6 +43,25 @@ export const topModel = (s) => Object.entries(s.models ?? {}).sort((a, b) => b[1
 // A run that went smoothly: no abort, no API error, no compaction, under 10% failed tool calls.
 export const smooth = (s) => !s.aborts && !s.apiErr && !s.compactions && (!s.tools || s.toolErr / s.tools < 0.1);
 
+// What became of the work (outcomes.py's pieces: what one session committed to one repo without a day's gap). Held up:
+// tested, and at least half its lines are still there. Null until it has been worked out, which isn't the same as none.
+export function lastedOf(pieces) {
+  if (!pieces) return null;
+  const n = Object.fromEntries(["stayed", "alone", "replaced", "waiting", "recent", "not_on_main", "no_lines", "unknown", "pending"].map((g) => [g, 0]));
+  for (const p of pieces) if (p.group in n) n[p.group]++;
+  const held = n.stayed + n.alone, tested = held + n.replaced, enough = tested >= FEW;
+  const near = pieces.map((p) => p.near).filter(Boolean);
+  return { ...n, held, tested, rate: enough ? wilson(held, tested) : null,
+    kept: enough ? median(pieces.filter((p) => p.lines && p.kept != null).map((p) => p.kept / p.lines)) : null,
+    near: near.length >= FEW ? { own: sum(near, (x) => x[0]) / near.length, older: sum(near, (x) => x[1]) / near.length, n: near.length } : null };
+}
+
+// Why nothing is tested yet, when nothing is.
+export function untested(x) {
+  if (x.waiting + x.recent + x.pending) return "Nothing tested yet in this period: a project has to change on 7 more days first. Try a longer one.";
+  return x.not_on_main + x.no_lines + x.unknown ? "Nothing to test in this period." : "No agent commits read yet in this period.";
+}
+
 // The kind of work, read off the run's mix of tool calls (no prompt is read).
 export const KINDS = [["build", "Build"], ["investigate", "Investigate"], ["debug", "Run & debug"], ["research", "Research"], ["orchestrate", "Orchestrate"], ["chat", "Chat"]];
 export function kindOf(s) {
@@ -93,9 +112,12 @@ export function heat(sessions, { weeks, metric, now = Date.now() }) {
 
 // Everything else the panel draws, for sessions started in [from, to) by the chosen harnesses (and, with a
 // selection, only those `keep(start)` accepts; `days` is then how many days it covers).
-export function summarize(all, { from, to, harnesses, sameRepos = false, kind = null, keep = () => true, days: n = null }) {
+export function summarize(all, { from, to, harnesses, sameRepos = false, kind = null, keep = () => true, days: n = null, pieces = null }) {
   const pick = (a, b) => all.filter((s) => s.start >= a && s.start < b && harnesses.has(s.h) && keep(s.start));
   const ss = pick(from, to), top = ss.filter((s) => !s.sub);
+  const by = new Map();
+  for (const p of pieces ?? []) { const k = `${p.h}\u0000${p.id}`; (by.get(k) ?? by.set(k, []).get(k)).push(p); }
+  const lasting = (g, repos = null) => lastedOf(pieces && g.flatMap((s) => by.get(`${s.h}\u0000${s.id}`) ?? []).filter((p) => !repos || repos.has(p.repo)));
   const days = n ?? Math.max(1, Math.round((startOfDay(to - 1) - startOfDay(from)) / DAY) + 1);
 
   // Tiles. Active days and the streak count top-level sessions; the streak may end yesterday.
@@ -177,11 +199,12 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   // two or more harnesses worked in, so a harness isn't judged on easier work than another.
   const kinds = {};
   for (const s of top) kinds[kindOf(s)] = (kinds[kindOf(s)] ?? 0) + 1;
-  let pool = kind ? top.filter((s) => kindOf(s) === kind) : top;
+  let pool = kind ? top.filter((s) => kindOf(s) === kind) : top, shared = null; // the repos, when only the same ones count
   if (sameRepos) {
     const hs = new Map();
     for (const s of pool) if (s.repo) (hs.get(s.repo) ?? hs.set(s.repo, new Set()).get(s.repo)).add(s.h);
-    pool = pool.filter((s) => s.repo && hs.get(s.repo).size > 1);
+    shared = new Set([...hs].filter(([, h]) => h.size > 1).map(([repo]) => repo));
+    pool = pool.filter((s) => shared.has(s.repo));
   }
   const groups = new Map();
   for (const s of pool) { const k = `${s.h}\u0000${topModel(s)}`; (groups.get(k) ?? groups.set(k, []).get(k)).push(s); }
@@ -192,6 +215,7 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
     return {
       h, model, n: g.length,
       smooth: wilson(ok, g.length),
+      lasted: lasting(g, shared), // a session can commit outside its own repo
       commit: wilson(known.filter((s) => s.commits > 0).length, known.length),
       // What one smooth run costs you: all spend over the smooth runs (failed runs are paid for too).
       cps: priced && costedOk ? spend / costedOk : null,
@@ -209,7 +233,7 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
     };
   }).sort((a, b) => b.n - a.n); // the most used first: a smooth run isn't a good one, so it ranks nobody
 
-  return { tiles, mix, split, step, buckets, spend, strengths: strengthsOf(top), models: modelRows, effort, punch, rhythm, kinds, score };
+  return { tiles, lasted: lasting(top), mix, split, step, buckets, spend, strengths: strengthsOf(top), models: modelRows, effort, punch, rhythm, kinds, score };
 }
 
 // What the work delivered in [from, to): your commits and lines, PRs, worktrees, per day or week, per repo.

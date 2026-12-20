@@ -15,6 +15,8 @@ import { harnesses } from "./harnesses.js";
 import { rhythm } from "./rhythm.js";
 import { outputTab } from "./output.js";
 import { compare } from "./compare.js";
+import { lasted } from "./lasted.js";
+import { keepOutcomes } from "./outcomes.js";
 import { skills } from "./skills.js";
 import { windowSize, zoom } from "./window-fit.js";
 
@@ -47,6 +49,12 @@ function startScan(quick) {
   }).finally(() => { scanned = Date.now(); inflight = null; });
   return { sessions, done };
 }
+// What became of the agents' work: asked after a scan, beside the next ones.
+const work = keepOutcomes(async () => {
+  const r = await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 600000 });
+  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `outcomes.py exited ${r.code}`);
+  return JSON.parse(r.stdout).pieces;
+});
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 
 export default class Usage extends View {
@@ -156,6 +164,9 @@ export default class Usage extends View {
         await job.done;
       } catch (e) { this.error = String(e?.message ?? e ?? "The scan stopped before it finished. Rescan (↻) to try again."); }
       this.busy = false;
+      cx.notify();
+      if (this.error) return;
+      await work.ask(quick);
       cx.notify();
     });
   }
@@ -268,13 +279,14 @@ export default class Usage extends View {
     // The sums run after this frame: Herdr interrupts a render after ~100 ms, and a heavy year of sessions takes
     // longer than that (async work has no limit). Until they land, the last ones show. r0 and o0 are the whole
     // period, for the chart something was picked on; r and o are what's picked (the same, with nothing picked).
-    if (this.memoKey !== key || this.memoOut !== output) {
+    if (this.memoKey !== key || this.memoOut !== output || this.memoPieces !== work.pieces) {
       this.memoKey = key;
+      const was = (this.memoPieces = work.pieces);
       const out = (this.memoOut = output);
       cx.spawn(async (cx) => {
         await cx.sleep(0);
-        if (this.memoKey !== key || this.memoOut !== out) return; // superseded
-        const base = { harnesses: on, sameRepos: this.same, kind: this.kind };
+        if (this.memoKey !== key || this.memoOut !== out || this.memoPieces !== was) return; // superseded
+        const base = { harnesses: on, sameRepos: this.same, kind: this.kind, pieces: was };
         const r0 = summarize(sessions, { ...base, from: p.from, to: p.to }), r = sel ? summarize(sessions, { ...base, ...win, keep }) : r0;
         const o0 = out && outputOf(out, { from: p.from, to: p.to, step: r0.step }), o = sel ? out && outputOf(out, { from: win.from, to: win.to, step: r.step, keep }) : o0;
         const slots = sel?.kind === "slots";
@@ -301,7 +313,7 @@ export default class Usage extends View {
             .child(v_flex().flex_1().min_w(0).gap(12).child(this.parallel(t, r0, r)).child(lengths).child(days))
           : v_flex().gap(12).child(this.punch(t, r0, r)).child(this.parallel(t, r0, r)).child(lengths).child(days)];
       })() : [empty])
-      : [this.tiles(t, r), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
+      : [this.tiles(t, r), ...(r.tiles.sessions ? [this.lastedCard(t, r, work.error)] : []), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
         ...(r.tiles.sessions ? [this.pair(this.spendCard(t, r), this.workCard(t, r)), this.tokensCard(t, r)]
         : this.sel ? [div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${this.selLabel()}. Clear it (✕, top right) to see ${p.label}.`)] : [])];
     return root.child(v_flex().id("usage-body").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar().children(view));
@@ -309,4 +321,4 @@ export default class Usage extends View {
 }
 
 // The views' methods live beside this file, one file per tab (plus the shared widgets); each keeps using `this`.
-Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, skills);
+Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, lasted, skills);
