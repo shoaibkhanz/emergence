@@ -73,15 +73,13 @@ export const compare = {
         .when(wide, (el) => el.child(this.ci(t, x.commit, t.accent)))));
     const verdict = !rows.length ? "Not enough runs here yet: a harness × model needs 3 or more." : r.best ? null
       : "No clear winner yet: the intervals overlap, so the gaps could be chance.";
-    const notes = "Success: share of clean runs (no abort, API error or context compaction; under 10% failed tool calls), with its 95% interval. Cost / clean run: all recorded spend, failed runs included, over the clean runs (API prices; Codex records none, so tokens stand in). Tool loops: median tool calls per run. Kind of work comes from each run's mix of tools. Main model: most tokens in the run.";
     return v_flex().gap(12)
       .child(kinds)
       .child(this.card(t, "Success against cost", div().text_size(11).text_color(t.dim).child(`↖ better and cheaper · across: ${byCost ? "cost of one clean run" : "tokens per clean run"}, log scale`), v_flex().gap(8)
         .child(chart ?? div().text_center().text_size(12).text_color(t.dim).child("Nothing to plot: no harness × model has 3 runs here."))
         .when(Boolean(readout), (el) => el.child(readout))))
       .child(this.card(t, "Model comparison", null, v_flex().gap(10).child(table)
-        .when(Boolean(verdict), (el) => el.child(div().text_size(12).text_color(t.muted).child(verdict)))
-        .child(div().text_size(11).text_color(t.dim).child(notes))))
+        .when(Boolean(verdict), (el) => el.child(div().text_size(12).text_color(t.muted).child(verdict))), this.about(t, "models", r)))
       .when(rows.length > 0, (el) => el.child(this.anatomy(t, r)));
   },
 
@@ -173,8 +171,7 @@ export const compare = {
         .child(div().w(72).flex_none().text_size(12).child(usd(x.per1M)))
         .child(div().w(72).flex_none().text_size(12).child(usd(x.per1kOut, 3)))
         .when(wide, (el) => el.child(div().w(72).flex_none().text_size(12).child(x.readPerOut == null ? "–" : `${Math.round(x.readPerOut)} : 1`)).child(div().w(72).flex_none().text_size(12).child(usd(x.perCommit))))))
-      .child(h_flex().pt(6).gap(12).items_center().children(MIX.map(([, label, ink]) => h_flex().gap(5).items_center().text_size(11).text_color(t.muted).child(div().size(10).rounded(2).bg(ink)).child(label))))
-      .child(div().text_size(11).text_color(t.dim).child("At API prices: close to the bill on an API key, what the same tokens would have cost on a subscription. $ / 1M tok: recorded spend over all tokens, cache discounts included. $ / 1K out: spend per thousand output tokens, the text and code delivered. Read : write: context tokens read (fresh, cache write, cache read) per token written. $ / commit: spend over the commits made. Sub-agents count in every column. Codex records no cost, so its $ columns stay empty.")));
+      .child(h_flex().pt(6).gap(12).items_center().children(MIX.map(([, label, ink]) => h_flex().gap(5).items_center().text_size(11).text_color(t.muted).child(div().size(10).rounded(2).bg(ink)).child(label)))), this.about(t, "anatomy", r));
   },
   // The interval as a bar: the 95% range shaded, the observed rate as a tick.
   ci(t, w, color) {

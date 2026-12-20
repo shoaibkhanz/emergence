@@ -1,0 +1,81 @@
+// What Usage's ⓘ cards say (shared/info-dot.js draws them): each figure's meaning, its sum, the sum with this period's
+// figures, and its source. `r` is summarize()'s answer, `o` outputOf()'s. Change a sum in lib.js and its card changes here.
+import { short, pct, usd } from "./format.js";
+import { FEW } from "./lib.js";
+
+// Every recorded cost is tokens × API price, whoever pays and however: so each card that shows money says what that is
+// for both.
+const PAID = "At API prices: close to your bill on an API key (agreed discounts aren't in it). On a subscription you don't pay this; it's what the same tokens would have cost.";
+
+export const INFO = {
+  sessions: (r) => ({
+    title: "Sessions",
+    means: "Conversations with an agent that started in this period. A sub-agent's work belongs to its session, so it isn't counted again.",
+    formula: "Session logs started in the period",
+    now: `${r.tiles.sessions} in ${r.tiles.days} day${r.tiles.days === 1 ? "" : "s"}`,
+    notes: ["From the logs omp, Claude Code, Codex, OpenCode and pi keep on this Mac."],
+  }),
+  cost: (r) => ({
+    title: "Cost",
+    means: "What the tokens of these sessions come to, sub-agents included, as each tool recorded it.",
+    formula: ["Tokens of each kind × the model's API price", "Per day = cost ÷ days in the period"],
+    now: r.tiles.costKnown ? `${usd(r.tiles.cost)} ÷ ${r.tiles.days} = ${usd(r.tiles.cost / r.tiles.days)} a day` : null,
+    notes: [PAID, "Claude Code writes its total when a session ends, so one still running isn't in yet. Codex records no cost, and OpenCode often none, so those add nothing."],
+  }),
+  commits: (r) => ({
+    title: "Agent commits",
+    means: "The git commit commands your agents and their sub-agents ran in these sessions.",
+    formula: "Per commit = cost ÷ commits, where a cost is recorded",
+    now: r.tiles.perCommit == null ? null : `${usd(r.tiles.cost)} ÷ ${Math.round(r.tiles.cost / r.tiles.perCommit)} = ${usd(r.tiles.perCommit)}`,
+    notes: ["Output counts the commits in your Git history instead, yours included, so the two differ."],
+  }),
+  clean: (r) => ({
+    title: "Clean runs",
+    means: "Sessions that went smoothly: nothing stopped them, and few of their tool calls failed. It says nothing about the quality of the work.",
+    formula: ["Clean = not interrupted, no API error, no compaction, under 10% of tool calls failed", "Share = clean ÷ sessions"],
+    now: r.tiles.clean == null ? null : `${Math.round(r.tiles.clean * r.tiles.sessions)} ÷ ${r.tiles.sessions} = ${pct(r.tiles.clean)}`,
+    notes: [],
+  }),
+  tokens: (r) => ({
+    title: "Where the tokens go",
+    means: "Every token read and written. An agent reads its whole conversation again at each step, so most of them are cache reads.",
+    formula: ["Total = fresh input + cache write + cache read + output", "From cache = cache read ÷ everything read"],
+    now: r.tiles.cacheShare == null ? null : `${short(r.mix.tcr)} ÷ ${short(r.mix.tin + r.mix.tcw + r.mix.tcr)} = ${pct(r.tiles.cacheShare)}`,
+    notes: ["Fresh input is paid in full, a cache read a small part of that, a cache write 1.25 times it, or 2 times if kept an hour."],
+  }),
+  models: () => ({
+    title: "Model comparison",
+    means: "How each tool and model did on your own work, from pairs with 3 or more runs.",
+    formula: ["Success = clean runs ÷ runs", "Cost / clean run = all spend ÷ clean runs", "Tool loops = median tool calls in a run"],
+    notes: ["The bar is the range the true rate likely lies in (95%): few runs, a wide bar. Overlapping bars may be chance.",
+      "Failed runs and sub-agents count in the spend, at API prices. Only runs with a recorded cost are in it: for a pair with none, as Codex's, tokens stand in.",
+      "Clean: not interrupted, no API error, no compaction, under 10% of tool calls failed. A run's model is the one with most tokens."],
+  }),
+  anatomy: () => ({
+    title: "Cost anatomy",
+    means: "Why one tool or model costs more than another. Sub-agents count in every column.",
+    formula: ["$ / 1M tok = spend ÷ all tokens", "$ / 1K out = spend ÷ tokens written", "Read : write = tokens read ÷ tokens written", "$ / commit = spend ÷ commits"],
+    notes: [PAID, "Only sessions with a recorded cost count: Codex has none, so its $ columns stay empty, and OpenCode often has none."],
+  }),
+  skills: () => ({
+    title: "Which skills do well",
+    means: "Sessions that used a skill against the same tools' sessions that didn't. A link between the two, not proof the skill did it.",
+    formula: ["Commits and cost = median per session", "Cost per commit = spend ÷ commits", "Clean runs = clean ÷ sessions"],
+    notes: [`Fewer than ${FEW} sessions are dimmed: too few to tell. A session that used several skills counts for each.`,
+      "Sub-agents' commits and cost are in their session's. Costs are at API prices; Codex records none, OpenCode often none."],
+  }),
+  delivery: (r, o) => ({
+    title: "What delivery cost",
+    means: "What your agents' tokens came to, for each piece of work in your Git history over the same days.",
+    formula: "Cost ÷ your commits, merged PRs or changed lines",
+    now: r.tiles.costKnown && o.commits ? `${usd(r.tiles.cost)} ÷ ${o.commits} commits = ${usd(r.tiles.cost / o.commits)}` : null,
+    notes: [PAID, "Commits you made without an agent count too, so a low figure can mean you did more of the work."],
+  }),
+  parallel: (r) => ({
+    title: "Agents at once",
+    means: "The most sessions open at the same moment, for each day.",
+    formula: ["Peak = the busiest day", "Typical = the median of the days with work"],
+    now: `peak ${r.rhythm.peakParallel}, typical ${r.rhythm.typicalParallel}`,
+    notes: ["A session counts from its first line to its last, for 8 hours at most, as a resumed one can span days. Sub-agents aren't counted."],
+  }),
+};

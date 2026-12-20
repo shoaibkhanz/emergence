@@ -2,6 +2,8 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { HARNESS, MIX } from "./format.js";
+import { infoDot } from "./info-dot.js"; // shared/info-dot.js
+import { INFO } from "./metric-info.js";
 
 export const widgets = {
   icon(t, h, size) {
@@ -16,16 +18,24 @@ export const widgets = {
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { pick(v); cx.notify(); }).child(label)));
   },
 
-  card(t, title, right, body) {
+  // The ⓘ of one of metric-info.js's cards, with this period's figures in it; one is open at a time.
+  about(t, id, ...figures) {
+    return infoDot(t, { mod: "usage", id, info: INFO[id](...figures), open: this.info === id, onOpen: (open, cx) => { this.info = open ? id : null; cx.notify(); } });
+  },
+
+  // A card: its title (with an ⓘ from about()), what sits at the right of it, the body.
+  card(t, title, right, body, about = null) {
     return v_flex().flex_none().p(14).gap(12).rounded(10).border(1).border_color(t.border).bg(t.surface)
-      .child(h_flex().h(24).gap(8).items_center().child(div().flex_1().text_size(13).font_semibold().child(title)).when(Boolean(right), (el) => el.child(right)))
+      .child(h_flex().h(24).gap(8).items_center().child(div().flex_none().text_size(13).font_semibold().child(title))
+        .when(Boolean(about), (el) => el.child(div().flex_none().ml(-4).child(about))).child(div().flex_1())
+        .when(Boolean(right), (el) => el.child(div().min_w(0).truncate().child(right)))) // a narrow panel cuts this, never the title
       .child(body);
   },
 
-  // Four headline tiles: [label, value, sub] each; one row where there's room, two otherwise.
+  // Four headline tiles: [label, value, sub, an ⓘ from about() or none] each; one row where there's room, two otherwise.
   tileRow(t, specs) {
-    const tile = ([label, value, sub]) => v_flex().flex_1().min_w(0).p(12).gap(4).rounded(10).border(1).border_color(t.border).bg(t.surface)
-      .child(div().text_size(11).text_color(t.dim).child(label)).child(div().text_size(15).font_semibold().child(value)).child(div().truncate().text_size(11).text_color(t.dim).child(sub));
+    const tile = ([label, value, sub, about]) => v_flex().flex_1().min_w(0).p(12).gap(4).rounded(10).border(1).border_color(t.border).bg(t.surface)
+      .child(h_flex().h(20).gap(2).items_center().child(div().text_size(11).text_color(t.dim).child(label)).when(Boolean(about), (el) => el.child(about))).child(div().text_size(15).font_semibold().child(value)).child(div().truncate().text_size(11).text_color(t.dim).child(sub));
     const cols = this.width >= 640 ? 4 : 2;
     return v_flex().flex_none().gap(8).children(Array.from({ length: specs.length / cols }, (_, i) => h_flex().gap(8).children(specs.slice(i * cols, i * cols + cols).map(tile))));
   },

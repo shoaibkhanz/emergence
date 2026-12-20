@@ -11,12 +11,12 @@ export const overview = {
     const vsBefore = (a, b) => `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}% vs before`;
     const x = r.tiles, before = x.before && x.prev > 0, n = this.sel?.kind === "days" ? this.sel.keys.size : 0;
     return this.tileRow(t, [
-      ["Sessions", String(x.sessions), n ? `on ${n} picked day${n === 1 ? "" : "s"}` : !before ? (x.before ? "none in the period before" : "your history starts in this period") : vsBefore(x.sessions, x.prev)],
-      ["Cost", x.costKnown ? usd(x.cost) : "–", !x.costKnown ? "no cost recorded" : `${usd(x.cost / x.days)} / day${n || !before || !x.costPrev ? "" : ` · ${vsBefore(x.cost, x.costPrev)}`}`],
+      ["Sessions", String(x.sessions), n ? `on ${n} picked day${n === 1 ? "" : "s"}` : !before ? (x.before ? "none in the period before" : "your history starts in this period") : vsBefore(x.sessions, x.prev), this.about(t, "sessions", r)],
+      ["Cost", x.costKnown ? usd(x.cost) : "–", !x.costKnown ? "no cost recorded" : `${usd(x.cost / x.days)} / day${n || !before || !x.costPrev ? "" : ` · ${vsBefore(x.cost, x.costPrev)}`}`, this.about(t, "cost", r)],
       // The `git commit`s agents ran, by session start (Output counts your git log by commit date).
-      ["Agent commits", String(x.commits), x.perCommit == null ? "made by your agents" : `${usd(x.perCommit)} per commit`],
+      ["Agent commits", String(x.commits), x.perCommit == null ? "made by your agents" : `${usd(x.perCommit)} per commit`, this.about(t, "commits", r)],
       ["Clean runs", pct(x.clean), n || !before || x.cleanPrev == null || x.clean == null ? "no abort, API error or compaction"
-        : `${x.clean >= x.cleanPrev ? "+" : ""}${Math.round((x.clean - x.cleanPrev) * 100)} pts on the period before`],
+        : `${x.clean >= x.cleanPrev ? "+" : ""}${Math.round((x.clean - x.cleanPrev) * 100)} pts on the period before`, this.about(t, "clean", r)],
     ]);
   },
 
@@ -88,7 +88,7 @@ export const overview = {
       .child(h_flex().flex_wrap().gap_x(24).gap_y(6).children(MIX.map(([k, label, ink]) => h_flex().gap(6).items_center().text_size(12)
         .child(div().size(10).rounded(2).bg(ink)).child(label)
         .child(div().text_color(t.muted).child(short(m[k]))).child(div().text_size(11).text_color(t.dim).child(tot ? share(m[k] / tot) : "–")))))
-      .child(div().text_size(12).text_color(t.muted).child(m.tout ? `For every token written, agents read ${Math.round(read / m.tout)} of context; ${pct(r.tiles.cacheShare)} of it came from cache.` : "No token split recorded.")));
+      .child(div().text_size(12).text_color(t.muted).child(m.tout ? `For every token written, agents read ${Math.round(read / m.tout)} of context; ${pct(r.tiles.cacheShare)} of it came from cache.` : "No token split recorded.")), this.about(t, "tokens", r));
   },
 
   // The period, day by day (weeks past a month), by harness: sessions, spend or agent commits.

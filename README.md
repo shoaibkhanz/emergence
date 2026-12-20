@@ -212,7 +212,9 @@ Wider panels show more at once. Changes and Git log are read-only and work witho
 
 Cost and output across omp, Claude Code, Codex, OpenCode and pi, from their local logs and your git history, for any
 period. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
-its sessions compare with sessions without it, by harness, model and category.
+its sessions compare with sessions without it, by harness, model and category. An **ⓘ** beside a
+figure says what it means and how it's worked out. Costs are at API prices: close to your bill on an API key, not what you
+pay on a subscription.
 
 <table>
 <tr>
