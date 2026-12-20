@@ -1,5 +1,5 @@
 // What the System and Context windows' ⓘ cards say (shared/info-dot.js draws them): each figure's meaning, its sum, the
-// sum with the figures on screen, and its source. Change a sum in lib.js or context.py and its card changes here.
+// sum with the figures on screen (the parts alone where rounded ones could miss the total), and its source. Change a sum in lib.js or context.py and its card changes here.
 import { fmtBytes, fmtDisk } from "./lib.js";
 import { kTok } from "./ctx-meter.js";
 
@@ -28,7 +28,7 @@ export const diskInfo = (d) => ({
   title: "Disk",
   means: "Space left on the disk that holds your home folder.",
   formula: "Used = size − free",
-  now: d ? `${fmtDisk((d.size - d.free) * 1024)} = ${fmtDisk(d.size * 1024)} − ${fmtDisk(d.free * 1024)}` : null,
+  now: d ? `${fmtDisk(d.size * 1024)} − ${fmtDisk(d.free * 1024)}` : null,
   notes: ["1 GB is a thousand million bytes here, as in Finder. Finder may say more is available: it counts what macOS could clear by itself.",
     "A worktree's size is the space its files take, ones git ignores and worktrees kept inside it included.",
     "From df and du."],
