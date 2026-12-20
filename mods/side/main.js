@@ -13,8 +13,9 @@
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { holdKeyboard, dialogButton, DIALOG } from "./dialog.js";
 import { exec, hc, run, theme, props, nextCommand, focused, panes, agents, terminals, spaces, knownAgents, notify,
-  openOverlay, closeOverlay, appHome, home, layout, shared, setShared } from "herdr";
+  openOverlay, appHome, home, layout, shared, setShared } from "herdr";
 import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, BANNER, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
 import { slotView, show as showSlot } from "./slots.js";
 import { holder } from "./keyboard.js";
@@ -230,7 +231,7 @@ export default class Side extends View {
   // ---- which harnesses (first use, or side.harnesses) ----
   initChooser(cx) {
     this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.dialog = holdKeyboard(cx, () => this.handle.focus());
     this.picked = { ...(choices() ?? {}) };
     this.known = null;
     cx.spawn(async (cx) => {
@@ -239,13 +240,14 @@ export default class Side extends View {
     });
   }
 
-  done(save) {
-    const p = props();
-    if (save) {
-      setShared("side.harnesses", withoutStale(this.picked, SUPPORTED)); // only what was flipped: a harness never switched stays on
-      if (p.then === "chat") setShared("side.retry", { at: Date.now() });
-    }
-    closeOverlay(p.overlay);
+  // Herdr's hook, on every close. Only the chooser has a dialog.
+  async close() { this.dialog?.closed(); }
+
+  done() {
+    const chat = props().then === "chat"; // the press that opened this starts now, and its chat takes the keyboard
+    setShared("side.harnesses", withoutStale(this.picked, SUPPORTED)); // only what was flipped: a harness never switched stays on
+    if (chat) setShared("side.retry", { at: Date.now() });
+    this.dialog.dismiss(chat);
   }
 
   renderChooser(t) {
@@ -257,19 +259,18 @@ export default class Side extends View {
         .when(can, (el) => el.cursor_pointer().on_click((_e, cx) => { this.picked = { ...this.picked, [h]: !on }; cx.notify(); }))
         .child(div().flex_1().text_color(can ? t.foreground : t.dim).child(NAMES[h]))
         .child(why ? div().text_size(12).text_color(t.dim).child(why)
-          : div().w(30).h(18).rounded(9).p(2).bg(on ? t.solid : t.input).child(div().size(14).rounded(7).bg(on ? t.solid_foreground : t.dim)
-            .when(on, (el) => el.ml(12))));
+          : h_flex().w(36).h(20).p(2).flex_none().items_center().rounded(10).border_1() // Emergence settings' switch
+            .map((el) => on ? el.bg(t.accent).border_color(t.accent).justify_end() : el.bg(t.raised).border_color(t.input))
+            .child(div().size(14).rounded(7).bg(on ? t.accent_foreground : t.muted)));
     };
     return v_flex().id("side-harnesses").track_focus(this.handle)
-      .on_key_down((e, cx) => { if (e.key === "enter") { this.done(true); cx.stop_propagation(); } })
-      .size_full().p(24).gap(16).rounded(10).bg(t.popover).text_size(13)
-      .child(h_flex().h(22).items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Side sessions"))
-        .child(div().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).child("Esc")))
+      .on_key_down((e, cx) => { if (e.key === "enter") { this.done(); cx.stop_propagation(); } })
+      .size_full().p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
+      .child(h_flex().h(DIALOG.title).items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Side sessions"))
+        .child(this.dialog.escChip(t)))
       .child(div().text_color(t.muted).child("Open a copy of an agent's conversation beside it. Choose the harnesses it works for."))
       .child(v_flex().gap(6).children(Object.keys(NAMES).map(row)))
-      .child(h_flex().justify_end().child(h_flex().id("side-done").h(32).px(14).gap(6).items_center().rounded(8).cursor_pointer()
-        .bg(t.solid).text_color(t.solid_foreground).text_size(12).font_medium().hover((s) => s.opacity(0.88))
-        .on_click(() => this.done(true)).child("Done").child(div().text_size(11).opacity(0.7).child("↵"))));
+      .child(h_flex().justify_end().child(dialogButton(t, "side-done", "Done", true, false, () => this.done())));
   }
 
   render(cx) {
