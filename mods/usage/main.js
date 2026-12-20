@@ -173,8 +173,7 @@ export default class Usage extends View {
       this.busy = false;
       cx.notify();
       if (this.error) return;
-      await Promise.all([work.ask(quick), checks.ask(quick)]);
-      cx.notify();
+      await Promise.all([work, checks].map((k) => k.ask(quick).then(() => cx.notify()))); // each shows when it's ready
     });
   }
 

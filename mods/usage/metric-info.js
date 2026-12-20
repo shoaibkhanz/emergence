@@ -47,12 +47,12 @@ export const INFO = {
   }),
   ci: (r) => ({
     title: "Did CI pass first time?",
-    means: "Whether the first answer CI gave on a pull request your agents opened was a pass. For pull requests opened with gh pr create on github.com.",
-    formula: ["A pull request counts once, for the session that opened it (its sub-agents too)", "Its first answer = the first commit, of every one it had, whose checks finished", "Passed = no counted check failed there, and one passed", "Share = passed first time ÷ answered"],
+    means: "Whether the first answer CI gave on a pull request your agents opened was a pass. For pull requests opened with gh pr create on github.com, asked with your own gh sign-in.",
+    formula: ["A pull request counts once, for the session that opened it (its sub-agents too)", "Its first answer = the first commit, of those GitHub still has, whose checks finished", "Passed = no counted check failed there, and one passed", "Share = passed first time ÷ answered"],
     now: r.ci?.rate ? `${r.ci.passed} ÷ ${r.ci.tested} = ${pct(r.ci.rate.p)}` : null,
-    notes: ["Any failing check counts; where the repo marks some checks required, only those. Drafts count. A check the team merged past (nothing required, still failing when merged, never passed) is advice and left out.",
-      "It can't see a failure over an hour before the pull request was opened, or one fixed by the next commit and then rebased away. Checks run before pushing (a pre-push hook) make it high.",
-      "Asked with your own gh sign-in: each pull request's commits and their checks, never code. GitHub keeps checks for about 9 months."],
+    notes: ["A pass means the project's own checks passed, whatever they check. A failure isn't always the agent's: main may be broken already, a check unsteady, or a gate waiting for a label or a review; the names show which.",
+      "Any failing check counts; only the required ones where a repo marks some. Drafts count. A check the team merged past (nothing required, failing when merged, never passed) is advice and left out.",
+      "It can't see a failure over an hour before the pull request was opened, or one fixed and then rebased away; a pre-push hook makes it high. GitHub keeps checks for about 9 months. Never reads code."],
   }),
   tokens: (r) => ({
     title: "Where the tokens go",
