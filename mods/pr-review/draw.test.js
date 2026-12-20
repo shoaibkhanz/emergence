@@ -466,6 +466,18 @@ test("a PR's header: Compare branches is in the second row, and the left column 
   expect(calls(column, "overflow_hidden").length).toBe(1);
 });
 
+// When the buttons and counts wrap to a second line, the branches and "ann · 7h" stay on the first, not between the two.
+test("a PR's header: the branches and the author keep to the buttons' first line when those wrap", async () => {
+  await start();
+  await press(...OPEN);
+  const second = inside(inside(inside(rest(view.render(cx)))[0])[1])[1], [branches, author, buttons] = inside(second);
+  expect([calls(second, "items_start").length, calls(second, "items_center").length]).toEqual([1, 0]);
+  // Every button and count has the one height, so the first line has it whichever of them wrap.
+  const heights = new Set(inside(buttons).map((el) => el.calls.findLast(([k]) => k === "h")?.[1]));
+  expect([...heights]).toEqual([28]);
+  for (const el of [branches, author]) expect(el.calls.find(([k]) => k === "line_height")?.[1]).toBe("28px");
+});
+
 // The PR header's room is the panel less the 281 px list beside it. The toggles and Compare branches keep their words
 // while each fits beside the author, at a panel of 920 or 921 alike. In the smallest window (640 px, 359 px of room)
 // with a long login they draw icons and numbers, their words moving into the tooltips.
