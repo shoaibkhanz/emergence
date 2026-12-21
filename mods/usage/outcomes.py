@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import mainline
 import scan
+import squash
 from pin import SHORT
 
 VERSION = 1
@@ -114,6 +115,21 @@ class Finder:
         main = self.mains.get(repo)
         close = near(main, c) if main else []
         return {**at, "sha": close[0][1], "t": close[0][0], "on": close[0][1]} if len(close) == 1 else at
+
+    def squashed(self, commits, seen):
+        """A session's commits, those that reached main in a squash merge now on it. `seen`: every session's (repo, commit)."""
+        own, out = {(c["repo"], c.get("on")) for c in commits}, []
+        for repo in dict.fromkeys(c["repo"] for c in commits):
+            mine, main = [c for c in commits if c["repo"] == repo], self.mains.get(repo)
+            if main and main.tip:
+                try:
+                    mine = squash.place(main, self.have[repo], mine, {s for r, s in seen - own if r == repo})
+                except Exception as ex:  # a Git call that failed, or one odd repo: the others go on
+                    print(f"usage outcomes: {type(ex).__name__}: {ex}", file=sys.stderr)
+                    mine = [c if c.get("on") else {**c, "failed": True} for c in mine]
+            seen |= {(repo, c["squash"]) for c in mine if c.get("squash")}  # the next session with this change can't have it too
+            out += mine
+        return out
 
     def on_main(self, repo, sha):
         main = self.mains[repo]
@@ -229,8 +245,8 @@ def judge(cache, repos, known, now, deadline):
     time.monotonic's clock)."""
     work = [(k, commits) for k, commits in runs(cache) if commits]
     finder = Finder(repos, [c for _, commits in work for c in commits])
-    known, seen, pieces, todo = dict(known), set(), [], []
-    for (h, id), commits in work:
+    known, seen, pieces, todo, theirs = dict(known), set(), [], [], []
+    for who, commits in work:
         try:
             found = [finder.find(c) for c in commits]
         except mainline.GitFailed as ex:
@@ -242,14 +258,16 @@ def judge(cache, repos, known, now, deadline):
             if not mark[1] or mark not in seen:
                 fresh.append(c)
                 seen.add(mark)
-        for part in split(fresh):
+        theirs.append((who, fresh))
+    for (h, id), fresh in theirs:
+        for part in squash.join(split(finder.squashed(fresh, seen))):
             repo, have, on = part[0]["repo"], [c for c in part if c.get("sha")], {c["on"] for c in part if c.get("on")}
             piece = {"h": h, "id": id, "repo": repo, "t": int(part[-1]["t"] * 1000), "n": len(part)}
             if repo in finder.failed or any(c.get("failed") for c in part):
                 piece["group"] = "pending"
             elif len(have) * 2 < len(part) or not finder.mains[repo].tip or finder.mains[repo].cut_off(on):
                 piece["group"] = "unknown"
-            elif len(on) * 2 < len(have):
+            elif sum(bool(c.get("on")) for c in have) * 2 < len(have):  # its commits: a squash is one for many
                 piece["group"] = "recent" if now - part[-1]["t"] < SETTLE else "not_on_main"
             else:
                 todo.append((piece, on))

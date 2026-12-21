@@ -437,6 +437,15 @@ A commit proves nothing by itself, and neither does a quiet week: a project nobo
   after, when only one fits. A found commit that isn't on main stands for its rebased copy there when subject, author
   time and patch-id all agree. A removed folder whose repo isn't known is given the one repo where a commit made there
   agrees in short SHA, subject and time. Never guessed beyond that.
+- **A squash merge** (`squash.py`) has a new SHA, subject and author time, so it is found by its change. For a session's
+  commits not on main, the newest first: all that changed between where its branch left main and that commit must equal,
+  by files and then patch-id, exactly one single-parent commit on main's own line since. Every commit on the branch but
+  merges must be the session's, or a rebased copy (the same subject, author time and change): blame can't tell whose lines a squash holds. Each branch of a session
+  is matched by itself, and pieces in one squash become one. A squash another session recorded as its own commit stays
+  that session's, so no line counts twice. Not found: a squash changed while merging, one whose neighbouring lines
+  changed on main meanwhile, a merge commit that brings a squash (GitLab), commits Git has cleaned up. Someone else's
+  hand-made fix inside a merge commit on the branch isn't noticed. On 172 squashed pull requests of httpx, Typer and
+  Black (2026-12-21), by their last commit: 169 found, 3 not, none wrong.
 - **Main** is the remote's default branch or the local one of that name, whichever holds the other; the local one when
   they split. Work **lands** when main first holds the last of its commits.
 - **The clock** is days (this computer's calendar) after the landing day on which main changed a code file, by anyone:
@@ -448,7 +457,7 @@ A commit proves nothing by itself, and neither does a quiet week: a project nobo
 
 The first group that fits: `unknown` (under half of its recorded commits found, no main branch, or a shallow clone that
 starts at its commit), `recent` / `not_on_main`
-(under half of those on main; under / over 14 days old: a squash merge looks the same from here), `no_lines`, `waiting`,
+(under half of those on main; under / over 14 days old), `no_lines`, `waiting`,
 then the answers: `replaced` (under half of its lines left), `stayed` (half or more left, and at least half were in files
 that were changed again: the stronger proof) and `alone` (half or more left, mostly in files nobody touched). `near`
 compares its lines with the older ones in the same files, each file weighing as much as it has of its lines.
@@ -1074,7 +1083,7 @@ file opens or it closes).
   to a row. A kind needs 5 runs, else it's skipped (a gap in the shape, a dashed spoke), and smoothest and roughest go by the low end of the rate's interval.
 - **A smooth run isn't a good one:** no abort, API error or compaction, under 10% failed tool calls. It was called
   "Success" and picked a "best for you", which said more than it knows. Nothing ranks by it now. Whether the
-  work held up is shown beside it, and CI on its own card; squash merges are to come.
+  work held up is shown beside it, and CI on its own card.
 
 ## The System popup
 
