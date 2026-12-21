@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.1 (2026-12-21)
+
+- **Did CI pass first time?** A card on Usage's Overview: of the pull requests your agents opened, how many passed CI on the first answer, which checks failed first most often, and what isn't in the rate. It covers pull requests opened with `gh pr create` on github.com, and asks GitHub with your own `gh` sign-in ([#203](https://github.com/shoaibkhanz/emergence/pull/203), [#204](https://github.com/shoaibkhanz/emergence/pull/204)).
+- **Squash-merged work counts:** "Did the work last?" now recognises a branch that reached main as one squashed commit, when that commit holds exactly the branch's change and nobody else's commits were on it. Anything it can't match shows as "not found on main" ([#206](https://github.com/shoaibkhanz/emergence/pull/206)).
+- **Fixes:** a command that only mentions `gh pr create` no longer adds a made-up pull request, and Rhythm's longest bars line up with their tracks. After updating, Usage reads each session once more ([#205](https://github.com/shoaibkhanz/emergence/pull/205)).
+
 ## v0.8.0 (2026-12-20)
 
 - **Did the work last?** Usage's Overview shows how much of your agents' work is still there after its project changed on 7 more days, whoever changed it. Days when nobody touched the project don't count. It splits the work into stayed while its files changed, left alone, and mostly replaced, and says what isn't in the rate. Compare has the same figure per harness and model as "Held up", with counts until 5 pieces of work are tested. It works for Claude Code, Codex, pi, omp and OpenCode. Squash merges and CI results aren't measured yet ([#199](https://github.com/shoaibkhanz/emergence/pull/199), [#200](https://github.com/shoaibkhanz/emergence/pull/200), [#201](https://github.com/shoaibkhanz/emergence/pull/201)).
