@@ -631,10 +631,18 @@ class CommitCallsTest(unittest.TestCase):
                     "url=$(gh pr create --fill)", 'url="$(gh pr create --fill)"; echo "$url"', 'echo "`gh pr create --fill`"',
                     "GH_TOKEN=x gh pr create --fill", "if git push; then gh pr create --fill; fi", "gh  pr  create \\\n  --fill",
                     'bash -c "cd /r && gh pr create --fill"',
-                    "cat > open.sh <<'EOF'\ngit push && gh pr create --fill\nEOF\nbash open.sh"):
+                    "cat > open.sh <<'EOF'\ngit push && gh pr create --fill\nEOF\nbash open.sh",
+                    "bash -c 'url=$(gh pr create --fill); echo $url'", 'GH_TOKEN="$(gh auth token)" gh pr create --fill', 'bash -c "gh pr create --fill" 2>&1',
+                    "/opt/homebrew/bin/gh pr create --fill", "timeout 120 gh pr create --fill",
+                    # after a commit, in one command, whatever quotes its message holds
+                    *(f"git commit -m \"$(cat <<'EOF'\n{m}\nEOF\n)\" && git push && gh pr create --fill"
+                      for m in ('fix: the 5" screen case', 'fix: the "don\'t ask" label', 'fix: x\n\n{"a": "it\'s"}'))):
             self.assertTrue(commits.opens_pr(cmd), cmd)
         for cmd in ("grep -n '\"prs\"\\|gh pr create' test_scan.py | head -30", 'rg "gh pr create" docs', "echo 'then run gh pr create'",
                     'git commit -m "docs: say when to run gh pr create"', "git commit -m \"$(cat <<'EOF'\nfix: x\n\nfrom gh pr create\nEOF\n)\"",
+                    "git commit -m \"$(cat <<'EOF'\ndocs: use `gh pr create --fill` here\nEOF\n)\"", "git commit -m 'docs: use `gh pr create` here'",
+                    "python3 -c 'print(\"x=$(gh pr create --fill)\")'", 'echo "run \\`gh pr create\\` or \\$(gh pr create)"',  # the shell runs neither
+                    "gh pr edit 7 --body \"$(cat <<'EOF'\nTo reproduce:\ngh pr create --fill\nEOF\n)\"",
                     "cat > notes.md <<'EOF'\nThen gh pr create.\nEOF", "gh pr view 7", "# gh pr create", "", None):
             self.assertFalse(commits.opens_pr(cmd), cmd)
 

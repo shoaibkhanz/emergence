@@ -20,9 +20,13 @@ NO_BRANCH = ("HEAD", "detached HEAD")
 PR_URL = re.compile(r"^\s*(https://github\.com/[^/\s]+/[^/\s]+/pull/(\d+))\s*$", re.M)
 
 
-def _segments(text):
+SUBST = re.compile(r"\$\(|`")
+
+
+def _segments(text, mark=False):
     """The shell text as [(words, heredoc bodies)], one per simple command. Splits on `&& ; || | ( )` and newlines
-    outside quotes; a heredoc body belongs to the command that opened it and is never parsed as commands."""
+    outside quotes; a heredoc body belongs to the command that opened it and is never parsed as commands. `mark` puts
+    a NUL before each `$(` and backtick the shell takes as plain text (in single quotes, or escaped)."""
     segs, words, bodies, pending = [], [], [], []
     cur = None
     i, n = 0, len(text)
@@ -45,13 +49,14 @@ def _segments(text):
         if c == "'":
             j = text.find("'", i + 1)
             j = n if j < 0 else j
-            cur = (cur or "") + text[i + 1:j]
+            cur = (cur or "") + (SUBST.sub("\0\\g<0>", text[i + 1:j]) if mark else text[i + 1:j])
             i = j + 1
         elif c == '"':
             buf, i = "", i + 1
             while i < n and text[i] != '"':
                 if text[i] == "\\" and i + 1 < n and text[i + 1] in '"\\$`':
                     i += 1
+                    buf += "\0" if mark and text[i] in "$`" else ""
                 buf += text[i]
                 i += 1
             cur = (cur or "") + buf
@@ -240,35 +245,35 @@ def read_result(calls, output, err, git_op):
     return out
 
 
-LEADS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{", "time", "env", "command", "exec"}  # words a command can follow
-ASSIGN = re.compile(r"[A-Za-z_]\w*=")
+# What can come before a command: a keyword, `time`, `timeout 120`, `VAR=x`.
+LEAD = re.compile(r"(?:if|then|else|elif|while|until|do|!|\{|time|timeout|env|command|exec|\d+[smhd]?|[A-Za-z_]\w*=.*)\Z", re.S)
 SHELLS = {"bash", "sh", "zsh"}
 
 
 def opens_pr(cmd):
-    """Whether a shell command runs `gh pr create`: itself, in a `$(…)`, through `bash -c`, or in a script it writes.
-    Words that only mention it (a search, a commit message, a note) don't count."""
+    """Whether a shell command runs `gh pr create`: itself, in a `$(…)`, through `bash -c`, or in a script it writes (so
+    a line that starts with it in a file written with `cat` counts too). A search or a message that mentions it doesn't."""
     if isinstance(cmd, list):  # Codex's argv
         return _runs_pr(list(map(str, cmd)), [])
     text = str(cmd or "")
     if not PR_CREATE.search(text.replace("\\\n", " ")):  # skip reading the rest
         return False
-    return any(_runs_pr(words, bodies) for words, bodies in _segments(text))
+    # A quoted heredoc is a message: dropped, since a quote mark in it would end the quoted string early.
+    return any(_runs_pr(words, bodies) for words, bodies in _segments(QUOTED_HEREDOC.sub("''", text), mark=True))
 
 
 def _runs_pr(words, bodies):
-    i = 0
-    while i < len(words) and (words[i] in LEADS or (ASSIGN.match(words[i]) and "$(" not in words[i] and "`" not in words[i])):
-        i += 1
-    run = words[i:]
-    if run[:3] == ["gh", "pr", "create"]:
-        return True
+    run = words
+    while run and LEAD.match(run[0]):
+        run = run[1:]
     name = posixpath.basename(run[0]) if run else ""
-    if name in SHELLS and any(SHORT_FLAGS.match(w) and w.endswith("c") for w in run[1:-1]) and opens_pr(run[-1]):
+    if name == "gh" and run[1:3] == ["pr", "create"]:
+        return True
+    if name in SHELLS and any(SHORT_FLAGS.match(w) and w.endswith("c") and opens_pr(script.replace("\0", "")) for w, script in zip(run[1:], run[2:])):
         return True
     if name in SHELLS | {"cat", "tee"} and any(map(opens_pr, bodies)):  # a script, written or fed to a shell
         return True
-    return any(opens_pr(part) for w in run for part in re.split(r"\$\(|`", w)[1:])
+    return any(opens_pr(part) for w in words for part in re.split(r"(?<!\0)(?:\$\(|`)", w)[1:])
 
 
 def pr_links(output, git_op):
