@@ -625,6 +625,30 @@ class CommitCallsTest(unittest.TestCase):
                         (None, "[HEAD abc1234] a")):
             self.assertIsNone(commits.read_result(one, out, False, op)[0]["branch"], (op, out))
 
+    def test_opens_pr(self):
+        for cmd in ("gh pr create --fill", "cd /r && git push -u origin b && gh pr create --draft --title 'a; b'",
+                    "git push\ngh pr create --body-file b.md 2>&1 | tail -1", ["bash", "-lc", "gh pr create --fill"],
+                    "url=$(gh pr create --fill)", 'url="$(gh pr create --fill)"; echo "$url"', 'echo "`gh pr create --fill`"',
+                    "GH_TOKEN=x gh pr create --fill", "if git push; then gh pr create --fill; fi", "gh  pr  create \\\n  --fill",
+                    'bash -c "cd /r && gh pr create --fill"',
+                    "cat > open.sh <<'EOF'\ngit push && gh pr create --fill\nEOF\nbash open.sh",
+                    "git push -u origin HEAD && \\\n  gh pr create --fill", "GH_TOKEN=x \\\n  gh pr create --fill", "gh \\\n  pr create --fill",
+                    ["bash", "-lc", "git push && \\\n  gh pr create --fill"], "url=`gh pr create --fill`",
+                    "bash -c 'url=$(gh pr create --fill); echo $url'", 'GH_TOKEN="$(gh auth token)" gh pr create --fill', 'bash -c "gh pr create --fill" 2>&1',
+                    "/opt/homebrew/bin/gh pr create --fill", "timeout 120 gh pr create --fill",
+                    # after a commit, in one command, whatever quotes its message holds
+                    *(f"git commit -m \"$(cat <<'EOF'\n{m}\nEOF\n)\" && git push && gh pr create --fill"
+                      for m in ('fix: the 5" screen case', 'fix: the "don\'t ask" label', 'fix: x\n\n{"a": "it\'s"}'))):
+            self.assertTrue(commits.opens_pr(cmd), cmd)
+        mentions = ("grep -n '\"prs\"\\|gh pr create' test_scan.py | head -30", 'rg "gh pr create" docs', "echo 'then run gh pr create'",
+                    'git commit -m "docs: say when to run gh pr create"', "git commit -m \"$(cat <<'EOF'\nfix: x\n\nfrom gh pr create\nEOF\n)\"",
+                    "git commit -m \"$(cat <<'EOF'\ndocs: use `gh pr create --fill` here\nEOF\n)\"", "git commit -m 'docs: use `gh pr create` here'",
+                    "python3 -c 'print(\"x=$(gh pr create --fill)\")'", 'echo "run \\`gh pr create\\` or \\$(gh pr create)"',  # the shell runs neither
+                    "gh pr edit 7 --body \"$(cat <<'EOF'\nTo reproduce:\ngh pr create --fill\nEOF\n)\"",
+                    "cat > notes.md <<'EOF'\nThen gh pr create.\nEOF", "echo \\`gh pr create\\`", "gh pr view 7", "# gh pr create", "")
+        for cmd in (*mentions, *(["bash", "-lc", m] for m in mentions), None):  # Codex's argv reads the same
+            self.assertFalse(commits.opens_pr(cmd), cmd)
+
     def test_pr_links(self):
         p = commits.pr_links
         url = "https://github.com/o/r/pull/12"
