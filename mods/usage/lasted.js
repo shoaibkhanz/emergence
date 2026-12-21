@@ -8,7 +8,7 @@ import { FEW, untested } from "./lib.js";
 
 const ANSWERS = [["stayed", "Stayed while its files changed"], ["alone", "Left alone, others changed"], ["replaced", "Mostly replaced"]];
 // What isn't in the rate, the likeliest to be in it soon first.
-const ASIDE = [["pending", "not worked out yet"], ["waiting", "not tested yet"], ["recent", "not on main, under 2 weeks old"], ["not_on_main", "not on main, or squash-merged"],
+const ASIDE = [["pending", "not worked out yet"], ["waiting", "not tested yet"], ["recent", "not found on main, under 2 weeks old"], ["not_on_main", "not found on main"],
   ["no_lines", "with no code lines"], ["unknown", "can't be told"]];
 
 export const asideOf = (x) => ASIDE.filter(([k]) => x[k]).map(([k, label]) => `${x[k]} ${label}`).join(" · ");

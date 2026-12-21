@@ -42,7 +42,7 @@ export const INFO = {
     formula: ["A piece of work = a session's commits to one repo, with no gap over a day", "Tested = on main, and main's code then changed on 7 more days", "Held up = at least half its lines are still there on the 7th", "Share = held up ÷ tested"],
     now: r.lasted?.rate ? `${r.lasted.held} ÷ ${r.lasted.tested} = ${pct(r.lasted.rate.p)}` : null,
     notes: ["Held up isn't the same as correct: good code gets replaced, and a bug fixed by adding lines doesn't show. Code moved to another file counts as replaced. What happens after the 7th day isn't looked at.",
-      "Not on main can also mean squash-merged: this can't tell yet. Whether CI passed is on its own card.",
+      "A squash merge counts when it holds exactly what the session's branch changed, with nobody else's commits. If not, the work shows as not found on main. A squash another session made counts as that session's.",
       "From your local Git history. Blank lines, comments, data and generated files don't count."],
   }),
   ci: (r) => ({

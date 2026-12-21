@@ -103,6 +103,7 @@ class Main:
         self.ignored = self._ignored()
         self.shallow = git(repo, "rev-parse", "--is-shallow-repository").strip() == "true"
         self.touched, self.read_from, self.reading = {}, len(self.line), threading.Lock()
+        self.changed = {}
 
     def _ignored(self):
         """Commits the repo says to look past (bulk reformatting), as its newest main lists them."""
@@ -129,6 +130,12 @@ class Main:
             elif part.strip("\n"):
                 now.add(part.lstrip("\n"))
         self.touched, self.read_from = touched, start  # whole, never filled in place: other threads look at it
+
+    def change(self, sha):
+        """patch_id of a commit on main, worked out once."""
+        if sha not in self.changed:
+            self.changed[sha] = patch_id(self.repo, sha)
+        return self.changed[sha]
 
     def changes(self, i):
         """The code files landing i changed; none when all it brought is ignored."""
@@ -195,7 +202,7 @@ def known(repo, shas):
     return {sha: (int(at), subject) for sha, at, subject in rows}
 
 
-def patch_id(repo, sha):
-    """What the commit changed, whatever it sits on; "" for one that changes nothing."""
-    diff = git(repo, "diff-tree", "-p", "--root", "--no-renames", "--no-ext-diff", "--no-textconv", sha)
+def patch_id(repo, sha, base=None):
+    """What the commit changed (or all that changed since `base`), whatever it sits on; "" when nothing did."""
+    diff = git(repo, "diff-tree", "-p", "--root", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", *([base] if base else []), sha)
     return git(repo, "patch-id", "--stable", stdin=diff).split(" ")[0]
