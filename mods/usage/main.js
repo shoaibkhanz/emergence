@@ -311,9 +311,9 @@ export default class Usage extends View {
       : this.tab === "rhythm" ? (r0.tiles.sessions ? (() => {
         // A two-column dashboard: the tall hour grid (stretched to the column's height, the day split filling its
         // foot) beside the agents-at-once strip and the two bar cards stacked.
-        const side = this.width >= 560, w = side ? this.width - 32 - 190 - 12 - 28 : this.width - 32 - 28;
-        const lengths = this.bars(t, "How long runs last", "top-level sessions", LENGTHS.map(([, label], i) => [label, r.rhythm.lengths[i]]), w);
-        const days = this.bars(t, "Days of the week", "sessions started", WD.map((d, i) => [d, r.rhythm.weekdays[i]]), w);
+        const side = this.width >= 560;
+        const lengths = this.bars(t, "How long runs last", "top-level sessions", LENGTHS.map(([, label], i) => [label, r.rhythm.lengths[i]]));
+        const days = this.bars(t, "Days of the week", "sessions started", WD.map((d, i) => [d, r.rhythm.weekdays[i]]));
         return [this.rhythmTiles(t, r), side
           ? h_flex().gap(12).items_stretch().child(v_flex().w(190).flex_none().child(this.punch(t, r0, r).flex_1()))
             .child(v_flex().flex_1().min_w(0).gap(12).child(this.parallel(t, r0, r)).child(lengths).child(days))

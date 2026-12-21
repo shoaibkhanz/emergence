@@ -17,11 +17,11 @@ export const rhythm = {
   },
 
   // Horizontal bars stacked down the card: a label, the bar, the count.
-  bars(t, title, sub, items, w) {
-    const max = Math.max(1, ...items.map(([, n]) => n)), track = Math.max(40, w - 56 - 32 - 16);
+  bars(t, title, sub, items) {
+    const max = Math.max(1, ...items.map(([, n]) => n));
     return this.card(t, title, div().text_size(11).text_color(t.dim).child(sub), v_flex().gap(4).children(items.map(([label, n]) => h_flex().h(20).gap(8).items_center()
       .child(div().w(56).flex_none().text_size(11).text_color(t.muted).child(label))
-      .child(div().w(track).h(10).rounded(3).bg(t.raised).child(div().h(10).rounded(3).w(Math.max(2, (n / max) * track)).bg(alpha(t.done, 0.85))))
+      .child(div().flex_1().min_w(0).h(10).rounded(3).bg(t.raised).child(div().h(10).rounded(3).min_w(2).w(`${(n / max) * 100}%`).bg(alpha(t.done, 0.85))))
       .child(div().w(32).flex_none().text_right().text_size(11).text_color(t.dim).child(String(n))))));
   },
 

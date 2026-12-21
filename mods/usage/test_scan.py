@@ -625,6 +625,19 @@ class CommitCallsTest(unittest.TestCase):
                         (None, "[HEAD abc1234] a")):
             self.assertIsNone(commits.read_result(one, out, False, op)[0]["branch"], (op, out))
 
+    def test_opens_pr(self):
+        for cmd in ("gh pr create --fill", "cd /r && git push -u origin b && gh pr create --draft --title 'a; b'",
+                    "git push\ngh pr create --body-file b.md 2>&1 | tail -1", ["bash", "-lc", "gh pr create --fill"],
+                    "url=$(gh pr create --fill)", 'url="$(gh pr create --fill)"; echo "$url"', 'echo "`gh pr create --fill`"',
+                    "GH_TOKEN=x gh pr create --fill", "if git push; then gh pr create --fill; fi", "gh  pr  create \\\n  --fill",
+                    'bash -c "cd /r && gh pr create --fill"',
+                    "cat > open.sh <<'EOF'\ngit push && gh pr create --fill\nEOF\nbash open.sh"):
+            self.assertTrue(commits.opens_pr(cmd), cmd)
+        for cmd in ("grep -n '\"prs\"\\|gh pr create' test_scan.py | head -30", 'rg "gh pr create" docs', "echo 'then run gh pr create'",
+                    'git commit -m "docs: say when to run gh pr create"', "git commit -m \"$(cat <<'EOF'\nfix: x\n\nfrom gh pr create\nEOF\n)\"",
+                    "cat > notes.md <<'EOF'\nThen gh pr create.\nEOF", "gh pr view 7", "# gh pr create", "", None):
+            self.assertFalse(commits.opens_pr(cmd), cmd)
+
     def test_pr_links(self):
         p = commits.pr_links
         url = "https://github.com/o/r/pull/12"

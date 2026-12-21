@@ -467,7 +467,8 @@ checks gave was a pass. Overview shows it as its own card (`ci-card.js`; `ciOf` 
 opened one: the share with its 95% interval (no rate under 5), passed and failed as a bar, the three checks that failed
 first most often, and what isn't in the rate.
 
-- **Which pull requests:** those a session (or its sub-agents) opened with `gh pr create`; `scan.py` already keeps their
+- **Which pull requests:** those a session (or its sub-agents) opened with `gh pr create`, run and not just
+  mentioned (`opens_pr` reads the shell command: a search for those words isn't one); `scan.py` already keeps their
   URLs. Each once, the oldest session's. One GitHub says was opened before that session isn't its own (gh's "already
   exists" prints the old URL). github.com only for now.
 - **Its commits:** the ones it has now, and each tip a force push replaced (GitHub keeps those and their checks, but

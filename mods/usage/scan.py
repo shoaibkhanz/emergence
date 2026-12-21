@@ -26,9 +26,9 @@ from commits import Log, commit_calls
 from pin import carry, pin_cache
 import repos as repo_memory
 
-CACHE_VERSION = 11  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
+CACHE_VERSION = 12  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
 # 9: Codex code mode's commands, failures and commits; 10: a fork's cost without its parent's, the advisor's tokens;
-# 11: a Codex sub-agent's session
+# 11: a Codex sub-agent's session; 12: pull requests opened, not mentions of `gh pr create`
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')

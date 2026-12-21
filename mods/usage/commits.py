@@ -240,6 +240,37 @@ def read_result(calls, output, err, git_op):
     return out
 
 
+LEADS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{", "time", "env", "command", "exec"}  # words a command can follow
+ASSIGN = re.compile(r"[A-Za-z_]\w*=")
+SHELLS = {"bash", "sh", "zsh"}
+
+
+def opens_pr(cmd):
+    """Whether a shell command runs `gh pr create`: itself, in a `$(…)`, through `bash -c`, or in a script it writes.
+    Words that only mention it (a search, a commit message, a note) don't count."""
+    if isinstance(cmd, list):  # Codex's argv
+        return _runs_pr(list(map(str, cmd)), [])
+    text = str(cmd or "")
+    if not PR_CREATE.search(text.replace("\\\n", " ")):  # skip reading the rest
+        return False
+    return any(_runs_pr(words, bodies) for words, bodies in _segments(text))
+
+
+def _runs_pr(words, bodies):
+    i = 0
+    while i < len(words) and (words[i] in LEADS or (ASSIGN.match(words[i]) and "$(" not in words[i] and "`" not in words[i])):
+        i += 1
+    run = words[i:]
+    if run[:3] == ["gh", "pr", "create"]:
+        return True
+    name = posixpath.basename(run[0]) if run else ""
+    if name in SHELLS and any(SHORT_FLAGS.match(w) and w.endswith("c") for w in run[1:-1]) and opens_pr(run[-1]):
+        return True
+    if name in SHELLS | {"cat", "tee"} and any(map(opens_pr, bodies)):  # a script, written or fed to a shell
+        return True
+    return any(opens_pr(part) for w in run for part in re.split(r"\$\(|`", w)[1:])
+
+
 def pr_links(output, git_op):
     """[{"n", "url"}] the call opened: Claude's gitOperation.pr, else a github pull URL on a line of its own."""
     pr = git_op.get("pr") if isinstance(git_op, dict) and "pr" in git_op else git_op
@@ -268,8 +299,7 @@ class Log:
             return
         cwd = cwd if isinstance(cwd, str) else None  # a malformed cwd or workdir is no folder
         calls = commit_calls(cmd, cwd)
-        text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")
-        pr = "pr" in text and bool(PR_CREATE.search(text))
+        pr = opens_pr(cmd)
         if (calls or pr) and cid not in self.calls:
             calls = [{**c, "dir": c["dir"] or cwd} for c in calls]  # it ran there when the command doesn't say otherwise
             self.calls[cid] = {"calls": calls, "pr": pr, "t": t}
