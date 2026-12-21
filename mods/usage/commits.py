@@ -62,7 +62,8 @@ def _segments(text, mark=False):
             cur = (cur or "") + buf
             i += 1
         elif c == "\\":
-            cur = (cur or "") + ("" if text[i + 1:i + 2] == "\n" else text[i + 1:i + 2])
+            if text[i + 1:i + 2] != "\n":  # a continued line is one line: no word starts there
+                cur = (cur or "") + text[i + 1:i + 2]
             i += 2
         elif c == "<" and text.startswith("<<", i) and not text.startswith("<<<", i) and HEREDOC_OP.match(text, i):
             m = HEREDOC_OP.match(text, i)
@@ -83,7 +84,7 @@ def _segments(text, mark=False):
                 bodies.append("\n".join(lines))
             pending.clear()
             seg()
-        elif c in ";&|()":
+        elif c in ";&|()" or (mark and c == "`"):  # what an unquoted backtick runs is a command of its own
             seg()
             i += 1
         elif c.isspace():
@@ -253,8 +254,8 @@ SHELLS = {"bash", "sh", "zsh"}
 def opens_pr(cmd):
     """Whether a shell command runs `gh pr create`: itself, in a `$(…)`, through `bash -c`, or in a script it writes (so
     a line that starts with it in a file written with `cat` counts too). A search or a message that mentions it doesn't."""
-    if isinstance(cmd, list):  # Codex's argv
-        return _runs_pr(list(map(str, cmd)), [])
+    if isinstance(cmd, list):  # Codex's argv: no shell reads its words, but for a script given to one
+        return _runs_pr([SUBST.sub("\0\\g<0>", str(w)) for w in cmd], [])
     text = str(cmd or "")
     if not PR_CREATE.search(text.replace("\\\n", " ")):  # skip reading the rest
         return False
