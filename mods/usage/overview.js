@@ -13,7 +13,7 @@ export const overview = {
     return this.tileRow(t, [
       ["Sessions", String(x.sessions), n ? `on ${n} picked day${n === 1 ? "" : "s"}` : !before ? (x.before ? "none in the period before" : "your history starts in this period") : vsBefore(x.sessions, x.prev), this.about(t, "sessions", r)],
       ["Cost", x.costKnown ? usd(x.cost) : "–", !x.costKnown ? "no cost recorded" : `${usd(x.cost / x.days)} / day${n || !before || !x.costPrev ? "" : ` · ${vsBefore(x.cost, x.costPrev)}`}`, this.about(t, "cost", r)],
-      // The `git commit`s agents ran, by session start (Output counts your git log by commit date).
+      // The `git commit`s agents ran, by session start (Output counts your git log by author date).
       ["Agent commits", String(x.commits), x.perCommit == null ? "made by your agents" : `${usd(x.perCommit)} per commit`, this.about(t, "commits", r)],
       ["Smooth runs", pct(x.smooth), n || !before || x.smoothPrev == null || x.smooth == null ? "no abort, API error or compaction"
         : `${x.smooth >= x.smoothPrev ? "+" : ""}${Math.round((x.smooth - x.smoothPrev) * 100)} pts on the period before`, this.about(t, "smooth", r)],

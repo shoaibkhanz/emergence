@@ -76,9 +76,16 @@ def numstat(text):
 
 def commit_counts(repo, email, since, known):
     """Your commits since `since` (ms) with their line counts: listed without diffs, and only commits missing from
-    `known` ({hash: [add, del]}) diffed. -> (commits, the counts of every commit listed: what's worth keeping)."""
-    log = run([*SAFE_GIT, "log", "--all", "--no-merges", f"--author={email}", f"--since=@{since // 1000}", "--format=%H %ct"], repo)
-    listed = [line.split() for line in log.splitlines() if line.count(" ") == 1]
+    `known` ({hash: [add, del]}) diffed. A commit's rebased or amended copies on other branches keep its author time and
+    subject: they're one commit, made at that time, with its newest copy's lines.
+    -> (commits, the counts of every commit listed: what's worth keeping)."""
+    log = run([*SAFE_GIT, "log", "--all", "--no-merges", f"--author={email}", f"--since=@{since // 1000}", "--format=%H %at %s"], repo)
+    newest = {}  # {"<author time> <subject>": hash}; git lists the newest first
+    for line in log.split("\n"):
+        h, _, made = line.partition(" ")
+        if made:
+            newest.setdefault(made, h)
+    listed = [(h, made.split(" ", 1)[0]) for made, h in newest.items()]
     missing = [h for h, _ in listed if h not in known]
     new = {}
     for i in range(0, len(missing), BATCH):

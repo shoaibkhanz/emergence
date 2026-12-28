@@ -845,6 +845,19 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(kept2, kept)
         self.assertFalse(any("show" in call.args[0] for call in run.call_args_list))  # nothing diffed the second time
 
+    def test_a_rebased_copy_on_another_branch_is_the_same_commit(self):
+        g = lambda *a, **env: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, env={**os.environ, **env})
+        day = 86400
+        g("checkout", "-qb", "side", "HEAD~1")
+        with open(os.path.join(self.repo, "c.txt"), "w") as f: f.write("1\n2\n3\n4\n")
+        g("add", "."); g("commit", "-qm", "three", GIT_AUTHOR_DATE=f"@{T - day} +0000", GIT_COMMITTER_DATE=f"@{T - day} +0000")
+        g("branch", "before-the-rebase"); g("rebase", "-q", "-")
+        self.assertNotEqual(*(subprocess.run(["git", "rev-parse", b], cwd=self.repo, capture_output=True).stdout for b in ("side", "before-the-rebase")))
+        commits, kept = output.commit_counts(self.repo, "me@example.com", SINCE, {})
+        self.assertEqual(sorted(c["add"] for c in commits), [2, 3, 4])
+        self.assertIn((T - day) * 1000, [c["t"] for c in commits])  # the day it was written, not the day it was rebased
+        self.assertEqual(len(kept), 3)
+
 
 class GitSettingsTest(unittest.TestCase):
     def test_git_here_starts_no_background_maintenance_and_reads_no_outside_config(self):
@@ -868,7 +881,7 @@ class CommittedGitFolderTest(unittest.TestCase):
     def test_output_counts_lines_without_running_its_programs(self) -> None:
         def read(kit: str) -> None:  # a commit the list named, whose contents aren't there
             real = output.run
-            listed = lambda args, cwd: f"{ABSENT} 1700000000\n" if "log" in args else real(args, cwd)
+            listed = lambda args, cwd: f"{ABSENT} 1700000000 one\n" if "log" in args else real(args, cwd)
             with mock.patch.object(output, "run", listed):
                 output.commit_counts(kit, "me@example.com", SINCE, {})
         self.assertEqual(programs_run(read, True), {"ran": ["show"], "refused": []})
