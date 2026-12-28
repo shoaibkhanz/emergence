@@ -323,6 +323,15 @@ class ScanTest(unittest.TestCase):
         self.assertEqual((r["uuid-1"]["all"]["cost"], r["s1"]["all"]["tok"]), (1.25, 45))
         self.assertNotIn("all", r["c1"])  # no sub-agents: its own figures are the whole
 
+    def test_commits_are_the_ones_made(self):
+        """Not the calls that failed, nor an --amend of a commit already counted (a sub-agent's too)."""
+        c = lambda t, ok=True, amend=False: {"t": t, "s": "x", "dir": "/w", "ok": ok, "amend": amend}
+        rec = lambda *log, **more: {"commits": len(log), "start": 1, "commitLog": list(log), **more}
+        self.assertEqual(scan.commits_made([rec(c(1), c(2, ok=False), c(3, amend=True), c(4, ok=None))]), 2)
+        self.assertEqual(scan.commits_made([rec(c(5, amend=True)), rec(c(4))]), 1)  # the session amends its sub-agent's
+        self.assertEqual(scan.commits_made([{"commits": 7, "start": 1}, rec(c(1))]), 8)  # an old log, gone since: all that's known
+        self.assertEqual(scan.commits_made([{"commits": None, "start": 1, "commitLog": []}]), None)  # no transcript to read
+
     def test_codex_names_a_sub_agents_session(self):
         con = sqlite3.connect(os.path.join(self.home, ".codex/state_5.sqlite"))
         src = json.dumps({"subagent": {"thread_spawn": {"parent_thread_id": "c3", "depth": 1}}})
@@ -792,6 +801,23 @@ class CommitLogTest(unittest.TestCase):
         self.assertEqual((r["tools"], r["toolErr"], r["commits"]), (5, 1, 1))  # 3 commands, a patch, a spawn: never the exec wrapper
         self.assertEqual((r["tc"]["bash"], r["tc"]["edit"], r["tc"]["agent"], r["tc"]["other"]), (3, 1, 1, 0))
         self.assertEqual([(e["sha"], e["ok"]) for e in r["commitLog"]], [("1a2b3c4", True)])
+
+    def test_codex_counts_failed_commands_without_code_mode_too(self):
+        path = os.path.join(self.d, "plain.jsonl")
+        call = lambda i, name: {"timestamp": iso(T + 1), "type": "response_item", "payload": {"type": "function_call", "name": name, "call_id": i, "arguments": "{}"}}
+        out = lambda i, o: {"timestamp": iso(T + 2), "type": "response_item", "payload": {"type": "function_call_output", "call_id": i, "output": o}}
+        head = "Chunk ID: ab\nWall time: 1.0 seconds\n"
+        lines = [call("a", "exec_command"), out("a", f"{head}Process exited with code 2\nOutput:\nx"),
+                 call("b", "exec_command"), out("b", f"{head}Process exited with code 0\nOutput:\nExit code: 1"),
+                 call("c", "exec_command"), out("c", f"{head}Process running with session ID 7\nOutput:\nexited with code 1"),
+                 call("d", "write_stdin"), out("d", f"{head}Process exited with code 1\nOutput:\n"),  # c's command, ended
+                 call("e", "read_notes"), out("e", "the hook exited with code 1")]  # another tool's text says nothing
+        row = ("c9", T * 1000, (T + 9) * 1000, "cli", "gpt", None, 5, "/cwd")
+        jsonl(path, lines)
+        self.assertEqual(scan.codex_record(row, path)[0]["toolErr"], 2)
+        jsonl(path, [*lines, {"timestamp": iso(T + 3), "type": "event_msg", "payload": {"type": "item_completed", "item": {
+            "type": "CommandExecution", "id": "a", "command": ["x"], "cwd": "/wd", "status": "completed", "exit_code": 2, "aggregated_output": ""}}}])
+        self.assertEqual(scan.codex_record(row, path)[0]["toolErr"], 1)  # its item records count them: never twice
 
     def test_codex_exit_code_wins_over_its_text(self):  # S2
         out = json.dumps({"output": "hook: exited with code 1 once\n[main 1a2b3c4] x", "metadata": {"exit_code": 0}})

@@ -246,6 +246,24 @@ def read_result(calls, output, err, git_op):
     return out
 
 
+def made(calls):
+    """What the session's `git commit` calls left, oldest first: without the failed, the ones its next --amend replaced,
+    and --amends of commits that aren't its own."""
+    out, last = [], {}
+    for c in sorted(calls, key=lambda c: c["t"]):
+        if c.get("ok") is False:
+            continue
+        if c.get("amend"):
+            i = last.get(c.get("dir"))
+            if i is None:
+                continue
+            c = {**c, "s": c.get("s") or out[i].get("s"), "t": out[i]["t"]}  # an amend keeps the author time
+            out[i] = None
+        last[c.get("dir")] = len(out)
+        out.append(c)
+    return [c for c in out if c]
+
+
 # What can come before a command: a keyword, `time`, `timeout 120`, `VAR=x`.
 LEAD = re.compile(r"(?:if|then|else|elif|while|until|do|!|\{|time|timeout|env|command|exec|\d+[smhd]?|[A-Za-z_]\w*=.*)\Z", re.S)
 SHELLS = {"bash", "sh", "zsh"}

@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 import mainline
 import scan
 import squash
+from commits import made
 from pin import SHORT
 
 VERSION = 1
@@ -38,24 +39,6 @@ WORKERS = 8
 
 
 # ---------- which commits ----------
-
-def made(calls):
-    """What the session's `git commit` calls left, oldest first: without the failed, the ones its next --amend replaced,
-    and --amends of commits that aren't its own."""
-    out, last = [], {}
-    for c in sorted(calls, key=lambda c: c["t"]):
-        if c.get("ok") is False:
-            continue
-        if c.get("amend"):
-            i = last.get(c.get("dir"))
-            if i is None:
-                continue
-            c = {**c, "s": c.get("s") or out[i].get("s"), "t": out[i]["t"]}  # an amend keeps the author time
-            out[i] = None
-        last[c.get("dir")] = len(out)
-        out.append(c)
-    return [c for c in out if c]
-
 
 def runs(cache):
     """[((harness, id), its commits and its sub-agents')], the oldest session first."""

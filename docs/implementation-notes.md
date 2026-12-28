@@ -397,7 +397,8 @@ thousands, memory in 1024s, as macOS does.
 - `scan.py` (python3 stdlib, `git`, optional `zstd`) turns the harness logs into one record per session (tokens by kind,
   cost, effort, tool calls by kind, errors, aborts, commits) and caches them in `data/usage/cache.json`. A session's
   commits are the `git commit` calls its agent and its sub-agents ran, counted from the transcript (so a removed
-  worktree keeps them, and another session's commits never count). New or changed logs are parsed across processes once
+  worktree keeps them, and another session's commits never count), less those whose result shows they failed and the
+  `--amend`s (`made` in `commits.py`, which "Did the work last?" uses too). New or changed logs are parsed across processes once
   there are 32 or more (a first scan: about 8 s for 8 GB of logs, was 27 s on one). `commits.py` reads each commit
   call and its result (subject, SHA, branch, folder, PRs: what isn't shown stays empty); `pin.py` then finds each full
   SHA with one `git log --all --reflog` per folder, and a re-parse keeps what it found. `repos.py` asks git each
