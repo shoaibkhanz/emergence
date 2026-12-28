@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, skillsOf, categoryOf, lastedOf, untested, ciOf, unanswered, ciAsideOf } from "./lib.js";
+import { wilson, levels, smooth, heat, summarize, startOfDay, DAY, kindOf, rhythmOf, outputOf, span, keepOf, tabAfter, addDays, skillsOf, categoryOf, lastedOf, untested, ciOf, unanswered, ciAsideOf } from "./lib.js";
+import { mins } from "./format.js";
 
 const NOW = new Date(2026, 10, 12, 15).getTime(); // Thu 12 Nov 2026, 15:00 local
 const s = (h, daysAgo, extra = {}) => ({
@@ -115,6 +116,21 @@ test("rhythm: lengths binned, parallel runs counted, long resumed runs capped", 
   expect(r.lengths).toEqual([1, 1, 0, 0, 1, 0, 1]);
   expect(r.peakParallel).toBe(3);
   expect(r.longestMin).toBe(480); // a resumed run counts as 8h at most
+});
+
+test("rhythm: a run past midnight is open on both days, and one that ends as it starts still ran", () => {
+  const at = (a, b) => ({ start: a, end: b }), d0 = startOfDay(NOW), H = 3600000;
+  const night = [at(d0 + 23 * H, d0 + 26 * H), at(d0 + 23.5 * H, d0 + 25 * H)];
+  const r = rhythmOf(night, d0, addDays(d0, 3));
+  expect(r.daily.map((d) => d.n)).toEqual([2, 2, 0]);
+  expect(r.perDay).toBe(2); // runs per day that started any
+  expect(rhythmOf(night, d0, addDays(d0, 1)).typicalParallel).toBe(2); // the day after isn't in the period
+  expect(rhythmOf([at(d0, d0), at(d0, d0 + H)]).peakParallel).toBe(2);
+  expect(rhythmOf([at(d0 + 20 * H, addDays(d0, 1))], d0, addDays(d0, 2)).daily.map((d) => d.n)).toEqual([1, 0]); // ended at midnight
+});
+
+test("mins: rounds before it splits into hours", () => {
+  expect([0.4, 5, 59.7, 119.6, 125].map(mins)).toEqual(["<1m", "5m", "1h 00m", "2h 00m", "2h 05m"]);
 });
 
 test("output: commits and lines in the period, PRs merged by merge date, median time to merge", () => {
