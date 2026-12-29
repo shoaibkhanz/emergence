@@ -129,7 +129,7 @@ test("a name it can't use: ↵ and Rename do nothing, and it says why; a double-
 
 test("its lines: the folder always; pushed, an agent and a kept name only when so", () => {
   // What it means first: a long remote is cut short, not that.
-  const PUSHED = "The remote keeps the old name: origin/feat/x", PR = "Its PR stops showing here.";
+  const PUSHED = "The remote keeps the old name: origin/feat/x", PR = "Any pull request for it stops showing here.";
   const AGENT = "An agent here still knows the old name.", KEPT = "Your space name stays.";
   let view = open();
   expect([shows(view, "The folder keeps its name."), shows(view, "Pushed as"), shows(view, PR), shows(view, AGENT), shows(view, KEPT)]).toEqual([true, false, false, false, false]);
@@ -137,13 +137,13 @@ test("its lines: the folder always; pushed, an agent and a kept name only when s
   expect([shows(view, PUSHED), shows(view, PR), shows(view, AGENT), shows(view, KEPT)]).toEqual([true, true, true, true]);
 });
 
-test("what it says about the name sits left of the buttons, after the notes (RECIPE: asking never moves the rows)", () => {
+test("what it says about the name sits under it, above the notes, on a line that's always there", () => {
   const view = open({ ...PROPS, kept: true });
   box.set_value("main");
   stand.said = [];
   view.render(cx);
   const at = (t) => stand.said.findIndex((s) => s.includes(t));
-  expect(at("Your space name stays.") < at("That's already a branch.") && at("That's already a branch.") < at("Cancel")).toBe(true);
+  expect(at("That's already a branch.") < at("The folder keeps its name.") && at("Your space name stays.") < at("Cancel")).toBe(true);
 });
 
 test("Esc and Cancel close it, running nothing; Herdr's close hands the keyboard back", () => {
