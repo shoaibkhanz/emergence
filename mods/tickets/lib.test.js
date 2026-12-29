@@ -11,7 +11,9 @@ const passed = (n, head, cmd = T) => ({ type: "tried", n, cmd, on: head, got: "p
 const failed = (n, head, cmd = T) => ({ type: "tried", n, cmd, on: head, got: "failed", out: "1 fail" });
 const handin = (n, head) => ({ type: "handin", n, head, out: "Done." });
 const fine = (n, head) => ({ type: "reviewed", n, head, problems: [] });
-const go = (...events) => replay([start, ...events].map((e, i) => ({ at: i, ...e })));
+// A start or a change names the plan you read by its time: here, the last one handed in.
+const dated = (events) => events.map((e, i) => ({ at: i, ...((e.type === "started" || (e.type === "back" && e.n == null)) && { plan: events.slice(0, i).findLastIndex((x) => x.type === "plan") }), ...e }));
+const go = (...events) => replay(dated([start, ...events]));
 const begun = (parts = [part("Count"), part("Refuse", { after: [1] })], want) => [spec, plan(parts, want), { type: "started" }];
 const stages = (t) => t.parts.map((p) => p.stage);
 
@@ -92,7 +94,7 @@ test("a sub-ticket that changed no files is done at once, but not one that has c
 });
 
 test("you see each one when you asked to, or when it's risky", () => {
-  const each = replay([{ ...start, you: "each", at: 0 }, ...[...begun(), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")].map((e, i) => ({ at: i + 1, ...e }))]);
+  const each = replay(dated([{ ...start, you: "each" }, ...begun(), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")]));
   expect(stages(each)).toEqual(["approve", "todo"]);
   expect(stages(go(...begun([part("Charge", { risk: "It changes how people pay" }), part("Docs", { after: [1] })]), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")))).toEqual(["approve", "todo"]);
 });
@@ -137,7 +139,48 @@ test("a plan has to say how it will be checked, once with the real app", () => {
 test("a command that could read differently from what it runs is refused", () => {
   const t = go(spec), why = (cmd) => refuses(t, plan([part("Count", { want: [{ what: "Tests pass", cmd }] })]));
   expect(why("bun test --only 'a  b'")).toBe(null);
-  for (const cmd of ["bun test\nrm x", "bun test\u200b", "bun \u202etset", "bun\u00a0test", "bun\ttest"]) expect(why(cmd)).toMatch(/hidden characters/);
+  for (const cmd of ["bun test\nrm x", "bun test\u200b", "bun \u202etset", "bun\u00a0test", "bun\ttest", "bun test\ufe0f", "bun\u034f test", "bun\u3164test", "bun\u2800test"]) expect(why(cmd)).toMatch(/hidden characters/);
+});
+
+test("a ticket that came to you after three rounds takes no more work until you say so", () => {
+  const again = (i) => [{ type: "added", by: "whole", parts: [part(`Fix ${i}`)] }, handin(i, `c${i}`), passed(i, `c${i}`), fine(i, `c${i}`), failed(null, `c${i}`, APP)];
+  const t = go(...whole, failed(null, "a1", APP), ...again(2), ...again(3));
+  expect(t).toMatchObject({ stage: "approve", stuck: true });
+  expect(refuses(t, { type: "added", by: "whole", parts: [part("One more")] })).toBeTruthy(); // else your yes would cover work you never saw
+});
+
+test("work that was committed can't be handed in as nothing changed", () => {
+  const t = go(...begun([part("Charge", { want: [], risk: "It changes how people pay" })]), handin(1, "a1"), { type: "reviewed", n: 1, head: "a1", problems: [{ what: "It charges twice" }] });
+  expect(t.parts[0].stage).toBe("build");
+  expect(refuses(t, handin(1, null))).toBeTruthy();
+});
+
+test("you start the plan you read, not one that took its place meanwhile", () => {
+  const t = go(spec, plan([part("Count")]), { type: "back", text: "Smaller." }, spec, plan([part("Other")]));
+  expect(refuses(t, { type: "started", plan: 2 })).toMatch(/changed/);
+  expect(refuses(t, { type: "back", n: null, text: "x", plan: 2 })).toMatch(/changed/);
+  expect(refuses(t, { type: "started" })).toBeTruthy();
+  expect(refuses(t, { type: "started", plan: 5 })).toBe(null);
+});
+
+test("an agent can't write a check's result into its own plan", () => {
+  const sure = { what: "Tests pass", cmd: T, got: "passed", on: "a1" }, said = { what: "Looks right", got: "passed", on: "a1" };
+  const t = go(...begun([part("Count", { want: [sure, said] })], [{ ...sure, cmd: APP, app: true }]), handin(1, "a1"));
+  expect(t.parts[0].stage).toBe("verify"); // not tried yet, whatever it says
+  expect([...t.want, ...t.parts[0].want].some((c) => c.got)).toBe(false);
+});
+
+test("a review is about one commit: the next one hasn't been read", () => {
+  const t = go(...begun(), handin(1, "a1"), passed(1, "a1"), { type: "reviewed", n: 1, head: "a1", problems: [{ what: "Off by one" }] }, handin(1, "b2"));
+  expect(t.parts[0].problems).toBe(null);
+});
+
+test("anything of the wrong kind an agent wrote is refused, not kept to break the board", () => {
+  const odd = { toString: 1 }, building = go(...begun()), reviewing = go(...begun(), handin(1, "a1"), passed(1, "a1"));
+  for (const more of [{ risk: odd }, { risk: "" }, { name: odd }, { after: [odd] }]) expect(typeof refuses(go(spec), plan([part("Count", more)]))).toBe("string");
+  for (const e of [{ by: odd }, { by: 9 }, { by: "you" }]) expect(typeof refuses(building, { type: "added", parts: [part("More")], ...e })).toBe("string");
+  for (const more of [{ out: { text: "Done" } }, { diff: odd }, { diff: [1, 2] }, { diff: ["1", 2, 3] }, { paths: [odd] }, { paths: "a" }]) expect(typeof refuses(building, { ...handin(1, "a1"), ...more })).toBe("string");
+  expect(typeof refuses(reviewing, { ...fine(1, "a1"), problems: [{ what: "x", at: { file: "a.js" } }] })).toBe("string");
 });
 
 test("what can't have happened changes nothing, and is kept to be shown", () => {

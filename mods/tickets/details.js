@@ -23,9 +23,9 @@ const fact = (t, name, value) => h_flex().gap(12).items_start().child(div().w(76
   .child(v_flex().flex_1().min_w(0).gap(4).children([value].flat().map((line) => div().child(line))));
 
 export const details = {
-  // The open one: { t, p (null: the ticket itself) }, or null.
+  // The open one, or the one you're writing about: { t, p (null: the ticket itself) }, or null.
   opened() {
-    const [id, n] = this.open && this.on ? this.on.split(".") : [], t = id && (this.tickets ?? []).find((x) => x.id === id);
+    const key = this.back ?? (this.open ? this.on : null), [id, n] = key?.split(".") ?? [], t = id && (this.tickets ?? []).find((x) => x.id === id);
     const p = t && n ? t.parts?.[Number(n) - 1] : null;
     return !t || t.unreadable || (n && !p) ? null : { t, p };
   },
@@ -36,7 +36,7 @@ export const details = {
     this.deciding = true;
     this.trouble = null;
     cx.notify();
-    try { await addEvent(id, event); this.back = null; } catch (e) { this.trouble = e.message; }
+    try { await addEvent(id, event); if (this.back) { this.words.set_value(""); this.stopWriting(); } } catch (e) { this.trouble = e.message; }
     this.deciding = false;
     await this.load(cx);
   },
@@ -52,7 +52,7 @@ export const details = {
           .child(div().text_size(12).text_color(t.muted).child(p ? `${x.id}.${p.n}, part of ${x.title}${p.by > 0 ? `. Found by ${p.by} while it worked` : ""}` : `${x.id} in ${folderName(x.repo)}`)))
         .child(this.button(t, "tk-close", "", "mods/pr-review/x.svg", "Close (Esc)", () => { this.open = false; this.back = null; })))
       .when(!p, (el) => el.child(this.stages(t, x)))
-      .child(v_flex().id(`tk-read-${this.on}`).flex_1().min_h(0).px(16).pt(6).pb(20).gap(20).overflow_y_scrollbar().children((p ? this.partBody(t, x, p) : this.ticketBody(t, x)).filter(Boolean)))
+      .child(v_flex().id(`tk-read-${x.id}.${p?.n ?? ""}`).flex_1().min_h(0).px(16).pt(6).pb(20).gap(20).overflow_y_scrollbar().children((p ? this.partBody(t, x, p) : this.ticketBody(t, x)).filter(Boolean)))
       .children([this.foot(t, x, p)].filter(Boolean));
   },
 
@@ -109,7 +109,7 @@ export const details = {
     const planned = (c) => v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
       .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”."));
     const plan = x.hold != null && section(t, "Plan", ...x.parts.map((p) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n)))
-      .child(v_flex().flex_1().min_w(0).gap(8).child(v_flex().child(div().font_medium().child(p.name)).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`)))).children(p.want.map(planned)))),
+      .child(v_flex().flex_1().min_w(0).gap(8).child(v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(p.asked)).when(Boolean(p.risk), (el) => el.child(div().text_size(12).text_color(t.accent).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`)))).children(p.want.map(planned)))),
       div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned));
     const commits = built.length > 0 && section(t, "Commits", ...built.map((p) => h_flex().gap(10).items_center().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n))).child(div().flex_1().min_w(0).truncate().child(p.name))
       .when(Boolean(p.diff), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`+${p.diff[0]} −${p.diff[1]} in ${many(p.diff[2], "file")}`))).child(code(t, short(p.head)))));
@@ -124,19 +124,33 @@ export const details = {
     const d = decision(x, p), says = this.trouble && div().text_size(12).text_color(t.blocked).child(this.trouble);
     if (!d) return says ? div().flex_none().p(12).child(says) : null;
     const press = (id, label, main, onClick) => h_flex().id(id).h(28).px(12).flex_none().items_center().rounded(7).border_1().text_size(12).font_medium().cursor_pointer().role("button")
-      .map((el) => (main ? el.bg(t.solid).border_color(t.solid).text_color(t.solid_foreground) : el.bg(t.raised).border_color(t.input))).when(this.deciding, (el) => el.opacity(0.5)).hover((s) => s.opacity(0.88)).on_click((_e, cx) => { onClick(cx); cx.notify(); }).child(label);
+      .map((el) => (main ? el.bg(t.solid).border_color(t.solid).text_color(t.solid_foreground) : el.bg(t.raised).border_color(t.input))).when(this.deciding, (el) => el.opacity(0.5)).hover((s) => s.opacity(0.88)).on_click((e, cx) => { if (e?.click_count > 1) return; onClick(cx); cx.notify(); }).child(label); // a double-click's second press would be about what came next, unread
     const box = v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).when(Boolean(says), (el) => el.child(says));
     if (this.back) return box.child(div().text_size(12).text_color(t.muted).child(d.ask))
       .child(div().px(10).py(6).rounded(8).bg(t.background).border_1().border_color(t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.words.focus(); }).child(Textarea.new(this.words).id("tk-words").h(56).w_full().text_size(13)))
-      .child(h_flex().gap(8).child(press("tk-send", "Send ⌘↵", true, (cx) => this.sendBack(cx))).child(press("tk-keep", "Cancel", false, () => { this.back = null; this.handle.focus(); })));
+      .child(h_flex().gap(8).child(press("tk-send", "Send ⌘↵", true, (cx) => this.sendBack(cx))).child(press("tk-keep", "Cancel", false, () => this.stopWriting())));
     const yes = d.yes && press("tk-yes", d.yes[0], !d.backFirst, (cx) => this.decide(x.id, d.yes[1], cx));
-    const no = press("tk-no", d.no[0], d.backFirst === true, (cx) => (d.no[1] ? this.decide(x.id, d.no[1], cx) : this.askWhy()));
+    const no = press("tk-no", d.no[0], d.backFirst === true, (cx) => (d.no[1] ? this.decide(x.id, d.no[1], cx) : this.askWhy(p ? `${x.id}.${p.n}` : x.id)));
     return box.child(h_flex().gap(8).flex_wrap().children((d.backFirst ? [no, yes] : [yes, no]).filter(Boolean)));
   },
 
-  askWhy() { this.back = this.on; this.trouble = null; this.words.set_value(""); this.words.focus(); },
+  // You write what should change: about `key` until it's sent or dropped, whatever you select meanwhile. Words you didn't
+  // send are still there if you come back to the same one.
+  askWhy(key) {
+    if (this.wroteOn !== key) this.words.set_value("");
+    this.back = this.wroteOn = key;
+    this.trouble = null;
+    this.words.focus();
+  },
+  stopWriting() { this.back = null; this.handle.focus(); },
   sendBack(cx) {
-    const { t, p } = this.opened() ?? {}, text = this.words.value().trim();
-    if (t && text) return this.decide(t.id, { type: "back", n: p?.n ?? null, text }, cx);
+    const { t, p } = this.opened() ?? {}, text = this.words.value().trim(), back = t && decision(t, p)?.back;
+    if (back && text) return this.decide(t.id, { ...back, text }, cx);
+  },
+  // The tickets were read again: what you're writing about may have moved on, so there's nothing left to send it back to.
+  stillWriting() {
+    if (!this.back || this.deciding) return;
+    const now = this.opened();
+    if (!now || !decision(now.t, now.p)?.back) { this.stopWriting(); this.trouble = "It moved on while you were writing, so nothing was sent."; }
   },
 };

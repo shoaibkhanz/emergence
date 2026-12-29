@@ -110,7 +110,7 @@ test("the plan is read and started from its details, and sent back in your words
   expect([view.tickets[1].stage, view.back]).toEqual(["spec", null]);
   files = { T1 }; await view.load(cx);
   await click("tk-yes");
-  expect(files.T1.at(-1)).toMatchObject({ type: "started" });
+  expect(files.T1.at(-1)).toMatchObject({ type: "started", plan: 2 });
   expect(view.tickets[0].parts[0].stage).toBe("build");
   press(view, "escape"); expect([view.open, view.on]).toEqual([false, "T1"]);
   press(view, "down"); press(view, "enter");
@@ -121,8 +121,34 @@ test("a decision that came too late isn't kept, and says why", async () => {
   const view = await board();
   view.pick("T1", cx); draw(view);
   const yes = stand.clicks["tk-yes"];
-  files = { ...files, T1: [...T1, { type: "started" }] }; // started in another window meanwhile
+  files = { ...files, T1: [...T1, { type: "started", plan: 2 }] }; // started in another window meanwhile
   yes({}, cx); await settle(); await settle();
   expect(files.T1.filter((e) => e.type === "started").length).toBe(1);
   expect(draw(view)).toContain("There's no plan to start.");
+});
+
+test("a double-click decides once: the second press would be about something you haven't read", async () => {
+  const view = await board();
+  view.pick("T1", cx); draw(view);
+  stand.clicks["tk-yes"]({ click_count: 2 }, cx); await settle();
+  expect(files.T1.length).toBe(3);
+});
+
+test("what you're writing keeps its box and its ticket, and gives the keyboard back", async () => {
+  let focus = 0;
+  cx.focus_handle = () => ({ is_focused: () => false, focus() { focus++; } });
+  const view = await board(), said = () => boxes[0].value();
+  view.pick("T1", cx); draw(view); stand.clicks["tk-no"]({}, cx); boxes[0].type("Leave webhooks out.");
+  view.fold(view.tickets[1], true); view.on = "T2"; // folded, and another one selected, meanwhile
+  expect(draw(view)).toContain("What should change in the spec or the plan?");
+  focus = 0; press(view, "cmd-enter"); await settle(); await settle();
+  expect([files.T1.at(-1).text, files.T2.length, view.back, focus > 0]).toEqual(["Leave webhooks out.", 1, null, true]);
+
+  files = { ...files, T1 }; await view.load(cx); // ready again, and you write again, but it moves on
+  view.on = "T2"; view.open = false; view.pick("T1", cx); draw(view); stand.clicks["tk-no"]({}, cx);
+  expect(said()).toBe(""); // what was sent is gone
+  boxes[0].type("And smaller."); focus = 0;
+  files = { ...files, T1: [...T1, { type: "started", plan: 2 }] }; await view.load(cx);
+  expect([view.back, focus > 0, said()]).toEqual([null, true, "And smaller."]);
+  expect(draw(view)).toContain("It moved on while you were writing, so nothing was sent.");
 });

@@ -7,7 +7,7 @@ const { checkRow, decision, history, partGate, ticketGate } = await import("./wo
 const T = "bun test", APP = "sh app.sh", part = (name, more) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: T }], ...more });
 const base = [{ type: "created", id: "T1", title: "Limits", repo: "/w/api", asked: "x", h: "codex", rev: "claude", you: "whole" }, { type: "spec", what: "w" }];
 const plan = { type: "plan", want: [{ what: "In the app", cmd: APP, app: true }], parts: [part("A")] };
-const go = (...more) => replay([...base, plan, ...more].map((e, i) => ({ at: i * 60000, ...e })));
+const go = (...more) => replay([...base, plan, ...more].map((e, i) => ({ at: i * 60000, ...(e.type === "started" && { plan: 120000 }), ...e })));
 const start = { type: "started" }, h = (head, n = 1) => ({ type: "handin", n, head }), tried = (on, got, n = 1, cmd = T, more) => ({ type: "tried", n, on, got, cmd, ...more }), fine = { type: "reviewed", n: 1, head: "a1", problems: [] };
 
 test("every decision offered can really be made, at every point of a ticket's life", () => {
@@ -18,7 +18,7 @@ test("every decision offered can really be made, at every point of a ticket's li
     const t = go(...life.slice(0, i));
     expect(t.odd).toEqual([]);
     for (const p of [null, ...t.parts]) {
-      const d = decision(t, p), back = d?.no && !d.no[1] ? { type: "back", n: p?.n ?? null, text: "Change this." } : null;
+      const d = decision(t, p), back = d?.no && !d.no[1] ? { ...d.back, text: "Change this." } : null;
       for (const e of [d?.yes?.[1], d?.no?.[1], back].filter(Boolean)) expect([i, e.type, refuses(t, e)]).toEqual([i, e.type, null]);
       if (d) seen.push(d.yes?.[0] ?? d.no[0]);
       expect((p ? partGate(t, p) : ticketGate(t)).every((s) => typeof s === "string" && !/undefined|null/.test(s))).toBe(true);

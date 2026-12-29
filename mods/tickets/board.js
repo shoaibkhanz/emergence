@@ -46,6 +46,7 @@ export function cardSays(t, p, now) {
 
 /** What a ticket's line says in red: what it waits for you with, each with since when. */
 export function redOf(t, now) {
+  if (t.stopped != null) return [];
   const mine = t.parts.filter((p) => p.stage === "approve"), asking = t.parts.filter((p) => asks(t, p));
   const whole = t.stage === "approve" ? [t] : [], bad = [...whole, ...mine].filter(failures), rest = [...[...whole, ...mine].filter((x) => !failures(x)), ...asking];
   const since = (xs) => ago(Math.min(...xs.map((x) => x.since)), now);

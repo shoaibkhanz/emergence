@@ -6,6 +6,7 @@
 
 export const ROUNDS = 3; // a sub-ticket that is still wrong after this many comes to the person
 const GOT = ["passed", "failed", "untried"];
+const maybe = (s) => s == null || text(s);
 const text = (s) => typeof s === "string" && s.trim() !== "";
 const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -39,6 +40,7 @@ function badParts(parts, had) {
   for (const [i, p] of parts.entries()) {
     const n = had + i + 1;
     if (!text(p?.name) || !text(p.asked)) return `Sub-ticket ${n} needs a name and what to do.`;
+    if (!maybe(p.risk)) return `Sub-ticket ${n}: its risk has to be in words.`;
     if (badWant(p.want ?? [])) return `Sub-ticket ${n}: ${badWant(p.want)}`;
     if (!Array.isArray(p.after ?? []) || !(p.after ?? []).every((a) => Number.isInteger(a) && a >= 1 && a < n)) return `Sub-ticket ${n} can only wait for one before it.`;
   }
@@ -46,34 +48,40 @@ function badParts(parts, had) {
 }
 // You approve a command by reading it, so one that could read differently from what it runs is refused: a second line, a
 // character that draws nothing or turns the text round, or a space that isn't one.
-const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u;
+const HIDDEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}/u;
 const badWant = (want) => (!Array.isArray(want) || !want.every((c) => text(c?.what) && (c.cmd == null || text(c.cmd))) ? "Each check needs words for what it shows, and its exact command if it has one."
   : want.some((c) => c.cmd && HIDDEN.test(c.cmd)) ? "A check's command has to be one line, with no hidden characters." : null);
 
+const count = (n) => Number.isInteger(n) && n >= 0;
+// What an agent says it handed in: its words, how much changed ([added, deleted, files]) and where.
+const badHandin = (e) => (maybe(e.out) && (e.diff == null || (Array.isArray(e.diff) && e.diff.length === 3 && e.diff.every(count))) && (e.paths == null || (Array.isArray(e.paths) && e.paths.every(text))) ? null : "That hand-in can't be read.");
+const samePlan = (t, e) => (e.plan === t.hold ? null : "The plan has changed since you read it.");
+
 const RULES = {
-  created: (t) => (t ? "This ticket exists already." : null),
+  created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev", "you"].every((k) => text(e[k])) && maybe(e.from) ? null : "This isn't a whole ticket."),
   spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) ? "The spec has to say what is wanted." : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
   plan: (t, e) => (t.stage !== "plan" || t.hold != null ? "A plan is handed in once, after the spec." : badParts(e.parts, 0) ?? badWant(e.want)
     ?? (e.want.some((c) => c.app && c.cmd) ? null : "One of the ticket's checks has to use the real app.")),
-  started: (t) => (t.hold == null ? "There's no plan to start." : null),
-  added: (t, e) => (!t.started || t.approved != null ? "Sub-tickets are added while the ticket is being built." : badParts(e.parts, t.parts.length)),
+  started: (t, e) => (t.hold == null ? "There's no plan to start." : samePlan(t, e)),
+  added: (t, e) => (!t.started || t.approved != null || t.stuck ? "Sub-tickets are added while the ticket is being built."
+    : e.by != null && e.by !== "whole" && !t.parts.some((p) => p.n === e.by) ? "It has to say which sub-ticket found this." : badParts(e.parts, t.parts.length)),
   handin: (t, e, p) => (!["build", "verify", "review"].includes(p?.stage) ? "This sub-ticket isn't being built."
-    : e.head == null ? (p.want.length ? "It has checks, so it needs a commit to try them on." : null)
-      : !text(e.head) ? "That isn't a commit." : p.head === e.head ? "Nothing was committed since the last hand-in." : null),
+    : e.head == null && p.head ? "It has a commit already, so it can't have changed nothing." : e.head == null && p.want.length ? "It has checks, so it needs a commit to try them on."
+      : !maybe(e.head) ? "That isn't a commit." : e.head && p.head === e.head ? "Nothing was committed since the last hand-in." : badHandin(e)),
   tried: (t, e, p) => {
     const x = e.n == null ? t : p;
     return x?.stage !== "verify" ? "Nothing is being checked here." : !x.want.some((c) => c.cmd && c.cmd === e.cmd) ? "That isn't one of its checks."
       : !t.okd.includes(e.cmd) ? "You haven't approved that command." : e.on !== x.head ? "That result is from another commit." : GOT.includes(e.got) ? null : "That isn't a result.";
   },
   reviewed: (t, e, p) => (p?.stage !== "review" ? "This sub-ticket isn't being reviewed." : e.head !== p.head ? "That review is of another commit."
-    : Array.isArray(e.problems) && e.problems.every((x) => text(x?.what)) ? null : "A review has to list its problems, or say there are none."),
+    : Array.isArray(e.problems) && e.problems.every((x) => text(x?.what) && maybe(x.at)) ? null : "A review has to list its problems, or say there are none."),
   allowed: (t, e) => (t.started && (t.waiting.includes(e.cmd) || t.no.includes(e.cmd)) ? null : "That command isn't waiting for you."),
   refused: (t, e) => (t.waiting.includes(e.cmd) ? null : "That command isn't waiting for you."),
   approved: (t, e, p) => {
     const x = e.n == null ? t : p;
     return x?.stage !== "approve" ? "It isn't ready to approve." : e.head !== x.head ? "It has changed since you looked." : null;
   },
-  back: (t, e, p) => (!text(e.text) ? "Say what to change." : (e.n == null ? t.hold != null || t.stage === "approve" || t.stage === "merge" : p?.stage === "approve") ? null : "It isn't waiting for you."),
+  back: (t, e, p) => (!text(e.text) ? "Say what to change." : e.n == null && t.hold != null ? samePlan(t, e) : (e.n == null ? t.stage === "approve" || t.stage === "merge" : p?.stage === "approve") ? null : "It isn't waiting for you."),
   merged: (t, e) => (t.stage !== "merge" ? "It hasn't been approved." : text(e.commit) ? null : "That isn't a commit."),
   stopped: () => null,
 };
@@ -89,7 +97,9 @@ export function refuses(t, e) {
 }
 
 const setPart = (t, n, f) => ({ ...t, parts: t.parts.map((p) => (p.n === n ? { ...p, ...f(p) } : p)) });
-const newPart = (n, by, at) => (p) => ({ n, by, name: p.name, asked: p.asked, after: p.after ?? [], want: p.want ?? [], risk: p.risk ?? null, stage: "todo", since: at, round: 1, head: null, diff: null, paths: [] });
+// A check as it was planned, and nothing else: only Emergence says how one went.
+const checks = (want) => (want ?? []).map(({ what, cmd, app }) => ({ what, cmd: cmd ?? null, app: app === true }));
+const newPart = (n, by, at) => (p) => ({ n, by, name: p.name, asked: p.asked, after: p.after ?? [], want: checks(p.want), risk: p.risk ?? null, stage: "todo", since: at, round: 1, head: null, diff: null, paths: [], problems: null });
 const addParts = (t, parts, by, at) => ({ ...t, parts: [...t.parts, ...parts.map((p, i) => newPart(t.parts.length + i + 1, by, at)(p))] });
 // Wrong again: another round, or, after the last, the person's.
 const wrong = (x, from, why) => (x.round >= ROUNDS ? { stage: "approve", stuck: true, from, why } : { stage: "todo", round: x.round + 1, from, why });
@@ -105,10 +115,10 @@ const withResult = (x, e) => ({ want: x.want.map((c) => (c.cmd === e.cmd ? { ...
 
 const HAPPENS = {
   spec: (t, e) => ({ ...t, spec: { what: e.what, out: e.out ?? [] }, specAt: e.at }),
-  plan: (t, e) => addParts({ ...t, hold: e.at, want: e.want, parts: [] }, e.parts, null, e.at),
+  plan: (t, e) => addParts({ ...t, hold: e.at, want: checks(e.want), parts: [] }, e.parts, null, e.at),
   started: (t) => ({ ...t, hold: null, started: true, okd: [...new Set([t, ...t.parts].flatMap((x) => x.want.map((c) => c.cmd)).filter(Boolean))] }),
   added: (t, e) => addParts(t, e.parts, e.by ?? null, e.at),
-  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, diff: e.diff ?? null, paths: e.paths ?? [], since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
+  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, diff: e.diff ?? null, paths: e.paths ?? [], problems: null, since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
   tried: (t, e) => {
     if (e.n != null) return setPart(t, e.n, (p) => withResult(p, e));
     const next = { ...t, ...withResult(t, e) };

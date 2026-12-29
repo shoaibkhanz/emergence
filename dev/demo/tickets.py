@@ -41,6 +41,8 @@ def ticket(number, title, repo, branch, h, rev, you, ago, *events):
     born = {"type": "created", "id": f"T{number}", "title": title, "repo": os.path.join(CODE, repo), "from": branch, "asked": f"{title}.", "h": h, "rev": rev, "you": you}
     now, all_ = time.time() * 1000, [born, *events]
     dated = [{**e, "at": int(now - (ago + 4 * (len(all_) - 1 - i)) * 60000)} for i, e in enumerate(all_)]
+    read = next((e["at"] for e in dated if e["type"] == "plan"), None)
+    dated = [{**e, "plan": read} if e["type"] == "started" else e for e in dated]  # the plan that was read
     with open(os.path.join(OUT, f"T{number}.json"), "w", encoding="utf-8") as f:
         json.dump({"v": 1, "events": dated}, f, indent=1)
 

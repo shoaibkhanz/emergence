@@ -10,7 +10,7 @@ import { COLUMNS, SEVEN, cardSays, cell, columns, folded, isOpen, redOf, stops, 
 import { besideBoard, details } from "./details.js";
 import { folderName, HARNESS, mark, segments } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
-import { dir, readTickets } from "./store.js";
+import { dir, makeFolder, readTickets } from "./store.js";
 
 const SHORT = 24; // characters a narrow card shows beside its name
 const WIDE = 800, WHERE = 620; // px of panel the five columns, and a ticket's folder on its line, each need
@@ -31,6 +31,7 @@ export default class Tickets extends View {
     this.back = null; // you're writing what should change: the ticket or sub-ticket it's about
     this.words = TextareaState.new({ placeholder: "Say it in your own words", rows: 2 });
     this.words.on("change", (_e, cx) => cx.notify());
+    this.words.on("submit", (e, cx) => { if (e.secondary) this.sendBack(cx); });
     this.trouble = null; // why the last decision wasn't kept
     this.deciding = false;
     this.all = false;
@@ -47,15 +48,16 @@ export default class Tickets extends View {
 
   // Reads the tickets whenever their folder changes. Watching starts before the read, so nothing falls between the two.
   async follow(cx) {
+    await makeFolder();
     for (;;) {
-      const watch = watchFolder(dir()).catch(() => null); // no folder before the first ticket
+      const watch = watchFolder(dir()).catch(() => null);
       await this.load(cx);
-      if ((await watch) === null) await cx.sleep(2000);
+      if ((await watch) === null) await cx.sleep(30000); // it can't be watched: looked at now and then
     }
   }
 
   async load(cx) {
-    try { this.tickets = await readTickets(); this.error = null; } catch (e) { this.error = e.message; }
+    try { this.tickets = await readTickets(); this.error = null; this.stillWriting(); } catch (e) { this.error = e.message; }
     const n = (this.tickets ?? []).reduce((sum, t) => sum + yours(t), 0);
     if (shared("tickets.yours") !== n) setShared("tickets.yours", n); // on the panel's button (tabs-plus)
     cx.notify();
@@ -78,7 +80,7 @@ export default class Tickets extends View {
   key(e, cx) {
     const k = e.keystroke;
     if (this.back) { // the letters are the text box's
-      if (k === "escape") { this.back = null; this.handle.focus(); } else if (k === "cmd-enter") this.sendBack(cx); else return;
+      if (k === "escape") this.stopWriting(); else if (k === "cmd-enter") this.sendBack(cx); else return;
       cx.stop_propagation();
       return cx.notify();
     }

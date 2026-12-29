@@ -51,13 +51,17 @@ test("what can't happen isn't written, and says why", async () => {
 
 test("a file that can't be read is shown as that, isn't written over, and hides no other", async () => {
   await createTicket(fields); await createTicket(fields); await createTicket(fields);
+  await createTicket(fields); await createTicket(fields);
   writeFileSync(file("T1"), "{ broken");
+  writeFileSync(file("T4"), JSON.stringify({ v: 1, events: [{ type: "created" }] })); // not a whole ticket
+  writeFileSync(file("T5"), readFileSync(file("T3"))); // a copy: a decision on it would be written to T3
   writeFileSync(file("T2"), JSON.stringify({ v: 2, events: [] }));
-  const [three, two, one] = await readTickets(); // the newest first
+  const [five, four, three, two, one] = await readTickets(); // the newest first
+  expect([five, four].map((t) => t.unreadable)).toEqual(["This ticket's file can't be read.", "This ticket's file can't be read."]);
   expect(three.id).toBe("T3");
   expect(two).toEqual({ id: "T2", unreadable: "A newer Emergence made this ticket." });
   expect(one).toEqual({ id: "T1", unreadable: "This ticket's file can't be read." });
   await expect(addEvent("T1", spec)).rejects.toThrow("can't be read");
   expect(readFileSync(file("T1"), "utf8")).toBe("{ broken");
-  expect((await createTicket(fields)).id).toBe("T4");
+  expect((await createTicket(fields)).id).toBe("T6");
 });

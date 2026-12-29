@@ -54,15 +54,16 @@ const LINE = { created: () => "You created it", spec: (t) => `${who(t.h)} wrote 
   merged: (t, e) => `You merged it, as ${short(e.commit)}`, stopped: () => "You stopped it" };
 /** What happened to a ticket, or to its sub-ticket n, the newest first: [[time, words]]. What was refused never happened. */
 export function history(t, n = null) {
-  return t.events.filter((e) => !t.odd.includes(e) && (n === null || e.n === n)).map((e) => [clock(e.at), `${LINE[e.type](t, e)}${n === null && e.n ? ` (${e.n})` : ""}`]).toReversed();
+  return t.events.filter((e) => !t.odd.includes(e) && (n === null || e.n === n)).map((e) => [clock(e.at), `${LINE[e.type](t, e)}${n === null && Number.isInteger(e.n) ? ` (${e.n})` : ""}`]).toReversed();
 }
 
-/** What you can decide on it now: { yes: [words, event], no: [words, event | null (asks what should change)], ask, backFirst }, or null. */
+/** What you can decide on it now: { yes: [words, event], no: [words, event | null (asks what should change)], ask,
+ *  back (the event your words go with), backFirst }, or null. */
 export function decision(t, p) {
   const x = p ?? t, n = p?.n ?? null, cmd = waitsFor(t, x)?.cmd, open = openIn(x);
   if (t.merged || t.stopped != null) return null;
-  if (!p && t.hold != null) return { yes: ["Start", { type: "started" }], no: ["Change the spec or plan…", null], ask: "What should change in the spec or the plan?" };
+  if (!p && t.hold != null) return { yes: ["Start", { type: "started", plan: t.hold }], no: ["Change the spec or plan…", null], back: { type: "back", n, plan: t.hold }, ask: "What should change in the spec or the plan?" };
   if (cmd) return { yes: ["Allow this command", { type: "allowed", cmd }], no: ["Don't run it", { type: "refused", cmd }] };
-  if (x.stage === "approve") return { yes: [open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: ["Send back…", null], ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };
-  return !p && t.stage === "merge" ? { no: ["Send back…", null], ask: "What should change?" } : null;
+  if (x.stage === "approve") return { yes: [open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };
+  return !p && t.stage === "merge" ? { no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?" } : null;
 }

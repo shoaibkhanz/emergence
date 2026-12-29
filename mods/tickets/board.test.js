@@ -7,7 +7,7 @@ const MIN = 60000, T = "bun test", APP = "sh app.sh";
 const part = (name, more) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: T }], ...more });
 const base = [{ type: "created", id: "T1", title: "Limits", repo: "/w/api", asked: "x", h: "codex", rev: "claude", you: "whole" }, { type: "spec", what: "w" }];
 const plan = (parts) => ({ type: "plan", want: [{ what: "In the app", cmd: APP, app: true }], parts });
-const at = (events) => replay(events.map((e, i) => ({ at: i * MIN, ...e })));
+const at = (events) => replay(events.map((e, i) => ({ at: i * MIN, ...(e.type === "started" && { plan: 2 * MIN }), ...e })));
 const go = (parts, ...more) => at([...base, plan(parts), { type: "started" }, ...more]);
 const h = (n, head) => ({ type: "handin", n, head, diff: [12, 3, 1] }), tried = (n, on, got, cmd = T) => ({ type: "tried", n, on, got, cmd });
 const says = (t, n, now = 60 * MIN) => cardSays(t, t.parts[n - 1], now);
@@ -34,6 +34,7 @@ test("what needs you is said in red and counted, a new command too", () => {
   const planned = at([...base, plan([part("A")])]);
   expect(redOf(planned, 60 * MIN)).toEqual(["Plan ready 58m"]);
   expect(yours(planned)).toBe(1);
+  expect(redOf(at([...base, plan([part("A")]), { type: "stopped" }]), 60 * MIN)).toEqual([]);
   const t = go([part("A")], { type: "added", by: 1, parts: [part("B", { want: [{ what: "One", cmd: "new cmd" }] })] });
   expect(says(t, 2)).toMatchObject({ says: "New command to approve", red: true });
   expect(redOf(t, 60 * MIN)).toEqual(["Needs you 56m"]);

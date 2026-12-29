@@ -84,6 +84,9 @@ test("Tickets: its button says how many things wait for you, and switched off ne
   const button = (values) => { saved = values; const el = byId(view().render(cx), "panel-tickets"); return el && words(el).join(""); };
   expect([button({ "tickets.yours": 3 }), button({ "tickets.yours": 0 }), button({ "panels.off": { tickets: true } })]).toEqual(["3", "", undefined]);
   expect(open("tickets").shown).toBe(false);
+  panel.hidden = false; body.active = "tickets"; ran.length = 0; view().render(cx);
+  expect(ran).toContain("layout.hide panel"); // switched off while it was open
+  panel.hidden = true; body.active = "files";
   saved = {};
   expect(open("tickets").shown).toBe(true);
   globalThis.window = real;

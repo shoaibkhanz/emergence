@@ -426,6 +426,7 @@ export default class Tabs extends View {
     const blocks = new Set((body?.children ?? []).map(c => c.id));
     const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id) && !shared("panels.off")?.[id]); // switched off in Emergence settings
     this.syncPanel(space, panel, body, enabled);
+    if (panel && !panel.hidden && shared("panels.off")?.[body?.active]) run("layout.hide", { id: "panel" }); // switched off while it was open
     // A panel wider than the window can hold (the layout's saved state, another window's width) comes back in.
     // Not PRs at full size: wide() hides the sidebar as it resizes, and the old sidebar width would undo it.
     const wide = body?.active === "prs" && this.wideFrom;
