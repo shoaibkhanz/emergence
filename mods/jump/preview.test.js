@@ -8,7 +8,7 @@ const tab = (tb, extra = {}) => ({ kind: "tab", s, tb, cwd: "/home/code/acme", b
 
 test("previewOf: a session says who, its state, what it's on, its branch and folder", () => {
   expect(previewOf(tab({ id: "t1", name: "checkout", status: "blocked", changed_at: 1 }), h)).toEqual({
-    title: "Fix tax rounding", lines: ["Claude Code in acme-shop", "needs you 4m", "checkout", "feat/x", "~/code/acme"], action: "↵ go to the session" });
+    title: "Fix tax rounding", lines: ["Claude Code in acme-shop, feat/x", "needs you 4m", "checkout", "~/code/acme"], action: "↵ go to the session" });
 });
 
 test("previewOf: a session with no agent has no empty or null lines", () => {

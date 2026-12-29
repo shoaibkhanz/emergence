@@ -11,7 +11,7 @@ const paths = new Map(); // pattern -> its layers' paths, built once
 
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 function pathsOf(style) {
-  if (!paths.has(style)) paths.set(style, backdrop(style, TILE.w, TILE.h, 0.55, 0, 0, [CARD]).layers.map((l) => {
+  if (!paths.has(style)) paths.set(style, backdrop(style, TILE.w, TILE.h, 0.61, 21, 15, [CARD]).layers.map((l) => {
     let p = l.stroke ? PathBuilder.stroke(l.stroke) : PathBuilder.fill();
     for (const [x1, y1, x2, y2] of l.segs ?? []) p = p.move_to(x1, y1).line_to(x2, y2);
     for (const q of l.polys ?? []) p = p.add_polygon(q, true);

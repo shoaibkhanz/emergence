@@ -4,8 +4,9 @@ import { STATE } from "./lib.js";
 
 const session = (r, { ago, tilde }) => {
   const st = r.tb.status, since = st === "working" ? r.tb.working_since : r.tb.changed_at;
-  const lines = [r.who ? `${r.who} in ${r.s.name}` : r.s.name, st ? `${STATE[st]}${since ? ` ${ago(since)}` : ""}` : null,
-    r.on && r.on !== r.tb.name ? r.tb.name : null, r.branch, r.cwd ? tilde(r.cwd) : null];
+  const at = [r.s.name, r.branch !== r.s.name && r.branch].filter(Boolean).join(", ");
+  const lines = [r.who ? `${r.who} in ${at}` : at, st ? `${STATE[st]}${since ? ` ${ago(since)}` : ""}` : null,
+    r.on && r.on !== r.tb.name && r.tb.name !== r.branch ? r.tb.name : null, r.cwd ? tilde(r.cwd) : null];
   return { title: r.on || r.tb.name, lines: lines.filter(Boolean), action: "↵ go to the session" };
 };
 
