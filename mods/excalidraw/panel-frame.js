@@ -66,7 +66,10 @@ export function controls(view, t) {
   const name = ready ? div().flex_1().min_w(0).flex().items_center().gap(8).text_size(12)
     .child(div().id("drawing-name").min_w(0).truncate().tooltip(view.file).child(view.file.slice(view.file.lastIndexOf("/") + 1).replace(/\.excalidraw$/, "")))
     .child(div().min_w(0).truncate().text_color(view.saveError ? t.blocked : ui.muted).child(saveState(view))) : div().flex_1();
-  const exporter = ready ? button(ui, "export", "Copy or save this drawing as PNG or SVG (\u2325\u2318E)", (cx) => view.toggleExportMenu(cx), !!view.exportMenu)
+  const exporter = ready ? button(ui, "export", "Copy or save this drawing as PNG or SVG (\u2325\u2318E)", (cx) => {
+    if (view.drawerOpen && !beside(view)) closeDrawer(view, cx); // the menu opens on the canvas, which the drawer would cover
+    view.toggleExportMenu(cx);
+  }, !!view.exportMenu)
     .child(view.exporting ? "Exporting\u2026" : "Export") : null;
   return { drawings, name, exporter };
 }
