@@ -7,7 +7,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, nextCommand, notify } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, nextCommand, notify, agents } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
@@ -36,6 +36,7 @@ const FALLBACK = 60000;
 // icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all. In a full row
 // the note goes first (it needs NOTE_MIN), then the name shrinks. A folded count goes, whole, once the name's part would
 // be under NAME_FROM, and the name gets its room. The arrows and the status never shrink.
+const BUSY = new Set(["working", "blocked"]); // an agent in these is still at work
 const PAD = 8, GAP = 8, SLOT = 12, ICON = 14, STATUS = 14, INDENT = 20, NAME_FROM = 28, NOTE_MIN = 40, LINE = 20;
 // Every part between the icon and the status is LINE high, so a line of them is too.
 const oneLine = (el) => el.h(LINE).line_height(`${LINE}px`);
@@ -333,7 +334,12 @@ export default class Spaces extends View {
     const del = kind === "delete", force = del && (st.code !== 0 || st.stdout.trim()); // plain Delete would be refused
     // Every close (Confirm, Cancel, Esc) gives the keyboard back to Spaces if it was here (shared/keyboard.js).
     // Archive's detail takes two lines (+21); the red line, two more and a gap (+50).
-    openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (del ? 0 : 21) + (force ? 50 : 0) + (note ? 40 : 0), props: {
+    // A delete lists what goes and stays from these facts, and is as tall as that (no size here); archive's has a set one.
+    const facts = del && { on, branch: head.known ? head.branch : undefined, changes: changeCount(st), only: n, space: Boolean(space),
+      agents: (space ? agents() ?? [] : []).filter((a) => a.space === space && BUSY.has(a.status)).map((a) => a.program?.name ?? "An agent") };
+    openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe",
+      ...(del ? {} : { width: 440, height: (space ? 270 : 242) + 21 + (note ? 40 : 0) }), props: {
+      ...(del ? { facts } : {}),
       title: `${del ? "Delete" : "Archive"} worktree?`, name: label,
       detail: del ? removes(head, n) : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
       path, warn: space ? "Its open space and terminals close." : null, note, action: force ? null : del ? "Delete" : "Archive", danger: del,
@@ -364,11 +370,11 @@ export default class Spaces extends View {
       ...(target.space
         ? [["Rename", "space.rename", { id: target.space }, I + "square-pen.svg"], ["Close space", "space.close", { id: target.space }, I + "x.svg"]]
         : [["Open", "space.new", { folder: target.path, machine: target.on ?? "" }, I + "plus.svg", "↵"]]),
-      ["Archive worktree…", "spaces-plus.ask-archive", {}, I + "archive.svg", "→", true, true], // stays: its confirm follows
+      ["Archive worktree…", "spaces-plus.ask-archive", {}, I + "archive.svg", "→", false, true], // stays: its confirm follows
       ["Delete worktree…", "spaces-plus.ask-delete", {}, "mods/row-menu/trash.svg", "←", false, true],
-      ["Delete worktrees…", "spaces-plus.ask-sweep", {}, "mods/row-menu/trash.svg", "⇧←", false, true],
+      ["Clean up worktrees…", "spaces-plus.ask-sweep", {}, "mods/row-menu/trash.svg", "⇧←", false, true],
     ];
-    openOverlay({ mod: "row-menu", kind: "popup", width: 230, height: 190, props: { items } });
+    openOverlay({ mod: "row-menu", kind: "popup", width: 260, height: 260, props: { items, at: { path: target.path, on: target.on, label: target.label } } });
   }
 
   // ⇧←, the row menu or Clean up: tick several of one repo's worktrees to delete at once (worktree-sweep), `target` and
@@ -384,7 +390,7 @@ export default class Spaces extends View {
     const items = repo ? sweepItems(repo, list, opens, shared("spaces.archived") ?? {}) : [];
     this.sweepKeys = this.kb.resume || this.ringed; // asked from the keyboard (or its menu), as ask's
     // a large window, to read the whole list (it scrolls past what fits)
-    openOverlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep", width: 0.7, height: 0.85,
+    openOverlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep", width: 620, height: 0.85,
       // An open space's top can be /private/tmp where git lists /tmp: its space id finds it too.
       props: { items, ticked: items.filter((it) => ticks.includes(it.key) || (target && (it.path === target.path || (target.space && it.space === target.space)))).map((it) => it.key) } });
   }

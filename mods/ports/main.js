@@ -12,7 +12,7 @@ import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { cleanTitle, taskOf } from "./task.js"; // shared/task.js
-import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, cardHeight, isLocal, rootOf, CARD, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
+import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, isLocal, rootOf, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
 import { zoom } from "./window-fit.js";
 import { back } from "./back.js";
 
@@ -178,9 +178,9 @@ export default class Ports extends View {
     };
   }
 
-  // The port card, centred (a dialog, as confirm-safe), as tall as the lines it will show.
+  // The port card, centred (a dialog, as confirm-safe): no size here, so it's as tall as what it says (fit).
   card(s, who, ask = false) {
-    openOverlay({ mod: "port-card", kind: "window", key: "port-card", width: CARD.width, height: cardHeight(s, who), props: { server: s, who, ask } });
+    openOverlay({ mod: "port-card", kind: "window", key: "port-card", props: { server: s, who, ask, fit: true } });
   }
 
   key(k, cx) {

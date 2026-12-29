@@ -236,8 +236,8 @@ test("a right-click opens the space's menu, or a worktree's own with archive and
   press(row("hotfix"), "on_mouse_down", "right");
   press(row(WT), "on_mouse_down", "right");
   expect(opened.map((o) => [o.mod, o.props.target?.id ?? o.props.items.map(([label]) => label)])).toEqual([["menu", "shop"],
-    ["row-menu", ["Rename", "Close space", "Archive worktree…", "Delete worktree…", "Delete worktrees…"]],
-    ["row-menu", ["Open", "Archive worktree…", "Delete worktree…", "Delete worktrees…"]]]);
+    ["row-menu", ["Rename", "Close space", "Archive worktree…", "Delete worktree…", "Clean up worktrees…"]],
+    ["row-menu", ["Open", "Archive worktree…", "Delete worktree…", "Clean up worktrees…"]]]);
   expect(view.menuFor).toEqual({ repo: SHOP, on: null, path: "/w/tax", label: "feat/tax", branch: "feat/tax", space: null });
 });
 
