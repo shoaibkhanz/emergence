@@ -35,12 +35,12 @@ export class Card {
     cx.stop_propagation();
   }
 
-  // The dialog: its title row (title, a quiet word, extra, Esc), then `body`, which scrolls.
+  // The dialog: its title row (title, extra, a quiet word, Esc), then `body`, which scrolls.
   frame(t, id, { title, about, extra }, body) {
     return v_flex().id(id).track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().gap(10).items_center()
-        .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child(title))
+        .child(title)
         .when(Boolean(extra), (el) => el.child(extra))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(about ?? ""))
         .child(this.dialog.escChip(t)))

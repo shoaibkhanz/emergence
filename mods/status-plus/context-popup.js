@@ -66,7 +66,7 @@ export class ContextPopup extends Card {
     const t = theme(), a = this.answer(), d = a ? ctxDetail(a) : null;
     const extra = d && infoDot(t, { mod: "status-plus", id: "context", info: contextInfo(a), open: this.info,
       onOpen: (open, cx) => { this.info = open; cx.notify(); } });
-    return this.frame(t, "context-card", { title: "Context", about: d ? `${d.title}, ${d.model}` : "", extra },
+    return this.frame(t, "context-card", { title: div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child("Context"), about: d ? `${d.title}, ${d.model}` : "", extra },
       d ? this.body(t, a, d) : [div().text_color(t.dim).child("Nothing read for this pane")]);
   }
 }

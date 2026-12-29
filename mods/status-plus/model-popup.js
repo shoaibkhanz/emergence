@@ -59,6 +59,6 @@ export class ModelPopup extends Card {
       .when(Boolean(a.effort), (el) => el.child(div().text_size(13).text_color(t.muted).child(`${a.effort} effort`)));
     const rest = this.read?.model ? this.body(t, this.read.model, this.read.partial)
       : [div().pt(16).text_size(12).text_color(t.dim).child(this.read?.error ?? (props()?.request ? "Reading its log…" : "Nothing read for this pane"))];
-    return this.frame(t, "model-card", { title: "Model", about: d?.title ?? "" }, [headline, ...rest].filter(Boolean));
+    return this.frame(t, "model-card", { title: div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child("Model"), about: d?.title ?? "" }, [headline, ...rest].filter(Boolean));
   }
 }
