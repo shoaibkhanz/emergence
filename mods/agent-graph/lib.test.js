@@ -707,11 +707,10 @@ test("ctxFigure: a row's meter is 2 rows of 8 with the line, the share of the po
   expect(ctxFigure({ harness: "omp", error: "no usage in the last 4 MB of its session" }, "omp")).toBe(null);
 });
 
-test("ctxDue: the list reads its agents' context at once, then at most every 10 s; not in the graph or hidden", () => {
-  expect(ctxDue("list", undefined, 1000)).toBe(true);
-  expect(ctxDue("list", 1000, 10999)).toBe(false);
-  expect(ctxDue("list", 1000, 11000)).toBe(true);
-  expect(ctxDue("graph", undefined, 1000)).toBe(false);
+test("ctxDue: the agents' context is read at once, then at most every 10 s; not while hidden", () => {
+  expect(ctxDue(true, undefined, 1000)).toBe(true);
+  expect(ctxDue(true, 1000, 10999)).toBe(false);
+  expect(ctxDue(true, 1000, 11000)).toBe(true);
   expect(ctxDue(false, undefined, 1000)).toBe(false);
 });
 

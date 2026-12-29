@@ -185,8 +185,8 @@ export const subRequests = (items, top, sessions = {}) => [
 
 const CTX_MS = 10000;
 export const CTX_COLS = 8; // the list's meter: 2 rows of 8
-// Read now? In the list (view: "list" while it shows), at once, then at most every CTX_MS.
-export const ctxDue = (view, last, now) => view === "list" && (last == null || now - last >= CTX_MS);
+// Read now? While the panel shows, at once, then at most every CTX_MS.
+export const ctxDue = (shown, last, now) => shown && (last == null || now - last >= CTX_MS);
 // What context.py is asked (agents: subagents.py's answer): this computer's live agents with a session, each with the
 // folder (its project settings) and pid (its own environment) the bar sends, so their points agree.
 export const ctxRequests = (items, agents) => items.filter((i) => !i.machine && typeof agents[i.id]?.session === "string")

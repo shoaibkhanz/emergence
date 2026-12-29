@@ -26,12 +26,21 @@ export function fitView(L) {
 
 // A row asked for (this.want: the details just opened, an arrow key) comes into view: the canvas pans as little as it takes.
 export function bringIn(L) {
-  const n = this.want && L.nodes.find((n) => n.data.id === this.want), v = this.view ?? this.fitted, m = 12;
+  let id = this.want;
+  while (id && !L.nodes.some((n) => n.data.id === id)) id = this.up?.get(id); // folded away: the card it's in
+  const n = id && L.nodes.find((n) => n.data.id === id), v = this.view ?? this.fitted, m = 12;
   this.want = null;
   if (!n) return;
   const by = (at, len, room) => (at < m ? m - at : at + len > room - m ? Math.max(m - at, room - m - at - len) : 0);
   const dx = by(n.x * v.z + v.x, n.w * v.z, this.area.width), dy = by(n.y * v.z + v.y, n.h * v.z, this.area.height);
   if (dx || dy) this.view = { ...v, x: v.x + dx, y: v.y + dy };
+}
+
+/** The cards you can see now, top to bottom: ids. */
+export function nodesShown() {
+  const v = this.view ?? this.fitted;
+  return !v || !this.area ? [] : this.onMap.nodes.filter((n) => n.kind === "agent" && n.x * v.z + v.x >= 0 && n.y * v.z + v.y >= 0 && n.y * v.z + v.y < this.area.height)
+    .sort((a, b) => a.y - b.y || a.x - b.x).map((n) => n.data.id);
 }
 
 // Cards the person dragged keep their offset (graph px) on top of the automatic layout; edges follow.
@@ -69,7 +78,7 @@ export function zoomAt(f, px, py) {
   this.view = { z, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
 }
 
-export function canvas(t, items, tree, L, undecided) {
+export function canvas(t, items, tree, L) {
   const Z = this.Z;
   let el = div().id("ag-canvas").flex_1().min_w(0).min_h(0).relative().overflow_hidden().bg(t.background)
     .map((el) => (this.drag?.moved ? el.cursor_grabbing() : el.cursor_grab()))
@@ -125,9 +134,9 @@ export function canvas(t, items, tree, L, undecided) {
   if (!items.some((i) => i.agent)) return quiet("No agents running.", "Start an agent (Claude Code, Codex, pi…) in any terminal and it appears here. Sub-agents (hc run, Claude Code's Task, omp's task) hang off their parent.");
   if (!this.loaded) return quiet("Reading repositories…");
   if (!tree.length) return quiet("Nothing active right now.", null, ["Show all", () => { this.activeOnly = false; }]);
-  if (undecided) return quiet("Reading repositories…");
 
   this.fitted = this.fitView(L);
+  this.bringIn(L);
   const v = this.view ?? this.fitted, z = v.z, W = this.area.width, H = this.area.height;
   const X = (x) => x * z + v.x, Y = (y) => y * z + v.y;
   const layer = (path, color) => div().absolute().left(0).top(0).w(W).h(H).child(window.paint_path(path, color));

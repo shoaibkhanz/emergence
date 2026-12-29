@@ -31,9 +31,9 @@ export function branchTag(t, el, d, z, named) {
 }
 
 // A worktree's dim line: the sub-agent working there ("↳ Ticket 2"), else its path.
-export function workedBy(t, w, path, size) {
+export function workedBy(t, w, path, size, on = w.id) {
   const o = this.owners.get(w.id);
-  const el = div().id(`by-${w.id}`).flex_1().min_w(0).truncate().text_size(size).text_color(o?.running ? t.muted : t.dim);
+  const el = div().id(`by-${on}`).flex_1().min_w(0).truncate().text_size(size).text_color(o?.running ? t.muted : t.dim);
   return !o ? el.child(path) : el.tooltip(`${o.running ? "Working here" : "Worked here"}: ${o.task}\nA sub-agent of ${o.agent ?? "an agent"}\n${path}`).child(`↳ ${o.task}`);
 }
 

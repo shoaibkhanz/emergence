@@ -27,6 +27,12 @@ test("no time from Herdr: from when it was first seen; a time ahead of the clock
   expect(record({}, one("working", NOW + 9 * MIN), NOW).t1).toEqual([["working", NOW]]);
 });
 
+test("a copy that has just started doesn't know what happened before it, unless Herdr says since when", () => {
+  const before = { t1: [["blocked", at(50)]] };
+  expect(record(before, one("blocked", null), NOW, true).t1).toEqual([["?", at(50)], ["blocked", NOW]]);
+  expect(record(before, one("blocked", at(50)), NOW, true)).toBe(before);
+});
+
 test("it stays small: old changes, closed agents and very many changes go", () => {
   let r = {};
   for (let i = 0; i < 500; i++) r = record(r, one(i % 2 ? "working" : "blocked", NOW + i * 5000), NOW + i * 5000);

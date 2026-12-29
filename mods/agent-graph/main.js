@@ -11,7 +11,10 @@ import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs,
 import { windowDetails } from "./details.js";
 import { holder } from "./keyboard.js";
 import { scan, contexts } from "./subagents.js";
-import { list } from "./list.js";
+import * as trails from "./trails.js";
+import { placeRows, columns } from "./trails-lib.js";
+import { lanes, failures, GROUP_ID } from "./rows.js";
+import { record } from "./history.js";
 import { header } from "./header.js";
 import * as map from "./map.js";
 import * as said from "./facts.js";
@@ -20,7 +23,7 @@ import * as dock from "./dock.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
-const { key } = said, { PANEL_PAD, PANEL_Z } = map;
+const { key } = said;
 const noTerminal = (d) => !!d.group || !!d.ended || Array.isArray(d.agents); // a row that folds others, an ended agent, a worktree: Enter / a click folds it
 
 function find(node, id) {
@@ -77,10 +80,8 @@ export default class AgentGraph extends View {
     this.busy = false;
     this.loaded = false;
     this.activeOnly = null; // Active | All: decided each time the panel opens (lib openOnActive), then the person's
-    // "graph" | "list": the person's pick, kept. "view" is where it was before the list could open by itself: a "graph"
-    // there was only the default.
-    this.pick = localStorage.getItem("pick") ?? (localStorage.getItem("view") === "list" ? "list" : null);
-    this.opened = this.panel ? null : "graph"; // without a pick, the view this opening chose (render); null = not yet
+    this.mode = ["map", "graph"].includes(localStorage.getItem("pick")) ? "map" : "trails"; // the person's pick, kept ("graph" and "list": saved before Trails)
+    this.range = [1, 3, 12].find((h) => String(h) === localStorage.getItem("range")) ?? 1; // hours Trails shows
     this.view = null; // { x, y, z } once the person pans or zooms; null = fitted
     this.offsets = new Map(JSON.parse(localStorage.getItem("offsets") || "[]")); // node id -> { x, y } the person dragged it by
     this.sel = null;
@@ -89,14 +90,13 @@ export default class AgentGraph extends View {
     this.subs = {}; // subagents.py's last answer: address -> { edited, subagents }
     this.subsJSON = "{}";
     this.subsLoop = false;
-    this.subsRead = false; // read since this opening: now the graph's width is known
-    this.settled = !this.panel; // opened is final for this opening
+    this.subsRead = false; // read since this opening
     this.h = cx.focus_handle();
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
       this.kb = holder({ id: "graph", panel: true, handle: this.h, shown: () => this.shown() }, cx);
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
       // A hidden panel isn't drawn, so render can't see that it was: without this, only its first showing is an opening.
-      cx.timer.every(500, () => { if (!this.shown()) this.wasShown = false; });
+      cx.timer.every(500, () => { if (!this.shown()) this.wasShown = false; this.note(); });
     }
     if (!this.panel) {
       this.h.focus();
@@ -109,6 +109,14 @@ export default class AgentGraph extends View {
   // A panel copy stays alive while hidden; it skips git / gh work until shown.
   shown() {
     return !this.panel || panelShows("graph");
+  }
+
+  // Each agent's changes of state as they happen, hidden or not, for Trails' lines (history.js): Herdr keeps none.
+  note() {
+    const was = shared("agent-graph.trail") ?? {};
+    const now = record(was, (agents() ?? []).map((a) => ({ id: a.address, agent: true, status: a.status, since: a.since })), Date.now(), !this.noted);
+    this.noted = true;
+    if (now !== was) setShared("agent-graph.trail", now);
   }
 
   // Every live terminal, flattened from agents / panes / spaces.
@@ -132,7 +140,7 @@ export default class AgentGraph extends View {
         status: s in RANK ? s : "idle",
         name: cleanTitle(a?.title || x.title || x.name) || (agent ? program?.name : cwd?.split("/").filter(Boolean).pop()) || x.address,
         kind: agent ? null : x.foreground?.name ?? program?.name ?? "terminal",
-        tab: tab?.label ?? null, space: tab?.space ?? null,
+        tab: tab?.label ?? null, space: tab?.space ?? null, since: a?.since ?? null,
       };
     });
   }
@@ -179,7 +187,7 @@ export default class AgentGraph extends View {
           const due = !this.subsRead; // a read begun before this opening doesn't count
           await this.readSubs(cx);
           if (due) { this.subsRead = true; cx.notify(); }
-          if (ctxDue(this.shown() && (this.pick ?? this.opened ?? "list"), this.ctxAt, Date.now())) await this.readContext(cx, this.items(), this.subs);
+          if (ctxDue(this.shown(), this.ctxAt, Date.now())) await this.readContext(cx, this.items(), this.subs);
           if (!this.shown() || (this.subsRead && !this.lively())) break;
           for (let ms = 0; ms < SUB_FAST && this.subsRead; ms += 250) await cx.sleep(250); // an opening is read at once
           if (!this.shown()) break;
@@ -221,7 +229,7 @@ export default class AgentGraph extends View {
     cx.notify();
   }
 
-  // Each live agent's context for the list's rows (list.js), in pollSubs' loop: one run for them all; a failed one keeps
+  // Each live agent's context, how full it is, in pollSubs' loop: one run for them all; a failed one keeps
   // the last answer.
   async readContext(cx, items, agents) {
     this.ctxAt = Date.now();
@@ -255,7 +263,7 @@ export default class AgentGraph extends View {
   // Unfolds what hides a row: its group, its agent, its worktree.
   reveal(id) {
     const ids = [];
-    for (let p = this.up?.get(id); p; p = this.up.get(p)) if (isFolded({ id: p }, this.folds)) ids.push(p);
+    for (let p = this.up?.get(id); p; p = this.up.get(p)) if (isFolded({ id: p }, this.folds) && (this.onMap || this.up.get(p))) ids.push(p); // Trails shows a minimised worktree's rows anyway
     if (ids.length) this.setFold(ids, false);
     this.want = id; // the next draw brings it into view
   }
@@ -323,21 +331,17 @@ export default class AgentGraph extends View {
     const whole = buildTree(metered(withEnded, this.subs), (m, c) => this.git.get(key(m, c))?.v ?? null, (m, c) => this.prs.get(key(m, c))?.v ?? undefined,
       { activeOnly: this.activeOnly, cursor, focused: foc, subs }); // marks here: lib
     Object.assign(this, kin(whole)); // kin, up: what the open details step through, and what hides a row (lib)
-    const tree = fold(whole, this.folds); // totals on every card; folded ones without their subtree (lib)
-    const L = graphLayout(tree), M = this.moved(L); // M: with the person's dragged offsets
-    // Chosen once an opening, never while it's open: opening a group in the graph used to flip it to a list.
-    // Shown again, it chooses at once, and once more when the sub-agents that came or went meanwhile are read.
-    if (opening && this.panel) this.settled = this.subsRead = false;
-    if (!this.settled && this.loaded && (this.subsRead || this.opened) && tree.length) {
-      const px = find(layout(), "panel")?.size?.px ?? Infinity; // not this.size: that's from when it was last drawn
-      this.opened = (px - 2 * PANEL_PAD) / M.width < PANEL_Z ? "list" : "graph";
-      this.settled = this.subsRead;
-    }
-    const view = this.pick ?? this.opened, list = view === "list";
-    const walk = (a) => [{ data: a }, ...a.children.flatMap(walk)];
-    const picks = list ? tree.flatMap((r) => r.worktrees.flatMap((w) => [{ data: w }, ...w.agents.flatMap(walk)]))
-      : M.nodes.filter((n) => n.kind !== "repo").sort((a, b) => a.y - b.y || a.x - b.x);
-    this.allFolds = foldables(whole);
+    // Minimising a worktree is the Map's: Trails has no row of its own for one, so it shows what's in it.
+    const places = new Set(whole.flatMap((r) => r.worktrees.map((w) => w.id)));
+    const tree = fold(whole, this.mode === "map" ? this.folds : Object.fromEntries(Object.entries(this.folds).filter(([id]) => !places.has(id)))); // totals on every card; folded ones without their subtree (lib)
+    if (opening) this.subsRead = false;
+    this.changes = record(shared("agent-graph.trail") ?? {}, items, this.now);
+    const M = this.mode === "map" && this.moved(graphLayout(tree)); // with the person's dragged offsets
+    const placed = !M && placeRows(lanes(tree), columns(this.area?.width ?? 0));
+    this.onMap = M || null;
+    const picks = M ? M.nodes.filter((n) => n.kind !== "repo").sort((a, b) => a.y - b.y || a.x - b.x)
+      : placed.rows.map((r) => ({ data: r.d ?? r.lane.a }));
+    this.allFolds = foldables(whole).filter((id) => M || !places.has(id));
     this.anyOpen = picks.some((n) => n.data.foldable && !n.data.folded);
     if (!picks.some((n) => n.data.id === this.sel)) this.sel = (picks.find((n) => n.data.here) ?? picks.find((n) => n.data.id === foc) ?? picks.find((n) => !noTerminal(n.data)) ?? picks[0])?.data.id ?? null;
 
@@ -354,11 +358,13 @@ export default class AgentGraph extends View {
         if (this.dock && this.inDock) { this.dock.view.key(e, cx); cx.notify(); return; } // the details have the keys
         if (k === "escape" && this.dock) this.closeDock();
         else if (k === "escape") return this.panel ? run("tabs-plus.back") : this.dismiss(); // the panel: back to the terminal
-        else if (k === "f") this.view = null;
-        else if ((k === "-" || k === "=" || k === "+") && this.fitted && this.size) this.zoomAt(k === "-" ? 0.8 : 1.25, this.size.width / 2, this.size.height / 2);
-        else if (k === "r") { this.offsets.clear(); localStorage.removeItem("offsets"); this.view = null; }
+        else if (k === "f") this.nextFailure(picks, cx);
+        else if (k === "0" && M) this.view = null;
+        else if ((k === "-" || k === "=" || k === "+") && M && this.fitted && this.size) this.zoomAt(k === "-" ? 0.8 : 1.25, this.size.width / 2, this.size.height / 2);
+        else if (k === "r" && M) { this.offsets.clear(); localStorage.removeItem("offsets"); this.view = null; }
         else if (k === "a") { this.activeOnly = !this.activeOnly; this.view = null; this.nudge = false; }
         else if ((k === "left" || k === "right") && picks[i]?.data.foldable && picks[i].data.folded !== (k === "left")) this.setFold([this.sel], k === "left");
+        else if (k === "left" && GROUP_ID.test(this.up.get(this.sel) ?? "")) { this.sel = this.want = this.up.get(this.sel); this.setFold([this.sel], true); } // from inside a group: folds it
         else if ((k === "down" || k === "up") && picks.length) {
           const n = picks[(i + (k === "down" ? 1 : picks.length - 1)) % picks.length].data;
           this.sel = this.want = n.id;
@@ -370,9 +376,9 @@ export default class AgentGraph extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(this.header(t, items, view))
+      .child(this.header(t, items))
       .child(this.measure((place?.side ? h_flex().items_stretch() : v_flex()).id("ag-body").flex_1().min_h(0).on_mouse_down("left", () => { this.inDock = false; }))
-        .child(list && tree.length ? this.list(t, tree) : this.canvas(t, items, tree, M, !view))
+        .child(!M && tree.length && this.area ? this.trails(t, placed) : this.canvas(t, items, tree, M))
         .when(!!place, (el) => el.child(this.dockView(t, cx, place))));
   }
 
@@ -386,13 +392,27 @@ export default class AgentGraph extends View {
     });
   }
 
-  setPick(v) {
-    this.pick = v;
-    localStorage.setItem("pick", v);
-    this.view = null;
+  // Trails or the Map. The row whose details are open stays in view, else the selected one if you can see it, else the
+  // first one you can.
+  setMode(mode) {
+    const seen = this.onMap ? this.nodesShown() : this.rowsShown();
+    this.want = this.dock?.id ?? (seen.includes(this.sel) ? this.sel : seen[0] ?? this.sel);
+    this.mode = mode;
+    localStorage.setItem("pick", mode);
   }
 
+  setRange(hours) {
+    this.range = hours;
+    localStorage.setItem("range", String(hours));
+  }
+
+  // F: the next sub-agent with a failed step, its Steps open at it, whatever it's folded into.
+  nextFailure(picks, cx) {
+    const at = (id) => { const i = picks.findIndex((n) => n.data.id === id); return i < 0 ? Infinity : i; };
+    const bad = [...this.kin].sort(([a], [b]) => at(a) - at(b) || 0).flatMap(([, kids]) => kids).filter((k) => failures(k));
+    if (bad.length) this.openDock(bad[(bad.findIndex((k) => k.id === (this.dock?.id ?? this.sel)) + 1) % bad.length], cx, "steps");
+  }
 }
 
 // The rest of its methods, each kept in the file of what it draws.
-Object.assign(AgentGraph.prototype, map, said, dock, { header, list, shellMark, shellsCard, shellCard });
+Object.assign(AgentGraph.prototype, map, trails, said, dock, { header, shellMark, shellsCard, shellCard });

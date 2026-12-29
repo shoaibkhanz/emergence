@@ -31,7 +31,7 @@ test("Enter opens the row's details in the panel, again puts the keys in them, E
 });
 
 test("↑/↓ and the arrow buttons take the open details to the next one and keep the tab; a script comes after the sub-agents", async () => {
-  const p = await openPanel(LIST, { store: { pick: "list" } });
+  const p = await openPanel(LIST, { store: { pick: "trails" } });
   p.view.open(p.view.kin.get("t1")[0], p.cx);
   p.view.dock.view.show("steps");
   p.draw();

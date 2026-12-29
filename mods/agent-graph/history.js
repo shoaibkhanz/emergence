@@ -9,15 +9,15 @@ const LATE = 3000; // a change seen this long after it happened: others may have
 const UNKNOWN = "?";
 
 /** The noted changes with what `items` ({ id, agent, status, since }) say now: { id: [[state, at], …] }, oldest first; the
- *  same object when nothing changed. A finished agent you've looked at is idle: one state here. */
-export function record(prev, items, now) {
+ *  same object when nothing changed. fresh: the first look since this copy started, so nothing was watching before it. A finished agent you've looked at is idle: one state here. */
+export function record(prev, items, now, fresh = false) {
   const live = items.filter((i) => i.agent && i.status);
   let next = prev;
   for (const { id, status, since } of live) {
     const list = prev[id] ?? [], last = list.at(-1), state = status === "done" ? "idle" : status;
-    const at = Math.min(now, Math.max(since ?? (last?.[0] === state ? last[1] : now), last?.[1] ?? 0));
+    const missed = fresh && since == null, at = Math.min(now, Math.max(since ?? (last?.[0] === state && !missed ? last[1] : now), last?.[1] ?? 0));
     if (last?.[0] === state && at - last[1] < LATE) continue;
-    const seen = !last || now - at < LATE ? list : [...list.slice(0, -1), [UNKNOWN, last[1]]]; // seen late: how long the last state held isn't known
+    const seen = !last || (now - at < LATE && !missed) ? list : [...list.slice(0, -1), [UNKNOWN, last[1]]]; // seen late: how long the last state held isn't known
     const kept = [...seen, [state, at]].filter((_, k, all) => k === all.length - 1 || all[k + 1][1] > now - KEEP);
     next = { ...next, [id]: kept.slice(-CHANGES) };
   }
