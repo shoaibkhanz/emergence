@@ -42,7 +42,7 @@ export class ContextPopup extends Card {
     return [
       headline,
       ...(props()?.live && got?.turns != null ? [line(t, `About ${got.turns} more turn${got.turns === 1 ? "" : "s"}, going by its last few.`)] : []),
-      div().flex_none().mt(12).h(10).w_full().rounded(5).overflow_hidden().bg(t.selected)
+      div().flex_none().mt(12).h(2).w_full().rounded(1).overflow_hidden().bg(t.selected)
         .child(div().h_full().bg(d.level === "ok" ? t.foreground : ink).w(`${Math.max(0, Math.min(100, share * 100))}%`)),
       ...(!this.read ? [div().pt(16).text_size(12).text_color(t.dim).child(props()?.request ? "Reading its log…" : "")] : []),
       ...(this.read?.error ? [div().pt(16).text_size(12).text_color(t.dim).child(this.read.error)] : []),
