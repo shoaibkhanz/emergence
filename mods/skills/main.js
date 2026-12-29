@@ -1,20 +1,18 @@
 // Library: every agent skill on this machine (and in the focused repo), plus installed Claude Code plugins
 // and the skills they ship; searchable, readable. Palette popup (mod.open:skills) and side panel.
 // Window role (props.role === "window"): SKILL.md, references and scripts of one skill (or a plugin's files).
-import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextView, Editor, ScrollHandle } from "gpui-base";
-import { codeView } from "./code-view.js";
-import { fileList, fileTree, fileOrder, listShown, showFiles, LIST as FILE_LIST } from "./file-list.js";
-import { readImage, dropPictures, pictureSize, imageFacts, BACKDROP } from "./file-image.js";
-import { exec, home, appHome, focused, spaces, theme, props, layout, run, openOverlay, closeOverlay, readTextFile, nextCommand, shared, setShared } from "herdr";
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
+import { fileTree, fileOrder, listShown, showFiles, LIST as FILE_LIST } from "./file-list.js";
+import { imageFacts } from "./file-image.js";
+import { exec, home, focused, spaces, theme, props, layout, run, openOverlay, closeOverlay, readTextFile, nextCommand, shared, setShared } from "herdr";
 import { holder } from "./keyboard.js";
-import { parseFrontMatter, mergeSkills, pickPlugins, rankSkills, groupSkills, byWho, fileKind, parseListing, resolveLink, formatSize } from "./lib.js";
+import { parseFrontMatter, mergeSkills, pickPlugins, rankSkills, groupSkills, byWho, fileKind, parseListing, formatSize } from "./lib.js";
 import { windowSize, centerAt, zoom } from "./window-fit.js";
 import { tilde } from "./tilde.js";
+import { FileView, quiet } from "./file-view.js";
 
 const ORDER = ["Agents", "Claude", "OpenCode", "Codex", "Project"];
-const MAX = 1048576; // readTextFile's limit
-const PICTURES = "data/skills/pictures"; // where its pictures are copied for Herdr to draw (file-image.js)
 const icon = (name) => svg(`mods/skills/${name}.svg`);
 const stop = (_e, cx) => cx.stop_propagation();
 const WHO = [["all", "All"], ["claude", "Claude Code"], ["others", "Codex and others"]];
@@ -96,10 +94,6 @@ function openWindow(p) {
 function chips(t, sources) {
   return h_flex().flex_none().gap(4).children(sources.map((s) =>
     h_flex().h(20).px(8).items_center().rounded(6).border_1().border_color(t.border).bg(t.raised).text_size(11).text_color(t.muted).child(s)));
-}
-
-function quiet(t, text) {
-  return div().p(16).text_center().text_size(13).text_color(t.muted).child(text);
 }
 
 function find(node, id) {
@@ -190,7 +184,7 @@ export default class Skills extends View {
   // A plugin with skills lists them; one without (hooks, MCP, LSP only) opens its own folder; a skill opens its window.
   open(item) {
     if (item?.skills?.length) this.goto("plugins", item.id);
-    else this.popOut(item);
+    else this.popOut(item, item && this.file?.dir === item.real ? this.file.view.path : undefined); // the file being read
   }
 
   popOut(s, file) {
@@ -214,12 +208,16 @@ export default class Skills extends View {
     const t = theme(), list = this.results(), plugin = this.openPlugin();
     this.at = Math.max(0, Math.min(this.at, list.length - 1));
     const reading = !wide && this.reading && !!list.length;
-    const sel = wide || reading ? list[this.at] : null;
+    const sel = wide || reading ? list[this.at] : null, listW = panel && width < 900 ? 264 : 300;
     if (sel && !this.lists.has(sel.real)) {
       this.lists.set(sel.real, null);
-      cx.spawn(async (cx) => { await cx.sleep(16); this.lists.set(sel.real, await listing(sel.real).catch(() => [])); cx.notify(); });
+      cx.spawn(async (cx) => { await cx.sleep(16); const files = await listing(sel.real).catch(() => []); this.lists.set(sel.real, { files, scroll: ScrollHandle.new() }); cx.notify(); }); // no scroll handle can be made while drawing
     }
-    const files = sel ? this.lists.get(sel.real) : null;
+    const files = sel ? this.lists.get(sel.real)?.files : null;
+    // A skill of several files is browsed on its page: file is its files and the one shown, null for any other.
+    const several = Boolean(sel) && !sel.skills && files?.length > 1;
+    if (this.file && this.file.files !== files) { this.file.close(); this.file = null; }
+    if (several) this.file ??= new FileView(sel.real, files, sel.body === null ? { path: "SKILL.md", note: "SKILL.md is unreadable or larger than 1 MB." } : { path: "SKILL.md", text: sel.body }, this.lists.get(sel.real).scroll);
     const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
     // One row for a skill or a plugin: a click selects (narrow: shows its page); a double click always opens.
@@ -254,8 +252,7 @@ export default class Skills extends View {
     const pad = width >= 900 || !panel ? 28 : 18;
     const skillBody = (s) => s.body === null ? quiet(t, "SKILL.md is unreadable or larger than 1 MB.") :
       div().text_size(13).text_color(t.foreground).child(TextView.markdown(`pv-${s.real}`, s.body).selectable(true).on_link_click((url, cx) => {
-        const f = resolveLink(url, (files ?? []).map((x) => x.path), "SKILL.md");
-        if (f) this.popOut(s, f); else cx.open_url(url);
+        cx.open_url(url);
       }));
     const pluginBody = (p) => v_flex().gap(12)
       .child(div().text_size(14).font_semibold().text_color(t.foreground).child(p.skills.length ? "Skills" : "No skills"))
@@ -269,12 +266,13 @@ export default class Skills extends View {
         : el.border_1().border_color(t.border).text_color(t.foreground).hover((st) => st.bg(t.hover)))
       .on_click(press).child(label);
     const fact = (label, value) => v_flex().gap(4).child(div().text_size(12).text_color(t.muted).child(label)).child(value);
-    // Its other files, else (a plugin) its skills or folder: never the page already beside the list (Enter opens that).
-    const others = files ? files.length - (files.some((f) => f.path === "SKILL.md") ? 1 : 0) : 0;
-    const opens = !sel ? null : sel.skills ? (sel.skills.length ? `See its ${plural(sel.skills.length, "skill")}` : "Open its files")
-      : others ? `Open its ${others === 1 ? "other file" : `${others} other files`}` : null;
+    // A plugin's skills or folder; a skill of several files, in a window of their own.
+    const opens = !sel ? null : sel.skills ? (sel.skills.length ? `See its ${plural(sel.skills.length, "skill")}` : "Open its files") : several ? "Open in a window" : null;
     const description = sel?.description.replace(/\s+/g, " ").trim();
-    const page = !sel ? v_flex().flex_1() : v_flex().id(`sk-page-${sel.real}`).flex_1().min_w(0).min_h(0).overflow_y_scrollbar().px(pad).py(20).gap(20)
+    const shownFile = this.file?.view?.path ?? "SKILL.md", copying = `${sel?.real}/${shownFile}`;
+    const folder = sel && div().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().font_family("Geist Mono").text_size(12)
+      .text_color(t.muted).child(tilde(sel.real, home()));
+    const about = (el) => el.px(pad).py(several ? 16 : 20).gap(several ? 14 : 20)
       .when(reading, (el) => el.child(h_flex().id("sk-back").w(96).h(26).gap(4).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.reading = false; cx.notify(); })
         .child(icon("back").size(14)).child(sel.skills ? "All plugins" : "All skills")))
@@ -283,15 +281,26 @@ export default class Skills extends View {
           .child(div().text_size(20).line_height("26px").font_semibold().text_color(t.foreground).child(sel.name))
           .when(Boolean(description), (el) => el.child(div().text_size(13).line_height("19px").text_color(t.muted).child(description))))
         .child(h_flex().flex_wrap().gap(8)
-          .child(action("sk-copy", this.copied === sel.real ? "Copied" : "Copy path", false, (_e, cx) => {
-            cx.write_to_clipboard(`${tilde(sel.dir ?? sel.real, home())}${sel.skills ? "" : "/SKILL.md"}`); this.copied = sel.real; cx.notify(); }))
-          .when(Boolean(opens), (el) => el.child(action("sk-open", opens, true, (_e, cx) => { this.open(sel); cx.notify(); })))))
-      .child(h_flex().flex_wrap().gap_x(40).gap_y(12)
-        .child(fact(sel.skills ? "From" : "Found in", chips(t, sel.sources)))
-        .child(fact("Files", div().text_size(13).text_color(t.foreground).child(files ? plural(files.length, "file") : "…")))
-        .child(fact("Folder", div().max_w(320).text_ellipsis_start().whitespace_nowrap().overflow_hidden().font_family("Geist Mono").text_size(12)
-          .text_color(t.muted).child(tilde(sel.real, home())))))
-      .child(sel.skills ? pluginBody(sel) : skillBody(sel));
+          .child(action("sk-copy", this.copied === copying ? "Copied" : "Copy path", false, (_e, cx) => {
+            cx.write_to_clipboard(`${tilde(sel.dir ?? sel.real, home())}${sel.skills ? "" : `/${shownFile}`}`); this.copied = copying; cx.notify(); }))
+          .when(Boolean(opens), (el) => el.child(action("sk-open", opens, !several, (_e, cx) => { this.open(sel); cx.notify(); })))))
+      // One line over a list of files, which counts them itself.
+      .child(several ? h_flex().gap(10).items_center().child(chips(t, sel.sources)).child(folder.flex_1())
+        : h_flex().flex_wrap().gap_x(40).gap_y(12)
+          .child(fact(sel.skills ? "From" : "Found in", chips(t, sel.sources)))
+          .child(fact("Files", div().text_size(13).text_color(t.foreground).child(files ? plural(files.length, "file") : "…")))
+          .child(fact("Folder", folder.max_w(320))));
+    // Its files under that, beside the one shown, or above it where there's no room.
+    const room = panel ? width - (wide ? listW : 0) : this.room?.w ?? FILE_LIST.stackAt, side = room >= FILE_LIST.stackAt, listed = several && listShown();
+    const browse = () => v_flex().flex_1().min_h(0).border_t(1).border_color(t.border)
+      .on_size_change((size, cx) => { this.room = { w: size.width / zoom(), h: size.height / zoom() }; cx.notify(); })
+      .when(!listed, (el) => el.child(h_flex().h(36).flex_none().px(pad).items_center().child(showFiles(t, files.length))))
+      .child(div().flex().flex_1().min_h(0).items_stretch().when(!side, (el) => el.flex_col())
+        .when(listed, (el) => el.child(this.file.list(t, side ? "side" : "top")))
+        .child(v_flex().flex_1().min_w(0).min_h(0).child(this.file.draw(t, { w: room - (listed && side ? FILE_LIST.w : 0), h: (this.room?.h ?? 400) - (listed && !side ? FILE_LIST.stackH : 0) }))));
+    const page = !sel ? v_flex().flex_1()
+      : several ? v_flex().flex_1().min_w(0).min_h(0).child(about(v_flex().flex_none())).child(browse())
+        : about(v_flex().id(`sk-page-${sel.real}`).flex_1().min_w(0).min_h(0).overflow_y_scrollbar()).child(sel.skills ? pluginBody(sel) : skillBody(sel));
 
     const seg = (id, options, on, pick) => h_flex().h(28).p(2).gap(2).flex_none().items_center().rounded(8).bg(t.raised)
       .children(options.map(([k, label, n]) => h_flex().id(`${id}-${k}`).h_full().px(10).gap(6).items_center().rounded(6).text_size(12).cursor_pointer()
@@ -332,7 +341,7 @@ export default class Skills extends View {
       cx.stop_propagation();
     };
     const body = h_flex().flex_1().min_h(0).items_stretch()
-      .when(!reading, (el) => el.child(v_flex().id("sk-list").when(wide, (l) => l.w(panel && width < 900 ? 264 : 300).flex_none().border_r(1).border_color(t.border))
+      .when(!reading, (el) => el.child(v_flex().id("sk-list").when(wide, (l) => l.w(listW).flex_none().border_r(1).border_color(t.border))
         .when(!wide, (l) => l.flex_1().min_w(0)).min_h(0).pb(16).gap(2).overflow_y_scrollbar().track_scroll(this.scroll)
         .children(list.length ? items : [quiet(t, empty)])))
       .when(wide || reading, (el) => el.child(page));
@@ -386,8 +395,7 @@ export default class Skills extends View {
   // Closing (by hand, ⌘W or a replacing open) frees the shared slot this window held; closed for good (not replaced),
   // the keyboard goes back to the side panel showing (emergence.back, as every panel's window or popup does).
   async close() {
-    this.closed = true;
-    await this.dropCopies();
+    await this.file?.close();
     if (this.dir && shared("skills.window") === this.overlay) { setShared("skills.window", null); setShared("emergence.back", Date.now()); }
   }
 
@@ -395,63 +403,18 @@ export default class Skills extends View {
     this.dir = p.path;
     this.name = p.name ?? p.path.split("/").pop();
     this.sources = p.sources ?? [];
-    this.files = null;
-    this.fileScroll = ScrollHandle.new();
+    this.file = new FileView(p.path);
     [this.W, this.H] = winSize();
     cx.timer.after(50, () => this.handle.focus());
     // `herdr-app do skills.close` closes the skill window (scripts, agents).
     cx.spawn(async () => { for (;;) if ((await nextCommand()) === "close") closeOverlay(this.overlay); });
     cx.spawn(async (cx) => {
       await cx.sleep(16); // host reads started before the window's first frame never resolve (seen live)
-      try { listings.delete(this.dir); this.files = await listing(this.dir); } catch (e) { this.listError = `Couldn't list this skill: ${e?.message ?? e}`; }
-      const has = (f) => f && this.files?.some((x) => x.path === f);
-      await this.read([p.file, "SKILL.md", "README.md"].find(has) ?? this.files?.find((x) => fileKind(x.path) === "md")?.path ?? "SKILL.md");
+      try { listings.delete(this.dir); this.file.files = await listing(this.dir); } catch (e) { this.listError = `Couldn't list this skill: ${e?.message ?? e}`; }
+      const files = this.file.files, has = (f) => f && files?.some((x) => x.path === f);
+      await this.file.read([p.file, "SKILL.md", "README.md"].find(has) ?? files?.find((x) => fileKind(x.path) === "md")?.path ?? "SKILL.md");
       cx.notify();
     });
-  }
-
-  // A link in the shown markdown: a file of this skill switches the view; anything else opens outside.
-  follow(url, cx) {
-    const f = resolveLink(url, (this.files ?? []).map((x) => x.path), this.view?.path ?? "SKILL.md");
-    if (f) this.show(f, cx); else cx.open_url(url);
-  }
-
-  show(path, cx) {
-    cx.spawn(async (cx) => { await this.read(path); cx.notify(); });
-  }
-
-  // Makes `path` the shown file and loads it; a newer pick wins over a slower read.
-  async read(path) {
-    const f = this.files?.find((x) => x.path === path), kind = fileKind(path);
-    this.code?.release();
-    this.code = null;
-    const view = (this.view = { path, text: null, note: null });
-    await this.dropCopies();
-    if (!f) return void (view.note = "This file is gone.");
-    if (kind === "image") {
-      const pic = await readImage(`${this.dir}/${path}`, exec, appHome(), PICTURES);
-      if (pic?.image?.copy) this.copies.push(pic.image.copy);
-      if (this.closed) return this.dropCopies();
-      if (this.view !== view) return; // another file picked meanwhile: its copy goes with the next pick or the window
-      if (pic.error) return void (view.note = pic.image ? `${imageFacts(pic.image)} · ${pic.error}` : pic.error);
-      return void (view.image = pic.image);
-    }
-    if (kind === "asset") return void (view.note = `${formatSize(f.size)} · binary asset, not previewed.`);
-    if (f.size > MAX) return void (view.note = `${formatSize(f.size)} · larger than 1 MB, not shown.`);
-    let text = null;
-    try { text = await readTextFile(`${this.dir}/${path}`); } catch {}
-    if (this.view !== view) return;
-    if (text === null) view.note = "This file couldn't be read.";
-    else if (text.includes("\0")) view.note = `${formatSize(f.size)} · binary file, not previewed.`;
-    else if (kind === "md") { const fm = parseFrontMatter(text); view.text = fm.body; view.meta = fm.meta; }
-    else this.code = codeView(text, path);
-  }
-
-  // Deletes the pictures this window copied: only its own (another window may be showing its).
-  async dropCopies() {
-    const gone = this.copies ?? [];
-    this.copies = [];
-    await dropPictures(exec, gone);
   }
 
   // The window's right and bottom edges, as in pr-review: ax / ay is 1 when that edge moves.
@@ -476,23 +439,21 @@ export default class Skills extends View {
   }
 
   renderWindow(cx) {
-    const t = theme(), files = this.files ?? [], cur = this.view?.path;
+    const t = theme(), files = this.file.files ?? [], cur = this.file.view?.path;
     const close = () => closeOverlay(this.overlay), big = shared("skills.big") === true;
     const order = fileOrder(files), rows = fileTree(files), at = files.findIndex((f) => f.path === cur);
     const step = (d, cx) => {
       const next = files[order[Math.max(0, Math.min(order.indexOf(at) + d, order.length - 1))]];
       if (!next || next.path === cur) return;
-      this.show(next.path, cx);
-      this.fileScroll?.scroll_to_item(rows.findIndex((r) => r.fi === files.indexOf(next)));
+      this.file.show(next.path, cx);
+      this.file.scroll.scroll_to_item(rows.findIndex((r) => r.fi === files.indexOf(next)));
       cx.notify();
     };
     // Every viewer's list: beside the file, above it in a narrow window, or hidden (one choice for all of them).
     const listed = files.length > 0 && listShown(), stacked = this.W < FILE_LIST.stackAt;
-    const list = listed && fileList(t, { files, on: at, scroll: this.fileScroll, place: stacked ? "top" : "side",
-      pick: (fi, cx) => this.show(files[fi].path, cx),
-      look: (f) => ({ tail: ["asset", "image"].includes(fileKind(f.path)) ? [div().flex_none().text_size(11).text_color(t.dim).child(formatSize(f.size))] : [] }) });
+    const list = listed && this.file.list(t, stacked ? "top" : "side");
 
-    const v = this.view, fileInfo = files[at];
+    const v = this.file.view, fileInfo = files[at];
     const name = cur?.split("/").pop(), folder = cur?.includes("/") ? cur.slice(0, cur.lastIndexOf("/")) : "";
     const head = v && h_flex().min_h(36).flex_none().px(16).py(4).gap(8).items_center().border_b(1).border_color(t.border)
       .when(!listed && files.length > 0, (el) => el.child(showFiles(t, files.length)))
@@ -504,29 +465,8 @@ export default class Skills extends View {
         .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.write_to_clipboard(`${tilde(this.dir, home())}/${cur}`); this.copied = cur; cx.notify(); })
         .child(this.copied === cur && cur ? "Copied" : "Copy path"));
-    let body;
-    if (this.listError) body = quiet(t, this.listError);
-    else if (!v) body = quiet(t, "Loading skill…");
-    else if (v.note) body = v_flex().flex_1().items_center().justify_center().px(16).child(div().text_size(13).text_color(t.muted).child(v.note));
-    else if (v.image) {
-      const fit = pictureSize(v.image, Math.max(120, this.W - (listed && !stacked ? FILE_LIST.w : 0) - 48), Math.max(120, this.H - 40 - 36 - (listed && stacked ? FILE_LIST.stackH : 0) - 48));
-      body = v_flex().id(`sk-pic-${cur}`).flex_1().min_h(0).items_center().justify_center().p(24)
-        .child(div().w(fit.width).h(fit.height).flex_none().rounded(4).overflow_hidden().bg(BACKDROP).child(image(v.image.src).w(fit.width).h(fit.height)));
-    }
-    else if (this.code) body = Editor.new(this.code).flex_1().min_h(0);
-    else if (v.text === null) body = quiet(t, "Loading…");
-    else {
-      const skillMd = cur === "SKILL.md", desc = skillMd ? v.meta?.description : null;
-      body = v_flex().id(`md-scroll-${cur}`).flex_1().min_w(0).min_h(0).overflow_y_scrollbar()
-        .child(v_flex().w_full().max_w(720).px(24).py(20).gap(16)
-          .when(skillMd, (el) => el.child(v_flex().gap(6)
-            .when(Boolean(desc), (d) => d.child(div().text_size(13).line_height("20px").text_color(t.muted).child(desc)))
-            .child(h_flex().gap(8).items_center().text_size(11).text_color(t.dim)
-              .child(div().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().font_family("Geist Mono").child(tilde(this.dir, home())))
-              .child(div().flex_none().child(`${files.length} file${files.length === 1 ? "" : "s"}`)))))
-          .child(div().text_size(13).text_color(t.foreground).child(TextView.markdown(`md-${this.dir}/${cur}`, v.text).selectable(true)
-            .on_link_click((url, cx) => this.follow(url, cx)))));
-    }
+    const body = this.listError ? quiet(t, this.listError) : !v ? quiet(t, "Loading skill…")
+      : this.file.draw(t, { w: this.W - (listed && !stacked ? FILE_LIST.w : 0), h: this.H - 40 - 36 - (listed && stacked ? FILE_LIST.stackH : 0), about: true });
     const content = v_flex().flex_1().min_w(0).min_h(0).when(Boolean(head), (el) => el.child(head)).child(body);
 
     const ui = v_flex().id("skill-window").track_focus(this.handle).relative().w(this.W).h(this.H).min_h(0).bg(t.background).text_color(t.foreground)
@@ -550,7 +490,7 @@ export default class Skills extends View {
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop).on_click(close)
           .child(icon("close").size(14))))
       .child(div().flex().flex_1().min_h(0).items_stretch().map((el) => (stacked ? el.flex_col() : el)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.handle.focus(); })
-        .when(!this.files, (el) => el.child(div().w(FILE_LIST.w).flex_none().child(quiet(t, this.listError ? "" : "Loading files…"))))
+        .when(!this.file.files, (el) => el.child(div().w(FILE_LIST.w).flex_none().child(quiet(t, this.listError ? "" : "Loading files…"))))
         .when(Boolean(list), (el) => el.child(list))
         .child(content))
       .child(this.grip("grip-r", 1, 0, (g) => g.top(14).bottom(14).right(0).w(4)))
