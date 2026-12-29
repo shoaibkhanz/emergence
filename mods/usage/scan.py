@@ -26,10 +26,10 @@ from commits import Log, commit_calls, made
 from pin import carry, pin_cache
 import repos as repo_memory
 
-CACHE_VERSION = 13  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
+CACHE_VERSION = 14  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
 # 9: Codex code mode's commands, failures and commits; 10: a fork's cost without its parent's, the advisor's tokens;
 # 11: a Codex sub-agent's session; 12: pull requests opened, not mentions of `gh pr create`;
-# 13: the failed commands of a Codex without code mode
+# 13: the failed commands of a Codex without code mode; 14: when tokens and cost were spent
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')
@@ -120,17 +120,29 @@ def add_tool(r, name):
     r["tc"][tool_cat(name)] += 1
 
 
-def add_usage(r, model, tin, tout, tcr, tcw, cost=0):
+SPENT = ("tok", "tin", "tout", "tcr", "tcw", "cost")  # what a session's "all" holds too: its own plus its sub-agents'
+SLOT = 30 * 60000  # when something was spent, to the half hour: fine enough for the hours of the week, in any time zone but a few
+
+
+def spend(r, t, *amounts):
+    """Note amounts (SPENT's, from the first) spent at t (ms), in its half hour."""
+    row = r.setdefault("when", {}).setdefault((t or 0) // SLOT * SLOT, [0] * len(SPENT))
+    for i, n in enumerate(amounts):
+        row[i] += n
+
+
+def add_usage(r, model, tin, tout, tcr, tcw, cost=0, t=0):
     tin, tout, tcr, tcw = tin or 0, tout or 0, tcr or 0, tcw or 0
-    t = tin + tout + tcr + tcw
+    tok = tin + tout + tcr + tcw
     r["tin"] += tin
     r["tout"] += tout
     r["tcr"] += tcr
     r["tcw"] += tcw
-    r["tok"] += t
+    r["tok"] += tok
     r["cost"] += cost or 0
-    if model and t:
-        r["models"][model] = r["models"].get(model, 0) + t
+    spend(r, t, tok, tin, tout, tcr, tcw, cost or 0)
+    if model and tok:
+        r["models"][model] = r["models"].get(model, 0) + tok
 
 
 def finish(r, efforts):
@@ -170,7 +182,7 @@ def parse_pi(path, h, sub):
                         msg = o.get("message") or {}
                         u = msg.get("usage") or {}
                         add_usage(r, msg.get("model"), u.get("input"), u.get("output"),
-                                  u.get("cacheRead"), u.get("cacheWrite"), (u.get("cost") or {}).get("total"))
+                                  u.get("cacheRead"), u.get("cacheWrite"), (u.get("cost") or {}).get("total"), ms(o.get("timestamp")))
                         r["req"] += 1
                         stop = msg.get("stopReason")
                         r["aborts"] += stop == "aborted"
@@ -204,7 +216,7 @@ def parse_pi(path, h, sub):
                     o = json.loads(line)
                     u = o.get("usage") or {}
                     add_usage(r, o.get("model"), u.get("input"), u.get("output"),
-                              u.get("cacheRead"), u.get("cacheWrite"), (u.get("cost") or {}).get("total"))
+                              u.get("cacheRead"), u.get("cacheWrite"), (u.get("cost") or {}).get("total"), ms(o.get("timestamp")))
             except ValueError:
                 continue
     log.into(r)
@@ -228,6 +240,13 @@ def cost_state(line):
         return None
     usd = o.get("totalCostUSD") if o.get("type") == "cost-state" else None
     return usd if isinstance(usd, (int, float)) else None
+
+
+def price_weight(u):
+    """A reply's share of its session's cost, which Claude Code records only as a total: its tokens at the API's price
+    ratios, the same for every Claude model (output 5 x fresh input, a cache write 1.25, a cache read 0.1)."""
+    return ((u.get("input_tokens") or 0) + 5 * (u.get("output_tokens") or 0)
+            + 1.25 * (u.get("cache_creation_input_tokens") or 0) + 0.1 * (u.get("cache_read_input_tokens") or 0))
 
 
 def parse_claude(path, sub):
@@ -262,7 +281,8 @@ def parse_claude(path, sub):
                 msg = o.get("message") or {}
                 # streamed responses repeat one message id across records; last usage wins
                 msgs[msg.get("id") or o.get("uuid")] = (msg.get("model"), msg.get("usage") or {},
-                                                        o.get("perTurnEffort") or o.get("effort"))
+                                                        o.get("perTurnEffort") or o.get("effort"),
+                                                        ms(o.get("timestamp")), len(costs))
                 for c in msg.get("content") or ():
                     if isinstance(c, dict) and c.get("type") == "tool_use":
                         tools[c.get("id")] = c.get("name")
@@ -287,18 +307,25 @@ def parse_claude(path, sub):
                 r["apiErr"] += o.get("subtype") == "api_error"
                 r["compactions"] += o.get("subtype") == "compact_boundary"
             elif t == "cost-state":
-                costs.append(o.get("totalCostUSD") or 0)
+                costs.append((o.get("totalCostUSD") or 0, hi))
     # a fork's total goes on from its parent's, which the parent's own file already counts; its first total says whether
     # it did, or started again from 0
-    cost = costs[-1] - (inherited if costs[0] >= inherited else 0) if costs else 0
+    before = inherited if costs and costs[0][0] >= inherited else 0
+    cost = costs[-1][0] - before if costs else 0
+    for i, (total, at) in enumerate(costs):  # each total's new part, over the replies since the one before
+        paid = [(t, price_weight(u)) for _, u, _, t, n in msgs.values() if n == i]
+        whole = sum(w for _, w in paid)
+        for t, w in paid if whole else [(ms(at), 1)]:
+            spend(r, t, 0, 0, 0, 0, 0, (total - before) * w / (whole or 1))
+        before = total
     eff = Counter()
-    for model, u, e in msgs.values():
+    for model, u, e, t, _ in msgs.values():
         # the advisor's requests ride in the message's usage.iterations, each with its own model
         advisor = [(x.get("model"), x) for x in u.get("iterations") or ()
                    if isinstance(x, dict) and x.get("type") == "advisor_message"]
         for who, x in [(model, u), *advisor]:
             add_usage(r, who, x.get("input_tokens"), x.get("output_tokens"),
-                      x.get("cache_read_input_tokens"), x.get("cache_creation_input_tokens"))
+                      x.get("cache_read_input_tokens"), x.get("cache_creation_input_tokens"), t=t)
         e = norm_effort(e)
         if e:
             eff[e] += 1
@@ -357,6 +384,13 @@ def codex_parent(source):
         return None
 
 
+def codex_tokens(u):
+    """(all, fresh input, output, cache read, cache write) of a token_count's running total."""
+    cached, cw = u.get("cached_input_tokens") or 0, u.get("cache_write_input_tokens") or 0
+    tin, tout = max((u.get("input_tokens") or 0) - cached - cw, 0), u.get("output_tokens") or 0
+    return tin + tout + cached + cw, tin, tout, cached, cw
+
+
 def codex_record(row, path):
     tid, start, end, source, model, effort, tokens, cwd = row
     sub = "subagent" in (source or "")
@@ -383,6 +417,10 @@ def codex_record(row, path):
             u = p["info"].get("total_token_usage")
             if u and u != usage:  # token_count repeats between requests; a change = one request
                 r["req"] += 1
+                now, was = codex_tokens(u), codex_tokens(usage or {})
+                if now[0] < was[0]:  # the count began again, and the last one is the session's
+                    r["when"], was = {}, codex_tokens({})
+                spend(r, ms(o.get("timestamp")), *(a - b for a, b in zip(now, was)))
                 usage = u
         elif pt == "item_completed" and isinstance(p.get("item"), dict):
             items += codex_item(r, None if shell else log, p["item"], cwd, ms(o.get("timestamp")))
@@ -419,10 +457,7 @@ def codex_record(row, path):
             add_tool(r, name)
     log.into(r)
     if usage:
-        cached, cw = usage.get("cached_input_tokens") or 0, usage.get("cache_write_input_tokens") or 0
-        r.update(tin=max((usage.get("input_tokens") or 0) - cached - cw, 0), tout=usage.get("output_tokens") or 0,
-                 tcr=cached, tcw=cw)
-        r["tok"] = r["tin"] + r["tout"] + r["tcr"] + r["tcw"]
+        r.update(zip(SPENT, codex_tokens(usage)))
         if model:
             r["models"] = {model: r["tok"]}
     return [r]
@@ -487,7 +522,7 @@ def parse_opencode(db):
             " json_extract(data,'$.variant'), json_extract(data,'$.error.name'),"
             " json_extract(data,'$.tokens.input'), json_extract(data,'$.tokens.output'),"
             " json_extract(data,'$.tokens.reasoning'), json_extract(data,'$.tokens.cache.read'),"
-            " json_extract(data,'$.tokens.cache.write'), json_extract(data,'$.cost') from message").fetchall()
+            " json_extract(data,'$.tokens.cache.write'), json_extract(data,'$.cost'), json_extract(data,'$.time.created') from message").fetchall()
         parts = con.execute(
             "select session_id, t, tool, count(*), sum(s='error') from"
             " (select session_id, json_extract(data,'$.type') t, json_extract(data,'$.tool') tool,"
@@ -508,7 +543,7 @@ def parse_opencode(db):
         r = recs[sid] = blank("opencode", sid, parent is not None)
         r.update(start=t0, end=t1, cwd=cwd, parent=parent)
         effs[sid] = Counter()
-    for sid, role, model, variant, err, tin, tout, reason, tcr, tcw, cost in msgs:
+    for sid, role, model, variant, err, tin, tout, reason, tcr, tcw, cost, t in msgs:
         r = recs.get(sid)
         if r is None:
             continue
@@ -519,7 +554,7 @@ def parse_opencode(db):
             r["req"] += 1
             r["aborts"] += err == "MessageAbortedError"
             r["apiErr"] += err == "APIError"
-            add_usage(r, model, tin, (tout or 0) + (reason or 0), tcr, tcw, cost)
+            add_usage(r, model, tin, (tout or 0) + (reason or 0), tcr, tcw, cost, t)
     for sid, t, tool, n, err in parts:
         r = recs.get(sid)
         if r is None:
@@ -695,9 +730,6 @@ def parent_of(key, r, cache, known):
     return None
 
 
-WHOLE = ("tok", "tin", "tout", "tcr", "tcw", "cost")  # what a session's "all" holds: its own plus its sub-agents'
-
-
 def session_of(k, parents):
     """The top-level session a sub-agent works for, as (harness, id); None when a link on the way is missing."""
     seen = set()
@@ -721,12 +753,26 @@ def sessions(cache):
 
 
 def commits_made(recs):
-    """How many commits a session's `git commit` calls (recs: its record, then its sub-agents') made: all of them, less
-    those the logs show failed or only amended one (commits.py's made). None when its own has no transcript to read."""
+    """When (ms) each commit was made by a session's `git commit` calls (recs: its record, then its sub-agents'): all of
+    them, less those the logs show failed or only amended one (commits.py's made). A call that isn't in a log is put at
+    the session's start. None when its own has no transcript to read."""
     if recs[0].get("commits") is None:
         return None
-    log = [c for r in recs for c in r.get("commitLog") or ()]
-    return sum(r.get("commits") or 0 for r in recs) - len(log) + len(made(log))
+    start, log = recs[0]["start"], [c for r in recs for c in r.get("commitLog") or ()]
+    return [c["t"] or start for c in made(log)] + [start] * (sum(r.get("commits") or 0 for r in recs) - len(log))
+
+
+def when(r, commits):
+    """[[half hour (ms), *SPENT, commits]] of a session that has more than one; None for one that hasn't, or whose log was
+    gone before times were kept: all of it counts at its start."""
+    if not r.get("when"):
+        return None
+    rows = {}
+    for t, amounts in [*((int(t), spent) for t, spent in r["when"].items()), *((t, [0] * len(SPENT) + [1]) for t in commits or ())]:
+        row = rows.setdefault((t or r["start"]) // SLOT * SLOT, [0] * (len(SPENT) + 1))
+        for i, n in enumerate(amounts):
+            row[i] += n
+    return [[t, *row[:-2], round(row[-2], 6), row[-1]] for t, row in sorted(rows.items())] if len(rows) > 1 else None
 
 
 def known_sum(values):
@@ -768,14 +814,16 @@ def scan(home):
     for r in recs.values():
         repo = repos.get(r["cwd"])
         own = subs.get((r["h"], r["id"]), []) if not r["sub"] else []
+        commits = commits_made([r, *own])
+        spread = when(r, commits)
         out.append({"h": r["h"], "id": r["id"], "start": r["start"], "end": r["end"], "repo": repo,
                     "where": place_of(repo, r["cwd"]),
                     "sub": r["sub"], "models": r["models"], "effort": r["effort"], "tok": r["tok"],
                     "tin": r["tin"], "tout": r["tout"], "tcr": r["tcr"], "tcw": r["tcw"], "cost": r["cost"],
                     "req": r["req"], "tools": r["tools"], "toolErr": r["toolErr"], "tc": r["tc"], "aborts": r["aborts"],
-                    "apiErr": r["apiErr"], "compactions": r["compactions"], "commits": commits_made([r, *own]),
-                    "skills": r.get("skills") or {},
-                    **({"all": {k: known_sum(x[k] for x in (r, *own)) for k in WHOLE}} if own else {})})
+                    "apiErr": r["apiErr"], "compactions": r["compactions"], "commits": None if commits is None else len(commits),
+                    "skills": r.get("skills") or {}, **({"when": spread} if spread else {}),
+                    **({"all": {k: known_sum(x[k] for x in (r, *own)) for k in SPENT}} if own else {})})
     return {"scanned_at": int(time.time() * 1000), "sessions": out}
 
 

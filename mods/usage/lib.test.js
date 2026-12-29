@@ -237,6 +237,32 @@ test("summarize: commits from top-level sessions, cost per commit from costed on
   expect(r.spend.find((x) => x.key === "app").perCommit).toBe(2);        // its $6 (sub-agent included) over 3 commits
 });
 
+test("summarize: a session counts by its start, its tokens, cost and commits by when they happened", () => {
+  const from = startOfDay(NOW) - 6 * DAY, before = from - 2 * DAY, today = startOfDay(NOW);
+  //                        [half hour, tok, tin, tout, tcr, tcw, cost, commits]
+  const old = s("claude", 0, { start: before, where: "app", tok: 1000, cost: 10, commits: 3, models: { a: 800, b: 200 },
+    when: [[before, 600, 600, 0, 0, 0, 6, 1], [today, 400, 100, 0, 300, 0, 4, 2]] });
+  const opt = { from, to: NOW, harnesses: new Set(["claude"]) }, r = summarize([old, s("claude", 1, { cost: 1, commits: 0, where: "app" })], opt);
+  expect([r.tiles.sessions, r.tiles.tokens, r.tiles.cost, r.tiles.commits, r.tiles.perCommit, r.tiles.costPrev]).toEqual([1, 1400, 5, 2, 2.5, 6]);
+  expect(r.buckets.at(-1)).toMatchObject({ t: today, sessions: {}, by: { claude: 400 }, cost: { claude: 4 }, commits: { claude: 2 } });
+  expect(r.spend).toEqual([{ key: "app", sessions: 1, cost: 5, commits: 2, perCommit: 2.5 }]);
+  expect(r.split.claude).toEqual({ runs: 1, tok: 1400, cost: 5, runCost: 1 }); // cost per run: of the runs that started here
+  expect(r.models.map((m) => [m.model, m.tokens])).toEqual([["claude-m", 1000], ["a", 320], ["b", 80]]);
+  expect(r.mix.tcr).toBe(300 + 700);
+  const cells = heat([old], { weeks: 3, metric: "cost", now: NOW }), on = (t) => cells.find((c) => c.t === t);
+  expect([on(before), on(today)].map((c) => [c.sessions, c.tokens, c.cost])).toEqual([[1, 600, 6], [0, 400, 4]]);
+  const pick = summarize([old], { ...opt, keep: keepOf({ kind: "days", keys: new Set([today]) }) });
+  expect([pick.tiles.cost, pick.tiles.sessions]).toEqual([4, 0]);
+});
+
+test("cost per commit leaves out what a session still open did since its last recorded cost", () => {
+  const from = startOfDay(NOW) - 6 * DAY, d = (n) => startOfDay(NOW) - n * DAY;
+  const open = s("claude", 0, { start: d(3), cost: 6, commits: 12, tok: 300, when: [[d(3), 100, 0, 0, 0, 0, 6, 2], [d(2), 100, 0, 0, 0, 0, 0, 9], [d(1), 100, 0, 0, 0, 0, 0, 1]] });
+  const r = (x) => summarize([open], { from: x, to: NOW, harnesses: new Set(["claude"]) }).tiles;
+  expect([r(from).commits, r(from).perCommit]).toEqual([12, 3]);
+  expect([r(d(2)).commits, r(d(2)).perCommit]).toEqual([10, null]); // none of its cost is in this period
+});
+
 test("summarize: where the spend went keeps the top projects and folds the rest into one row", () => {
   const all = ["a", "b", "c", "d", "e", "f"].map((w, i) => s("claude", 1, { cost: 10 - i, where: w }));
   const r = summarize([...all, s("claude", 1, { cost: 1, where: null })], { from: startOfDay(NOW) - 6 * DAY, to: NOW, harnesses: new Set(["claude"]) });

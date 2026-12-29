@@ -297,7 +297,7 @@ export default class Usage extends View {
         const o0 = out && outputOf(out, { from: p.from, to: p.to, step: r0.step }), o = sel ? out && outputOf(out, { from: win.from, to: win.to, step: r.step, keep }) : o0;
         const slots = sel?.kind === "slots";
         const sk = skillsOf(sessions, { from: win.from, to: win.to, harnesses: on, by: this.skillBy ?? "skill" });
-        this.memo = { r0, r, o0, o, sk, cells: heat(sessions.filter((s) => on.has(s.h) && (!slots || keep(s.start))), { weeks, metric: this.metric }) };
+        this.memo = { r0, r, o0, o, sk, cells: heat(sessions.filter((s) => on.has(s.h)), { weeks, metric: this.metric, ...(slots ? { keep } : {}) }) };
         cx.notify();
       });
     }
