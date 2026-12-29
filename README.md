@@ -82,7 +82,7 @@ with a button to turn it on). Nothing goes online. **Settings › Welcome** open
 
 ![Agents panel](docs/images/agents.png)
 
-Every agent in one tree: repo → worktree (with its PR) → agent → sub-agents. Red is blocked, amber working, green done.
+Every agent in one tree: repo → worktree (with its PR) → agent → sub-agents. Red needs you, amber is working, green finished.
 
 - Cards show tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at API prices). A worktree totals everything under
   it, and ✎ counts the files a sub-agent edited.

@@ -4,7 +4,7 @@ import { exec } from "herdr";
 
 export const MONO = "Geist Mono";
 export const icon = (name) => svg(`mods/pr-review/${name}.svg`);
-export const URGENT = { blocked: "Needs you", working: "Working", done: "Done" }; // agents' states, the most urgent first
+export const URGENT = { blocked: "Needs you", working: "Working", done: "Finished" }; // agents' states, the most urgent first
 // An agent's state, as the sidebar marks it.
 export const mark = (t, state) => (state === "blocked" ? div().size(7).rounded(4).flex_none().bg(t.blocked)
   : svg(`mods/workspace-chrome/${state === "working" ? "spinner" : "check"}.svg`).size(12).flex_none().text_color(t[state]));

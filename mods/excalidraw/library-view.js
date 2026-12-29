@@ -267,7 +267,7 @@ export class LibraryView {
       : div().h(24).flex_none().px(8).flex().items_end().pb(4).text_size(11).text_color(t.muted).child(h.label);
     const marks = (r) => div().w(10).h(10).flex_none().flex().items_center().justify_center().rounded_full()
       .when(r.name === this.openNow, (el) => el.border(1).border_color(t.muted))
-      .when(this.tab !== "trash" && unseen(r), (el) => el.child(div().w(6).h(6).rounded_full().bg(t.blocked)));
+      .when(this.tab !== "trash" && unseen(r), (el) => el.child(div().w(6).h(6).rounded_full().bg(t.accent)));
     const drawingRow = (r, found) => { // found: the words it was found by, under the title
       const on = r.name === row?.name;
       const title = div().flex_1().min_w(0).truncate().text_size(13).text_color(this.tab === "trash" ? t.muted : t.foreground).child(`${r.pinned ? "\u2605 " : ""}${r.title}`);

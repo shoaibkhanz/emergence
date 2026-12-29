@@ -19,7 +19,7 @@ import { back } from "./back.js";
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 const FOCUS_CHECK_MS = 250; // no blur event: the cursor ring follows the keyboard by polling is_focused
 const ROOMY_W = 340; // narrower than this, a row drops "from …" (its tooltip still has it): the label comes first
-const STATUS = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
+export const STATUS = { working: "Working", blocked: "Needs you", done: "Finished", idle: "Idle" };
 
 const show = (slot) => showSlot(run, slot);
 

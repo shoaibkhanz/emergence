@@ -6,7 +6,7 @@ export const subAgents = (terminals, known) => terminals
   .map((x) => ({ address: x.address, status: x.status === "error" ? "blocked" : x.status, program: x.program, title: x.title || x.name,
     space_name: (x.foreground?.cwd ?? x.cwd ?? "").split("/").filter(Boolean).pop(), sub: true }));
 
-// How many agents need you: the tabs' blocked ones and the blocked sub-agents. The Inbox and the tab bar both say this number.
+// How many agents need you: the tabs' blocked ones and the blocked sub-agents. The Inbox, the tab bar and the status bar say this number.
 export const needYou = (agents, terminals) =>
   [...agents, ...subAgents(terminals, new Set(agents.map((a) => a.address)))].filter((a) => a.status === "blocked").length;
 
