@@ -24,7 +24,7 @@ export function kidState(t, d, now, z = 1) {
   if (!sub) return d.status === "blocked" ? [needsYou(t, STATE_WORD.blocked, z), "", t.blocked]
     : [d.status === "working" ? ring(t, z) : d.status === "done" ? tick(t, z) : null, d.agent ? STATE_WORD[d.status] : d.kind ?? "", t.muted];
   const time = sub.running ? (sub.startedAt != null ? lasted(ago(sub.startedAt, now)) : "Working") : ran(sub) ? `ran ${lasted(ran(sub))}` : `${ago(sub.updatedAt, now)} ago`;
-  return [sub.running ? ring(t, z) : tick(t, z), bad ? `${bad} failed` : time, bad ? t.blocked : t.muted];
+  return [sub.running ? ring(t, z) : bad ? null : tick(t, z), bad ? `${bad} failed step${bad > 1 ? "s" : ""}` : time, bad ? t.blocked : t.muted];
 }
 
 export function kidStateEl(t, d, now, z = 1) {

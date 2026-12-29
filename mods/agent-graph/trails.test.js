@@ -92,7 +92,7 @@ test("its changes of state are noted while the panel is hidden, and nothing is w
 
 test("a fold says the failures in it; one failed sub-agent says how many of its own", async () => {
   await openPanel([agent("t1", { subagents: [sub(1, { failed: 2 }), ...many(done, 5, () => ({ failed: 1 }))] })]);
-  expect(stand.said).toEqual(expect.arrayContaining(["2 failed", "5 finished", "5 failed steps"]));
+  expect(stand.said).toEqual(expect.arrayContaining(["2 failed steps", "5 finished", "5 failed steps"]));
 });
 
 test("scrolling: a row's agent stays at the top, the next pushes it off, and a wanted row comes clear of it", () => {

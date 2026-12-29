@@ -16,6 +16,8 @@ import { clock } from "./detail-head.js";
 import { ESTIMATE } from "./facts.js";
 
 const HOUR = 3_600_000;
+const SIGN = 20; // a fold's or a script's sign before its name: a row without one starts where their names do
+const IN = 9; // an agent's row: its place in the panel and its outline, which its line is measured from
 const nowLine = (t, x, top, h) => div().absolute().left(x - 1).top(top).w(1).h(h).bg(alpha(t.accent, 0.35));
 
 export function trails(t, P) {
@@ -32,7 +34,7 @@ export function trails(t, P) {
     .on_mouse_move((e, cx) => { if (this.thumb) move(this.thumb.from + ((e.position.y - this.thumb.y) / Z) * (P.height / view), cx); })
     .on_mouse_up("left", () => { this.thumb = null; })
     .on_hover((on) => { if (!on) this.thumb = null; })
-    .child(nowLine(t, c.x1, AXIS, view))
+    .when(!c.narrow, (el) => el.child(nowLine(t, c.x1, AXIS, view))) // narrow: it would run through the figures
     .child(div().absolute().left(0).top(AXIS).w(W).h(view).overflow_hidden()
       .children(P.lanes.filter((l) => l.end < P.rows.at(-1).y && l.end > y0 && l.end < y0 + view).map((l) => div().absolute().left(14).top(l.end - y0 + GAP / 2).w(W - 28).h(1).bg(t.border)))
       .children(kids.map((r) => this.kidRow(t, r, r.y - y0, axis)))
@@ -63,7 +65,7 @@ const bar = (left, top, w, h, color) => div().absolute().left(left).top(top).w(M
 
 // What an agent started: one sub-agent or script, or the row that folds the rest of its kind.
 export function kidRow(t, { d, h, depth }, top, axis) {
-  const { narrow, W } = axis, sel = this.sel === d.id, open = this.dock?.id === d.id, warn = this.cardConflicts(d), cost = kidCost(d), left = 6 + (narrow ? 12 : 22) + depth * 14, mid = narrow ? 27 : 12;
+  const { narrow, W } = axis, sel = this.sel === d.id, open = this.dock?.id === d.id, warn = this.cardConflicts(d), cost = kidCost(d), left = 28 + (d.group || d.shell ? 0 : SIGN) + depth * 14, mid = narrow ? 27 : 12;
   const jobs = (d.group ? d.inside : [d]).map((k) => ({ k, ...spanOf(k, axis.now) })).filter((j) => j.to != null && j.to > axis.from);
   const lines = d.group ? pack(jobs) : jobs.map((j) => [j, 0]);
   const [first, step, thick] = !d.group ? [mid, 0, narrow ? 3 : 4] : narrow ? [23, 3, 2] : [5, 5, 3];
@@ -85,7 +87,7 @@ export function kidRow(t, { d, h, depth }, top, axis) {
 export function laneHead(t, lane, top, axis) {
   const { a, w, r } = lane, { narrow, W } = axis, now = axis.now, scan = this.subs[a.id], git = w.kind === "worktree";
   const known = stretches(this.changes?.[a.id], scan?.active, now), live = a.status === "working" || a.status === "blocked";
-  const line = narrow ? lane.h - 8 : 20, icon = a.program?.icon, L = 24, wide = W - 16;
+  const line = narrow ? lane.h - 8 : 20, icon = a.program?.icon, L = icon ? 42 : 19, wide = W - 16;
   const mark = !icon ? null : a.program.tint ? svg(icon).size(16).flex_none().text_color(t.foreground) : image(icon).w(16).h(16).flex_none();
   const place = h_flex().w_full().h(18).gap(4).items_center().text_size(12).text_color(t.muted)
     .child(div().id(`rp-${a.id}`).flex_shrink(1).min_w(0).truncate().when(r.kind !== "none", (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).tooltip(`Every worktree of ${r.name}`)
@@ -100,7 +102,7 @@ export function laneHead(t, lane, top, axis) {
     .border_color(a.here ? t.accent : this.sel === a.id ? t.selected : t.background).when(!a.ended || a.foldable, (el) => el.cursor_pointer().hover((s) => s.bg(this.sel === a.id ? t.selected : t.hover))).tooltip(this.laneTip(lane))
     .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
     .on_click((_e, cx) => { this.sel = a.id; this.open(a, cx); cx.notify(); })
-    .child(narrow ? nowLine(t, axis.x1 - 8, lane.h - 16, 16) : nowLine(t, axis.x1 - 8, 0, lane.h))
+    .when(!narrow, (el) => el.child(nowLine(t, axis.x1 - IN, -1, lane.h)))
     .children(this.laneLine(t, a, known, scan?.startedAt, live, axis, line));
   if (narrow) return el.child(v_flex().absolute().left(4).top(4).w(wide - 12)
     .child(name).child(h_flex().w_full().pl(L).gap(8).items_center().child(state).child(div().flex_1()).child(spent)) // the name has its own line
@@ -112,7 +114,7 @@ export function laneHead(t, lane, top, axis) {
 
 // Its line: work, waits, where the session began, and how it stands now.
 export function laneLine(t, a, known, began, live, axis, y) {
-  const ink = live ? t.working : t.done, at = (when) => axis.x(when) - 8, end = known.at(-1), out = [];
+  const ink = live ? t.working : t.done, at = (when) => axis.x(when) - IN, end = known.at(-1), out = [];
   for (const [from, to, what] of known) {
     if (to <= axis.from) continue;
     const x = at(from), w = Math.max(3, at(to) - x);
@@ -150,7 +152,7 @@ export function laneSpent(t, a, z = 1) {
 export function laneMore(t, { a, w }) {
   const own = this.cardConflicts(a), files = [...new Set([...own, ...this.worktreeConflicts(w)])];
   const ab = [w.ahead && `↑${w.ahead}`, w.behind && `↓${w.behind}`].filter(Boolean).join(" "), n = (a.m ?? a.total).tools;
-  return [...(files.length ? [this.warn(t, `w-${a.id}`, files, 1, true)] : []), ...(w.pr ? [this.chip(t, { ...w, id: a.id }, 1)] : []),
+  return [...(files.length ? [this.warn(t, `w-${a.id}`, files, 1, true)] : []), ...(w.pr && w.pr.state !== "none" ? [this.chip(t, { ...w, id: a.id }, 1)] : []),
     ...(ab ? [div().flex_none().child(ab)] : []), ...(n ? [div().flex_none().child(calls(n))] : []),
     ...(this.owners.has(w.id) ? [this.workedBy(t, w, w.path, 12, a.id)] : [])];
 }
