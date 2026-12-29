@@ -35,7 +35,7 @@ test("CPU: the whole Mac's from iostat; what the agents don't account for is Eve
   const { draw, asked } = await open("cpu");
   const said = draw();
   expect(said).toContain("46%"); // ps alone would say 20%
-  expect(said.slice(said.indexOf("Everything else"))[1]).toBe("26%");
+  expect(said.slice(said.lastIndexOf("Everything else"))[1]).toBe("26%"); // the row; the legend says it too
   expect(asked).not.toContain("top"); // it costs most of a second of CPU: only Memory asks
 });
 
@@ -48,7 +48,7 @@ test("Memory: each process's footprint from top, read when the tab shows", async
   expect(asked.filter((c) => c === "top").length).toBe(1);
   expect(said).toContain("10.8 GB of 16.0 GB");
   expect(said.filter((x) => x === "2.5 GB").length).toBe(2); // the agent's row and node's
-  expect(said.slice(said.indexOf("Everything else"))[1]).toBe("300 MB");
+  expect(said.slice(said.lastIndexOf("Everything else"))[1]).toBe("300 MB");
 });
 
 test("Disk counts in thousands, as Finder does", async () => {
@@ -82,10 +82,30 @@ test("the Context window's ⓘ: i and Esc, the same way; nothing to explain when
   }
 });
 
-test("a healthy figure's bar is grey, never the orange kept for what wants you", async () => {
+test("a healthy figure's bar is split into the agents and the rest, never in the orange kept for what wants you", async () => {
   const { popup, cx } = await open("cpu");
   stand.herdr.theme = () => new Proxy({}, { get: (_t, k) => `#${String(k)}` });
   const all = (el) => [el, ...(el?.calls ?? []).flatMap(([k, ...a]) => (k === "child" ? a : k === "children" ? a[0] : [])).filter((x) => x?.calls).flatMap(all)];
-  const fill = all(popup.render(cx)).find((el) => el.calls.some(([k, v]) => k === "w" && /%$/.test(v)));
-  expect(fill.calls.find(([k]) => k === "bg")[1]).toBe("#muted"); // 46% of the CPU
+  const inks = all(popup.render(cx)).filter((el) => el.calls.some(([k, v]) => k === "w" && /%$/.test(v))).map((el) => el.calls.find(([k]) => k === "bg")[1]);
+  expect(inks.slice(0, 2)).toEqual(["#foreground", "#dim"]);
+  expect(inks).not.toContain("#accent");
+});
+
+test("what runs under each agent is named with its figure; the tabs show only when the bar can't show all three", async () => {
+  const { popup, cx, draw } = await open("cpu");
+  expect(draw()).toEqual(expect.arrayContaining(["By agent", "node 20%", "Top processes", "CPU", "Memory", "Disk"]));
+  popup.tabbed = false;
+  expect(draw()).not.toContain("Disk");
+  popup.key({ key: "right" }, cx); // the keys between them stay
+  expect(popup.tab).toBe("mem");
+});
+
+test("Disk names each worktree by its branch, the repo's own by its folder", async () => {
+  const { popup, cx, draw, settled } = await open("cpu");
+  const exec = stand.herdr.exec;
+  stand.herdr.exec = async (cmd, args) => (cmd === "git" ? { code: 0, stdout: "worktree /w/shop\nbranch refs/heads/main\n\nworktree /w/x\nbranch refs/heads/feat/pay\n" }
+    : cmd === "du" ? { code: 0, stdout: "2048\tp\n" } : exec(cmd, args));
+  popup.switchTab("disk", cx);
+  await settled();
+  expect(draw()).toEqual(expect.arrayContaining(["Your worktrees", "shop", "feat/pay", "/w/x", "2 MB"]));
 });

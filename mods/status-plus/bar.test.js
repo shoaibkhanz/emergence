@@ -5,6 +5,7 @@ import { test, expect } from "bun:test";
 import { stand, colors, initCx } from "../stand-ins.js";
 const { Bar } = await import("./bar.js");
 const { ContextPopup } = await import("./context-popup.js");
+const { ModelPopup, tested } = await import("./model-popup.js");
 
 const ANSWER = { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s",
   set_by: "autoCompactWindow in ~/.claude/settings.json" };
@@ -23,37 +24,48 @@ function drawn(answer, commands = []) {
   return opened;
 }
 
-test("the context segment draws the agent's name and its meter, with no figures beside it", () => {
-  const figures = () => stand.said.filter((s) => /\d+(\.\d+)?[kM]\b|%/.test(s));
-  drawn(ANSWER);
-  expect([stand.said.includes("Claude"), figures()]).toEqual([true, []]);
+test("the bar says the model, its effort, the share to compacting and this Mac in words", () => {
   drawn({ ...ANSWER, name: "Opus 5.5", effort: "high" });
-  expect([stand.said.includes("Opus 5.5 · high"), figures()]).toEqual([true, []]);
+  expect(stand.said).toEqual(expect.arrayContaining(["Opus 5.5", "high effort", "50%", "to compacting"]));
+  stand.herdr.shared = () => undefined;
+  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
+  Object.assign(bar, { cpus: [31], mem: { used: 11.5 * 2 ** 30, total: 16 * 2 ** 30, pressure: "normal" }, disk: { size: 926e6, free: 393e9 / 1024 } });
+  stand.said = [];
+  bar.render(cx);
+  expect(stand.said).toEqual(expect.arrayContaining(["CPU", "31%", "Memory", "11.5", "of 16 GB", "Disk", "393 GB", "free"]));
 });
 
-test("the meter's dots: lit in the level's ink, empty ones in the input colour, those past the compaction line dimmer", () => {
-  const t = { ...Object.fromEntries(["chrome", "hover", "dim", "foreground", "working", "blocked"].map((k) => [k, "#808080"])),
-    muted: "#lit", input: "#input", border: "#border" };
-  stand.herdr = { theme: () => t, shared: (key) => (key === "status.system" ? false : undefined), focused: () => ({ terminal: "t1" }),
-    spaces: () => [], agents: () => [], terminals: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
-    nextCommand: () => new Promise(() => {}) };
-  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
-  bar.ctx = { term: "t1", answer: { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s" } };
-  const all = (el) => [el, ...(el.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])).flatMap(all)];
-  const look = (el) => [el.calls.find(([k]) => k === "bg")[1], el.calls.find(([k]) => k === "opacity")?.[1] ?? 1];
-  const dots = all(bar.render(cx)).filter((el) => el.calls?.some(([k, v]) => k === "size" && v === 3)).map(look);
-  // 182k of a 367k point in 1M: the line before column 6, so dots 0–5 lit, 6–11 empty before it, 12–31 past it
-  expect(dots).toEqual([...Array(6).fill(["#lit", 1]), ...Array(6).fill(["#input", 1]), ...Array(20).fill(["#input", 0.6])]);
+test("the branch with what it still holds opens Changes; a repo with no remote counts nothing as unpushed", async () => {
+  const ran = [], status = (ab) => `# branch.oid abc\0# branch.head feat/x\0${ab}1 .M N... 100644 100644 100644 a b f\0`;
+  const git = async (answers) => {
+    stand.herdr = { theme: () => colors, shared: () => false, focused: () => ({ terminal: "t1" }), spaces: () => [{ active: true, branch: "main" }], agents: () => [],
+      terminals: () => [{ address: "t1", cwd: "/r", machine: null }], keys: () => [], settings: () => ({}), run: (a) => ran.push(a),
+      exec: async (_c, args) => { const key = args.find((a) => ["status", "for-each-ref", "rev-list"].includes(a)); return { code: 0, stdout: answers[key] ?? "" }; },
+      nextCommand: () => new Promise(() => {}) };
+    const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
+    await new Promise((r) => setTimeout(r, 0));
+    stand.said = [];
+    bar.render(cx);
+    return stand.said;
+  };
+  expect(await git({ status: status("# branch.ab +2 -0\0") })).toEqual(expect.arrayContaining(["feat/x", "1 not committed, 2 not pushed"]));
+  stand.clicks["status-branch"]();
+  expect(ran).toEqual(["tabs-plus.git-changes"]);
+  expect(await git({ status: status(""), "for-each-ref": "abc\n", "rev-list": "3\n" })).toContain("1 not committed, 3 not pushed");
+  expect(await git({ status: status("") })).toContain("1 not committed");
+  const plain = await git({});
+  expect([plain.includes("main"), plain.some((s) => /not committed|not pushed/.test(s))]).toEqual([true, false]);
 });
 
 test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", async () => {
   const opened = drawn(ANSWER);
   stand.clicks["sys-ctx"]();
-  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 282, props: { popup: "context", answer: ANSWER } }]);
+  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 480, height: 640,
+    props: { popup: "context", answer: ANSWER, request: undefined, live: false } }]);
   const omp = { ...ANSWER, harness: "omp", estimate: false };
   const ompOpened = drawn(omp, ["context"]);
   await new Promise((r) => setTimeout(r, 0));
-  expect(ompOpened.map((o) => o.height)).toEqual([282]);
+  expect(ompOpened.map((o) => o.props.answer)).toEqual([omp]);
   drawn({ harness: "claude", error: "no ~/.claude/sessions/<pid>.json under this pane" });
   expect(stand.clicks["sys-ctx"]).toBe(undefined);
 });
@@ -61,28 +73,75 @@ test("a click on the context segment opens its popup with the bar's answer; not 
 test("the command status-plus.context opens the same popup", async () => {
   const opened = drawn(ANSWER, ["context"]);
   await new Promise((r) => setTimeout(r, 0));
-  expect(opened.map((o) => o.props)).toEqual([{ popup: "context", answer: ANSWER }]);
+  expect(opened.map((o) => [o.props.popup, o.props.answer])).toEqual([["context", ANSWER]]);
 });
 
 
-test("the context popup draws a grid of dots with a legend (used and its share, left, past the point); Esc closes it", () => {
-  const closed = [], drawPopup = (answer) => {
-    stand.herdr = { theme: () => colors, props: () => ({ popup: "context", answer, overlay: "o1" }), setShared() {},
-      closeOverlay: (o) => closed.push(o) };
-    const cx = initCx(), popup = new ContextPopup(cx);
-    stand.said = [];
-    return { popup, el: popup.render(cx) };
-  };
-  const { popup } = drawPopup(ANSWER);
-  expect(stand.said).toEqual(expect.arrayContaining(["Context", "Claude Code, m", "Used", "182k · 50%", "Left before it compacts", "~185k",
-    "Past the compaction point", "~633k", "Set by", ANSWER.set_by]));
+const FACTS = { context: { fill: [["output", 96000], ["files", 58000], ["rest", 28000]], big: [{ what: "bun test", how: "run", n: 9, tokens: 71000 },
+  { what: "src/flow.ts", how: "read", n: 1, tokens: 17000 }], turns: 14, compactedAt: null }, partial: false };
+
+// The card drawn with what cards.py answers (read: null while it hasn't).
+function card(answer, read = null, closed = [], live = true) {
+  stand.herdr = { theme: () => colors, appHome: () => "/a", setShared() {}, closeOverlay: (o) => closed.push(o),
+    props: () => ({ popup: "context", answer, live, overlay: "o1", request: { harness: "claude" } }),
+    exec: () => new Promise((ok) => { if (read) ok({ code: 0, stdout: JSON.stringify(read) }); }) };
+  const cx = initCx(), popup = new ContextPopup(cx);
+  return new Promise((ok) => setTimeout(() => { stand.said = []; popup.render(cx); ok({ popup, said: stand.said }); }, 0));
+}
+
+test("the context card: tokens left, turns, what fills it (estimated), the largest things, where it compacts; Esc closes it", async () => {
+  const closed = [];
+  const { popup, said } = await card(ANSWER, FACTS, closed);
+  expect(said).toEqual(expect.arrayContaining(["Context", "Claude Code, m", "~185k", "tokens left before Claude Code compacts",
+    "About 14 more turns, going by its last few.", "What fills it now, estimated", "Command output", "96k", "Instructions and tools",
+    "The largest single things", "bun test", "run 9 times", "read once", "Used", "182k · 50%", "Past the compaction point", "~633k",
+    "Compacts at", "~367k of a 1M window", "Compacted", "Not yet", "Set by", ANSWER.set_by]));
   popup.key({ key: "escape" }, { stop_propagation() {} });
   expect(closed).toEqual(["o1"]);
-  drawPopup({ ...ANSWER, harness: "omp", estimate: false, used: 44000, point: 174400, window: 872000 });
-  expect(stand.said).toEqual(expect.arrayContaining(["omp, m", "44k · 25%", "130k", "698k"]));
-  drawPopup({ ...ANSWER, point: null });
-  expect(stand.said).toEqual(expect.arrayContaining(["182k", "Left in the window", "818k"]));
-  expect(stand.said).not.toContain("Past the compaction point");
+  expect((await card(ANSWER, FACTS, [], false)).said.join()).not.toContain("more turns"); // it isn't working
+});
+
+test("the context card before its log is read, when it can't be, and without a point", async () => {
+  expect((await card(ANSWER)).said).toEqual(expect.arrayContaining(["~185k", "Reading its log…", "Set by"]));
+  expect((await card(ANSWER, { error: "no session" })).said).toContain("no session");
+  const none = (await card({ ...ANSWER, point: null })).said;
+  expect(none).toEqual(expect.arrayContaining(["182k", "tokens used", "Left in the window", "818k"]));
+  expect(none).not.toContain("Past the compaction point");
+  const omp = (await card({ ...ANSWER, harness: "omp", estimate: false, used: 44000, point: 174400, window: 872000 })).said;
+  expect(omp).toEqual(expect.arrayContaining(["omp, m", "130k", "44k · 25%", "698k"]));
+});
+
+const MODEL = { test: { command: "bun test", at: Date.now() - 43 * 60000, verdict: "pass", passed: 7, failed: null, since: ["src/a.ts"] }, edited: ["src/a.ts"],
+  time: { model: 20 * 60000, tools: 5 * 60000, subs: 0, you: 22 * 60000 }, calls: 41, failed: 2, subs: 3, failedSteps: 2, cost: 3.4, cache: 97, allowed: "Edit files." };
+
+function modelCard(read) {
+  stand.herdr = { theme: () => colors, appHome: () => "/a", setShared() {}, closeOverlay() {},
+    props: () => ({ popup: "model", answer: { ...ANSWER, effort: "high" }, request: { harness: "claude" } }),
+    exec: async () => ({ code: 0, stdout: JSON.stringify(read) }) };
+  const cx = initCx(), popup = new ModelPopup(cx);
+  return new Promise((ok) => setTimeout(() => { stand.said = []; popup.render(cx); ok(stand.said); }, 0));
+}
+
+test("the model card: tested, where the time went, the facts; a fact the log lacks has no line, and none of the context card's", async () => {
+  const said = await modelCard({ model: MODEL, partial: false });
+  expect(said).toEqual(expect.arrayContaining(["Model", "m", "high effort", "Were its edits tested?",
+    "bun test ran 43 min ago: 7 pass. It has edited src/a.ts since.", "Where its 47 min went", "Waiting for you", "22 min",
+    "Tool calls", "41, 2 failed", "3, 2 steps failed", "$3.40 at API prices, with its sub-agents", "97% of its last request", "Allowed to", "Edit files."]));
+  expect(said.some((s) => /compacts|Set by|Used/.test(s))).toBe(false);
+  expect(said).not.toContain("Waiting for sub-agents");
+  const bare = await modelCard({ model: { ...MODEL, test: null, edited: [], cost: null, cache: null, allowed: null, subs: 0 }, partial: false });
+  expect(bare).toContain("It hasn't edited any files, so there's nothing to test.");
+  for (const gone of ["Cost", "From cache", "Allowed to"]) expect(bare).not.toContain(gone);
+  expect(tested({ test: null, edited: ["a.py"] }, false)).toEqual(["Nothing has been run to test its edit to a.py.", true]);
+  expect(tested({ test: { ...MODEL.test, verdict: "fail", failed: 2, since: [] }, edited: [] }, false, MODEL.test.at + 60000)[0])
+    .toBe("bun test ran 1 min ago: 2 fail, 7 pass. Nothing has been edited since.");
+  expect(await modelCard({ error: "no session" })).toContain("no session");
+});
+
+test("the model's name opens the model card", () => {
+  const opened = drawn({ ...ANSWER, name: "Opus 5.5" });
+  stand.clicks["status-model"]();
+  expect(opened.map((o) => [o.key, o.props.popup])).toEqual([["model-popup", "model"]]);
 });
 
 test("Claude Code's popup says which setting in which file set it, and has no Compact at or /autocompact", () => {
@@ -94,24 +153,6 @@ test("Claude Code's popup says which setting in which file set it, and has no Co
   expect(stand.said).toEqual(expect.arrayContaining(["Set by", "autoCompactWindow in ~/.claude/settings.json"]));
   expect(stand.said.join(" ")).not.toMatch(/Compact at|\/autocompact/);
   expect(Object.keys(stand.clicks).filter((k) => k.startsWith("ctx-stop"))).toEqual([]);
-});
-
-test("memory and disk draw their icon and 16 dots each, with no figures; CPU keeps its figure", () => {
-  const t = new Proxy({ muted: "#lit", input: "#input" }, { get: (o, k) => o[k] ?? "#808080" });
-  stand.herdr = { theme: () => t, shared: () => undefined, focused: () => ({ terminal: "t1" }), home: () => "/h",
-    spaces: () => [], agents: () => [], terminals: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
-    nextCommand: () => new Promise(() => {}) };
-  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
-  bar.cpus = [32];
-  bar.mem = { used: 12, total: 16, pressure: "normal" };
-  bar.disk = { size: 1000, free: 400 };
-  stand.said = [];
-  const all = (el) => [el, ...(el.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])).flatMap(all)];
-  const lit = (el) => el.calls.find(([k]) => k === "bg")[1] === "#lit";
-  const dots = all(bar.render(cx)).filter((el) => el.calls?.some(([k, v]) => k === "size" && v === 3));
-  expect([dots.length, dots.filter(lit).length]).toEqual([32, 12 + 10]); // memory 12 of 16 lit, disk 60% used: 10 of 16
-  expect(stand.said).toContain("32%");
-  expect(stand.said.filter((s) => /GB/.test(s))).toEqual([]);
 });
 
 test("CPU goes blank when iostat stops answering, rather than staying at its last figure", async () => {
@@ -141,6 +182,6 @@ test("the agent count: one agent is \"1 agent\", and blocked sub-agents need you
   };
   const agent = (address, status) => ({ address, status }), sub = { address: "s", state: "live", parent: "a", report: true, status: "blocked" };
   expect(says([agent("a", "working")], [])).toEqual(["1 agent"]);
-  expect(says([agent("a", "blocked"), agent("b", "idle")], [])).toEqual(["2 agents", "· 1 needs you"]);
-  expect(says([agent("a", "blocked"), agent("b", "idle")], [sub])).toEqual(["3 agents", "· 2 need you"]);
+  expect(says([agent("a", "blocked"), agent("b", "idle")], [])).toEqual(["2 agents", "1 needs you"]);
+  expect(says([agent("a", "blocked"), agent("b", "idle")], [sub])).toEqual(["3 agents", "2 need you"]);
 });

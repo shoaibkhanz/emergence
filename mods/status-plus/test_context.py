@@ -280,7 +280,7 @@ class CodexTest(unittest.TestCase):
 
     def test_used_window_and_model_from_the_last_token_count(self):
         codex_rollout(self.f)
-        self.assertEqual(context.codex_scan(self.f, chunk=64), (305713, "gpt-6.2-sol", 475000))
+        self.assertEqual(context.codex_scan(self.f, chunk=64), (305713, "gpt-6.2-sol", 475000, None))
 
     def test_window_from_the_model_list_when_the_session_has_none(self):
         jl(os.path.join(self.home, ".codex", "models_cache.json"),
@@ -540,6 +540,17 @@ class BatchTest(unittest.TestCase):
         r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "context.py"), "--sessions", json.dumps([{"address": "t1", "harness": "claude", "session": "abc"}])],
                            capture_output=True, text=True, timeout=20, env={**os.environ, "HOME": self.home})
         self.assertEqual(json.loads(r.stdout)["t1"]["used"], 182000)
+
+
+class EffortTest(unittest.TestCase):
+    def test_codex_turn_and_thinking_level(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "s.jsonl")
+            jl(f, [{"type": "turn_context", "payload": {"model": "gpt", "effort": "xhigh"}},
+                   {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 10}}}}])
+            self.assertEqual(context.codex_scan(f), (10, "gpt", None, "xhigh"))
+            jl(f, [{"type": "thinking_level_change", "thinkingLevel": "high"}])
+            self.assertEqual(context.thinking_level(f), "high")
 
 
 if __name__ == "__main__":

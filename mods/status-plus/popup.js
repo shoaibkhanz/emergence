@@ -1,6 +1,8 @@
-// The System popup: CPU, Memory and Disk tabs, each saying which agent and which process is using it. Opened by the
-// bar (bar.js) on the tab clicked; polls only while open. By-agent rows go to the agent; a process that listens on a
-// port has a chip that opens that port's card in Ports (shared "ports.open"). Disk measures each worktree once,
+// The System popup: the CPU, Memory and Disk cards. Each: the total, one bar split into the agents and everything
+// else, then by agent with what runs under it, and lower the top processes with who started them. Opened by the bar
+// (bar.js) on the figure clicked, with tabs only when the bar can't show all three (props.tabs; ←/→ always switch);
+// polls only while open. By-agent rows go to the agent; a process that listens on a port has a chip that opens that
+// port's card in Ports (shared "ports.open"). Disk measures each worktree once,
 // one at a time, and keeps the sizes five minutes (shared "system.du").
 // Every close gives the keyboard back to where it was (shared emergence.over), unless a row took it elsewhere.
 
@@ -9,7 +11,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { exec, home, props, theme, terminals, panes, agents, run, shared, setShared } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
-  parseIostat, withMem, cpuRest, topProcs, level, fmtBytes, fmtDisk, worktreePaths, parseDu, portsByPid, splitAgents, chipPort } from "./lib.js";
+  parseIostat, withMem, cpuRest, topProcs, level, fmtBytes, fmtDisk, worktreePaths, parseDu, portsByPid, splitAgents, chipPort, agentProcs } from "./lib.js";
+import { parseWorktrees } from "./git-read.js"; // shared/git-read.js
 import { tilde } from "./tilde.js";
 import { infoDot } from "./info-dot.js"; // shared/info-dot.js
 import { cpuInfo, memInfo, diskInfo } from "./metric-info.js";
@@ -21,7 +24,7 @@ const DU_KEEP_MS = 5 * 60 * 1000;
 const DU_TIMEOUT_MS = 30000;
 const TOP_N = 8;
 const ROW_H = 32;
-const COL = { owner: 150, value: 84, size: 120 }; // fixed columns, so names, owners and values line up down the list
+const COL = { name: 140, owner: 120, value: 72 }; // fixed columns, so names, bars and values line up down the list
 // Emergence's dialog standard (RECIPE "Dialogs"): 24px padding, 16px gaps, a 22px title row with the Esc chip, 32px
 // buttons of which only the one Enter presses is filled; widths 440 / 560 / 680. Type is Herdr's (no font set).
 const PAD = 24, GAP = 16;
@@ -41,10 +44,13 @@ export class Popup {
     this.handle = cx.focus_handle();
     this.dialog = holdKeyboard(cx, () => this.handle.focus());
     this.tab = props()?.tab ?? "cpu";
+    this.tabbed = props()?.tabs !== false; // the bar shows all three figures: each card is opened from its own
     this.cur = 0; // the keyboard's row among the actionable ones
     this.info = false; // the ⓘ card, open (i)
     this.ports = new Map();
-    this.sizes = shared("system.du")?.at > Date.now() - DU_KEEP_MS ? shared("system.du").sizes : null;
+    const du = shared("system.du")?.at > Date.now() - DU_KEEP_MS ? shared("system.du") : null;
+    this.sizes = du?.sizes ?? null;
+    this.trees = du?.trees ?? {}; // path -> { name, main }: its branch, or the repo's name for the repo itself
     this.poll(cx);
     this.load(cx, 1); // the same second the first two samples are taken in
     cx.timer.after(FIRST_MS, (cx) => this.poll(cx));
@@ -107,6 +113,8 @@ export class Popup {
     const dirs = [...new Set(terminals().filter((t) => t.state === "live" && t.machine == null && !String(t.address).includes("/"))
       .map((t) => t.foreground?.cwd ?? t.cwd).filter(Boolean))];
     const lists = await Promise.all(dirs.map((d) => out("git", ["-C", d, "worktree", "list", "--porcelain"])));
+    this.trees = Object.fromEntries(lists.flatMap((l) => parseWorktrees(l ?? "").map((w, i) =>
+      [w.path, { name: i === 0 ? basename(w.path) : w.branch ?? basename(w.path), main: i === 0 }])));
     const paths = [...new Set(lists.flatMap((l) => worktreePaths(l)))];
     this.paths = paths;
     cx.notify();
@@ -115,7 +123,7 @@ export class Popup {
       this.sizes = { ...this.sizes, [p]: kb ?? "big" };
       cx.notify();
     }
-    setShared("system.du", { at: Date.now(), sizes: this.sizes });
+    setShared("system.du", { at: Date.now(), sizes: this.sizes, trees: this.trees });
     this.measuring = false;
   }
 
@@ -175,63 +183,86 @@ export class Popup {
     const acts = [];
     const act = (fn) => { acts.push(fn); return acts.length - 1; };
     const ringed = (i) => i === this.cur;
+    const label = TABS.find(([k]) => k === tab)[1];
 
-    const tabs = h_flex().h(28).p(2).gap(2).flex_none().rounded(8).bg(t.raised)
-      .children(TABS.map(([k, label]) => h_flex().id(`sys-tab-${k}`).flex_1().h_full().items_center().justify_center().rounded(6).text_size(12)
+    const tabs = () => h_flex().h(28).p(2).gap(2).flex_none().rounded(8).bg(t.raised)
+      .children(TABS.map(([k, name]) => h_flex().id(`sys-tab-${k}`).flex_1().h_full().items_center().justify_center().rounded(6).text_size(12)
         .cursor_pointer().when(tab === k, (el) => el.bg(t.background).text_color(t.foreground).font_medium())
         .when(tab !== k, (el) => el.text_color(t.muted).hover((x) => x.text_color(t.foreground)))
-        .on_click((_e, cx) => this.switchTab(k, cx)).child(label)));
+        .on_click((_e, cx) => this.switchTab(k, cx)).child(name)));
 
     const about = infoDot(t, { mod: "status-plus", id: tab, open: this.info, onOpen: (open, cx) => { this.info = open; cx.notify(); },
       info: tab === "cpu" ? cpuInfo(this.total) : tab === "mem" ? memInfo(this.vm) : diskInfo(this.disk) });
-    const headline = (big, caption, fill, lvl) => v_flex().gap(10).flex_none()
+    // The total, then one bar: `parts` of the whole as [share 0-1, colour].
+    const headline = (big, caption, parts, lvl) => v_flex().gap(10).flex_none()
       .child(h_flex().items_baseline().gap(8)
-        .child(h_flex().gap(4).items_center().child(div().text_size(15).font_semibold().text_color(t.foreground).child(big)).child(about))
-        .child(div().flex_1()).child(div().text_size(12).text_color(t.muted).child(caption)))
-      .child(div().h(6).w_full().rounded(3).bg(t.raised)
-        .child(div().h_full().rounded(3).bg(ink[lvl] ?? t.muted).w(`${Math.max(0, Math.min(100, (fill ?? 0) * 100))}%`)));
+        .child(div().text_size(17).font_semibold().text_color(lvl === "ok" ? t.foreground : ink[lvl]).child(big))
+        .child(div().text_size(13).text_color(t.muted).child(caption)).child(about))
+      .child(h_flex().h(10).w_full().gap(2).rounded(5).overflow_hidden().bg(t.selected)
+        .children(parts.map(([share, color]) => div().h_full().flex_none().bg(color).w(`${Math.max(0, Math.min(100, share * 100))}%`))));
+    const key = (color, text) => h_flex().gap(6).items_center().child(div().size(9).rounded(2).bg(color)).child(div().child(text));
+    const bar = (share, color) => div().flex_1().min_w(30).h(8)
+      .child(div().h_full().rounded(3).bg(color).w(`${Math.max(0, Math.min(100, share * 100))}%`));
 
-    // A section's header names its columns, at the same widths and alignment as its rows' ("left" for text, else right).
-    const section = (label, cols = []) => h_flex().flex_none().pt(10).pb(4).px(10).gap(10).items_center().text_size(11.5).text_color(t.dim)
-      .child(div().flex_1().child(label))
-      .children(cols.map(([text, w, align]) => div().w(w).flex_none().when(align !== "left", (el) => el.text_right()).child(text)));
+    const section = (name, cols = []) => h_flex().flex_none().pt(16).pb(4).px(10).gap(10).items_center().text_size(12).font_semibold().text_color(t.foreground)
+      .child(div().flex_1().child(name))
+      .children(cols.map(([text, w, align]) => div().w(w).flex_none().font_normal().text_color(t.dim).when(align !== "left", (el) => el.text_right()).child(text)));
     const row = (id, i, children, onClick) => h_flex().id(id).h(ROW_H).px(10).gap(10).flex_none().items_center().rounded(8).text_size(13)
       .when(!!onClick, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click(() => onClick()))
       .when(i != null && ringed(i), (el) => el.bg(t.selected))
       .children(children);
+    // A row with a second line under it (what runs under an agent, a worktree's path).
+    const tall = (id, i, children, under, onClick) => v_flex().id(id).px(10).py(6).gap(2).flex_none().rounded(8).text_size(13)
+      .when(!!onClick, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click(() => onClick()))
+      .when(i != null && ringed(i), (el) => el.bg(t.selected))
+      .child(h_flex().gap(10).items_center().children(children))
+      .when(Boolean(under), (el) => el.child(under));
     const cell = (text, w, color = t.foreground) => div().w(w).flex_none().text_right().truncate().text_size(12).text_color(color).child(text);
     const quiet = (text) => div().px(10).h(ROW_H).flex().flex_none().items_center().text_size(12).text_color(t.dim).child(text);
+    const note = (text, color = t.muted) => div().px(10).pt(8).flex_none().text_size(12).text_color(color).child(text);
 
     let head, list;
     if (tab === "disk") {
       const d = this.disk, sizes = this.sizes ?? {};
       const items = (this.paths ?? Object.keys(sizes)).map((p) => [p, sizes[p]]).sort((a, b) => (typeof b[1] === "number" ? b[1] : -1) - (typeof a[1] === "number" ? a[1] : -1));
-      head = d ? headline(`${fmtDisk(d.free * 1024)} free`, `of ${fmtDisk(d.size * 1024)}`, 1 - d.free / d.size, level("disk", d.free / d.size)) : headline("…", "", 0, "ok");
-      list = [section("Worktrees", [["Size", COL.size]]),
-        ...(items.length ? items.map(([p, kb]) => row(`du-${p}`, null, [
-          div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().text_ellipsis_start().text_size(12).text_color(t.foreground).child(tilde(p, home())),
-          cell(kb == null ? "…" : kb === "big" ? "too big" : fmtDisk(kb * 1024), COL.size, kb == null || kb === "big" ? t.dim : t.foreground),
-        ])) : [quiet(this.measuring ? "Finding worktrees…" : "No worktrees in your open terminals")])];
+      const most = Math.max(1, ...items.map(([, kb]) => (typeof kb === "number" ? kb : 0)));
+      const lvl = d ? level("disk", d.free / d.size) : "ok";
+      head = d ? headline(`${fmtDisk(d.free * 1024)} free`, `of ${fmtDisk(d.size * 1024)}`, [[1 - d.free / d.size, ink[lvl]]], lvl) : headline("…", "", [], "ok");
+      list = [section("Your worktrees", [["Size", COL.value]]),
+        ...(items.length ? items.map(([p, kb]) => {
+          const tree = this.trees[p];
+          return tall(`du-${p}`, null, [
+            svg(`mods/workspace-chrome/${tree?.main ? "folder" : "branch"}.svg`).size(14).flex_none().text_color(t.muted),
+            div().w(COL.name).flex_none().truncate().text_color(t.foreground).child(tree?.name ?? basename(p)),
+            bar(typeof kb === "number" ? kb / most : 0, t.muted),
+            cell(kb == null ? "…" : kb === "big" ? "too big" : fmtDisk(kb * 1024), COL.value, kb == null || kb === "big" ? t.dim : t.foreground),
+          ], div().pl(24).whitespace_nowrap().overflow_hidden().text_ellipsis_start().text_size(11.5).text_color(t.dim).child(tilde(p, home())));
+        }) : [quiet(this.measuring ? "Finding worktrees…" : "No worktrees in your open terminals")])];
     } else {
-      const key = tab === "cpu" ? "cpu" : "mem", measure = tab === "cpu" ? "CPU" : "Memory";
-      const { shown, rest } = (({ rows, rest }) => splitAgents(rows, rest, key))(byAgent(procs, cpuBy, byPid));
-      const total = this.total, others = key === "cpu" ? (total == null ? rest.cpu : cpuRest(total, shown)) : rest.mem;
-      const measuring = key === "cpu" ? !this.cpu : !this.foot;
-      const fmt = (v) => (key === "cpu" ? pct(v) : fmtBytes(v * 1024));
+      const k = tab === "cpu" ? "cpu" : "mem";
+      const all = byAgent(procs, cpuBy, byPid), { shown, rest } = splitAgents(all.rows, all.rest, k);
+      const total = this.total, others = k === "cpu" ? (total == null ? rest.cpu : cpuRest(total, shown)) : rest.mem;
+      const measuring = k === "cpu" ? !this.cpu : !this.foot;
+      const fmt = (v) => (k === "cpu" ? pct(v) : fmtBytes(v * 1024));
+      const mine = all.rows.reduce((n, r) => n + r[k], 0), under = agentProcs(procs, cpuBy, byPid, k);
+      // The whole bar: the Mac's used share, the agents' part of it first (the two reads can disagree: never more).
+      const used = k === "cpu" ? (total ?? 0) / 100 : this.mem ? this.mem.used / this.mem.total : 0;
+      const ours = Math.min(used, measuring ? 0 : k === "cpu" ? mine / 100 : this.mem ? (mine * 1024) / this.mem.total : 0);
+      const lvl = k === "cpu" ? (total == null ? "ok" : level("cpu", total)) : this.mem ? level("mem", this.mem.pressure) : "ok";
+      const parts = [[ours, t.foreground], [used - ours, lvl === "ok" ? t.dim : ink[lvl]]];
       head = tab === "cpu"
-        ? (total != null ? headline(pct(total), `of ${this.sys?.cores ?? "?"} cores`, total / 100, level("cpu", total)) : headline("–", this.asked ? "iostat gave no figure" : "measuring", 0, "ok"))
-        : (this.mem ? headline(`${fmtBytes(this.mem.used)} of ${fmtBytes(this.mem.total)}`,
-          `pressure ${this.mem.pressure}${this.mem.swap != null ? ` · swap ${fmtBytes(this.mem.swap)}` : ""}`, this.mem.used / this.mem.total, level("mem", this.mem.pressure))
-          : headline("…", "", 0, "ok"));
+        ? (total != null ? headline(pct(total), `of ${this.sys?.cores ?? "?"} cores`, parts, lvl) : headline("–", this.asked ? "iostat gave no figure" : "measuring", [], "ok"))
+        : (this.mem ? headline(`${fmtBytes(this.mem.used)} of ${fmtBytes(this.mem.total)}`, "in use", parts, lvl) : headline("…", "", [], "ok"));
+      const most = Math.max(1e-9, others, ...shown.map((r) => r[k]));
       const agentRows = shown.map((r) => {
-        const i = act(() => this.goTo(r.address));
-        return row(`ag-${r.address}`, i, [
+        const i = act(() => this.goTo(r.address)), what = (under.get(r.address) ?? []).map(([name, v]) => `${name} ${fmt(v)}`).join(", ");
+        return tall(`ag-${r.address}`, i, [
           this.mark(t, agentOf.get(r.address)?.program ?? terms.get(r.address)?.program),
-          div().flex_1().min_w(0).truncate().text_color(t.foreground).child(where(r.address)),
-          cell(fmt(r[key]), COL.value),
-        ], () => this.goTo(r.address));
+          div().w(COL.name).flex_none().truncate().text_color(t.foreground).child(where(r.address)),
+          bar(measuring ? 0 : r[k] / most, t.foreground), cell(fmt(r[k]), COL.value),
+        ], what && div().pl(24).truncate().text_size(12).text_color(t.muted).child(what), () => this.goTo(r.address));
       });
-      const procRows = measuring ? [] : topProcs(procs, cpuBy, key, TOP_N).map((p) => {
+      const procRows = measuring ? [] : topProcs(procs, cpuBy, k, TOP_N).map((p) => {
         const owner = chainOwner(p.pid, procs, byPid), port = chipPort(p.pid, this.ports.get(p.pid), rowKeys);
         const i = port ? act(() => this.openPort(p.pid, port)) : null;
         return row(`pr-${p.pid}`, i, [
@@ -241,14 +272,20 @@ export class Popup {
               .text_size(11).text_color(t.muted).cursor_pointer().hover((x) => x.text_color(t.foreground))
               .tooltip("Open its port card").on_click((_e, cx) => { cx.stop_propagation(); this.openPort(p.pid, port); }).child(`:${port}`))),
           div().w(COL.owner).flex_none().truncate().text_size(12).text_color(t.dim).child(owner ? where(owner) : "—"),
-          cell(key === "cpu" ? pct(cpuBy.get(p.pid) ?? 0) : fmtBytes(p.mem * 1024), COL.value),
+          cell(k === "cpu" ? pct(cpuBy.get(p.pid) ?? 0) : fmtBytes(p.mem * 1024), COL.value),
         ], port ? () => this.openPort(p.pid, port) : null);
       });
+      const swap = this.mem?.swap != null ? ` ${fmtBytes(this.mem.swap)} is swapped to disk.` : "";
       list = [
-        section("By agent", [[measure, COL.value]]),
+        h_flex().flex_none().px(10).pt(10).gap(16).items_center().text_size(12).text_color(t.muted)
+          .child(key(t.foreground, "Your agents")).child(key(lvl === "ok" ? t.dim : ink[lvl], "Everything else")),
+        ...(k === "mem" && this.mem ? [note(`Pressure is ${this.mem.pressure}.${swap}`, lvl === "ok" ? t.muted : ink[lvl])] : []),
+        ...(k === "cpu" && lvl !== "ok" ? [note("This Mac's cores are nearly all busy.", ink[lvl])] : []),
+        section("By agent"),
         ...(agentRows.length ? agentRows : [quiet(measuring ? "Measuring…" : "No agent is using much")]),
-        row("ag-rest", null, [div().size(14).flex_none(), div().flex_1().text_color(t.dim).child("Everything else"), cell(measuring ? "…" : fmt(others), COL.value, t.dim)]),
-        section("Top processes", [["Started by", COL.owner, "left"], [measure, COL.value]]),
+        row("ag-rest", null, [div().size(14).flex_none(), div().w(COL.name).flex_none().text_color(t.dim).child("Everything else"),
+          bar(measuring ? 0 : others / most, t.input), cell(measuring ? "…" : fmt(others), COL.value, t.dim)]),
+        section("Top processes", [["Started by", COL.owner, "left"], [k === "cpu" ? "CPU" : "Memory", COL.value]]),
         ...procRows,
       ];
     }
@@ -258,7 +295,9 @@ export class Popup {
     // A centred dialog of fixed size (as the port card): header, headline, then the lists scroll inside.
     return v_flex().id("system-card").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(PAD).gap(GAP).rounded(10).bg(t.popover).text_size(13)
-      .child(h_flex().flex_none().gap(12).items_center().child(div().flex_1().child(tabs))
+      .child(h_flex().flex_none().h(28).gap(12).items_center()
+        .child(div().flex_1().when(this.tabbed, (el) => el.child(tabs()))
+          .when(!this.tabbed, (el) => el.text_size(15).font_semibold().text_color(t.foreground).child(label)))
         .child(this.dialog.escChip(t)))
       .child(head)
       .child(v_flex().id(`sys-list-${tab}`).flex_1().min_h(0).mx(-10).overflow_y_scrollbar().children(list));
