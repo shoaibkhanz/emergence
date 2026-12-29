@@ -2,8 +2,8 @@
 // Opened as a popup with props { items: [[label, command, args, icon, hint, split, stays], …] }; split draws a divider
 // above that item. Deleting a worktree is set apart: a divider above it, in the blocked colour.
 // props.at (optional): { path, on, label }, the worktree the menu is for. Its name then heads the menu, over what isn't
-// committed and what's only there, read once the menu is up (nothing waits for it). ↑/↓ move, Enter runs, Esc closes. Closing gives the keyboard back to where it was (shared
-// emergence.over), unless an item was chosen that isn't `stays` (it opens something of its own).
+// committed and what's only there, read once the menu is up (nothing waits for it).
+// ↑/↓ move, Enter runs, Esc closes. Closing gives the keyboard back to where it was (shared emergence.over), unless an item was chosen that isn't `stays` (it opens something of its own).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
