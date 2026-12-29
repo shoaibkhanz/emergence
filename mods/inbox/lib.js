@@ -121,12 +121,12 @@ export function columnHeight(ownH, blocks, waited = false) {
 // sidebar's section sizes (Ports, Side chats; lib.test.js checks they agree); LIST_PAD is the room under the last card,
 // as Spaces leaves under its last row.
 export const HEADER_H = 41, ROW_H = 30, EMPTY_H = 32, LIST_PAD = 14, CARD_GAP = 2, CARD_H = 50, FOOT_H = 32,
-  SHELF_MAX = 160, SHELF_PAD = 6;
+  SHELF_MAX = 160, SHELF_PAD = 6, GROUP_H = 26; // GROUP_H: a group's heading (Needs you, Finished, Working)
 
 // The height the inbox needs (fitSpaces' need): header, its cards (cardH: a plain one measured; CARD_H until then; extra:
-// what the ones showing a question take beyond that) or "All caught up", LIST_PAD, then the Settled foot and, open, its shelf (ROW_H a row, scrolling past SHELF_MAX).
-export function inboxHeight({ cards, cardH, extra = 0, settled, shelf }) {
-  const list = cards ? cards * ((cardH ?? CARD_H) + CARD_GAP) - CARD_GAP + extra : EMPTY_H;
+// what the ones showing a question take beyond that) or "All caught up" (empty), heads group headings, LIST_PAD, then the Settled foot and, open, its shelf (ROW_H a row, scrolling past SHELF_MAX).
+export function inboxHeight({ cards, cardH, extra = 0, settled, shelf, heads = 0, empty = !cards }) {
+  const list = cards * ((cardH ?? CARD_H) + CARD_GAP) + heads * (GROUP_H + CARD_GAP) + (empty ? EMPTY_H + CARD_GAP : 0) - CARD_GAP + extra;
   const foot = settled ? FOOT_H + (shelf ? Math.min(SHELF_MAX, settled * ROW_H) + SHELF_PAD : 0) : 0;
   return HEADER_H + list + LIST_PAD + foot;
 }

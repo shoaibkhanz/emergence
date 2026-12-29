@@ -1,11 +1,12 @@
-// The sidebar's inbox, after T3 Code: a card for every agent waiting on you (blocked, finished, or idle
-// for its next prompt); working ones are "Working N", the sidebar's last row (drawn by mods/ports). Settle (Herdr's
+// The sidebar's inbox, after T3 Code: a card for every agent waiting on you, under "Needs you" (blocked) or "Finished"
+// (done, or idle for its next prompt), then the tabs' working agents under "Working" (mods/ports' "Working N" row, the
+// sidebar's last, counts sub-agents too and opens the graph). Settle (Herdr's
 // tab.settle) puts a card on the shelf below; Herdr brings it back when its agent needs you again.
 // Also sizes Spaces above to its rows. Marks stay still: an endless spin redraws the window every frame.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, CARD_H, pastInbox } from "./lib.js";
+import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, CARD_H, GROUP_H, pastInbox } from "./lib.js";
 import { taskOf } from "./task.js"; // shared/task.js
 import { askOf, answer } from "./question.js"; // shared/question.js
 import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, shared, setShared, nextCommand, notify, hc } from "herdr";
@@ -31,6 +32,9 @@ function ago(ms) {
   return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
+// The groups, in the order drawn; each folds, saved beside the sections' folds (shared sidebar.folds).
+const GROUPS = [["inbox-need", "Needs you", (a) => a.status === "blocked"], ["inbox-done", "Finished", (a) => a.status === "done" || a.status === "idle"],
+  ["inbox-working", "Working", (a) => a.status === "working"]];
 const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
 const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
@@ -77,7 +81,7 @@ export default class Inbox extends View {
   // can be seen. again: those already read too.
   readAsks(cx, again) {
     const blocked = (this.cards ?? []).filter((a) => a.status === "blocked");
-    if (!blocked.length || isOff() || this.sectionFolded() || sidebarHidden()) return;
+    if (!blocked.length || isOff() || this.sectionFolded() || isFolded(shared("sidebar.folds"), "inbox-need") || sidebarHidden()) return;
     for (const a of blocked) if (!this.reading.has(askKey(a)) && (again || !(askKey(a) in this.asks))) cx.spawn((cx) => this.readAsk(a, cx));
   }
 
@@ -94,7 +98,7 @@ export default class Inbox extends View {
     const note = this.notes[key], stale = note && note.kind !== "sending" && (note.sig !== sig || (note.kind === "sent" && Date.now() - note.at >= ASK_MS));
     this.notes = kept(this.notes);
     if (stale) delete this.notes[key];
-    if (changed && this.ringed && a.address === this.cur) this.list.scroll_to_item(this.curI); // it grew: keep it in view
+    if (changed && this.ringed && a.address === this.cur) this.reveal(); // it grew: keep it in view
     if (changed || stale) cx.notify();
   }
 
@@ -128,13 +132,16 @@ export default class Inbox extends View {
   // Every way we take the keyboard here: folded, it opens first.
   takeKeys() {
     if (this.sectionFolded()) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "inbox", false));
-    this.list.scroll_to_item(this.curI ?? 0); // the cursor's card may have scrolled out of sight
+    this.reveal(); // the cursor's card may have scrolled out of sight
     this.fh.focus();
   }
 
+  // The list's children are headings and cards: drawn says which is which.
+  reveal() { this.list.scroll_to_item(Math.max(0, (this.order ?? []).indexOf(this.cur))); }
+
   key(k, cx, held = false) {
     if (/^[1-9]$/.test(k)) { // a choice on the cursor's card, by its number
-      const a = this.cards.find((c) => c.address === this.cur), choice = a && !held && !this.sectionFolded() && this.askOf(a)?.choices[k - 1];
+      const a = this.rows.find((c) => c.address === this.cur), choice = a && !held && !this.sectionFolded() && this.askOf(a)?.choices[k - 1];
       if (choice) this.pick(a, choice.n, cx);
       return;
     }
@@ -142,12 +149,13 @@ export default class Inbox extends View {
     if (k === "ctrl-k") return run("spaces-plus.focus");
     if (k === "ctrl-l" || k === "escape") return back();
     if (["up", "down", "enter"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
-    const i = this.cards.findIndex((a) => a.address === this.cur);
+    const i = this.rows.findIndex((a) => a.address === this.cur);
     if (k === "up" || k === "down") {
-      const j = Math.max(0, Math.min(this.cards.length - 1, i + (k === "up" ? -1 : 1)));
-      this.cur = this.cards[j]?.address ?? null;
-      if (this.cur) this.list.scroll_to_item(j);
-    } else if (k === "enter" && i >= 0) this.go(this.cards[i]);
+      const j = Math.max(0, Math.min(this.rows.length - 1, i + (k === "up" ? -1 : 1)));
+      this.cur = this.rows[j]?.address ?? null;
+      this.curWorking = this.rows[j]?.status === "working";
+      if (this.cur) this.reveal();
+    } else if (k === "enter" && i >= 0) this.go(this.rows[i]);
     cx.notify();
   }
 
@@ -270,6 +278,7 @@ export default class Inbox extends View {
       .on_click((_e, cx) => {
         if (open || !ask?.choices.length) return this.go(a);
         this.opened = this.cur = a.address;
+        this.curWorking = false;
         cx.notify();
       })
       .child(h_flex().h(20).gap(6).items_center()
@@ -278,6 +287,7 @@ export default class Inbox extends View {
         .child(a.status === "blocked"
           ? h_flex().h(20).px(8).flex_none().items_center().rounded(10).bg(t.blocked).text_size(11.5).font_semibold().text_color(t.background)
             .child(waited < 60000 ? "Needs you" : ago(waited))
+          : a.status === "working" ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working) // still, as every mark here
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
       .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(taskOf(a, tab, shared("tabs.auto"))))
       .when(Boolean(ask), (el) => {
@@ -313,6 +323,11 @@ export default class Inbox extends View {
     else if (plain && h !== this.cardH) { this.cardH = h; cx.notify(); }
   }
 
+  heading(t, id, label, count, folded) {
+    return h_flex().h(GROUP_H).px(10).flex_none().items_center().child(foldTitle(t, { id, label, count, folded,
+      toggle: () => setShared("sidebar.folds", withFold(shared("sidebar.folds"), id, !folded)) }));
+  }
+
   // A quiet row at the foot: the Settled shelf's header.
   foot(t, id, icon, label, n, onClick, open) {
     return h_flex().id(id).h(FOOT_H).px(16).gap(8).flex_none().items_center().text_size(12).text_color(t.muted).cursor_pointer()
@@ -329,16 +344,23 @@ export default class Inbox extends View {
     const pane = new Map(panes().map((p) => [p.pane, p]));
     const tabbed = agents(), all = [...tabbed, ...subAgents(terminals(), new Set(tabbed.map((a) => a.address)))]; // + sub-agents (no tab)
     const cards = waiting(all, tabs, parent); // blocked anywhere, else done or idle in an unsettled tab (shared/waiting.js)
-    // The cursor stays on its agent; when that card goes (answered, settled) it takes the card now in its place.
-    let i = cards.findIndex((a) => a.address === this.cur);
-    if (i < 0) i = Math.min(this.curI ?? 0, cards.length - 1);
-    this.cards = cards;
-    this.cur = cards[i]?.address ?? null;
+    const folds = shared("sidebar.folds"), list = [...cards, ...tabbed.filter((a) => a.status === "working")];
+    const groups = GROUPS.map(([id, label, has]) => ({ id, label, agents: list.filter(has), folded: isFolded(folds, id) })).filter((g) => g.agents.length);
+    const rows = groups.flatMap((g) => (g.folded ? [] : g.agents));
+    // The cursor stays on its agent; when that card goes (answered and working again, settled) it takes the card now in its place.
+    let i = rows.findIndex((a) => a.address === this.cur);
+    if (i >= 0 && rows[i].status === "working" && !this.curWorking) i = -1;
+    if (i < 0) i = Math.min(this.curI ?? 0, rows.length - 1);
+    this.cards = cards; // what waits on you: ⌘⇧I, the screens read
+    this.rows = rows; // what the cursor walks
+    this.cur = rows[i]?.address ?? null;
+    this.curWorking = rows[i]?.status === "working";
     this.curI = Math.max(i, 0);
+    this.order = [...(cards.length ? [] : [null]), ...groups.flatMap((g) => [null, ...(g.folded ? [] : g.agents.map((a) => a.address))])];
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
     this.shareCursor("inbox.cursor", this.ringed && this.cur ? { kind: "agent", id: this.cur } : null);
-    if (!cards.some((a) => a.address === this.hovered)) this.hovered = null; // gone without a hover-out
+    if (!rows.some((a) => a.address === this.hovered)) this.hovered = null; // gone without a hover-out
     setAgentOrder(agentOrder(cards, all)); // ⌘] / ⌘[ walk the inbox first
     const settled = [...tabs.values()].filter((tab) => tab.settled).sort((x, y) => (y.settled_at ?? 0) - (x.settled_at ?? 0));
     const lead = (tab) => all.find((a) => a.tab === tab.id && !parent.get(a.address));
@@ -353,13 +375,13 @@ export default class Inbox extends View {
     const folded = this.sectionFolded();
     // Header, the list's content (plain cards are alike: one is measured), the feet and the open shelf.
     // The question whose choices show: the keyboard's card, else the one clicked, else the first.
-    const choosable = cards.filter((a) => this.askOf(a)?.choices.length);
+    const choosable = rows.filter((a) => this.askOf(a)?.choices.length);
     this.openCard = (choosable.find((a) => this.ringed && a.address === this.cur) ?? choosable.find((a) => a.address === this.opened) ?? choosable[0])?.address;
-    const cardH = this.cardH ?? CARD_H, asking = cards.filter((a) => this.tall(a)), plain = cards.find((a) => !this.tall(a));
+    const cardH = this.cardH ?? CARD_H, asking = rows.filter((a) => this.tall(a)), plain = rows.find((a) => !this.tall(a));
     // Two lines of question (and, open, its choices) until it's measured.
     const guess = (a) => cardH + 4 + ASK_LINE * 2 + (a.address === this.openCard ? 40 + 36 * this.askOf(a).choices.length : 0);
     const extra = asking.reduce((sum, a) => sum + (this.askH[a.address] ?? guess(a)) - cardH, 0);
-    this.fitSpaces(cx, folded ? HEADER_H : inboxHeight({ cards: cards.length, cardH, extra, settled: settled.length, shelf: this.shelf }));
+    this.fitSpaces(cx, folded ? HEADER_H : inboxHeight({ cards: rows.length, heads: groups.length, empty: !cards.length, cardH, extra, settled: settled.length, shelf: this.shelf }));
     const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = needYou(tabbed, terminals());
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
     const section = this.measured(root.id("inbox")) // the id: on_size_change needs one
@@ -367,7 +389,7 @@ export default class Inbox extends View {
         .child(foldTitle(t, { id: "inbox-fold", label: "Inbox", count: cards.length, medium: true, folded, toggle: () => this.toggleSection() }))
         .child(div().flex_1())
         .when(needs > 0, (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
-        .when(this.ringed && !folded && cards.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
+        .when(this.ringed && !folded && rows.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
         .when(Boolean(bound) && (folded || !this.ringed), (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
           .text_size(11).tooltip("Next agent that needs you")
           .child(bound.split("-").map((p) => GLYPH[p] ?? p.toUpperCase()).join("")))));
@@ -376,8 +398,9 @@ export default class Inbox extends View {
       .child(div().relative().flex_1().min_h(0).child(v_flex().id("inbox-list").size_full().px(6).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scroll().track_scroll(this.list)
         .when(cards.length === 0, (el) => el.child(h_flex().h(EMPTY_H).flex_none().px(10).gap(8).items_center().text_size(12).text_color(t.dim)
           .child(svg("mods/workspace-chrome/circle-check.svg").size(14).flex_none()).child("All caught up")))
-        .children(cards.map((a) => this.card(t, a, tabs.get(a.tab), pane.get(a.pane), now)
-          .when(a === plain || this.tall(a), (el) => el.on_size_change((size, cx) => this.sizeCard(a, a === plain, Math.round(size.height / zoom()), cx))))))
+        .children(groups.flatMap((g) => [this.heading(t, g.id, g.label, g.agents.length, g.folded),
+          ...(g.folded ? [] : g.agents.map((a) => this.card(t, a, tabs.get(a.tab), pane.get(a.pane), now)
+            .when(a === plain || this.tall(a), (el) => el.on_size_change((size, cx) => this.sizeCard(a, a === plain, Math.round(size.height / zoom()), cx)))))])))
         .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("inbox-list").absolute().inset_0()))) // thin, as Spaces'
       .when(settled.length > 0, (el) => el
         .child(this.foot(t, "inbox-settled", svg("mods/workspace-chrome/archive.svg").size(12), "Settled", settled.length,
