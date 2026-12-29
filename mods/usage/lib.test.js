@@ -129,6 +129,14 @@ test("rhythm: a run past midnight is open on both days, and one that ends as it 
   expect(rhythmOf([at(d0 + 20 * H, addDays(d0, 1))], d0, addDays(d0, 2)).daily.map((d) => d.n)).toEqual([1, 0]); // ended at midnight
 });
 
+test("rhythm: a run past midnight adds no day that isn't picked, and one ending at midnight hides nobody still going", () => {
+  const d0 = startOfDay(NOW), H = 3600000, at = (n, a, b) => Array.from({ length: n }, () => s("omp", 0, { start: d0 + a * H, end: d0 + b * H }));
+  const all = [...at(5, 23, 25), ...at(3, 48 + 9, 48 + 10)], days = new Set([d0, addDays(d0, 2)]);
+  const r = summarize(all, { from: d0, to: addDays(d0, 3), harnesses: new Set(["omp"]), keep: keepOf({ kind: "days", keys: days }), days: 2 });
+  expect(r.rhythm.typicalParallel).toBe(4); // of 5 and 3
+  expect(rhythmOf([...at(1, 20, 24), ...at(1, 21, 26)], d0, addDays(d0, 2)).daily.map((d) => d.n)).toEqual([2, 1]);
+});
+
 test("mins: rounds before it splits into hours", () => {
   expect([0.4, 5, 59.7, 119.6, 125].map(mins)).toEqual(["<1m", "5m", "1h 00m", "2h 00m", "2h 05m"]);
 });
