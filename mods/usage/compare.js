@@ -60,7 +60,7 @@ export const compare = {
     const narrow = this.inner() < NARROW, cols = columnsOf("compare", Math.min(this.width, WIDE));
     const held = (x) => (x.lasted?.rate ? this.ci(t, x.lasted.rate, t.done)
       : div().w(108).flex_none().text_size(11).text_color(t.dim).child(x.lasted?.tested ? `${x.lasted.held} of ${x.lasted.tested}, too few` : x.lasted ? "None tested" : "Not read yet"));
-    const costName = byCost ? "Cost of a smooth run" : "Tokens per smooth run", cost = (x) => (xOf(x) != null ? money(xOf(x)) : "Not recorded");
+    const costName = byCost ? "Per smooth run" : "Tokens per smooth run", cost = (x) => (xOf(x) != null ? money(xOf(x)) : "Not recorded");
     // Each column: its id (columns.js), name, width, what it sorts by (higher first) if it sorts, and a row's cell.
     const all = [["runs", "Runs", 36, (x) => x.n, (x) => div().w(36).flex_none().text_size(12).child(String(x.n))],
       ["smooth", "Ran smoothly", 108, (x) => x.smooth.p, (x) => this.ci(t, x.smooth, t.done)],

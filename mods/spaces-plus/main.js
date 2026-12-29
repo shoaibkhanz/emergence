@@ -394,8 +394,8 @@ export default class Spaces extends View {
     const list = this.trees[repo]?.list ?? [null, ...(target ? [target] : [])]; // sweepItems skips the first, the main checkout
     const items = repo ? sweepItems(repo, list, opens, shared("spaces.archived") ?? {}) : [];
     this.sweepKeys = this.kb.resume || this.ringed; // asked from the keyboard (or its menu), as ask's
-    // a large window, to read the whole list (it scrolls past what fits)
-    openOverlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep", width: 620, height: 0.85,
+    // no size: it's as tall as its list, which scrolls past what fits
+    openOverlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep",
       // An open space's top can be /private/tmp where git lists /tmp: its space id finds it too.
       props: { items, ticked: items.filter((it) => ticks.includes(it.key) || (target && (it.path === target.path || (target.space && it.space === target.space)))).map((it) => it.key) } });
   }

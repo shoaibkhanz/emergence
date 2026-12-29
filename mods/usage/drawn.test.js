@@ -57,7 +57,7 @@ test("Compare sorts by the column pressed, and draws every figure when narrow", 
   stand.clicks["cmp-h-cost"]({}, narrow.cx);
   expect(narrow.v.sortBy).toBe("cost");
   const wide = await draw("compare", 1000);
-  expect(wide.said).toEqual(expect.arrayContaining(["Runs", "Ran smoothly", "Still there later", "Cost of a smooth run", "Tool loops", "Led to a commit"]));
+  expect(wide.said).toEqual(expect.arrayContaining(["Runs", "Ran smoothly", "Still there later", "Per smooth run", "Tool loops", "Led to a commit"]));
 });
 
 test("Skills: a figure that's too thin gives no difference, and an open row has all four with and without", async () => {

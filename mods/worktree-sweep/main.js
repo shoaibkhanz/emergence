@@ -16,6 +16,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
+import { windowSize } from "./window-fit.js";
 import { step, tick, plan, tally, question, choices, commitsMark, groups, nextToMeasure, duKb, sizeText, freed } from "./lib.js";
 import { SAFE, headOf, onlyHereArgs, onlyHereCount } from "./git-read.js";
 
@@ -24,6 +25,7 @@ const NEITHER = "Couldn't check for changes, or for commits that are only here."
 const ROW = 34; // a row and its gap
 const MEASURES = 3; // `du`s at once
 const DU = 10_000; // ms: then no size, and the program is stopped
+const SIZE = { width: 620, height: 900, share: 0.85 };
 
 export default class WorktreeSweep extends View {
   init(_props, cx) {
@@ -193,14 +195,15 @@ export default class WorktreeSweep extends View {
     const red = a?.list[0][1] === "force" ? 1 : 0;
     const row = [...buttons.slice(0, red), h_flex().flex_none().ml_auto().gap(8).children(buttons.slice(red))];
     return v_flex().id("worktree-sweep").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
+      .w(SIZE.width).max_h(Math.min(SIZE.height, Math.round(windowSize().height * SIZE.share))).p(DIALOG.pad) // as tall as its list, which then scrolls
+      .gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
         .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child("Delete worktrees"))
         .child(this.dialog.escChip(t)))
-      .child(v_flex().flex_1().min_h(0).gap(8)
+      .child(v_flex().min_h(0).gap(8)
         .child(div().min_h(18).flex_none().text_size(12).text_color(t.muted) // it wraps in a narrow window
           .child("Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked."))
-        .child(v_flex().id("ws-list").flex_1().min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)
+        .child(v_flex().id("ws-list").min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)
           .overflow_y_scrollbar().track_scroll(this.list)
           .when(!items.length, (el) => el.child(div().p(8).text_color(t.dim).child("No worktrees to delete.")))
           .children(this.groups().flatMap(([heading, list]) => [

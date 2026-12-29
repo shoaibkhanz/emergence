@@ -414,7 +414,7 @@ test("the line and the question are at least two lines tall and grow, so no word
     const words = drawn(view).find((text) => says.test(text)), box = around(words), foot = around(box), root = withId("worktree-sweep");
     expect(box.calls).toEqual([["min_h", 32], ["flex_none"], ["text_size", 12], ["line_height", "16px"], ["text_color", color], ["child", words]]);
     expect(foot.calls.filter(([k]) => k !== "child")).toEqual([["flex_none"], ["gap", 10]]);
-    expect(root.calls.filter(([k]) => /^(h|max_h|truncate|whitespace_\w+|overflow_\w+|text_ellipsis)$/.test(k))).toEqual([]);
+    expect(root.calls.filter(([k]) => /^(h|max_h|truncate|whitespace_\w+|overflow_\w+|text_ellipsis)$/.test(k))).toEqual([["max_h", 900]]);
     for (const el of [withId("ws-list"), around(withId("ws-list"))]) expect(el.calls.filter(([k]) => /^(h|flex_\w+|min_h)$/.test(k))).toEqual([["flex_1"], ["min_h", 0]]);
     expect([within(root).at(-1) === foot, within(root).at(-2) === around(withId("ws-list"))]).toEqual([true, true]);
     view.ask();
