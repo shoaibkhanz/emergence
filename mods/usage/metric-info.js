@@ -72,13 +72,13 @@ export const INFO = {
   anatomy: () => ({
     title: "Cost anatomy",
     means: "Why one tool or model costs more than another. Sub-agents count in every column.",
-    formula: ["$ / 1M tok = spend ÷ all tokens", "$ / 1K out = spend ÷ tokens written", "Read : write = tokens read ÷ tokens written", "$ / commit = spend ÷ commits"],
+    formula: ["$ / 1M tok = spend ÷ all tokens", "$ / 1K out = spend ÷ tokens written", "Read : write = tokens read ÷ tokens written", "$ / commit = spend ÷ commits, up to each session's last recorded cost"],
     notes: [PAID, "Only sessions with a recorded cost count: Codex has none, so its $ columns stay empty, and OpenCode often has none."],
   }),
   skills: () => ({
     title: "Skills compared",
     means: "Sessions that used a skill against the same tools' sessions that didn't. A link between the two, not proof the skill did it.",
-    formula: ["Commits and cost = median per session", "Cost per commit = spend ÷ commits", "Smooth runs = smooth ÷ sessions"],
+    formula: ["Commits and cost = median per session", "Cost per commit = spend ÷ commits, up to each session's last recorded cost", "Smooth runs = smooth ÷ sessions"],
     notes: [`Fewer than ${FEW} sessions are dimmed: too few to tell. A session that used several skills counts for each.`,
       "Sub-agents' commits and cost are in their session's. Costs are at API prices; Codex records none, OpenCode often none."],
   }),

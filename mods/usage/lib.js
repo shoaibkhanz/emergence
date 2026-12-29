@@ -37,10 +37,10 @@ function pricedCommits(s) {
 
 // Cost per commit: spend over the commits of top-level sessions that recorded a cost (Codex records none). The spend
 // is theirs by default (Skills, Compare); Overview passes the spend its Cost tile shows, sub-agents included, so its tiles and
-// rows divide.
+// rows divide. None when most of those commits have no cost yet: one commit's price would stand for a thousand.
 export function perCommitOf(top, spend = null) {
-  const paid = top.filter((s) => s.cost != null && s.commits != null), made = sum(paid, pricedCommits);
-  return made ? (spend ?? sum(paid, (s) => s.cost)) / made : null;
+  const paid = top.filter((s) => s.cost != null && s.commits != null), made = sum(paid, pricedCommits), cost = spend ?? sum(paid, (s) => s.cost);
+  return cost && made && made * 2 >= sum(paid, (s) => s.commits) ? cost / made : null;
 }
 
 // A session with its sub-agents' tokens and spend in (scan.py's `all`), as Claude Code's own total has them already. To

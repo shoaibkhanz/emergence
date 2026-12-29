@@ -304,7 +304,8 @@ export default class Usage extends View {
     if (!this.memo) return root.child(v_flex().flex_1().items_center().justify_center().text_size(12).text_color(t.dim).child("Adding up…"));
     const { r0, r, o0, o, sk, cells } = this.memo, shown = present.filter((h) => on.has(h));
     const empty = div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${p.label} for the harnesses shown.`);
-    const view = this.tab === "harnesses" ? (r0.tiles.sessions ? [this.over(t, r0, r, shown), this.models(t, r), this.effort(t, r, shown)] : [empty])
+    const busy = (x) => x.tiles.sessions || x.tiles.tokens; // or only sessions begun before it were at work
+    const view = this.tab === "harnesses" ? (busy(r0) ? [this.over(t, r0, r, shown), this.models(t, r), this.effort(t, r, shown)] : [empty])
       : this.tab === "compare" ? [this.compare(t, r), ...(r.strengths.length ? [this.strengthsCard(t, r)] : [])]
       : this.tab === "output" ? this.outputView(t, r0, r, p, o0, o)
       : this.tab === "skills" ? this.skillsView(t, sk, p)
@@ -320,8 +321,8 @@ export default class Usage extends View {
           : v_flex().gap(12).child(this.punch(t, r0, r)).child(this.parallel(t, r0, r)).child(lengths).child(days)];
       })() : [empty])
       : [this.tiles(t, r), ...(r.tiles.sessions ? [this.lastedCard(t, r, work.error)] : []),
-        ...(r.tiles.sessions && (checks.pieces?.prs?.length || checks.error) ? [this.ciCard(t, r, checks.pieces?.error, checks.error)] : []), ...(r0.tiles.sessions ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
-        ...(r.tiles.sessions ? [this.pair(this.spendCard(t, r), this.workCard(t, r)), this.tokensCard(t, r)]
+        ...(r.tiles.sessions && (checks.pieces?.prs?.length || checks.error) ? [this.ciCard(t, r, checks.pieces?.error, checks.error)] : []), ...(busy(r0) ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
+        ...(busy(r) ? [this.pair(this.spendCard(t, r), this.workCard(t, r)), this.tokensCard(t, r)]
         : this.sel ? [div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${this.selLabel()}. Clear it (✕, top right) to see ${p.label}.`)] : [])];
     return root.child(v_flex().id("usage-body").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar().children(view));
   }

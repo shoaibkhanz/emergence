@@ -257,10 +257,12 @@ test("summarize: a session counts by its start, its tokens, cost and commits by 
 
 test("cost per commit leaves out what a session still open did since its last recorded cost", () => {
   const from = startOfDay(NOW) - 6 * DAY, d = (n) => startOfDay(NOW) - n * DAY;
-  const open = s("claude", 0, { start: d(3), cost: 6, commits: 12, tok: 300, when: [[d(3), 100, 0, 0, 0, 0, 6, 2], [d(2), 100, 0, 0, 0, 0, 0, 9], [d(1), 100, 0, 0, 0, 0, 0, 1]] });
-  const r = (x) => summarize([open], { from: x, to: NOW, harnesses: new Set(["claude"]) }).tiles;
-  expect([r(from).commits, r(from).perCommit]).toEqual([12, 3]);
-  expect([r(d(2)).commits, r(d(2)).perCommit]).toEqual([10, null]); // none of its cost is in this period
+  const open = s("claude", 0, { start: d(3), cost: 6, commits: 5, tok: 300, when: [[d(3), 100, 0, 0, 0, 0, 6, 3], [d(2), 100, 0, 0, 0, 0, 0, 1], [d(1), 100, 0, 0, 0, 0, 0, 1]] });
+  const r = (x, s = open) => summarize([s], { from: x, to: NOW, harnesses: new Set(["claude"]) }).tiles;
+  expect([r(from).commits, r(from).perCommit]).toEqual([5, 2]);
+  expect([r(d(2)).commits, r(d(2)).perCommit]).toEqual([2, null]); // none of its cost is in this period
+  const mostly = { ...open, commits: 9, when: [open.when[0], [d(2), 200, 0, 0, 0, 0, 0, 6]] };
+  expect(r(from, mostly).perCommit).toBeNull(); // 3 of 9 have a cost
 });
 
 test("summarize: where the spend went keeps the top projects and folds the rest into one row", () => {
