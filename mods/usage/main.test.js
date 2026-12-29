@@ -29,7 +29,7 @@ async function draw(tab, custom) {
   return { tiles: v.memo.r.tiles, said: texts(v.render(cx)) };
 }
 
-for (const [name, tab, custom, card] of [["Overview, a picked day", "overview", false, "Where it went"], ["Overview, a custom day", "overview", true, "Where it went"], ["Harnesses, a custom day", "harnesses", true, "Models"]]) {
+for (const [name, tab, custom, card] of [["Overview, a picked day", "overview", false, "Where it went"], ["Overview, a custom day", "overview", true, "Where it went"], ["Harnesses, a custom day", "harnesses", true, "Tokens by model"]]) {
   test(`${name}: what a session begun the day before spent there is drawn`, async () => {
     const { tiles, said } = await draw(tab, custom);
     expect([tiles.sessions, tiles.cost, tiles.commits]).toEqual([0, 20, 10]);

@@ -317,21 +317,13 @@ export default class Usage extends View {
     Object.assign(this, { ciAsked: checks.pieces, ciError: checks.error, workError: work.error }); // Overview's questions read them
     const empty = div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${p.label} for the harnesses shown.`);
     const busy = (x) => x.tiles.sessions || x.tiles.tokens; // or only sessions begun before it were at work
-    const view = this.tab === "harnesses" ? (busy(r0) ? [this.over(t, r0, r, shown), this.models(t, r), this.effort(t, r, shown)] : [empty])
+    const view = this.tab === "harnesses" ? (busy(r0) ? [this.tokenHead(t, r, shown, p), this.over(t, r0, r, shown), this.models(t, r), this.effort(t, r, shown)] : [empty])
       : this.tab === "compare" ? [this.compare(t, r), ...(r.strengths.length ? [this.strengthsCard(t, r)] : [])]
       : this.tab === "output" ? this.outputView(t, r0, r, p, o0, o)
       : this.tab === "skills" ? this.skillsView(t, sk, p)
-      : this.tab === "rhythm" ? (r0.tiles.sessions ? (() => {
-        // A two-column dashboard: the tall hour grid (stretched to the column's height, the day split filling its
-        // foot) beside the agents-at-once strip and the two bar cards stacked.
-        const side = this.width >= 560;
-        const lengths = this.bars(t, "How long runs last", "top-level sessions", LENGTHS.map(([, label], i) => [label, r.rhythm.lengths[i]]));
-        const days = this.bars(t, "Days of the week", "sessions started", WD.map((d, i) => [d, r.rhythm.weekdays[i]]));
-        return [this.rhythmTiles(t, r), side
-          ? h_flex().gap(12).items_stretch().child(v_flex().w(190).flex_none().child(this.punch(t, r0, r).flex_1()))
-            .child(v_flex().flex_1().min_w(0).gap(12).child(this.parallel(t, r0, r)).child(lengths).child(days))
-          : v_flex().gap(12).child(this.punch(t, r0, r)).child(this.parallel(t, r0, r)).child(lengths).child(days)];
-      })() : [empty])
+      : this.tab === "rhythm" ? (r0.tiles.sessions ? [this.rhythmHead(t, r), this.punch(t, r0, r), this.parallel(t, r0, r),
+        this.bars(t, "How long runs last", "top-level sessions", LENGTHS.map(([, label], i) => [label, r.rhythm.lengths[i]])),
+        this.bars(t, "Days of the week", "sessions started", WD.map((d, i) => [d, r.rhythm.weekdays[i]]))] : [empty])
       : [this.headline(t, r), ...(busy(r0) ? [this.dayCard(t, r0, r, shown)] : []), ...(r.tiles.sessions ? [this.quality(t, r)] : []),
         ...(busy(r) ? [this.spendCard(t, r)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
         ...(busy(r) ? [this.workCard(t, r), this.tokensCard(t, r)]

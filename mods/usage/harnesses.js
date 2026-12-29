@@ -51,33 +51,41 @@ export const harnesses = {
     return this.card(t, title, right ?? div().text_size(11).text_color(t.dim).child("hover a bar for its split · press or drag to pick"), v_flex().gap(8).child(bars).child(axis).child(legend));
   },
 
+  // The tokens in a sentence, and whose most of them are.
+  tokenHead(t, r, present, p) {
+    const most = [...present].sort((a, b) => (r.split[b]?.tok ?? 0) - (r.split[a]?.tok ?? 0))[0];
+    const when = this.sel ? "picked" : this.range === "custom" ? "from " + p.label.replace(" – ", " to ") : "in " + p.label;
+    return this.say(t, `*${short(r.tiles.tokens)}* tokens ${when}${most && r.split[most]?.tok ? `, most of them ${HARNESS[most].name}'s` : ""}.`);
+  },
+
+  // A model's name has its line, its bar under it.
   models(t, r) {
-    const track = Math.max(60, this.width - 32 - 28 - 190 - 96 - 16), top = r.models[0]?.share || 1;
-    return this.card(t, "Models", div().text_size(11).text_color(t.dim).child("by tokens"), v_flex().gap(6).children(r.models.map((m) => h_flex().id(`model-${m.model}`).h(22).gap(8).items_center()
-      .tooltip(Object.entries(m.by).map(([h, n]) => `${HARNESS[h]?.name ?? h} ${short(n)}`).join(" · "))
-      .child(h_flex().w(190).gap(6).items_center().child(this.icon(t, m.h, 14)).child(div().min_w(0).truncate().text_size(12).child(m.model)))
-      .child(div().w(track).h(6).rounded(3).bg(t.raised).child(div().h(6).rounded(3).w(Math.max(2, (m.share / top) * track)).bg(HARNESS[m.h].color)))
-      .child(div().w(96).text_size(11).text_color(t.dim).child(`${short(m.tokens)} · ${pct(m.share)}`)))));
+    const W = this.inner(), top = r.models[0]?.share || 1;
+    return this.card(t, "Tokens by model", null, v_flex().gap(10).children(r.models.map((m) => v_flex().id(`model-${m.model}`).gap(4)
+      .tooltip(Object.entries(m.by).map(([h, n]) => `${HARNESS[h]?.name ?? h} ${short(n)}`).join(", "))
+      .child(h_flex().flex_wrap().gap_x(8).items_center().text_size(12).child(this.icon(t, m.h, 14)).child(div().flex_1().min_w(140).truncate().child(m.model))
+        .child(div().text_color(t.muted).child(`${short(m.tokens)}, ${pct(m.share)}`)))
+      .child(div().w(W).h(8).rounded(3).bg(t.raised).child(div().h(8).rounded(3).w(Math.max(2, (m.share / top) * W)).bg(HARNESS[m.h].color))))));
   },
 
   effort(t, r, present) {
-    const track = Math.max(60, this.width - 32 - 28 - 140 - 56 - 16);
+    const track = this.inner();
     const used = EFFORT.filter((l) => present.some((h) => r.effort[h]?.[l]));
     const rows = present.filter((h) => r.effort[h]).map((h) => {
       const e = r.effort[h], n = Object.values(e).reduce((a, x) => a + x, 0);
-      return h_flex().h(24).gap(8).items_center()
-        .child(h_flex().w(140).gap(6).items_center().child(this.icon(t, h, 14)).child(div().truncate().text_size(12).child(HARNESS[h].name)))
+      return v_flex().gap(4)
+        .child(h_flex().gap(6).items_center().child(this.icon(t, h, 14)).child(div().flex_1().truncate().text_size(12).child(HARNESS[h].name))
+          .child(div().text_size(11).text_color(t.dim).child(`${n} run${n === 1 ? "" : "s"}`)))
         .child(h_flex().w(track).h(14).gap(1).rounded(4).overflow_hidden().bg(t.raised).children(EFFORT.filter((l) => e[l]).map((l) =>
           div().id(`effort-${h}-${l}`).h(14).w(Math.max(2, (e[l] / n) * track - 1)).bg(EFFORT_INK[l])
-            .on_hover((on, cx) => { if (on) this.hoverEffort = { h, l }; else if (this.hoverEffort?.h === h && this.hoverEffort?.l === l) this.hoverEffort = null; cx.notify(); }))))
-        .child(div().w(56).text_size(11).text_color(t.dim).child(`${n} runs`));
+            .on_hover((on, cx) => { if (on) this.hoverEffort = { h, l }; else if (this.hoverEffort?.h === h && this.hoverEffort?.l === l) this.hoverEffort = null; cx.notify(); }))));
     });
     const x = this.hoverEffort;
-    const legend = h_flex().gap(12).items_center().children(used.map((l) => h_flex().gap(5).items_center().text_size(11).text_color(t.muted)
+    const legend = h_flex().flex_wrap().gap_x(12).gap_y(4).items_center().children(used.map((l) => h_flex().gap(5).items_center().text_size(11).text_color(t.muted)
       .child(div().size(10).rounded(2).bg(EFFORT_INK[l])).child(l === "default" ? "not recorded" : l)));
-    return this.card(t, "Effort", div().text_size(11).text_color(t.dim).child("share of runs per effort level"), v_flex().gap(8)
+    return this.card(t, "How hard they were asked to think", div().text_size(11).text_color(t.dim).child("share of runs per effort level"), v_flex().gap(10)
       .children(rows).child(legend)
-      .child(div().h(16).text_size(12).text_color(t.muted).child((() => {
+      .child(div().min_h(16).text_size(12).text_color(t.muted).child((() => {
         const e = x && r.effort[x.h], k = e?.[x.l], n = e ? Object.values(e).reduce((a, v) => a + v, 0) : 0;
         return k ? `${HARNESS[x.h].name} · ${x.l === "default" ? "effort not recorded" : x.l}: ${k} of ${n} runs (${pct(k / n)})` : "";
       })())));

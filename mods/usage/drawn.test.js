@@ -59,3 +59,11 @@ test("Compare sorts by the column pressed, and draws every figure when narrow", 
   const wide = await draw("compare", 1000);
   expect(wide.said).toEqual(expect.arrayContaining(["Runs", "Ran smoothly", "Still there later", "Cost of a smooth run", "Tool loops", "Led to a commit"]));
 });
+
+test("Skills: a figure that's too thin gives no difference, and an open row has all four with and without", async () => {
+  const { v, cx, said } = await draw("skills", 640);
+  expect(said).toContain("About the same"); // 6 sessions with it, the same cost per commit
+  stand.clicks["sk-a-skill-with-a-long-name"]({}, cx);
+  v.render(cx); await new Promise((r) => setTimeout(r, 5));
+  expect(texts(v.render(cx))).toEqual(expect.arrayContaining(["Cost of a commit", "Median cost of a session", "Smooth runs", "Median commits", "By harness", "By model"]));
+});
