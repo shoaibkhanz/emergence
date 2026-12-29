@@ -107,6 +107,18 @@ export function rankSkills(skills, query) {
   return scored.sort((a, b) => b[0] - a[0] || byName(a[1], b[1])).map((x) => x[1]);
 }
 
+// The list's headings, by the folder a skill is in (its first source): who reads that folder.
+const GROUPS = { Agents: ["Shared by your agents", "~/.agents/skills"], Claude: ["Claude Code's", "~/.claude/skills"],
+  OpenCode: ["OpenCode's", "~/.config/opencode/skills"], Codex: ["Codex's", "~/.codex/skills"], Project: ["This repo's", ".agents and .claude in the repo"] };
+
+/** Skills → [{title, path, skills}], in `order`, empty groups left out. */
+export const groupSkills = (skills, order) => order.map((source) => ({ title: GROUPS[source]?.[0] ?? source, path: GROUPS[source]?.[1] ?? "",
+  skills: skills.filter((s) => s.sources[0] === source) })).filter((g) => g.skills.length);
+
+/** The All / Claude Code / Codex and others filter: a skill in several folders counts for each. */
+export const byWho = (skills, who) => (who === "claude" ? skills.filter((s) => s.sources.includes("Claude") || s.sources.includes("Project"))
+  : who === "others" ? skills.filter((s) => s.sources.some((x) => x !== "Claude")) : skills);
+
 const ASSET = /\.(png|jpe?g|gif|webp|ico|icns|bmp|tiff?|pdf|zip|gz|tgz|bz2|xz|7z|tar|jar|ttf|otf|woff2?|eot|mp[34]|mov|wav|ogg|webm|db|sqlite|bin|exe|dylib|so|o|a|pyc|class|xlsx?|docx?|pptx?|key|numbers|pages)$/i;
 /** "md" renders as markdown, "code" in a read-only editor, "image" as its picture (file-image.js), "asset" is only listed. */
 export const fileKind = (path) => (/\.(md|mdx|markdown)$/i.test(path) ? "md" : imageKind(path) ? "image" : ASSET.test(path) ? "asset" : "code");

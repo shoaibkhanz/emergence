@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { parseFrontMatter, mergeSkills, rankSkills, sortFiles, parseListing, resolveLink, pickPlugins, fileKind } from "./lib.js";
+import { parseFrontMatter, mergeSkills, rankSkills, sortFiles, parseListing, resolveLink, pickPlugins, fileKind, groupSkills, byWho } from "./lib.js";
 
 test("plugins: the user install wins, missing folders are skipped", () => {
   const installed = {
@@ -127,4 +127,12 @@ test("links resolve to sibling files", () => {
   expect(resolveLink("file:///Users/me/skills/x/references/foo.md", paths, "SKILL.md")).toBe("references/foo.md");
   expect(resolveLink("https://example.com/references/foo.md", paths, "SKILL.md")).toBe(null);
   expect(resolveLink("missing.md", paths, "SKILL.md")).toBe(null);
+});
+
+test("the list is grouped by each skill's first folder, and the filter counts a skill in several folders for each", () => {
+  const s = (name, ...sources) => ({ name, sources });
+  const all = [s("a", "Agents", "Claude"), s("b", "Claude"), s("c", "Codex")];
+  expect(groupSkills(all, ["Agents", "Claude", "Codex"]).map((g) => [g.title, g.skills.map((x) => x.name)]))
+    .toEqual([["Shared by your agents", ["a"]], ["Claude Code's", ["b"]], ["Codex's", ["c"]]]);
+  expect(["all", "claude", "others"].map((w) => byWho(all, w).map((x) => x.name).join(""))).toEqual(["abc", "ab", "ac"]);
 });
