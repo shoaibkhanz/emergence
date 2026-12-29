@@ -1,0 +1,101 @@
+// The New ticket window: what you want done, where, who builds it, who reviews it, and when you want to be asked.
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
+import { exec, focused, knownAgents, panes, spaces } from "herdr";
+import { DIALOG, dialogButton, holdKeyboard } from "./dialog.js";
+import { READ } from "./git-read.js";
+import { HARNESS, mark, segments } from "./marks.js";
+import { createTicket } from "./store.js";
+
+const TITLE_CAP = 60;
+/** A ticket's name: its first line or sentence, cut at a word. */
+export function titleOf(text) {
+  const line = text.trim().split(/\n|(?<=[.?!])\s/)[0].replace(/[.]$/, "");
+  return line.length > TITLE_CAP ? `${line.slice(0, TITLE_CAP).replace(/\s\S*$/, "")}…` : line;
+}
+
+/** The branches open in Herdr on this Mac, the one you're on first: [{ repo (its main checkout), name, branch }]. */
+export async function places() {
+  const local = new Set((spaces() ?? []).filter((s) => !s.machine).flatMap((s) => s.tabs.map((tab) => tab.id))), here = focused()?.pane;
+  const open = (panes() ?? []).filter((p) => local.has(p.tab) && p.cwd && p.branch).sort((a, b) => Number(b.pane === here) - Number(a.pane === here));
+  const found = await Promise.all([...new Set(open.map((p) => p.cwd))].map(async (cwd) => {
+    const r = await exec("git", [...READ, "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--abbrev-ref", "HEAD"]).catch(() => null);
+    const [common, branch] = r?.code === 0 ? r.stdout.trim().split("\n") : [];
+    return common?.endsWith("/.git") && branch !== "HEAD" ? { repo: common.slice(0, -5), name: common.split("/").at(-2), branch } : null; // not a bare repo's, nor with no branch out
+  }));
+  return found.filter((p, i) => p && found.findIndex((q) => q?.repo === p.repo && q.branch === p.branch) === i);
+}
+
+let draft = { text: "", done: "", h: null, rev: null, you: "each" }; // what you typed is still there if the window closes by mistake
+
+export class NewTicket {
+  constructor(cx) {
+    this.places = null; // looking
+    this.place = null;
+    this.installed = null; // the harnesses on this Mac, once asked
+    this.choosing = false;
+    this.error = null;
+    this.saving = false;
+    this.text = TextareaState.new({ placeholder: "What do you want done? Say what happens now, and what should happen instead.", value: draft.text, rows: 5 });
+    this.done = InputState.new({ placeholder: "Optional. One line is enough", value: draft.done });
+    this.text.on("change", (_e, cx) => { draft = { ...draft, text: this.text.value() }; this.error = null; cx.notify(); });
+    this.done.on("change", () => { draft = { ...draft, done: this.done.value() }; });
+    for (const box of [this.text, this.done]) box.on("submit", (e, cx) => { if (e.secondary) this.create(cx); });
+    this.dialog = holdKeyboard(cx, () => this.text.focus());
+    cx.spawn(async (cx) => { this.places = await places(); this.place = this.places[0] ?? null; cx.notify(); });
+    cx.spawn(async (cx) => {
+      const known = await knownAgents().catch(() => []);
+      this.installed = Object.keys(HARNESS).filter((h) => known.some((a) => a.key === h && a.installed));
+      const h = this.installed.includes(draft.h) ? draft.h : this.installed[0] ?? null;
+      draft = { ...draft, h, rev: this.installed.includes(draft.rev) ? draft.rev : this.other(h) };
+      cx.notify();
+    });
+  }
+
+  other(h) { return this.installed.find((x) => x !== h) ?? h; } // the reviewer starts on a different kind of agent
+  ready() { return Boolean(this.text.value().trim() && this.place && draft.h && !this.saving); }
+
+  create(cx) {
+    if (!this.ready()) return;
+    this.saving = true;
+    cx.notify();
+    const text = this.text.value().trim(), done = this.done.value().trim(), { repo, branch } = this.place;
+    cx.spawn(async (cx) => {
+      try {
+        await createTicket({ title: titleOf(text), repo, from: branch, asked: done ? `${text}\n\nDone when: ${done}` : text, h: draft.h, rev: draft.rev, you: draft.you });
+        draft = { ...draft, text: "", done: "" };
+        this.dialog.dismiss();
+      } catch (e) { this.saving = false; this.error = `Couldn't save the ticket: ${e.message}`; cx.notify(); }
+    });
+  }
+
+  closed() { this.dialog.closed(); }
+
+  render(t) {
+    const here = this.place, boxed = (el) => el.rounded(8).border_1().border_color(t.input).bg(t.surface);
+    const row = (label, says, control) => h_flex().min_h(48).flex_none().py(6).gap(12).items_center().border_t(1).border_color(t.border)
+      .child(v_flex().flex_1().min_w(0).child(div().font_medium().child(label)).when(Boolean(says), (el) => el.child(div().text_size(12).text_color(t.muted).child(says)))).child(control);
+    const agents = (id, value, pick) => !this.installed ? div().text_size(12).text_color(t.muted).child("Looking for agents…")
+      : segments(t, id, this.installed.map((h) => [h, h_flex().gap(6).items_center().child(mark(t, h, 14)).child(HARNESS[h].name)]), value, pick);
+    return v_flex().id("new-ticket").size_full().min_h(0).p(DIALOG.pad).gap(10).rounded(DIALOG.radius).bg(t.popover).text_size(13).text_color(t.foreground)
+      .on_key_down((e, cx) => { if (e.keystroke === "escape") { this.dialog.dismiss(); cx.stop_propagation(); } else if (e.keystroke === "cmd-enter") { this.create(cx); cx.stop_propagation(); } })
+      .child(h_flex().h(DIALOG.title).flex_none().items_center().child(div().flex_1().text_size(15).font_semibold().child("New ticket")).child(this.dialog.escChip(t)))
+      .child(v_flex().id("nt-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
+        .child(boxed(div()).flex_none().px(10).py(8).on_mouse_down("left", () => this.text.focus()).child(Textarea.new(this.text).id("nt-text").h(100).w_full().text_size(13)))
+        .child(boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().flex_none().text_color(t.muted).child("Done when")).child(Input.new(this.done).id("nt-done").flex_1().text_size(13)))
+        .child(row("Branch", here ? `It gets a branch of its own, from ${here.branch}` : this.places ? "Open a repository in Herdr first" : "Looking at what's open…",
+          here ? h_flex().id("nt-place").h(28).max_w(280).px(10).gap(6).flex_none().items_center().rounded(7).bg(t.raised).border_1().border_color(t.input).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => { this.choosing = !this.choosing; cx.notify(); }).child(div().min_w(0).truncate().child(`${here.name}, ${here.branch}`)).child(svg("mods/pr-review/chevron-down.svg").size(12).flex_none().text_color(t.dim)) : div()))
+        .when(this.choosing, (el) => el.child(v_flex().id("nt-places").max_h(150).flex_none().py(4).rounded(8).bg(t.surface).border_1().border_color(t.border).overflow_y_scrollbar()
+          .children(this.places.map((p, i) => h_flex().id(`nt-place-${i}`).h(28).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => { this.place = p; this.choosing = false; cx.notify(); })
+            .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(p === here ? "✓" : "")).child(div().flex_none().child(p.name)).child(div().min_w(0).truncate().text_color(t.muted).child(p.branch))))))
+        .child(row("Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : null, agents("nt-h", draft.h, (h) => { draft = { ...draft, h, rev: draft.rev === h ? this.other(h) : draft.rev }; })))
+        .child(row("Reviewed by", draft.h && draft.h === draft.rev ? "It only reads. The same kind of agent may miss the same things" : "Never the agent that builds it. It only reads", agents("nt-rev", draft.rev, (rev) => { draft = { ...draft, rev }; })))
+        .child(row("You approve", draft.you === "each" ? "Every sub-ticket, then the finished ticket" : "The finished ticket, and anything risky", segments(t, "nt-you", [["each", "Every sub-ticket"], ["whole", "Only the end"]], draft.you, (you) => { draft = { ...draft, you }; }))))
+      .when(Boolean(this.error), (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child(this.error)))
+      .child(h_flex().h(DIALOG.button).flex_none().gap(8).items_center().justify_end()
+        .child(dialogButton(t, "nt-cancel", "Cancel", false, false, () => this.dialog.dismiss()))
+        .child(dialogButton(t, "nt-create", "Create ticket ⌘", true, false, (_e, cx) => this.create(cx)).when(!this.ready(), (el) => el.opacity(0.5).cursor_default())));
+  }
+}

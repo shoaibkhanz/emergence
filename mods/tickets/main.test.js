@@ -1,0 +1,96 @@
+// The board as it's drawn and pressed, and the New ticket window.
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { colors, initCx, stand, textBox } from "../stand-ins.js";
+const { InputState, TextareaState } = await import("gpui-base");
+const { default: Tickets } = await import("./main.js");
+const { titleOf } = await import("./new-ticket.js");
+
+const part = (name) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: "bun test" }] });
+const T1 = [{ type: "created", id: "T1", title: "Limits", repo: "/w/api", asked: "x", h: "codex", rev: "claude", you: "each" }, { type: "spec", what: "w" }, { type: "plan", want: [{ what: "In the app", cmd: "sh app.sh", app: true }], parts: [part("Count"), part("Refuse")] }];
+const T2 = [{ ...T1[0], id: "T2", title: "Search", repo: "/w/shop" }];
+let files, values, opened, saved, cx, boxes;
+const real = { input: InputState.new, area: TextareaState.new }, store = globalThis.localStorage;
+beforeAll(() => { InputState.new = TextareaState.new = ({ value } = {}) => { const box = textBox(cx); if (value) box.set_value(value); boxes.push(box); return box; }; });
+afterAll(() => { InputState.new = real.input; TextareaState.new = real.area; globalThis.localStorage = store; });
+beforeEach(() => {
+  files = { T1, T2 }; values = {}; opened = []; saved = {}; boxes = []; cx = initCx();
+  cx.focus_handle = () => ({ is_focused: () => false, focus() {} });
+  globalThis.localStorage = { getItem: (k) => saved[k] ?? null, setItem: (k, v) => { saved[k] = v; } };
+  stand.said.length = 0;
+  stand.herdr = { props: () => ({ panel: true }), theme: () => colors, appHome: () => "/h", layout: () => ({ id: "root", children: [] }), shared: (k) => values[k], setShared: (k, v) => { values[k] = v; },
+    nextCommand: () => new Promise(() => {}), watchFolder: () => new Promise(() => {}), openOverlay: (o) => opened.push(o), closeOverlay: () => opened.push("closed"), settings: () => ({}),
+    spaces: () => [{ id: "s", machine: null, tabs: [{ id: "a" }] }, { id: "far", machine: "box", tabs: [{ id: "b" }] }], focused: () => ({ pane: "p1" }),
+    panes: () => [{ pane: "p1", tab: "a", cwd: "/w/api-x", branch: "feat/x" }, { pane: "p2", tab: "b", cwd: "/far", branch: "main" }], knownAgents: async () => [{ key: "claude", installed: true }, { key: "pi", installed: true }, { key: "codex", installed: false }],
+    exec: async (cmd) => ({ code: 0, stderr: "", stdout: cmd === "git" ? "/w/api/.git\nfeat/x\n" : Object.keys(files).map((id) => `${id}.json`).join("\n") }),
+    readTextFile: async (p) => { const e = files[/T\d+/.exec(p)?.[0]]; return e ? JSON.stringify({ v: 1, events: e.map((x, i) => ({ at: i, ...x })) }) : null; },
+    writeTextFile: async (p, text) => { files = { ...files, [/T\d+/.exec(p)[0]]: JSON.parse(text).events }; } };
+});
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); await Bun.sleep(1); };
+const board = async (width = 1200) => { const view = new Tickets(); view.init({}, cx); await settle(); view.width = width; return view; };
+const draw = (view) => { stand.said.length = 0; view.render(cx); return stand.said; };
+const press = (view, k) => view.key({ keystroke: k }, { stop_propagation() {}, notify() {} });
+
+test("every ticket is a line with what needs you, and the button's number is kept", async () => {
+  const said = draw(await board());
+  for (const words of ["Limits", "Search", "Count", "Plan", "Verify and review", "0 of 2 done"]) expect(said).toContain(words);
+  expect(said.some((s) => s.startsWith("Plan ready"))).toBe(true);
+  expect(values["tickets.yours"]).toBe(1);
+  const narrow = draw(await board(500));
+  expect(narrow).toContain("To do");
+  expect(narrow).not.toContain("Build"); // an empty column says nothing in a narrow panel
+});
+
+test("the arrows walk the tickets and their cards, and fold them; C folds all; it's all kept", async () => {
+  const view = await board();
+  for (const [key, on] of [["down", "T2"], ["down", "T1"], ["down", "T1.1"], ["left", "T1"], ["left", "T1"], ["down", "T1"], ["right", "T1"], ["down", "T1.1"]]) { press(view, key); expect([key, view.on]).toEqual([key, on]); }
+  press(view, "c");
+  expect(view.on).toBe("T1");
+  expect(draw(view)).not.toContain("Count");
+  expect(JSON.parse(saved.folds)).toEqual({ T1: true, T2: true });
+  press(view, "c");
+  expect(draw(view)).toContain("Count");
+  press(view, "n");
+  expect(opened[0]).toMatchObject({ mod: "tickets", key: "tickets-new" });
+});
+
+test("a ticket whose file can't be read is shown, and nothing else breaks", async () => {
+  files = { T1, T2: [{ type: "spec" }] };
+  const said = draw(await board());
+  expect(said).toContain("This ticket's file can't be read.");
+  expect(said).toContain("Limits");
+});
+
+test("a new ticket is saved with the branch you're on, and a reviewer of another kind", async () => {
+  files = {};
+  stand.herdr.props = () => ({ overlay: "o" });
+  const view = new Tickets();
+  view.init({}, cx);
+  await settle();
+  expect(draw(view)).toContain("It gets a branch of its own, from feat/x");
+  view.form.create(cx);
+  expect(files).toEqual({}); // nothing written, nothing to save
+  boxes[0].type("Add rate limits. Every plan has its own."); boxes[1].type("A client over it is refused");
+  view.form.create(cx); view.form.create(cx); // pressed twice
+  await settle();
+  expect(Object.keys(files)).toEqual(["T1"]);
+  expect(files.T1[0]).toMatchObject({ title: "Add rate limits", repo: "/w/api", from: "feat/x", h: "claude", rev: "pi", you: "each", asked: "Add rate limits. Every plan has its own.\n\nDone when: A client over it is refused" });
+  expect(opened).toEqual(["closed"]);
+});
+
+test("a ticket that couldn't be saved says so and keeps your words", async () => {
+  stand.herdr.props = () => ({ overlay: "o" });
+  stand.herdr.writeTextFile = async () => { throw new Error("disk full"); };
+  const view = new Tickets();
+  view.init({}, cx);
+  await settle();
+  boxes[0].type("Fix it");
+  view.form.create(cx);
+  await settle();
+  expect(draw(view)).toContain("Couldn't save the ticket: disk full");
+  expect([opened, view.form.text.value()]).toEqual([[], "Fix it"]);
+});
+
+test("a ticket's name is its first sentence, cut at a word", () => {
+  expect(titleOf("Add limits. Then more.")).toBe("Add limits");
+  expect(titleOf(`${"word ".repeat(20)}`)).toBe(`${"word ".repeat(12).trim()}…`);
+});

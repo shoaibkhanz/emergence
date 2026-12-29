@@ -6,7 +6,7 @@ import { refuses, replay } from "./lib.js";
 
 const VERSION = 1, TRIES = 4;
 const ID = /^T([1-9]\d{0,6})$/;
-const dir = () => `${appHome()}/data/tickets`;
+export const dir = () => `${appHome()}/data/tickets`;
 const path = (id) => { if (!ID.test(id)) throw new Error("That isn't a ticket's number."); return `${dir()}/${id}.json`; };
 
 // A ticket's file as its events. Throws, in words for the person, when it isn't one this version can read.
@@ -17,8 +17,9 @@ function parse(raw) {
   try { return replay(doc.events); } catch { throw new Error("This ticket's file can't be read."); }
 }
 
-async function numbers() {
-  const r = await exec("sh", ["-c", 'mkdir -p "$1" && ls "$1"', "tickets", dir()]);
+// The folder is made with the first ticket; before that there are none.
+async function numbers(make = false) {
+  const r = await exec("sh", ["-c", `${make ? 'mkdir -p "$1"' : '[ -d "$1" ] || exit 0'}; ls "$1"`, "tickets", dir()]);
   if (r.code !== 0) throw new Error(`Couldn't open the tickets folder: ${(r.stderr || "").trim()}`);
   return r.stdout.split("\n").map((f) => ID.exec(f.replace(/\.json$/, ""))).filter(Boolean).map((m) => Number(m[1]));
 }
@@ -34,11 +35,11 @@ export async function readTickets() {
 
 const save = (id, events, was) => writeTextFile(path(id), `${JSON.stringify({ v: VERSION, events }, null, 1)}\n`, was);
 
-/** Writes down a new ticket: { title, repo, asked, h, rev, you }. Gives the ticket. */
-export async function createTicket({ title, repo, asked, h, rev, you }) {
+/** Writes down a new ticket: { title, repo (its main checkout), from (the branch it starts from), asked, h, rev, you }. Gives the ticket. */
+export async function createTicket({ title, repo, from = null, asked, h, rev, you }) {
   for (const [name, value] of Object.entries({ title, repo, asked, h, rev })) if (typeof value !== "string" || !value.trim()) throw new Error(`A ticket needs a ${name}.`);
   for (let tries = 1; ; tries++) {
-    const id = `T${Math.max(0, ...(await numbers())) + 1}`, events = [{ type: "created", at: Date.now(), id, title: title.trim(), repo, asked: asked.trim(), h, rev, you: you === "whole" ? "whole" : "each" }];
+    const id = `T${Math.max(0, ...(await numbers(true))) + 1}`, events = [{ type: "created", at: Date.now(), id, title: title.trim(), repo, from, asked: asked.trim(), h, rev, you: you === "whole" ? "whole" : "each" }];
     try { await save(id, events, null); return replay(events); } catch (e) { if (tries >= TRIES) throw e; } // another window took the number
   }
 }

@@ -15,6 +15,7 @@ import { tried } from "./tried.js";
 const PANELS = [
   ["files", "Files", "mods/files/file.svg", 368],
   ["graph", "Agents", "mods/tabs-plus/graph.svg", 620],
+  ["tickets", "Tickets", "mods/tickets/ticket.svg", 860], // mods/tickets: what you asked for, from Spec to Merge
   ["excalidraw", "Excalidraw", "mods/tabs-plus/excalidraw.svg", 760], // mods/excalidraw: a whiteboard agents draw on too (skills/herdr-excalidraw)
   ["prs", "Git", "mods/tabs-plus/git-graph.svg", 860], // mods/pr-review: tabs for Changes, Git log and Pull requests
   ["skills", "Library", "mods/tabs-plus/skills.svg", 440],
@@ -24,7 +25,7 @@ const PANELS = [
 const OURS = PANELS.slice(1).map(([id]) => id);
 const NAMES_MIN = 1080; // Panel names holds from this window width; under it only the open panel is named
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (wide)
-const GROUPS = [["files", "prs"], ["graph", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
+const GROUPS = [["files", "prs"], ["graph", "tickets", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -268,7 +269,7 @@ export default class Tabs extends View {
 
   toggle(id, key = false, tab = "prs") {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
-    if (!panel || !body?.children?.some(c => c.id === id)) return;
+    if (!panel || !body?.children?.some(c => c.id === id) || shared("panels.off")?.[id]) return;
     this.remember(panel, body);
     const want = key && id === "prs" ? tab : null;
     const act = gitKey({ showing: !panel.hidden && body.active === id, tab: shared("git.last") ?? "prs", want });
@@ -423,7 +424,7 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const blocks = new Set((body?.children ?? []).map(c => c.id));
-    const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id));
+    const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id) && !shared("panels.off")?.[id]); // switched off in Emergence settings
     this.syncPanel(space, panel, body, enabled);
     // A panel wider than the window can hold (the layout's saved state, another window's width) comes back in.
     // Not PRs at full size: wide() hides the sidebar as it resizes, and the old sidebar width would undo it.
@@ -432,13 +433,15 @@ export default class Tabs extends View {
     const bound = keys();
     const panelButton = ([id, label, icon]) => {
       const on = panel && !panel.hidden && body?.active === id, key = bound.find((b) => b.action === `tabs-plus.${id}`)?.keys;
+      const waits = id === "tickets" ? shared("tickets.yours") ?? 0 : 0; // how many things on tickets wait for you
       // Only the open panel says its name (all do with Emergence settings' Panel names, in a wide window); every
       // tooltip does. Names go before a button would: the tabs shrink, the buttons never.
       const named = on || (shared("tabs.names") === true && windowSize().width >= NAMES_MIN);
       return h_flex().id(`panel-${id}`).h(30).px(named ? 10 : 7).gap(7).flex_none().items_center().rounded(8)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => this.toggle(id)).tooltip(key ? `${label} (${glyphs(key)})` : label).child(svg(icon).size(16)).when(named, el => el.child(label));
+        .on_click(() => this.toggle(id)).tooltip(key ? `${label} (${glyphs(key)})` : label).child(svg(icon).size(16)).when(named, el => el.child(label))
+        .when(waits > 0, el => el.child(div().text_size(11).text_color(t.blocked).child(String(waits))));
     };
     // Hidden only: a button to show the sidebar, and who needs you (the Inbox is hidden with it).
     const needs = needsLabel(needYou(agents(), terminals())), railKey = bound.find((b) => b.action === "tabs-plus.rail")?.keys;

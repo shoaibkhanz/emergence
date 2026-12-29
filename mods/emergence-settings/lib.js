@@ -80,6 +80,7 @@ export function sections(get, known) {
       { title: "Agents", rows: [historyRow(get)] }] : []),
     { title: "Sidebar", rows: [...showRows(get), sizedRow(get)] },
     { title: "Window", rows: [
+      flip("panel.tickets", "Tickets panel", "Off: its button and key go. Tickets and their agents stay as they are.", !get("panels.off")?.tickets, [["panels.off", { ...get("panels.off"), tickets: !get("panels.off")?.tickets }]]),
       flip("tabs.names", "Panel names", "Name every panel button at the top, not only the open one. Under 1080 px wide, only the open one is named.", names, [["tabs.names", !names]]),
       flip("status.system", "CPU, memory and disk", "And the battery, in the status bar. Off: not checked at all.", system, [["status.system", !system]]),
       flip("status.context", "Agent context", "How close the agent is to compacting, in the status bar (Claude Code, omp, Codex, pi). Off: not read at all.",

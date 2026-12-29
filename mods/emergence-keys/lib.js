@@ -7,6 +7,7 @@ export const GROUPS = [
     [{ action: "tabs-plus.files" }, "Files: the repo's files"],
     [{ action: "tabs-plus.git-changes" }, "Changes: what's changed in the repo, in the Git panel"],
     [{ action: "tabs-plus.graph" }, "Agents: every agent, its worktree and PR"],
+    [{ action: "tabs-plus.tickets" }, "Tickets: what you asked for, from Spec to Merge"],
     [{ action: "tabs-plus.excalidraw" }, "Excalidraw: the whiteboard, open or closed", "Drawing"],
     [{ action: "tabs-plus.prs" }, "Git: review pull requests and compare branches", "PRs"],
     [{ action: "tabs-plus.skills" }, "Library: every skill and plugin"],
@@ -43,6 +44,10 @@ export const GROUPS = [
     [{ keys: "[ ]", mod: "pr-review" }, "Previous · next commit", ["Last commit", "Next commit"]],
     [{ keys: "⌘\\", mod: "pr-review" }, "Hide · show the pull requests beside the diff", "PR list"],
     [{ keys: "↑ ↓ · ← → · ↵ · / or ⌘F", mod: "pr-review" }, "Git log: move · parent / child · into the commit's files (an uncommitted row: Changes) · search", ["Up", "Down", "Parent", "Child", "Files", "Search", "Search"]],
+  ]],
+  ["Tickets", [
+    [{ keys: "N · A · C" }, "New ticket · active or all · collapse or expand every ticket", ["New", "All", "Collapse"]],
+    [{ keys: "← →" }, "On a ticket: fold · unfold it", ["Fold", "Unfold"]],
   ]],
   ["Jump and worktrees", [
     [{ action: "mod.open:jump" }, "Jump: every session and worktree; s: sessions only, c: the repo's commits, d: drawings", "Jump"],

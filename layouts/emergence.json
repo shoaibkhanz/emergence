@@ -193,6 +193,16 @@
                       }
                     },
                     {
+                      "id": "tickets",
+                      "type": "block",
+                      "content": {
+                        "mod": "tickets",
+                        "props": {
+                          "panel": true
+                        }
+                      }
+                    },
+                    {
                       "id": "excalidraw",
                       "type": "block",
                       "content": {

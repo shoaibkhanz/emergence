@@ -77,6 +77,18 @@ test("panel names: only the open one, all with Panel names on in a wide window, 
   globalThis.window = real;
 });
 
+test("Tickets: its button says how many things wait for you, and switched off neither it nor its key opens the panel", () => {
+  const real = globalThis.window;
+  globalThis.window = { viewport_size: () => ({ width: 1400, height: 800 }) };
+  body.children = ["files", "tickets"].map((id) => ({ id }));
+  const button = (values) => { saved = values; const el = byId(view().render(cx), "panel-tickets"); return el && words(el).join(""); };
+  expect([button({ "tickets.yours": 3 }), button({ "tickets.yours": 0 }), button({ "panels.off": { tickets: true } })]).toEqual(["3", "", undefined]);
+  expect(open("tickets").shown).toBe(false);
+  saved = {};
+  expect(open("tickets").shown).toBe(true);
+  globalThis.window = real;
+});
+
 describe("the Git panel (block prs)", () => {
   const SIDE = { size: { px: 268 } }, HIDE = ["layout.hide", { id: "panel" }];
   const showing = (id, last) => { panel.hidden = !id; body.active = id ?? "files"; if (last) saved["git.last"] = last; };
@@ -174,7 +186,7 @@ describe("the Git panel (block prs)", () => {
     const blocks = JSON.stringify(layout), stack = (n) => n.id === "panel-body" ? n : (n.children ?? []).map(stack).find(Boolean);
     expect([keys["cmd-shift-g"], keys["cmd-shift-r"]]).toEqual(["tabs-plus.git-changes", "tabs-plus.prs"]);
     expect([blocks.includes('"changes"'), blocks.includes('"id":"prs","type":"block","content":{"mod":"pr-review","props":{"panel":true}}')]).toEqual([false, true]);
-    expect(stack(layout).children.map((c) => c.id)).toEqual(["files", "graph", "excalidraw", "prs", "skills", "usage", "side"]);
+    expect(stack(layout).children.map((c) => c.id)).toEqual(["files", "graph", "tickets", "excalidraw", "prs", "skills", "usage", "side"]);
   });
 });
 

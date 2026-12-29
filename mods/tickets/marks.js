@@ -1,0 +1,19 @@
+// The agents a ticket can be given to, and the small signs the board and the New ticket window draw alike.
+import { svg, image } from "gpui-kit";
+import { h_flex } from "gpui-base";
+
+// Each harness's name and mark, as Herdr draws it (tint: a one-colour icon, inked like the text).
+export const HARNESS = { claude: { name: "Claude Code", icon: "icons/claude.svg" }, codex: { name: "Codex", icon: "icons/codex.svg" },
+  pi: { name: "pi", icon: "icons/pi.svg", tint: true }, omp: { name: "omp", icon: "mods/inbox/omp.svg" } };
+
+export function mark(t, h, size) {
+  const { icon, tint } = HARNESS[h] ?? {};
+  return tint ? svg(icon).size(size).flex_none().text_color(t.foreground) : icon ? image(icon).w(size).h(size).flex_none().rounded(4) : h_flex().size(size).flex_none();
+}
+
+/** One choice of a few, side by side: options are [value, label, count?]. */
+export const segments = (t, id, options, value, pick) => h_flex().id(id).h(26).p(2).gap(2).flex_none().items_center().rounded(7).bg(t.raised)
+  .children(options.map(([v, label, n]) => h_flex().id(`${id}-${v}`).h(22).px(8).gap(6).flex_none().items_center().rounded(5).text_size(12).cursor_pointer()
+    .text_color(v === value ? t.foreground : t.muted).when(v === value, (el) => el.bg(t.background)).hover((s) => s.text_color(t.foreground))
+    .on_click((_e, cx) => { pick(v); cx.notify(); }).child(label)
+    .when(n != null, (el) => el.child(h_flex().text_size(11).text_color(t.dim).child(String(n))))));
