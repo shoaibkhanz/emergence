@@ -24,7 +24,7 @@ export const skills = {
     if (!tiles.sessions) return [div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${p.label} for the harnesses shown.`)];
     const by = this.skillBy ?? "skill", metric = this.skillMetric ?? "perCommit", sort = this.skillSort ?? "n";
     const head = v_flex().flex_none().gap(8)
-      .child(this.say(t, `*${tiles.skilled}* of ${tiles.sessions} session${tiles.sessions === 1 ? "" : "s"} used a skill.`))
+      .child(this.say(t, `*${tiles.skilled}* of ${tiles.sessions} session${tiles.sessions === 1 ? "" : "s"} used a skill, *${pct(tiles.skilled / tiles.sessions)}* of them.`))
       .child(div().text_size(12).text_color(t.muted).child("Each is compared with the same harnesses' sessions without it. A difference isn't proof the skill caused it."))
       .child(this.tileRow(t, [
         ["Skills used", String(tiles.distinct), tiles.top ? `most used: ${tiles.top}` : "none yet"],
@@ -56,7 +56,7 @@ export const skills = {
         .when(w != null, (el) => el.child(div().absolute().top(2.5).size(9).rounded_full().left(X(w)).bg(t.foreground)));
     };
     const sorts = (id, key, label) => div().id(`sk-h-${id}`).cursor_pointer().text_color(sort === key ? t.foreground : t.dim).hover((s) => s.text_color(t.foreground))
-      .on_click((_e, cx) => { this.skillSort = key; cx.notify(); }).child(label);
+      .on_click((_e, cx) => { this.skillSort = key; cx.notify(); }).child(label + (sort === key ? " ↓" : ""));
     const legend = h_flex().gap(12).items_center().text_size(11).text_color(t.muted)
       .child(h_flex().gap(5).items_center().child(div().size(9).rounded_full().bg(t.foreground)).child("With"))
       .child(h_flex().gap(5).items_center().child(div().size(9).rounded_full().border_2().border_color(t.muted)).child("Without"));

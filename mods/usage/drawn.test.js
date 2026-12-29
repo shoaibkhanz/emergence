@@ -57,13 +57,22 @@ test("Compare sorts by the column pressed, and draws every figure when narrow", 
   stand.clicks["cmp-h-cost"]({}, narrow.cx);
   expect(narrow.v.sortBy).toBe("cost");
   const wide = await draw("compare", 1000);
-  expect(wide.said).toEqual(expect.arrayContaining(["Runs", "Ran smoothly", "Still there later", "Per smooth run", "Tool loops", "Led to a commit"]));
+  expect(wide.said).toEqual(expect.arrayContaining(["Runs ↓", "Ran smoothly", "Still there later", "Per smooth run", "Tool loops", "Led to a commit"]));
 });
 
 test("Skills: a figure that's too thin gives no difference, and an open row has all four with and without", async () => {
   const { v, cx, said } = await draw("skills", 640);
+  expect(said.join(" ")).toContain("6 of 16 sessions used a skill, 38% of them.");
   expect(said).toContain("About the same"); // 6 sessions with it, the same cost per commit
   stand.clicks["sk-a-skill-with-a-long-name"]({}, cx);
   v.render(cx); await new Promise((r) => setTimeout(r, 5));
   expect(texts(v.render(cx))).toEqual(expect.arrayContaining(["Cost of a commit", "Median cost of a session", "Smooth runs", "Median commits", "By harness", "By model"]));
+});
+
+// The ⓘ cards are read beside the page: each is titled as the figure it explains.
+test("an ⓘ about a section or a rate carries its name", async () => {
+  const { INFO } = await import("./metric-info.js");
+  const r = { tiles: { smooth: null, tokens: 0, cacheShare: null }, rhythm: {}, mix: {} }, said = [];
+  for (const tab of ["overview", "compare", "output", "skills"]) said.push(...(await draw(tab, 1000)).said);
+  for (const id of ["smooth", "lasted", "models", "anatomy", "skills"]) expect(said).toContain(INFO[id](r, {}).title);
 });

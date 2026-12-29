@@ -71,7 +71,7 @@ export const compare = {
     const by = all.find(([id]) => id === (this.sortBy ?? "runs"))[3];
     const sorted = [...rows].sort((a, b) => by(b) - by(a)); // equal (or unknown) stay most used first
     const sorts = (id, label) => div().id(`cmp-h-${id}`).cursor_pointer().text_color(this.sortBy === id || (!this.sortBy && id === "runs") ? t.foreground : t.dim)
-      .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.sortBy = id; cx.notify(); }).child(label);
+      .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.sortBy = id; cx.notify(); }).child(label + ((this.sortBy ?? "runs") === id ? " ↓" : ""));
     const hover = (el, x) => el.when(this.hoverRow === `${x.h}|${x.model}`, (e) => e.bg(t.hover))
       .on_hover((h, cx) => { const key = `${x.h}|${x.model}`; if (h) this.hoverRow = key; else if (this.hoverRow === key) this.hoverRow = null; cx.notify(); });
     const who = (x) => h_flex().min_w(0).gap(6).items_center().child(div().size(8).rounded(4).flex_none().bg(HARNESS[x.h].color)).child(this.icon(t, x.h, 14))

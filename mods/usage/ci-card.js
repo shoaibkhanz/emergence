@@ -13,7 +13,7 @@ export const ciCard = {
     const x = r.ci, about = this.about(t, "ci", r), label = "Passed CI first time";
     if (!x) return this.meter(t, label, about, null, [], error ? `Couldn't work out CI: ${error}. Rescan (↻) to try again.` : "Asking GitHub about your agents' pull requests.");
     const ink = { passed: t.done, failed: alpha(t.muted, 0.55) };
-    const unit = `pull request${x.tested === 1 ? "" : "s"}`, aside = ciAsideOf(x);
+    const unit = `pull request${x.tested === 1 ? "" : "s"} your agents opened`, aside = ciAsideOf(x);
     const counts = x.rate ? `${x.passed} of ${x.tested} answered ${unit} passed first time`
       : x.tested ? `${x.passed} of ${x.tested} answered ${unit} passed first time: too few for a rate (${FEW} or more).` : unanswered(x);
     const key = h_flex().flex_wrap().gap_x(20).gap_y(6).children([["passed", "Passed first time"], ["failed", "Failed first"]].map(([k, name]) =>

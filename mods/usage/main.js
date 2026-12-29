@@ -222,7 +222,7 @@ export default class Usage extends View {
         .child(div().flex_1())
         .when(Boolean(data) && (this.width >= 560 || this.error), (el) => el.child(div().min_w(0).max_w(260).truncate().text_size(12).text_color(this.error ? t.blocked : t.dim)
           .child(this.busy ? "Reading…" : this.error ? `Rescan failed: ${this.error}` : `Read ${ago(data.scanned_at)}`)))
-        .child(button("usage-refresh", "Rescan the session logs", svg("mods/agent-graph/refresh.svg").size(13), (_e, cx) => { this.scan(cx); cx.notify(); }))
+        .child(button("usage-refresh", `Rescan the session logs${data ? ` (read ${ago(data.scanned_at)})` : ""}`, svg("mods/agent-graph/refresh.svg").size(13), (_e, cx) => { this.scan(cx); cx.notify(); }))
         .when(this.panel, (el) => el.child(button("usage-expand", "Open large", svg("mods/agent-graph/expand.svg").size(13), () => run("mod.open", { name: "usage" }))))
         .when(!this.panel && Boolean(props()?.overlay), (el) => el.child(div().id("usage-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim)
           .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => closeOverlay(props().overlay)).child("Esc"))))
