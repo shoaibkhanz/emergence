@@ -98,8 +98,8 @@ export default class SideChats extends View {
       .child(STATUS[s]);
   }
 
-  row(t, r, selected, roomy) {
-    const name = r.from ? `About ${r.from}` : r.label, since = r.at ? `from ${clock(r.at)}` : "";
+  row(t, r, selected, roomy, twin) {
+    const name = !r.from ? r.label : twin ? `${r.label}, ${r.from}` : `About ${r.from}`, since = r.at ? `from ${clock(r.at)}` : "";
     return h_flex().id(`side-chat-${r.slot}`).tooltip([r.label, r.from && `about ${r.from}`, since].filter(Boolean).join(", ")).h(ROW_H).px(10).gap(8).flex_none().items_center().rounded(8).cursor_pointer()
       .when(selected, (el) => el.bg(t.selected)).hover((st) => st.bg(t.hover))
       .when(this.ringed && this.cur === r.slot, (el) => el.border_1().border_color(t.accent))
@@ -135,7 +135,8 @@ export default class SideChats extends View {
     return section
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("side-chats-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
-        .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W))))
+        .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W,
+          rows.some((o) => o !== r && o.from === r.from))))) // two on one branch: what tells them apart comes first
         .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("side-chats-list").absolute().inset_0()))); // thin, as Spaces'
   }
 }

@@ -673,10 +673,10 @@ test("ctrl-y on a drawing copies its file's path", async () => {
   expect(copied).toEqual([`${DDIR}/pay.excalidraw`]);
 });
 
-test("a drawing's preview: its sketch, title, shapes, where its words matched, and what ↵ and ⌘↵ do", async () => {
+test("a drawing's preview: its sketch, title, shapes, and where its words matched", async () => {
   const { previewOf } = await import("./preview.js");
   const p = previewOf({ kind: "drawing", title: "Payments", nodes: 4, found: "retry the webhook", modified: 5, sketch: "data/excalidraw/.previews/a.svg" }, { ago: () => "2d", tilde: (x) => x });
-  expect(p).toEqual({ title: "Payments", image: "data/excalidraw/.previews/a.svg", lines: ["4 shapes · changed 2d", "“retry the webhook”"], action: "↵ open · ⌘↵ in a window" });
+  expect(p).toEqual({ title: "Payments", image: "data/excalidraw/.previews/a.svg", lines: ["4 shapes · changed 2d", "“retry the webhook”"] });
 });
 
 test("↵ on a drawing writes open.json (only over what it read), gives the panel the keyboard, and closes ⌘E last", async () => {

@@ -131,6 +131,21 @@ test("a chat keeps the terminal of the agent it's for, on a warm slot and on one
   expect(saved.at(-1)["side-3"]).toMatchObject({ harness: "claude", agent: "tB" });
 });
 
+test("New chat with the keyboard in a chat starts another about the same agent", async () => {
+  await press({ commands: [] });
+  values["side.tabs"] = { "side-1": { agent: "tA", from: "main" } };
+  const asked = [];
+  Object.assign(stand.herdr, { focused: () => ({ pane: null, terminal: "side-1" }), exec: async (...a) => { asked.push(a[1]); return { code: 1, stdout: "", stderr: "" }; } });
+  const view = new Side();
+  view.warm = () => {};
+  await view.chat(false);
+  expect([ran.filter((r) => r.includes("works on an agent's pane")), asked.some((args) => args.includes("locate"))]).toEqual([[], true]);
+  values["side.tabs"] = {};
+  ran = [];
+  await view.chat(false);
+  expect(ran.some((r) => r.includes("works on an agent's pane"))).toBe(true);
+});
+
 test("⌘⇧S while a chat is opening says so and starts nothing", async () => {
   await press({ commands: [] });
   const asked = [];

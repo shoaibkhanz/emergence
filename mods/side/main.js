@@ -63,8 +63,10 @@ function enter() {
 }
 
 // Where you are: the focused pane, its agent's harness (null: none, or not a pane) and whether it's on another machine.
-function here() {
-  const f = focused(), pane = f?.pane ? panes().find((x) => x.pane === f.pane) : null;
+// inChat: with the keyboard in a side chat (no pane), the agent the chat is about: "New chat" is another about it.
+function here(inChat = false) {
+  const f = focused(), about = inChat && !f?.pane && onSide() ? shared("side.tabs")?.[find(layout(), "side-slots")?.active]?.agent : null;
+  const pane = f?.pane ? panes().find((x) => x.pane === f.pane) : about ? panes().find((x) => x.terminal === about) : null;
   const agent = pane && agents().find((a) => a.pane === pane.pane), h = harnessOf(pane, agent);
   return { pane, agent, h, remote: !!(h && spaces().find((s) => s.id === f.space)?.machine) };
 }
@@ -117,7 +119,7 @@ export default class Side extends View {
     this.busy = true;
     let shown = null, ok = false; // a warm slot shown before the helper ran is dropped again if the press fails
     try {
-      const { pane, agent, h, remote } = here();
+      const { pane, agent, h, remote } = here(true);
       if (remote) return say({ title: "Side chat works on this computer's agents" });
       const d = choice(h);
       if (d.action === "choose" && !retry) {

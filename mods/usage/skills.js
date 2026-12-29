@@ -33,8 +33,9 @@ export const skills = {
       ]));
     if (!rows.length) return [head, div().p(12).text_center().text_size(13).text_color(t.muted).child(`No skills used in ${p.label}. A skill counts when Claude Code calls it, or another harness's agent reads its SKILL.md.`)];
     const M = METRICS[metric];
-    const worth = (x) => (metric === "smooth" ? x.smooth?.lo ?? -1 : metric === "commitsMed" ? x.commitsMed ?? -1 : -(x[metric] ?? Infinity));
-    const sorted = [...rows].sort((a, b) => (sort === "value" ? worth(b) - worth(a) : 0) || b.n - a.n || a.key.localeCompare(b.key));
+    // How much better than without it; last, those whose difference isn't told (verdict).
+    const worth = (x) => { const w = M.of(x), o = M.of(x.base); return w == null || o == null || x.few ? -Infinity : M.more ? w - o : o - w; };
+    const sorted = [...rows].sort((a, b) => (sort === "value" ? Math.sign(worth(b) - worth(a)) : 0) || b.n - a.n || a.key.localeCompare(b.key));
     const max = Math.max(1e-9, ...rows.flatMap((x) => [M.of(x) ?? 0, M.of(x.base) ?? 0]));
     // The difference, only where it's real (20%+) and the sample isn't tiny; smooth runs are two rates, never a verdict.
     const verdict = (x) => {
