@@ -9,9 +9,9 @@ import mainline
 PAIR = re.compile(r"([0-9a-f]{40} [0-9a-f]{40})\n")
 
 
-def branches(main, tips):
+def branches(main, tips, own):
     """{tip: (where it left main, its files, {sha: (author time, subject)} of its commits but merges)}, for the tips with
-    history in common with main. A few Git calls, however many tips."""
+    history in common with main whose commits are all in `own` {(author time, subject)}. A few Git calls, however many tips."""
     repo = main.repo
     out = mainline.git(repo, "log", "-z", "--boundary", "--stdin", "--format=%H%x1f%m%x1f%P%x1f%T%x1f%at%x1f%s",
                        stdin="".join(f"{x}\n" for x in (f"^{main.tip}", *tips)))
@@ -30,9 +30,10 @@ def branches(main, tips):
             elif sha not in its:
                 its.add(sha)
                 todo += off[sha][0]
-        if bases:  # more than one: main was merged into the branch
+        commits = {s: off[s][1] for s in its if len(off[s][0]) < 2}
+        if bases and own >= set(commits.values()):  # more than one base: main was merged into the branch
             base = bases.pop() if len(bases) == 1 else mainline.git(repo, "merge-base", main.tip, tip).strip()
-            left[tip] = base, f"{trees[base]} {trees[tip]}", {s: off[s][1] for s in its if len(off[s][0]) < 2}
+            left[tip] = base, f"{trees[base]} {trees[tip]}", commits
     paths, now = {}, set()
     pairs = "".join(f"{pair}\n" for _, pair, _ in left.values())
     for part in mainline.git(repo, "diff-tree", "--stdin", "-r", "-z", "--name-only", "--no-renames", stdin=pairs).split("\0") if pairs else ():
@@ -68,14 +69,12 @@ def place(main, have, mine, taken):
     for sha, mark in known.items():
         copies.setdefault(mark, []).append(sha)
     off = [c["sha"] for c in sorted(mine, key=lambda c: -c["t"]) if not c.get("on") and c.get("sha") in known]
-    found = branches(main, off) if off else {}
+    found = branches(main, off, copies.keys()) if off else {}
     for tip in off:  # the newest first: a branch's tip has all of it
         if tip in on or tip not in found:
             continue
         base, paths, its = found[tip]
-        others = {s: copies.get(mark, ()) for s, mark in its.items() if s not in known}
-        if not all(others.values()):
-            continue
+        others = {s: copies[mark] for s, mark in its.items() if s not in known}
         landed = match(main, tip, base, paths)
         # a copy has the same change too: an amend by someone else keeps the subject and author time
         if landed and landed not in taken and all(any(same_change(main.repo, s, c) for c in cs) for s, cs in others.items()):

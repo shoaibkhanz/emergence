@@ -154,6 +154,14 @@ class Squashed(Work):
         self.others(range(1, 9))
         self.assertEqual(calls(2, "few"), calls(9, "many"))
 
+    def test_a_branch_with_someone_elses_commit_is_not_looked_at_further(self):
+        shas = self.branch("feat", ({"theirs.py": text(*B)}, 0, "their fix"), ({"mine.py": text(*A)}, 0.1), ({"mine.py": text(*CODE)}, 0.3))
+        self.others([0.2]); self.git("checkout", "-q", "feat"); self.git("merge", "-q", "--no-edit", "main", at=self.at(0.4))
+        tip = self.commit({"mine.py": text(*CODE[:5])}, 0.5); self.git("checkout", "-q", "main"); self.others(range(2, 9))
+        with mock.patch.object(mainline, "git", wraps=mainline.git) as git:
+            self.left_out(self.session(*(self.call(s, d) for s, d in ((shas[1], 0.1), (shas[2], 0.3), (tip, 0.5)))))
+        self.assertNotIn("merge-base", [c.args[1] for c in git.call_args_list])
+
     def test_the_same_change_made_on_main_before_the_branch_is_not_its_squash(self):
         self.commit({"mine.py": text(*CODE)}, -0.5, "first time"); self.commit({"mine.py": None}, -0.4, "taken out")
         shas = self.feature(); self.others(range(1, 9))
@@ -171,7 +179,7 @@ class Squashed(Work):
 
     def test_a_commit_already_in_mains_history_is_no_branch(self):
         old = self.commit({"mine.py": text(*CODE)}, 0); self.others([1, 2])
-        self.assertEqual(squash.branches(mainline.Main(self.repo, self.at(0.5)), [old]), {})
+        self.assertEqual(squash.branches(mainline.Main(self.repo, self.at(0.5)), [old], set()), {})
 
     def test_one_odd_repo_does_not_stop_the_others(self):
         shas = self.feature(); landed = self.commit({"b.py": text(*CODE)}, 1)

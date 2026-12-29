@@ -466,7 +466,7 @@ compares its lines with the older ones in the same files, each file weighing as 
 
 A git call that fails or times out is never an answer: the piece is `pending` and asked again. Answers are kept in
 `data/usage/outcomes.json` by repo and commits, and dropped if main no longer holds the commit they were taken at. A
-first run takes about 2 minutes for a year of heavy use (it stops starting new pieces after 2, oldest first), then 7 s.
+first run takes about 2 minutes for a year of heavy use (it stops starting new pieces after 2, oldest first), then about 12 s.
 
 What it can't see: a bug fixed by adding lines, code moved to another file (counted as replaced), and changes made on
 a branch before it landed.
