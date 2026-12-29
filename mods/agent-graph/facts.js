@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { home } from "herdr";
-import { conflictsOf, calls, metricLine, costLabel, subState, worktreeNote, BREATH } from "./lib.js";
+import { conflictsOf, calls, metricLine, costLabel, subState, shellLine, shellsLine, worktreeNote, BREATH } from "./lib.js";
 import { alpha } from "./marks.js";
 import { failures } from "./rows.js";
 
@@ -44,9 +44,9 @@ export function totalLine(t) {
 
 // A card's hover: what a sub-agent touched, else its tab; then its calls and cost, and with what's under it.
 export function tip(d) {
-  if (d.shellCard) return `${d.name} this agent left open: click to ${d.folded ? "open" : "fold"}`;
+  if (d.shellCard) return `${d.name} this agent left open, ${shellsLine(d, this.now)}\nClick to ${d.folded ? "open" : "fold"}`;
   const failed = failures(d), bad = failed ? `${failed} failed step${failed > 1 ? "s" : ""}` : "";
-  if (d.shell) return [d.shell.by ? `Started by its sub-agent: ${d.shell.by}` : "Started by this agent", "Click: its command and output"].join("\n");
+  if (d.shell) return [d.shell.by ? `Started by its sub-agent: ${d.shell.by}` : "Started by this agent", shellLine(d.shell, this.now), "Click: its command and output"].join("\n");
   const head = d.sub ? this.fileTip(d.sub, d.machine) : d.group ? `${d.name}: click to ${d.folded ? "open" : "fold"}` : d.tab;
   const own = d.m && metricLine(d.m), all = d.below && (d.below.tools || d.below.tokens) ? metricLine(d.total) : "";
   return [head, bad, own && `${own}${all ? " (its own)" : ""}`, all && `${d.group ? "" : "with sub-agents: "}${all}`,
@@ -64,13 +64,6 @@ export function fileTip(s, machine = null) {
   const where = worktreeNote(s.worktree, s.worktree && this.git.get(key(machine, s.worktree))?.v); // an isolated sub-agent's own worktree
   return [subState(s, this.now), `${s.edited.length} edited${where}, ● not committed`, ...s.edited.slice(0, MAX_FILES).map((e) => `${e.dirty ? "●" : "  "} ${this.fileName(e)}`),
     ...(more > 0 ? [`+${more} more`] : [])].join("\n");
-}
-
-// One edited file: a dot while it's still uncommitted, worktree-relative, newest first (subagents.py's order).
-export function file(t, e, z) {
-  return h_flex().gap(6 * z).items_center().min_w(0).flex_1()
-    .child(div().size(6 * z).flex_none().rounded(6 * z).when(e.dirty, (el) => el.bg(t.accent)))
-    .child(div().flex_1().min_w(0).truncate().text_size(11 * z).text_color(e.dirty ? t.foreground : t.muted).child(this.fileName(e)));
 }
 
 // Files two agents or sub-agents in a worktree's tree both edited and haven't committed (lib overlaps); folded or not.

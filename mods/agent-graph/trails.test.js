@@ -56,6 +56,7 @@ test("a script's row: its command, when it last wrote, a sign that breathes only
   for (const words of ["bun run dev:1", "wrote 1m ago", "bun run dev:2", "no output", ">_"]) expect(stand.said).toContain(words);
   const breathes = (id) => inside(drawn(p.view.root, `tr-t1#~shells#${id}`)[0]).some((x) => x.calls.some(([k]) => k === "loop"));
   expect([breathes("b1"), breathes("b2")]).toEqual([true, false]);
+  expect(stand.tips.some((x) => /Started by this agent\nopen 1m, output 1m ago/.test(x))).toBe(true); // how long it's been open, and past its limit, on hover
   p.click("tr-t1#~shells#b1");
   expect(p.view.dock.id).toBe("t1#~shells#b1");
 });
