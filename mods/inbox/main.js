@@ -305,7 +305,7 @@ export default class Inbox extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(known ? task : at))
         .child(a.status === "blocked"
           ? div().flex_none().text_size(12).font_medium().text_color(t.blocked).child(a.since ? ago(now - a.since) : "")
-          : a.status === "working" ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working) // still, as every mark here
+          : a.status === "working" ? svg("mods/pr-review/spinner.svg").size(12).flex_none().text_color(t.working) // still, as every mark here
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
       .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(known ? at : task))
       .when(Boolean(ask), (el) => {

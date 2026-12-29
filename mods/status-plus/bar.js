@@ -225,8 +225,8 @@ export class Bar {
     const button = (id, onClick) => h_flex().id(id).h(22).px(8).gap(6).items_center().rounded(6)
       .when(Boolean(onClick), (el) => el.cursor_pointer().hover((x) => x.bg(t.raised).text_color(t.foreground)).on_click(onClick));
     const figures = ["cpu", "mem", "disk"].every((id) => w.system.some((s) => s.id === id));
-    const meter = () => div().w(METER_W).h(6).flex_none().rounded(3).bg(t.selected)
-      .child(div().h_full().rounded(3).bg(c.level === "ok" ? t.foreground : ink[c.level]).w(Math.round(METER_W * c.fill)));
+    const meter = () => div().w(METER_W).h(2).flex_none().rounded(1).bg(t.selected)
+      .child(div().h_full().rounded(1).bg(c.level === "ok" ? t.foreground : ink[c.level]).w(Math.round(METER_W * c.fill)));
     return h_flex().id("status-plus").size_full().px(8).gap(4).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .whitespace_nowrap().overflow_hidden()
       .on_size_change((size, cx) => {

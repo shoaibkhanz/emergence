@@ -504,7 +504,7 @@ export default class Jump extends View {
       if (!st) return dim(r.who);
       if (st === "blocked") return div().flex_none().text_size(12).font_medium().text_color(t.blocked).child(how ? `Needs you ${how}` : "Needs you");
       const words = (x) => h_flex().flex_none().gap(6).items_center().text_size(12).text_color(t.muted).child(x);
-      if (st === "working") return words(how ?? "working").child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
+      if (st === "working") return words(how ?? "working").child(svg("mods/pr-review/spinner.svg").size(12).text_color(t.working).spin(900));
       if (st === "done") return words(how ? past(how) : "finished").child(div().text_color(t.done).child("✓"));
       return dim(how ? `idle ${how}` : "idle");
     };

@@ -61,7 +61,7 @@ test("agents and panes are read once a draw, before the list; a worktree on scre
   const read = { agents: 0, panes: 0 }, was = { ...stand.herdr };
   for (const name of ["agents", "panes"]) stand.herdr[name] = () => { read[name]++; return was[name](); };
   const wip = rows()[0];
-  const marks = all(parts(wip)[2]).filter((e) => e.calls?.[0][1] === "mods/workspace-chrome/spinner.svg");
+  const marks = all(parts(wip)[2]).filter((e) => e.calls?.[0][1] === "mods/pr-review/spinner.svg");
   expect([read, words(wip).slice(0, 2), marks.length]).toEqual([{ agents: 1, panes: 1 }, ["main", "Uncommitted changes, 2 files"], 1]);
 });
 

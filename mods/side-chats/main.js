@@ -92,7 +92,7 @@ export default class SideChats extends View {
   status(t, s) {
     const ink = s === "working" ? t.working : s === "blocked" ? t.blocked : s === "done" ? t.done : null;
     return h_flex().flex_none().gap(5).items_center().text_size(11).text_color(s === "idle" ? t.dim : ink)
-      .when(s === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).spin(900))) // native: AGENTS.md
+      .when(s === "working", (el) => el.child(svg("mods/pr-review/spinner.svg").size(11).spin(900))) // native: AGENTS.md
       .when(s === "blocked", (el) => el.child(div().size(6).rounded(3).bg(ink)))
       .when(s === "done", (el) => el.child(svg("mods/workspace-chrome/check.svg").size(11)))
       .child(STATUS[s]);

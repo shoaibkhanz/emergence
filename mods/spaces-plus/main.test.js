@@ -59,7 +59,7 @@ const WT = `wt-p:${TAX}`, OTHERS = "others-o:shop", CLEAN = "clean-c:shop";
 const line = (el) => (el.calls[0][0] === "h_flex" ? el : inside(el).find((e) => e.calls[0][0] === "h_flex")); // a row's parts, left to right
 const parts = (el) => all(el).map((e) => (typeof e === "string" ? e : icon(e))).filter(Boolean); // its words and icons, in order
 const press = (el, name, button, ...a) => calls(el, name).find(([, b]) => b === button).at(-1)(...a);
-const OURS = (name) => `mods/spaces-plus/${name}.svg`, HERDRS = (name) => `mods/workspace-chrome/${name}.svg`;
+const RING = "mods/pr-review/spinner.svg", OURS = (name) => `mods/spaces-plus/${name}.svg`, HERDRS = (name) => `mods/workspace-chrome/${name}.svg`;
 
 // Where each word and icon in a row starts, from the paddings, margins, gaps and widths before it (NaN: past a part
 // with no set width).
@@ -145,17 +145,17 @@ test("a space with files not committed counts them after its arrows; Git's statu
 
 test("a row is its chevron, icon, name, note, ↑ and ↓, then the folded count and the status", () => {
   list = list.map((s) => ({ ...s, status: "working" }));
-  expect(parts(row("shop"))).toEqual([HERDRS("chevron-down"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", HERDRS("spinner")]);
-  expect(parts(row("checkout"))).toEqual([OURS("git-branch"), "checkout", HERDRS("spinner")]); // feat/checkout says it again
-  expect(parts(row("hotfix"))).toEqual([OURS("git-branch"), "hotfix", "billing · fix/totals", HERDRS("spinner")]);
-  expect(parts(row("api"))).toEqual([OURS("folder-git-2"), "api", "payments-api", HERDRS("spinner")]);
+  expect(parts(row("shop"))).toEqual([HERDRS("chevron-down"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", RING]);
+  expect(parts(row("checkout"))).toEqual([OURS("git-branch"), "checkout", RING]); // feat/checkout says it again
+  expect(parts(row("hotfix"))).toEqual([OURS("git-branch"), "hotfix", "billing · fix/totals", RING]);
+  expect(parts(row("api"))).toEqual([OURS("folder-git-2"), "api", "payments-api", RING]);
   expect(parts(row(WT))).toEqual([OURS("git-branch"), "feat/tax", "↑3", "↓4"]);
   view.foldedSpaces.add("shop");
-  expect(parts(row("shop"))).toEqual([HERDRS("chevron-right"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", "2 worktrees", HERDRS("spinner")]);
+  expect(parts(row("shop"))).toEqual([HERDRS("chevron-right"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", "2 worktrees", RING]);
 });
 
 test("every space's status is at the end of its row, a repo's too, each a shape of its own", () => {
-  for (const [state, mark] of [["blocked", ["dot", 7, "blocked"]], ["working", [HERDRS("spinner"), 12, "working"]], ["done", [HERDRS("check"), 12, "done"]], ["idle", null]]) {
+  for (const [state, mark] of [["blocked", ["dot", 7, "blocked"]], ["working", [RING, 12, "working"]], ["done", [HERDRS("check"), 12, "done"]], ["idle", null]]) {
     list = list.map((s) => ({ ...s, status: state }));
     const root = view.render(cx);
     for (const id of IDS) expect([id, state, status(row(id, root))]).toEqual([id, state, column(mark)]);

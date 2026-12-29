@@ -259,7 +259,7 @@ export default class Ports extends View {
     return h_flex().id("ports-working").h(FOOT_H).px(16).gap(8).flex_none().items_center().text_size(12).text_color(t.muted)
       .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(open)
       .tooltip(n ? "Open the agent graph on what's working" : "Open the agent graph")
-      .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(n ? t.working : t.dim).when(n > 0, (el) => el.spin(900))) // native: AGENTS.md
+      .child(svg("mods/pr-review/spinner.svg").size(12).text_color(n ? t.working : t.dim).when(n > 0, (el) => el.spin(900))) // native: AGENTS.md
       .child("All agents").when(n > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(`${n} working`))).child(div().flex_1())
       .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).text_color(t.dim));
   }

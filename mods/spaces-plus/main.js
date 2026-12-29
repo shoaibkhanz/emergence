@@ -654,7 +654,7 @@ export default class Spaces extends View {
   mark(status, t) {
     const column = h_flex().w(STATUS).flex_none().items_center().justify_center();
     if (status === "blocked") return column.child(div().size(7).rounded(4).flex_none().bg(t.blocked));
-    if (status === "working") return column.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working));
+    if (status === "working") return column.child(svg("mods/pr-review/spinner.svg").size(12).flex_none().text_color(t.working));
     if (status === "done") return column.child(svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.done));
     return column;
   }

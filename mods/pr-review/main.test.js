@@ -206,7 +206,7 @@ describe("agents on PRs, and Show in Git log", () => {
     expect([line(7), line(8)]).toEqual([["#7", "feat/tax", "→ main", "", "mods/pr-review/bot.svg", "dot", "1h"], ["#8", "feat/8", "→ main", "", "1h"]]);
     expect(tip(7)).toBe("feat/tax → main, by ann. Agent: Needs you");
     ch.w.agents[1].status = "done";
-    expect([line(7)[5], tip(7)]).toEqual(["mods/workspace-chrome/spinner.svg", "feat/tax → main, by ann. Agent: Working"]);
+    expect([line(7)[5], tip(7)]).toEqual(["mods/pr-review/spinner.svg", "feat/tax → main, by ann. Agent: Working"]);
     ch.w.agents[0].status = "done";
     expect(line(7)[5]).toBe("mods/workspace-chrome/check.svg");
   });
@@ -214,7 +214,7 @@ describe("agents on PRs, and Show in Git log", () => {
   test("none on a fork's PR, a closed one, one not known to be from a fork, for an agent on another machine, or for one in a worktree inside", async () => {
     const prs = [ours(7, { isCrossRepository: true }), ours(8, { state: "CLOSED" }), ours(9, { isCrossRepository: undefined }), ours(10), ours(11, { headRefName: "main" })];
     await live.go({ gh: listing(...prs), ...working(["blocked", TAX, "box/t1"], ["working", TAX]) });
-    expect([7, 8, 9, 10, 11].map((n) => line(n).filter((x) => x === "dot" || x.endsWith(".svg")))).toEqual([[], [], [], ["mods/pr-review/bot.svg", "mods/workspace-chrome/spinner.svg"], []]);
+    expect([7, 8, 9, 10, 11].map((n) => line(n).filter((x) => x === "dot" || x.endsWith(".svg")))).toEqual([[], [], [], ["mods/pr-review/bot.svg", "mods/pr-review/spinner.svg"], []]);
   });
 
   test("an agent in a worktree inside isn't the outer one's, when no listed PR is on the inner one's branch", async () => {
