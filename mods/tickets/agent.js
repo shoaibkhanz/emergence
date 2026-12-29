@@ -1,0 +1,87 @@
+// The agent that builds a ticket: how it's started, what it's told to do now, and what the note it leaves means.
+// It works in a worktree of its own. Emergence tells it what to do in a message; it answers with .ticket/ready.json there,
+// and stops. The note is only a claim: what was committed is read from Git (worker.js), and the ticket's rules (lib.js)
+// decide what may happen.
+
+export const READY = ".ticket/ready.json";
+const NOTE_MAX = 200_000; // characters
+
+/** The ticket's branch. They're all under ticket/, so Codex can be let into those and no other branch. */
+export function branchOf(t) {
+  const words = t.title.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+  return `ticket/${[t.id.toLowerCase(), words].filter(Boolean).join("-")}`;
+}
+
+// Codex may write only in its folder, and a worktree's commits are kept in the main checkout's .git. These four parts are
+// what a commit on a ticket's branch needs. Hooks, config and every other branch stay closed.
+const codexMay = ({ common, own }) => `sandbox_workspace_write.writable_roots=${JSON.stringify([own, `${common}/objects`, `${common}/refs/heads/ticket`, `${common}/logs/refs/heads/ticket`])}`;
+/** The command that starts harness h, with its usual permission prompts. place: { common: the repository's .git, own: the worktree's part of it }. */
+export const argvOf = (h, place) => ({ claude: ["claude"], codex: ["codex", "--no-daemon", "-c", codexMay(place)], pi: ["pi"], omp: ["omp"] })[h] ?? null;
+
+const checkLine = (c) => `- ${c.what}${c.cmd ? `: \`${c.cmd}\`` : " (no command can try this)"}`;
+const handIn = (json) => ["When it's ready, write this to `" + READY + "` and stop. Don't wait or start anything else: you'll be told here what's next.", "", "```json", JSON.stringify(json, null, 2), "```"];
+const EXAMPLE = {
+  step: "plan", what: "What will be true when this is done, in one or two sentences", out: ["What you leave out on purpose"],
+  parts: [{ name: "A short name", asked: "What this sub-ticket does", want: [{ what: "What a pass shows", cmd: "the exact command" }], after: [] }, { name: "The next one", asked: "What it does", want: [], after: [1], risk: "Only if it's risky: why" }],
+  want: [{ what: "It works in the app, from start to finish", cmd: "the exact command", app: true }],
+};
+
+const planning = (t) => ["## Now: write the spec and the plan", "",
+  ...(t.said.length ? ["The person read your last plan and wants this changed:", "", ...t.said.map((s) => `> ${s.replaceAll("\n", "\n> ")}`), ""] : []),
+  "Read the code first, and change nothing yet. If something isn't clear, ask the person here.", "",
+  "- Split the work into small sub-tickets, each one commit. `after` lists the numbers it has to wait for.",
+  "- Give each check the exact command that tries it, on one line, run from this folder. The person approves these, and Emergence runs them, not you.",
+  "- `want` at the end is for the finished ticket. At least one of those uses the real app, with `app: true`.", "",
+  ...handIn(EXAMPLE)];
+
+function building(t, p) {
+  const failed = p.want.filter((c) => c.got === "failed" && c.on === p.head);
+  const wrong = p.from === "verify" ? failed.map((c) => `- \`${c.cmd}\` failed.${c.out ? `\n\n\`\`\`\n${c.out}\n\`\`\`\n` : ""}`)
+    : p.from === "review" ? (p.problems ?? []).map((x) => `- ${x.at ? `${x.at}: ` : ""}${x.what}`) : p.why && p.words ? [`> ${p.words.replaceAll("\n", "\n> ")}`] : [];
+  return [`## Now: sub-ticket ${p.n}, ${p.name}`, "", p.asked, "",
+    ...(wrong.length ? [`${p.from ? `It came back: ${p.why}` : "The person sent it back"}, on commit ${p.head?.slice(0, 7)}.`, "", ...wrong, ""] : []), // the commit: said twice, it's still news
+    ...(p.want.length ? ["Emergence will run these on your commit:", "", ...p.want.map(checkLine), ""] : []),
+    "Do only this sub-ticket, with its tests. Commit all of it on this branch, and leave nothing uncommitted. Don't push, merge or change branch.", "",
+    ...handIn({ step: "built", n: p.n, said: "One sentence on what you changed" }), "",
+    `If you find other work this ticket needs, leave it and hand it in with \`{ "step": "more", "by": ${p.n}, "parts": [...] }\`, its parts written as in the plan.`];
+}
+const fixing = (t) => [`## Now: the finished ticket failed, on commit ${t.head?.slice(0, 7)}`, "", ...t.want.filter((c) => c.got === "failed" && c.on === t.head).map((c) => `- ${c.what}: \`${c.cmd}\`${c.out ? `\n\n\`\`\`\n${c.out}\n\`\`\`\n` : ""}`), "",
+  "Find out why, and change nothing yet. Then hand in a sub-ticket that fixes it.", "", ...handIn({ step: "more", by: "whole", parts: [EXAMPLE.parts[0]] })];
+
+/** What to tell the agent to do now, or null while it's someone else's turn. why: its last note couldn't be used. */
+export function nextFor(t, why = null) {
+  if (t.stopped != null || t.merged || t.hold != null || t.stuck || t.approved != null) return null;
+  const p = t.parts.find((x) => x.stage === "build"), whole = t.started && t.stage === "build" && t.parts.every((x) => x.stage === "done");
+  const now = !t.started ? planning(t) : p ? building(t, p) : whole ? fixing(t) : null;
+  return now && [`# ${t.id}: ${t.title}`, "", ...(why ? [`**Your last note couldn't be used.** ${why}`, ""] : []), "What the person asked for:", "", `> ${t.asked.replaceAll("\n", "\n> ")}`, "", ...now, ""].join("\n");
+}
+
+// Only what a note may say is taken from it.
+const part = (p) => ({ name: p?.name, asked: p?.asked, want: p?.want ?? [], after: p?.after ?? [], risk: p?.risk ?? null });
+const list = (x) => (Array.isArray(x) ? x.map(part) : x);
+/** What ready.json asks for: { events } to add as they are, { built: n, said } to check against Git, or { why } it can't be used. */
+export function readNote(raw) {
+  if (raw.length > NOTE_MAX) return { why: "It's too long." };
+  let note = null;
+  try { note = JSON.parse(raw); } catch { return { why: `\`${READY}\` isn't JSON.` }; }
+  if (note?.step === "plan") return { events: [{ type: "spec", what: note.what, out: note.out ?? [] }, { type: "plan", parts: list(note.parts), want: note.want }] };
+  if (note?.step === "more") return { events: [{ type: "added", by: note.by ?? null, parts: list(note.parts) }] };
+  if (note?.step === "built") return Number.isInteger(note.n) && (note.said == null || typeof note.said === "string") ? { built: note.n, said: note.said?.trim() || null } : { why: "`n` has to be the sub-ticket's number, and `said` words." };
+  return { why: '`step` has to be "plan", "built" or "more".' };
+}
+
+// Changes you always see yourself, whatever the plan said: Emergence decides that from the files, not the agent.
+const RISKY = [
+  [/(^|\/)\.(github\/workflows|gitlab-ci|circleci)|(^|\/)Jenkinsfile$/i, "it changes what CI runs"],
+  [/(^|[\/_.-])(auth|login|signin|sign-in|oauth|password|session|permission)s?([\/_.-]|$)/i, "it changes signing in"],
+  [/(^|[\/_.-])(payment|billing|checkout|invoice|refund)s?([\/_.-]|$)/i, "it changes how people pay"],
+  [/(^|[\/_.-])(migration|schema)s?([\/_.-]|$)|\.sql$/i, "it changes stored data"],
+];
+const TEST = /(^|\/)(tests?|specs?|__tests__)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+$/i;
+/** Why these files, [[added, deleted, path]], need your eyes, or null. */
+export function riskOf(files) {
+  const found = RISKY.find(([re]) => files.some(([, , path]) => re.test(path)));
+  return found ? found[1] : files.some(([added, deleted, path]) => TEST.test(path) && deleted > added) ? "it removes tests" : null;
+}
+/** `git diff --numstat -z --no-renames`'s files: [[added, deleted, path]]; a binary file counts as 0 lines. */
+export const filesOf = (out) => out.split("\0").filter(Boolean).map((row) => { const [a, d, ...path] = row.split("\t"); return [Number(a) || 0, Number(d) || 0, path.join("\t")]; });

@@ -54,11 +54,13 @@ const badWant = (want) => (!Array.isArray(want) || !want.every((c) => text(c?.wh
 
 const count = (n) => Number.isInteger(n) && n >= 0;
 // What an agent says it handed in: its words, how much changed ([added, deleted, files]) and where.
-const badHandin = (e) => (maybe(e.out) && (e.diff == null || (Array.isArray(e.diff) && e.diff.length === 3 && e.diff.every(count))) && (e.paths == null || (Array.isArray(e.paths) && e.paths.every(text))) ? null : "That hand-in can't be read.");
+const badHandin = (e) => (maybe(e.out) && maybe(e.risk) && (e.diff == null || (Array.isArray(e.diff) && e.diff.length === 3 && e.diff.every(count))) && (e.paths == null || (Array.isArray(e.paths) && e.paths.every(text))) ? null : "That hand-in can't be read.");
 const samePlan = (t, e) => (e.plan === t.hold ? null : "The plan has changed since you read it.");
 
 const RULES = {
   created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev", "you"].every((k) => text(e[k])) && maybe(e.from) ? null : "This isn't a whole ticket."),
+  // Emergence made its worktree and started an agent there; again, when that one stopped.
+  opened: (t, e) => (!["path", "branch", "base"].every((k) => text(e[k])) || !e.path.startsWith("/") ? "That isn't a worktree." : t.place && ["path", "branch", "base"].some((k) => t.place[k] !== e[k]) ? "It has a worktree already." : null),
   spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) ? "The spec has to say what is wanted." : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
   plan: (t, e) => (t.stage !== "plan" || t.hold != null ? "A plan is handed in once, after the spec." : badParts(e.parts, 0) ?? badWant(e.want)
     ?? (e.want.some((c) => c.app && c.cmd) ? null : "One of the ticket's checks has to use the real app.")),
@@ -114,11 +116,12 @@ function judged(t, p, at) {
 const withResult = (x, e) => ({ want: x.want.map((c) => (c.cmd === e.cmd ? { ...c, got: e.got, on: e.on, at: e.at, out: e.out ?? null, why: e.why ?? null } : c)) });
 
 const HAPPENS = {
+  opened: (t, e) => ({ ...t, place: { path: e.path, branch: e.branch, base: e.base } }),
   spec: (t, e) => ({ ...t, spec: { what: e.what, out: e.out ?? [] }, specAt: e.at }),
   plan: (t, e) => addParts({ ...t, hold: e.at, want: checks(e.want), parts: [] }, e.parts, null, e.at),
   started: (t) => ({ ...t, hold: null, started: true, okd: [...new Set([t, ...t.parts].flatMap((x) => x.want.map((c) => c.cmd)).filter(Boolean))] }),
   added: (t, e) => addParts(t, e.parts, e.by ?? null, e.at),
-  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, diff: e.diff ?? null, paths: e.paths ?? [], problems: null, since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
+  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, diff: e.diff ?? null, paths: e.paths ?? [], risk: p.risk ?? e.risk ?? null, problems: null, since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
   tried: (t, e) => {
     if (e.n != null) return setPart(t, e.n, (p) => withResult(p, e));
     const next = { ...t, ...withResult(t, e) };
@@ -154,7 +157,7 @@ function settle(t, at) {
   return { ...next, stage, since: stage === t.stage ? t.since : at, waiting: next.started ? [...new Set(open.flatMap((x) => newIn(next, x)))] : [] };
 }
 
-const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, from: e.from ?? null, asked: e.asked, h: e.h, rev: e.rev, you: e.you, events: [], odd: [], spec: null, specAt: null, said: [], hold: null, started: false,
+const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, from: e.from ?? null, asked: e.asked, h: e.h, rev: e.rev, you: e.you, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
   want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, stopped: null, ...right });
 
 /** A ticket after one more event. The caller asks refuses() first: what can't happen is kept in `odd` and changes nothing. */
