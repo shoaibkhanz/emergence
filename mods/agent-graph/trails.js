@@ -99,7 +99,7 @@ export function kidRow(t, row, top, axis) {
     .on_click((_e, cx) => { this.sel = d.id; this.open(d, cx); cx.notify(); })
     .children(lines.map(([j, line]) => bar(axis.x(j.from) - 8, first + line * step, axis.x(j.to) - axis.x(j.from), thick, toneOf(t, j.k))));
   const name = this.branchTag(t, kidName(t, d), d, 1).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
-  const state = kidStateEl(t, d, axis.now), price = cost ? [div().flex_none().text_size(12).text_color(t.dim).child(cost)] : [];
+  const state = kidStateEl(t, d, axis.now), price = cost ? [div().min_w(0).truncate().text_size(12).text_color(t.dim).child(cost)] : [];
   if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 12).h(22).gap(8).items_center().child(name).child(state).children(W < 420 ? [] : price));
   return el.child(h_flex().absolute().left(left).top(0).w(axis.x0 - 8 - left - 12).h(h).items_center().child(name))
     .when(!!doing && room > 90, (el) => el.child(h_flex().absolute().left(axis.x0 - 8).top(0).w(room).h(h).items_center().justify_end().child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(doing))))
