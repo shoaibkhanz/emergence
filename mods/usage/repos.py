@@ -44,12 +44,15 @@ def worktree_repo(root):
     return main_checkout(tc) if tc and os.path.realpath(tc[0]) == os.path.realpath(root) else None
 
 
-def resolve(folders, known):
+def resolve(folders, known, quick=False):
     """({folder: repo or None}, what to remember). git first, so a moved repo or a reused folder takes its new answer;
-    for a folder that's gone, what git said while it was there, else a removed Claude worktree's repo."""
+    for a folder that's gone, what git said while it was there, else a removed Claude worktree's repo. `quick`: a folder
+    git has named before keeps that answer, unasked."""
     folders = list(folders)
+    live = {f: known[f] for f in folders if quick and known.get(f) and os.path.isdir(f)}
+    ask = [f for f in folders if f not in live]
     with ThreadPoolExecutor(8) as ex:
-        live = dict(zip(folders, ex.map(repo_of, folders)))
+        live.update(zip(ask, ex.map(repo_of, ask)))
     gone = [f for f in folders if not live[f] and not os.path.isdir(f)]
     need = {worktree_root(f) for f in gone if not known.get(f)} - {None}
     roots = {r: worktree_repo(r) for r in need}  # one git call per worktrees folder, not per removed worktree

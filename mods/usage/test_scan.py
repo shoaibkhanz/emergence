@@ -1223,6 +1223,16 @@ class RepoMemoryTest(unittest.TestCase):
         got, learned = repos.resolve({self.repo}, {self.repo: "/old/place"})
         self.assertEqual((got, learned), ({self.repo: self.repo}, {self.repo: self.repo}))
 
+    def test_quick_asks_git_only_about_folders_it_has_not_named(self):  # the minute refresh
+        new, gone = os.path.join(self.home, "new"), os.path.join(self.home, "gone")
+        git_repo(new)
+        known = {self.repo: "/said/before", gone: "/r"}
+        with mock.patch.object(repos, "repo_of", wraps=repos.repo_of) as asked:
+            got, learned = repos.resolve([self.repo, new, gone], known, quick=True)
+        self.assertNotIn(self.repo, [c.args[0] for c in asked.call_args_list])
+        self.assertEqual(got, {self.repo: "/said/before", new: new, gone: "/r"})
+        self.assertEqual(learned, {**known, new: new})
+
     def test_not_a_repo_is_not_remembered(self):  # so a later `git init` is picked up
         plain = os.path.join(self.home, "plain")
         os.makedirs(plain)

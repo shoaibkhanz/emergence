@@ -651,14 +651,14 @@ def save_cache(path, files):
 
 # ---------- git ----------
 
-def known_repos(cache, path):
+def known_repos(cache, path, quick=False):
     """{folder: repo} for every folder a session ran or committed in (repos.py), the memory saved when git said more."""
     recs = [r for e in cache.values() for r in e["r"]]
     folders = {r.get("cwd") for r in recs} | {c.get("dir") for r in recs for c in r.get("commitLog") or ()
                                               if isinstance(c, dict)}
     folders = {f for f in folders if isinstance(f, str) and f}
     known = repo_memory.load(path)
-    got, learned = repo_memory.resolve(folders, known)
+    got, learned = repo_memory.resolve(folders, known, quick)
     if learned != known:
         try:
             repo_memory.save(path, learned)
@@ -738,7 +738,7 @@ def known_sum(values):
 
 # ---------- main ----------
 
-def scan(home):
+def scan(home, quick=False):
     app = os.environ.get("HERDR_APP_HOME") or os.path.join(home, ".config", "herdr-app")
     cache_path = os.path.join(app, "data", "usage", "cache.json")
     cache, seen = load_cache(cache_path), set()
@@ -751,7 +751,7 @@ def scan(home):
     # keep vanished sources (pruned history); drop entries whose source still exists but was not seen
     cache = {k: v for k, v in cache.items() if k in seen or not os.path.exists(k.split("#")[0])}
     try:
-        repos = known_repos(cache, os.path.join(app, "data", "usage", "repos.json"))
+        repos = known_repos(cache, os.path.join(app, "data", "usage", "repos.json"), quick)
     except Exception as ex:  # sessions show without repos this time
         print(f"usage scan: repos: {type(ex).__name__}: {ex}", file=sys.stderr)
         repos = {}
@@ -783,7 +783,9 @@ def scan(home):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--home", default=os.path.expanduser("~"), help="replaces ~ for all sources (tests)")
-    sys.stdout.write(json.dumps(scan(ap.parse_args().home), separators=(",", ":")))
+    ap.add_argument("--quick", action="store_true", help="ask git only about folders it hasn't named before")
+    args = ap.parse_args()
+    sys.stdout.write(json.dumps(scan(args.home, args.quick), separators=(",", ":")))
 
 
 if __name__ == "__main__":

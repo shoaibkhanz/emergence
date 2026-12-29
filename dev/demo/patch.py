@@ -21,7 +21,7 @@ def sub(name, a, b):
 
 
 cat = 'await exec("cat", [`${appHome()}/data/usage/demo-%s.json`])'
-sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/scan.py`], { timeout: 600000 })', cat % "sessions")
+sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/scan.py`, ...(light ? ["--quick"] : [])], { timeout: 600000 })', cat % "sessions")
 sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/output.py`, String(addDays(Date.now(), -365)), ...repos], { timeout: 180000 })', cat % "output")
 sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/outcomes.py`], { timeout: 600000 })', cat % "outcomes")
 sub("usage/main.js", 'await exec("python3", [`${appHome()}/mods/usage/ci.py`], { timeout: 600000 })', cat % "ci")
