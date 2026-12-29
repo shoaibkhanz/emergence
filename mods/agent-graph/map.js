@@ -160,7 +160,7 @@ export function canvas(t, items, tree, L, undecided) {
     const x = X(n.x), y = Y(n.y), w = n.w * z;
     els.push(this.chevron(t, n.data, z).absolute().left(x + w - 9 * z).top(y + (n.h / 2 - 9) * z).size(18 * z).rounded_full().justify_center()
       .border(1).border_color(t.border).bg(t.surface));
-    if (n.data.folded && !n.data.history && !n.data.shellCard) els.push(h_flex().absolute().left(x + 12 * z).top(y + (n.h - 10) * z).w(w - 36 * z).justify_end()
+    if (n.data.folded && !n.data.group) els.push(h_flex().absolute().left(x + 12 * z).top(y + (n.h - 10) * z).w(w - 36 * z).justify_end()
       .child(this.summaryChip(t, n.data, z)));
   }
   // Zoom controls (pinch, ⌘/ctrl-scroll and - / = zoom too): − · the zoom (click: fit) · +.
@@ -225,7 +225,7 @@ export function node(t, n, x, y, z) {
           .when(d.total.estimate, (el) => el.tooltip(`${total}: everything under it\n${ESTIMATE}`)).child(total)) : el; })
         .when(!!d.pr, (el) => el.child(this.chip(t, d, z))));
   }
-  if (d.history) return this.historyCard(t, n, x, y, z);
+  if (d.history || d.group === "run") return this.historyCard(t, n, x, y, z);
   if (d.shellCard) return this.shellsCard(t, n, x, y, z);
   if (d.shell) return this.shellCard(t, n, x, y, z);
   const loud = d.status === "blocked", tone = loud ? t.blocked : d.status === "working" ? t.working : null; // working stands out too

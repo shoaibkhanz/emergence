@@ -24,13 +24,13 @@ test("an agent's shells: a group row and a row each, with how long it's been ope
     open: (a) => opened.push(a.id), toggle: (a) => toggled.push(a.id), shellMark: () => div() };
   const shell = { id: "b1", label: "Wait for the rebuild", by: null, startedAt: NOW - 11 * H, outputAt: null, overran: false, byDone: false };
   const row = { id: "t1#~shells#b1", owner: "t1", name: shell.label, status: "idle", agent: true, shell, total: {}, children: [] };
-  const group = { id: "t1#~shells", owner: "t1", name: "1 shell", status: "idle", agent: true, shellCard: 1, oldest: shell.startedAt, overran: 0, total: {}, children: [row] };
+  const group = { id: "t1#~shells", owner: "t1", name: "1 shell", status: "idle", agent: true, group: "shell", shellCard: 1, oldest: shell.startedAt, overran: 0, total: {}, children: [row] };
   const agent = { id: "t1", name: "agent", status: "idle", agent: true, total: {}, children: [group] };
   const tree = [{ id: "r", kind: "repo", name: "app", worktrees: [{ id: "w", kind: "worktree", branch: "main", total: {}, agents: [agent] }] }];
   stand.said = [];
   stand.clicks = {};
   list.call(view, colors, tree);
-  for (const s of ["1 shell", "open 11h", "Wait for the rebuild", "open 11h · no output", ">_"]) expect(stand.said).toContain(s);
+  for (const s of ["1 shell", "oldest 11h", "Wait for the rebuild", "open 11h, no output", ">_"]) expect(stand.said).toContain(s);
   expect(stand.said.filter((x) => x === "Idle")).toEqual(["Idle"]); // the agent's only: a shell isn't an agent, no state word
   stand.clicks["l:t1#~shells#b1"]({}, { notify() {} });
   stand.clicks["l:t1#~shells"]({}, { notify() {} });
@@ -45,7 +45,7 @@ test("a shell row's ring blinks while it's writing", () => {
     shellMark: (_t, _z, writing) => { marks.push(writing); return div(); } };
   const shell = (id, outputAt) => ({ id, label: id, by: null, startedAt: NOW - 3_600_000, outputAt, overran: false, byDone: false });
   const rows = [shell("b1", NOW - 60_000), shell("b2", null)].map((s) => ({ id: `t1#~shells#${s.id}`, owner: "t1", name: s.label, status: "idle", agent: true, shell: s, total: {}, children: [] }));
-  const group = { id: "t1#~shells", owner: "t1", name: "2 shells", status: "idle", agent: true, shellCard: 2, oldest: NOW - 3_600_000, overran: 0, lastOutput: NOW - 60_000, total: {}, children: rows };
+  const group = { id: "t1#~shells", owner: "t1", name: "2 shells", status: "idle", agent: true, group: "shell", shellCard: 2, oldest: NOW - 3_600_000, overran: 0, lastOutput: NOW - 60_000, total: {}, children: rows };
   const agent = { id: "t1", name: "agent", status: "idle", agent: true, total: {}, children: [group] };
   list.call(view, colors, [{ id: "r", kind: "repo", name: "app", worktrees: [{ id: "w", kind: "worktree", branch: "main", total: {}, agents: [agent] }] }]);
   expect(marks).toEqual([true, true, false]); // the group (one of its shells writes), b1, b2

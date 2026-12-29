@@ -18,8 +18,8 @@ export function list(t, tree) {
   const agent = (a, depth) => {
     const loud = a.status === "blocked", tone = loud ? t.blocked : a.status === "working" ? t.working : null, sel = this.sel === a.id, p = a.program;
     const ic = p?.icon ? (p.tint ? svg(p.icon).size(14).flex_none().text_color(t.foreground) : image(p.icon).w(14).h(14).flex_none()) : null;
-    const sub = a.sub, warn = this.cardConflicts(a), tip = this.tip(a), line = metricLine(a.history ? a.total : a.m ?? a.total);
-    const group = a.history || a.shellCard, shell = a.shell || a.shellCard; // a card that folds open; a background shell (lib shellItems)
+    const sub = a.sub, warn = this.cardConflicts(a), tip = this.tip(a), line = metricLine(a.group ? a.total : a.m ?? a.total);
+    const group = !!a.group, shell = a.shell || a.shellCard; // a card that folds open; a background shell (lib shellItems)
     const c = this.ctx?.[a.id], fig = ctxFigure(c, p?.name ?? c?.harness); // live agents only: none is read for the others
     rows.push(row(`l:${a.id}`, depth).border_1().border_color(a.here ? t.accent : alpha(t.border, 0)).cursor_pointer()
       .when(!!tone, (el) => el.bg(alpha(tone, 0.08))).when(sel && !tone, (el) => el.bg(t.selected))
@@ -34,7 +34,7 @@ export function list(t, tree) {
       .map((el) => this.branchTag(t, el, a, 1, true))
       .when(warn.length > 0, (el) => el.child(this.warn(t, `w-${a.id}`, warn, 1, false)))
       .when(!!shell, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(a.shell ? shellLine(a.shell, this.now) : shellsLine(a, this.now))))
-      .when(!a.history && !shell, (el) => el.child(sub // what it's doing now shares the row with its title
+      .when(!group && !shell, (el) => el.child(sub // what it's doing now shares the row with its title
         ? div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(subState(sub, this.now))
         : div().flex_none().text_size(11).text_color(loud ? t.blocked : t.dim).when(loud, (el) => el.font_semibold())
           .child(a.agent ? STATE_WORD[a.status] : a.kind)))

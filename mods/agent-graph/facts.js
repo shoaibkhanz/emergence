@@ -4,8 +4,9 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { home } from "herdr";
-import { conflictsOf, metricLine, costLabel, subState, worktreeNote, BREATH } from "./lib.js";
+import { conflictsOf, calls, metricLine, costLabel, subState, worktreeNote, BREATH } from "./lib.js";
 import { alpha } from "./marks.js";
+import { failures } from "./rows.js";
 
 const MAX_FILES = 8; // a sub-agent's edited files listed in its hover
 export const ICON = (f) => `mods/agent-graph/${f}.svg`;
@@ -36,18 +37,19 @@ export function workedBy(t, w, path, size) {
   return !o ? el.child(path) : el.tooltip(`${o.running ? "Working here" : "Worked here"}: ${o.task}\nA sub-agent of ${o.agent ?? "an agent"}\n${path}`).child(`↳ ${o.task}`);
 }
 
-// A worktree's total, cost first: "≈ $14 · ⚒ 900".
+// A worktree's total, cost first: "≈ $14, 900 calls".
 export function totalLine(t) {
-  return [costLabel(t), t.tools ? `⚒ ${t.tools}` : ""].filter(Boolean).join(" · ");
+  return [costLabel(t), t.tools ? calls(t.tools) : ""].filter(Boolean).join(", ");
 }
 
 // A card's hover: what a sub-agent touched, else its tab; then its calls and cost, and with what's under it.
 export function tip(d) {
   if (d.shellCard) return `${d.name} this agent left open: click to ${d.folded ? "open" : "fold"}`;
+  const failed = failures(d), bad = failed ? `${failed} failed step${failed > 1 ? "s" : ""}` : "";
   if (d.shell) return [d.shell.by ? `Started by its sub-agent: ${d.shell.by}` : "Started by this agent", "Click: its command and output"].join("\n");
-  const head = d.sub ? this.fileTip(d.sub, d.machine) : d.history ? `${d.name}: click to ${d.folded ? "open" : "fold"}` : d.tab;
+  const head = d.sub ? this.fileTip(d.sub, d.machine) : d.group ? `${d.name}: click to ${d.folded ? "open" : "fold"}` : d.tab;
   const own = d.m && metricLine(d.m), all = d.below && (d.below.tools || d.below.tokens) ? metricLine(d.total) : "";
-  return [head, own && `${own}${all ? " (its own)" : ""}`, all && `${d.history ? "" : "with sub-agents: "}${all}`,
+  return [head, bad, own && `${own}${all ? " (its own)" : ""}`, all && `${d.group ? "" : "with sub-agents: "}${all}`,
     d.total?.estimate && ESTIMATE, d.total?.unpriced && "+: some requests had no known price"].filter(Boolean).join("\n");
 }
 
@@ -60,7 +62,7 @@ export function fileTip(s, machine = null) {
   if (!s.edited.length) return `${subState(s, this.now)}\nNo files edited`;
   const more = s.edited.length - MAX_FILES;
   const where = worktreeNote(s.worktree, s.worktree && this.git.get(key(machine, s.worktree))?.v); // an isolated sub-agent's own worktree
-  return [subState(s, this.now), `${s.edited.length} edited${where} · ● uncommitted`, ...s.edited.slice(0, MAX_FILES).map((e) => `${e.dirty ? "●" : "  "} ${this.fileName(e)}`),
+  return [subState(s, this.now), `${s.edited.length} edited${where}, ● not committed`, ...s.edited.slice(0, MAX_FILES).map((e) => `${e.dirty ? "●" : "  "} ${this.fileName(e)}`),
     ...(more > 0 ? [`+${more} more`] : [])].join("\n");
 }
 

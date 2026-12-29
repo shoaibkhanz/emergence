@@ -21,7 +21,7 @@ import { windowSize, zoom } from "./window-fit.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
 const { key } = said, { PANEL_PAD, PANEL_Z } = map;
-const noTerminal = (d) => !!d.history || !!d.shellCard || !!d.ended || Array.isArray(d.agents); // a history or shells card, an ended agent, a worktree: Enter / a click folds it
+const noTerminal = (d) => !!d.group || !!d.ended || Array.isArray(d.agents); // a row that folds others, an ended agent, a worktree: Enter / a click folds it
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -255,7 +255,7 @@ export default class AgentGraph extends View {
   // Unfolds what hides a row: its group, its agent, its worktree.
   reveal(id) {
     const ids = [];
-    for (let p = this.up?.get(id); p; p = this.up.get(p)) if (isFolded({ id: p, history: /#~/.test(p) }, this.folds)) ids.push(p);
+    for (let p = this.up?.get(id); p; p = this.up.get(p)) if (isFolded({ id: p }, this.folds)) ids.push(p);
     if (ids.length) this.setFold(ids, false);
     this.want = id; // the next draw brings it into view
   }
