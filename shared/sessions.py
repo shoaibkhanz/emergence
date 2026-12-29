@@ -136,21 +136,22 @@ def codex_server(home: str) -> int | None:
     return pid if isinstance(pid, int) and pid > 1 else None
 
 
-def codex_served(files, home: str, cwd, since) -> list:
+def codex_served(files, home: str, cwd, since, parents=(None,)) -> list:
     """Of the files Codex's server holds open, the rollouts that can be those of a Codex started in cwd at `since` (ms),
-    oldest first. One begun before it is another's, or ended: the server keeps those open too. One forked from another of them is its side chat's.
+    oldest first. One begun before it is another's, or ended: the server keeps those open too. A fork is a side chat's:
+    left out, unless `parents` (the ids the fork's own command names) has the session it was copied from.
     shortcut: a session resumed from Codex's own list began earlier, so it isn't found; when Codex records a terminal's."""
     out = []
     for f in codex_own(files, home) if cwd and since else []:
         meta = codex_meta(f)
         try:
             at = datetime.fromisoformat(str(meta.get("timestamp")).replace("Z", "+00:00")).timestamp() * 1000
+            here = os.path.realpath(str(meta.get("cwd"))) == os.path.realpath(cwd)
         except ValueError:
             continue
-        if at >= since and os.path.realpath(str(meta.get("cwd"))) == os.path.realpath(cwd):
-            out.append((at, f, meta))
-    ids = {m.get("id") for _, _, m in out}
-    return [f for _, f, m in sorted(out, key=lambda x: x[0]) if m.get("forked_from_id") not in ids]
+        if at >= since and here and meta.get("forked_from_id") in parents:
+            out.append((at, f))
+    return [f for _, f in sorted(out)]
 
 
 def omp_session(pid: int, home: str, procs) -> tuple:

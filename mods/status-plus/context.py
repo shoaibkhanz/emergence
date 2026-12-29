@@ -426,7 +426,7 @@ def session_file(h: str, req: dict, env) -> tuple:
     if err:
         return None, None, "couldn't look up its session" if err.get("code") == "internal" else err.get("message")
     if found.get("confidence") != "exact":
-        return None, None, "its session isn't certain (newest in folder): pi names it only when started with --session"  # a guess is always the folder's newest
+        return None, None, "its session isn't certain (newest in folder)" + (": pi names it only when started with --session" if h == "pi" else "")  # a guess is always the folder's newest
     return found["session"].get("file"), found.get("owner"), None
 
 
