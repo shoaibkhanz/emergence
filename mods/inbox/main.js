@@ -5,9 +5,10 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox } from "./lib.js";
+import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, CARD_H, pastInbox } from "./lib.js";
 import { taskOf } from "./task.js"; // shared/task.js
-import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, shared, setShared, nextCommand, notify } from "herdr";
+import { questionOf } from "./question.js";
+import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, shared, setShared, nextCommand, notify, hc } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
@@ -33,7 +34,11 @@ function ago(ms) {
 const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
 const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
+const ASK_MS = 5000; // how often a waiting agent's screen is read again: it can ask a second question without a pause
+const ASK_CHARS = 100, ASK_LINE = 18, ASK_LINES = 3; // a question on a card: cut to three lines
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
+
+const askKey = (a) => `${a.address} ${a.since ?? ""}`; // since: waiting again is a new question
 
 export default class Inbox extends View {
   init(_props, cx) {
@@ -54,8 +59,36 @@ export default class Inbox extends View {
         cx.notify();
       }
     });
-    cx.timer.every(250, (cx) => { if (this.fh.is_focused() !== this.ringed && !sidebarHidden()) cx.notify(); }); // no blur event
+    this.asks = {}; // askKey -> what a waiting agent asks, or null when its screen doesn't say
+    this.reading = new Set(); // the askKeys being read
+    this.askH = {}; // address -> the height of its card with a question
+    cx.timer.every(250, (cx) => {
+      if (this.fh.is_focused() !== this.ringed && !sidebarHidden()) cx.notify(); // no blur event
+      this.readAsks(cx, false);
+    });
+    cx.timer.every(ASK_MS, (cx) => this.readAsks(cx, true));
   }
+
+  // The questions of the agents waiting on you, off their screens: kept in memory only, and read only while the cards
+  // can be seen. again: those already read too.
+  readAsks(cx, again) {
+    const blocked = (this.cards ?? []).filter((a) => a.status === "blocked");
+    if (!blocked.length || isOff() || this.sectionFolded() || sidebarHidden()) return;
+    for (const a of blocked) if (!this.reading.has(askKey(a)) && (again || !(askKey(a) in this.asks))) cx.spawn((cx) => this.readAsk(a, cx));
+  }
+
+  async readAsk(a, cx) {
+    const key = askKey(a);
+    this.reading.add(key);
+    let text = null;
+    try { const r = await hc(["read", a.address]); if (r.code === 0) text = questionOf(r.stdout); } catch {} // the card says "Needs you" either way
+    this.reading.delete(key);
+    const changed = (this.asks[key] ?? null) !== text, now = new Set((this.cards ?? []).map(askKey));
+    this.asks = { ...Object.fromEntries(Object.entries(this.asks).filter(([k]) => now.has(k))), [key]: text };
+    if (changed) cx.notify();
+  }
+
+  askOf(a) { return a.status === "blocked" ? this.asks[askKey(a)] ?? null : null; }
 
   // Folded to its heading: saved (shared sidebar.folds, written by each section's heading), and not switched off.
   sectionFolded() { return !isOff() && isFolded(shared("sidebar.folds"), "inbox"); }
@@ -70,6 +103,7 @@ export default class Inbox extends View {
   // Every way we take the keyboard here: folded, it opens first.
   takeKeys() {
     if (this.sectionFolded()) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "inbox", false));
+    this.list.scroll_to_item(this.curI ?? 0); // the cursor's card may have scrolled out of sight
     this.fh.focus();
   }
 
@@ -185,15 +219,16 @@ export default class Inbox extends View {
   }
 
   // A two-line row: the program's mark, its branch (else its folder) and Needs you or its age (Settle on
-  // hover); under it the task.
+  // hover); under it the task, then what a waiting agent asks.
   card(t, a, tab, pane, now) {
-    const over = this.hovered === a.address;
+    const over = this.hovered === a.address, ask = this.askOf(a);
     const settle = div().id(`settle-${a.address}`).h(18).px(6).gap(4).flex().flex_none().items_center().rounded(5)
       .border(1).border_color(t.border).text_size(11).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Put it away until its agent needs you again")
       .on_click((_e, cx) => { cx.stop_propagation(); run("tab.settle", { id: a.tab }); this.hovered = null; cx.notify(); })
       .child(svg("mods/workspace-chrome/check.svg").size(11)).child("Settle");
     return v_flex().id(`card-${a.address}`).px(10).py(7).gap(2).flex_none().rounded(8).cursor_pointer()
+      .when(Boolean(ask), (el) => el.bg(t.raised))
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .when(this.ringed && this.cur === a.address, (el) => el.border_1().border_color(t.accent))
@@ -203,9 +238,18 @@ export default class Inbox extends View {
         .child(this.mark(t, a.program, 14))
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(pane?.branch || pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name))
         .child(a.status === "blocked"
-          ? div().flex_none().text_size(11).font_medium().text_color(t.blocked).child("Needs you")
+          ? h_flex().h(18).px(7).flex_none().items_center().rounded(9).bg(t.blocked).text_size(11).font_medium().text_color(t.background).child("Needs you")
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
-      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(taskOf(a, tab, shared("tabs.auto"))));
+      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(taskOf(a, tab, shared("tabs.auto"))))
+      .when(Boolean(ask), (el) => el.child(div().id(`ask-${a.address}`).ml(20).mt(4).max_h(ASK_LINE * ASK_LINES).overflow_hidden()
+        .line_height(`${ASK_LINE}px`).text_size(13).text_color(t.foreground).tooltip(ask)
+        .child(ask.length > ASK_CHARS ? `${ask.slice(0, ASK_CHARS).trimEnd()}…` : ask)));
+  }
+
+  // A card's height, once laid out: a plain one stands for all of them, one with a question only for itself.
+  sizeCard(a, plain, h, cx) {
+    if (this.askOf(a)) { if (h !== this.askH[a.address]) { this.askH = { ...this.askH, [a.address]: h }; cx.notify(); } }
+    else if (plain && h !== this.cardH) { this.cardH = h; cx.notify(); }
   }
 
   // A quiet row at the foot: the Settled shelf's header.
@@ -246,8 +290,10 @@ export default class Inbox extends View {
       return this.measured(root.id("inbox-off"));
     }
     const folded = this.sectionFolded();
-    // Header, the list's content (cards are alike: one is measured), the feet and the open shelf.
-    this.fitSpaces(cx, folded ? HEADER_H : inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
+    // Header, the list's content (plain cards are alike: one is measured), the feet and the open shelf.
+    const cardH = this.cardH ?? CARD_H, asking = cards.filter((a) => this.askOf(a)), plain = cards.find((a) => !this.askOf(a));
+    const extra = asking.reduce((sum, a) => sum + (this.askH[a.address] ?? cardH + 4 + ASK_LINE * 2) - cardH, 0); // two lines until it's measured
+    this.fitSpaces(cx, folded ? HEADER_H : inboxHeight({ cards: cards.length, cardH, extra, settled: settled.length, shelf: this.shelf }));
     const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = needYou(tabbed, terminals());
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
     const section = this.measured(root.id("inbox")) // the id: on_size_change needs one
@@ -264,8 +310,8 @@ export default class Inbox extends View {
       .child(div().relative().flex_1().min_h(0).child(v_flex().id("inbox-list").size_full().px(6).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scroll().track_scroll(this.list)
         .when(cards.length === 0, (el) => el.child(h_flex().h(EMPTY_H).flex_none().px(10).gap(8).items_center().text_size(12).text_color(t.dim)
           .child(svg("mods/workspace-chrome/circle-check.svg").size(14).flex_none()).child("All caught up")))
-        .children(cards.map((a, n) => this.card(t, a, tabs.get(a.tab), pane.get(a.pane), now)
-          .when(n === 0, (el) => el.on_size_change((size, cx) => { const h = Math.round(size.height / zoom()); if (h !== this.cardH) { this.cardH = h; cx.notify(); } })))))
+        .children(cards.map((a) => this.card(t, a, tabs.get(a.tab), pane.get(a.pane), now)
+          .when(a === plain || Boolean(this.askOf(a)), (el) => el.on_size_change((size, cx) => this.sizeCard(a, a === plain, Math.round(size.height / zoom()), cx))))))
         .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("inbox-list").absolute().inset_0()))) // thin, as Spaces'
       .when(settled.length > 0, (el) => el
         .child(this.foot(t, "inbox-settled", svg("mods/workspace-chrome/archive.svg").size(12), "Settled", settled.length,
