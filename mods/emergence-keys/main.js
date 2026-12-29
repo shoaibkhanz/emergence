@@ -95,13 +95,13 @@ export default class EmergenceKeys extends View {
     return v_flex().id("emergence-keys").on_key_down((e, cx) => this.key(e, ids, cx))
       .w(box.width).h(box.height).p(PAD).gap(16).rounded(14).bg(t.popover).text_size(12)
       .child(h_flex().flex_none().gap(12).items_center()
-        .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child("Keys"))
+        .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child("Emergence keys"))
         .child(Input.new(this.input).w(240).h(32).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(13).text_color(t.foreground))
         .child(div().flex_1())
         .child(this.dialog.escChip(t)))
       .child(h_flex().flex_none().flex_wrap().p(2).rounded(8).bg(t.raised).children([...all, { id: "all", name: "All keys" }].map((l) => {
         const on = this.filter.trim() ? l.id === "all" : l.id === this.layer;
-        return div().id(`ek-seg-${l.id}`).h(24).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).border_1()
+        return div().id(`ek-seg-${l.id}`).h(24).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12).border_1()
           .border_color(on ? t.border : t.raised).when(on, (el) => el.bg(t.background)).text_color(on ? t.foreground : t.muted)
           .hover((s) => s.text_color(t.foreground))
           .on_click((_e, cx) => { this.layer = l.id; this.filter = ""; this.input.set_value(""); cx.notify(); }).child(l.name);

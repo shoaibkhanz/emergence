@@ -70,7 +70,7 @@ export default class EmergenceSettings extends View {
         .child(step(1, "›", at < r.options.length - 1));
     }
     return h_flex().flex_none().p(2).rounded(8).bg(t.raised)
-      .children(r.options.map((o) => div().id(`es-c-${r.id}-${o.value}`).h(24).px(10).flex().items_center().rounded(6).text_size(12.5).border_1()
+      .children(r.options.map((o) => div().id(`es-c-${r.id}-${o.value}`).h(24).px(10).flex().items_center().rounded(6).text_size(12).border_1()
         .cursor_pointer().map((el) => o.value === r.value ? el.bg(t.background).border_color(t.border).text_color(t.foreground) : el.border_color(t.raised).text_color(t.muted))
         .hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.cursor = r.id; this.apply(o.writes); cx.notify(); }).child(o.label)));

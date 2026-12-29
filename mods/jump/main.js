@@ -514,7 +514,7 @@ export default class Jump extends View {
     const end = (x) => h_flex().flex_none().min_w(STATE_W).justify_end().when(Boolean(x), (y) => y.child(x));
     const line = (r, on, icon, name, where, right) => shell(r, on).child(lead(icon))
       .child(div().w(titleW(r)).flex_none().truncate().text_size(13).text_color(r.dim ? t.dim : t.foreground).when(Boolean(r.here), (x) => x.font_semibold()).child(clean(name)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(clean([...new Set(where.filter(Boolean))].join(", "))))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(clean([...new Set(where.filter(Boolean))].join(", "))))
       .child(end(right));
     // A name with its matched letters bright; the last run truncates.
     const litName = (r, text, lit, plain) => h_flex().w(titleW(r)).flex_none().overflow_hidden().text_size(13)
@@ -525,11 +525,11 @@ export default class Jump extends View {
       if (r.kind === "label") return heading(r.text);
       if (r.kind === "commit") return shell(r, on).child(lead(svg("mods/pr-review/git-commit.svg").size(16).text_color(t.muted)))
         .child(litName(r, r.subject, r.lit, false))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(clean(r.author)))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(clean(r.author)))
         .child(end(dim(past(ago(Date.parse(r.at))))));
       if (r.kind === "drawing") return shell(r, on).child(lead(svg("mods/tabs-plus/excalidraw.svg").size(16).text_color(t.muted)))
         .child(litName(r, r.title, r.lit, !r.lit.length))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(r.found ? `“${clean(r.found)}”` : "")) // found by the words inside
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(r.found ? `“${clean(r.found)}”` : "")) // found by the words inside
         .child(end(r.modified > 0 ? dim(past(ago(r.modified))) : null));
       if (r.kind === "repo") return line(r, false, null, r.repo, [r.machine, "not open"], null);
       if (r.kind === "more") return line(r, on, null, `${r.count} worktrees not open`, [], on ? dim("↵ show them") : null);
@@ -547,7 +547,7 @@ export default class Jump extends View {
     const stop = (_e, cx) => cx.stop_propagation();
     const segments = h_flex().flex_none().p(2).rounded(8).bg(t.raised).children([[null, "All"], ...SOURCES.map((x) => [x.key, x.label[0].toUpperCase() + x.label.slice(1)])].map(([key, label]) => {
       const on = query.source === key;
-      return div().id(`jump-scope-${key ?? "all"}`).h(24).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).border_1()
+      return div().id(`jump-scope-${key ?? "all"}`).h(24).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12).border_1()
         .border_color(on ? t.border : t.raised).when(on, (x) => x.bg(t.background)).text_color(on ? t.foreground : t.muted)
         .hover((h) => h.text_color(t.foreground)).when(Boolean(key), (x) => x.tooltip(`Or type ${key}: before your words`))
         .on_mouse_down("left", stop).on_click((_e, cx) => this.scope(key, cx)).child(label);
@@ -610,7 +610,7 @@ export default class Jump extends View {
         .when(Boolean(real), (y) => y.child(image(real.file).w(fit.width).h(fit.height).flex_none()))
         .when(!real && Boolean(p?.image), (y) => y.child(image(p.image).w(SKETCH_W).h(SKETCH_H).flex_none()))
         .child(div().flex_none().text_size(16).font_semibold().text_color(t.foreground).child(clean(p?.title)))
-        .children((p?.lines ?? []).map((line) => div().flex_none().text_size(12.5).text_color(t.muted).truncate().child(clean(line))))
+        .children((p?.lines ?? []).map((line) => div().flex_none().text_size(12).text_color(t.muted).truncate().child(clean(line))))
         .when(Boolean(got?.ask), (y) => y.child(this.question(t, w, got.ask)))
         .when(Boolean(got?.tail.length), (y) => y.child(v_flex().flex_none().mt(10).text_size(12).text_color(t.muted).font_family("Geist Mono")
           .children(got.tail.map((line) => div().flex_none().min_h(18).truncate().child(line))))))
