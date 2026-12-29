@@ -76,8 +76,8 @@ export function controls(view, t) {
 
 function header(view, t) {
   const ui = uiColors(t), { drawings, name, exporter } = controls(view, t), narrow = panelWidth(view) < NARROW;
-  const full = view.status === "ready" && view.file && button(ui, "big", "Full size: open this drawing big, in a window (Esc closes it)", () => openWindow(view.file)).child("\u2922");
-  const close = view.panelCopy && button(ui, "close-panel", "Close", () => run("layout.hide", { id: "panel" })).child("\u2715");
+  const full = view.status === "ready" && view.file && button(ui, "big", "Full size: open this drawing big, in a window (Esc closes it)", () => openWindow(view.file)).child(svg("mods/pr-review/maximize-2.svg").size(14).flex_none().text_color(ui.foreground));
+  const close = view.panelCopy && button(ui, "close-panel", "Close", () => run("layout.hide", { id: "panel" })).child(svg("mods/pr-review/x.svg").size(14).flex_none().text_color(ui.foreground));
   const title = div().flex_none().text_size(15).font_weight(600).child("Excalidraw");
   const row = () => div().w_full().h(30).flex().items_center().gap(8);
   const top = row().child(title).when(!narrow, (el) => el.child(drawings).child(name)).when(narrow, (el) => el.child(div().flex_1()))
@@ -127,7 +127,7 @@ export function addedMarks(view, t) {
       .rounded(e.type === "ellipse" ? Math.min(w, h) / 2 : 14).border(2).border_dashed().border_color(t.accent);
   });
   const card = div().absolute().top(narrow ? 52 : 8).left(0).w_full().flex().justify_center().child(
-    div().flex().items_center().gap(12).pl(12).p(3).rounded(9).border(1).border_color(ui.border).bg(ui.surface).text_color(ui.foreground).text_size(12)
+    div().flex().items_center().gap(12).p(3).pl(12).rounded(9).border(1).border_color(ui.border).bg(ui.surface).text_color(ui.foreground).text_size(12)
       .child(addedText(els.length))
       .child(button(ui, "got-it", "Remove the outlines", (cx) => { view.fresh = []; view.seenDue = true; cx.notify(); }).border(1).border_color(ui.border).child("Got it")));
   return [...outlines, card];
