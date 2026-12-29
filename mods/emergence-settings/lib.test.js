@@ -77,7 +77,7 @@ test("background: its own section once Agents offers history; seven styles, spar
   expect(r.options.map((o) => o.label)).toEqual(["None", "Sparse dots", "Gravity", "Fading dots", "Isometric dots", "Graph paper", "Topographic"]);
   expect(r.options[2].writes).toEqual([["agent-graph.pattern", "gravity"]]);
   expect(row(sections(of({ "agent-graph.historyOffered": true, "agent-graph.pattern": "dots" }), null), "agents.pattern").value).toBe("sparse");
-  expect(row(sections(of({ "agent-graph.historyOffered": true }), null), "agents.dots").name).toBe("Background strength");
+  expect(row(sections(of({ "agent-graph.historyOffered": true }), null), "agents.dots").name).toBe("Strength");
   const { PATTERNS } = await import("../agent-graph/lib.js");
   expect(r.options.map((o) => o.value)).toEqual(Object.keys(PATTERNS));
 });

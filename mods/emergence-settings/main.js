@@ -8,6 +8,7 @@ import { theme, shared, setShared, knownAgents, run } from "herdr";
 import { sections, toggles, choose } from "./lib.js";
 import { holdKeyboard, DIALOG } from "./dialog.js";
 import { fitWindow } from "./window-fit.js";
+import { swatches, slider } from "./looks.js";
 
 const ROW = 46; // the least a row takes; an about wraps and makes it taller
 const WINDOW = { width: 820, height: 620 }, SHARE = { width: 0.94, height: 0.9 }, NAV_W = 172;
@@ -53,31 +54,21 @@ export default class EmergenceSettings extends View {
       .child(div().w(14).h(14).rounded(7).bg(r.on ? t.accent_foreground : t.muted));
   }
 
-  // A choice: segments, the chosen one lifted. Past five options, a stepper: ‹ the chosen one ›, stopping at the
-  // ends like ←/→.
+  // A choice: segments, the chosen one lifted, or a slider (looks.js).
   choice(t, r) {
-    if (r.options.length > 5) {
-      const at = r.options.findIndex((o) => o.value === r.value);
-      // One control, arrows included; the count says where you are in the list.
-      const step = (dir, glyph, on) => div().id(`es-s-${r.id}-${dir}`).w(26).h(24).flex().items_center().justify_center().rounded(6).text_size(14)
-        .map((el) => on ? el.cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground).bg(t.hover)) : el.text_color(t.dim))
-        .on_click((_e, cx) => { if (!on) return; this.cursor = r.id; this.apply(choose(r, dir)); cx.notify(); }).child(glyph);
-      return h_flex().flex_none().p(2).items_center().rounded(8).bg(t.background).border_1().border_color(t.input)
-        .child(step(-1, "‹", at > 0))
-        .child(h_flex().w(132).h(24).gap(6).items_center().justify_center().text_size(12)
-          .child(div().text_color(t.foreground).child(r.options[at]?.label ?? ""))
-          .child(div().text_color(t.dim).child(`${at + 1}/${r.options.length}`)))
-        .child(step(1, "›", at < r.options.length - 1));
-    }
+    if (r.look === "slider") return slider(t, r, (o, cx) => this.pick(r, o, cx));
     return h_flex().flex_none().p(2).rounded(8).bg(t.raised)
       .children(r.options.map((o) => div().id(`es-c-${r.id}-${o.value}`).h(24).px(10).flex().items_center().rounded(6).text_size(12).border_1()
         .cursor_pointer().map((el) => o.value === r.value ? el.bg(t.background).border_color(t.border).text_color(t.foreground) : el.border_color(t.raised).text_color(t.muted))
         .hover((s) => s.text_color(t.foreground))
-        .on_click((_e, cx) => { this.cursor = r.id; this.apply(o.writes); cx.notify(); }).child(o.label)));
+        .on_click((_e, cx) => this.pick(r, o, cx)).child(o.label)));
   }
+
+  pick(r, o, cx) { this.cursor = r.id; this.apply(o.writes); cx.notify(); }
 
   row(t, r, last) {
     const acts = r.writes || r.options;
+    if (r.look === "swatches") return v_flex().id(`es-${r.id}`).w_full().flex_none().rounded(8).when(r.id === this.cursor, (el) => el.bg(t.hover)).child(swatches(t, r, (o, cx) => this.pick(r, o, cx)));
     return h_flex().id(`es-${r.id}`).w_full().min_h(ROW).py(7).px(8).flex_none().gap(20).items_center().rounded(8)
       .when(!last, (el) => el.border_b_1().border_color(t.border)).when(r.id === this.cursor, (el) => el.bg(t.hover))
       .child(v_flex().flex_1().min_w(0).gap(1)

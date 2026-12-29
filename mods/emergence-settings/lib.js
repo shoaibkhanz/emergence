@@ -39,20 +39,20 @@ const historyRow = (get) => choice(get, "agent-graph.history", "agents.history",
   "After that they leave the Agents panel (a week at most). Their logs stay.", HISTORY, 7);
 
 // What's drawn behind the Agents graph and the Excalidraw canvas: agent-graph lib PATTERNS, by name (a test keeps the
-// two lists equal). agent-graph and excalidraw read agent-graph.pattern. More than a few options show as a ‹ name › stepper.
+// two lists equal). agent-graph and excalidraw read agent-graph.pattern.
 export const PATTERN = [["none", "None"], ["sparse", "Sparse dots"], ["gravity", "Gravity"], ["fade", "Fading dots"],
   ["iso", "Isometric dots"], ["graph", "Graph paper"], ["topo", "Topographic"]];
-const patternRow = (get) => choice(get, "agent-graph.pattern", "agents.pattern", "Background",
-  null, PATTERN, "sparse");
+const patternRow = (get) => ({ ...choice(get, "agent-graph.pattern", "agents.pattern", "Background",
+  null, PATTERN, "sparse"), look: "swatches" }); // looks.js draws it as pictures, the two below as sliders
 
 // Grain and Background strength, off to 25%. Both the Agents graph and the Excalidraw canvas read agent-graph.filmGrain
 // (the film grain under their background) and agent-graph.dots (how strongly the background shows).
 const PERCENTS = [0, 5, 10, 15, 20, 25].map((p) => [p, p ? `${p}%` : "Off"]);
-const grainRow = (get) => choice(get, "agent-graph.filmGrain", "agents.grain", "Grain",
-  "Fine film grain.", PERCENTS, 10);
+const grainRow = (get) => ({ ...choice(get, "agent-graph.filmGrain", "agents.grain", "Grain",
+  "Fine film grain.", PERCENTS, 10), look: "slider" });
 export const DOTS_DEFAULT = 25;
-const dotsRow = (get) => choice(get, "agent-graph.dots", "agents.dots", "Background strength",
-  "How strongly the background shows.", PERCENTS, DOTS_DEFAULT);
+const dotsRow = (get) => ({ ...choice(get, "agent-graph.dots", "agents.dots", "Strength",
+  "How strongly the pattern shows.", PERCENTS, DOTS_DEFAULT), look: "slider" });
 
 // The sizes the person dragged sidebar sections to (shared sidebar.sized, kept by mods/inbox): off puts every
 // section back to fitting its content. Nothing dragged: a note, no switch.
