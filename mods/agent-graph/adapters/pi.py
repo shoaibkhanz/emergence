@@ -17,7 +17,7 @@ import sys
 
 from adapters.omp import count_omp, omp_events, parse_omp
 from sessions import pi_folder, session_flag, under
-from transcripts import RECENT, STALE, Cache, Dirty, edited, Env, error, Harness, metrics, mtime_ms, _parts, read, subagent
+from transcripts import RECENT, STALE, Cache, Dirty, details_rows, edited, Env, error, Harness, metrics, mtime_ms, _parts, read, subagent, times
 
 RUN = re.compile(r"^[\w-]+$")  # a runId: one folder name
 SLACK = 2000  # ms: a session file is created just after its pi starts; mtimes are whole seconds on some disks
@@ -178,7 +178,7 @@ def parse_fork(o: dict, st: dict, at: int) -> None:
             if o.get("type") == "model_change" and isinstance(o.get("modelId"), str):
                 st["model"] = o["modelId"]
             return
-        st["own"] = True
+        st["own"], st["first"] = True, at
     parse_sub(o, st, at)
 
 
@@ -189,7 +189,7 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
         return {**out, "unsure": True} if a.get("shared") else out  # unsure: not an answer that it has ended
     top = a.get("top")
     st = read(session, cache, parse_pi, mtime_ms(session), tail=True)
-    out = {**out, "session": session, "edited": edited(_own(st, env.home), top, dirty, env.now - RECENT), **metrics(st, "recorded")}
+    out = {**out, "session": session, "edited": edited(_own(st, env.home), top, dirty, env.now - RECENT), **metrics(st, "recorded"), **times(st, env.now)}
     for sid, run_id, index, log, forked in _runs(session):
         try:
             mt = mtime_ms(log)
@@ -217,4 +217,4 @@ def locate(req: dict, sid: str, env: Env) -> dict:
 
 KINDS = {"read": "read", "edit": "edit", "write": "edit", "bash": "run", "grep": "search", "find": "search",
          "ls": "search", "subagent": "agent"}
-HARNESS = Harness(scan, locate, parse_pi, pi_events, "Its transcript is gone.", KINDS)
+HARNESS = Harness(scan, locate, parse_pi, pi_events, "Its transcript is gone.", KINDS, None, lambda o, _call: details_rows(o))

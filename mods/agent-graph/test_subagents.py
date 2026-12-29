@@ -584,6 +584,52 @@ class DetailTest(Base):
         self.assertEqual(sa.detail({**self.req(), "id": "a/b"}, env(self.home, procs))["error"]["code"], "bad-request")  # claude ids are flat
         self.assertEqual(sa.step({**self.req(), "call": "u3"}, env(self.home, procs))["step"]["output"], None)  # still running
 
+    def test_the_failed_steps_open_in_one_read(self):
+        e = env(self.home, self.steps_log())
+        out = sa.step({**self.req(), "calls": ["u2", "u3", "nope"]}, e)["steps"]
+        self.assertEqual({k: (v["input"], v["ok"]) for k, v in out.items()}, {"u2": ("SECRET_CMD pytest -x", False), "u3": (json.dumps({"pattern": "def a", "path": self.wt}), None)})
+        self.assertEqual(sa.step({**self.req(), "calls": ["u2", 7]}, e)["error"]["code"], "bad-request")
+        self.assertEqual(sa.step({**self.req(), "calls": []}, e)["error"]["code"], "bad-request")
+
+    def test_the_last_thing_said_stays_known_while_it_works_on(self):
+        procs = self.claude()
+        jsonl(os.path.join(self.subs, "agent-a1.jsonl"), [
+            {"type": "user", "timestamp": iso(NOW - 3 * MIN), "message": {"content": "Run the suite"}},
+            {"type": "assistant", "timestamp": iso(NOW - 2 * MIN), "message": {"content": [{"type": "text", "text": "Looking."}]}},
+            use(NOW - MIN, "b1", "Read", {"file_path": "/w/a.py"}),
+        ])
+        jsonl(os.path.join(self.subs, "agent-a2.jsonl"), [{"type": "user", "timestamp": iso(NOW), "message": {"content": "Look"}}])
+        d = sa.detail(self.req(), env(self.home, procs))["detail"]
+        self.assertEqual((d["result"], d["said"]["at"]), (None, NOW - MIN))  # use() says something beside its call
+        self.assertIsNone(sa.detail(self.req("a2"), env(self.home, procs))["detail"]["said"])
+
+    def test_an_opened_edit_shows_the_lines_it_changed_and_a_read_the_files_own_lines(self):
+        procs = self.claude()
+        read = result(NOW, "u2")
+        read["message"]["content"][0]["content"] = "    7\tdef a():\n    8\t    return 1"
+        patch = {"structuredPatch": [{"oldStart": 4, "newStart": 4, "oldLines": 2, "newLines": 2, "lines": [" a", "-b", "+c", "\\ No newline at end of file"]}]}
+        jsonl(os.path.join(self.subs, "agent-a1.jsonl"), [
+            use(NOW, "u1", "Edit", {"file_path": "/w/a.py"}), result(NOW, "u1", patch),
+            use(NOW, "u2", "Read", {"file_path": "/w/a.py", "offset": 7}), read,
+            use(NOW, "u3", "Write", {"file_path": "/w/b.py"}), result(NOW, "u3", {"type": "create", "content": "x\ny\n", "structuredPatch": []}),
+        ])
+        out = sa.step({**self.req(), "calls": ["u1", "u2", "u3"]}, env(self.home, procs))["steps"]
+        self.assertEqual(out["u1"]["diff"], [[" ", 4, "a"], ["-", 5, "b"], ["+", 5, "c"]])
+        self.assertEqual(out["u2"]["code"], {"from": 7, "text": "def a():\n    return 1"})
+        self.assertEqual(out["u3"]["diff"], [["+", 1, "x"], ["+", 2, "y"]])
+        self.assertIsNone(sa.step_code("1|a\n…\n9|b", {}))  # parts left out: no line numbers it could be trusted with
+        self.assertEqual(sa.step_code("plain", {"offset": 3}), {"from": 3, "text": "plain"})  # pi's: from the call's offset
+
+    def test_omp_pi_and_codex_edits_show_their_lines_too(self):
+        o = {"message": {"details": {"diff": " 98| a\n-99| b\n+99| c\n…\n+4 x"}}}
+        self.assertEqual(tr.details_rows(o), [[" ", 98, " a"], ["-", 99, " b"], ["+", 99, " c"], ["+", 4, "x"]])
+        self.assertEqual(tr.details_rows({"message": {"details": {"diff": 7}}}), [])
+        rows = sa.HARNESSES["codex"].diff
+        change = lambda **ch: {"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "FileChange", "id": "e1", "changes": {"/w/z": {"type": "add", "content": "q"}, "/w/a": ch}}}}
+        self.assertEqual(rows(change(type="update", unified_diff="@@ -3,2 +3,2 @@\n a\n-b\n+c\n"), "e1#1"), [[" ", 3, "a"], ["-", 4, "b"], ["+", 4, "c"]])
+        self.assertEqual(rows(change(type="delete", content="x\ny\n"), "e1#1"), [["-", 1, "x"], ["-", 2, "y"]])
+        self.assertEqual(rows(change(type="update"), "e1"), [["+", 1, "q"]])
+
     def test_bash_target_is_its_program(self):
         self.assertEqual(sa.bash_target("git -C /x status --short"), "git")  # -C isn't a subcommand
         self.assertEqual(sa.bash_target("cd /w && bun test lib.test.js"), "bun test")  # a leading cd is where, not what
@@ -765,6 +811,34 @@ class HarnessTest(Base):
         self.assertEqual(code(harness="claude", id="a1"), "no-session")
         self.assertEqual(code(harness="omp", id="A/B"), "no-session")
         self.assertEqual(code(harness="claude", session="S-ended", id="a1"), "gone")
+
+
+class TimesTest(Base):
+    """What the panel draws an agent's time from: when it began, the stretches it wrote in, and what failed."""
+
+    def test_stretches_split_at_a_long_silence_and_are_bounded(self):
+        st = tr.blank()
+        for m in (100, 98, 95, 60, 59, 97):  # minutes ago; the last is out of order
+            tr._span(st, NOW - m * MIN)
+        self.assertEqual(st["spans"], [[NOW - 100 * MIN, NOW - 95 * MIN], [NOW - 60 * MIN, NOW - 59 * MIN]])
+        for i in range(200):
+            tr._span(st, NOW + i * 10 * MIN)
+        self.assertEqual(len(st["spans"]), 60)
+
+    def test_a_scan_says_when_each_began_and_how_many_steps_failed(self):
+        procs = ClaudeTest.claude(self)
+        fail = result(NOW - 4 * MIN, "u1")
+        fail["message"]["content"][0]["is_error"] = True
+        jsonl(os.path.join(self.proj, "S1.jsonl"), [
+            {**use(NOW - 13 * 60 * MIN, "p0", "Bash", {"command": "ls"}), "sessionId": "S1"},
+            {**use(NOW - 40 * MIN, "p1", "Bash", {"command": "ls"}), "sessionId": "S1"}, {**use(NOW - 38 * MIN, "p2", "Bash", {"command": "ls"}), "sessionId": "S1"}])
+        jsonl(os.path.join(self.subs, "agent-a1.jsonl"), [
+            {"type": "user", "timestamp": iso(NOW - 5 * MIN), "message": {"content": "Fix it"}},
+            use(NOW - 5 * MIN, "u1", "Bash", {"command": "x"}), fail, fail, use(NOW - 3 * MIN, "u2", "Bash", {"command": "y"}), result(NOW - 3 * MIN, "u2")])
+        for _ in range(2):  # and the same from its cache
+            a = sa.scan([{"address": "t1", "pid": 100, "harness": "claude", "top": self.wt}], env(self.home, procs))["agents"]["t1"]
+            self.assertEqual((a["startedAt"], a["active"]), (NOW - 13 * 60 * MIN, [[minute(NOW - 40 * MIN), minute(NOW - 38 * MIN)]]))
+            self.assertEqual([(x["startedAt"], x["failed"]) for x in a["subagents"]], [(NOW - 5 * MIN, 1)])
 
 
 class PriceTest(unittest.TestCase):
@@ -1241,6 +1315,7 @@ class PiTest(Base):
         path = self.session()
         agents, e = self.scan([self.req()])
         a = agents["t1"]
+        self.assertEqual((a["startedAt"], a["active"][-1][1]), (NOW - 20 * MIN, minute(NOW - 2 * MIN)))
         self.assertEqual(a["session"], path)
         self.assertEqual((a["tools"], a["cost"], a["costKind"]), (3, 0.25, "recorded"))
         self.assertEqual([x["rel"] for x in a["edited"]], ["hello.py"])
@@ -1508,6 +1583,7 @@ class CodexTest(CodexBase):
         a = sa.scan([self.req()], self.env())["agents"]["t1"]
         self.assertNotIn("error", a)
         self.assertEqual(a["tokens"], 5000)
+        self.assertEqual(a["startedAt"], NOW - 30 * MIN)
 
     def test_a_forked_sub_agents_details_and_steps_are_its_own(self):
         self.session()

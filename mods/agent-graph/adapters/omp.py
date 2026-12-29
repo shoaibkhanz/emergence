@@ -11,8 +11,8 @@ from urllib.request import pathname2url
 
 from sessions import omp_session, under
 from transcripts import (
-    output_at, output_tail, RECENT, RUN_LABEL, STALE, _abs, Dirty, edited, Env, error, first_line, Harness, metrics, mtime_ms, _parts, _pend,
-    read, subagent, _text,
+    details_rows, output_at, output_tail, RECENT, RUN_LABEL, STALE, _abs, Dirty, edited, Env, error, first_line, Harness, metrics, mtime_ms, _parts, _pend,
+    read, subagent, _text, times,
 )
 
 EDIT_HEAD = re.compile(r"^\[(.+?)#\w+\]")  # omp's edit input starts with [<path>#<hash>]
@@ -81,6 +81,7 @@ def parse_omp(o: dict, st: dict, at: int) -> None:
                 _pend(st, p.get("id"), omp_label(name, args, p.get("intent") or args.get("i")))
         elif m.get("role") == "toolResult":
             st["pending"].pop(m.get("toolCallId"), None)
+            st["n"]["failed"] += bool(m.get("isError"))
             d = m.get("details") if isinstance(m.get("details"), dict) else {}
             path = _abs(d.get("path"), st.get("cwd")) if m.get("toolName") in ("edit", "write") else None
             if path:
@@ -207,7 +208,7 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
     top = a.get("top")
     st = read(session, cache, parse_omp, mtime_ms(session), tail=True)
     out = {**out, "session": session, "edited": edited(st, top, dirty, env.now - RECENT), **metrics(st, "recorded"),
-           "shells": _shells(session, env) if a.get("pid") else []}
+           **times(st, env.now), "shells": _shells(session, env) if a.get("pid") else []}
     root = session[:-6]
     for d, _, files in os.walk(root):
         for name in files:
@@ -239,4 +240,5 @@ def locate(req: dict, sid: str, env: Env) -> dict:
 
 KINDS = {"read": "read", "edit": "edit", "write": "edit", "bash": "run", "grep": "search", "glob": "search",
          "find": "search", "ls": "search", "fetch": "web", "task": "agent"}
-HARNESS = Harness(scan, locate, parse_omp, omp_events, "Its transcript is gone.", KINDS, shell_detail)
+HARNESS = Harness(scan, locate, parse_omp, omp_events, "Its transcript is gone.", KINDS, shell_detail,
+                  lambda o, _call: details_rows(o))

@@ -682,7 +682,7 @@ test("historyHint: the history setting explains a session or transcript gone, no
 
 test("the details protocol: every field detail.js reads is in subagents.py's answer (fixtures/detail.json)", () => {
   const d = protocol.detail;
-  for (const k of ["title", "type", "model", "running", "startedAt", "endedAt", "task", "result", "worktree", "steps", "read", "edited", "tools", "tokens", "cost", "costKind"])
+  for (const k of ["title", "type", "model", "running", "startedAt", "endedAt", "task", "result", "said", "worktree", "steps", "read", "edited", "tools", "tokens", "cost", "costKind"])
     expect(d).toHaveProperty(k);
   for (const k of ["call", "at", "tool", "kind", "label", "bare", "target", "ok", "ms"]) expect(d.steps[0]).toHaveProperty(k);
   expect(Object.keys(d.read[0]).sort()).toEqual(["path", "rel"]);

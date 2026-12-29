@@ -12,7 +12,7 @@ from functools import partial
 from sessions import CLAUDE_ID, claude_owner
 from transcripts import (
     output_at, output_tail, RECENT, RUN_LABEL, STALE, _abs, bash_target, Dirty, edited, Env, error, first_line, Harness, load, metrics, mtime_ms, _parts,
-    _pend, PENDING, read, subagent, _text,
+    patch_rows, _pend, PENDING, read, subagent, _text, times,
 )
 
 CLAUDE_EDITS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
@@ -143,6 +143,7 @@ def parse_claude(o: dict, st: dict, at: int, own: str | None = None) -> None:
                         progs.pop(next(iter(progs)))
         elif kind == "user" and p.get("type") == "tool_result":
             label = st["pending"].pop(p.get("tool_use_id"), None)
+            st["n"]["failed"] += bool(label is not None and p.get("is_error"))  # no label: a repeated line, counted already
             _background(st, o, st.get("progs", {}).pop(p.get("tool_use_id"), None) or label)
     diff = o.get("toolUseResult", {}).get("bashEditDiff") if isinstance(o.get("toolUseResult"), dict) else None
     if isinstance(diff, dict):
@@ -268,6 +269,16 @@ def claude_events(o: dict) -> list:
     return out
 
 
+def claude_rows(o: dict, _call: str) -> list:
+    r = o.get("toolUseResult") if isinstance(o.get("toolUseResult"), dict) else {}
+    hunks = [h for h in r.get("structuredPatch") or [] if isinstance(h, dict) and isinstance(h.get("lines"), list)]
+    if hunks:
+        return [row for h in hunks for row in patch_rows(h.get("oldStart") or 1, h.get("newStart") or 1, [x for x in h["lines"] if isinstance(x, str)])]
+    if r.get("type") == "create" and isinstance(r.get("content"), str):
+        return patch_rows(0, 1, ["+" + x for x in r["content"].rstrip("\n").split("\n")])
+    return []
+
+
 def approved_key(env: Env, pid: int) -> bool:
     """Is this Claude Code billed to an API key? It uses ANTHROPIC_API_KEY from its environment only once the person
     approved it (~/.claude.json keeps the last 20 characters of approved keys). Only the answer leaves here: the key is
@@ -315,7 +326,7 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
     out["session"] = sid  # remembered by the graph, to read it after the agent ends
     for log in glob.glob(os.path.join(env.home, ".claude", "projects", "*", f"{sid}.jsonl"))[:1]:
         st = read(log, cache, partial(parse_claude, own=sid), mtime_ms(log), tail=True)
-        out = {**out, "edited": edited(st, top, dirty, env.now - RECENT), **metrics(st, kind)}
+        out = {**out, "edited": edited(st, top, dirty, env.now - RECENT), **metrics(st, kind), **times(st, env.now)}
         named.update({t: {**v, "by": None, "byDone": False} for t, v in st.get("bg", {}).items()})
     for log in glob.glob(os.path.join(env.home, ".claude", "projects", "*", sid, "subagents", "agent-*.jsonl")):
         try:
@@ -355,4 +366,4 @@ def locate(req: dict, sid: str, env: Env) -> dict:
 KINDS = {"read": "read", "edit": "edit", "multiedit": "edit", "write": "edit", "notebookedit": "edit", "bash": "run",
          "grep": "search", "glob": "search", "ls": "search", "task": "agent", "agent": "agent"}
 HARNESS = Harness(scan, locate, parse_claude, claude_events, "Its transcript is gone: Claude Code keeps them about 30 days.", KINDS,
-                  shell_detail)
+                  shell_detail, claude_rows)
