@@ -336,9 +336,9 @@ class ScanTest(unittest.TestCase):
         """Not the calls that failed, nor an --amend of a commit already counted (a sub-agent's too)."""
         c = lambda t, ok=True, amend=False: {"t": t, "s": "x", "dir": "/w", "ok": ok, "amend": amend}
         rec = lambda *log, **more: {"commits": len(log), "start": 1, "commitLog": list(log), **more}
-        self.assertEqual(scan.commits_made([rec(c(1), c(2, ok=False), c(3, amend=True), c(4, ok=None))]), 2)
-        self.assertEqual(scan.commits_made([rec(c(5, amend=True)), rec(c(4))]), 1)  # the session amends its sub-agent's
-        self.assertEqual(scan.commits_made([{"commits": 7, "start": 1}, rec(c(1))]), 8)  # an old log, gone since: all that's known
+        self.assertEqual(scan.commits_made([rec(c(1), c(2, ok=False), c(3, amend=True), c(4, ok=None))]), [1, 4])
+        self.assertEqual(scan.commits_made([rec(c(5, amend=True)), rec(c(4))]), [4])  # the session amends its sub-agent's
+        self.assertEqual(scan.commits_made([{"commits": 7, "start": 1}, rec(c(1))]), [1] + [1] * 7)  # an old log, gone since: all that's known
         self.assertEqual(scan.commits_made([{"commits": None, "start": 1, "commitLog": []}]), None)  # no transcript to read
 
     def test_codex_names_a_sub_agents_session(self):
@@ -829,6 +829,40 @@ class CommitLogTest(unittest.TestCase):
         jsonl(path, [*lines, {"timestamp": iso(T + 3), "type": "event_msg", "payload": {"type": "item_completed", "item": {
             "type": "CommandExecution", "id": "a", "command": ["x"], "cwd": "/wd", "status": "completed", "exit_code": 2, "aggregated_output": ""}}}])
         self.assertEqual(scan.codex_record(row, path)[0]["toolErr"], 1)  # its item records count them: never twice
+
+    def test_every_harness_says_when_it_spent(self):  # two replies three hours apart, whatever the log's shape
+        early, late = T + 60, T + 3 * 3600
+        slot = lambda sec: sec * 1000 // scan.SLOT * scan.SLOT
+        at = lambda r: {t: (row[0], round(row[5], 6)) for t, row in r["when"].items()}
+        for h in ("pi", "omp"):
+            path = os.path.join(self.d, f"{h}-when.jsonl")
+            say = lambda sec, n: {"type": "message", "id": "x", "timestamp": iso(sec), "message": {"role": "assistant", "model": "m",
+                "usage": {"input": n, "output": 0, "cacheRead": 0, "cacheWrite": 0, "cost": {"total": n / 100}}, "content": []}}
+            jsonl(path, [{"type": "session", "id": "p", "timestamp": iso(T), "cwd": "/w"}, say(early, 10), say(late, 30)])
+            self.assertEqual(at(scan.parse_pi(path, h, False)[0]), {slot(early): (10, 0.1), slot(late): (30, 0.3)}, h)
+        path = os.path.join(self.d, "s1.jsonl")
+        say = lambda sec, i, n: {"type": "assistant", "sessionId": "s1", "timestamp": iso(sec), "message": {"id": i, "model": "m", "content": [],
+            "usage": {"input_tokens": n, "output_tokens": 0}}}
+        total = lambda usd: {"type": "cost-state", "sessionId": "s1", "totalCostUSD": usd}
+        jsonl(path, [say(early, "a", 10), total(1), say(early, "b", 10), say(late, "c", 30), total(5)])
+        r = scan.parse_claude(path, False)[0]
+        self.assertEqual(at(r), {slot(early): (20, 2), slot(late): (30, 3)})  # $1, then $4 over 10 and 30 tokens
+        self.assertEqual(r["cost"], 5)
+        path = os.path.join(self.d, "codex-when.jsonl")
+        count = lambda sec, n: {"timestamp": iso(sec), "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": n, "cached_input_tokens": 0, "output_tokens": 0}}}}
+        row = ("c9", T * 1000, late * 1000, "cli", "gpt", None, 5, "/cwd")
+        jsonl(path, [count(early, 10), count(late, 40)])
+        self.assertEqual(at(scan.codex_record(row, path)[0]), {slot(early): (10, 0), slot(late): (30, 0)})
+        jsonl(path, [count(early, 50), count(late, 40)])  # the count began again: the last is the session's, as in its total
+        self.assertEqual(at(scan.codex_record(row, path)[0]), {slot(late): (40, 0)})
+
+    def test_a_session_in_one_half_hour_has_no_when(self):
+        r = {"start": scan.SLOT + 5, "when": {scan.SLOT: [1, 1, 0, 0, 0, 0.5]}}
+        self.assertIsNone(scan.when(r, [scan.SLOT + 9]))
+        self.assertEqual(scan.when({**r, "when": {**r["when"], "0": [2, 2, 0, 0, 0, 0]}}, [3 * scan.SLOT]),  # no time: its start
+                         [[scan.SLOT, 3, 3, 0, 0, 0, 0.5, 0], [3 * scan.SLOT, 0, 0, 0, 0, 0, 0, 1]])
+        self.assertIsNone(scan.when({"start": 1}, [1, scan.SLOT * 9]))  # an old log, gone since
 
     def test_codex_exit_code_wins_over_its_text(self):  # S2
         out = json.dumps({"output": "hook: exited with code 1 once\n[main 1a2b3c4] x", "metadata": {"exit_code": 0}})

@@ -406,8 +406,13 @@ thousands, memory in 1024s, as macOS does.
   removed (a removed `<repo>/.claude/worktrees/<name>` is also matched to `<repo>` while that's still a repo). For a
   removed folder, `pin.py` expands short SHAs in its repo with one `git cat-file --batch-check` (never by subject: the
   repo may hold a rebased copy under the same one).
+- A session, and what's said of each (smooth, kind, Compare, Skills), counts in the period it started in. Tokens, cost
+  and commits count when they happened: `scan.py` keeps them per half hour (`when`, only for a session with more than one),
+  and `usedIn` in `lib.js` takes the period's part. Every harness's log times its replies. Claude's cost has no time and no
+  split, so each total's new part goes over the replies since the one before by their tokens at the API's price ratios:
+  a session still adds up to its total. A session whose log was gone before this counts at its start.
 - Claude's cost is its last `cost-state` total, which Claude Code writes when a session ends (a running one has none
-  yet). A fork's file opens with its parent's records and its own total goes on from the parent's, so the parent's last
+  yet, so cost per commit stops at a session's last recorded cost). A fork's file opens with its parent's records and its own total goes on from the parent's, so the parent's last
   total is taken off. Checked 2026-12-20 on one Mac: each message priced once came to $20.8k for the sessions with a
   total; the panel says $19.9k, and said $35.4k with the forks' inherited totals in. The advisor's requests
   (`usage.iterations`) count in the tokens. A message copied to another session under that session's own id still

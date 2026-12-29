@@ -13,7 +13,7 @@ export const overview = {
     return this.tileRow(t, [
       ["Sessions", String(x.sessions), n ? `on ${n} picked day${n === 1 ? "" : "s"}` : !before ? (x.before ? "none in the period before" : "your history starts in this period") : vsBefore(x.sessions, x.prev), this.about(t, "sessions", r)],
       ["Cost", x.costKnown ? usd(x.cost) : "–", !x.costKnown ? "no cost recorded" : `${usd(x.cost / x.days)} / day${n || !before || !x.costPrev ? "" : ` · ${vsBefore(x.cost, x.costPrev)}`}`, this.about(t, "cost", r)],
-      // The `git commit`s agents ran, by session start (Output counts your git log by author date).
+      // The `git commit`s agents ran, when they were made (Output counts your git log by author date).
       ["Agent commits", String(x.commits), x.perCommit == null ? "made by your agents" : `${usd(x.perCommit)} per commit`, this.about(t, "commits", r)],
       ["Smooth runs", pct(x.smooth), n || !before || x.smoothPrev == null || x.smooth == null ? "no abort, API error or compaction"
         : `${x.smooth >= x.smoothPrev ? "+" : ""}${Math.round((x.smooth - x.smoothPrev) * 100)} pts on the period before`, this.about(t, "smooth", r)],
@@ -67,7 +67,7 @@ export const overview = {
     const readout = h_flex().h(20).gap(10).items_center().text_size(12)
       .child(h_flex().flex_1().min_w(0).gap(10).items_center().overflow_hidden()
       .child(div().flex_none().font_semibold().child(d.t != null ? `${WD[d.wd]} ${date(d.t)}` : d.label ?? this.selLabel()))
-      .child(div().min_w(0).truncate().text_color(t.muted).child(!d.sessions && d.tokens ? `no session started · ${short(d.tokens)} tokens from earlier sessions' sub-agents`
+      .child(div().min_w(0).truncate().text_color(t.muted).child(!d.sessions && d.tokens ? `no session started · ${short(d.tokens)} tokens in earlier ones`
         : `${d.sessions} session${d.sessions === 1 ? "" : "s"} · ${short(d.tokens)} tokens${d.cost ? ` · ${usd(d.cost)}` : ""}${d.peak ? ` · busiest ${WD[d.peak.wd]} ${date(d.peak.t)} (${d.peak.sessions})` : ""}`))
       .children(d.label ? [] : ORDER.filter((h) => d.by[h]).map((h) => h_flex().flex_none().gap(4).items_center().text_size(11).text_color(t.dim)
         .child(div().size(8).rounded(2).bg(HARNESS[h].color)).child(`${HARNESS[h].name} ${d.by[h]}`))))
@@ -126,7 +126,7 @@ export const overview = {
       .children(hs.map((h) => h_flex().h(22).gap(8).items_center().text_size(12)
         .child(div().size(8).rounded(4).bg(HARNESS[h].color)).child(this.icon(t, h, 14)).child(div().flex_1().truncate().child(HARNESS[h].name))
         .child(div().w(72).flex_none().text_right().text_color(t.muted).child(`${r.split[h].runs} run${r.split[h].runs === 1 ? "" : "s"}`))
-        .child(div().w(80).flex_none().text_right().text_size(11).text_color(t.dim).child(r.split[h].cost && r.split[h].runs ? `${usd(r.split[h].cost / r.split[h].runs)} / run` : ""))
+        .child(div().w(80).flex_none().text_right().text_size(11).text_color(t.dim).child(r.split[h].runCost && r.split[h].runs ? `${usd(r.split[h].runCost / r.split[h].runs)} / run` : ""))
         .child(div().w(64).flex_none().text_right().text_size(11).text_color(t.dim).child(r.split[h].cost ? usd(r.split[h].cost) : "no cost")))));
   },
 };

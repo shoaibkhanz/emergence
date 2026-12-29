@@ -1,5 +1,7 @@
 // Usage numbers from scan.py's sessions (its contract is at the top of scan.py). Pure, so `bun test` covers them.
 // Counts and rates use top-level sessions; tokens and cost include sub-agents (they're the harness's spend).
+// Sessions, and what's said of each (smooth, kind, Compare, Skills), go by when they started; tokens, cost and commits
+// by when they happened (usedIn), so a session still going from last month counts in this week for what it did this week.
 
 export const DAY = 86400000;
 const pad = (n) => String(n).padStart(2, "0");
@@ -26,17 +28,37 @@ export function levels(values) {
   return (v) => (v <= 0 ? 0 : v <= q[0] ? 1 : v <= q[1] ? 2 : v <= q[2] ? 3 : 4);
 }
 
+// A session's commits up to its last recorded cost: Claude Code writes its total when a session closes, so what one
+// still open did since has no cost to divide yet. All of them when its rows (scan.py's `when`) hold no cost.
+function pricedCommits(s) {
+  const last = s.when?.findLast((row) => row[6] > 0)?.[0];
+  return last == null ? s.commits : sum((s.at ?? s.when).filter(([t]) => t <= last), (row) => row[7]);
+}
+
 // Cost per commit: spend over the commits of top-level sessions that recorded a cost (Codex records none). The spend
 // is theirs by default (Skills, Compare); Overview passes the spend its Cost tile shows, sub-agents included, so its tiles and
-// rows divide.
+// rows divide. None when most of those commits have no cost yet: one commit's price would stand for a thousand.
 export function perCommitOf(top, spend = null) {
-  const paid = top.filter((s) => s.cost != null && s.commits != null), made = sum(paid, (s) => s.commits);
-  return made ? (spend ?? sum(paid, (s) => s.cost)) / made : null;
+  const paid = top.filter((s) => s.cost != null && s.commits != null), made = sum(paid, pricedCommits), cost = spend ?? sum(paid, (s) => s.cost);
+  return cost && made && made * 2 >= sum(paid, (s) => s.commits) ? cost / made : null;
 }
 
 // A session with its sub-agents' tokens and spend in (scan.py's `all`), as Claude Code's own total has them already. To
 // compare sessions, never to add up beside the sub-agents' own records.
 const whole = (s) => (s.all ? { ...s, ...s.all } : s);
+
+// Each session's part that `on(ms)` accepts: its tokens, cost and commits there, with `at`, the half hours they're from
+// (scan.py's `when`; one that has none counts at its start). Its models keep their shares. Sessions with no part are left out.
+const PARTS = ["tok", "tin", "tout", "tcr", "tcw", "cost", "commits"];
+export function usedIn(sessions, on) {
+  return sessions.flatMap((s) => {
+    if (!s.when) return on(s.start) ? [{ ...s, at: [[s.start, ...PARTS.map((k) => s[k])]] }] : [];
+    const at = s.when.filter(([t]) => on(t));
+    if (!at.length) return [];
+    const part = Object.fromEntries(PARTS.map((k, i) => [k, s[k] == null ? null : sum(at, (row) => row[i + 1])])), share = s.tok ? part.tok / s.tok : 0;
+    return [{ ...s, ...part, at, models: Object.fromEntries(Object.entries(s.models ?? {}).map(([m, n]) => [m, n * share])) }];
+  });
+}
 
 export const topModel = (s) => Object.entries(s.models ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "unknown";
 
@@ -120,15 +142,11 @@ export function strengthsOf(top) {
 }
 
 // The GitHub-style year: one cell per day for the last `weeks` weeks (ending this week), by metric.
-export function heat(sessions, { weeks, metric, now = Date.now() }) {
-  const per = new Map();
-  for (const s of sessions) {
-    const k = dayKey(s.start), v = per.get(k) ?? { sessions: 0, tokens: 0, cost: 0, by: {} };
-    if (!s.sub) { v.sessions++; v.by[s.h] = (v.by[s.h] ?? 0) + 1; }
-    v.tokens += s.tok ?? 0; v.cost += s.cost ?? 0;
-    per.set(k, v);
-  }
+export function heat(sessions, { weeks, metric, now = Date.now(), keep = () => true }) {
+  const per = new Map(), day = (t) => { const k = dayKey(t); return per.get(k) ?? per.set(k, { sessions: 0, tokens: 0, cost: 0, by: {} }).get(k); };
   const today = startOfDay(now), first = addDays(today, -(weekday(today) + 7 * (weeks - 1)));
+  for (const s of sessions) if (!s.sub && keep(s.start)) { const v = day(s.start); v.sessions++; v.by[s.h] = (v.by[s.h] ?? 0) + 1; }
+  for (const s of usedIn(sessions, (t) => t >= first && keep(t))) for (const [t, tok, , , , , cost] of s.at) { const v = day(t); v.tokens += tok ?? 0; v.cost += cost ?? 0; }
   const days = [];
   for (let t = first; t <= today; t = startOfDay(t + DAY + 3600000)) days.push({ t, ...(per.get(dayKey(t)) ?? { sessions: 0, tokens: 0, cost: 0, by: {} }) });
   const lvl = levels(days.map((d) => d[metric]));
@@ -138,8 +156,10 @@ export function heat(sessions, { weeks, metric, now = Date.now() }) {
 // Everything else the panel draws, for sessions started in [from, to) by the chosen harnesses (and, with a
 // selection, only those `keep(start)` accepts; `days` is then how many days it covers).
 export function summarize(all, { from, to, harnesses, sameRepos = false, kind = null, keep = () => true, days: n = null, pieces = null, prs = null }) {
-  const pick = (a, b) => all.filter((s) => s.start >= a && s.start < b && harnesses.has(s.h) && keep(s.start));
+  const mine = all.filter((s) => harnesses.has(s.h)), inside = (a, b) => (t) => t >= a && t < b && keep(t);
+  const pick = (a, b) => mine.filter((s) => inside(a, b)(s.start));
   const ss = pick(from, to), top = ss.filter((s) => !s.sub);
+  const used = usedIn(mine, inside(from, to)), usedTop = used.filter((s) => !s.sub);
   const by = new Map();
   for (const p of pieces ?? []) { const k = `${p.h}\u0000${p.id}`; (by.get(k) ?? by.set(k, []).get(k)).push(p); }
   const opened = new Map();
@@ -152,28 +172,25 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   let streak = 0, t = startOfDay(to - 1);
   if (!active.has(dayKey(t))) t = startOfDay(t - DAY / 2);
   while (active.has(dayKey(t))) { streak++; t = startOfDay(t - DAY / 2); }
-  const mix = mixOf(ss), read = mix.tin + mix.tcw + mix.tcr; // what agents read: fresh, written to the cache, from it
-  const was = pick(from - (to - from), from), wasTop = was.filter((s) => !s.sub); // the period before
+  const mix = mixOf(used), read = mix.tin + mix.tcw + mix.tcr; // what agents read: fresh, written to the cache, from it
+  const wasTop = pick(from - (to - from), from).filter((s) => !s.sub); // the period before
   const tiles = {
     sessions: top.length, prev: wasTop.length,
     activeDays: active.size, days, streak,
-    tokens: sum(ss, (s) => s.tok), cacheShare: read ? mix.tcr / read : null,
-    cost: sum(ss, (s) => s.cost), costKnown: ss.some((s) => s.cost != null),
-    costPrev: sum(was, (s) => s.cost),
+    tokens: sum(used, (s) => s.tok), cacheShare: read ? mix.tcr / read : null,
+    cost: sum(used, (s) => s.cost), costKnown: used.some((s) => s.cost != null),
+    costPrev: sum(usedIn(mine, inside(from - (to - from), from)), (s) => s.cost),
     // The "vs before" lines need a history reaching back over the whole period before (within a day), any harness.
     before: all.some((s) => s.start <= from - (to - from) + DAY),
     // What the spend got: the agents' `git commit`s (a session's count includes its sub-agents', so top-level only).
-    commits: sum(top, (s) => s.commits), perCommit: perCommitOf(top, sum(ss, (s) => s.cost)),
+    commits: sum(usedTop, (s) => s.commits), perCommit: perCommitOf(usedTop, sum(used, (s) => s.cost)),
     smooth: top.length ? top.filter(smooth).length / top.length : null,
     smoothPrev: wasTop.length ? wasTop.filter(smooth).length / wasTop.length : null,
   };
-  // Where tokens go (sub-agents included), and each harness' share of runs, tokens and recorded spend.
-  const split = {};
-  for (const s of ss) {
-    const x = (split[s.h] ??= { runs: 0, tok: 0, cost: 0 });
-    if (!s.sub) x.runs++;
-    x.tok += s.tok ?? 0; x.cost += s.cost ?? 0;
-  }
+  // Each harness' runs, tokens and recorded spend, and what the runs that started here cost in all, for the cost per run.
+  const split = {}, part = (h) => (split[h] ??= { runs: 0, tok: 0, cost: 0, runCost: 0 });
+  for (const s of ss) { const x = part(s.h); if (!s.sub) x.runs++; x.runCost += s.cost ?? 0; }
+  for (const s of used) { const x = part(s.h); x.tok += s.tok ?? 0; x.cost += s.cost ?? 0; }
 
   // Over time by harness, days up to a month, weeks beyond: tokens (by) and spend with sub-agents, sessions and
   // commits top-level.
@@ -181,23 +198,20 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   const buckets = [];
   for (let t = startOfDay(from); t < to; t = startOfDay(t + step + 3600000)) buckets.push({ t, by: {}, sessions: {}, cost: {}, commits: {} });
   const add = (m, h, n) => { m[h] = (m[h] ?? 0) + n; };
-  for (const s of ss) {
-    let b = null;
-    for (const x of buckets) if (x.t <= s.start) b = x; else break;
-    if (!b) continue;
-    add(b.by, s.h, s.tok ?? 0);
-    if (s.cost != null) add(b.cost, s.h, s.cost);
-    if (!s.sub) { add(b.sessions, s.h, 1); if (s.commits != null) add(b.commits, s.h, s.commits); }
+  const bucketOf = (t) => buckets.findLast((x) => x.t <= t);
+  for (const s of top) add(bucketOf(s.start).sessions, s.h, 1);
+  for (const s of used) for (const [t, tok, , , , , cost, commits] of s.at) {
+    const b = bucketOf(t);
+    add(b.by, s.h, tok ?? 0);
+    if (s.cost != null) add(b.cost, s.h, cost);
+    if (!s.sub && s.commits != null) add(b.commits, s.h, commits);
   }
 
   // Where the spend went, by project (scan.py's `where`): the top four, then the rest in one row (key null), so the
   // rows add up to the Cost tile.
-  const places = new Map();
-  for (const s of ss) {
-    const k = s.where ?? null, p = places.get(k) ?? places.set(k, { key: k, sessions: 0, cost: 0, commits: 0, top: [] }).get(k);
-    p.cost += s.cost ?? 0;
-    if (!s.sub) { p.sessions++; p.commits += s.commits ?? 0; p.top.push(s); }
-  }
+  const places = new Map(), place = (s) => { const k = s.where ?? null; return places.get(k) ?? places.set(k, { key: k, sessions: 0, cost: 0, commits: 0, top: [] }).get(k); };
+  for (const s of top) place(s).sessions++;
+  for (const s of used) { const p = place(s); p.cost += s.cost ?? 0; if (!s.sub) { p.commits += s.commits ?? 0; p.top.push(s); } }
   const ranked = [...places.values()].filter((p) => p.key != null).sort((a, b) => b.cost - a.cost || b.sessions - a.sessions);
   const rest = [...ranked.slice(4), ...(places.has(null) ? [places.get(null)] : [])];
   const spend = [...ranked.slice(0, 4), ...(rest.length ? [{ key: null, sessions: sum(rest, (p) => p.sessions), cost: sum(rest, (p) => p.cost),
@@ -206,7 +220,7 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
 
   // Models by tokens (each owned by the harness that spent most on it), and effort by harness.
   const models = new Map();
-  for (const s of ss) for (const [m, n] of Object.entries(s.models ?? {})) {
+  for (const s of used) for (const [m, n] of Object.entries(s.models ?? {})) {
     const e = models.get(m) ?? { model: m, tokens: 0, by: {} };
     e.tokens += n; e.by[s.h] = (e.by[s.h] ?? 0) + n;
     models.set(m, e);
