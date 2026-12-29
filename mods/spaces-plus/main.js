@@ -374,7 +374,7 @@ export default class Spaces extends View {
       ["Delete worktree…", "spaces-plus.ask-delete", {}, "mods/row-menu/trash.svg", "←", false, true],
       ["Clean up worktrees…", "spaces-plus.ask-sweep", {}, "mods/row-menu/trash.svg", "⇧←", false, true],
     ];
-    openOverlay({ mod: "row-menu", kind: "popup", width: 260, height: 260, props: { items, at: { path: target.path, on: target.on, label: target.label } } });
+    openOverlay({ mod: "row-menu", kind: "popup", width: 260, height: 300, props: { items, at: { path: target.path, on: target.on, label: target.label } } });
   }
 
   // ⇧←, the row menu or Clean up: tick several of one repo's worktrees to delete at once (worktree-sweep), `target` and
