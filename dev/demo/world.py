@@ -125,8 +125,11 @@ SCREENS = {
             "Tax is now rounded once, on the whole basket. The two baskets from the bug report are tests.\n"),
     "limits": ("{d}>{0} {b}Add rate limits to the payments API.{0}\n\nThe limiter works per API key and returns 429 with Retry-After.\n\n"
                "{g}●{0} Edited {b}src/limit.ts{0}        {g}+42{0}\n{g}●{0} Ran {b}bun test{0}             {g}9 pass{0}\n\n"
-               "{a}One decision is yours:{0}\nWhat should happen to the webhooks from card networks?\n\n"
-               "  {b}1.{0} Never limit them\n  {b}2.{0} Give them their own, higher limit\n  {b}3.{0} Limit them like everything else\n"),
+               '{ask}{"title": "Ask", "text": "What should happen to the webhooks from card networks?", "choices": ["Never limit them", '
+               '"Give them their own, higher limit", "Limit them like everything else"], "then": "I\'ll add it to src/limit.ts and test it."}'),
+    "search": ("{d}>{0} {b}Start the product index on feat/search.{0}\n\nThe index is written. It needs one package to split words.\n\n"
+               '{ask}{"title": "Bash command", "text": "bun add @orama/orama\\n Add the search package\\n\\n Do you want to proceed?", '
+               '"choices": ["Yes", "Yes, and don\'t ask again for bun add in this folder", "No"], "then": "Adding the package."}'),
     "docs": ("{d}>{0} {b}Make the quick start work for someone who has never used the API.{0}\n\n"
              "It now goes from an empty folder to a first test payment in five steps.\n\n{g}●{0} Edited {b}guides/start.md{0}     {g}+38{0} {r}-61{0}\n\nReady when you are.\n"),
     "side": ("{d}>{0} {b}Why check the postcode before payment, not when it's typed?{0}\n\n"

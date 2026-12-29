@@ -1,6 +1,6 @@
 // The sidebar's Ports: every listening TCP server and the agent that owns it, below the inbox. A row opens the port
 // card (mods/port-card): details, Open, Go to agent, Stop. lib.js decides everything; this file polls and draws.
-// Its foot is the sidebar's last row, "Working N" (moved here from the inbox so it stays last), opening the graph.
+// Its foot is the sidebar's last row, "All agents" (moved here from the inbox so it stays last), opening the graph.
 // Polls every 5 s (lsof, ps, and git rev-parse once per agent folder) while the sidebar is open, and re-renders when
 // the rows change. The one motion: Working's spinner turns (natively) while an agent works. The inbox sizes this block
 // (rows right under its cards, the slack below them, Working last); this mod publishes what it needs as shared "ports.want".
@@ -249,7 +249,7 @@ export default class Ports extends View {
       .child(over && s.web ? h_flex().flex_1().justify_end().child(open) : owner);
   }
 
-  // "Working N", always there (N may be 0): opens the Agents panel on what's working, else on everything (as the
+  // "All agents", always there, with how many work: opens the Agents panel on what's working, else on everything (as the
   // inbox's row did). Sub-agents count: agents() misses them.
   working(t) {
     const tabbed = agents(), all = [...tabbed, ...subAgents(terminals(), new Set(tabbed.map((a) => a.address)))];
@@ -260,7 +260,7 @@ export default class Ports extends View {
       .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(open)
       .tooltip(n ? "Open the agent graph on what's working" : "Open the agent graph")
       .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(n ? t.working : t.dim).when(n > 0, (el) => el.spin(900))) // native: AGENTS.md
-      .child("Working").child(div().text_size(11).text_color(t.dim).child(String(n))).child(div().flex_1())
+      .child("All agents").when(n > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(`${n} working`))).child(div().flex_1())
       .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).text_color(t.dim));
   }
 

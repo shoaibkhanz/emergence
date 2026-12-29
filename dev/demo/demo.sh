@@ -80,6 +80,7 @@ up() {
   DEMO_PORT=5173 agent checkout checkout claude working "Checkout flow redesign" checkout "$(place session)"
   agent tax-rounding tax codex done "Fix tax rounding" tax "$(place codex)"
   agent payments-api limits claude blocked "Add rate limits" limits
+  agent search search claude blocked "Product index" search
   agent docs-site docs opencode idle "Rewrite the quick start" docs
   nap 16; h space.select --id "$(space checkout)"; nap 3
   safe herdr-app status | python3 -c "import json,sys; d=json.load(sys.stdin); print('demo: up,', d['layout'], 'errors', d['errors'], 'overlays', d['overlays'])"

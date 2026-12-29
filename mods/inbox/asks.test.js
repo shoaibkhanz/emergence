@@ -153,11 +153,11 @@ test("a second question waits closed: a click opens it instead of leaving for it
   expect(ran.map((a) => a[0])).toEqual(["agent.focus", "pane.focus"]);
 });
 
-test("cards sit under Needs you, Finished and Working; ↓ walks all three; a folded group's cards aren't walked, or read", async () => {
+test("cards sit under Needs you, Working and Finished; ↓ walks all three; a folded group's cards aren't walked, or read", async () => {
   agents = [agent("t1", "working"), agent("t2", "done"), agent("t3", "blocked", 1)];
   stand.herdr.setShared = (k, v) => { saved[k] = v; };
   const said = await look();
-  expect(said.filter((s) => ["Needs you", "Finished", "Working"].includes(s))).toEqual(["Needs you", "Finished", "Working"]);
+  expect(said.filter((s) => ["Needs you", "Finished", "Working"].includes(s))).toEqual(["Needs you", "Working", "Finished"]);
   view.key("down", cx); view.render(cx); view.key("down", cx); view.render(cx);
   expect([view.cur, view.cards.map((a) => a.address)]).toEqual(["t1", ["t3", "t2"]]); // working isn't something that needs you
   saved = { "sidebar.folds": { "inbox-need": true } };

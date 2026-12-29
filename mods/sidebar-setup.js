@@ -21,7 +21,7 @@ export const SECTIONS = {
   },
   inbox: {
     has: { ownH: 400 },
-    says: ["Inbox", "2", "1 needs you", "↵ go to", "Needs you", "Fix the tax", "Add a search", "Settled", "1", "Old"],
+    says: ["Inbox", "2", "↵ go to", "Needs you", "Fix the tax", "Add a search", "Settled", "1", "Old"],
     clicks: ["card-a1", "card-a2", "inbox-settled", "shelf-t3"],
     shares: { "inbox.cursor": { kind: "agent", id: "a1" } },
     resizes: ["spaces", "ports", "side-chats"],
@@ -29,7 +29,7 @@ export const SECTIONS = {
   ports: {
     has: { rows: [{ key: "1:5173", pid: 1, port: 5173, ports: [5173], command: "node", hosts: ["127.0.0.1"], url: "http://localhost:5173", web: true, kind: "web",
       network: false, age: 60, cwd: "/r/shop", owner: { kind: "orphan" }, by: { agent: "Codex", app: null, left: false } }] },
-    says: ["Ports", "1", "↵ details  ← stop", ":5173", "node", "Working", "0"],
+    says: ["Ports", "1", "↵ details  ← stop", ":5173", "node", "All agents"],
     clicks: ["port-1:5173", "ports-working"],
     shares: { "ports.want": 41 + 30 + 32 },
   },

@@ -33,8 +33,8 @@ function ago(ms) {
 }
 
 // The groups, in the order drawn; each folds, saved beside the sections' folds (shared sidebar.folds).
-const GROUPS = [["inbox-need", "Needs you", (a) => a.status === "blocked"], ["inbox-done", "Finished", (a) => a.status === "done" || a.status === "idle"],
-  ["inbox-working", "Working", (a) => a.status === "working"]];
+const GROUPS = [["inbox-need", "Needs you", (a) => a.status === "blocked"], ["inbox-working", "Working", (a) => a.status === "working"],
+  ["inbox-done", "Finished", (a) => a.status === "done" || a.status === "idle"]];
 const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
 const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
@@ -256,9 +256,11 @@ export default class Inbox extends View {
     return p.tint ? svg(p.icon).size(size).flex_none().text_color(t.foreground) : image(p.icon).w(size).h(size).flex_none().rounded(5);
   }
 
-  // A two-line row: the program's mark, its branch (else its folder) and Needs you or its age (Settle on
-  // hover); under it the task, then what a waiting agent asks.
+  // A two-line row: the program's mark, its task and how long it has waited for you, or its age (Settle on hover);
+  // under it its folder and branch, then what a waiting agent asks.
   card(t, a, tab, pane, now) {
+    const folder = pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name, at = [folder, pane?.branch].filter(Boolean).join(", ");
+    const task = taskOf(a, tab, shared("tabs.auto")), known = Boolean(task) && task !== a.program?.name; // else the place leads: three "Claude Code"s say nothing
     const over = this.hovered === a.address, ask = this.askOf(a), note = this.noteOf(a), open = a.address === this.openCard;
     const waited = a.since ? now - a.since : 0, busy = note?.kind === "sending" || note?.kind === "sent";
     const settle = div().id(`settle-${a.address}`).h(18).px(6).gap(4).flex().flex_none().items_center().rounded(5)
@@ -283,13 +285,13 @@ export default class Inbox extends View {
       })
       .child(h_flex().h(20).gap(6).items_center()
         .child(this.mark(t, a.program, 14))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(pane?.branch || pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(known ? task : at))
         .child(a.status === "blocked"
           ? h_flex().h(20).px(8).flex_none().items_center().rounded(10).bg(t.blocked).text_size(11.5).font_semibold().text_color(t.background)
             .child(waited < 60000 ? "Needs you" : ago(waited))
           : a.status === "working" ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working) // still, as every mark here
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
-      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(taskOf(a, tab, shared("tabs.auto"))))
+      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(known ? at : task))
       .when(Boolean(ask), (el) => {
         const line = open ? OPEN_LINE : ASK_LINE, text = ask.text;
         return el.child(div().id(`ask-${a.address}`).mt(4).when(!open, (q) => q.ml(20)).when(open, (q) => q.mb(4).font_medium())
@@ -350,12 +352,13 @@ export default class Inbox extends View {
     // The cursor stays on its agent; when that card goes (answered and working again, settled) it takes the card now in its place.
     let i = rows.findIndex((a) => a.address === this.cur);
     if (i >= 0 && rows[i].status === "working" && !this.curWorking) i = -1;
-    if (i < 0) i = Math.min(this.curI ?? 0, rows.length - 1);
+    const walked = rows.filter((a) => a.status !== "working"); // its place is counted without Working, which sits between the others
+    if (i < 0) i = walked.length ? rows.indexOf(walked[Math.min(this.curI ?? 0, walked.length - 1)]) : rows.length ? 0 : -1;
     this.cards = cards; // what waits on you: ⌘⇧I, the screens read
     this.rows = rows; // what the cursor walks
     this.cur = rows[i]?.address ?? null;
     this.curWorking = rows[i]?.status === "working";
-    this.curI = Math.max(i, 0);
+    this.curI = Math.max(walked.indexOf(rows[i]), 0);
     this.order = [...(cards.length ? [] : [null]), ...groups.flatMap((g) => [null, ...(g.folded ? [] : g.agents.map((a) => a.address))])];
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
@@ -388,7 +391,7 @@ export default class Inbox extends View {
       .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(12).text_color(t.dim)
         .child(foldTitle(t, { id: "inbox-fold", label: "Inbox", count: cards.length, medium: true, folded, toggle: () => this.toggleSection() }))
         .child(div().flex_1())
-        .when(needs > 0, (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
+        .when(needs > 0 && (folded || groups[0]?.id !== "inbox-need" || groups[0].folded), (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
         .when(this.ringed && !folded && rows.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
         .when(Boolean(bound) && (folded || !this.ringed), (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
           .text_size(11).tooltip("Next agent that needs you")
