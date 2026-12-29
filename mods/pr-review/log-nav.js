@@ -16,12 +16,13 @@ import { agentsIn } from "./changes-lib.js";
 import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { FULL_ID, filterable, folderName, headsOf } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive, remember } from "./log-live.js";
-import { ROW_H, shown, tip } from "./log-draw.js";
+import { shown, tip } from "./log-draw.js";
 import { LIST_ROOM, URGENT, icon, mark, thousands } from "./ui.js";
 import { DETAILS_W, LIST_W } from "./log-sizes.js";
 
 // The columns' sizes are log-sizes.js's (dragged, or their defaults); the layouts change at the defaults' widths.
 const LIST_H = 200; // the list's height over the log, in a window under 760 px
+const ROW_H = 28;
 export const LOG_NARROW = 480; // the panel's width below which the log drills down (Pull requests and Changes: NARROW)
 const THREE = LIST_W + DETAILS_W + 640; // the window's width from which the log keeps 640 px between the other two
 const WIDE = 440 + 660; // the panel's width from which the file has a column of its own

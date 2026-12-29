@@ -125,7 +125,7 @@ test("the Branch menu: its groups, a detached worktree's whole commit ID, refs k
   view.logUi.menuQ.submit();
   await show();
   expect(view.log.filter.refs).toEqual([ID(2), "refs/heads/feat"]);
-  expect(words(byId(draw(), "log-filter-branch"))).toEqual(["2 branches"]);
+  expect(words(byId(draw(), "log-filter-branch"))).toEqual(["Branch: 2 branches"]);
 });
 
 test("with more refs than a menu lists, it lists the first 200 that match, in order, and reads no more names than it needs", async () => {

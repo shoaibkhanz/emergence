@@ -1,13 +1,15 @@
 // How the Git log draws one row: its part of the tree, its subject, labels, author and age. It's given everything it
 // draws, and calls nothing of Herdr's: a virtual list's rows mustn't. log-view.js puts the rows in the list.
 import { div, PathBuilder } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { icon, mark, shown, tint } from "./ui.js";
 import { ago } from "./lib.js";
 
 export { shown, writtenOut } from "./ui.js";
-export const ROW_H = 28;
-const FIRST = 11, GAP = 14, MID = ROW_H / 2; // the first lane's middle, the space between lanes, and a row's middle
+// A row's height. Under TALL px of width a message has a line to itself, and the rest goes under it.
+const TALL = 480;
+export const rowHeight = (rowWidth) => (rowWidth < TALL ? 52 : 34);
+const FIRST = 11, GAP = 14; // the first lane's middle, and the space between lanes
 const LINE = 1.5, DOT = 3.5, DASH = [2, 2];
 const SHOWN = 8; // places drawn: the last can stand for several lanes, so it's dimmed
 const DARK = ["#d6d6da", "#92b4ff", "#c3a5cc", "#8dc0b6"];
@@ -42,8 +44,8 @@ const circle = (b, cx, cy, r) => {
 
 // A row's part of the tree: one path for each colour (and its dashes), in logical px. An uncommitted row's own lines are
 // dashed, and so are those coming down from one just above it. A merge is a ring.
-function tree(row, lane, above, colors, width) {
-  const paths = new Map();
+function tree(row, lane, above, colors, width, height) {
+  const paths = new Map(), MID = height / 2;
   const add = (color, dashed, draw) => {
     const key = `${color}${dashed ? " dashed" : ""}`;
     paths.set(key, { color, path: draw(paths.get(key)?.path ?? (dashed ? PathBuilder.stroke(LINE).dash_array(DASH) : PathBuilder.stroke(LINE))) });
@@ -51,21 +53,21 @@ function tree(row, lane, above, colors, width) {
   const fromWip = (place) => above?.row.uncommitted && above.lane.at === place;
   for (const [kind, from, to] of lane.pieces) {
     if (kind === "top") add(colorAt(colors, from), fromWip(from), (b) => b.move_to(x(from), 0).line_to(x(to), MID));
-    else if (kind === "bottom") add(colorAt(colors, to), row.uncommitted, (b) => b.move_to(x(from), MID).line_to(x(to), ROW_H));
-    else add(colorAt(colors, from), fromWip(from), (b) => b.move_to(x(from), 0).line_to(x(from), ROW_H));
+    else if (kind === "bottom") add(colorAt(colors, to), row.uncommitted, (b) => b.move_to(x(from), MID).line_to(x(to), height));
+    else add(colorAt(colors, from), fromWip(from), (b) => b.move_to(x(from), 0).line_to(x(from), height));
   }
   const color = colorAt(colors, lane.more ? SHOWN - 1 : lane.at), ring = row.uncommitted || row.parents.length > 1;
   const dot = ring ? circle(row.uncommitted ? PathBuilder.stroke(LINE).dash_array(DASH) : PathBuilder.stroke(LINE), x(lane.at), MID, DOT)
     : circle(PathBuilder.fill(), x(lane.at), MID, DOT);
-  const layer = ({ color: c, path }) => div().absolute().left(0).top(0).w(width).h(ROW_H).child(window.paint_path(path.build(), c));
-  return div().relative().w(width).h(ROW_H).flex_none().children([...paths.values(), { color, path: dot }].map(layer));
+  const layer = ({ color: c, path }) => div().absolute().left(0).top(0).w(width).h(height).child(window.paint_path(path.build(), c));
+  return div().relative().w(width).h(height).flex_none().children([...paths.values(), { color, path: dot }].map(layer));
 }
 
 // A tooltip: one line, or a list of them, each as shown() draws it, so a newline inside one is written out.
 export const tip = (lines) => [lines].flat().map(shown).join("\n");
 const TEXT_MAX = 160, TEXT_MIN = 40; // a label's text at most, and at least when it shrinks to fit
 const chip = (t, { icon: name, text, strong, state, title, cap = TEXT_MAX }) => h_flex().h(20).px(6).gap(4).flex_none().items_center().rounded(6).bg(t.raised)
-  .text_size(11).text_color(strong ? t.foreground : t.muted).tooltip(tip(title))
+  .text_size(11).text_color(name === "arrow-up" ? t.working : strong ? t.foreground : t.muted).tooltip(tip(title))
   .when(Boolean(name), (el) => el.child(icon(name).size(12).flex_none()))
   .child(div().max_w(cap).truncate().child(shown(text)))
   .when(Boolean(state), (el) => el.child(mark(t, state)));
@@ -101,21 +103,26 @@ export function fitLabels(labels, room) {
 // author's 62 and the age's 28. The subject keeps half of it, and never under 120 px while there's that much.
 const FIXED = 12 + 4 * 8 + 62 + 28;
 const subjectFloor = (room) => Math.min(room, Math.max(room / 2, 120));
+const UNDER = 12 + 2 * 8 + 106; // a tall row's second line has the labels, then the bot and author: 106 px at most
 
 // One row, with no handlers (the list has on_item_click). at: { colors, width (the tree's), rowWidth, now, picked,
 // away: the keys are in its files, so a picked row has the hover colour; above: the row above and its lane, labels: this row's }.
 export function logRow(t, row, lane, { colors, width, rowWidth, now, picked, away, above, labels: all }) {
-  const merge = !row.uncommitted && row.parents.length > 1;
+  const merge = !row.uncommitted && row.parents.length > 1, height = rowHeight(rowWidth), tall = rowWidth < TALL;
   const subject = row.uncommitted ? `Uncommitted changes, ${row.files} file${row.files === 1 ? "" : "s"}` : shown(row.subject);
-  const room = Math.max(0, rowWidth - width - FIXED), floor = subjectFloor(room), labels = fitLabels(all, room - floor);
-  return h_flex().w_full().h(ROW_H).flex_none().pr(12).gap(8).items_center().when(!row.elsewhere, (el) => el.cursor_pointer())
+  const room = Math.max(0, rowWidth - width - FIXED), floor = tall ? 0 : subjectFloor(room), labels = fitLabels(all, tall ? Math.max(0, rowWidth - width - UNDER) : room - floor);
+  const message = div().flex_1().min_w(floor).truncate().text_color(merge || row.uncommitted ? t.muted : t.foreground).child(subject);
+  const chips = h_flex().flex_shrink(1).min_w(0).gap(4).overflow_hidden().children(labels.map((l) => chip(t, l)));
+  const by = h_flex().flex_none().gap(4).items_center().text_size(12).text_color(t.muted)
+    .when(Boolean(row.agents?.length), (el) => el.child(icon("bot").size(12).flex_none().text_color(t.dim)))
+    .child(div().min_w(0).truncate().child(row.uncommitted ? "" : shown(row.author)));
+  const old = div().flex_none().text_size(12).text_color(t.dim).child(row.uncommitted ? "" : age(row.at, now));
+  const box = h_flex().w_full().h(height).flex_none().pr(12).gap(8).items_center().when(!row.elsewhere, (el) => el.cursor_pointer())
     .when(picked, (el) => el.bg(away ? t.hover : t.selected)).hover((el) => el.bg(picked ? t.selected : t.hover))
-    .tooltip(row.uncommitted ? tip([subject, row.path]) : tip([row.subject, `${row.author} · ${row.at}`, row.oid]))
-    .child(tree(row, lane, above, colors, width))
-    .child(div().flex_1().min_w(floor).truncate().text_color(merge || row.uncommitted ? t.muted : t.foreground).child(subject))
-    .child(h_flex().flex_shrink(1).min_w(0).gap(4).overflow_hidden().children(labels.map((l) => chip(t, l))))
-    .child(h_flex().w(62).flex_none().gap(4).items_center().text_size(12).text_color(t.muted)
-      .when(Boolean(row.agents?.length), (el) => el.child(icon("bot").size(12).flex_none().text_color(t.dim)))
-      .child(div().min_w(0).truncate().child(row.uncommitted ? "" : shown(row.author))))
-    .child(div().w(28).flex_none().text_size(12).text_color(t.dim).child(row.uncommitted ? "" : age(row.at, now)));
+    .tooltip(row.uncommitted ? tip([subject, row.path]) : tip([row.subject, `${row.author}, ${row.at}`, row.oid]))
+    .child(tree(row, lane, above, colors, width, height));
+  if (!tall) return box.children([chips, message, by.w(62), old.w(28)]);
+  return box.child(v_flex().flex_1().min_w(0).gap(4)
+    .child(h_flex().gap(8).items_center().child(message).child(old))
+    .child(h_flex().h(20).gap(8).items_center().child(chips).child(by.max_w(106))));
 }

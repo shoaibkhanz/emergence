@@ -20,7 +20,7 @@ import { BLANK, LOST, logLive } from "./log-live.js";
 import { logMenus } from "./log-menus.js";
 import { detailView } from "./log-detail.js";
 import { agentStates, logNav } from "./log-nav.js";
-import { ROW_H, laneColors, logRow, shown, tip, treeWidth } from "./log-draw.js";
+import { laneColors, logRow, rowHeight, shown, tip, treeWidth } from "./log-draw.js";
 import { reason } from "./ui.js";
 import { logSizesView } from "./log-sizes.js";
 
@@ -154,7 +154,7 @@ export const logView = {
       });
     };
     return div().relative().flex_1().min_w(0).min_h(0)
-      .child(v_virtual_list("log-rows", rows.length, ROW_H, (i) => rows[i].oid, draw).size_full().track_scroll(lu.scroll)
+      .child(v_virtual_list("log-rows", rows.length, rowHeight(at.rowWidth), (i) => rows[i].oid, draw).size_full().track_scroll(lu.scroll)
         .on_item_click((oid, cx) => { this.logClick(oid, cx); cx.notify(); }))
       .child(Scrollbar.vertical("log-rows").absolute().inset_0());
   },

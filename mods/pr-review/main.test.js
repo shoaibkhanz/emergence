@@ -203,10 +203,10 @@ describe("agents on PRs, and Show in Git log", () => {
 
   test("a worktree's agents show at the end of their PR's second line, before its age: the most urgent, after a bot icon, its words in the tooltip", async () => {
     await live.go({ gh: listing(ours(7), live.pr(8, "Other")), ...working(["working", TAX], ["blocked", `${TAX}/src`]) });
-    expect([line(7), line(8)]).toEqual([["#7 ·", "feat/tax", "→ main", "", "mods/pr-review/bot.svg", "dot", "1h"], ["#8 ·", "feat/8", "→ main", "", "1h"]]);
-    expect(tip(7)).toBe("feat/tax → main · by ann · Agent: Needs you");
+    expect([line(7), line(8)]).toEqual([["#7", "feat/tax", "→ main", "", "mods/pr-review/bot.svg", "dot", "1h"], ["#8", "feat/8", "→ main", "", "1h"]]);
+    expect(tip(7)).toBe("feat/tax → main, by ann. Agent: Needs you");
     ch.w.agents[1].status = "done";
-    expect([line(7)[5], tip(7)]).toEqual(["mods/workspace-chrome/spinner.svg", "feat/tax → main · by ann · Agent: Working"]);
+    expect([line(7)[5], tip(7)]).toEqual(["mods/workspace-chrome/spinner.svg", "feat/tax → main, by ann. Agent: Working"]);
     ch.w.agents[0].status = "done";
     expect(line(7)[5]).toBe("mods/workspace-chrome/check.svg");
   });
@@ -219,7 +219,7 @@ describe("agents on PRs, and Show in Git log", () => {
 
   test("an agent in a worktree inside isn't the outer one's, when no listed PR is on the inner one's branch", async () => {
     await live.go({ gh: listing(ours(11, { headRefName: "main" })), ...working(["working", TAX]) });
-    expect(line(11)).toEqual(["#11 ·", "main", "→ main", "", "1h"]);
+    expect(line(11)).toEqual(["#11", "main", "→ main", "", "1h"]);
   });
 
   test("Show in Git log opens that tab with only the PR's branch here in the Branch filter, and picks its head commit; nothing is fetched", async () => {
@@ -369,8 +369,8 @@ describe("agents on PRs, and Show in Git log", () => {
     await live.press("rail-1");
     const narrow = drawn(), every = [row, page, talk, commits, commit, narrow];
     expect(every.flat().filter((x) => /[\u202e\u001b\u2028]/.test(x))).toEqual([]);
-    expect([row.includes(`fix ${out}`), row.some((x) => x.endsWith(` · by bo${out}`)), page.includes(`fix ${out}`), page.some((x) => x.startsWith(`bo${out}, `)),
-      page.filter((x) => x === `bo${out}`).length === 2, talk.includes(`bo${out}`), commits.includes(`one ${out}`), commits.some((x) => x.startsWith(`bo${out} · `)), commit.includes(`one ${out}`),
+    expect([row.includes(`fix ${out}`), row.some((x) => x.endsWith(`, by bo${out}`)), page.includes(`fix ${out}`), page.some((x) => x.startsWith(`bo${out}, `)),
+      page.filter((x) => x === `bo${out}`).length === 2, talk.includes(`bo${out}`), commits.includes(`one ${out}`), commits.some((x) => x.startsWith(`bo${out}, `)), commit.includes(`one ${out}`),
       narrow.filter((x) => x === `fix ${out}`).length, narrow.some((x) => x.startsWith(`bo${out}, `))]).toEqual([true, true, true, true, true, true, true, true, true, 2, true]);
   });
 

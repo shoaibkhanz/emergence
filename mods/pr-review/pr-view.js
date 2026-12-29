@@ -12,6 +12,7 @@ import { writtenOut } from "./log-draw.js";
 import { FULL_ID } from "./log-lib.js";
 import { viewedCount } from "./viewed.js";
 
+const old = (iso) => { const age = ago(iso); return age === "now" ? age : `${age} ago`; };
 const LINE = 28; // a line of the header's buttons
 const TIGHT = 480; // the header's room under which Browse pull requests goes under the title, not beside it
 const RAIL_ROOM = 280 + 260 + 500; // the PR list, the file list and a readable diff
@@ -155,9 +156,8 @@ export const prView = {
     const name = h_flex().flex_1().min_w(0).gap(8).items_start().text_size(16).line_height("24px")
       .child(div().flex_none().text_color(t.dim).child(`#${s.entry}`))
       .child(div().id("pr-title").flex_1().min_w(0).max_h(72).overflow_hidden().font_semibold().tooltip(title).child(title));
-    const when = pr && ago(pr.updatedAt);
     return this.headLines(t, s, name, pr ? [this.stateChip(t, pr), ...this.health(t, d, pr),
-      div().flex_none().child(`${shown(pr.author?.login)}, ${when}${when === "now" ? "" : " ago"}`),
+      div().flex_none().child(`${shown(pr.author?.login)}, ${old(pr.updatedAt)}`),
       div().id("pr-branches").min_w(0).truncate().tooltip(sub).child(sub), ...this.tallies(t, s, d), this.workingHere(t, s, pr)] : this.tallies(t, s, d),
     [this.nextOpenBtn(t, s, d), d.talk && this.paneToggle(t, d, "talk"), d.commits?.length > 0 && this.paneToggle(t, d, "commits"),
       pr && this.headBtn(t, "pr-compare", "Compare branches", `Open ${shown(pr.headRefName)} against ${shown(pr.baseRefName)} in Compare branches, to swap them or pick another base`, (cx) => this.comparePR(s, pr, cx)),
@@ -262,19 +262,19 @@ export const prView = {
 
   paneView(t, s, d) { return d.pane === "talk" ? this.talkView(t, s, d) : this.commitList(t, s, d); },
 
-  // The commits, oldest first, under "All changes"; one opens its own diff.
+  // The commits, oldest first, under "All changes"; one opens its own diff. Each message has its own line.
   commitList(t, s, d) {
     const cs = d.commits, w = String(cs.length).length;
-    const row = (id, on, n, sha, title, meta, oid) => h_flex().id(id).h(40).flex_none().px(16).gap(12).items_center().cursor_pointer().border_b(1).border_color(t.border)
+    const row = (id, on, n, sha, title, meta, oid) => h_flex().id(id).h(50).flex_none().px(16).gap(12).items_center().cursor_pointer().border_b(1).border_color(t.border)
       .when(on, (x) => x.bg(t.selected)).when(!on, (x) => x.hover((h) => h.bg(t.hover)))
       .on_click((_e, cx) => { this.pickCommit(s, d, oid, cx); cx.notify(); })
       .child(div().w(8 + w * 8).flex_none().text_size(11).text_color(t.dim).child(n))
-      .child(div().w(64).flex_none().text_size(11).text_color(on ? t.accent : t.dim).child(sha))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).when(on, (x) => x.font_medium()).child(title))
-      .child(div().flex_none().text_size(12).text_color(t.muted).child(meta));
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().truncate().text_size(13).text_color(t.foreground).when(on, (x) => x.font_medium()).child(title))
+        .child(h_flex().gap(12).text_size(12).text_color(t.muted).child(div().min_w(0).truncate().child(meta)).when(Boolean(sha), (x) => x.child(div().flex_none().text_color(on ? t.accent : t.dim).child(sha)))));
     return v_flex().id("commits").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.commitScroll)
       .child(row("commit-all", !d.commit, "", "", "All changes", `${cs.length} commit${cs.length === 1 ? "" : "s"}, with comments`, null))
-      .children(cs.map((c, i) => row(`commit-${c.oid}`, d.commit === c.oid, String(i + 1), c.oid.slice(0, 7), shown(c.headline), `${shown(c.author)} · ${ago(c.at)}`, c.oid)));
+      .children(cs.map((c, i) => row(`commit-${c.oid}`, d.commit === c.oid, String(i + 1), c.oid.slice(0, 7), shown(c.headline), `${shown(c.author)}, ${old(c.at)}`, c.oid)));
   },
 
   // Over a commit's diff: which one, the previous and next, and the way back to all changes.
