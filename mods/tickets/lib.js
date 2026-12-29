@@ -44,8 +44,11 @@ function badParts(parts, had) {
   }
   return null;
 }
-const badWant = (want) => (Array.isArray(want) && want.every((c) => text(c?.what) && (c.cmd == null || text(c.cmd))) ? null
-  : "Each check needs words for what it shows, and its exact command if it has one.");
+// You approve a command by reading it, so one that could read differently from what it runs is refused: a second line, a
+// character that draws nothing or turns the text round, or a space that isn't one.
+const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u;
+const badWant = (want) => (!Array.isArray(want) || !want.every((c) => text(c?.what) && (c.cmd == null || text(c.cmd))) ? "Each check needs words for what it shows, and its exact command if it has one."
+  : want.some((c) => c.cmd && HIDDEN.test(c.cmd)) ? "A check's command has to be one line, with no hidden characters." : null);
 
 const RULES = {
   created: (t) => (t ? "This ticket exists already." : null),

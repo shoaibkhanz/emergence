@@ -134,6 +134,12 @@ test("a plan has to say how it will be checked, once with the real app", () => {
   for (const odd of [null, {}, { type: "plan" }, plan("x"), plan([null]), plan([part("Count", { after: "1" })]), plan([part("Count")], "x"), { ...spec, out: "x" }]) expect(typeof refuses(t, odd)).toBe("string"); // an agent wrote it
 });
 
+test("a command that could read differently from what it runs is refused", () => {
+  const t = go(spec), why = (cmd) => refuses(t, plan([part("Count", { want: [{ what: "Tests pass", cmd }] })]));
+  expect(why("bun test --only 'a  b'")).toBe(null);
+  for (const cmd of ["bun test\nrm x", "bun test\u200b", "bun \u202etset", "bun\u00a0test", "bun\ttest"]) expect(why(cmd)).toMatch(/hidden characters/);
+});
+
 test("what can't have happened changes nothing, and is kept to be shown", () => {
   const t = go({ type: "approved", n: null, head: "x" }, { type: "nonsense" }, spec);
   expect(t.stage).toBe("plan");

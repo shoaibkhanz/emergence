@@ -1,0 +1,68 @@
+// What a ticket's details say: where it stands and what comes next, what each check showed, what happened, what you can decide.
+import { ROUNDS } from "./lib.js";
+import { backFor, many, openIn, resultOf } from "./board.js";
+import { HARNESS } from "./marks.js";
+
+const two = (n) => String(n).padStart(2, "0");
+export const clock = (ms) => { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
+export const short = (head) => (head ?? "").slice(0, 7);
+const who = (h) => HARNESS[h]?.name ?? h;
+const list = (ns) => (ns.length > 1 ? `${ns.slice(0, -1).join(", ")} and ${ns.at(-1)}` : `${ns[0]}`);
+
+/** The first command on x (a ticket or one of its sub-tickets) that waits for you, with the check it's for; or null. */
+export const waitsFor = (t, x) => x.want.find((c) => t.waiting.includes(c.cmd)) ?? null;
+
+/** Where a sub-ticket stands: [its state, what has to happen next]. */
+export function partGate(t, p) {
+  if (waitsFor(t, p)) return ["New command to approve", "It isn't in the plan you approved, so it can't run until you allow it. This waits in To do, and the rest of the ticket carries on."];
+  const left = p.after.filter((n) => t.parts[n - 1].stage !== "done"), now = t.parts.find((q) => q.stage === "build");
+  const next = !t.started ? "It starts when you start the plan." : left.length ? `It starts when ${list(left)} ${left.length > 1 ? "are" : "is"} done.`
+    : now ? `${p.why ? `${backFor(p)}. It's next` : "It starts"} after ${now.n}, because only one sub-ticket changes files at a time.` : "It starts next.";
+  return { todo: ["To do", next], build: ["Build", p.why ? `${backFor(p)}. Once a fix is committed, it goes through Verify and Review again.` : "It goes to Verify once it's committed."],
+    verify: ["Verify", "It goes to Review when every check has run and none failed. If one fails, it goes back to Build and no reviewer starts."],
+    review: ["Review", `A problem sends it back to Build. With nothing left to fix, ${t.you === "each" || p.risk ? "it comes to you" : "it's done"}.`],
+    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : p.risk ? `It's yours because of its risk: ${p.risk}.` : "You approve every sub-ticket on this ticket."],
+    done: ["Done", p.head ? `It's committed as ${short(p.head)}.` : "It changed no files."] }[p.stage];
+}
+
+/** The same for the whole ticket. */
+export function ticketGate(t) {
+  const h = who(t.h), done = t.parts.filter((p) => p.stage === "done").length, asks = t.parts.filter((p) => waitsFor(t, p)).map((p) => p.n);
+  if (t.stopped != null) return ["Stopped", "Nothing more happens on it. Its branch stays."];
+  if (t.merged) return ["Merged", `It's in as ${short(t.merged.commit)}.`];
+  if (t.hold != null) return ["Plan ready", "Nothing has started. Read the spec and the plan, and change either in your own words. Only the commands listed here are run."];
+  const [name, says] = { spec: ["Spec", `${h} writes down what is wanted, and asks you only if something isn't clear.`], plan: ["Plan", `${h} splits the work into sub-tickets. Nothing starts until you press Start.`],
+    build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a sub-ticket that fixes it, then every check runs again.` : `${done} of ${t.parts.length} sub-tickets are done. After the last one, the whole ticket is checked, and then it comes to you.`],
+    verify: ["Verify", "Every sub-ticket is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
+    approve: ["Approve", t.stuck ? `Each part passed, but the finished ticket still failed after ${ROUNDS} rounds, so it came to you.` : "Every sub-ticket is done, and the finished ticket was checked as a whole."],
+    merge: ["Approved", "It isn't merged. Nothing goes into the main branch until you press the button."] }[t.stage];
+  return [name, asks.length ? `${says} ${list(asks)} ${asks.length > 1 ? "have" : "has"} a new command for you to approve.` : says];
+}
+
+/** One check's row: { word, tone: "done" | "blocked" | null, says, out }. Only a command Emergence ran can pass one. */
+export function checkRow(t, x, c) {
+  const got = resultOf(x, c), when = c.got && `at ${clock(c.at)} on ${short(c.on)}`;
+  const says = !c.cmd ? "No command can try this." : t.no.includes(c.cmd) ? "You said not to run its command." : t.waiting.includes(c.cmd) ? "Not run. You haven't approved its command yet."
+    : !c.got ? "Not tried yet." : !got ? `Before the last change. It was ${c.got === "untried" ? "not tried" : c.got} ${when}.` : got === "untried" ? `Couldn't be tried ${when}. ${c.why ?? ""}`.trim() : `Run here ${when}.`;
+  return { word: got === "passed" ? "Passed" : got === "failed" ? "Failed" : "Not checked", tone: got === "passed" ? "done" : got === "failed" ? "blocked" : null, says, out: got === "failed" ? c.out : null };
+}
+
+const LINE = { created: () => "You created it", spec: (t) => `${who(t.h)} wrote the spec`, plan: (t, e) => `${who(t.h)} planned ${many(e.parts.length, "sub-ticket")}`, started: () => "You started the plan",
+  added: (t, e) => `${many(e.parts.length, "sub-ticket")} added${e.by > 0 ? `, found by ${e.by}` : ""}`, handin: (t, e) => `${e.head ? `Committed ${short(e.head)}` : "Finished, with no files changed"}`,
+  tried: (t, e) => `${e.cmd} ${e.got === "untried" ? "couldn't be tried" : e.got}`, reviewed: (t, e) => `${who(t.rev)} found ${e.problems.length ? many(e.problems.length, "problem") : "nothing to fix"}`,
+  allowed: (t, e) => `You allowed ${e.cmd}`, refused: (t, e) => `You said not to run ${e.cmd}`, approved: () => "You approved it", back: (t, e) => `You sent it back: ${e.text}`,
+  merged: (t, e) => `You merged it, as ${short(e.commit)}`, stopped: () => "You stopped it" };
+/** What happened to a ticket, or to its sub-ticket n, the newest first: [[time, words]]. What was refused never happened. */
+export function history(t, n = null) {
+  return t.events.filter((e) => !t.odd.includes(e) && (n === null || e.n === n)).map((e) => [clock(e.at), `${LINE[e.type](t, e)}${n === null && e.n ? ` (${e.n})` : ""}`]).toReversed();
+}
+
+/** What you can decide on it now: { yes: [words, event], no: [words, event | null (asks what should change)], ask, backFirst }, or null. */
+export function decision(t, p) {
+  const x = p ?? t, n = p?.n ?? null, cmd = waitsFor(t, x)?.cmd, open = openIn(x);
+  if (t.merged || t.stopped != null) return null;
+  if (!p && t.hold != null) return { yes: ["Start", { type: "started" }], no: ["Change the spec or plan…", null], ask: "What should change in the spec or the plan?" };
+  if (cmd) return { yes: ["Allow this command", { type: "allowed", cmd }], no: ["Don't run it", { type: "refused", cmd }] };
+  if (x.stage === "approve") return { yes: [open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: ["Send back…", null], ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };
+  return !p && t.stage === "merge" ? { no: ["Send back…", null], ask: "What should change?" } : null;
+}
