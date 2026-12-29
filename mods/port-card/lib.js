@@ -60,3 +60,19 @@ export function heldOutcome(r, pid, port) {
   if (r.code === 0) return holds(parseLsof(r.stdout), pid, port);
   return r.code === 1 ? false : null;
 }
+
+// ---- The address others would use ----
+
+const OWN = /^(\*|0\.0\.0\.0|\[::\]|::)$/, LOOPBACK = /^(127\.|localhost$|\[?::1\]?$)/;
+
+// The address a server is bound to for the network, when it's bound to one; "" when it listens on every address (ask
+// the Mac for its own); null when only this Mac can reach it.
+export function boundHost(hosts) {
+  if (hosts.some((h) => OWN.test(h))) return "";
+  return hosts.find((h) => !LOOPBACK.test(h)) ?? null;
+}
+
+// `route -n get default` -> the interface the Mac's network goes through, or null.
+export const defaultInterface = (text) => /^\s*interface:\s*([a-z0-9]+)\s*$/m.exec(text ?? "")?.[1] ?? null;
+// `ipconfig getifaddr <interface>` -> its IPv4 address, or null.
+export const ipv4 = (text) => /^(\d{1,3}(?:\.\d{1,3}){3})\s*$/.exec(text ?? "")?.[1] ?? null;

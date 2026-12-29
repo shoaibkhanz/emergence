@@ -1,7 +1,8 @@
 // The rename dialog's checks, pure. They run on every keystroke, so they never call Git (slow over ssh): what they
 // miss, `git branch -m` refuses, and the dialog shows Git's message.
 
-const BAD = /[\s~^:?*[\\]|\.\.|@\{|^\/|\/$|\/\/|\.$|\.lock$/;
+// git check-ref-format's rules for a branch name (control characters are in \s or refused by git itself).
+const BAD = /[\s~^:?*[\\]|\.\.|@\{|^@$|^[/.]|\/\.|\/$|\/\/|\.$|\.lock(\/|$)/;
 
 // Whether `name` (trimmed) can replace `old`: null, it can; "" it can't, with nothing to say (unchanged); else why not.
 export function nameProblem(name, { old, branches }) {

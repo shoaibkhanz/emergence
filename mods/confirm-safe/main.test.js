@@ -32,3 +32,21 @@ test("a double-click never confirms: each button ignores a click counted above 1
     }
   }
 });
+
+test("a worktree's delete: it opens at once, then says the folder's size when du answers there; a failed du says nothing", async () => {
+  for (const [on, answer, says] of [[null, { code: 0, stdout: "831000\t/x\n" }, "The folder, 851 MB"], ["box", { code: 1, stdout: "" }, "The folder on box"]]) {
+    let go, task;
+    const ran = [];
+    stand.herdr = { props: () => ({ title: "Delete fix/x?", path: "/x", action: "Delete", facts: { on, branch: "fix/x", changes: 0, only: 0 } }),
+      theme: () => colors, home: () => "/home/me", setShared() {},
+      exec: (cmd, args, o) => { ran.push([cmd, ...args, o.on]); return new Promise((done) => { go = done; }); } };
+    const view = new ConfirmSafe();
+    view.init({}, { focus_handle: () => ({ focus() {} }), timer: { after() {} }, notify() {}, spawn: (f) => { task = f({ notify() {} }); } });
+    const drawn = () => { stand.said.length = 0; view.render(); return [...stand.said]; };
+    expect(drawn()).toContain(on ? "The folder on box" : "The folder"); // before du answers
+    expect(drawn()).toContain("The branch fix/x");
+    go(answer);
+    await task;
+    expect([ran, drawn().includes(says)]).toEqual([[["du", "-sk", "--", "/x", on]], true]);
+  }
+});

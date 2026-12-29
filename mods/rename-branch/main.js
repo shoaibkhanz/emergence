@@ -4,12 +4,13 @@
 // Props (spaces-plus worktree-keys.js): { on, path, branch, branches, pushed, agent, spaces, kept }.
 // Every close gives the keyboard back to where it was (shared emergence.over).
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { run, props, theme, exec, notify } from "herdr";
 import { READ, SAFE, headOf } from "./git-read.js";
 import { nameProblem } from "./lib.js";
 
+const ICON = (name) => `mods/rename-branch/${name}.svg`;
 const base = (path) => path.split("/").filter(Boolean).at(-1) ?? path;
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 
@@ -83,14 +84,15 @@ export default class RenameBranch extends View {
     cx.stop_propagation();
   }
 
-  // The notes under the name, one line each (renameHeight counts them): the folder always, then what the rename leaves
-  // behind. Amber marks what you'd lose track of (the remote, its PR, an agent); the rest is information.
+  // The notes under the name, one line each (renameHeight counts them): the folder always, then what keeps the old name,
+  // [words, amber, icon]. Amber marks what you'd lose track of (the remote, its PR, an agent). Whether there is a PR
+  // isn't known without asking the remote, so its line says "any".
   lines(p) {
-    return [["The folder keeps its name.", false],
-      p.pushed && [`The remote keeps the old name: ${p.pushed}`, true], // a long remote is cut short, not what it means
-      p.pushed && ["Its PR stops showing here.", true],
-      p.agent && ["An agent here still knows the old name.", true],
-      p.kept && ["Your space name stays.", false]].filter(Boolean);
+    return [["The folder keeps its name.", false, "mods/workspace-chrome/folder.svg"],
+      p.pushed && [`The remote keeps the old name: ${p.pushed}`, true, ICON("cloud")], // a long remote is cut short, not what it means
+      p.pushed && ["Any pull request for it stops showing here.", true, ICON("git-pull-request")],
+      p.agent && ["An agent here still knows the old name.", true, ICON("bot")],
+      p.kept && ["Your space name stays.", false, "mods/workspace-chrome/square-pen.svg"]].filter(Boolean);
   }
 
   render() {
@@ -99,19 +101,20 @@ export default class RenameBranch extends View {
     const click = (go) => (e, cx) => { if (!(e?.click_count > 1)) go(cx); }; // a double-click's rest, from before this opened: ignored
     const said = this.error ?? problem; // "" says nothing
     return v_flex().id("rename-branch").on_key_down((e, cx) => this.key(e, cx))
-      .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
+      .size_full().min_h(0).p(DIALOG.pad).gap(10).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
         .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child(`Rename branch in ${base(p.path)}`))
         .child(this.dialog.escChip(t)))
       .child(v_flex().flex_1().min_h(0).gap(10)
-        .child(Input.new(this.input).h(36).flex_none().px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(13).text_color(t.foreground))
-        .children(this.lines(p).map(([w, heed]) => h_flex().h(21).flex_none().gap(8).items_center().text_color(t.muted)
-          .child(div().size(6).flex_none().rounded(3).bg(heed ? t.working : t.dim)).child(div().flex_1().min_w(0).truncate().child(w)))))
-      // RECIPE "Dialogs": what it says sits left of the buttons, two lines at most, so nothing moves as you type.
-      .child(h_flex().h(34).flex_none().gap(8).items_center()
-        // Lines of its own (a \n) are each cut short with "…", so the last, what to do, always shows; one line wraps.
-        .child(v_flex().flex_1().min_w(0).max_h(34).overflow_hidden().text_size(12).text_color(this.error ? t.blocked : t.muted)
-          .children((said || "").includes("\n") ? said.split("\n").map((l) => div().truncate().child(l)) : [div().child(said || "")]))
+        .child(v_flex().flex_none()
+          .child(Input.new(this.input).h(34).flex_none().px(10).rounded(8).border_1().border_color(said ? t.blocked : t.input).bg(t.surface).text_size(13).text_color(t.foreground))
+          // What's wrong with the name, under it: one line that's always there, so nothing moves as you type. Two
+          // sentences (a \n) share it, the first cut short, so what to do always shows.
+          .child(h_flex().h(16).gap(4).items_center().text_size(12).line_height("16px").text_color(t.blocked)
+            .children((said || "").split("\n").map((l, i) => (i ? div().flex_none() : div().id("rb-said").min_w(0).truncate().tooltip(l)).child(l)))))
+        .children(this.lines(p).map(([w, heed, icon]) => h_flex().h(21).flex_none().gap(8).items_center().text_color(t.muted)
+          .child(svg(icon).size(14).flex_none().text_color(heed ? t.working : t.dim)).child(div().flex_1().min_w(0).truncate().child(w)))))
+      .child(h_flex().h(DIALOG.button).flex_none().gap(8).items_center().justify_end()
         .child(dialogButton(t, "b0", "Cancel", false, false, click(() => this.dialog.dismiss())))
         .child(dialogButton(t, "b1", "Rename", ready, false, click((cx) => this.rename(cx)))
           .when(!ready, (el) => el.text_color(t.dim).cursor_default()))); // nothing to press yet: it says so
