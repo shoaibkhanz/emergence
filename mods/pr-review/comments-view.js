@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextView } from "gpui-base";
 import { notify } from "herdr";
 import { selectRange, commentPayload, ago, TAGS, tagBody, splitTag, shown, mentions, carryThreads, toCarry, settle, threadLines, hunkTail } from "./lib.js";
+import { codeParts } from "./code-colors.js";
 import { MONO, icon, tint, H, field, TALK, reason, shown as oneLine } from "./ui.js";
 
 export const commentsView = {
@@ -255,7 +256,7 @@ export const commentsView = {
         .children(code.map((l, i) => h_flex().id(`hunk-${th.id}-${i}`).h(H.row).px(12).gap(8).items_center().font_family(MONO).text_size(12)
           .when(l.kind === "add", (x) => x.bg(tint(t.done, "1a"))).when(l.kind === "del", (x) => x.bg(tint(t.blocked, "1a")))
           .child(div().w(10).flex_none().text_color(l.kind === "add" ? t.done : l.kind === "del" ? t.blocked : t.dim).child({ add: "+", del: "−" }[l.kind] ?? ""))
-          .child(div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().child(shown(l.text)))))))
+          .child(div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().child(this.coded(t, shown(l.text), codeParts(shown(l.text), th.path ?? ""))))))))
       .children(th.comments.map((c, ci) => this.comment(t, s, th, c, ci, dr)))
       .when(Boolean(err), (el) => el.child(div().px(12).pb(10).text_size(12).text_color(t.blocked).child(err)))
       .child(dr?.kind === "reply"

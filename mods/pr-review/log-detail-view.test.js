@@ -2,7 +2,7 @@
 // (log-live-setup.js, tabs-setup.js): what's read and when, what's drawn, and its actions.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, failed, hold, begin, end } from "./changes-setup.js";
-import { byId, calls, inside, val, words } from "../sidebar-setup.js";
+import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { draw, key } from "./tabs-setup.js";
 import { ID, commits, status, patch, goLog, logExec, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
 import { READ } from "./git-read.js";
@@ -24,7 +24,11 @@ async function open(git = {}, more = {}) {
   Object.assign(cx, { write_to_clipboard: (text) => copied.push(text), open_url: (url) => opened.push(url) });
 }
 const click = async (oid) => { val(byId(draw(), "log-rows"), "on_item_click")(oid, cx); await show(); };
-const detail = () => words(byId(draw(), "log-detail"));
+// Its words, and each diff line's text whole too: a line is drawn in a part for each colour.
+const detail = () => {
+  const el = byId(draw(), "log-detail");
+  return [...words(el), ...all(el).filter((e) => /^r-\d/.test(val(e, "id") ?? "")).map((e) => words(e).slice(3).join(""))];
+};
 const details = (n = 0) => logRan(n).filter((name) => DETAIL.includes(name));
 const merged = (...prs) => prs.map(([number, oid]) => ({ number, title: `PR ${number}`, mergeCommit: oid && { oid } }));
 

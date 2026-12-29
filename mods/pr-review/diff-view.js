@@ -4,6 +4,7 @@ import { div, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, VirtualListScrollHandle } from "gpui-base";
 import { exec, shared, setShared, appHome } from "herdr";
 import { selectRange, anchorThreads, firstVisible, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows, wrapped } from "./lib.js";
+import { codeParts } from "./code-colors.js";
 import { fileTree, fileList, showFiles } from "./file-list.js";
 import { MONO, icon, tint, H, GUTTER, CH, WRAP_LINES, field, holds, git, SAFE, shown as named } from "./ui.js"; // named: a name written out; lib.js's shown only widens tabs
 import { SAFE_DIFF } from "./changes-lib.js";
@@ -15,6 +16,7 @@ const VIEWED = "pr-review.viewed";
 const WROTE_MS = 1000; // the longest this copy shows its own Viewed change that shared(), a few draws behind, has yet to show
 const LINE_KEEP = 20; // the saved texts this copy remembers, to tell an older one shared() says again from another copy's
 const HEAD_ROOM = 640; // the diff's px for the file's name and its controls on one line
+const kept = new WeakMap(); // each drawn row's coloured parts (partsOf())
 const SPLIT_W = 800; // the diff's px for side by side: 44 characters of code a side
 const WIDE = /[^\u0000-\u10ff]/; // a unit wrapped() counts as two columns
 
@@ -31,7 +33,7 @@ const REGULAR_CAT = '(cd -P . && top=$PWD && cd -P -- "${1%/*}" && case "$PWD/" 
 export function diffPane(view, more) {
   const pane = Object.assign(Object.create(view), {
     cur: null, finding: false, findQ: InputState.new({ placeholder: "Find in this file" }), findHit: null, findMemo: null, findEvery: false, inFind: false, typing: false,
-    marks: null, hx: 0, codeW: undefined, diffW: undefined, diffH: undefined, drewSplit: undefined, bar: null, reveal: false, dragging: false,
+    marks: null, path: "", hx: 0, codeW: undefined, diffW: undefined, diffH: undefined, drewSplit: undefined, bar: null, reveal: false, dragging: false,
     narrow: false, railOpen: false, treeScroll: VirtualListScrollHandle.new(),
   }, more);
   pane.findQ.on("focus", () => { pane.typing = pane.inFind = true; });
@@ -137,12 +139,33 @@ export const diffView = {
       .child(this.iconBtn("find-close", "x", "Close  Esc", () => this.closeFind()));
   },
 
-  // A line with its matches marked; the current one solid. A match clipped to a piece (pieces()) is its part `of` one.
-  marked(t, text, ms) {
-    return h_flex().children([...ms.flatMap((m, i) => {
-      const on = (m.of ?? m) === this.findHit;
-      return [div().child(text.slice(ms[i - 1]?.end ?? 0, m.start)), div().rounded(2).bg(on ? t.accent : tint(t.accent, "4d")).when(on, (el) => el.text_color(t.accent_foreground)).child(text.slice(m.start, m.end))];
-    }), div().child(text.slice(ms.at(-1).end))]);
+  // A drawn line's text from `from` to `to`, in its colours (code-colors.js) with find's matches over them; the current
+  // match is solid. Plain text alone comes back as it is.
+  coded(t, text, parts, ms = [], from = 0, to = text.length) {
+    const ink = { comment: t.dim, keyword: t.ansi5, value: t.ansi6, name: t.ansi4 }, out = [];
+    let at = from, k = 0;
+    const upTo = (end) => {
+      while (at < end) {
+        while (parts[k]?.end <= at) k++;
+        const p = parts[k], within = p?.start <= at, stop = Math.min(end, (within ? p.end : p?.start) ?? end);
+        out.push(div().flex_none().when(within, (el) => el.text_color(ink[p.kind])).child(text.slice(at, stop)));
+        at = stop;
+      }
+    };
+    for (const m of ms.filter((each) => each.start < to && each.end > from)) {
+      const on = m === this.findHit, end = Math.min(m.end, to);
+      upTo(m.start);
+      out.push(div().flex_none().rounded(2).bg(on ? t.accent : tint(t.accent, "4d")).when(on, (el) => el.text_color(t.accent_foreground)).child(text.slice(at, end)));
+      at = end;
+    }
+    if (at === from && !(parts.some((p) => p.start < to && p.end > from))) return text.slice(from, to);
+    upTo(to);
+    return h_flex().children(out);
+  },
+  // A row's coloured parts, worked out the first time it's drawn.
+  partsOf(r) {
+    if (!kept.has(r)) kept.set(r, codeParts(shown(r.text), this.path));
+    return kept.get(r);
   },
 
   // The changed files as a folder tree with comment and +/- counts, where `place` says (file-list.js). While keysAway
@@ -306,6 +329,7 @@ export const diffView = {
     const end = this.reveal && L.range ? L.items.findIndex((it) => holds(it, L.range.to)) : -1;
     if (end >= 0) s.scroll[s.entry] = Math.max(s.scroll[s.entry] ?? 0, L.tops[end] + L.heights[end] + 8 - view);
     const scroll = (s.scroll[s.entry] = Math.max(0, Math.min(s.scroll[s.entry] ?? 0, max)));
+    this.path = d.files[d.fi].path; // for its lines' colours
     // Find: this file's matches by row, for row() to mark.
     const hs = this.hits(d);
     this.marks = new Map();
@@ -460,13 +484,13 @@ export const diffView = {
     return (m.wideLines[ri] ??= wrapped(shown(f.rows[ri].text), cols, WRAP_LINES).length);
   },
 
-  // A tall row's text: its pieces, find's matches clipped to each (one across a break in both), the last cut short with "…".
+  // A tall row's text: its pieces, colours and find's matches clipped to each (one across a break in both), the last cut
+  // short with "…".
   pieces(t, r, ri) {
-    const text = shown(r.text), ps = wrapped(text, this.wrapCols(), WRAP_LINES), cut = ps.at(-1).end < text.length, ms = this.marks?.get(ri) ?? [];
+    const text = shown(r.text), ps = wrapped(text, this.wrapCols(), WRAP_LINES), cut = ps.at(-1).end < text.length, ms = this.marks?.get(ri), parts = this.partsOf(r);
     return v_flex().flex_1().min_w(0).pr(16).when(Boolean(r.extra), (el) => el.text_color(t.muted)).children(ps.map((p, i) => {
-      const part = text.slice(p.start, p.end) + (cut && i === ps.length - 1 ? "…" : "");
-      const own = ms.filter((m) => m.start < p.end && m.end > p.start).map((m) => ({ start: Math.max(m.start, p.start) - p.start, end: Math.min(m.end, p.end) - p.start, of: m }));
-      return h_flex().h(H.row).items_center().whitespace_nowrap().overflow_hidden().child(own.length ? this.marked(t, part, own) : part);
+      const part = this.coded(t, text, parts, ms, p.start, p.end), last = cut && i === ps.length - 1;
+      return h_flex().h(H.row).items_center().whitespace_nowrap().overflow_hidden().child(last && typeof part === "string" ? `${part}…` : part).when(last && typeof part !== "string", (el) => el.child("…"));
     }));
   },
 
@@ -508,7 +532,7 @@ export const diffView = {
       .when(tall, (el) => el.child(h_flex().h(H.row).flex_none().items_center().children(nums.map(num)).child(sign)).child(this.pieces(t, r, ri)))
       .when(!tall, (el) => el.children(nums.map(num)).child(sign)
         .child(div().flex_1().min_w(0).pr(16).whitespace_nowrap().overflow_hidden().when(Boolean(r.extra), (x) => x.text_color(t.muted))
-          .child(div().relative().left(-(this.hx ?? 0)).child(this.marks?.has(ri) ? this.marked(t, shown(r.text), this.marks.get(ri)) : shown(r.text)))))
+          .child(div().relative().left(-(this.hx ?? 0)).child(this.coded(t, shown(r.text), this.partsOf(r), this.marks?.get(ri))))))
       .when(Boolean(this.readOnly), (el) => el.cursor_default());
   },
 };

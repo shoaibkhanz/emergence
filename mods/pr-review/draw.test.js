@@ -13,7 +13,7 @@ const METHODS = ["init", "close", "yields", "shown", "poll", "sync", "textarea",
   "open", "baseOf", "headOf", "compareTitle", "diffText", "openBase", "pickBase", "closeBase", "bases", "baseRow", "basePicker", "sideChip", "comparePR",
   "swapSides", "applyDiff", "pickCommit", "fetchThreads", "loadThreads", "catchUp", "refresh", "leave", "enter", "dropWork", "unfocus", "post", "act", "startDraft",
   "dropDraft", "saveDraft", "key", "listShows", "openFiles", "side", "pickFile", "stepFile", "findable", "openFind", "closeFind", "hits", "jump", "findBar",
-  "marked", "mouseUp", "barMove", "grip", "resizeMove", "render", "iconBtn", "header", "quiet", "empty", "button", "link", "chip", "stateChip", "counts", "rail",
+  "coded", "partsOf", "mouseUp", "barMove", "grip", "resizeMove", "render", "iconBtn", "header", "quiet", "empty", "button", "link", "chip", "stateChip", "counts", "rail",
   "entryInfo", "threadsBanner", "main", "paneToggle", "paneView", "talkView", "postTalk", "commitList", "commitBar", "detail", "treeColumn", "layout", "canExpand",
   "gapAt", "tailLeft", "expand", "expandAll", "gapRow", "diff", "measured", "item", "fileHead", "tagRow", "splitRoom", "splitOn", "row", "pair", "line", "composerCard",
   "thread", "comment", "commentActs", "editBox"];
@@ -226,17 +226,21 @@ const STATES = {
     says: ["Pick a pull request, or Compare branches, to see its changes."],
     ids: "" },
   "a PR's files and the first one's diff": { go: () => press(...OPEN),
-    says: [...PR, "+4", "−2", ...PANES, ...ELSEWHERE, ...FILES, ...TREE, ...TAX_HEAD, ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST],
+    says: [...PR, "+4", "−2", ...PANES, ...ELSEWHERE, ...FILES, ...TREE, ...TAX_HEAD, "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines",
+      "3", "3", "const", " RATE = ", "0.2", ";", "4", "−", "const", " tax = (n) => n * RATE;", "4", "+", "const", " tax = (n) =>", "5", "+", "    ", "round",
+      "(n * RATE);", "5", "6", "export", " { tax };", "6", "7", "// rates", "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "21",
+      "const", " a = ", "1", ";", "22", "+", "const", " b = ", "2", ";", "21", "23", "const", " c = ", "3", ";", "[Show the rest of the file]",
+      "Rest of the file"],
     ids: "pr-head rail-toggle pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log files-and files-list files-hide files tree-0 tree-1 " +
       "tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8 file-head file-name file-viewed expand-all find-open wrap split file--1 file-1 diff r-0-0 " +
       "r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
   "side by side": { of: under, shares: SPLIT, go: () => press(...OPEN, "files-hide"),
     says: ["[Show the files]", "6 files", "[api/v1/tax.js]", "tax.js", "api/v1", "+3", "−1", ...BOX, "[Show the whole file]", "[Find  ⌘F]",
       "[One line each]", "[Unified diff]", "[Previous file  ↑]", "[Next file  ↓]", "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines",
-      "3", "const RATE = 0.2;", "3", "const RATE = 0.2;", "4", "−", "const tax = (n) => n * RATE;", "4", "+", "const tax = (n) =>", "5", "+",
-      "    round(n * RATE);", "5", "export { tax };", "6", "export { tax };", "6", "// rates", "7", "// rates", "[Show 13 unchanged lines]",
-      "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "const a = 1;", "21", "const a = 1;", "22", "+", "const b = 2;", "21", "const c = 3;", "23",
-      "const c = 3;", "[Show the rest of the file]", "Rest of the file"],
+      "3", "const", " RATE = ", "0.2", ";", "3", "const", " RATE = ", "0.2", ";", "4", "−", "const", " tax = (n) => n * RATE;", "4", "+", "const",
+      " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "5", "export", " { tax };", "6", "export", " { tax };", "6", "// rates", "7", "// rates",
+      "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "const", " a = ", "1", ";", "21", "const", " a = ", "1", ";", "22", "+",
+      "const", " b = ", "2", ";", "21", "const", " c = ", "3", ";", "23", "const", " c = ", "3", ";", "[Show the rest of the file]", "Rest of the file"],
     ids: "file-head files-show file-name file-viewed expand-all find-open wrap split file--1 file-1 diff r-0-0 p-0-1-1 p-0-1-1-l p-0-1-1-r p-0-2-3 " +
       "p-0-2-3-l p-0-2-3-r p-0-null-4 p-0-null-4-r p-0-5-5 p-0-5-5-l p-0-5-5-r p-0-6-6 p-0-6-6-l p-0-6-6-r r-0-7 p-0-8-8 p-0-8-8-l p-0-8-8-r " +
       "p-0-null-9 p-0-null-9-r p-0-10-10 p-0-10-10-l p-0-10-10-r tail-0" },
@@ -248,37 +252,44 @@ const STATES = {
     ids: "pr-head rail-toggle pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log" },
   "hidden lines, shown": { of: under, go: () => press(...OPEN, "files-hide", "r-0-7", "expand-all"),
     says: ["[Show the files]", "6 files", "[api/v1/tax.js]", "tax.js", "api/v1", "+3", "−1", ...BOX, "[Find  ⌘F]", "[One line each]", "[Side by side]",
-      "[Previous file  ↑]", "[Next file  ↓]", "1", "1", "line 1", "2", "2", "line 2", "@@ -3,4 +3,5 @@ import round", "3", "3", "const RATE = 0.2;", "4",
-      "−", "const tax = (n) => n * RATE;", "4", "+", "const tax = (n) =>", "5", "+", "    round(n * RATE);", "5", "6", "export { tax };", "6", "7",
-      "// rates", "7", "8", "line 8", "8", "9", "line 9", "9", "10", "line 10", "10", "11", "line 11", "11", "12", "line 12", "12", "13", "line 13", "13",
-      "14", "line 14", "14", "15", "line 15", "15", "16", "line 16", "16", "17", "line 17", "17", "18", "line 18", "18", "19", "line 19", "19", "20",
-      "line 20", "@@ -20,2 +21,3 @@ rates", "20", "21", "const a = 1;", "22", "+", "const b = 2;", "21", "23", "const c = 3;", "22", "24", "line 24", "23",
-      "25", "line 25"],
+      "[Previous file  ↑]", "[Next file  ↓]", "1", "1", "line 1", "2", "2", "line 2", "@@ -3,4 +3,5 @@ import round", "3", "3", "const", " RATE = ", "0.2",
+      ";", "4", "−", "const", " tax = (n) => n * RATE;", "4", "+", "const", " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "5", "6", "export",
+      " { tax };", "6", "7", "// rates", "7", "8", "line 8", "8", "9", "line 9", "9", "10", "line 10", "10", "11", "line 11", "11", "12", "line 12", "12",
+      "13", "line 13", "13", "14", "line 14", "14", "15", "line 15", "15", "16", "line 16", "16", "17", "line 17", "17", "18", "line 18", "18", "19",
+      "line 19", "19", "20", "line 20", "@@ -20,2 +21,3 @@ rates", "20", "21", "const", " a = ", "1", ";", "22", "+", "const", " b = ", "2", ";", "21", "23",
+      "const", " c = ", "3", ";", "22", "24", "line 24", "23", "25", "line 25"],
     ids: "file-head files-show file-name file-viewed find-open wrap split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 " +
       "r-0-9 r-0-10 r-0-11 r-0-12 r-0-13 r-0-14 r-0-15 r-0-16 r-0-17 r-0-18 r-0-19 r-0-20 r-0-21 r-0-22 r-0-23 r-0-24 r-0-25 r-0-26 r-0-27" },
   "hidden lines that can't be shown": { of: under, answers: { "gh api -H Accept: application/vnd.github.raw": new Error("not found") }, go: () => press(...OPEN, "files-hide", "r-0-7"),
     says: ["[Show the files]", "6 files", "[api/v1/tax.js]", "tax.js", "api/v1", "Couldn't show more: not found", "+3", "−1", ...BOX,
-      "[Show the whole file]", "[Find  ⌘F]", "[One line each]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", ...TAX_TOP, "    round(n * RATE);",
-      ...TAX_END, ...TAX_LAST],
+      "[Show the whole file]", "[Find  ⌘F]", "[One line each]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "[Show 2 unchanged lines]",
+      "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const", " RATE = ", "0.2", ";", "4", "−", "const", " tax = (n) => n * RATE;", "4", "+", "const",
+      " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "5", "6", "export", " { tax };", "6", "7", "// rates", "[Show 13 unchanged lines]",
+      "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "21", "const", " a = ", "1", ";", "22", "+", "const", " b = ", "2", ";", "21", "23", "const", " c = ",
+      "3", ";", "[Show the rest of the file]", "Rest of the file"],
     ids: "file-head files-show file-name file-viewed expand-all find-open wrap split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 " +
       "r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
   "threads: open, resolved and loose": { of: under, answers: WITH_THREADS, go: () => press(...OPEN, "files-hide"),
-    says: ["[Show the files]", "6 files", ...TAX_HEAD, ...LOOSE, ...TAX_TOP, "    round(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h", "Edit",
-      "Delete", "Why round?", "ann", "2h", "[@bob](https://github.com/bob) cents", "Reply…", ...TAX_END, "Resolved", "cy", "Is b used?", "1 comment",
-      ...TAX_LAST],
+    says: ["[Show the files]", "6 files", ...TAX_HEAD, "Outdated · was lines 40–41", "Resolve", "let", " x;", "−", "let", " y;", "+", "let", " z;", "cy",
+      "4h", "Drop this", "Reply…", "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const", " RATE = ", "0.2", ";", "4",
+      "−", "const", " tax = (n) => n * RATE;", "4", "+", "const", " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "Lines 4–5", "Resolve", "bob",
+      "Nit", "1h", "Edit", "Delete", "Why round?", "ann", "2h", "[@bob](https://github.com/bob) cents", "Reply…", "5", "6", "export", " { tax };", "6", "7",
+      "// rates", "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "21", "const", " a = ", "1", ";", "22", "+", "const", " b = ",
+      "2", ";", "Resolved", "cy", "Is b used?", "1 comment", "21", "23", "const", " c = ", "3", ";", "[Show the rest of the file]", "Rest of the file"],
     ids: "file-head files-show file-name file-viewed expand-all find-open wrap split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 " +
       "hunk-loose-2 md-c4 reply-loose r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 th-open res-open edit-1 del-1 md-c1 md-c2 reply-open r-0-5 r-0-6 r-0-7 r-0-8 " +
       "r-0-9 th-done thr-done r-0-10 tail-0" },
   "a resolved thread, opened, with a comment to delete and a reply, side by side": { of: under, shares: SPLIT, answers: WITH_THREADS,
     go: () => press(...OPEN, "files-hide", "thr-done", "del-1", "reply-open"),
     says: ["[Show the files]", "6 files", "[api/v1/tax.js]", "tax.js", "api/v1", "+3", "−1", ...BOX, "[Show the whole file]", "[Find  ⌘F]",
-      "[One line each]", "[Unified diff]", "[Previous file  ↑]", "[Next file  ↓]", ...LOOSE, "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round",
-      "2 lines", "3", "const RATE = 0.2;", "3", "const RATE = 0.2;", "4", "−", "const tax = (n) => n * RATE;", "4", "+", "const tax = (n) =>", "5", "+",
-      "    round(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h", "Delete this comment?", "Delete", "Keep", "Why round?", "ann", "2h",
-      "[@bob](https://github.com/bob) cents", ...LABELS, "Cancel", "Reply", "5", "export { tax };", "6", "export { tax };", "6", "// rates", "7", "// rates",
-      "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "const a = 1;", "21", "const a = 1;", "22", "+", "const b = 2;", "Line 22",
-      "Resolved", "Unresolve", "cy", "3h", "Is b used?\nAnywhere?", "Reply…", "21", "const c = 3;", "23", "const c = 3;", "[Show the rest of the file]",
-      "Rest of the file"],
+      "[One line each]", "[Unified diff]", "[Previous file  ↑]", "[Next file  ↓]", "Outdated · was lines 40–41", "Resolve", "let", " x;", "−", "let", " y;",
+      "+", "let", " z;", "cy", "4h", "Drop this", "Reply…", "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "const", " RATE = ",
+      "0.2", ";", "3", "const", " RATE = ", "0.2", ";", "4", "−", "const", " tax = (n) => n * RATE;", "4", "+", "const", " tax = (n) =>", "5", "+", "    ",
+      "round", "(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h", "Delete this comment?", "Delete", "Keep", "Why round?", "ann", "2h",
+      "[@bob](https://github.com/bob) cents", ...LABELS, "Cancel", "Reply", "5", "export", " { tax };", "6", "export", " { tax };", "6", "// rates", "7",
+      "// rates", "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "const", " a = ", "1", ";", "21", "const", " a = ", "1", ";",
+      "22", "+", "const", " b = ", "2", ";", "Line 22", "Resolved", "Unresolve", "cy", "3h", "Is b used?\nAnywhere?", "Reply…", "21", "const", " c = ", "3",
+      ";", "23", "const", " c = ", "3", ";", "[Show the rest of the file]", "Rest of the file"],
     ids: "file-head files-show file-name file-viewed expand-all find-open wrap split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 " +
       "hunk-loose-2 md-c4 reply-loose r-0-0 p-0-1-1 p-0-1-1-l p-0-1-1-r p-0-2-3 p-0-2-3-l p-0-2-3-r p-0-null-4 p-0-null-4-r th-open res-open " +
       "del-yes-1 del-no-1 md-c1 md-c2 reply-open-tag-statement reply-open-tag-question reply-open-tag-nit reply-open-tag-minor reply-open-tag-major " +
@@ -286,9 +297,13 @@ const STATES = {
       "p-0-null-9 p-0-null-9-r th-done thr-done res-done md-c3 reply-done p-0-10-10 p-0-10-10-l p-0-10-10-r tail-0" },
   "editing a comment, with its thread's error": { of: under, answers: { ...WITH_THREADS, "gh api graphql -f query=mutation": new Error("can't resolve") },
     go: () => press(...OPEN, "files-hide", "edit-1", "res-open"),
-    says: ["[Show the files]", "6 files", ...TAX_HEAD, ...LOOSE, ...TAX_TOP, "    round(n * RATE);", "Lines 4–5", "Resolve", "bob", "1h", ...LABELS,
-      "Cancel", "Save", "ann", "2h", "[@bob](https://github.com/bob) cents", "can't resolve", "Reply…", ...TAX_END, "Resolved", "cy", "Is b used?",
-      "1 comment", ...TAX_LAST],
+    says: ["[Show the files]", "6 files", ...TAX_HEAD, "Outdated · was lines 40–41", "Resolve", "let", " x;", "−", "let", " y;", "+", "let", " z;", "cy",
+      "4h", "Drop this", "Reply…", "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const", " RATE = ", "0.2", ";", "4",
+      "−", "const", " tax = (n) => n * RATE;", "4", "+", "const", " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "Lines 4–5", "Resolve", "bob",
+      "1h", ...LABELS, "Cancel", "Save", "ann", "2h", "[@bob](https://github.com/bob) cents", "can't resolve", "Reply…", "5", "6", "export", " { tax };",
+      "6", "7", "// rates", "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "21", "const", " a = ", "1", ";", "22", "+", "const",
+      " b = ", "2", ";", "Resolved", "cy", "Is b used?", "1 comment", "21", "23", "const", " c = ", "3", ";", "[Show the rest of the file]",
+      "Rest of the file"],
     ids: "file-head files-show file-name file-viewed expand-all find-open wrap split file--1 file-1 diff th-loose res-loose hunk-loose-0 hunk-loose-1 " +
       "hunk-loose-2 md-c4 reply-loose r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 th-open res-open edit-1-tag-statement edit-1-tag-question edit-1-tag-nit " +
       "edit-1-tag-minor edit-1-tag-major edit-box-1 edit-cancel-1 edit-save-1 md-c2 reply-open r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 th-done thr-done " +
@@ -304,8 +319,11 @@ const STATES = {
       "compose-tag-nit compose-tag-minor compose-tag-major composer compose-cancel compose-post" },
   "the comment box, posting": { of: under, answers: { "gh api -X": never }, go: async () => {
     await press(...OPEN, "files-hide"); await select("r-0-3", "r-0-4"); view.composer.set_value("Hm"); await press("compose-post"); },
-    says: ["[Show the files]", "6 files", ...TAX_HEAD, ...TAX_TOP, "    round(n * RATE);", ...TAX_END, ...TAX_LAST, "Comment on lines 4–5",
-      "⌘↵ post · Esc cancel", ...LABELS, "Cancel", "Posting…"],
+    says: ["[Show the files]", "6 files", ...TAX_HEAD, "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const", " RATE = ",
+      "0.2", ";", "4", "−", "const", " tax = (n) => n * RATE;", "4", "+", "const", " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "5", "6",
+      "export", " { tax };", "6", "7", "// rates", "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "21", "const", " a = ", "1",
+      ";", "22", "+", "const", " b = ", "2", ";", "21", "23", "const", " c = ", "3", ";", "[Show the rest of the file]", "Rest of the file",
+      "Comment on lines 4–5", "⌘↵ post · Esc cancel", ...LABELS, "Cancel", "Posting…"],
     ids: "file-head files-show file-name file-viewed expand-all find-open wrap split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 " +
       "r-0-7 r-0-8 r-0-9 r-0-10 tail-0 compose-tag-statement compose-tag-question compose-tag-nit compose-tag-minor compose-tag-major composer " +
       "compose-cancel compose-post" },
@@ -346,8 +364,11 @@ const STATES = {
     go: () => press(...OPEN, "files-hide", "commits-toggle", "commit-2222222bbb"),
     says: [...PR, "+4", "−2", ...PANES, ...ELSEWHERE, "Commit 2 of 2", "2222222", "Couldn't load it: gone", "[Previous commit  []",
       "[The whole PR, with its comments]", "All changes", "[Show the files]", "6 files", "[api/v1/tax.js]", "tax.js", "api/v1", "+3", "−1",
-      "[Show the whole file]", "[Find  ⌘F]", "[One line each]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", ...TAX_TOP, "    round(n * RATE);",
-      ...TAX_END, ...TAX_LAST],
+      "[Show the whole file]", "[Find  ⌘F]", "[One line each]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "[Show 2 unchanged lines]",
+      "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const", " RATE = ", "0.2", ";", "4", "−", "const", " tax = (n) => n * RATE;", "4", "+", "const",
+      " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "5", "6", "export", " { tax };", "6", "7", "// rates", "[Show 13 unchanged lines]",
+      "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "21", "const", " a = ", "1", ";", "22", "+", "const", " b = ", "2", ";", "21", "23", "const", " c = ",
+      "3", ";", "[Show the rest of the file]", "Rest of the file"],
     ids: "pr-head rail-toggle pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log commit-prev commit-all files-and file-head files-show " +
       "file-name expand-all find-open wrap split file--1 file-1 diff r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 r-0-5 r-0-6 r-0-7 r-0-8 r-0-9 r-0-10 tail-0" },
   "a binary file": { of: under, go: () => press(...OPEN, "tree-7", "files-hide"),
@@ -365,8 +386,12 @@ const STATES = {
   "find, on its second match": { of: under, answers: WITH_THREADS, go: async () => { await press(...OPEN, "find-open"); view.findQ.type("round"); await press("find-next"); },
     says: [...FILES, "api/v1", "[api/v1/tax.js]", "tax.js", "3", "+3", "−1", "2", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", "+0",
       "−1", "web", "[web/new.js]", "new.js", "+1", "−0", "[logo.png]", "logo.png", "[rows.json]", "rows.json", ...TAX_HEAD, "2 of 2", "All files",
-      "This file", ...FIND, ...LOOSE, ...TAX_TOP, "    ", "round", "(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h", "Edit", "Delete", "Why round?",
-      "ann", "2h", "[@bob](https://github.com/bob) cents", "Reply…", ...TAX_END, "Resolved", "cy", "Is b used?", "1 comment", ...TAX_LAST],
+      "This file", ...FIND, "Outdated · was lines 40–41", "Resolve", "let", " x;", "−", "let", " y;", "+", "let", " z;", "cy", "4h", "Drop this", "Reply…",
+      "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const", " RATE = ", "0.2", ";", "4", "−", "const",
+      " tax = (n) => n * RATE;", "4", "+", "const", " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h",
+      "Edit", "Delete", "Why round?", "ann", "2h", "[@bob](https://github.com/bob) cents", "Reply…", "5", "6", "export", " { tax };", "6", "7", "// rates",
+      "[Show 13 unchanged lines]", "@@ -20,2 +21,3 @@ rates", "13 lines", "20", "21", "const", " a = ", "1", ";", "22", "+", "const", " b = ", "2", ";",
+      "Resolved", "cy", "Is b used?", "1 comment", "21", "23", "const", " c = ", "3", ";", "[Show the rest of the file]", "Rest of the file"],
     ids: "files-and files-list files-hide files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 tree-7 tree-8 file-head file-name file-viewed " +
       "expand-all find-open wrap split file--1 file-1 find-input find-all find-file find-prev find-next find-close diff th-loose res-loose " +
       "hunk-loose-0 hunk-loose-1 hunk-loose-2 md-c4 reply-loose r-0-0 r-0-1 r-0-2 r-0-3 r-0-4 th-open res-open edit-1 del-1 md-c1 md-c2 reply-open " +
@@ -484,7 +509,6 @@ test.each(Object.keys(STATES))("%s", async (name) => {
   const { go, of = rest, says, ids, ...setup } = STATES[name];
   await start(setup);
   await go?.();
-  if (process.env.UPD) { (globalThis.UPD ??= {})[name] = drawn(of(view.render(cx))); (await import("node:fs")).writeFileSync(process.env.UPD, JSON.stringify(globalThis.UPD)); return; }
   expect(drawn(of(view.render(cx)))).toEqual({ says, ids });
 });
 
