@@ -22,6 +22,7 @@ const PANELS = [
   ["side", "Side", "mods/tabs-plus/side.svg", 620], // side chats (mods/side): a tab per copy of an agent's conversation
 ];
 const OURS = PANELS.slice(1).map(([id]) => id);
+const NAMES_MIN = 1080; // Panel names holds from this window width; under it only the open panel is named
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (wide)
 const GROUPS = [["files", "prs"], ["graph", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
 
@@ -387,7 +388,7 @@ export default class Tabs extends View {
     const item = (c, i) => {
       const program = panes().find(p => p.tab === c.id && p.program?.agent)?.program ?? panes().find(p => p.tab === c.id)?.program;
       const name = /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
-      return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(8).items_center().flex_none().text_size(13)
+      return h_flex().id(`tab-${c.id}`).h(30).px(10).gap(7).rounded(8).items_center().flex_none().text_size(13)
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
         .bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
@@ -431,12 +432,13 @@ export default class Tabs extends View {
     const bound = keys();
     const panelButton = ([id, label, icon]) => {
       const on = panel && !panel.hidden && body?.active === id, key = bound.find((b) => b.action === `tabs-plus.${id}`)?.keys;
-      // Only the open panel says its name (all do with Emergence settings' Panel names); every tooltip does.
-      const named = on || shared("tabs.names") === true;
-      return h_flex().id(`panel-${id}`).h(28).px(named ? 10 : 7).gap(6).flex_none().items_center().rounded(8)
+      // Only the open panel says its name (all do with Emergence settings' Panel names, in a wide window); every
+      // tooltip does. Names go before a button would: the tabs shrink, the buttons never.
+      const named = on || (shared("tabs.names") === true && windowSize().width >= NAMES_MIN);
+      return h_flex().id(`panel-${id}`).h(30).px(named ? 10 : 7).gap(7).flex_none().items_center().rounded(8)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => this.toggle(id)).tooltip(key ? `${label} (${glyphs(key)})` : label).child(svg(icon).size(15)).when(named, el => el.child(label));
+        .on_click(() => this.toggle(id)).tooltip(key ? `${label} (${glyphs(key)})` : label).child(svg(icon).size(16)).when(named, el => el.child(label));
     };
     // Hidden only: a button to show the sidebar, and who needs you (the Inbox is hidden with it).
     const needs = needsLabel(needYou(agents(), terminals())), railKey = bound.find((b) => b.action === "tabs-plus.rail")?.keys;
@@ -459,8 +461,8 @@ export default class Tabs extends View {
       .children(GROUPS.map((ids) => ids.filter((id) => enabled.includes(id))).filter((ids) => ids.length)
         .map((ids) => h_flex().pl(10).gap(2).flex_none().items_center().children(ids.map((id) => panelButton(PANELS.find((p) => p[0] === id))))))
       .child(div().w(8).flex_none())
-      .child(button("emergence-keys", svg("mods/tabs-plus/keyboard.svg").size(14), () => run("mod.open", { name: "emergence-keys" })).tooltip("Emergence keys (⌘⇧/)"))
-      .child(button("emergence-settings", svg("mods/tabs-plus/settings.svg").size(14), () => run("mod.open", { name: "emergence-settings" })).tooltip("Emergence settings (⌘⌥,)"))
+      .child(button("emergence-keys", svg("mods/tabs-plus/keyboard.svg").size(16), () => run("mod.open", { name: "emergence-keys" })).size(30).tooltip("Emergence keys (⌘⇧/)"))
+      .child(button("emergence-settings", svg("mods/tabs-plus/settings.svg").size(16), () => run("mod.open", { name: "emergence-settings" })).size(30).tooltip("Emergence settings (⌘⌥,)"))
       .when(Boolean(this.update), (el) => {
         const u = this.update, ink = u.error ? t.blocked : t.accent;
         return el.child(h_flex().id("emergence-update").h(26).px(8).gap(6).flex_none().items_center().rounded(6).text_size(12).text_color(ink)
