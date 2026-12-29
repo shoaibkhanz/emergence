@@ -344,7 +344,7 @@ export class Detail {
 
   steps(t, d) {
     const rows = this.rows();
-    if (!rows.length) return div().text_color(t.dim).child(this.loading ? "Reading its transcript…" : "No tool calls.");
+    if (!rows.length) return div().text_color(t.dim).child(this.loading ? "Reading its transcript…" : d.running ? "No steps yet." : "It took no steps.");
     const kids = [], keys = [];
     this.failedNow = new Set(this.failedOpen());
     const add = (s, depth) => this.stepRow(t, s, depth, d).forEach((el, i) => { kids.push(el); keys.push(i ? null : s.group ? s.id : s.call); });
@@ -388,7 +388,7 @@ export class Detail {
 
   files(t) {
     const list = this.touched();
-    if (!list.length) return div().text_color(t.dim).child(this.loading ? "Reading its transcript…" : "It touched no files.");
+    if (!list.length) return div().text_color(t.dim).child(this.loading ? "Reading its transcript…" : this.d?.running ? "It hasn't opened any files yet." : "It opened no files.");
     const dirty = list.filter((f) => f.dirty).length, wide = roomOf(this.dialog) >= LIST.stackAt;
     const at = list.findIndex((f) => f.id === this.cur);
     const word = (text) => div().flex_none().text_size(11).text_color(t.dim).child(text);

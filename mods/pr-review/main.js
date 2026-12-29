@@ -796,8 +796,8 @@ export default class PrReview extends View {
   counts(t, add, del) {
     if (add == null) return div(); // GitLab's MR list has no line counts
     return h_flex().gap(6).flex_none().text_size(11)
-      .child(div().text_color(t.done).child(`+${add}`))
-      .child(div().text_color(t.blocked).child(`−${del}`));
+      .when(add > 0 || !del, (el) => el.child(div().text_color(t.done).child(`+${add}`)))
+      .when(del > 0, (el) => el.child(div().text_color(t.blocked).child(`−${del}`)));
   }
 }
 

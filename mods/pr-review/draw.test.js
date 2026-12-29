@@ -181,12 +181,12 @@ const LIST = ["[Changes on feat/7 against main]", "Compare branches", "feat/7 �
 const FACTS = ["#7", "[Fix the tax]", "Fix the tax", "Open", "ann, 7h ago", "[feat/7 into main]", "feat/7 into main"], PR = ["[Hide pull requests  ⌘\\]", ...FACTS];
 const ELSEWHERE = ["[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches", "[Show feat/7 in the Git log, at the PR's head commit]", "Show in Git log"];
 const PANES = ["[The conversation: the description, comments on the PR and reviews]", "Conversation 2", "[Commit history: review one commit at a time]", "2 commits"];
-const TREE = ["api/v1", "[api/v1/tax.js]", "tax.js", "+3", "−1", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", "+0", "−1", "web",
-  "[web/new.js]", "new.js", "+1", "−0", "[logo.png]", "logo.png", "[rows.json]", "rows.json"];
+const TREE = ["api/v1", "[api/v1/tax.js]", "tax.js", "+3", "−1", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", "−1", "web",
+  "[web/new.js]", "new.js", "+1", "[logo.png]", "logo.png", "[rows.json]", "rows.json"];
 // A PR's own file that can be ticked has a Viewed box; 3 of the PR's 6 files can (not the binary, too large or renamed one).
 const BOX = ["[Mark as viewed, on this computer, until the file changes]", "Viewed"], SEEN = "0 of 3 files viewed", FILES = ["6 files, 0 of 3 viewed", "[Hide the files]"];
 const TAX_HEAD = ["[api/v1/tax.js]", "tax.js", "api/v1", "+3", "−1", ...BOX, "[Show the whole file]", "[Find  ⌘F]", "[One line each]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]"];
-const NEW_HEAD = ["[web/new.js]", "new.js", "web", "Added", "+1", "−0", ...BOX, "[Find  ⌘F]", "[One line each]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]"];
+const NEW_HEAD = ["[web/new.js]", "new.js", "web", "Added", "+1", ...BOX, "[Find  ⌘F]", "[One line each]", "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]"];
 const NEW_LINES = ["@@ -0,0 +1,1 @@", "1", "+", "hello"];
 const TAX_TOP = ["[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const RATE = 0.2;", "4", "−", "const tax = (n) => n * RATE;",
   "4", "+", "const tax = (n) =>", "5", "+"];
@@ -329,13 +329,13 @@ const STATES = {
       "compose-cancel compose-post" },
   "the comment box, with an error": { of: under, answers: { "gh api -X": new Error("refused") }, go: async () => {
     await press(...OPEN, "tree-4", "files-hide"); await select("r-2-1", "r-2-1"); view.composer.set_value("Hm"); await press("compose-post"); },
-    says: ["[Show the files]", "6 files", "[docs/old.md]", "old.md", "docs", "Deleted", "+0", "−1", ...BOX, "[Find  ⌘F]", "[One line each]",
+    says: ["[Show the files]", "6 files", "[docs/old.md]", "old.md", "docs", "Deleted", "−1", ...BOX, "[Find  ⌘F]", "[One line each]",
       "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "@@ -1,1 +0,0 @@", "1", "−", "bye", "Comment on old line 1", "⌘↵ post · Esc cancel",
       ...LABELS, "refused", "Cancel", "Comment"],
     ids: "file-head files-show file-name file-viewed find-open wrap split file--1 file-1 diff r-2-0 r-2-1 compose-tag-statement compose-tag-question " +
       "compose-tag-nit compose-tag-minor compose-tag-major composer compose-cancel compose-post" },
   "lines selected in Compare branches": { of: under, go: async () => { await press(...LOCAL, "files-hide"); await select("r-0-1", "r-0-1"); },
-    says: ["[Show the files]", "1 file", "[web/new.js]", "new.js", "web", "Added", "+1", "−0", "[Find  ⌘F]", "[One line each]", "[Side by side]",
+    says: ["[Show the files]", "1 file", "[web/new.js]", "new.js", "web", "Added", "+1", "[Find  ⌘F]", "[One line each]", "[Side by side]",
       ...NEW_LINES, "Selected line 1. This branch is read-only here: comments need a pull request."],
     ids: "file-head files-show file-name find-open wrap split diff r-0-0 r-0-1" },
   "the Conversation": { go: () => press(...OPEN, "talk-toggle"),
@@ -355,8 +355,8 @@ const STATES = {
       ...ELSEWHERE, "All changes", "2 commits, with comments", "1", "Round it", "ann, 1d ago", "1111111", "2", "Add b", "bob, 3h ago", "2222222"],
     ids: "pr-head rail-toggle pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log commits commit-all commit-1111111aaa commit-2222222bbb" },
   "one commit": { go: () => press(...OPEN, "commits-toggle", "commit-1111111aaa"),
-    says: [...PR, "+1", "−0", ...PANES, ...ELSEWHERE, "Commit 1 of 2", "1111111", "Round it", "[Next commit  ]]", "[The whole PR, with its comments]",
-      "All changes", "1 file", "[Hide the files]", "web", "[web/new.js]", "new.js", "+1", "−0", "[web/new.js]", "new.js", "web", "Added", "+1", "−0",
+    says: [...PR, "+1", ...PANES, ...ELSEWHERE, "Commit 1 of 2", "1111111", "Round it", "[Next commit  ]]", "[The whole PR, with its comments]",
+      "All changes", "1 file", "[Hide the files]", "web", "[web/new.js]", "new.js", "+1", "[web/new.js]", "new.js", "web", "Added", "+1",
       "[Find  ⌘F]", "[One line each]", "[Side by side]", ...NEW_LINES],
     ids: "pr-head rail-toggle pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log commit-next commit-all files-and files-list files-hide " +
       "files tree-0 tree-1 file-head file-name find-open wrap split diff r-0-0 r-0-1" },
@@ -384,8 +384,8 @@ const STATES = {
       "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "Renamed without changes."],
     ids: "file-head files-show file-name find-open wrap split file--1 file-1 diff" },
   "find, on its second match": { of: under, answers: WITH_THREADS, go: async () => { await press(...OPEN, "find-open"); view.findQ.type("round"); await press("find-next"); },
-    says: [...FILES, "api/v1", "[api/v1/tax.js]", "tax.js", "3", "+3", "−1", "2", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", "+0",
-      "−1", "web", "[web/new.js]", "new.js", "+1", "−0", "[logo.png]", "logo.png", "[rows.json]", "rows.json", ...TAX_HEAD, "2 of 2", "All files",
+    says: [...FILES, "api/v1", "[api/v1/tax.js]", "tax.js", "3", "+3", "−1", "2", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", 
+      "−1", "web", "[web/new.js]", "new.js", "+1", "[logo.png]", "logo.png", "[rows.json]", "rows.json", ...TAX_HEAD, "2 of 2", "All files",
       "This file", ...FIND, "Outdated · was lines 40–41", "Resolve", "let", " x;", "−", "let", " y;", "+", "let", " z;", "cy", "4h", "Drop this", "Reply…",
       "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const", " RATE = ", "0.2", ";", "4", "−", "const",
       " tax = (n) => n * RATE;", "4", "+", "const", " tax = (n) =>", "5", "+", "    ", "round", "(n * RATE);", "Lines 4–5", "Resolve", "bob", "Nit", "1h",
@@ -408,34 +408,34 @@ const STATES = {
   "comparing branches": { go: () => press(...LOCAL),
     says: ["[Hide pull requests  ⌘\\]", "Changes on", "[feat/7: its changes are shown. Click to pick another]", "feat/7",
       "[Swap: show what the other branch adds]", "⇄", "against", "[main: compared against; its own changes aren't shown. Click to pick another]", "main",
-      "What it adds to main, since they split, with what isn't committed", "+1", "−0", "[Commit history: review one commit at a time]", "2 commits",
-      "1 file", "[Hide the files]", "web", "[web/new.js]", "new.js", "+1", "−0", "[web/new.js]", "new.js", "web", "Added", "+1", "−0", "[Find  ⌘F]",
+      "What it adds to main, since they split, with what isn't committed", "+1", "[Commit history: review one commit at a time]", "2 commits",
+      "1 file", "[Hide the files]", "web", "[web/new.js]", "new.js", "+1", "[web/new.js]", "new.js", "web", "Added", "+1", "[Find  ⌘F]",
       "[One line each]", "[Side by side]", ...NEW_LINES],
     ids: "pr-head rail-toggle head-chip swap-sides base-chip commits-toggle files-and files-list files-hide files tree-0 tree-1 file-head file-name " +
       "find-open wrap split diff r-0-0 r-0-1" },
   "the branch picker, for the base": { go: async () => { await press(...LOCAL, "files-hide", "base-chip"); view.baseQ.type("ma"); },
     says: ["[Hide pull requests  ⌘\\]", "Changes on", "[feat/7: its changes are shown. Click to pick another]", "feat/7",
       "[Swap: show what the other branch adds]", "⇄", "against", "[main: compared against; its own changes aren't shown. Click to pick another]", "main",
-      "What it adds to main, since they split, with what isn't committed", "+1", "−0", "[Commit history: review one commit at a time]", "2 commits",
+      "What it adds to main, since they split, with what isn't committed", "+1", "[Commit history: review one commit at a time]", "2 commits",
       "[Close  Esc]", "[main]", "✓", "ma", "in", "local", "2h", "[origin/main]", "ma", "in", "origin", "1d", "2 of 4", "↑↓ move · ↵ pick · esc close",
-      "[Show the files]", "1 file", "[web/new.js]", "new.js", "web", "Added", "+1", "−0", "[Find  ⌘F]", "[One line each]", "[Side by side]", ...NEW_LINES],
+      "[Show the files]", "1 file", "[web/new.js]", "new.js", "web", "Added", "+1", "[Find  ⌘F]", "[One line each]", "[Side by side]", ...NEW_LINES],
     ids: "pr-head rail-toggle head-chip swap-sides base-chip commits-toggle base-input base-close base-list base-0 base-1 files-and file-head " +
       "files-show file-name find-open wrap split diff r-0-0 r-0-1" },
   "the branch picker, for the head, of another branch than the checked-out one": { shares: { "pr-review.heads": { "/r/shop": "spike" } },
     go: () => press(...LOCAL, "files-hide", "head-chip"),
     says: ["[Hide pull requests  ⌘\\]", "Changes on", "[spike: its changes are shown. Click to pick another]", "spike",
       "[Swap: show what the other branch adds]", "⇄", "against", "[main: compared against; its own changes aren't shown. Click to pick another]", "main",
-      "What it adds to main, since they split", "+1", "−0", "[Commit history: review one commit at a time]", "2 commits", "[Close  Esc]",
+      "What it adds to main, since they split", "+1", "[Commit history: review one commit at a time]", "2 commits", "[Close  Esc]",
       "[feat/7 (with uncommitted)]", "feat/7 (with uncommitted)", "now", "[origin/main]", "main", "origin", "1d", "[spike]", "✓", "spike", "local", "4d",
-      "2 of 4", "↑↓ move · ↵ pick · esc close", "[Show the files]", "1 file", "[web/new.js]", "new.js", "web", "Added", "+1", "−0", "[Find  ⌘F]",
+      "2 of 4", "↑↓ move · ↵ pick · esc close", "[Show the files]", "1 file", "[web/new.js]", "new.js", "web", "Added", "+1", "[Find  ⌘F]",
       "[One line each]", "[Side by side]", ...NEW_LINES],
     ids: "pr-head rail-toggle head-chip swap-sides base-chip commits-toggle base-input base-close base-list base-0 base-1 base-2 files-and file-head " +
       "files-show file-name find-open wrap split diff r-0-0 r-0-1" },
   "a PR's branches, compared": { go: () => press(...OPEN, "pr-compare", "files-hide"),
     says: ["[Hide pull requests  ⌘\\]", "Changes on", "[origin/feat/7: its changes are shown. Click to pick another]", "origin/feat/7",
       "[Swap: show what the other branch adds]", "⇄", "against", "[origin/main: compared against; its own changes aren't shown. Click to pick another]",
-      "origin/main", "What it adds to origin/main, since they split", "+1", "−0", "[Commit history: review one commit at a time]", "2 commits",
-      "[Show the files]", "1 file", "[web/new.js]", "new.js", "web", "Added", "+1", "−0", "[Find  ⌘F]", "[One line each]", "[Side by side]", ...NEW_LINES],
+      "origin/main", "What it adds to origin/main, since they split", "+1", "[Commit history: review one commit at a time]", "2 commits",
+      "[Show the files]", "1 file", "[web/new.js]", "new.js", "web", "Added", "+1", "[Find  ⌘F]", "[One line each]", "[Side by side]", ...NEW_LINES],
     ids: "pr-head rail-toggle head-chip swap-sides base-chip commits-toggle files-and file-head files-show file-name find-open wrap split diff r-0-0 " +
       "r-0-1" },
   "the branches swapped, with nothing to show": { answers: { "git diff": "" }, go: () => press(...LOCAL, "swap-sides"),
@@ -456,11 +456,11 @@ const STATES = {
       ...ELSEWHERE, "All changes", "2 commits, with comments", "1", "Round it", "ann, 1d ago", "1111111", "2", "Add b", "bob, 3h ago", "2222222"],
     ids: "pr-head pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log commits commit-all commit-1111111aaa commit-2222222bbb" },
   "narrow: a file": { ...NARROW, go: () => press(...OPEN, "tree-6"),
-    says: ["[web/new.js]", "new.js", "web", "Added", "+1", "−0", "[Mark as viewed, on this computer, until the file changes]", "[Find  ⌘F]",
+    says: ["[web/new.js]", "new.js", "web", "Added", "+1", "[Mark as viewed, on this computer, until the file changes]", "[Find  ⌘F]",
       "[One line each]", "[Previous file  ↑]", "[Next file  ↓]", ...NEW_LINES],
     ids: "files-and file-head file-name file-viewed find-open wrap file--1 file-1 diff r-1-0 r-1-1" },
   "narrow, find": { ...NARROW, go: () => press(...OPEN, "tree-6", "find-open"),
-    says: ["[web/new.js]", "new.js", "web", "Added", "+1", "−0", "[Mark as viewed, on this computer, until the file changes]", "[Find  ⌘F]",
+    says: ["[web/new.js]", "new.js", "web", "Added", "+1", "[Mark as viewed, on this computer, until the file changes]", "[Find  ⌘F]",
       "[One line each]", "[Previous file  ↑]", "[Next file  ↓]", "All", "File", ...FIND, ...NEW_LINES],
     ids: "files-and file-head file-name file-viewed find-open wrap file--1 file-1 find-input find-all find-file find-prev find-next find-close diff " +
       "r-1-0 r-1-1" },
