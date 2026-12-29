@@ -2,6 +2,7 @@
 import { ctxMeter } from "./ctx-meter.js";
 
 export const RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
+export const STATE_WORD = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
 const rank = (s) => RANK[s] ?? 3;
 // order: finished sub-agents newest first, the history card after the running ones.
 const byRank = (a, b) => a.rank - b.rank || (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name);

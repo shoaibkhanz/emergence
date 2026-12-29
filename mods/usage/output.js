@@ -5,6 +5,9 @@ import { alpha } from "./charts.js";
 import { addDays, DAY } from "./lib.js";
 import { WD, short, date, mins } from "./format.js";
 
+// A pull request's state, coloured as Agents and Git do: amber and red are kept for what wants you.
+export const prInk = (t, state) => ({ open: t.done, merged: t.muted })[state] ?? t.dim;
+
 export const outputTab = {
   // What the work delivered: commits, lines, PRs, worktrees, and what agent spend each of them cost.
   outputView(t, r0, r, p, o0, o) {
@@ -47,7 +50,7 @@ export const outputTab = {
     const prs = o.recent.length ? this.card(t, "Recent pull requests", null, v_flex().gap(2).children(o.recent.map((x) => h_flex().h(24).gap(8).items_center().text_size(12)
       .child(div().w(44).flex_none().text_color(t.muted).child(`#${x.n}`)).child(div().flex_1().min_w(0).truncate().child(base(x.repo)))
       .child(h_flex().h(18).px(6).flex_none().items_center().rounded(5).text_size(11)
-        .bg(alpha(x.state === "merged" ? t.done : x.state === "open" ? t.accent : t.dim, 0.16)).text_color(x.state === "merged" ? t.done : x.state === "open" ? t.accent : t.dim).child(x.state))
+        .bg(alpha(prInk(t, x.state), 0.16)).text_color(prInk(t, x.state)).child(x.state))
       .child(div().w(130).flex_none().whitespace_nowrap().text_size(11).text_color(t.dim).child(x.merged ? `merged in ${mins((x.merged - x.created) / 60000)}` : date(x.created)))))) : null;
     return [tiles, lines, this.pair(where, cost), ...(prs ? [prs] : [])];
   },

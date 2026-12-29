@@ -779,7 +779,7 @@ export default class PrReview extends View {
 
   stateChip(t, p) {
     if (p.isDraft && p.state === "OPEN") return this.chip(t, "Draft", t.idle);
-    return this.chip(t, { OPEN: "Open", MERGED: "Merged", CLOSED: "Closed" }[p.state] ?? p.state, { OPEN: t.working, MERGED: t.done }[p.state] ?? t.idle);
+    return this.chip(t, { OPEN: "Open", MERGED: "Merged", CLOSED: "Closed" }[p.state] ?? p.state, { OPEN: t.done, MERGED: t.muted }[p.state] ?? t.idle);
   }
 
   counts(t, add, del) {

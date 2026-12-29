@@ -1087,7 +1087,7 @@ file opens or it closes).
 
 ## The System popup
 
-It has the Library's segmented tabs (CPU, Memory, Disk), a 15px headline with a `dim` caption and a 6px meter (`accent`,
+It has the Library's segmented tabs (CPU, Memory, Disk), a 15px headline with a `dim` caption and a 6px meter (`muted`,
 `working`, `blocked`), then "By agent" (32px rows: mark, branch, value; ≥ 1% CPU or ≥ 100 MB; click goes to the
 agent), "Everything else" (`dim`), and "Top processes" (8: name, a `:port` chip unless it's an agent's own, owner
 branch or —, value). Disk: free of total, then every worktree of the open terminals' repos by size (`du -sk`, one

@@ -164,7 +164,7 @@ export class Popup {
 
   render() {
     const t = theme(), tab = this.tab;
-    const ink = { ok: t.accent, warn: t.working, crit: t.blocked };
+    const ink = { ok: t.muted, warn: t.working, crit: t.blocked };
     const terms = new Map(terminals().map((x) => [x.address, x]));
     const paneOf = new Map(panes().filter((p) => p.terminal).map((p) => [p.terminal, p]));
     const agentOf = new Map(agents().map((a) => [a.address, a]));
@@ -189,7 +189,7 @@ export class Popup {
         .child(h_flex().gap(4).items_center().child(div().text_size(15).font_semibold().text_color(t.foreground).child(big)).child(about))
         .child(div().flex_1()).child(div().text_size(12).text_color(t.muted).child(caption)))
       .child(div().h(6).w_full().rounded(3).bg(t.raised)
-        .child(div().h_full().rounded(3).bg(ink[lvl] ?? t.accent).w(`${Math.max(0, Math.min(100, (fill ?? 0) * 100))}%`)));
+        .child(div().h_full().rounded(3).bg(ink[lvl] ?? t.muted).w(`${Math.max(0, Math.min(100, (fill ?? 0) * 100))}%`)));
 
     // A section's header names its columns, at the same widths and alignment as its rows' ("left" for text, else right).
     const section = (label, cols = []) => h_flex().flex_none().pt(10).pb(4).px(10).gap(10).items_center().text_size(11.5).text_color(t.dim)

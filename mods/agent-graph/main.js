@@ -6,7 +6,7 @@
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, exec, run, theme, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
-import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
+import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, STATE_WORD, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH, shellItems, writingShells } from "./lib.js";
 import { Detail } from "./detail.js";
 import { ShellDetail } from "./shell-detail.js";
@@ -22,7 +22,6 @@ const ZMIN = 0.3, ZMAX = 2, ZFIT = 1, PAD = 48;
 // A panel fits the graph to its width; below this zoom it runs off the bottom rather than shrink the text.
 const PANEL_PAD = 24, PANEL_Z = 0.6;
 const STATUS = ["blocked", "done", "working", "idle"];
-const WORD = { blocked: "Blocked", done: "Done", working: "Working", idle: "Idle" };
 const ICON = (f) => `mods/agent-graph/${f}.svg`;
 const key = (m, p) => `${m ?? ""}|${p}`;
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
@@ -643,7 +642,7 @@ export default class AgentGraph extends View {
         .child(sub // "Working · Run the tests" / "Finished 4m", and its edited files' count in the dim slot
           ? div().flex_1().min_w(0).truncate().text_size(12 * z).text_color(t.muted).child(subState(sub, this.now))
           : div().flex_none().text_size(12 * z).text_color(loud ? t.blocked : t.muted).when(loud, (el) => el.font_semibold())
-            .child(d.agent ? WORD[d.status] : d.kind))
+            .child(d.agent ? STATE_WORD[d.status] : d.kind))
         .when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, z, false)))
         .child(sub ? div().flex_none().text_size(11 * z).text_color(t.dim).child(sub.edited.length ? `✎ ${sub.edited.length}` : "")
           : div().flex_1().min_w(0).truncate().text_right().text_size(11 * z).text_color(t.dim).child(d.tab ?? (d.parent ? "sub-agent" : "")))
