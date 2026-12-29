@@ -12,7 +12,7 @@ import { besideBoard, details } from "./details.js";
 import { folderName, HARNESS, mark, segments } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { dir, makeFolder, readTickets } from "./store.js";
-import { agentOf, lostAgent, Worker } from "./worker.js";
+import { agentOf, asksYou, lostAgent, Worker } from "./worker.js";
 
 const SHORT = 24; // characters a narrow card shows beside its name
 const WIDE = 800, WHERE = 620; // px of panel the five columns, and a ticket's folder on its line, each need
@@ -182,7 +182,7 @@ export default class Tickets extends View {
       .child(name)
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(full ? folderName(x.repo) : ""))
       .when(x.parts.length > 0 && full, (el) => el.child(div().flex_none().w(86).text_size(12).text_color(t.muted).child(`${done} of ${x.parts.length} done`)))
-      .child(h_flex().flex_none().gap(12).when(full, (el) => el.min_w(112).pr(12)).text_size(12).text_color(t.blocked).children([...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : [])].map((s) => div().flex_none().child(s))))
+      .child(h_flex().flex_none().gap(12).when(full, (el) => el.min_w(112).pr(12)).text_size(12).text_color(t.blocked).children([...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : asksYou(x) ? [`${HARNESS[x.h]?.name ?? "Its agent"} asks you`] : [])].map((s) => div().flex_none().child(s))))
       .when(wide, (el) => el.child(h_flex().w(196).flex_none().child(this.track(t, x))));
     return v_flex().flex_none().when(!shut, (el) => el.pb(18)).child(head)
       .when(!shut && !wide, (el) => el.child(h_flex().pl(4).pb(10).child(this.track(t, x))))
@@ -194,8 +194,10 @@ export default class Tickets extends View {
 
   // Before there are sub-tickets: what happens next.
   soFar(t, x) {
-    return div().px(10).py(14).rounded(10).bg(t.popover).text_color(t.muted)
-      .child(x.stopped != null ? "You stopped it before it had a plan." : `${agentOf(x) ? "" : `${x.place ? "Its agent stopped" : "No agent has started"}. `}${HARNESS[x.h]?.name ?? "An agent"} ${agentOf(x) ? "is reading the code. It writes the spec and a plan, and you start it from there" : "writes the spec and a plan first"}.`);
+    const h = HARNESS[x.h]?.name ?? "An agent";
+    const says = x.stopped != null ? "You stopped it before it had a plan." : asksYou(x) ? `${h} has a question for you in its terminal.`
+      : agentOf(x) ? `${h} is reading the code. It writes the spec and a plan, and nothing starts until you say so.` : `${lostAgent(x) ? "Its agent stopped" : x.place ? "Its agent is starting" : "No agent has started"}. ${h} writes the spec and a plan first.`;
+    return div().px(10).py(14).rounded(10).bg(t.popover).text_color(t.muted).child(says);
   }
 
   cards(t, x, column, now, box, wide) {

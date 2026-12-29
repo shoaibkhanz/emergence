@@ -1,10 +1,11 @@
 // Runs the agents that build tickets: makes a ticket's worktree and starts its agent there when you say so, tells it
 // what's next, and takes the notes it leaves. One copy runs all the time (the layout's 0px "tickets-work" block), whether
 // or not the board is open. It never answers an agent's question or permission prompt: those are yours, in its terminal.
-import { appHome, exec, hc, home, panes, readTextFile, run, setShared, settings, shared, writeTextFile } from "herdr";
+import { appHome, exec, hc, home, panes, readTextFile, run, setShared, settings, shared, terminals, writeTextFile } from "herdr";
 import { READY, argvOf, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
 import { yours } from "./board.js";
 import { parseStatus, READ, SAFE } from "./git-read.js";
+import { HARNESS } from "./marks.js";
 import { addEvent, readTickets } from "./store.js";
 
 const EVERY = 3000; // ms between looks for a note
@@ -17,9 +18,17 @@ async function git(cwd, args, options = READ) {
   return r.stdout;
 }
 
-const live = (t) => (t.place ? (panes() ?? []).filter((p) => p.terminal && p.status && (p.cwd === t.place.path || p.cwd?.startsWith(`${t.place.path}/`))) : []);
+// Codex reports no status until its first dialog is answered, but Herdr knows the program. A shell it left behind isn't one.
+const isAgent = (p) => p.terminal && (p.status || Object.hasOwn(HARNESS, p.program?.key ?? ""));
+const live = (t) => (t.place ? (panes() ?? []).filter((p) => isAgent(p) && (p.cwd === t.place.path || p.cwd?.startsWith(`${t.place.path}/`))) : []);
 /** The pane of the agent on a ticket, or null: none is running. */
 export const agentOf = (t) => live(t)[0] ?? null;
+/** Its agent waits for your answer in its terminal. */
+export function asksYou(t) {
+  const pane = agentOf(t);
+  if (!pane || pane.status) return pane?.status === "blocked";
+  return Object.values((terminals() ?? []).find((x) => x.address === pane.terminal)?.records ?? {}).some((r) => r?.state === "blocked");
+}
 /** There's something for an agent to do, and none is running: you can start one. */
 export const idleNow = (t) => !t.unreadable && !agentOf(t) && Boolean(nextFor(t));
 /** The one that was on it is gone before it finished. Not said while one you just started is still opening. */
@@ -52,16 +61,17 @@ export async function startAgent(t) {
   run("space.new", { name: `${t.id} ${t.title}`, folder: place.path, argv: argvOf(t.h, { common, own }), task: text, machine: "", focus: false });
 }
 
-// Says what's next, once the agent has finished its turn. It's sent only to an idle one, so it can't answer a prompt.
+// Says what's next, once the agent has finished its turn. hc refuses to type into one that shows a prompt, so this can't
+// answer it, and waits up to a minute while you're typing there.
 // True when there's nothing left to say.
 async function tell(t, why = null) {
   const text = nextFor(t), pane = agentOf(t), was = text && await told(t);
   if (!text || (was === text && !why)) return true;
   if (!pane || !["idle", "done"].includes(pane.status)) return false;
   try { await writeTextFile(toldPath(t), text, was); } catch { return true; } // another window says it
-  const r = await hc(["send", "--if", "idle", pane.terminal, nextFor(t, why)]);
-  if (r.code !== 0) await writeTextFile(toldPath(t), was ?? "", text); // it had started on something: said later
-  return r.code === 0;
+  const ok = await hc(["send", pane.terminal, nextFor(t, why)]).then((r) => r.code === 0, () => false);
+  if (!ok) await writeTextFile(toldPath(t), was ?? "", text); // said later
+  return ok;
 }
 
 // What was really committed since the ticket's last commit, for the sub-ticket the agent says is built.
@@ -94,15 +104,17 @@ export class Worker {
   constructor(cx) {
     this.seen = {}; // ticket -> its note as it was a look ago: one still being written isn't taken
     this.owed = {}; // ticket -> why its last note couldn't be used, until the agent was told
-    cx.spawn(async (cx) => { for (;;) { await this.look().catch((e) => console.error("tickets:", e)); await cx.sleep(EVERY); } });
+    this.busy = new Set(); // tickets being looked at: a message that waits for one agent holds up no other
+    cx.spawn(async (cx) => { for (;;) { this.look().catch((e) => console.error("tickets:", e)); await cx.sleep(EVERY); } });
   }
 
   async look() {
-    const all = await readTickets(), n = all.reduce((sum, t) => sum + yours(t) + (lostAgent(t) ? 1 : 0), 0);
+    const all = await readTickets(), n = all.reduce((sum, t) => sum + yours(t) + (lostAgent(t) || (!t.unreadable && asksYou(t)) ? 1 : 0), 0);
     if (shared("tickets.yours") !== n) setShared("tickets.yours", n); // on the panel's button (tabs-plus)
-    for (const t of all.filter((t) => t.place && !t.unreadable && !t.merged && t.stopped == null)) {
-      try { await this.one(t); } catch (e) { console.error(`tickets: ${t.id}:`, e); } // one that fails holds up no other
-    }
+    await Promise.all(all.filter((t) => t.place && !t.unreadable && !t.merged && t.stopped == null && !this.busy.has(t.id)).map(async (t) => {
+      this.busy.add(t.id);
+      try { await this.one(t); } catch (e) { console.error(`tickets: ${t.id}:`, e); } finally { this.busy.delete(t.id); }
+    }));
   }
 
   async one(t) {

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stand } from "../stand-ins.js";
 const { addEvent, createTicket, readTickets } = await import("./store.js");
-const { agentOf, startAgent, Worker } = await import("./worker.js");
+const { agentOf, asksYou, startAgent, Worker } = await import("./worker.js");
 
 const T = "bun test", APP = "sh app.sh";
 const PLAN = { step: "plan", what: "Each client is limited.", parts: [{ name: "Count", asked: "Count", want: [{ what: "Tests pass", cmd: T }] }, { name: "Tidy", asked: "Tidy" }], want: [{ what: "In the app", cmd: APP, app: true }] };
@@ -67,9 +67,21 @@ test("the plan it hands in waits for you, and it hears what's next only once it'
   await looks(w); expect(sent.length).toBe(0); // it's still working
   idle(); await looks(w, 3);
   expect(sent.length).toBe(1);
-  expect(sent[0].slice(0, 4)).toEqual(["send", "--if", "idle", "t9"]);
-  expect(sent[0][4]).toContain("sub-ticket 1, Count");
+  expect(sent[0].slice(0, 2)).toEqual(["send", "t9"]); // never --force: hc itself refuses one that shows a prompt
+  expect(sent[0][2]).toContain("sub-ticket 1, Count");
   await looks(worker()); expect(sent.length).toBe(1); // Herdr was restarted: it isn't told again
+});
+
+test("an agent showing its first dialog is running and asks for you, though it reports no status; a shell left behind isn't one", async () => {
+  await startAgent(await make());
+  const t = await now(), pane = (key, more) => ({ pane: "p1", terminal: "t9", status: null, cwd: t.place.path, program: { key }, ...more }), records = {};
+  stand.herdr.terminals = () => [{ address: "t9", records }];
+  panes = [pane("codex")]; expect([agentOf(t)?.terminal, asksYou(t)]).toEqual(["t9", false]); // just starting
+  records["startup/trust"] = { app: "codex", state: "blocked" }; expect(asksYou(t)).toBe(true);
+  await worker().look(); expect(values["tickets.yours"]).toBe(1);
+  panes = [pane("codex", { status: "working" })]; expect(asksYou(t)).toBe(false); // the answered dialog's record may stay
+  panes = [pane("pi", { status: "blocked" })]; expect(asksYou(t)).toBe(true);
+  panes = [pane("shell")]; expect([agentOf(t), asksYou(t)]).toEqual([null, false]);
 });
 
 test("the button counts what waits for you, and an agent that stopped before it was done", async () => {
@@ -80,6 +92,26 @@ test("the button counts what waits for you, and an agent that stopped before it 
   const file = join(root, "app/data/tickets/T1.json"), doc = JSON.parse(readFileSync(file, "utf8"));
   writeFileSync(file, JSON.stringify({ ...doc, events: doc.events.map((e) => ({ ...e, at: e.at - 60_000 })) }));
   expect(await counted()).toBe(1);
+});
+
+test("an agent that says it's done hears what's next as an idle one does; one that shows a prompt doesn't", async () => {
+  await startAgent(await make());
+  const w = worker(); note(await now(), PLAN); await addEvent("T1", { type: "started", plan: (await looks(w)).hold });
+  panes = [{ ...panes[0], status: "blocked" }]; await looks(w); expect(sent.length).toBe(0);
+  panes = [{ ...panes[0], status: "done" }]; await looks(w); expect(sent.length).toBe(1); // omp
+});
+
+test("while a message waits for you to finish typing to one agent, the other tickets go on", async () => {
+  await started();
+  await startAgent(await make({ title: "Search" }));
+  const first = (await readTickets()).find((t) => t.id === "T1"), second = (await readTickets()).find((t) => t.id === "T2"), w = worker();
+  panes = [first, second].map((t, i) => ({ pane: `p${i}`, terminal: `t${i}`, status: "idle", cwd: t.place.path }));
+  commit(first, "a.js"); note(first, { step: "built", n: 1 });
+  stand.herdr.hc = () => new Promise(() => {}); // you're typing to it
+  w.look(); await Bun.sleep(700); w.look(); await Bun.sleep(700);
+  note(second, PLAN);
+  w.look(); await Bun.sleep(700); w.look(); await Bun.sleep(700);
+  expect((await readTickets()).find((t) => t.id === "T2").stage).toBe("plan");
 });
 
 test("what it couldn't be told is said later", async () => {
@@ -97,7 +129,7 @@ test("built means what Git says: the commit, its files and their risk, whatever 
 });
 
 test("a note that doesn't hold up is refused, and the agent told why", async () => {
-  const { w, t } = await started(), told = () => sent.at(-1)[4];
+  const { w, t } = await started(), told = () => sent.at(-1)[2];
   const tries = async (said) => { note(t, said); const { parts } = await looks(w, 3); expect(parts[0].stage).toBe("build"); return told(); };
   writeFileSync(join(t.place.path, "left.js"), "x");
   expect(await tries({ step: "built", n: 1 })).toContain("1 file isn't committed.");
@@ -124,7 +156,7 @@ test("of two windows, one takes the note and one says what's next", async () => 
   await Promise.all([a.look(), b.look()]); await Promise.all([a.look(), b.look()]);
   const got = await now();
   expect([got.parts[0].stage, got.odd.length]).toEqual(["verify", 0]);
-  expect(sent.map((s) => /sub-ticket \d/.exec(s[4])[0])).toEqual(["sub-ticket 1", "sub-ticket 2"]); // each once
+  expect(sent.map((s) => /sub-ticket \d/.exec(s[2])[0])).toEqual(["sub-ticket 1", "sub-ticket 2"]); // each once
 });
 
 test("a .ticket that is a link is left alone, and an agent elsewhere isn't this ticket's", async () => {
