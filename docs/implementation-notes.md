@@ -411,7 +411,8 @@ thousands, memory in 1024s, as macOS does.
   total; the panel says $19.9k, and said $35.4k with the forks' inherited totals in. The advisor's requests
   (`usage.iterations`) count in the tokens. A message copied to another session under that session's own id still
   counts in both (about 1% of the tokens).
-- `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
+- `output.py` lists your commits (`git log` on every branch, no diffs; copies a rebase or an amend left on other
+  branches share their author time and subject, and count once, on the day the commit was written), diffs only commits it hasn't counted before (`git show
   --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
   `gh pr list` or `glab mr list` and `git worktree list`.
