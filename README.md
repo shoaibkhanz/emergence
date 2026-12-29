@@ -92,8 +92,8 @@ Every agent in one tree: repo → worktree (with its PR) → agent → sub-agent
   wrote (it blinks while it's writing), and which sub-agent started it. Click one for its whole command and the end
   of its output (for Codex, which keeps no output file, the last output Codex read); ↵ there goes to the agent, which
   can stop it.
-- **Active | All** (`A`) filters, and **Graph | List** switches the view. The list adds each agent's context
-  (`69%` to compacting).
+- **Active | All** (`A`) filters, and **Graph | List** switches the view. The panel opens on the list when it's too
+  narrow to read the graph, until you pick one yourself. The list adds each agent's context (`69%` to compacting).
 - Click an agent to jump to it, or a PR to review it.
 
 ![The Agents list: each agent row shows a small context meter and the percentage to compacting](docs/images/agents-list.png)

@@ -19,7 +19,8 @@ import { windowSize, zoom } from "./window-fit.js";
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
 const MAX_FILES = 8; // a sub-agent's edited files listed in its hover
 const ZMIN = 0.3, ZMAX = 2, ZFIT = 1, PAD = 48;
-// A panel fits the graph to its width; below this zoom it runs off the bottom rather than shrink the text.
+// A panel fits the graph to its width; below this zoom it runs off the bottom rather than shrink the text, and a panel
+// too narrow for the graph even so opens on the list.
 const PANEL_PAD = 24, PANEL_Z = 0.6;
 const STATUS = ["blocked", "done", "working", "idle"];
 const WORD = { blocked: "Blocked", done: "Done", working: "Working", idle: "Idle" };
@@ -89,7 +90,10 @@ export default class AgentGraph extends View {
     this.busy = false;
     this.loaded = false;
     this.activeOnly = null; // Active | All: decided each time the panel opens (lib openOnActive), then the person's
-    this.pick = localStorage.getItem("view"); // "graph" | "list": the person's pick, kept; a graph until they pick List
+    // "graph" | "list": the person's pick, kept. "view" is where it was before the list could open by itself: a "graph"
+    // there was only the default.
+    this.pick = localStorage.getItem("pick") ?? (localStorage.getItem("view") === "list" ? "list" : null);
+    this.opened = this.panel ? null : "graph"; // without a pick, the view this opening chose (render); null = not yet
     this.view = null; // { x, y, z } once the person pans or zooms; null = fitted
     this.offsets = new Map(JSON.parse(localStorage.getItem("offsets") || "[]")); // node id -> { x, y } the person dragged it by
     this.sel = null;
@@ -98,6 +102,7 @@ export default class AgentGraph extends View {
     this.subs = {}; // subagents.py's last answer: address -> { edited, subagents }
     this.subsJSON = "{}";
     this.subsLoop = false;
+    this.subsRead = false; // once they've been read, the graph's width is known
     this.h = cx.focus_handle();
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
       this.kb = holder({ id: "graph", panel: true, handle: this.h, shown: () => this.shown() }, cx);
@@ -182,6 +187,7 @@ export default class AgentGraph extends View {
         for (let i = 0; i < 100 && !this.loaded; i++) await cx.sleep(50); // git tops first: files show worktree-relative
         for (;;) {
           await this.readSubs(cx);
+          if (!this.subsRead) { this.subsRead = true; cx.notify(); }
           if (!this.shown() || !this.lively()) break;
           await cx.sleep(SUB_FAST);
           if (!this.shown()) break;
@@ -211,7 +217,7 @@ export default class AgentGraph extends View {
       if (!o.agents) return; // a failed run keeps the last answer
       agents = o.agents;
     }
-    if (ctxDue(this.shown() && this.pick, this.ctxAt, Date.now())) await this.readContext(cx, items, agents);
+    if (ctxDue(this.shown() && (this.pick ?? this.opened ?? "list"), this.ctxAt, Date.now())) await this.readContext(cx, items, agents);
     // Sessions seen running are remembered; one that stops is an ended agent, kept for the Sub-agent history window.
     const t = trackSessions(this.sessions, items, agents, top, Date.now(), historySince(7, Date.now())); // kept the longest window; shown by the setting
     this.sessions = t.sessions;
@@ -363,7 +369,13 @@ export default class AgentGraph extends View {
       { activeOnly: this.activeOnly, cursor, focused: foc, subs }); // marks here: lib
     const tree = fold(whole, this.folds); // totals on every card; folded ones without their subtree (lib)
     const L = graphLayout(tree), M = this.moved(L); // M: with the person's dragged offsets
-    const list = this.pick === "list"; // never switched for them: opening a group in the graph used to flip it to a list
+    // Chosen once an opening, never while it's open: opening a group in the graph used to flip it to a list.
+    if (opening && this.panel) this.opened = null;
+    if (!this.opened && this.loaded && this.subsRead && tree.length) {
+      const px = find(layout(), "panel")?.size?.px ?? Infinity; // not this.size: that's from when it was last drawn
+      this.opened = (px - 2 * PANEL_PAD) / M.width < PANEL_Z ? "list" : "graph";
+    }
+    const view = this.pick ?? this.opened, list = view === "list";
     const walk = (a) => [{ data: a }, ...a.children.flatMap(walk)];
     const picks = list ? tree.flatMap((r) => r.worktrees.flatMap((w) => [{ data: w }, ...w.agents.flatMap(walk)]))
       : M.nodes.filter((n) => n.kind !== "repo").sort((a, b) => a.y - b.y || a.x - b.x);
@@ -395,7 +407,7 @@ export default class AgentGraph extends View {
         cx.notify();
       })
       .child(this.header(t, items, list))
-      .child(list ? this.list(t, tree) : this.canvas(t, items, tree, M));
+      .child(list ? this.list(t, tree) : this.canvas(t, items, tree, M, !view));
   }
 
   // The body reports its size (logical px times zoom); fitting and the header's width breakpoints read it.
@@ -440,7 +452,7 @@ export default class AgentGraph extends View {
         .child(seg("ag-active", true, "Active", n.active, lit === "blocked" ? "An agent needs you: Active shows only what's going on (A)"
           : lit ? "Agents are working: Active shows only what's going on (A)" : "Agents working, needing you or finished (A)"))
         .child(seg("ag-all", false, "All", n.all, "Every agent and terminal (A)")))
-      // Graph | List: the person's pick, kept.
+      // Graph | List: the person's pick, kept; without one, what this opening chose.
       .child(group("ag-view")
         .child(box("ag-graph", !list, "Show the graph", () => this.setPick("graph")).child("Graph"))
         .child(box("ag-list-pick", list, "Show a list", () => this.setPick("list")).child("List")))
@@ -455,7 +467,7 @@ export default class AgentGraph extends View {
 
   setPick(v) {
     this.pick = v;
-    localStorage.setItem("view", v);
+    localStorage.setItem("pick", v);
     this.view = null;
   }
 
@@ -464,7 +476,7 @@ export default class AgentGraph extends View {
       .when(s === "working", (el) => el.loop("opacity", BREATH)); // breathes; everything else is still
   }
 
-  canvas(t, items, tree, L) {
+  canvas(t, items, tree, L, undecided) {
     const Z = this.Z;
     let el = this.measure(div().id("ag-canvas").flex_1().min_h(0).relative().overflow_hidden().bg(t.background))
       .map((el) => (this.drag?.moved ? el.cursor_grabbing() : el.cursor_grab()))
@@ -520,6 +532,7 @@ export default class AgentGraph extends View {
     if (!items.some((i) => i.agent)) return quiet("No agents running.", "Start an agent (Claude Code, Codex, pi…) in any terminal and it appears here. Sub-agents (hc run, Claude Code's Task, omp's task) hang off their parent.");
     if (!this.loaded) return quiet("Reading repositories…");
     if (!tree.length) return quiet("Nothing active right now.", null, ["Show all", () => { this.activeOnly = false; }]);
+    if (undecided) return quiet("Reading repositories…");
 
     this.fitted = this.fitView(L);
     const v = this.view ?? this.fitted, z = v.z, W = this.size.width, H = this.size.height;
