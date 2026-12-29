@@ -221,7 +221,7 @@ export default class Side extends View {
       .cursor_pointer().map((el) => slot === stack?.active ? el.bg(t.selected).text_color(t.foreground) : el.text_color(t.muted))
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => show(slot))
       .child(div().truncate().max_w(220).child(label))
-      .child(div().id(`end-${slot}`).px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .child(h_flex().id(`end-${slot}`).size(20).flex_none().items_center().justify_center().rounded(4).tooltip("End this chat").role("button").accessibility_label(`End ${label}`).text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); this.end(slot, open); }).child("✕"))))
       .child(div().flex_1().min_w(4)) // the banner, right of the tabs: it has the conversation, and can't reach the agent
       .child(div().flex_none().max_w(320).truncate().pr(6).text_size(11.5).text_color(t.dim)
