@@ -314,7 +314,8 @@ A focused section's heading names the keys for the selected row, such as **← d
   card too: its folder, its machine when it isn't this one, and its busiest agent and what it's on.
 
   ![Pointing at a worktree: its branch, 1 to push, 1 changed file, a possible conflict with main, and what its agent is on](docs/images/git-card.png)
-- **Inbox**: every agent waiting on you, newest first, blocked sub-agents included. **Settle** puts one away.
+- **Inbox**: every agent waiting on you, newest first, blocked sub-agents included, with the question it's asking when
+  its screen shows one. **Settle** puts one away.
 - **Ports**: every server listening on this Mac and the agent or app that started it ("Codex in iTerm"). "Claude
   ended" means its session ended but the server still runs. A faded icon means probably that agent; a globe means
   your network can reach it. Click for its card, with **Open**, **Go to agent** and **Stop** (asks first).
@@ -423,7 +424,7 @@ What it reads, and what it writes:
 - **Spaces** reads with `git status`, `rev-list` and the like. Delete runs `git worktree remove`, and the Git card
   runs `git merge-tree`, which can add unused objects to `.git`.
 - **Ports** reads `lsof` and `ps`; **Stop** checks the process still holds the port, then sends `kill` (SIGTERM).
-- **Inbox** uses nothing outside Herdr.
+- **Inbox** uses nothing outside Herdr. It reads a waiting agent's screen for its question, and never saves it.
 
 ## Update or remove
 

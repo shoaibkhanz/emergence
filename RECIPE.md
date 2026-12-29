@@ -68,8 +68,8 @@ sets no theme. In the sidebar:
     Just after folds change, no size is saved as a drag, and a refused ask isn't repeated: [why](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#sidebar-sizes-and-folds).
   - **Inbox** (`inbox`), the rest of the height. Its header is "Inbox N" (12px, `dim`), "N need you" (`blocked`) when any do (`shared/waiting.js` `needYou`, as the tab bar does), and on the right, as plain text,
     the binding of `tabs-plus.attention` (⌘⇧I).
-    - Each row is 2 lines on an 8px-radius row: the program mark (14px), the branch (else the folder) in 13px
-      `foreground`, and the age or "Needs you" (`blocked`); under it the task (12px `muted`), indented to the text.
+    - Each row, 8px radius: the program mark (14px), the branch (else the folder) in 13px `foreground`, the age or a
+      `blocked` "Needs you" pill; under it the task (12px `muted`), then on `raised` what a waiting agent asks (`question.js`).
     - At the foot, once anything is settled, a "Settled N" shelf.
     - With nothing waiting: a circle-check and "All caught up".
   - **Ports** (`ports`), right under the inbox's cards: "Ports N" header (41px, as the inbox's) and its rows (30px),
