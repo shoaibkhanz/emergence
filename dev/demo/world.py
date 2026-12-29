@@ -84,7 +84,7 @@ checkout = worktree(shop, "feat/checkout", ("Validate the delivery address", {"s
                     ("Review before payment", {"src__checkout__flow_DOT_ts": FLOW}), push=True)
 commit(checkout, "Test the payment step", **{"tests__payment_DOT_test_DOT_ts": "test('declined', () => {});\n"})
 tax = worktree(shop, "fix/tax-rounding", ("Round tax once", {"src__tax_DOT_ts": "export const tax = (n: number) => Math.round(n * 20) / 100;\n"}))
-worktree(shop, "feat/search", ("Index products", {"src__search_DOT_ts": "export const index = [];\n"}))
+search = worktree(shop, "feat/search", ("Index products", {"src__search_DOT_ts": "export const index = [];\n"}))
 worktree(shop, "refactor/cart")
 limits = worktree(pay, "feat/rate-limit", ("Limit each key", {"src__limit_DOT_ts": "export const limit = 100;\n"}))
 
@@ -248,4 +248,4 @@ write(os.path.join(ROOT, "product-search.dot"), '''digraph {
   query -> index -> rank -> results
 }
 ''')
-print(json.dumps({"checkout": checkout, "tax": tax, "limits": limits, "docs": docs, "shop": shop, "pay": pay, "notes": notes, "session": SID, "codex": codex}))
+print(json.dumps({"checkout": checkout, "tax": tax, "limits": limits, "search": search, "docs": docs, "shop": shop, "pay": pay, "notes": notes, "session": SID, "codex": codex}))
