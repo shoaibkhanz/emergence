@@ -14,7 +14,8 @@ import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete } from "./changes-lib.js";
 import { diffPane } from "./diff-view.js";
 import { findForge } from "./find-forge.js";
 import { parseStatus } from "./git-read.js";
-import { fileTree, parseDiff } from "./lib.js";
+import { parseDiff } from "./lib.js";
+import { LIST, fileOrder, listShown } from "./file-list.js";
 import { shown, writtenOut } from "./log-draw.js";
 import { FULL_ID } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS, remember } from "./log-live.js";
@@ -97,6 +98,7 @@ export async function loadView(given, { id, args, text }) {
 
 const ASK_AGAIN_MS = 60000; // before blame.py is asked again
 const KEEP = 20; // views kept, and commits' details: the oldest loaded goes first
+const LIST_TOP = 132; // the files over a commit's file: the pane under the log is short
 const SHOWN = 20000; // characters of a message that are drawn
 const keyOf = (...parts) => JSON.stringify(parts);
 const SESSIONS = { claude: "a Claude Code", codex: "a Codex", omp: "an omp", opencode: "an OpenCode", pi: "a pi" }; // blame.py's "h"
@@ -104,7 +106,7 @@ const SESSIONS = { claude: "a Claude Code", codex: "a Codex", omp: "an omp", ope
 // The fields diff-view.js reads (as Changes' worktree state has them): one view's files, and its picked file and scroll.
 // A click on a line selects nothing here: it calls clicked().
 function diffState(id, files, clicked) {
-  const order = fileTree(files).filter((r) => !r.dir).map((r) => r.fi);
+  const order = fileOrder(files);
   return { id, info: {}, entry: "log", level: "diff", scroll: {}, get sel() { return null; }, set sel(_lines) { clicked(); },
     diffs: new Map([["log", { files, order, fi: order[0] ?? 0, view: "diff", commit: true }]]) };
 }
@@ -356,11 +358,12 @@ export const detailView = {
     if (got.error) return this.quiet(t, shown(got.error), this.button(t, "log-view-retry", "Try again", (cx) => this.detailAgain(this.logDetails.views, view.key, cx)));
     if (got.say) return this.quiet(t, got.say);
     const { s } = got, d = s.diffs.get("log");
-    const file = part === "tree" ? pane.treeColumn(t, s, d, true)
-      : v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
-    const tree = !["tree", "file"].includes(part) && !this.logNarrow() && d.files.length > 1;
+    // Side by side where there's room; over the file, a list of one file would only take its place.
+    const both = !["tree", "file"].includes(part) && !this.logNarrow(), place = this.logFileRoom(part) >= LIST.stackAt ? "side" : "top", worth = place === "side" || d.files.length > 1;
+    const list = part === "tree" ? pane.treeColumn(t, s, d, "full") : both && worth && listShown() ? pane.treeColumn(t, s, d, place) : null;
+    const file = part === "tree" ? list : v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d, both && worth && !list)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
     return v_flex().flex_1().min_h(0)
       .when(Boolean(got.note) && (part !== "file" || this.logLayout() === "file"), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
-      .child(h_flex().flex_1().min_h(0).items_stretch().when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
+      .child(pane.filesAnd(place, both && list && (place === "top" ? list.max_h(LIST_TOP) : list), file));
   },
 };

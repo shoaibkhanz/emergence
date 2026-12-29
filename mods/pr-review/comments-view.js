@@ -229,7 +229,7 @@ export const commentsView = {
       this.expanded.has(th.id) ? this.expanded.delete(th.id) : this.expanded.add(th.id);
       cx.notify();
     });
-    const card = v_flex().rounded(10).bg(t.surface).border_1().border_color(t.border).overflow_hidden();
+    const card = v_flex().rounded(10).bg(t.surface).border_1().border_color(this.atThread === th.id ? t.accent : t.border).overflow_hidden();
     if (th.isResolved && !this.expanded.has(th.id)) return card.child(toggle.h(30).px(12).gap(8).items_center().hover((x) => x.bg(t.hover))
       .child(icon("chevron-right").size(13).flex_none().text_color(t.dim))
       .child(this.chip(t, "Resolved", t.done))

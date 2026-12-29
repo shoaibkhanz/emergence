@@ -26,12 +26,14 @@ describe("railOn", () => {
     expect(view.railOn()).toBe(true);
   });
 
-  test("a PR at 860: the files beside the diff, the list hidden; ⌘\\ shows it, laid out as today (the tree over the diff)", async () => {
+  test("a PR at 860: the files beside the diff, the list hidden; ⌘\\ shows it, the files above the diff once there's no room beside it", async () => {
     await opened(860);
     expect([view.side(), parts()]).toEqual([true, [false, true, true]]);
     expect(key("\\", { platform: true })).toBe(true);
     await show();
-    expect([view.railOn(), view.side(), has("rail-1"), has("files")]).toEqual([true, false, true, true]);
+    expect([view.railOn(), view.side(), parts()]).toEqual([true, true, [true, true, true]]);
+    await resize(800);
+    expect([view.side(), parts()]).toEqual([false, [true, true, true]]);
   });
 
   test("the button does as ⌘\\, and from then on the press holds at any width", async () => {
@@ -54,13 +56,27 @@ describe("railOn", () => {
     expect([view.railOn(), has("rail-1"), has("files")]).toEqual([false, false, true]);
   });
 
-  test("from 1040, list, files and diff, as before; under 760 one at a time, as before", async () => {
+  test("from 1040, list, files and diff, as before; under 760 the files and the diff; under 380 one at a time", async () => {
     await opened(1147);
     expect(parts()).toEqual([true, true, true]);
     await resize(1040);
     expect(parts()).toEqual([true, true, true]);
     await resize(700);
+    expect(parts()).toEqual([false, true, true]);
+    await resize(340);
     expect(parts()).toEqual([false, true, false]);
+  });
+
+  test("Browse pull requests: a column where there's room, else the list alone, where Esc goes back to the PR", async () => {
+    await opened(860);
+    await press("rail-toggle");
+    expect(parts()).toEqual([true, true, true]);
+    await resize(700);
+    await press("pr-back");
+    expect([view.cur.entry, parts()]).toEqual([null, [true, false, false]]);
+    expect([key("escape"), view.cur.entry, parts()]).toEqual([true, 7, [false, true, true]]);
+    key("escape"); // out of the PR, not from Browse: Esc doesn't go back in
+    expect([view.cur.entry, key("escape"), view.cur.entry]).toEqual([null, false, null]);
   });
 
   test.each([640, 900])("a window of %i keeps the list beside the open PR, as before", async (width) => {
@@ -189,13 +205,13 @@ describe("the search box when the list stops showing", () => {
 });
 
 describe("Viewed ticks", () => {
-  test.each([700, 860, 1147])("ticked at %i: saved once, and no switch of width or list writes to it", async (width) => {
+  test.each([340, 700, 860, 1147])("ticked at %i: saved once, and no switch of width or list writes to it", async (width) => {
     await opened(width);
-    if (width < 760) { key("enter"); await show(); } // narrow: the file, from the PR's tree
+    if (width < 380) { key("enter"); await show(); } // narrow: the file, from the PR's list
     await press("file-viewed");
     const saved = structuredClone(w.saved["pr-review.viewed"]), d = view.cur.diffs.get(7);
     expect(Object.keys(Object.values(saved)[0].files)).toEqual([d.files[d.fi].path]);
-    for (const at of [700, 860, 1147, 860]) await resize(at);
+    for (const at of [340, 700, 860, 1147, 860]) await resize(at);
     key("\\", { platform: true });
     await show();
     expect([w.saved["pr-review.viewed"], view.viewedOf(view.cur, d)]).toEqual([saved, { viewed: 1, of: 2 }]);

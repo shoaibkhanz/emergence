@@ -47,7 +47,7 @@ describe("keys on Changes", () => {
   });
 
   test("Esc, narrow: the file, then the terminal; in the window it closes the window", async () => {
-    await go({ width: 500, saved: { "git.last": "changes" } });
+    await go({ width: 340, saved: { "git.last": "changes" } });
     key("down");
     expect([key("enter"), Boolean(byId(draw(), "changes-back"))]).toEqual([true, true]);
     expect([key("escape"), Boolean(byId(draw(), "changes-back")), did.sent]).toEqual([true, false, []]);
@@ -82,7 +82,7 @@ describe("the header", () => {
     }
   });
 
-  test.each([[1200, true], [760, true], [759, false], [640, false], [360, false]])("at %i px: the tabs, or Back in a narrow PR, file or diff", async (width, wide) => {
+  test.each([[1200, true], [760, true], [640, true], [380, true], [379, false], [340, false]])("at %i px: the tabs, or Back in a narrow PR, file or diff", async (width, wide) => {
     await go({ width });
     expect([tabs(), Boolean(byId(header(), "pr-back"))]).toEqual([true, false]);
     await press("rail-1");
@@ -100,14 +100,14 @@ describe("the header", () => {
     expect([tabs(), says().includes("Fix the tax")]).toEqual([true, true]);
   });
 
-  test("a window under 760 px: a file in Changes has Back instead of the tabs, and Pull requests is never narrow", async () => {
+  test("a window, 640 px or more, is never narrow: the tabs stay with a PR or a file open", async () => {
     await go({ window: true });
     view.W = 700;
     await press("rail-1");
     expect([tabs(), byId(draw(), "pr-back")]).toEqual([true, undefined]);
     await pick("changes");
     await pickFile("a.js");
-    expect([tabs(), Boolean(byId(draw(), "changes-back"))]).toEqual([false, true]);
+    expect([tabs(), Boolean(byId(draw(), "changes-back"))]).toEqual([true, false]);
   });
 
   test("the tabs look as Open, Closed and All do; the one showing is marked by more than colour; a press takes the keyboard and doesn't drag the window", async () => {

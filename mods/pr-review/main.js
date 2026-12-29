@@ -10,9 +10,10 @@ import { v_flex, h_flex, InputState, TextareaState, ScrollHandle } from "gpui-ba
 import { focused, panes, spaces, theme, props, shared, setShared, openOverlay, closeOverlay, run, layout, nextCommand } from "herdr";
 import { holder } from "./keyboard.js";
 import { findForge } from "./find-forge.js";
-import { parseDiff, fileTree, TABS, isTab, tabArrows, settle } from "./lib.js";
+import { parseDiff, TABS, isTab, tabArrows, settle } from "./lib.js";
+import { LIST, fileOrder } from "./file-list.js";
 import { FULL_ID } from "./log-lib.js";
-import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason, PICKER_ROWS } from "./ui.js";
+import { icon, tint, STATES, BLOCK, LIST_ROOM, NARROW, find, git, TALK, reason, PICKER_ROWS } from "./ui.js";
 import { sameShows, dropParked } from "./places.js";
 import { SAFE_DIFF } from "./changes-lib.js";
 import { diffView } from "./diff-view.js";
@@ -54,7 +55,6 @@ export default class PrReview extends View {
     this.cur = null; // the shown repo's state, or { none: message }
     this.heights = new Map(); // measured thread heights
     this.expanded = new Set(); // resolved threads opened by hand
-    this.filesOpen = true; // the file tree beside the diff, where there is room for both
     this.railOpen = null; // the PR list beside the open PR, once ⌘\ or its button says; until then railOn() goes by the width
     [this.W, this.H] = winSize(); // the window's size, dragged by its edges
     this.treeScroll = ScrollHandle.new(); // keeps the arrow-key file in view
@@ -176,7 +176,10 @@ export default class PrReview extends View {
   }
 
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.
-  back(s) { if (s.level === "diff") s.level = "pr"; else { s.level = "list"; s.left = s.entry; s.entry = null; } if (this.finding) this.closeFind(); }
+  back(s) { if (s.level === "diff" && this.narrow) s.level = "pr"; else { s.level = "list"; s.left = s.entry; s.entry = null; } if (this.finding) this.closeFind(); }
+
+  // Browse pull requests, where the list has no room beside the PR: the list, and Esc there goes back to the PR.
+  browse(s) { this.back(s); s.browsed = true; }
 
   // ---- tabs ----
 
@@ -425,6 +428,7 @@ export default class PrReview extends View {
   }
 
   open(s, entry, cx, reload) {
+    s.browsed = false;
     if (s.entry !== entry) { if (s.left !== entry) { s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); } Object.assign(s, { entry, left: null }); } // left: the PR just left (Esc, Back) keeps what's unsent
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
@@ -471,7 +475,7 @@ export default class PrReview extends View {
     d.text = text;
     d.files = parseDiff(text);
     for (const f of d.files) f.hx = hx.get(f.path);
-    d.order = fileTree(d.files).filter((r) => !r.dir).map((r) => r.fi); // the tree's (and the arrows') file order
+    d.order = fileOrder(d.files); // the tree's (and the arrows') file order
     const fi = d.files.findIndex((f) => f.path === keep);
     Object.assign(d, { fi: fi >= 0 ? fi : d.order[0] ?? 0, error: null, at });
     Object.assign(d, settle(d));
@@ -535,7 +539,7 @@ export default class PrReview extends View {
   }
 
   // Pull requests' Esc: steps out of one thing. Returns whether there was one.
-  prEscape(s) {
+  prEscape(s, cx) {
     if (this.basePick) this.closeBase();
     else if (this.finding && (this.inFind || !this.typing)) this.closeFind();
     else if (this.draft) this.dropDraft();
@@ -543,8 +547,8 @@ export default class PrReview extends View {
     else if (s?.sel) { s.sel = null; this.tag = null; this.unfocus(); }
     else if (s?.diffs.get(s.entry)?.pane) { s.diffs.get(s.entry).pane = null; this.unfocus(); }
     else if (this.narrow && s?.entry != null && (s.level ?? "list") !== "list") this.back(s);
-    // Wide: back from a stacked diff to its tree, then out of the entry (the arrows walk the PR list again).
-    else if (!this.narrow && s?.entry != null) { const d = s.diffs.get(s.entry); if (!this.side() && d?.view === "diff") d.view = "files"; else { s.left = s.entry; s.entry = null; } }
+    else if (!this.narrow && s?.entry != null) { s.left = s.entry; s.entry = null; } // the arrows walk the PR list again
+    else if (s?.browsed && s.left != null) { this.open(s, s.left, cx); s.level = "pr"; }
     else return false;
     return true;
   }
@@ -554,9 +558,9 @@ export default class PrReview extends View {
     const s = this.cur?.info ? this.cur : null;
     const k = e.key;
     if (k === "f" && e.modifiers.platform && s && this.findable(s)) this.openFind(s);
-    else if (k === "\\" && e.modifiers.platform && s && s.entry != null && !this.narrow) this.toggleRail(); // ⌘\: the PR list beside the diff
+    else if (k === "\\" && e.modifiers.platform && s && s.entry != null && !this.alone) this.toggleRail(); // ⌘\: the PR list beside the diff
     else if (k === "escape") {
-      if (!this.prEscape(s)) return;
+      if (!this.prEscape(s, cx)) return;
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret
       const n = Math.min(this.bases(this.cur).length, PICKER_ROWS);
       if (n) { this.baseCursor = (this.baseCursor + (k === "down" ? 1 : n - 1)) % n; this.baseList.scroll_to_item(this.baseCursor); }
@@ -583,7 +587,7 @@ export default class PrReview extends View {
       }
     } else if (s && k === "enter" && !s.diffs.get(s.entry)?.pane) {
       const d = this.openFiles(s);
-      if (d && (this.narrow ? s.level === "pr" : !this.side() && d.view !== "diff")) this.pickFile(s, d, d.fi);
+      if (d && this.narrow && s.level === "pr") this.pickFile(s, d, d.fi);
       else if (d) return; // the file is already showing
       else {
         const entry = s.cursor === 0 ? "local" : s.prs?.[s.cursor - 1]?.number;
@@ -595,10 +599,17 @@ export default class PrReview extends View {
     return true;
   }
 
-  listShows(s) { return this.narrow ? s.entry == null : this.railOn() || s.entry == null; }
+  listShows(s) { return s.entry == null || this.railOn(); }
 
-  // Room for the file tree beside a readable diff (rail 280 + tree 260 + diff ≥ 500).
-  side() { return !this.narrow && (this.width ?? Infinity) - (this.railOn() ? 280 : 0) >= 760; }
+  // Room for the file list beside the diff, the PR list's 281 px taken off: else it's above it.
+  side() { return !this.narrow && this.room() >= LIST.stackAt; }
+  room() { return (this.width ?? Infinity) - (this.railOn() ? 281 : 0); }
+
+  // By the width: whether the PR list has no column of its own (alone), and whether even a file and its list take turns.
+  sized() {
+    const width = this.panel ? this.width ?? LIST_ROOM : Infinity;
+    Object.assign(this, { alone: width < LIST_ROOM, narrow: width < NARROW });
+  }
 
   mouseUp(cx) {
     this.bar = null;
@@ -642,7 +653,7 @@ export default class PrReview extends View {
     const t = theme();
     this.zoom = zoom();
     if (!this.panel) this.width = this.W;
-    this.narrow = this.panel && (this.width ?? NARROW) < NARROW;
+    this.sized();
     this.diffStays();
     const body = this.tabEntry(this.tab).body?.(t, cx) ?? []; // first: it reads the scroll the diff clamps
     const ui = v_flex().id("pr-review").track_focus(this.handle).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
@@ -673,8 +684,8 @@ export default class PrReview extends View {
       .child(ui);
   }
 
-  // What a narrow Pull requests shows: its "list", a "pr" or a "diff". Wide, or with no forge, it's null.
-  prLevel() { const s = this.cur; return this.narrow && s?.info ? (s.entry == null ? "list" : s.level ?? "list") : null; }
+  // What Pull requests shows alone: its "list" in a panel with no room for more, and when narrow a "pr" or a "diff". Else null.
+  prLevel() { const s = this.cur; return !s?.info ? null : this.alone && s.entry == null ? "list" : this.narrow ? s.level ?? "list" : null; }
 
   prBody(t, s, view) {
     return !s?.info ? this.empty(t, s)

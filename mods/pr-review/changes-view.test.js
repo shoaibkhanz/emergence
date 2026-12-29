@@ -473,7 +473,7 @@ describe("the worktree picker", () => {
 describe("what it draws", () => {
   const LONG = `${"deep/".repeat(40)}${"long-name-".repeat(20)}.js`;
   const tips = () => inside(byId(draw(), "changes-files")).map((row) => val(row, "tooltip"));
-  test.each([[1200, true], [760, true], [759, false], [360, false]])("at %i px", async (width, wide) => {
+  test.each([[1200, true], [760, true], [380, true], [379, false], [280, false]])("at %i px", async (width, wide) => {
     await open({ width, git: { status: () => ok(listed(["U", "lib/clash.js"], [".M", LONG], ["?", "line\nbreak"], [".D", "gone.js"], ["A.", "added.js"])) } });
     const list = byId(draw(), "changes-files"), shows = () => ({ list: Boolean(byId(draw(), "changes-files")), file: Boolean(byId(draw(), "find-open")), back: Boolean(byId(draw(), "changes-back")) });
     expect(calls(list, "v_virtual_list")[0].slice(1, 3)).toEqual([5, 30]);
@@ -494,10 +494,10 @@ describe("what it draws", () => {
     expect(says()).toContain("Conflict");
   });
 
-  test("a window under 760 px is narrow too", async () => {
-    await open({ window: true, width: 700 });
+  test("a window, 640 px or more, is never narrow", async () => {
+    await open({ window: true, width: 640 });
     await pick("a.js");
-    expect([Boolean(byId(draw(), "changes-back")), view.narrow]).toEqual([true, undefined]);
+    expect([Boolean(byId(draw(), "changes-back")), view.narrow]).toEqual([false, undefined]);
   });
 
   test("side by side or unified, next and previous file, and find in this file only", async () => {
@@ -539,7 +539,7 @@ describe("what it draws", () => {
   });
 
   test("keys: arrows, ↵, ⌘F and Esc, and any it doesn't use are left for others", async () => {
-    await open({ width: 500 });
+    await open({ width: 340 });
     expect([await key("escape"), await key("x"), await key("f", { modifiers: { platform: true } })]).toEqual([false, false, false]);
     expect([await key("down"), await key("down"), picked().file, ran("diff")]).toEqual([true, true, "lib/b.js", []]); // only highlighted in the list
     expect([await key("enter"), ran("diff").length, Boolean(byId(draw(), "changes-back"))]).toEqual([true, 1, true]);

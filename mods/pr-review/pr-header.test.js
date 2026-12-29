@@ -1,10 +1,11 @@
 // The open PR's header at each width, through the real init() and render() (tabs-setup.js says how), with checks,
-// conflicts, the Viewed tally, comments, commits, a long title and a long login. Nothing lays it out here, so each
-// width is guessed from what's drawn: 0.6 em a character at its text size, plus padding, gaps and icons.
+// conflicts, the Viewed tally, comments, commits, a long title and a long login: it keeps every word, on more lines.
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { all, calls, inside, val, words } from "../sidebar-setup.js";
+import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
+import { stand } from "../stand-ins.js";
 import * as ch from "./changes-setup.js";
 import * as live from "./tabs-setup.js";
+import { view } from "./changes-setup.js";
 
 beforeEach(ch.begin);
 afterEach(ch.end);
@@ -15,58 +16,89 @@ const commit = (n) => ({ oid: String(n).repeat(7), messageHeadline: `Step ${n}`,
 const GH = { "pr list": [PR], "pr view 7": PR, "pr view 7 --json commits": { commits: [1, 2, 3].map(commit) },
   "pr view 7 --json headRefOid": { headRefOid: "head", mergeable: "CONFLICTING", statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "FAILURE" }] } };
 const HEALTH = ["Checks failed", "Conflicts with main"];
-const LINE = ["Compare branches", "Show in Git log", "2 files", "0 of 2 files viewed", "0 comments", "3 commits"];
-
-function wide(el, size = 13) {
-  if (typeof el === "string") return Math.ceil(el.length * size * 0.6);
-  const own = val(el, "w") ?? val(el, "size");
-  if (own != null) return own;
-  const at = val(el, "text_size") ?? size, parts = inside(el).map((c) => wide(c, at));
-  const pad = 2 * (val(el, "px") ?? 0) + (val(el, "pl") ?? 0) + (val(el, "pr") ?? 0);
-  if (el.calls[0][0] !== "h_flex") return pad + Math.max(0, ...parts);
-  return pad + parts.reduce((a, b) => a + b, 0) + (val(el, "gap_x") ?? val(el, "gap") ?? 0) * Math.max(0, parts.length - 1);
-}
-const name = (el) => val(el, "id") ?? words(el).join(" ");
-const shrinks = (el) => !calls(el, "flex_none").length;
-
-// The header, given room px: its column's room beside the list toggle (and anything else beside it), its top line, and
-// its second line with the group that wraps and the room that group has.
-function header(room) {
-  const drawn = live.draw(), head = all(drawn).find((e) => inside(e).some((c) => val(c, "id") === "rail-toggle"));
-  const column = inside(head).find((c) => c.calls[0][0] === "v_flex"), beside = inside(head).filter((c) => c !== column);
-  const col = room - val(head, "pl") - val(head, "pr") - beside.reduce((n, c) => n + wide(c) + val(head, "gap"), 0);
-  const [top, second] = inside(column), parts = inside(second), group = parts.find((c) => calls(c, "flex_wrap").length);
-  const sub = parts.find((c) => words(c).join("") === "feat/7 → main"), fixed = parts.filter((c) => c !== group && c !== sub);
-  const groupRoom = col - fixed.reduce((n, c) => n + wide(c), 0) - val(second, "gap") * (parts.length - 1);
-  return { drawn, head, col, top, fixed, group, groupRoom };
-}
-
-// Panel widths with the list open (the header's room is 281 px less), and the smallest window, 640 px.
-const CASES = [["a panel", 1400, true, true], ["a panel", 1100, true, true], ["a panel", 924, true, true], ["a panel", 921, true, true],
-  ["a window", 640, false, false]];
+const SAID = [TITLE, "Open", ...HEALTH, "samantha-reyes-okonkwo, 1h ago", "feat/7 into main", "0 of 2 files viewed", "0 comments", "3 commits", "Compare branches", "Show in Git log"];
 
 describe("the PR header", () => {
-  test.each(CASES)("at %s of %i, the top line keeps its words: %p, the second line: %p, and no text has less room than its words", async (kind, width, healthWords, lineWords) => {
-    await live.go(kind === "a panel" ? { gh: GH, width } : { gh: GH, window: true, saved: { "pr-review.wsize": [width, 800] } });
+  test.each([["a panel", 1400], ["a panel", 921], ["a panel", 700], ["a panel", 400], ["a window", 640]])("at %s of %i, every word is there, and only what can wrap or be cut is wider than the room", async (kind, width) => {
+    const saved = { "files.list": false, "pr-review.wsize": [width, 800] };
+    await live.go(kind === "a panel" ? { gh: GH, width, saved } : { gh: GH, window: true, saved });
     await live.press("rail-1");
-    const { drawn, head, col, top, fixed, group, groupRoom } = header(width - 281);
-    const said = words(head), tips = all(drawn).flatMap((e) => calls(e, "tooltip").map(([, tip]) => tip));
-    expect([HEALTH.map((w) => said.includes(w)), HEALTH.map((w) => tips.includes(w))]).toEqual([HEALTH.map(() => healthWords), HEALTH.map(() => !healthWords)]);
-    expect(LINE.map((w) => said.includes(w))).toEqual(LINE.map(() => lineWords));
-    // The top line: only the title shrinks, and it keeps 100 px.
-    const rest = inside(top).filter((c) => words(c).join("") !== TITLE);
-    expect(rest.map(name)).toEqual(["#7", "Open", "pr-checks", "pr-conflicts"]);
-    expect(rest.filter(shrinks).map(name)).toEqual([]);
-    expect(rest.reduce((n, c) => n + wide(c) + val(top, "gap"), 0)).toBeLessThanOrEqual(col - 100);
-    // The second line: the author, then the buttons and the counts, each whole within the room beside the author.
-    expect([fixed.filter(shrinks).map(name), inside(group).map(name)]).toEqual([[], ["pr-compare", "pr-log", "+120 −0", "files-toggle", "files-viewed", "talk-toggle", "commits-toggle"]]);
-    expect(inside(group).filter(shrinks).map(name)).toEqual([]);
-    expect(inside(group).filter((c) => wide(c) > groupRoom).map(name)).toEqual([]);
+    const head = byId(live.draw(), "pr-head"), room = view.room() - 32, [title, ...lines] = inside(head);
+    expect(SAID.filter((w) => !words(head).includes(w))).toEqual([]);
+    expect(calls(byId(title, "pr-title"), "truncate").length).toBe(0);
+    expect(lines.map((line) => calls(line, "flex_wrap").length)).toEqual([1, 1]);
+    const long = lines.flatMap(inside).filter((el) => words(el).join("").length * 7 > room && calls(el, "flex_none").length);
+    expect(long.map((el) => words(el))).toEqual([]);
   });
 
-  test("a narrow panel's PR page has every word", async () => {
-    await live.go({ gh: GH, width: 700 });
+  test("a narrow panel's PR page has every word, but the tally: its list has that", async () => {
+    await live.go({ gh: GH, width: 340 });
     await live.press("rail-1");
-    expect([...HEALTH, "2 files changed", ...LINE.slice(3)].filter((w) => !live.says().includes(w))).toEqual([]);
+    expect([...SAID, "2 files, 0 viewed"].filter((w) => !live.says().includes(w))).toEqual(["0 of 2 files viewed"]);
+  });
+});
+
+describe("who's working on it here", () => {
+  const TREES = "worktree /r/shop\nHEAD aa\nbranch refs/heads/main\n\nworktree /r/shop-7\nHEAD bb\nbranch refs/heads/feat/7\n\n";
+  const HERE = { ...PR, isCrossRepository: false };
+  const agent = (address, status, name) => ({ address, status, program: { name }, cwd: "/r/shop-7" });
+  const went = [];
+  const drawnWith = async (agents, pr = HERE) => {
+    went.splice(0);
+    await live.go({ gh: { ...GH, "pr list": [pr], "pr view 7": pr } });
+    await live.press("rail-1");
+    view.cur.trees = [{ path: "/r/shop", branch: "main" }, { path: "/r/shop-7", branch: "feat/7" }];
+    Object.assign(stand.herdr, { agents: () => agents, panes: () => agents.map((a) => ({ address: a.address, cwd: "/r/shop-7" })), run: (id, args) => went.push([id, args]) });
+    const el = byId(live.draw(), "pr-agent");
+    return el && { says: words(el), press: () => val(el, "on_click")({}, ch.cx) };
+  };
+
+  test("the most urgent agent in the worktree on the PR's branch, and a click goes to it", async () => {
+    const got = await drawnWith([agent("t1", "working", "Codex"), agent("t2", "blocked", "Claude Code")]);
+    expect(got.says).toEqual(["Claude Code is waiting for you here"]);
+    got.press();
+    expect(went).toEqual([["agent.focus", { terminal: "t2" }], ["pane.focus", { terminal: "t2" }]]);
+    expect((await drawnWith([agent("t1", "working", "Codex"), agent("t3", "working", "pi")])).says).toEqual(["2 agents are working here"]);
+  });
+
+  test("nothing for an idle agent, a merged PR, or a fork's branch with the same name", async () => {
+    expect(await drawnWith([agent("t1", "idle", "Codex")])).toBeUndefined();
+    expect(await drawnWith([agent("t1", "working", "Codex")], { ...HERE, state: "MERGED" })).toBeUndefined();
+    expect(await drawnWith([agent("t1", "working", "Codex")], { ...HERE, isCrossRepository: true })).toBeUndefined();
+  });
+});
+
+describe("the next open comment", () => {
+  const at = "2026-12-01T10:00:00Z", node = (n) => ({ id: `c${n}`, databaseId: n, body: "Why?", author: { login: "ann" }, createdAt: at });
+  const thread = (id, path, line, more) => ({ id, path, diffSide: "RIGHT", line, isResolved: false, comments: { nodes: [node(id.length)] }, ...more });
+  const threads = [thread("t-b", "b.js", 2), thread("t-a", "a.js", 1), thread("t-done", "a.js", 2, { isResolved: true }), thread("t-other", "gone.js", 1)];
+  const answers = { data: { repository: { pullRequest: { headRefOid: "head", body: "", createdAt: at, author: { login: "ann" }, comments: { nodes: [] }, reviews: { nodes: [] }, reviewThreads: { nodes: threads } } } } };
+  const lit = (id) => inside(byId(live.draw(), id)).some((el) => val(el, "border_color") === "accent");
+
+  test("goes to each open one in the files' order, round again, each on screen and outlined; from a commit too", async () => {
+    await live.go({ gh: { ...live.ONE_COMMIT, "pr diff": ch.patch("a.js", "x", "y") + ch.patch("b.js", "x", "y"), "api graphql": answers } });
+    await live.press("rail-1");
+    view.diffH = 2000;
+    stand.herdr.theme = () => new Proxy({}, { get: (_, name) => name }); // a colour is its name
+    const d = view.cur.diffs.get(7);
+    expect(live.says()).toContain("Next of 2 open comments");
+    await live.press("next-open");
+    expect([d.fi, lit("th-t-a"), lit("th-t-done")]).toEqual([0, true, false]);
+    await live.press("next-open");
+    expect([d.files[d.fi].path, lit("th-t-b")]).toEqual(["b.js", true]);
+    await live.press("commits-toggle");
+    await live.press("commit-1234567");
+    await live.press("next-open");
+    expect([d.commit ?? null, d.pane, d.files[d.fi].path, Boolean(byId(live.draw(), "th-t-a"))]).toEqual([null, null, "a.js", true]);
+  });
+
+  test("one says so, and none has no button", async () => {
+    const only = (nodes) => ({ data: { repository: { pullRequest: { ...answers.data.repository.pullRequest, reviewThreads: { nodes } } } } });
+    await live.go({ gh: { ...GH, "pr diff": ch.patch("a.js", "x"), "api graphql": only(threads.slice(1, 2)) } });
+    await live.press("rail-1");
+    expect(live.says()).toContain("Go to the open comment");
+    await live.go({ gh: { ...GH, "pr diff": ch.patch("a.js", "x"), "api graphql": only(threads.slice(2)) } });
+    await live.press("rail-1");
+    expect(byId(live.draw(), "next-open")).toBeUndefined();
   });
 });
