@@ -155,14 +155,7 @@ for b in ("demo-agent", "gh", "glab", *MAC):
 
 # The checkout agent's conversation (its cost and calls) and its sub-agents.
 project = checkout.replace("/", "-").replace(".", "-")
-turn = {"input_tokens": 5200, "output_tokens": 2600, "cache_read_input_tokens": 240000, "cache_creation_input_tokens": 9000}
-lines = [{"type": "user", "cwd": checkout, "sessionId": SID, "timestamp": "2026-11-29T00:40:00.000Z",
-          "message": {"role": "user", "content": "Add address validation to checkout, move review before payment, and test the payment step."}}]
-for n in range(6):
-    lines.append({"type": "assistant", "cwd": checkout, "sessionId": SID, "timestamp": f"2026-11-29T00:{41 + n}:00.000Z", "effort": "high", "message": {
-        "id": f"main{n}", "model": "claude-opus-5-5", "usage": turn, "content": [{"type": "tool_use", "id": f"toolu_main{n}", "name": "Read",
-                                                                                 "input": {"file_path": os.path.join(checkout, "src/cart.ts")}}]}})
-write(os.path.join(HOME, ".claude/projects", project, f"{SID}.jsonl"), "\n".join(map(json.dumps, lines)) + "\n")
+subprocess.run([sys.executable, os.path.join(HERE, "session.py"), SID, project, checkout], check=True)
 # The model's name and window, for the status bar's context (Claude Code's model catalog cache).
 write(os.path.join(HOME, ".claude/cache/model-catalog/demo-cc.json"), json.dumps({"fetchedAt": 1796284437292, "catalog": {"surface": "cc", "config": {
     "models": [{"id": "claude-opus-5-5", "name": "Opus 5.5", "runtime": {"max_input_tokens": 1_000_000}}]}}}))
@@ -184,6 +177,14 @@ for n, (name, about) in enumerate(SKILLS.items()):
     write(os.path.join(HOME, base, name, "SKILL.md"), f"---\nname: {name}\ndescription: {about}\n---\n\n# {title}\n\n{about}\n\n## Steps\n\n"
           "1. Read the code it touches, and how it's used today.\n2. Say what you'll change and why, in a sentence.\n3. Make the smallest change that does it.\n"
           "4. Run the tests, and say what you didn't check.\n\n## Rules\n\n- Ask before anything that can't be undone.\n- Keep each change easy to review.\n")
+long = os.path.join(HOME, ".claude/skills/reviewing-accessibility-of-checkout-screens")  # a long name, and files beside it
+write(os.path.join(long, "SKILL.md"), "---\nname: reviewing-accessibility-of-checkout-screens\ndescription: Go through each checkout screen with a keyboard and a screen reader, and "
+      "write down what someone can't do.\n---\n\n# Reviewing accessibility\n\nRead `references/keyboard.md` first, then run `scripts/contrast.py` on each colour pair.\n")
+write(os.path.join(long, "references/keyboard.md"), "# Keyboard\n\n- Every button is reached with Tab, in reading order.\n- Esc closes what's on top, and nothing else.\n")
+write(os.path.join(long, "references/screen-readers.md"), "# Screen readers\n\nEach field says its name, its value and what's wrong with it.\n")
+write(os.path.join(long, "scripts/contrast.py"), '"""The contrast between two colours: contrast.py 1a1a1a ffffff"""\nimport sys\n\n\ndef light(c):\n    parts = [int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)]\n'
+      '    return sum(w * (p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4) for w, p in zip((0.2126, 0.7152, 0.0722), parts))\n\n\n'
+      'a, b = sorted(map(light, sys.argv[1:3]))\nprint(f"{(b + 0.05) / (a + 0.05):.1f}")\n')
 
 usage = os.path.join(APP, "data", "usage")
 os.makedirs(usage, exist_ok=True)
