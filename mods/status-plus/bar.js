@@ -24,7 +24,6 @@ const METER_W = 84;
 // Names from a repo are drawn without the characters that could disguise them.
 const clean = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, "");
 const POPUP = { width: 480, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
-const CARD = { width: 480, height: 640, share: 0.85 }; // the context and model cards
 
 export const levelInk = (t) => ({ ok: t.muted, warn: t.working, near: t.accent, crit: t.blocked, off: t.dim }); // near: the context meter's orange
 
@@ -83,8 +82,7 @@ export class Bar {
     const { answer, request, term } = this.ctx ?? {};
     if (!this.segs().ctx || !answer || answer.error) return;
     const status = agents().find((a) => a.address === term)?.status;
-    openOverlay({ mod: "status-plus", kind: "window", key: `${popup}-popup`, width: CARD.width,
-      height: Math.min(CARD.height, Math.round(windowSize().height * CARD.share)),
+    openOverlay({ mod: "status-plus", kind: "window", key: `${popup}-popup`,
       props: { popup, answer, request, live: status === "working" || status === "blocked" } });
   }
 

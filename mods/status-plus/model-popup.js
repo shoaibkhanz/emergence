@@ -8,7 +8,7 @@ import { props, theme } from "herdr";
 import { Card, heading, line, amount, facts } from "./card.js";
 import { ctxDetail } from "./lib.js";
 
-const TIMES = [["model", "Thinking and writing"], ["tools", "Running tools"], ["subs", "Waiting for sub-agents"], ["you", "Waiting for you"]];
+const TIMES = [["model", "Thinking and writing"], ["tools", "Running tools"], ["subs", "Waiting for sub-agents"]]; // its own time: what it spent waiting for you isn't
 export const dur = (ms) => {
   const m = Math.round(ms / 60000);
   if (m < 1) return "under a minute";
@@ -40,7 +40,7 @@ export class ModelPopup extends Card {
         .child(svg(look ? "mods/status-plus/info.svg" : "mods/workspace-chrome/circle-check.svg").size(14).flex_none().text_color(look ? t.working : t.muted))
         .child(div().flex_1().min_w(0).text_color(t.foreground).child(words)),
       ...(total > 0 ? [heading(t, `Where its ${dur(total)} went`),
-        ...TIMES.filter(([k]) => m.time[k] > 0).map(([k, name]) => amount(t, name, m.time[k] / total, dur(m.time[k]), k === "you" ? t.accent : t.foreground))] : []),
+        ...TIMES.filter(([k]) => m.time[k] > 0).map(([k, name]) => amount(t, name, m.time[k] / total, dur(m.time[k])))] : []),
       facts(t, [
         ["Tool calls", `${m.calls}, ${m.failed ? `${m.failed} failed` : "none failed"}`],
         ["Sub-agents", m.subs ? `${m.subs}, ${m.failedSteps ? `${m.failedSteps} step${m.failedSteps === 1 ? "" : "s"} failed` : "no failed steps"}` : "none"],
@@ -54,11 +54,9 @@ export class ModelPopup extends Card {
 
   render() {
     const t = theme(), a = props()?.answer, d = a ? ctxDetail(a) : null;
-    const headline = d && h_flex().flex_none().gap(8).items_baseline()
-      .child(div().text_size(17).font_semibold().text_color(t.foreground).child(d.model))
-      .when(Boolean(a.effort), (el) => el.child(div().text_size(13).text_color(t.muted).child(`${a.effort} effort`)));
+    const about = d && (a.effort ? `${a.effort} effort, in ${d.title}` : `in ${d.title}`);
     const rest = this.read?.model ? this.body(t, this.read.model, this.read.partial)
       : [div().pt(16).text_size(12).text_color(t.dim).child(this.read?.error ?? (props()?.request ? "Reading its log…" : "Nothing read for this pane"))];
-    return this.frame(t, "model-card", { title: div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child("Model"), about: d?.title ?? "" }, [headline, ...rest].filter(Boolean));
+    return this.frame(t, "model-card", { title: div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child(d ? a.name ?? d.model : "Model"), about: about ?? "" }, rest);
   }
 }

@@ -275,7 +275,7 @@ export class Popup {
           cell(k === "cpu" ? pct(cpuBy.get(p.pid) ?? 0) : fmtBytes(p.mem * 1024), COL.value),
         ], port ? () => this.openPort(p.pid, port) : null);
       });
-      const swap = this.mem?.swap != null ? ` ${fmtBytes(this.mem.swap)} is swapped to disk.` : "";
+      const swap = this.mem?.swap != null ? ` ${fmtBytes(this.mem.swap)} is swapped to disk, and the figures below count it.` : "";
       list = [
         h_flex().flex_none().px(10).pt(10).gap(16).items_center().text_size(12).text_color(t.muted)
           .child(key(t.foreground, "Your agents")).child(key(lvl === "ok" ? t.dim : ink[lvl], "Everything else")),

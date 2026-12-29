@@ -60,7 +60,7 @@ test("the branch with what it still holds opens Changes; a repo with no remote c
 test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", async () => {
   const opened = drawn(ANSWER);
   stand.clicks["sys-ctx"]();
-  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 480, height: 640,
+  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup",
     props: { popup: "context", answer: ANSWER, request: undefined, live: false } }]);
   const omp = { ...ANSWER, harness: "omp", estimate: false };
   const ompOpened = drawn(omp, ["context"]);
@@ -124,8 +124,8 @@ function modelCard(read) {
 
 test("the model card: tested, where the time went, the facts; a fact the log lacks has no line, and none of the context card's", async () => {
   const said = await modelCard({ model: MODEL, partial: false });
-  expect(said).toEqual(expect.arrayContaining(["Model", "m", "high effort", "Were its edits tested?",
-    "bun test ran 43 min ago: 7 pass. It has edited src/a.ts since.", "Where its 47 min went", "Waiting for you", "22 min",
+  expect(said).toEqual(expect.arrayContaining(["m", "high effort, in Claude Code", "Were its edits tested?",
+    "bun test ran 43 min ago: 7 pass. It has edited src/a.ts since.", "Where its 25 min went", "Running tools", "5 min",
     "Tool calls", "41, 2 failed", "3, 2 steps failed", "$3.40 at API prices, with its sub-agents", "97% of its last request", "Allowed to", "Edit files."]));
   expect(said.some((s) => /compacts|Set by|Used/.test(s))).toBe(false);
   expect(said).not.toContain("Waiting for sub-agents");

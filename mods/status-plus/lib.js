@@ -225,7 +225,7 @@ export function leftWords(changed, unpushed) {
 
 // What the bar gives up as it narrows, first to last; whole words and figures go, none is cut. Only past the last may
 // the branch's name be shortened. CPU, the context meter and "needs you" never go.
-export const GIVE_UP = ["to", "effort", "of", "hint", "disk", "mem", "left", "battery", "agents", "model"];
+export const GIVE_UP = ["effort", "of", "hint", "to", "free", "disk", "mem", "left", "battery", "agents", "model"];
 
 // The words the bar draws once `gone` (a Set of GIVE_UP names) is given up. d: { machine, branch, left, agents, needs,
 // ctx, system, hint, key }.
@@ -238,7 +238,7 @@ export function barWords(d, gone) {
     needs: d.needs > 0 ? `${d.needs} need${d.needs === 1 ? "s" : ""} you` : null,
     model: c && has("model") ? c.name : null, effort: c?.effort && has("effort") && has("model") ? `${c.effort} effort` : null,
     share: c ? c.share ?? c.text ?? null : null, to: c?.share && has("to") ? "to compacting" : null,
-    system: d.system.filter((s) => has(s.id)).map((s) => (has("of") ? s : { ...s, tail: null, value: s.short ?? s.value })),
+    system: d.system.filter((s) => has(s.id)).map((s) => (has(s.id === "disk" ? "free" : "of") ? s : { ...s, tail: null, value: s.short ?? s.value })),
     hint: has("hint") ? d.hint : d.key,
   };
 }

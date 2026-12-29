@@ -74,7 +74,7 @@ class Cards(unittest.TestCase):
         out = cards.card("context", "claude", self.claude(), {"used": 70000, "point": 367000}, "/w", self.env)["context"]
         fill = dict(out["fill"])
         self.assertEqual(sum(fill.values()), 70000)
-        self.assertEqual(fill["files"], 4000)
+        self.assertEqual(fill["files"], 12000)  # 4,000 by length; the real total says it takes more, up to 3 times
         self.assertNotIn("old words", str(out))
         self.assertLess(fill.get("talk", 0), 3000)  # what was said before the compaction isn't counted
         self.assertEqual([(b["what"], b["how"], b["n"]) for b in out["big"]][0], ("src/a.ts", "read", 2))
@@ -122,13 +122,19 @@ class Cards(unittest.TestCase):
             self.assertEqual((out["calls"], out["cost"], out["cache"], out["allowed"], out["edited"]), (2, 0.5, 75, None, ["x.py"]), h)
             self.assertIsNone(out["test"]["verdict"], h)  # the status is echo's, and nothing was counted
 
+    def test_names(self):
+        for line, name in (("cd /w/shop && git diff --stat | tail", "git diff --stat"), ("cd '/w/my shop'; S=/tmp/x; bun $S/a.mjs\necho", "bun $S/a.mjs"),
+                           ("bun test", "bun test"), ("cd /w", "cd /w"), ("FOO=1 make", "FOO=1 make")):
+            self.assertEqual(cards.named(line), name)
+        self.assertEqual([cards.place(p, "/w") for p in ("/w/src/a.ts", "/tmp/x/shots/b.png", "/b.png")], ["src/a.ts", "…/shots/b.png", "/b.png"])
+
     def test_runners(self):
         for yes in ("bun test", "cd a && npx vitest run", "FOO=1 uv run pytest -q", "timeout 60 go test ./...", "python3 -m unittest x"):
             self.assertTrue(cards.test_run(yes)[0], yes)
         for no in ("echo bun test", "grep pytest setup.py", "cat <<EOF\nbun test\nEOF", "git commit -m 'cargo test'", "ls tests"):
             self.assertFalse(cards.test_run(no)[0], no)
-        self.assertEqual(cards.test_run("bun test && git push"), (True, True))
-        self.assertEqual(cards.test_run("bun test | tail"), (True, False))
+        self.assertEqual(cards.test_run("cd /w && bun test && git push"), ("bun test", True))
+        self.assertEqual(cards.test_run("cat a.test.js; bun test mods/x | tail"), ("bun test mods/x", False))
 
     def test_a_50_mb_log_is_read_in_time(self):
         path = os.path.join(self.home, "p", "big.jsonl")

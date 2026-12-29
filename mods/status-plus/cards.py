@@ -157,24 +157,24 @@ def person(h: str, o: dict, text: str) -> str:
 
 
 def request(h: str, o: dict):
-    """(key, tokens in context after it, % of its prompt from the cache) for a line that records one model request."""
+    """(key, tokens in context after it, % of its prompt from the cache, its prompt's tokens) for a line that records one model request."""
     m, p = _d(o.get("message")), _d(o.get("payload"))
     if h == "claude":
         u = _d(m.get("usage"))
         if o.get("type") != "assistant" or o.get("isSidechain") or not u:
             return None
         prompt = sum(_n(u.get(k)) for k in context.CLAUDE_USAGE[:3])
-        return (m.get("id"), prompt + _n(u.get("output_tokens")), round(100 * _n(u.get("cache_read_input_tokens")) / prompt)) if prompt else None
+        return (m.get("id"), prompt + _n(u.get("output_tokens")), round(100 * _n(u.get("cache_read_input_tokens")) / prompt), prompt) if prompt else None
     if h == "codex":
         u = _d(_d(p.get("info")).get("last_token_usage"))
         if p.get("type") != "token_count" or not _n(u.get("input_tokens")):
             return None
-        return o.get("timestamp"), _n(u.get("total_tokens")), round(100 * _n(u.get("cached_input_tokens")) / u["input_tokens"])
+        return o.get("timestamp"), _n(u.get("total_tokens")), round(100 * _n(u.get("cached_input_tokens")) / u["input_tokens"]), u["input_tokens"]
     u = _d(m.get("usage"))
     prompt = sum(_n(u.get(k)) for k in ("input", "cacheRead", "cacheWrite"))
     if o.get("type") != "message" or m.get("role") != "assistant" or not prompt:
         return None
-    return o.get("id"), _n(u.get("totalTokens")), round(100 * _n(u.get("cacheRead")) / prompt)
+    return o.get("id"), _n(u.get("totalTokens")), round(100 * _n(u.get("cacheRead")) / prompt), prompt
 
 
 def allowed(h: str, o: dict):
@@ -221,12 +221,13 @@ class Log:
         self.h, self.calls, self.words, self.requests = h, {}, [], {}
         self.time = {"subs": 0, "model": 0, "tools": 0, "you": 0}
         self.allowed = self.compacted_at = self.effort = None
+        self.first = None  # the first request since the compaction: (its prompt's tokens, the log's characters in it)
         self.diffed = []  # (at, path): files a Claude shell command changed
         prev = None
         for o in records_:
             at = ms(o.get("timestamp"), prev or 0)
             if compaction(h, o):
-                self.compacted_at, self.words, self.requests = at, [], {}
+                self.compacted_at, self.words, self.requests, self.first = at, [], {}, None
                 for c in self.calls.values():
                     c["before"] = True
                 continue
@@ -236,6 +237,9 @@ class Log:
             r = request(h, o)
             if r:
                 self.requests[r[0]] = r[1:]
+                if not self.first and at >= (self.compacted_at or 0):  # not one kept from before the compaction
+                    live = [c for c in self.calls.values() if not c["before"]]
+                    self.first = r[3], sum(n for _, n in self.words) + sum(c["size"] + c["asked"] for c in live)
             diff = _d(_d(o.get("toolUseResult")).get("bashEditDiff"))
             self.diffed += [(at, f) for f in [_d(x).get("filePath") for x in diff.get("files") or []] + list(diff.get("changedFiles") or []) if isinstance(f, str)]
             spent = None  # which part of the time the gap before this record was
@@ -293,9 +297,24 @@ def rel(path: str, cwd) -> str:
     return path[len(cwd) + 1:] if cwd and path.startswith(cwd.rstrip("/") + "/") else path
 
 
-def context_facts(log: Log, ctx: dict, cwd) -> dict:
-    """What fills the context since the last compaction, estimated from text length and scaled to the real total, the
-    largest single things, and how many more turns (model replies) at the pace of the last few."""
+CD = r"""cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)|(?:export\s+)?\w+=(?:"[^"]*"|'[^']*'|[^\s;&|]*)|(?:source|set)\s+[^;&|\n]+"""
+
+
+def named(command: str) -> str:
+    """The command a person would know a shell line by: its first one that isn't a `cd` or a setting."""
+    rest = re.sub(rf"^(?:\s*(?:{CD})\s*(?:&&|;|\n))+", "", command).strip() or command.strip()
+    return re.split(r"\s*(?:;|&&|\|\|?|\n)", rest, maxsplit=1)[0]
+
+
+def place(path: str, cwd) -> str:
+    """A file by its path in the session's folder, or by its name and folder outside it."""
+    inside = rel(path, cwd)
+    return inside if inside != path or path.count("/") < 3 else "…/" + "/".join(path.split("/")[-2:])
+
+
+def context_facts(log: Log, ctx: dict, cwd, partial: bool = False) -> dict:
+    """What fills the context since the last compaction: what the first request held besides the log's own words is
+    instructions and tools; the rest is split by text length and scaled to the real total. With it, the largest single things, and how many more turns (model replies) at the pace of the last few."""
     live = [c for c in log.calls.values() if not c["before"]]
     chars = {"output": 0, "files": 0, "other": 0, "subs": 0, "talk": 0}
     big = {}
@@ -305,7 +324,7 @@ def context_facts(log: Log, ctx: dict, cwd) -> dict:
         chars["talk"] += c["asked"]
         what = c["command"] if part == "output" else c["path"] if part == "files" else None
         if isinstance(what, str) and c["size"]:
-            key = (part, short(rel(what.split("\n")[0], cwd)))
+            key = (part, short(named(what) if part == "output" else place(what, cwd)))
             n, size = big.get(key, (0, 0))
             big[key] = (n + 1, size + c["size"])
     for part, size in log.words:
@@ -313,7 +332,10 @@ def context_facts(log: Log, ctx: dict, cwd) -> dict:
     fill = {k: v // CHARS_PER_TOKEN for k, v in chars.items()}
     used = ctx.get("used") if isinstance(ctx.get("used"), int) else None
     total = sum(fill.values())
-    scale = min(1.0, used / total) if used and total else 1.0
+    known = log.first and not partial and used
+    rest = min(used, max(0, log.first[0] - log.first[1] // CHARS_PER_TOKEN)) if known else 0
+    # Code and thinking take more tokens than their length says; past 3 times, the difference isn't what the log holds.
+    scale = min(3.0 if known else 1.0, (used - rest) / total) if used and total else 1.0
     fill = {k: int(v * scale) for k, v in fill.items()}
     if used:
         fill = {k: v for k, v in fill.items() if v >= 500}  # too small to show: counted with the rest
@@ -357,7 +379,7 @@ WRAPPERS = (["npx"], ["bunx"], ["poetry", "run"], ["uv", "run"], ["env"], ["time
 
 
 def test_run(command: str):
-    """(it runs tests, its exit status is the shell's, not lost behind a pipe or a `;`)."""
+    """(the part of it that runs tests or False, its exit status is the shell's, not lost behind a pipe or a `;`)."""
     command = re.sub(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\b", "\n", command, flags=re.S)  # heredoc bodies
     lex = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
     lex.whitespace, lex.whitespace_split = " \t\r", True
@@ -385,7 +407,7 @@ def test_run(command: str):
         if part:
             head = [os.path.basename(part[0]), *part[1:]]
             if any(head[: len(r)] == r for r in RUNNERS):
-                return True, all(x == "&&" or not x.strip("\n") for x in seps[i:] if x not in ("(", ")")) or not any(parts[i + 1:])
+                return shlex.join(part), all(x == "&&" or not x.strip("\n") for x in seps[i:] if x not in ("(", ")")) or not any(parts[i + 1:])
     return False, False
 
 
@@ -409,9 +431,9 @@ def test_facts(logs: list, cwd) -> tuple:
             if c["kind"] == "edit" and c["ok"] and c["path"]:
                 edits.append((c["done"], c["path"]))
             elif isinstance(c["command"], str):
-                is_test, own_status = test_run(c["command"])
-                if is_test:
-                    runs.append((c["done"], c, own_status))
+                ran, own_status = test_run(c["command"])
+                if ran:
+                    runs.append((c["done"], c, own_status, ran))
     # Scratch files aren't the work (unless the session's folder is one); neither are a harness's internal addresses.
     temp = ("/tmp/", "/private/tmp/", "/private/var/folders/", "/var/folders/")
     scratch = () if cwd and (cwd.rstrip("/") + "/").startswith(temp) else temp
@@ -419,7 +441,7 @@ def test_facts(logs: list, cwd) -> tuple:
     files = [short(rel(p, cwd)) for _, p in edits]
     if not runs:
         return None, list(dict.fromkeys(files))
-    at, c, own_status = max(runs, key=lambda r: r[0])
+    at, c, own_status, ran = max(runs, key=lambda r: r[0])
     passed, failed = counts(c["output"] or "")
     if c["background"]:
         verdict = passed = failed = None
@@ -430,7 +452,7 @@ def test_facts(logs: list, cwd) -> tuple:
     else:
         verdict = ("pass" if c["ok"] else "fail") if own_status else None
     since = list(dict.fromkeys(short(rel(p, cwd)) for t, p in edits if t > at))
-    return {"command": short(c["command"].split("\n")[0]), "at": at, "verdict": verdict, "passed": passed,
+    return {"command": short(ran), "at": at, "verdict": verdict, "passed": passed,
             "failed": failed, "since": since}, list(dict.fromkeys(files))
 
 
@@ -487,7 +509,7 @@ def card(kind: str, h: str, path: str, ctx: dict, cwd, env, budget: Budget | Non
     main = Log(h, harness, rows, transcripts.ms, state)
     budget.until += held
     if kind == "context":
-        return {"harness": h, "partial": budget.partial, "context": context_facts(main, ctx, cwd)}
+        return {"harness": h, "partial": budget.partial, "context": context_facts(main, ctx, cwd, budget.partial)}
     facts = model_facts(h, path, state, main, rows, adapters, transcripts, env, budget, cwd)
     return {"harness": h, "partial": budget.partial, "model": facts}
 

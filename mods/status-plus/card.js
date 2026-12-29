@@ -5,8 +5,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, appHome, props } from "herdr";
 import { holdKeyboard, DIALOG } from "./dialog.js";
+import { windowSize } from "./window-fit.js";
 
 const READ = { timeout: 8000 };
+const CARD = { width: 480, height: 640, share: 0.85 };
 
 export async function readCard(card, request) {
   const r = await exec("python3", ["-B", `${appHome()}/mods/status-plus/cards.py`, "--card", card, "--json", JSON.stringify(request)], READ).catch(() => null);
@@ -36,15 +38,16 @@ export class Card {
   }
 
   // The dialog: its title row (title, extra, a quiet word, Esc), then `body`, which scrolls.
+  // As tall as what's in it, up to CARD.height: it opens with no height (Herdr then measures its root).
   frame(t, id, { title, about, extra }, body) {
     return v_flex().id(id).track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
+      .w(CARD.width).max_h(Math.min(CARD.height, Math.round(windowSize().height * CARD.share))).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().gap(10).items_center()
         .child(title)
         .when(Boolean(extra), (el) => el.child(extra))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(about ?? ""))
         .child(this.dialog.escChip(t)))
-      .child(v_flex().id(`${id}-body`).flex_1().min_h(0).overflow_y_scrollbar().children(body));
+      .child(v_flex().id(`${id}-body`).min_h(0).overflow_y_scrollbar().children(body));
   }
 }
 
