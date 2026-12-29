@@ -62,9 +62,9 @@ test("layout: layered columns, parents centred on children, edges right-mid to l
   expect(t2.y).toBeLessThan(t1.y); // blocked subtree first
   expect(wt.y + wt.h / 2).toBe((t2.y + t1.y) / 2 + SIZE.agent.h / 2);
   const e = L.edges.find((e) => e.to === "a:s");
-  expect(e).toMatchObject({ from: "a:t2", status: "blocked", a: { x: t2.x + t2.w, y: t2.y + 32 }, b: { x: s.x, y: s.y + 32 } });
+  expect(e).toMatchObject({ from: "a:t2", status: "blocked", a: { x: t2.x + t2.w, y: t2.y + SIZE.agent.h / 2 }, b: { x: s.x, y: s.y + SIZE.agent.h / 2 } });
   expect(L.edges.find((e) => e.to === "a:t1").status).toBe("idle");
-  expect(L.height).toBe(76 + 64);
+  expect(L.height).toBe(68 + SIZE.agent.h);
 });
 
 test("parsers", () => {

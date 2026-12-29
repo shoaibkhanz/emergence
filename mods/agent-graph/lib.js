@@ -108,9 +108,9 @@ export function buildTree(items, git, prs, { activeOnly = false, cursor = null, 
   return out.sort((a, b) => a.rank - b.rank || (a.kind === "none") - (b.kind === "none") || a.name.localeCompare(b.name));
 }
 
-export const SIZE = { repo: { w: 200, h: 64 }, worktree: { w: 252, h: 64 }, agent: { w: 268, h: 64 }, kid: { w: 326, h: 34 } };
+export const SIZE = { repo: { w: 200, h: 56 }, worktree: { w: 252, h: 56 }, agent: { w: 268, h: 56 }, kid: { w: 326, h: 34 } };
 const inproc = (n) => n.sub || n.group || n.shell; // in-process sub-agents, shells, the rows that fold them
-const GAP_X = 72, ROW = 76, REPO_GAP = 16, KID_ROW = 42, IN = 16; // IN: what an open group holds sits this far in
+const GAP_X = 72, ROW = 68, REPO_GAP = 16, KID_ROW = 42, IN = 16; // IN: what an open group holds sits this far in
 const statusOf = (r) => Object.keys(RANK)[r] ?? "idle";
 
 /**
