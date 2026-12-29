@@ -86,7 +86,7 @@ export function refuses(t, e) {
 }
 
 const setPart = (t, n, f) => ({ ...t, parts: t.parts.map((p) => (p.n === n ? { ...p, ...f(p) } : p)) });
-const newPart = (n, by, at) => (p) => ({ n, by, name: p.name, asked: p.asked, after: p.after ?? [], want: p.want ?? [], risk: p.risk ?? null, stage: "todo", since: at, round: 1, head: null });
+const newPart = (n, by, at) => (p) => ({ n, by, name: p.name, asked: p.asked, after: p.after ?? [], want: p.want ?? [], risk: p.risk ?? null, stage: "todo", since: at, round: 1, head: null, diff: null, paths: [] });
 const addParts = (t, parts, by, at) => ({ ...t, parts: [...t.parts, ...parts.map((p, i) => newPart(t.parts.length + i + 1, by, at)(p))] });
 // Wrong again: another round, or, after the last, the person's.
 const wrong = (x, from, why) => (x.round >= ROUNDS ? { stage: "approve", stuck: true, from, why } : { stage: "todo", round: x.round + 1, from, why });
@@ -105,7 +105,7 @@ const HAPPENS = {
   plan: (t, e) => addParts({ ...t, hold: e.at, want: e.want, parts: [] }, e.parts, null, e.at),
   started: (t) => ({ ...t, hold: null, started: true, okd: [...new Set([t, ...t.parts].flatMap((x) => x.want.map((c) => c.cmd)).filter(Boolean))] }),
   added: (t, e) => addParts(t, e.parts, e.by ?? null, e.at),
-  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
+  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, diff: e.diff ?? null, paths: e.paths ?? [], since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
   tried: (t, e) => {
     if (e.n != null) return setPart(t, e.n, (p) => withResult(p, e));
     const next = { ...t, ...withResult(t, e) };
@@ -141,7 +141,7 @@ function settle(t, at) {
   return { ...next, stage, since: stage === t.stage ? t.since : at, waiting: next.started ? [...new Set(open.flatMap((x) => newIn(next, x)))] : [] };
 }
 
-const born = (e) => ({ id: e.id, title: e.title, repo: e.repo, asked: e.asked, h: e.h, rev: e.rev, you: e.you, events: [], odd: [], spec: null, specAt: null, said: [], hold: null, started: false,
+const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, from: e.from ?? null, asked: e.asked, h: e.h, rev: e.rev, you: e.you, events: [], odd: [], spec: null, specAt: null, said: [], hold: null, started: false,
   want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, stopped: null, ...right });
 
 /** A ticket after one more event. The caller asks refuses() first: what can't happen is kept in `odd` and changes nothing. */
