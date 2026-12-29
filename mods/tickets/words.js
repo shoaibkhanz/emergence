@@ -47,7 +47,7 @@ export function checkRow(t, x, c) {
   return { word: got === "passed" ? "Passed" : got === "failed" ? "Failed" : "Not checked", tone: got === "passed" ? "done" : got === "failed" ? "blocked" : null, says, out: got === "failed" ? c.out : null };
 }
 
-const LINE = { created: () => "You created it", spec: (t) => `${who(t.h)} wrote the spec`, plan: (t, e) => `${who(t.h)} planned ${many(e.parts.length, "sub-ticket")}`, started: () => "You started the plan",
+const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} started in a worktree of its own`, spec: (t) => `${who(t.h)} wrote the spec`, plan: (t, e) => `${who(t.h)} planned ${many(e.parts.length, "sub-ticket")}`, started: () => "You started the plan",
   added: (t, e) => `${many(e.parts.length, "sub-ticket")} added${e.by > 0 ? `, found by ${e.by}` : ""}`, handin: (t, e) => `${e.head ? `Committed ${short(e.head)}` : "Finished, with no files changed"}`,
   tried: (t, e) => `${e.cmd} ${e.got === "untried" ? "couldn't be tried" : e.got}`, reviewed: (t, e) => `${who(t.rev)} found ${e.problems.length ? many(e.problems.length, "problem") : "nothing to fix"}`,
   allowed: (t, e) => `You allowed ${e.cmd}`, refused: (t, e) => `You said not to run ${e.cmd}`, approved: () => "You approved it", back: (t, e) => `You sent it back: ${e.text}`,

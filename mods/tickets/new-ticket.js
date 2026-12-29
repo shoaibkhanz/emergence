@@ -1,11 +1,12 @@
 // The New ticket window: what you want done, where, who builds it, who reviews it, and when you want to be asked.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
-import { exec, focused, knownAgents, panes, spaces } from "herdr";
+import { exec, focused, knownAgents, notify, panes, spaces } from "herdr";
 import { DIALOG, dialogButton, holdKeyboard } from "./dialog.js";
 import { READ } from "./git-read.js";
 import { HARNESS, mark, segments } from "./marks.js";
 import { createTicket } from "./store.js";
+import { startAgent } from "./worker.js";
 
 const TITLE_CAP = 60;
 /** A ticket's name: its first line or sentence, cut at a word. */
@@ -62,8 +63,9 @@ export class NewTicket {
     const text = this.text.value().trim(), done = this.done.value().trim(), { repo, branch } = this.place;
     cx.spawn(async (cx) => {
       try {
-        await createTicket({ title: titleOf(text), repo, from: branch, asked: done ? `${text}\n\nDone when: ${done}` : text, h: draft.h, rev: draft.rev, you: draft.you });
+        const t = await createTicket({ title: titleOf(text), repo, from: branch, asked: done ? `${text}\n\nDone when: ${done}` : text, h: draft.h, rev: draft.rev, you: draft.you });
         draft = { ...draft, text: "", done: "" };
+        await startAgent(t).catch((e) => notify({ title: `${t.id} is saved, but its agent couldn't start`, body: e.message })); // its Start button is on the board
         this.dialog.dismiss();
       } catch (e) { this.saving = false; this.error = `Couldn't save the ticket: ${e.message}`; cx.notify(); }
     });
@@ -90,7 +92,7 @@ export class NewTicket {
           .children(this.places.map((p, i) => h_flex().id(`nt-place-${i}`).h(28).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => { this.place = p; this.choosing = false; cx.notify(); })
             .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(p === here ? "✓" : "")).child(div().flex_none().child(p.name)).child(div().min_w(0).truncate().text_color(t.muted).child(p.branch))))))
-        .child(row("Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : null, agents("nt-h", draft.h, (h) => { draft = { ...draft, h, rev: draft.rev === h ? this.other(h) : draft.rev }; })))
+        .child(row("Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : "It starts now, in a terminal you can watch, and shows you a plan first", agents("nt-h", draft.h, (h) => { draft = { ...draft, h, rev: draft.rev === h ? this.other(h) : draft.rev }; })))
         .child(row("Reviewed by", draft.h && draft.h === draft.rev ? "It only reads. The same kind of agent may miss the same things" : "Never the agent that builds it. It only reads", agents("nt-rev", draft.rev, (rev) => { draft = { ...draft, rev }; })))
         .child(row("You approve", draft.you === "each" ? "Every sub-ticket, then the finished ticket" : "The finished ticket, and anything risky", segments(t, "nt-you", [["each", "Every sub-ticket"], ["whole", "Only the end"]], draft.you, (you) => { draft = { ...draft, you }; }))))
       .when(Boolean(this.error), (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child(this.error)))

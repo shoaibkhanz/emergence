@@ -3,9 +3,11 @@
 // the words are words.js'.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
+import { run } from "herdr";
 import { SEVEN, many, track } from "./board.js";
 import { folderName, HARNESS } from "./marks.js";
 import { addEvent } from "./store.js";
+import { agentOf, idleNow, startAgent } from "./worker.js";
 import { checkRow, decision, history, partGate, short, ticketGate, waitsFor } from "./words.js";
 
 const SIDE_FROM = 1140, SIDE_W = 400, SHARE = 0.5; // beside the board from this width, this wide; else this much of the height
@@ -31,14 +33,18 @@ export const details = {
   },
 
   // What you decided. The store asks again whether it can happen, as the ticket may have moved on since this was drawn.
-  async decide(id, event, cx) {
+  decide(id, event, cx) { return this.doing(async () => { await addEvent(id, event); if (this.back) { this.words.set_value(""); this.stopWriting(); } }, cx); },
+  // In a task of its own: a press's cx ends with the press, at the first wait.
+  doing(f, cx) {
     if (this.deciding) return;
     this.deciding = true;
     this.trouble = null;
     cx.notify();
-    try { await addEvent(id, event); if (this.back) { this.words.set_value(""); this.stopWriting(); } } catch (e) { this.trouble = e.message; }
-    this.deciding = false;
-    await this.load(cx);
+    cx.spawn(async (cx) => {
+      try { await f(); } catch (e) { this.trouble = e.message; }
+      this.deciding = false;
+      await this.load(cx);
+    });
   },
 
   details(t) {
@@ -51,9 +57,25 @@ export const details = {
         .child(v_flex().flex_1().min_w(0).child(div().text_size(15).font_semibold().child(p?.name ?? x.title))
           .child(div().text_size(12).text_color(t.muted).child(p ? `${x.id}.${p.n}, part of ${x.title}${p.by > 0 ? `. Found by ${p.by} while it worked` : ""}` : `${x.id} in ${folderName(x.repo)}`)))
         .child(this.button(t, "tk-close", "", "mods/pr-review/x.svg", "Close (Esc)", () => { this.open = false; this.back = null; })))
+      .when(!p && !x.merged && x.stopped == null, (el) => el.child(this.tools(t, x)))
       .when(!p, (el) => el.child(this.stages(t, x)))
       .child(v_flex().id(`tk-read-${x.id}.${p?.n ?? ""}`).flex_1().min_h(0).px(16).pt(6).pb(20).gap(20).overflow_y_scrollbar().children((p ? this.partBody(t, x, p) : this.ticketBody(t, x)).filter(Boolean)))
       .children([this.foot(t, x, p)].filter(Boolean));
+  },
+
+  // Its agent, and stopping it. A ticket that's stopped leaves its branch and its agent's terminal as they are.
+  tools(t, x) {
+    const pane = agentOf(x), h = HARNESS[x.h]?.name ?? "An agent", row = (...el) => h_flex().flex_none().px(16).pb(12).gap(8).flex_wrap().items_center().children(el.filter(Boolean));
+    if (this.stopping === x.id) return row(div().flex_1().min_w(200).text_size(12).text_color(t.muted).child(`Stop ${x.id}? ${x.place ? `Its branch and everything done so far stay${pane ? `, and so does ${h}'s terminal` : ""}.` : "It leaves the board."}`),
+      this.press(t, "tk-stop-yes", "Stop ticket", true, (cx) => { this.stopping = null; this.decide(x.id, { type: "stopped" }, cx); }), this.press(t, "tk-stop-no", "Keep it", false, () => { this.stopping = null; }));
+    return row(pane && this.press(t, "tk-go", "Go to agent", false, () => run("agent.focus", { terminal: pane.terminal })),
+      idleNow(x) && this.press(t, "tk-start", `Start ${h}${x.place ? " again" : ""}`, true, (cx) => this.doing(() => startAgent(x), cx)), this.press(t, "tk-stop", "Stop ticket…", false, () => { this.stopping = x.id; }));
+  },
+
+  press(t, id, label, main, onClick) {
+    return h_flex().id(id).h(28).px(12).flex_none().items_center().rounded(7).border_1().text_size(12).font_medium().cursor_pointer().role("button")
+      .map((el) => (main ? el.bg(t.solid).border_color(t.solid).text_color(t.solid_foreground) : el.bg(t.raised).border_color(t.input))).when(this.deciding, (el) => el.opacity(0.5)).hover((s) => s.opacity(0.88))
+      .on_click((e, cx) => { if (e?.click_count > 1) return; onClick(cx); cx.notify(); }).child(label); // a double-click's second press would be about what came next, unread
   },
 
   // The seven stages, each named.
@@ -123,8 +145,7 @@ export const details = {
   foot(t, x, p) {
     const d = decision(x, p), says = this.trouble && div().text_size(12).text_color(t.blocked).child(this.trouble);
     if (!d) return says ? div().flex_none().p(12).child(says) : null;
-    const press = (id, label, main, onClick) => h_flex().id(id).h(28).px(12).flex_none().items_center().rounded(7).border_1().text_size(12).font_medium().cursor_pointer().role("button")
-      .map((el) => (main ? el.bg(t.solid).border_color(t.solid).text_color(t.solid_foreground) : el.bg(t.raised).border_color(t.input))).when(this.deciding, (el) => el.opacity(0.5)).hover((s) => s.opacity(0.88)).on_click((e, cx) => { if (e?.click_count > 1) return; onClick(cx); cx.notify(); }).child(label); // a double-click's second press would be about what came next, unread
+    const press = (...of) => this.press(t, ...of);
     const box = v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).when(Boolean(says), (el) => el.child(says));
     if (this.back) return box.child(div().text_size(12).text_color(t.muted).child(d.ask))
       .child(div().px(10).py(6).rounded(8).bg(t.background).border_1().border_color(t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.words.focus(); }).child(Textarea.new(this.words).id("tk-words").h(56).w_full().text_size(13)))

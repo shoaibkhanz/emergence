@@ -358,6 +358,19 @@
               "resident": true
             }
           }
+        },
+        {
+          "id": "tickets-work",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "tickets",
+            "props": {
+              "resident": true
+            }
+          }
         }
       ]
     }

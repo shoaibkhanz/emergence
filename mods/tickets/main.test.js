@@ -30,11 +30,10 @@ const board = async (width = 1200) => { const view = new Tickets(); view.init({}
 const draw = (view) => { stand.said.length = 0; view.render(cx); return stand.said; };
 const press = (view, k) => view.key({ keystroke: k }, { ...cx, stop_propagation() {}, notify() {} });
 
-test("every ticket is a line with what needs you, and the button's number is kept", async () => {
+test("every ticket is a line with what needs you", async () => {
   const said = draw(await board());
   for (const words of ["Limits", "Search", "Count", "Plan", "Verify and review", "0 of 2 done"]) expect(said).toContain(words);
   expect(said.some((s) => s.startsWith("Plan ready"))).toBe(true);
-  expect(values["tickets.yours"]).toBe(1);
   const narrow = draw(await board(500));
   expect(narrow).toContain("To do");
   expect(narrow).not.toContain("Build"); // an empty column says nothing in a narrow panel
@@ -151,4 +150,36 @@ test("what you're writing keeps its box and its ticket, and gives the keyboard b
   files = { ...files, T1: [...T1, { type: "started", plan: 2 }] }; await view.load(cx);
   expect([view.back, focus > 0, said()]).toEqual([null, true, "And smaller."]);
   expect(draw(view)).toContain("It moved on while you were writing, so nothing was sent.");
+});
+
+test("its agent: one that stopped is said and started again, a running one is gone to, and stopping a ticket asks first", async () => {
+  const ran = [], place = { type: "opened", path: "/w/t1", branch: "ticket/t1", base: "a0" };
+  files = { T1: [T1[0], place, ...T1.slice(1), { type: "started", plan: 3 }] };
+  stand.herdr = { ...stand.herdr, run: (name, args) => ran.push([name, args]), exec: async (cmd, args) => ({ code: 0, stderr: "", stdout: cmd === "git" ? "/w/api/.git\n/w/api/.git/worktrees/t1\n" : "T1.json" }), writeTextFile: async (p, text) => { if (p.endsWith(".json")) files = { T1: JSON.parse(text).events }; } };
+  const view = await board();
+  expect(draw(view)).toContain("Its agent stopped");
+  view.pick("T1", cx); expect(draw(view)).toContain("Start Codex again");
+  stand.clicks["tk-start"]({}, cx); await settle(); await settle();
+  expect([ran[0][0], ran[0][1].folder, files.T1.at(-1).type]).toEqual(["space.new", "/w/t1", "opened"]);
+
+  stand.herdr.panes = () => [{ terminal: "t9", status: "working", cwd: "/w/t1" }];
+  const said = draw(view);
+  expect(said).not.toContain("Its agent stopped"); expect(said).toContain("Go to agent");
+  stand.clicks["tk-go"]({}, cx); expect(ran.at(-1)).toEqual(["agent.focus", { terminal: "t9" }]);
+  stand.clicks["tk-stop"]({}, cx);
+  expect(draw(view)).toContain("Stop T1? Its branch and everything done so far stay, and so does Codex's terminal.");
+  expect(files.T1.at(-1).type).toBe("opened"); // not yet
+  stand.clicks["tk-stop-yes"]({}, cx); await settle(); await settle();
+  expect(files.T1.at(-1).type).toBe("stopped");
+});
+
+test("a press's own context ends with the press, as Herdr's does: what comes after a wait never uses it", async () => {
+  const press = () => { let over = false; queueMicrotask(() => { over = true; }); return { ...cx, notify() { if (over) throw new Error("stale context"); cx.notify(); } }; };
+  const view = await board();
+  view.pick("T1", cx); draw(view);
+  const rejected = []; const seen = (e) => rejected.push(e.message); process.on("unhandledRejection", seen);
+  stand.clicks["tk-yes"]({}, press()); await settle(); await settle();
+  process.off("unhandledRejection", seen);
+  expect([files.T1.at(-1).type, view.deciding, rejected]).toEqual(["started", false, []]);
+  expect(draw(view)).not.toContain("Start");
 });

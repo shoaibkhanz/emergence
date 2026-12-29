@@ -1,16 +1,18 @@
 // Tickets: you write down what you want, an agent takes it from Spec to Merge, and each piece of it moves across the board
 // as its work, its checks, its review or you say so. Nothing is dragged. props().panel: the emergence layout's side panel
-// (block "tickets"); otherwise the New ticket window (new-ticket.js).
+// (block "tickets"). props().resident: a 0px block that runs the agents (worker.js), whether or not the board is open.
+// Otherwise the New ticket window (new-ticket.js).
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, TextareaState } from "gpui-base";
-import { layout, nextCommand, openOverlay, props, run, setShared, shared, theme, watchFolder } from "herdr";
+import { checking, layout, nextCommand, openOverlay, props, run, theme, watchFolder } from "herdr";
 import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
-import { COLUMNS, SEVEN, cardSays, cell, columns, folded, isOpen, redOf, stops, track, yours } from "./board.js";
+import { COLUMNS, SEVEN, cardSays, cell, columns, folded, isOpen, redOf, stops, track } from "./board.js";
 import { besideBoard, details } from "./details.js";
 import { folderName, HARNESS, mark, segments } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { dir, makeFolder, readTickets } from "./store.js";
+import { agentOf, lostAgent, Worker } from "./worker.js";
 
 const SHORT = 24; // characters a narrow card shows beside its name
 const WIDE = 800, WHERE = 620; // px of panel the five columns, and a ticket's folder on its line, each need
@@ -19,6 +21,7 @@ const kept = (key) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}
 
 export default class Tickets extends View {
   init(_props, cx) {
+    if (props()?.resident) { this.resident = true; if (!checking()) new Worker(cx); return; }
     if (!props()?.panel) { this.form = new NewTicket(cx); return; }
     this.handle = cx.focus_handle();
     this.kb = holder({ id: "tickets", panel: true, handle: this.handle, shown: () => this.shown() }, cx);
@@ -58,8 +61,6 @@ export default class Tickets extends View {
 
   async load(cx) {
     try { this.tickets = await readTickets(); this.error = null; this.stillWriting(); } catch (e) { this.error = e.message; }
-    const n = (this.tickets ?? []).reduce((sum, t) => sum + yours(t), 0);
-    if (shared("tickets.yours") !== n) setShared("tickets.yours", n); // on the panel's button (tabs-plus)
     cx.notify();
   }
 
@@ -111,6 +112,7 @@ export default class Tickets extends View {
   reveal() { const lane = this.list().findIndex((x) => x.id === this.on?.split(".")[0]); if (lane >= 0) this.scroll.scroll_to_item(lane); }
 
   render(cx) {
+    if (this.resident) return div();
     if (this.form) return this.form.render(theme());
     this.kb.tick(cx);
     const t = theme(), list = this.list(), more = this.details(t), beside = more && besideBoard(this.width), wide = this.width - (beside ? 400 : 0) >= WIDE, now = Date.now(), open = list.some((x) => !folded(x, this.folds));
@@ -180,7 +182,7 @@ export default class Tickets extends View {
       .child(name)
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(full ? folderName(x.repo) : ""))
       .when(x.parts.length > 0 && full, (el) => el.child(div().flex_none().w(86).text_size(12).text_color(t.muted).child(`${done} of ${x.parts.length} done`)))
-      .child(h_flex().flex_none().gap(12).when(full, (el) => el.min_w(112).pr(12)).text_size(12).text_color(t.blocked).children(redOf(x, now).map((s) => div().flex_none().child(s))))
+      .child(h_flex().flex_none().gap(12).when(full, (el) => el.min_w(112).pr(12)).text_size(12).text_color(t.blocked).children([...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : [])].map((s) => div().flex_none().child(s))))
       .when(wide, (el) => el.child(h_flex().w(196).flex_none().child(this.track(t, x))));
     return v_flex().flex_none().when(!shut, (el) => el.pb(18)).child(head)
       .when(!shut && !wide, (el) => el.child(h_flex().pl(4).pb(10).child(this.track(t, x))))
@@ -192,7 +194,8 @@ export default class Tickets extends View {
 
   // Before there are sub-tickets: what happens next.
   soFar(t, x) {
-    return div().px(10).py(14).rounded(10).bg(t.popover).text_color(t.muted).child(`No agent has started. ${HARNESS[x.h]?.name ?? "An agent"} writes the ${x.stage === "spec" ? "spec" : "plan"} first.`);
+    return div().px(10).py(14).rounded(10).bg(t.popover).text_color(t.muted)
+      .child(x.stopped != null ? "You stopped it before it had a plan." : `${agentOf(x) ? "" : `${x.place ? "Its agent stopped" : "No agent has started"}. `}${HARNESS[x.h]?.name ?? "An agent"} ${agentOf(x) ? "is reading the code. It writes the spec and a plan, and you start it from there" : "writes the spec and a plan first"}.`);
   }
 
   cards(t, x, column, now, box, wide) {
