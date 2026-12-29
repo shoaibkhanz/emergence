@@ -747,3 +747,23 @@ test("shellWriting: a shell blinks while it wrote in the last few minutes; the g
     .toBe("t1:b1 t3:c1"); // which ones blink: the graph redraws when this changes, so a blink stops on time
   expect(writingShells({}, NOW)).toBe("");
 });
+
+test("zooming never makes the backdrop jump: just either side of where its grid changes, it draws the same", async () => {
+  const { backdrop } = await import("./lib.js");
+  const W = 400, H = 300, cards = [{ x: 120, y: 90, w: 120, h: 60 }];
+  const drawn = (style, z) => { // what can be seen, "x,y" (or a line's place) -> how strong
+    const seen = new Map(), add = (k, a) => seen.set(k, Math.max(a, seen.get(k) ?? 0));
+    for (const l of backdrop(style, W, H, z, 33, 21, cards).layers) {
+      const [ox, oy] = l.off ?? [0, 0], on = (x, y) => x > 3 && y > 3 && x < W - 3 && y < H - 3;
+      if (l.alpha < 0.02) continue;
+      for (const q of l.polys ?? []) { const x = (q[0][0] + q[2][0]) / 2 + ox, y = (q[0][1] + q[2][1]) / 2 + oy; if (on(x, y)) add(`${Math.round(x)},${Math.round(y)}`, l.alpha); }
+      for (const [a, b, c] of l.segs ?? []) { const x = a + ox, y = b + oy; if (a === c ? on(x, 9) : on(9, y)) add(a === c ? `x${Math.round(x)}` : `y${Math.round(y)}`, l.alpha); }
+    }
+    return seen;
+  };
+  for (const style of ["sparse", "iso", "graph", "fade", "gravity"]) for (const at of [0.3, 0.6, 1.2, 2.4]) {
+    const under = drawn(style, at * 0.99999), over = drawn(style, at * 1.00001);
+    expect([style, at, [...over.keys()].sort()]).toEqual([style, at, [...under.keys()].sort()]);
+    for (const [k, a] of under) expect(over.get(k)).toBeCloseTo(a, 1);
+  }
+});
