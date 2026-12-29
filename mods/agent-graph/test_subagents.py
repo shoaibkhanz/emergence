@@ -1,5 +1,6 @@
 import contextlib
 import io
+import dataclasses
 import json
 import os
 import subprocess
@@ -1546,6 +1547,22 @@ class CodexTest(CodexBase):
         self.assertIsNone(one([self.parent, other]))  # two of its own: never a guess
         self.assertIsNone(one([]))
         self.assertIsNone(one([os.path.join(self.home, "rollout-x.jsonl")]))  # only under ~/.codex/sessions
+
+    def test_its_rollout_is_the_background_servers_for_its_folder(self):  # Codex 0.180 and later
+        self.session()
+        os.makedirs(os.path.join(self.home, ".codex", "app-server-daemon"))
+        with open(os.path.join(self.home, ".codex", "app-server-daemon", "daemon.pid"), "w") as f:
+            json.dump({"pid": 900}, f)
+        def begun(tid, at, cwd=self.wt):
+            m = cmeta(at, tid, cwd)
+            return self.rollout(tid, [{**m, "payload": {**m["payload"], "timestamp": iso(at)}}])
+        old, mine, other, second = begun("P3", NOW - 60 * MIN), begun("P4", NOW - 5 * MIN), begun("P5", NOW, "/x"), begun("P6", NOW)
+        env = lambda held: dataclasses.replace(self.env(lambda pid: held if pid == 900 else []), started=lambda pid: NOW - 6 * MIN)
+        one = lambda *held, **kw: sa.scan([self.req(**kw)], env(list(held)))["agents"]["t1"].get("session")
+        self.assertEqual(one(old, mine, other, self.s1), mine)  # an ended session stays open there
+        self.assertIsNone(one(old, other))
+        self.assertIsNone(one(mine, second))  # two that could be its: never a guess
+        self.assertIsNone(sa.scan([self.req(), self.req(address="t2")], env([mine]))["agents"]["t1"].get("session"))
 
     def test_an_ended_codex_by_its_remembered_rollout(self):
         path = self.session()

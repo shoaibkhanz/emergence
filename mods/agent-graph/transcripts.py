@@ -9,10 +9,11 @@ import json
 import os
 import re
 import shlex
-import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, NamedTuple
+
+from sessions import lstart_ms
 
 V = 1
 MIN = 60_000
@@ -43,15 +44,6 @@ class Shell:
     task: str  # Claude Code's task id: its output is <session>/tasks/<task>.output
     started: int  # ms
     out: str  # that output file
-
-
-def lstart_ms(text: str) -> int | None:
-    """`LC_ALL=C ps -o lstart` ("Sat Dec 12 03:18:40 2026", local time) -> epoch ms. A fixed start, unlike etime,
-    so a scan's answer doesn't change between runs."""
-    try:
-        return int(time.mktime(time.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y")) * 1000)
-    except (ValueError, OverflowError):
-        return None
 
 
 SNAPSHOT_SHELL = "/.claude/shell-snapshots/"  # how Claude Code starts every Bash call: <shell> -c source <snapshot> … eval '<cmd>'

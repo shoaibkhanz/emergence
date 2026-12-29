@@ -1,8 +1,10 @@
+import calendar
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -311,6 +313,38 @@ class CodexTest(unittest.TestCase):
         tree = [side.Proc(i, args) for i, args in enumerate((*own, *others), 1)]
         side.handle("locate", {"harness": "codex", "pid": 1, "cwd": "/w"}, env(self.home, files=lambda pids: asked.extend(pids) or [], procs=lambda pid: tree))
         self.assertEqual(asked, list(range(1, len(own) + 1)))
+
+    def served(self, *sessions, cwd="/w"):
+        """Codex 0.180 and later: one background server holds every session open. sessions: (id, folder, minute begun, the one it's forked from)."""
+        d = os.path.join(self.home, ".codex", "app-server-daemon")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "daemon.pid"), "w") as f:
+            json.dump({"pid": 900}, f)
+        held = [self.sub]
+        for tid, folder, minute, *of in sessions:
+            held.append(os.path.join(os.path.dirname(self.main), f"rollout-{tid}.jsonl"))
+            with open(held[-1], "w") as f:
+                f.write(json.dumps({"type": "session_meta", "payload": {"id": tid, "cwd": folder, "source": "vscode", "timestamp": f"2026-12-12T19:{minute}:00.000Z", **({"forked_from_id": of[0]} if of else {})}}) + "\n")
+        began = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(calendar.timegm((2026, 12, 12, 19, 41, 0))))
+        e = env(self.home, files=lambda pids: held if pids == [900] else [], procs=lambda pid: self.tree,
+                run=lambda argv: (0, began + "\n") if "lstart=" in argv and argv[-1] == "200" else (1, ""))
+        return side.handle("locate", {"harness": "codex", "pid": 100, "cwd": cwd}, e)
+
+    def test_locate_in_the_background_server(self):
+        r = self.served(("ended", "/w", 30), ("elsewhere", "/x", 42), ("mine", "/w", 42))  # one closed stays held open
+        self.assertEqual((r["session"]["id"], r["confidence"]), ("mine", "exact"))
+        r = self.served(("mine", "/w", 42), ("side", "/w", 45, "mine"))  # its side chat is a fork of it
+        self.assertEqual((r["session"]["id"], r["confidence"]), ("mine", "exact"))
+        r = self.served(("mine", "/w", 45, "ended"), ("ended", "/w", 30))  # `codex fork` of an older one
+        self.assertEqual((r["session"]["id"], r["confidence"]), ("mine", "exact"))
+        r = self.served(("mine", "/w", 42), ("newer", "/w", 45))  # /new, or a second Codex here: the newest, said to be a guess
+        self.assertEqual((r["session"]["id"], r["confidence"]), ("newer", "guess"))
+        self.tree[1].args.extend(["resume", "ended"])
+        r = self.served(("ended", "/w", 30), ("mine", "/w", 42))  # named by its own command
+        self.assertEqual((r["session"]["id"], r["confidence"]), ("ended", "exact"))
+
+    def test_locate_nothing_of_this_panes_in_the_server(self):
+        self.assertEqual(self.served(("ended", "/w", 30), ("elsewhere", "/x", 42))["error"]["code"], "not-found")
 
     def test_locate_needs_a_process(self):
         for pid in ({}, {"pid": None}):  # never a walk from pid 0, which is every process here
