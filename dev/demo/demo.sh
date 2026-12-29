@@ -6,7 +6,7 @@
 #   dev/demo/demo.sh down    close the window, stop the demo's core, delete the demo
 #   dev/demo/demo.sh do <command> [args…] | shot <path.png> | status    herdr-app do/shot/status, inside the demo
 #   dev/demo/demo.sh hc <args…>    hc, inside the demo (its own HC_SESSION)
-#   dev/demo/demo.sh drive '<steps>'    the demo driver's steps (driver/main.js), e.g. '[["shared","demo.view","list"]]'; all five exit 1 if the demo isn't up
+#   dev/demo/demo.sh drive '<steps>'    the demo driver's steps (driver/main.js), e.g. '[["shared","demo.view","map"]]'; all five exit 1 if the demo isn't up
 # Separate by the hc manual's rule for tests (its own HC_SESSION and scratch XDG paths) plus its own HOME and
 # HERDR_APP_HOME. Every hc and herdr-app command goes through safe(), which refuses unless the core that answers isn't
 # the one your own hc reaches. Your Herdr's windows are never touched: only processes holding the demo's files are closed.
@@ -98,8 +98,8 @@ shoot() {
   mkdir -p "$D/shots"
   safe python3 "$here/dev/demo/subagents.py" "$(place session)" "$(place checkout | tr '/.' '--')" "$(place checkout)" >/dev/null # its times are from now
   h space.select --id "$(space checkout)"; h layout.hide --id panel; nap 4; shot window
-  panel graph 800 12; shot agents
-  drive '[["shared","demo.view","list"]]'; nap 5; shot agents-list; drive '[["shared","demo.view","graph"]]'; sleep 1
+  drive '[["shared","demo.view","map"]]'; panel graph 800 12; shot agents
+  drive '[["shared","demo.view","trails"]]'; nap 5; shot agents-trails; drive '[["shared","demo.view","map"]]'; sleep 1
   h layout.hide --id panel; sleep 1
   for v in overview files; do details "$v"; done
   drive '[["shared","demo.step",true]]'; sleep 0.5; details steps; drive '[["shared","demo.step",null]]'

@@ -38,6 +38,7 @@ const SHOWN_COMMITS = 200; // c: rows drawn: Jump draws every row it has
 const SKETCH_W = 216, SKETCH_H = 132; // a drawing's sketch (144 × 88), as the drawings window draws it
 const REAL_W = 400, REAL_H = 240, PANE_AROUND = 44, PANE_TEXT_H = 240; // its real PNG (up to 640 px), fitted to the pane: beside the list (gap, margin, padding, border), above its title, lines and what ↵ does
 const POPUP = { width: 920, height: 600 }, POPUP_SHARE = { width: 0.92, height: 0.88 }, LIST_SHARE = 0.555; // the list beside the preview (the design's 1.25 : 1)
+const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 const STATE_W = 62, TAIL_LINES = 12, READ_AGAIN_MS = 5000; // a waiting agent can ask a second question without a pause // ⌘E: this big, or less of a small window
 const ASK_PAUSE_MS = 300, ASK_LOOK_MS = 500, ASK_LOOKS = 10; // a drawing's missing picture: asked for after this pause, looked for 5 s
 const READS_AT_ONCE = 6, READ_MAX = 1_000_000; // drawings the index doesn't have yet: read like the window's scan, up to readTextFile's 1 MiB
@@ -496,12 +497,12 @@ export default class Jump extends View {
     const heading = (text) => div().h(28).px(18).pt(10).text_size(12).text_color(t.dim).truncate().child(text);
     const dim = (x) => div().flex_none().text_size(12).text_color(t.dim).child(x);
     const mark = (p) => (p?.icon ? (p.tint ? svg(p.icon).size(16).text_color(t.muted) : image(p.icon).size(16)) : null);
-    // What a session shows at the right: a filled pill (needs you), a ring (working), a tick (finished), else words.
+    // What a session shows at the right: words in red (needs you), a ring (working), a tick (finished), else words.
     const state = (r) => {
       const st = r.tb.status, since = st === "working" ? r.tb.working_since : r.tb.changed_at, how = since ? ago(since) : null;
       if (r.here) return dim("you're here");
       if (!st) return dim(r.who);
-      if (st === "blocked") return div().flex_none().h(18).px(7).flex().items_center().rounded(9).text_size(11.5).font_semibold().bg(t.blocked).text_color(t.background).child(how ?? "Needs you");
+      if (st === "blocked") return div().flex_none().text_size(12).font_medium().text_color(t.blocked).child(how ? `Needs you ${how}` : "Needs you");
       const words = (x) => h_flex().flex_none().gap(6).items_center().text_size(12).text_color(t.muted).child(x);
       if (st === "working") return words(how ?? "working").child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
       if (st === "done") return words(how ? past(how) : "finished").child(div().text_color(t.done).child("✓"));
@@ -587,12 +588,12 @@ export default class Jump extends View {
   // The question of the waiting session picked: its choices by number, and why an answer didn't go.
   question(t, w, ask) {
     const busy = this.sending === w.key;
-    return v_flex().flex_none().mt(8).p(12).gap(4).rounded(10).bg(t.raised)
+    return v_flex().flex_none().mt(8).p(12).gap(4).rounded(10).bg(alpha(t.blocked, 0.13)) // as the Inbox's open card
       .child(div().pb(4).text_size(14).font_medium().text_color(t.foreground).child(clean(ask.text)))
       .children(ask.choices.map((c, i) => h_flex().id(`jump-answer-${i}`).p(6).gap(9).items_start().rounded(7).role("button").accessibility_label(clean(c.label))
-        .when(!busy, (x) => x.cursor_pointer().hover((h) => h.bg(t.hover)))
+        .when(!busy, (x) => x.cursor_pointer().hover((h) => h.bg(alpha(t.blocked, 0.16))))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.pick(w, c.n, cx))
-        .child(div().h(20).min_w(20).flex_none().flex().items_center().justify_center().rounded(5).bg(t.background).border_1().border_color(t.input).text_size(11).child(String(i + 1)))
+        .child(div().h(20).min_w(20).flex_none().flex().items_center().justify_center().rounded(5).bg(alpha(t.foreground, 0.1)).text_size(11).child(String(i + 1)))
         .child(div().flex_1().min_w(0).text_color(busy ? t.dim : t.foreground).child(clean(c.label)))))
       .when(!ask.choices.length, (x) => x.child(div().text_size(12).text_color(t.muted).child("Answer it in its terminal.")))
       .when(busy, (x) => x.child(div().text_size(12).text_color(t.muted).child("Sending…")))

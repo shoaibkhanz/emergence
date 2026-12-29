@@ -39,7 +39,8 @@ const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
 const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
 const ASK_MS = 5000; // how often a waiting agent's screen is read again: it can ask a second question without a pause
-const ASK_CHARS = 100, ASK_LINE = 18, OPEN_LINE = 20, ASK_LINES = 3; // a question on a card: cut to three lines
+const ASK_CHARS = 100, ASK_LINE = 18, ASK_LINES = 3; // a question on a card: three lines at most when open, else one
+const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
 
 const SAID = { sending: "Sending…", sent: "Sent", changed: "It asks something else now", failed: "Couldn't answer it here" };
@@ -262,16 +263,15 @@ export default class Inbox extends View {
     const folder = pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name, at = [folder, pane?.branch].filter(Boolean).join(", ");
     const task = taskOf(a, tab, shared("tabs.auto")), known = Boolean(task) && task !== a.program?.name; // else the place leads: three "Claude Code"s say nothing
     const over = this.hovered === a.address, ask = this.askOf(a), note = this.noteOf(a), open = a.address === this.openCard;
-    const waited = a.since ? now - a.since : 0, busy = note?.kind === "sending" || note?.kind === "sent";
+    const busy = note?.kind === "sending" || note?.kind === "sent";
     const settle = div().id(`settle-${a.address}`).h(18).px(6).gap(4).flex().flex_none().items_center().rounded(5)
       .border(1).border_color(t.border).text_size(11).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Put it away until its agent needs you again")
       .on_click((_e, cx) => { cx.stop_propagation(); run("tab.settle", { id: a.tab }); this.hovered = null; cx.notify(); })
       .child(svg("mods/workspace-chrome/check.svg").size(11)).child("Settle");
     return v_flex().id(`card-${a.address}`).gap(2).flex_none().cursor_pointer()
-      .when(open, (el) => el.p(12).rounded(12))
-      .when(!open, (el) => el.px(10).py(7).rounded(8))
-      .when(Boolean(ask), (el) => el.bg(t.raised))
+      .px(10).py(7).rounded(open ? 10 : 8)
+      .when(open, (el) => el.bg(alpha(t.blocked, 0.13))) // the sidebar's one tinted area: quiet, and not a selected row's grey
       .when(a.focused, (el) => el.bg(t.selected))
       .when(!open, (el) => el.hover((s) => s.bg(t.hover))) // open: its choices are what lights up
       .when(this.ringed && this.cur === a.address, (el) => el.border_1().border_color(t.accent))
@@ -287,32 +287,31 @@ export default class Inbox extends View {
         .child(this.mark(t, a.program, 14))
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(known ? task : at))
         .child(a.status === "blocked"
-          ? h_flex().h(20).px(8).flex_none().items_center().rounded(10).bg(t.blocked).text_size(11.5).font_semibold().text_color(t.background)
-            .child(waited < 60000 ? "Needs you" : ago(waited))
+          ? div().flex_none().text_size(12).font_medium().text_color(t.blocked).child(a.since ? ago(now - a.since) : "")
           : a.status === "working" ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working) // still, as every mark here
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
       .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(known ? at : task))
       .when(Boolean(ask), (el) => {
-        const line = open ? OPEN_LINE : ASK_LINE, text = ask.text;
-        return el.child(div().id(`ask-${a.address}`).mt(4).when(!open, (q) => q.ml(20)).when(open, (q) => q.mb(4).font_medium())
-          .max_h(line * ASK_LINES).overflow_hidden().line_height(`${line}px`).text_size(open ? 14 : 13).text_color(t.foreground).tooltip(text)
+        const text = ask.text;
+        return el.child(div().id(`ask-${a.address}`).ml(20).line_height(`${ASK_LINE}px`).text_size(13).text_color(t.foreground).tooltip(text)
+          .when(open, (q) => q.mt(2).mb(3).max_h(ASK_LINE * ASK_LINES).overflow_hidden().font_medium()).when(!open, (q) => q.truncate())
           .child(text.length > ASK_CHARS ? `${text.slice(0, ASK_CHARS).trimEnd()}…` : text));
       })
       .when(open, (el) => el.children(ask.choices.map((c, i) => this.option(t, a, c, i, busy))))
-      .when(Boolean(note), (el) => el.child(div().mt(4).text_size(12).text_color(note?.kind === "failed" ? t.blocked : t.muted).child(SAID[note?.kind])))
-      .when(open || Boolean(note), (el) => el.child(h_flex().mt(4).child(div().id(`term-${a.address}`).text_size(12).text_color(t.muted)
+      .when(Boolean(note), (el) => el.child(div().ml(20).mt(2).text_size(12).text_color(note?.kind === "failed" ? t.blocked : t.muted).child(SAID[note?.kind])))
+      .when(open || Boolean(note), (el) => el.child(h_flex().ml(20).mt(2).child(div().id(`term-${a.address}`).text_size(12).text_color(t.muted)
         .hover((s) => s.text_color(t.foreground)).role("button")
         .on_click((_e, cx) => { cx.stop_propagation(); this.go(a); }).child("Answer in its terminal"))));
   }
 
   // One choice: its number's chip and its label, two lines at most.
   option(t, a, c, i, busy) {
-    return h_flex().id(`opt-${a.address}-${i}`).px(8).py(7).gap(9).flex_none().items_start().rounded(8).cursor_pointer()
+    return h_flex().id(`opt-${a.address}-${i}`).ml(-6).mr(-6).px(2).py(3).gap(6).flex_none().items_start().rounded(8).cursor_pointer()
       .tooltip(c.label).role("button").accessibility_label(c.label)
       .when(busy, (el) => el.opacity(0.5))
-      .when(!busy, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!busy, (el) => el.hover((s) => s.bg(alpha(t.blocked, 0.16))))
       .on_click((_e, cx) => { cx.stop_propagation(); this.pick(a, c.n, cx); })
-      .child(h_flex().w(20).h(20).flex_none().items_center().justify_center().rounded(5).bg(t.background).border(1).border_color(t.input)
+      .child(h_flex().size(18).my(1).flex_none().items_center().justify_center().rounded(5).bg(alpha(t.foreground, 0.1))
         .text_size(11).text_color(t.foreground).child(String(i + 1)))
       .child(div().flex_1().min_w(0).max_h(40).overflow_hidden().line_height("20px").text_size(13).text_color(t.foreground).child(c.label));
   }
@@ -326,7 +325,7 @@ export default class Inbox extends View {
   }
 
   heading(t, id, label, count, folded) {
-    return h_flex().h(GROUP_H).px(10).flex_none().items_center().child(foldTitle(t, { id, label, count, folded,
+    return h_flex().h(GROUP_H).px(10).flex_none().items_center().child(foldTitle(t, { id, label, count, folded, ink: id === "inbox-need" ? t.blocked : null,
       toggle: () => setShared("sidebar.folds", withFold(shared("sidebar.folds"), id, !folded)) }));
   }
 
@@ -381,8 +380,8 @@ export default class Inbox extends View {
     const choosable = rows.filter((a) => this.askOf(a)?.choices.length);
     this.openCard = (choosable.find((a) => this.ringed && a.address === this.cur) ?? choosable.find((a) => a.address === this.opened) ?? choosable[0])?.address;
     const cardH = this.cardH ?? CARD_H, asking = rows.filter((a) => this.tall(a)), plain = rows.find((a) => !this.tall(a));
-    // Two lines of question (and, open, its choices) until it's measured.
-    const guess = (a) => cardH + 4 + ASK_LINE * 2 + (a.address === this.openCard ? 40 + 36 * this.askOf(a).choices.length : 0);
+    // A line of question (open, two and its choices) until it's measured.
+    const guess = (a) => cardH + 4 + ASK_LINE + (a.address === this.openCard ? 45 + 26 * this.askOf(a).choices.length : 0);
     const extra = asking.reduce((sum, a) => sum + (this.askH[a.address] ?? guess(a)) - cardH, 0);
     this.fitSpaces(cx, folded ? HEADER_H : inboxHeight({ cards: rows.length, heads: groups.length, empty: !cards.length, cardH, extra, settled: settled.length, shelf: this.shelf }));
     const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = needYou(tabbed, terminals());

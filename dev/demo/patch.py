@@ -29,10 +29,10 @@ sub("usage/main.js", "  render(cx) {\n", '  render(cx) {\n    if (shared("demo.u
 box = '    this.input = InputState.new({ placeholder: "An agent, branch, commit or drawing" });\n'
 sub("jump/main.js", box, box + '    if (shared("demo.jump")) this.input.set_value(shared("demo.jump"));\n')
 detail = "    if (this.detail) return this.detail.render(cx);\n"
-sub("agent-graph/main.js", detail, detail + '    if (shared("demo.view")) this.pick = shared("demo.view");\n')
+sub("agent-graph/main.js", detail, detail + '    if (shared("demo.view")) this.pick = shared("demo.view");\n    if (shared("demo.open") && this.kin && !this.dock) { const n = [...this.kin.values()].flat().find((k) => k.id.endsWith(shared("demo.open"))); if (n) this.openDock(n, cx, shared("demo.tab")); }\n')
 sub("agent-graph/detail.js", "if (out?.detail) { this.d = out.detail;", '''if (out?.detail && shared("demo.step") && !this.demoed) {
           const f = (out.detail.steps ?? []).find((x) => x.ok === false);
-          if (f) { this.demoed = true; this.d = out.detail; this.sel = { ...this.sel, steps: f.call }; this.toggle(f.call, cx); }
+          if (f) { this.demoed = true; this.d = out.detail; this.sel = { ...this.sel, steps: f.call }; }
         }
         if (out?.detail) { this.d = out.detail;''')
 with open(f"{clone}/mods/agent-graph/detail.js") as f:
