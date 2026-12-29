@@ -16,7 +16,7 @@ const commit = (n) => ({ oid: String(n).repeat(7), messageHeadline: `Step ${n}`,
 const GH = { "pr list": [PR], "pr view 7": PR, "pr view 7 --json commits": { commits: [1, 2, 3].map(commit) },
   "pr view 7 --json headRefOid": { headRefOid: "head", mergeable: "CONFLICTING", statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "FAILURE" }] } };
 const HEALTH = ["Checks failed", "Conflicts with main"];
-const SAID = [TITLE, "Open", ...HEALTH, "samantha-reyes-okonkwo, 1h ago", "feat/7 into main", "0 of 2 files viewed", "0 comments", "3 commits", "Compare branches", "Show in Git log"];
+const SAID = [TITLE, "Open", ...HEALTH, "samantha-reyes-okonkwo, 1h ago", "feat/7 into main", "0 of 2 files viewed", "Conversation", "3 commits", "Compare branches", "Show in Git log"];
 
 describe("the PR header", () => {
   test.each([["a panel", 1400], ["a panel", 921], ["a panel", 700], ["a panel", 400], ["a window", 640]])("at %s of %i, every word is there, and only what can wrap or be cut is wider than the room", async (kind, width) => {

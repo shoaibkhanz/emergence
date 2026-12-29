@@ -253,7 +253,7 @@ export const prView = {
   paneToggle(t, d, pane) {
     const talk = pane === "talk", n = talk ? d.talk.length - 1 : d.commits.length, on = d.pane === pane;
     const tip = on ? "Back to the changes" : talk ? "The conversation: the description, comments on the PR and reviews" : "Commit history: review one commit at a time";
-    return this.headBtn(t, `${pane}-toggle`, `${n} ${talk ? "comment" : "commit"}${n === 1 ? "" : "s"}`, tip, () => {
+    return this.headBtn(t, `${pane}-toggle`, talk ? `Conversation${n ? ` ${n}` : ""}` : `${n} commit${n === 1 ? "" : "s"}`, tip, () => {
       d.pane = on ? null : pane;
       if (!on && talk) this.talkScroll.scroll_to_item(d.talk.length - 1);
       else if (!on) this.commitScroll.scroll_to_item(0); // opened, it starts at the top

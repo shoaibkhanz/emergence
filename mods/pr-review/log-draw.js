@@ -121,8 +121,8 @@ export function logRow(t, row, lane, { colors, width, rowWidth, now, picked, awa
     .when(picked, (el) => el.bg(away ? t.hover : t.selected)).hover((el) => el.bg(picked ? t.selected : t.hover))
     .tooltip(row.uncommitted ? tip([subject, row.path]) : tip([row.subject, `${row.author}, ${row.at}`, row.oid]))
     .child(tree(row, lane, above, colors, width, height));
-  if (!tall) return box.children([chips, message, by.w(62), old.w(28)]);
+  if (!tall) return box.children([...(labels.length ? [chips] : []), message, by.w(62), old.w(28)]); // no labels, no gap for them
   return box.child(v_flex().flex_1().min_w(0).gap(4)
     .child(h_flex().gap(8).items_center().child(message).child(old))
-    .child(h_flex().h(20).gap(8).items_center().child(chips).child(by.max_w(106))));
+    .child(h_flex().h(20).gap(8).items_center().when(labels.length > 0, (el) => el.child(chips)).child(by.max_w(106))));
 }
