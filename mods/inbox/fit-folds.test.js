@@ -7,6 +7,9 @@ const { default: Inbox } = await import("./main.js");
 
 const WANT = { spaces: [31, 250], ports: [73, 103], "side-chats": [41, 71] }; // folded, open
 const IDS = Object.keys(WANT), ZOOMS = [0.9, 1, 1.2];
+// Every card here is under one heading (Needs you). This height makes five of them and it as tall as five plain cards,
+// which the column below is built around (the drags are sensitive to it).
+const CARD = 44.4, need5 = (cards) => inboxHeight({ cards, heads: cards ? 1 : 0, cardH: CARD });
 const OTHERS = [[], ["inbox"], ["spaces"], ["side-chats"], ["inbox", "spaces"], ["inbox", "side-chats"], ["spaces", "side-chats"], ["inbox", "spaces", "side-chats"]];
 const snap = (windowPx) => Math.round(windowPx * 2) / 2;
 
@@ -34,7 +37,7 @@ function sidebar({ zoom = 1, height = snap(700 * zoom), cards = 5, folded = [], 
   // What the sums give each section, in the column as measured now (at these zooms a section measures its own px).
   s.fit = () => {
     const folds = s.saved["sidebar.folds"], min = (id) => Math.max(s.saved[`${id}.want`], (folds[id] && mins[id]) || 0);
-    const H = IDS.reduce((sum, id) => sum + s.sizes[id], s.view.ownH), need = folds.inbox ? HEADER_H : inboxHeight({ cards: s.cards });
+    const H = IDS.reduce((sum, id) => sum + s.sizes[id], s.view.ownH), need = folds.inbox ? HEADER_H : need5(s.cards);
     const { side, ...fit } = splitColumn({ H, spacesWant: s.saved["spaces.want"], need, portsMin: min("ports"), sideWant: min("side-chats"),
       sized: s.saved["sidebar.sized"], folds });
     return { ...fit, "side-chats": side, portsMin: min("ports") };
@@ -56,6 +59,7 @@ function sidebar({ zoom = 1, height = snap(700 * zoom), cards = 5, folded = [], 
   s.publish();
   s.saved = { ...s.saved, ...saved };
   s.view.init({}, cx);
+  s.view.cardH = CARD;
   s.layOut();
   return s;
 }
@@ -97,7 +101,7 @@ describe("a folded section a pixel off goes back to exactly its height, asked fo
 describe("a folded Ports is exactly its minimum, or within a pixel of more room, as cards come and go:", () => {
   for (const zoom of ZOOMS) for (const min of [73, 90]) test(`zoom ${zoom}, minimum ${min}`, () => {
     for (let over = -2; over <= 3; over += 0.5) {
-      const height = snap((min + over + WANT.spaces[1] + WANT["side-chats"][1] + inboxHeight({ cards: 2 })) * zoom);
+      const height = snap((min + over + WANT.spaces[1] + WANT["side-chats"][1] + need5(2)) * zoom);
       const s = sidebar({ zoom, height, cards: 2, folded: ["ports"], mins: { ports: min } });
       for (const cards of [2, 0, 2, 5, 2]) {
         s.cards = cards;

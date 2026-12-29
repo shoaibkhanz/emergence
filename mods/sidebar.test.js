@@ -23,10 +23,10 @@ test("the sidebar's sections share a header, a row, an empty line, a foot and th
 // tabs-plus hides a sidebar narrower than 200 px (an old saved 48 or 20, or its edge dragged in), but its sections can
 // be drawn at that width first. Each real section is drawn with something of everything it lists and the keyboard in
 // it, with stand-ins for Herdr's modules (mods/stand-ins.js): the width must change nothing.
-async function drawn(name, px) {
+async function drawn(name, px, extra = {}) {
   const { default: View } = await import(`./${name}/main.js`);
   const saved = { "spaces.want": 300, "ports.want": 103, "side-chats.want": 71, "space.colors": { s1: "ansi6" },
-    "side.tabs": { "side-1": { label: "Claude Code · shop", from: "main", at: 1 } } };
+    "side.tabs": { "side-1": { label: "Claude Code · shop", from: "main", at: 1 } }, ...extra };
   const shares = {}, ran = [];
   stand.herdr = herdrFor(px, (k) => shares[k] ?? saved[k], (k, v) => { shares[k] = v; }, ran);
   globalThis.localStorage ??= { getItem: () => null, setItem() {} };
@@ -458,4 +458,10 @@ describe("folded Side chats", () => {
     const s = await live("side-chats", { saved: { ...folded, "sidebar.off": { "side-chats": true } } });
     expect([words(s.draw()), s.state["side-chats.want"], s.state["sidebar.folds"]]).toEqual([[], 0, { "side-chats": true }]);
   });
+});
+
+test("a side chat's row says which agent it's about; wide, also since when", async () => {
+  const at = new Date(2026, 0, 1, 14, 2).getTime(), saved = { "side.tabs": { "side-1": { label: "Claude Code · shop", from: "main", at } } };
+  expect((await drawn("side-chats", 268, saved)).said).not.toContain("from 14:02");
+  expect((await drawn("side-chats", 400, saved)).said).toEqual(expect.arrayContaining(["About main", "from 14:02"]));
 });

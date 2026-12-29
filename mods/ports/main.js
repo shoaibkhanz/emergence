@@ -231,8 +231,8 @@ export default class Ports extends View {
     const owned = s.owner.kind === "sure" || s.owner.kind === "probable";
     const owner = h_flex().flex_1().min_w(0).gap(6).justify_end().items_center().text_size(12).text_color(t.dim)
       .when(s.network, (el) => el.child(div().id(`port-net-${s.key}`).flex_none().tooltip("Your network can reach it")
-        .child(svg(ICON("globe")).size(12).text_color(t.dim))))
-      .when(owned, (el) => el.child(this.mark(t, w, 12)))
+        .child(svg(ICON("globe")).size(12).text_color(t.working))))
+      .when(owned, (el) => el.child(this.mark(t, w, 13)))
       .child(orphan
         ? h_flex().min_w(0).gap(4).child(div().min_w(0).truncate().child(w.label)).child("·")
           .child(div().flex_none().when(s.age > FORGOTTEN_S, (el) => el.text_color(t.working)).child(ago(s.age)))
@@ -244,7 +244,7 @@ export default class Ports extends View {
       .on_hover((on, cx) => { if (on) this.hovered = s.key; else if (this.hovered === s.key) this.hovered = null; cx.notify(); })
       .on_click(() => { this.cur = s.key; this.card(s, w); })
       .child(div().id(`port-kind-${s.key}`).flex_none().tooltip(what).child(svg(ICON(icon)).size(14).text_color(t.muted)))
-      .child(div().flex_none().text_size(13).text_color(t.foreground).child(`:${s.port}`))
+      .child(div().flex_none().text_size(13).font_medium().text_color(t.foreground).child(`:${s.port}`))
       .child(div().flex_none().text_size(12).text_color(t.muted).child(s.command))
       .child(over && s.web ? h_flex().flex_1().justify_end().child(open) : owner);
   }
