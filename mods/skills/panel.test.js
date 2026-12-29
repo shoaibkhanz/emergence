@@ -32,12 +32,15 @@ function draw(width) {
 }
 
 test("wide: the folders head the list; a skill's page lists its files, a click shows one there, and Copy path is that file's", async () => {
-  const { render, copied, cx, view } = draw(900);
+  const { render, copied, cx, view } = draw(900), seen = [];
+  view.scroll = { scroll_to_item: (i) => seen.push(i) };
   const said = render();
   expect(said.filter((x) => x === "Shared by your agents" || x === "Claude Code's")).toEqual(["Shared by your agents", "Claude Code's"]);
   expect(said).toEqual(expect.arrayContaining(["references", "a.md", "scripts", "b.sh", "SKILL.md", "Open in a window"]));
   stand.clicks["sk-copy"]({}, cx);
   stand.herdr.readTextFile = async (path) => `text of ${path}`;
+  await new Promise((ok) => setTimeout(ok, 0));
+  expect(seen).toEqual([view.childOf[view.at]]); // the files take room from the skills: the picked one stays in sight
   stand.clicks["tree-1"]({}, cx); // references/a.md: under its folder
   await new Promise((ok) => setTimeout(ok, 0));
   expect(view.file.view).toMatchObject({ path: "references/a.md", text: "text of /h/.agents/skills/zed/references/a.md" });

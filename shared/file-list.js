@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared } from "herdr";
 
 const icon = (name) => svg(`mods/pr-review/${name}.svg`);
-export const LIST = { w: 260, stackAt: 560, stackH: 190 }; // under stackAt px of room, the list goes above the file
+export const LIST = { w: 260, stackAt: 560, stackH: 190, underH: 270 }; // under stackAt px of room, the list goes above the file
 
 /** Changed files → folder-tree rows: folders first, then files, each by name; a folder holding only one
  *  folder folds into it ("src/lib"). Rows: { dir: true, name, depth } | { fi, name, depth } (fi: index in files). */
@@ -49,10 +49,11 @@ export const showFiles = (t, n) => h_flex().id("files-show").h(26).px(8).gap(6).
   .child(icon("panel-left-open").size(14)).child(count(n));
 
 /** The list. files: [{ path }]. on: the open one's index. pick(fi, cx) opens one. scroll: its ScrollHandle.
- *  place: "side" (a column), "top" (above the file) or "full" (the whole area, with nothing to hide).
+ *  place: "side" (a column, w wide), "top" (above the file), "under" (under another list, the file beside both) or
+ *  "full" (the whole area, with nothing to hide).
  *  note: added to the count (", 2 viewed"). name: how a path is written (hostile names). away: another list has the keys.
  *  look(f, fi): { ink: the icon's colour, faint, done (a tick), tail: [elements at the right], opacity }. */
-export function fileList(t, { files, on, pick, scroll, place = "side", note = "", name = (x) => x, away = false, look = () => ({}) }) {
+export function fileList(t, { files, on, pick, scroll, place = "side", w = LIST.w, note = "", name = (x) => x, away = false, look = () => ({}) }) {
   const rows = fileTree(files).map((r, i) => {
     const row = h_flex().id(`tree-${i}`).flex_none().mx(8).pl(8 + r.depth * 14).pr(8).gap(8).items_center().rounded(6);
     if (r.dir) return row.h(26).text_size(12).text_color(t.muted).child(icon("folder").size(13).flex_none().text_color(t.dim)).child(div().min_w(0).truncate().child(name(r.name)));
@@ -69,8 +70,9 @@ export function fileList(t, { files, on, pick, scroll, place = "side", note = ""
   // The rows are the scroll area's only children: scroll_to_item counts them.
   return v_flex().id("files-list").min_h(0)
     .when(place === "full", (el) => el.flex_1().min_w(0))
-    .when(place === "side", (el) => el.w(LIST.w).h_full().flex_none().border_r(1).border_color(t.border))
+    .when(place === "side", (el) => el.w(w).h_full().flex_none().border_r(1).border_color(t.border))
     .when(place === "top", (el) => el.w_full().max_h(LIST.stackH).flex_none().border_b(1).border_color(t.border))
+    .when(place === "under", (el) => el.w_full().max_h(LIST.underH).flex_none().border_t(1).border_color(t.border))
     .child(h_flex().h(36).flex_none().pl(16).pr(8).gap(8).items_center().text_size(12).text_color(t.muted)
       .child(div().flex_1().min_w(0).truncate().child(`${count(files.length)}${note}`))
       .when(place !== "full", (el) => el.child(btn(t, "files-hide", "Hide the files", "panel-left-close", (_e, cx) => { toggleList(); cx.notify(); }))))

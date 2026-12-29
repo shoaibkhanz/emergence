@@ -217,7 +217,11 @@ export default class Skills extends View {
     // A skill of several files is browsed on its page: file is its files and the one shown, null for any other.
     const several = Boolean(sel) && !sel.skills && files?.length > 1;
     if (this.file && this.file.files !== files) { this.file.close(); this.file = null; }
-    if (several) this.file ??= new FileView(sel.real, files, sel.body === null ? { path: "SKILL.md", note: "SKILL.md is unreadable or larger than 1 MB." } : { path: "SKILL.md", text: sel.body }, this.lists.get(sel.real).scroll);
+    if (several && !this.file) {
+      this.file = new FileView(sel.real, files, sel.body === null ? { path: "SKILL.md", note: "SKILL.md is unreadable or larger than 1 MB." } : { path: "SKILL.md", text: sel.body, meta: sel }, this.lists.get(sel.real).scroll);
+      // Its files take room from the skills: the picked one stays in sight.
+      if (wide) cx.spawn(async (cx) => { await cx.sleep(32); this.scroll.scroll_to_item(this.childOf[this.at] ?? 0); cx.notify(); });
+    }
     const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
     // One row for a skill or a plugin: a click selects (narrow: shows its page); a double click always opens.
@@ -270,36 +274,40 @@ export default class Skills extends View {
     const opens = !sel ? null : sel.skills ? (sel.skills.length ? `See its ${plural(sel.skills.length, "skill")}` : "Open its files") : several ? "Open in a window" : null;
     const description = sel?.description.replace(/\s+/g, " ").trim();
     const shownFile = this.file?.view?.path ?? "SKILL.md", copying = `${sel?.real}/${shownFile}`;
-    const folder = sel && div().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().font_family("Geist Mono").text_size(12)
-      .text_color(t.muted).child(tilde(sel.real, home()));
-    const about = (el) => el.px(pad).py(several ? 16 : 20).gap(several ? 14 : 20)
-      .when(reading, (el) => el.child(h_flex().id("sk-back").w(96).h(26).gap(4).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.reading = false; cx.notify(); })
-        .child(icon("back").size(14)).child(sel.skills ? "All plugins" : "All skills")))
+    const actions = !sel ? [] : [
+      action("sk-copy", this.copied === copying ? "Copied" : "Copy path", false, (_e, cx) => {
+        cx.write_to_clipboard(`${tilde(sel.dir ?? sel.real, home())}${sel.skills ? "" : `/${shownFile}`}`); this.copied = copying; cx.notify(); }),
+      ...(opens ? [action("sk-open", opens, !several, (_e, cx) => { this.open(sel); cx.notify(); })] : [])];
+    const back = () => h_flex().id("sk-back").w(96).h(26).gap(4).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.reading = false; cx.notify(); })
+      .child(icon("back").size(14)).child(sel.skills ? "All plugins" : "All skills");
+    const about = (el) => el.px(pad).py(20).gap(20)
+      .when(reading, (el) => el.child(back()))
       .child(h_flex().flex_wrap().gap(14).items_start()
         .child(v_flex().flex_1().min_w(220).gap(4)
           .child(div().text_size(20).line_height("26px").font_semibold().text_color(t.foreground).child(sel.name))
           .when(Boolean(description), (el) => el.child(div().text_size(13).line_height("19px").text_color(t.muted).child(description))))
-        .child(h_flex().flex_wrap().gap(8)
-          .child(action("sk-copy", this.copied === copying ? "Copied" : "Copy path", false, (_e, cx) => {
-            cx.write_to_clipboard(`${tilde(sel.dir ?? sel.real, home())}${sel.skills ? "" : `/${shownFile}`}`); this.copied = copying; cx.notify(); }))
-          .when(Boolean(opens), (el) => el.child(action("sk-open", opens, !several, (_e, cx) => { this.open(sel); cx.notify(); })))))
-      // One line over a list of files, which counts them itself.
-      .child(several ? h_flex().gap(10).items_center().child(chips(t, sel.sources)).child(folder.flex_1())
-        : h_flex().flex_wrap().gap_x(40).gap_y(12)
-          .child(fact(sel.skills ? "From" : "Found in", chips(t, sel.sources)))
-          .child(fact("Files", div().text_size(13).text_color(t.foreground).child(files ? plural(files.length, "file") : "…")))
-          .child(fact("Folder", folder.max_w(320))));
-    // Its files under that, beside the one shown, or above it where there's no room.
-    const room = panel ? width - (wide ? listW : 0) : this.room?.w ?? FILE_LIST.stackAt, side = room >= FILE_LIST.stackAt, listed = several && listShown();
-    const browse = () => v_flex().flex_1().min_h(0).border_t(1).border_color(t.border)
+        .child(h_flex().flex_wrap().gap(8).children(actions)))
+      .child(h_flex().flex_wrap().gap_x(40).gap_y(12)
+        .child(fact(sel.skills ? "From" : "Found in", chips(t, sel.sources)))
+        .child(fact("Files", div().text_size(13).text_color(t.foreground).child(files ? plural(files.length, "file") : "…")))
+        .child(fact("Folder", div().max_w(320).text_ellipsis_start().whitespace_nowrap().overflow_hidden().font_family("Geist Mono").text_size(12)
+          .text_color(t.muted).child(tilde(sel.real, home())))));
+    // Several files: picked on the left (under the skills; narrow, in a column of their own), read on the right.
+    const listed = several && listShown(), column = wide ? 0 : Math.min(200, Math.round(width * 0.4));
+    const head = () => v_flex().flex_none().px(pad).py(14).gap(10).border_b(1).border_color(t.border)
+      .when(reading, (el) => el.child(back()))
+      .child(div().text_size(20).line_height("26px").font_semibold().text_color(t.foreground).child(sel.name))
+      .child(h_flex().flex_wrap().gap(8).items_center()
+        .child(h_flex().flex_1().min_w(150).gap(8).items_center().child(chips(t, sel.sources))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(shownFile)))
+        .when(!listed, (el) => el.child(showFiles(t, files.length))).children(actions));
+    const reader = () => v_flex().flex_1().min_w(0).min_h(0)
       .on_size_change((size, cx) => { this.room = { w: size.width / zoom(), h: size.height / zoom() }; cx.notify(); })
-      .when(!listed, (el) => el.child(h_flex().h(36).flex_none().px(pad).items_center().child(showFiles(t, files.length))))
-      .child(div().flex().flex_1().min_h(0).items_stretch().when(!side, (el) => el.flex_col())
-        .when(listed, (el) => el.child(this.file.list(t, side ? "side" : "top")))
-        .child(v_flex().flex_1().min_w(0).min_h(0).child(this.file.draw(t, { w: room - (listed && side ? FILE_LIST.w : 0), h: (this.room?.h ?? 400) - (listed && !side ? FILE_LIST.stackH : 0) }))));
+      .child(this.file.draw(t, { ...(this.room ?? { w: 400, h: 400 }), about: true }));
     const page = !sel ? v_flex().flex_1()
-      : several ? v_flex().flex_1().min_w(0).min_h(0).child(about(v_flex().flex_none())).child(browse())
+      : several ? v_flex().flex_1().min_w(0).min_h(0).child(head())
+        .child(h_flex().flex_1().min_h(0).items_stretch().when(listed && !wide, (el) => el.child(this.file.list(t, "side", column))).child(reader()))
         : about(v_flex().id(`sk-page-${sel.real}`).flex_1().min_w(0).min_h(0).overflow_y_scrollbar()).child(sel.skills ? pluginBody(sel) : skillBody(sel));
 
     const seg = (id, options, on, pick) => h_flex().h(28).p(2).gap(2).flex_none().items_center().rounded(8).bg(t.raised)
@@ -341,9 +349,11 @@ export default class Skills extends View {
       cx.stop_propagation();
     };
     const body = h_flex().flex_1().min_h(0).items_stretch()
-      .when(!reading, (el) => el.child(v_flex().id("sk-list").when(wide, (l) => l.w(listW).flex_none().border_r(1).border_color(t.border))
-        .when(!wide, (l) => l.flex_1().min_w(0)).min_h(0).pb(16).gap(2).overflow_y_scrollbar().track_scroll(this.scroll)
-        .children(list.length ? items : [quiet(t, empty)])))
+      .when(!reading, (el) => el.child(v_flex().when(wide, (l) => l.w(listW).flex_none().border_r(1).border_color(t.border))
+        .when(!wide, (l) => l.flex_1().min_w(0)).min_h(0)
+        .child(v_flex().id("sk-list").flex_1().min_h(0).pb(16).gap(2).overflow_y_scrollbar().track_scroll(this.scroll)
+          .children(list.length ? items : [quiet(t, empty)]))
+        .when(wide && listed, (l) => l.child(this.file.list(t, "under")))))
       .when(wide || reading, (el) => el.child(page));
     const count = cache && this.query ? `${list.length} of ${this.pool().length}` : "";
     const search = (grow) => h_flex().flex_1().min_w(0).when(!grow, (el) => el.max_w(320)).h(30).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.input)

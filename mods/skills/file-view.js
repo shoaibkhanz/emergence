@@ -63,9 +63,9 @@ export class FileView {
     await this.dropCopies();
   }
 
-  /** The list of files (file-list.js). place: "side" or "top". */
-  list(t, place) {
-    return fileList(t, { files: this.files, on: this.files.findIndex((f) => f.path === this.view?.path), scroll: this.scroll, place,
+  /** The list of files; place and w are file-list.js's. */
+  list(t, place, w) {
+    return fileList(t, { files: this.files, on: this.files.findIndex((f) => f.path === this.view?.path), scroll: this.scroll, place, w,
       pick: (fi, cx) => this.show(this.files[fi].path, cx),
       look: (f) => ({ tail: ["asset", "image"].includes(fileKind(f.path)) ? [div().flex_none().text_size(11).text_color(t.dim).child(formatSize(f.size))] : [] }) });
   }
