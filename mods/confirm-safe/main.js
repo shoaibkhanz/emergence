@@ -63,7 +63,7 @@ export default class ConfirmSafe extends View {
   }
 
   // What goes and what stays (a worktree's delete).
-  lists(t, p) {
+  lists(t, p) { // the red line under the extra button stays
     const f = fate(p.facts), head = (words) => div().font_semibold().text_color(t.foreground).child(words);
     const line = (icon, tint, el) => h_flex().gap(9).items_start()
       .child(h_flex().h(19).flex_none().items_center().child(svg(ICON(icon)).size(14).text_color(tint))).child(el.flex_1().min_w(0));
@@ -79,7 +79,8 @@ export default class ConfirmSafe extends View {
       .when(f.stays.length > 0, (el) => el.child(v_flex().gap(4).child(head("Kept"))
         .children(f.stays.map((text) => line("check", t.done, words(text))))))
       .children(f.notes.map((text) => h_flex().gap(8).items_center().text_color(t.muted)
-        .child(div().size(6).flex_none().rounded(3).bg(t.working)).child(div().flex_1().min_w(0).child(text))));
+        .child(div().size(6).flex_none().rounded(3).bg(t.working)).child(div().flex_1().min_w(0).child(text))))
+      .when(Boolean(p.extra?.warn), (el) => el.child(div().text_color(t.blocked).child(p.extra?.warn ?? "")));
   }
 
   // Archive, close, and a delete whose opener read no facts: what it does, to what, and the lines that warn.
@@ -108,7 +109,7 @@ export default class ConfirmSafe extends View {
       .p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().min_h(DIALOG.title).flex_none().items_center().gap(12)
         .child(div().flex_1().min_w(0).text_size(15).font_semibold().text_color(t.foreground)
-          .map((el) => lists ? el : el.truncate()).child(p.title)) // a long branch name wraps in the title
+          .map((el) => lists ? el.child(`Delete ${p.name}?`) : el.truncate().child(p.title))) // a long branch name wraps
         .child(this.dialog.escChip(t)))
       .child(lists ? this.lists(t, p) : this.plain(t, p))
       .child(h_flex().gap(8).children(row));
