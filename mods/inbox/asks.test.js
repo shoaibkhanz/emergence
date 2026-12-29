@@ -6,7 +6,7 @@ const { default: Inbox } = await import("./main.js");
 
 const SCREEN = (q) => ({ code: 0, stdout: `${"─".repeat(60)}\n ${q}\n ❯ 1. Yes\n   2. No\n` });
 let agents, answer, reads, saved, hidden, view, cx;
-const agent = (address, status, since = 1) => ({ address, status, since, tab: `tab-${address}`, title: "Add rate limits", program: { name: "Claude Code" } });
+const agent = (address, status, since = Date.now()) => ({ address, status, since, tab: `tab-${address}`, title: "Add rate limits", program: { name: "Claude Code" } });
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const look = async (ms = 250) => { view.render(cx); cx.every(ms); await settle(); stand.said = []; view.render(cx); return stand.said; };
 
@@ -83,4 +83,72 @@ test("a long question is cut, with the whole of it in the tooltip", async () => 
   const said = await look();
   expect(said.some((s) => s.endsWith("…") && s.length <= 101 && long.startsWith(s.slice(0, -1)))).toBe(true);
   expect(stand.tips).toContain(long);
+});
+
+// Answering from the card (shared/question.js does the typing; question.test.js has its cases).
+const TWO = "─".repeat(60) + "\n Limit the webhooks?\n ❯ 1. Never\n   2. Always\n";
+const keyed = () => reads.filter((a) => a[0] === "keys").map((a) => a.slice(2));
+const answering = async () => {
+  let pointer = 0;
+  answer = async () => ({ code: 0, stdout: pointer ? TWO.replace("❯ 1.", "  1.").replace("  2.", "❯ 2.") : TWO });
+  const hc = stand.herdr.hc;
+  stand.herdr.hc = (args) => { if (args.includes("down")) pointer = 1; return args[0] === "keys" ? (reads.push(args), Promise.resolve({ code: 0 })) : hc(args); };
+  cx.sleep = async () => {};
+  stand.clicks = {};
+  return look();
+};
+const press = (k, held = false) => view.key(k, cx, held);
+
+test("its choices are on the card, with a way to its terminal; a number picks one, typed into the agent once", async () => {
+  const said = await answering();
+  expect(said).toEqual(expect.arrayContaining(["1", "Never", "2", "Always", "Answer in its terminal"]));
+  let typed;
+  const hc = stand.herdr.hc;
+  stand.herdr.hc = async (args) => { if (args.includes("enter")) await new Promise((r) => { typed = r; }); return hc(args); };
+  press("2");
+  expect((await look())).toContain("Sending…");
+  press("2"); press("1"); stand.clicks["opt-t1-0"]({ }, { ...cx, stop_propagation() {} });
+  typed();
+  for (let i = 0; i < 5; i++) await settle();
+  expect(keyed()).toEqual([["down"], ["enter"]]);
+  expect(await look()).toContain("Sent");
+});
+
+test("a held key, a number with no choice, or the Inbox folded: nothing is typed", async () => {
+  await answering();
+  press("1", true); press("7");
+  saved = { "sidebar.folds": { inbox: true } }; press("1");
+  await settle();
+  expect(keyed()).toEqual([]);
+});
+
+test("it asks something else by the time you pick: nothing is typed, and the card shows the new question and says so", async () => {
+  await answering();
+  answer = async () => SCREEN("Limit the refunds?");
+  press("2");
+  for (let i = 0; i < 5; i++) await settle();
+  const said = await look();
+  expect(said).toEqual(expect.arrayContaining(["Limit the refunds?", "It asks something else now"]));
+  expect(keyed()).toEqual([]);
+});
+
+test("Herdr refuses the key: the card says it couldn't, and offers the terminal", async () => {
+  await answering();
+  stand.herdr.hc = async (args) => (args[0] === "keys" ? { code: 1 } : { code: 0, stdout: TWO });
+  press("1");
+  for (let i = 0; i < 5; i++) await settle();
+  expect(await look()).toEqual(expect.arrayContaining(["Couldn't answer it here", "Answer in its terminal"]));
+});
+
+test("a second question waits closed: a click opens it instead of leaving for its terminal", async () => {
+  agents = [agent("t1", "blocked"), agent("t2", "blocked")];
+  const ran = [];
+  stand.herdr.run = (...a) => ran.push(a);
+  await answering();
+  expect([view.openCard, stand.clicks["opt-t2-0"]]).toEqual(["t1", undefined]);
+  stand.clicks["card-t2"]({}, cx);
+  await look();
+  expect([view.openCard, ran]).toEqual(["t2", []]);
+  stand.clicks["card-t2"]({}, cx);
+  expect(ran.map((a) => a[0])).toEqual(["agent.focus", "pane.focus"]);
 });
