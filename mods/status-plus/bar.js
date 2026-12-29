@@ -72,7 +72,7 @@ export class Bar {
     cx.timer.every(FAST_MS, (cx) => this.context(cx));
     cx.timer.every(FOCUS_MS, (cx) => this.watch(cx));
     cx.spawn(async () => {
-      for (let c; (c = await nextCommand()) != null;) if (c === "context") this.openCard(c);
+      for (let c; (c = await nextCommand()) != null;) if (c === "context" || c === "model") this.openCard(c);
     });
   }
 
@@ -244,7 +244,7 @@ export class Bar {
         .when(Boolean(w.needs), (el) => el.child(word(w.needs, t.blocked))))
       .child(div().flex_1())
       .when(Boolean(w.here), (el) => el.child(word(w.here, t.dim)))
-      .when(Boolean(w.model), (el) => el.child(button("status-model").flex_none()
+      .when(Boolean(w.model), (el) => el.child(button("status-model", c?.level !== "off" ? () => this.openCard("model") : null).flex_none()
         .child(word(w.model, t.foreground)).when(Boolean(w.effort), (x) => x.child(word(w.effort)))))
       .when(Boolean(c), (el) => el.child(button("sys-ctx", c?.level !== "off" ? () => this.openContext() : null).flex_none()
         .when(c?.level !== "off" && Boolean(c?.share), (x) => x.child(meter()))

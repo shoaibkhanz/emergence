@@ -81,6 +81,55 @@ class Cards(unittest.TestCase):
         self.assertGreater(out["turns"], 0)
         self.assertIsNotNone(out["compactedAt"])
 
+    def test_claude_model(self):
+        out = cards.card("model", "claude", self.claude(), {}, "/w", self.env)["model"]
+        self.assertEqual({k: out["test"][k] for k in ("verdict", "passed", "failed", "since")}, {"verdict": "pass", "passed": 7, "failed": 0, "since": ["src/a.ts"]})
+        self.assertEqual((out["calls"], out["failed"], out["subs"], out["failedSteps"], out["cache"]), (5, 0, 1, 1, 90))
+        self.assertEqual(out["time"]["subs"], 120000)
+        self.assertGreater(out["cost"], 0)
+        self.assertEqual(out["allowed"], "Edit files. It asks before other commands.")
+
+    def test_codex(self):
+        def item(s, **it):
+            return {"type": "event_msg", "timestamp": at(s), "payload": {"type": "item_completed", "item": it}}
+        path = jl(os.path.join(self.home, "r.jsonl"), [
+            {"type": "turn_context", "timestamp": at(0), "payload": {"model": "gpt", "approval_policy": "never", "sandbox_policy": {"type": "read-only"}}},
+            item(10, type="CommandExecution", id="a", command=["bash", "-lc", "cargo test"], exit_code=101, aggregated_output="test result: FAILED. 2 passed; 1 failed;", duration={"secs": 4, "nanos": 0}),
+            {"type": "event_msg", "timestamp": at(11), "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 100, "cached_input_tokens": 80, "total_tokens": 120}}}},
+        ])
+        out = cards.card("model", "codex", path, {}, None, self.env)["model"]
+        self.assertEqual((out["test"]["verdict"], out["test"]["passed"], out["test"]["failed"]), ("fail", 2, 1))
+        self.assertEqual((out["cost"], out["cache"], out["allowed"], out["time"]["tools"]), (None, 80, "Read only, without asking.", 4000))
+        fill = dict(cards.card("context", "codex", path, {"used": 5000}, None, self.env)["context"]["fill"])
+        self.assertEqual(sum(fill.values()), 5000)
+
+    def pi_like(self, h):
+        def msg(s, role, content, **m):
+            return {"type": "message", "id": f"{role}{s}", "timestamp": at(s), "message": {"role": role, "content": content, **m}}
+        usage = {"input": 1000, "cacheRead": 3000, "cacheWrite": 0, "totalTokens": 4200, "cost": {"total": 0.5}}
+        path = jl(os.path.join(self.home, h, "s.jsonl"), [
+            msg(0, "user", [{"type": "text", "text": "go"}]),
+            msg(10, "assistant", [{"type": "toolCall", "id": "a", "name": "write", "arguments": {"path": "/w/x.py"}},
+                                  {"type": "toolCall", "id": "b", "name": "bash", "arguments": {"command": "pytest -q; echo done"}}], usage=usage),
+            msg(11, "toolResult", "ok", toolCallId="a"),
+            msg(20, "toolResult", "no tests ran", toolCallId="b"),
+        ])
+        return cards.card("model", h, path, {}, "/w", self.env)["model"]
+
+    def test_omp_and_pi(self):
+        for h in ("omp", "pi"):
+            out = self.pi_like(h)
+            self.assertEqual((out["calls"], out["cost"], out["cache"], out["allowed"], out["edited"]), (2, 0.5, 75, None, ["x.py"]), h)
+            self.assertIsNone(out["test"]["verdict"], h)  # the status is echo's, and nothing was counted
+
+    def test_runners(self):
+        for yes in ("bun test", "cd a && npx vitest run", "FOO=1 uv run pytest -q", "timeout 60 go test ./...", "python3 -m unittest x"):
+            self.assertTrue(cards.test_run(yes)[0], yes)
+        for no in ("echo bun test", "grep pytest setup.py", "cat <<EOF\nbun test\nEOF", "git commit -m 'cargo test'", "ls tests"):
+            self.assertFalse(cards.test_run(no)[0], no)
+        self.assertEqual(cards.test_run("bun test && git push"), (True, True))
+        self.assertEqual(cards.test_run("bun test | tail"), (True, False))
+
     def test_a_50_mb_log_is_read_in_time(self):
         path = os.path.join(self.home, "p", "big.jsonl")
         os.makedirs(os.path.dirname(path))
@@ -90,7 +139,7 @@ class Cards(unittest.TestCase):
                 f.write(json.dumps(claude_say(i % 3000, f"m{i}", [use(f"c{i}", "Bash", command=f"ls {i % 50}")], 1000)) + "\n")
                 f.write(json.dumps(result(i % 3000, f"c{i}", "o" * 1500)) + "\n")
                 i += 1
-        for kind in ("context",):
+        for kind in ("context", "model"):
             start = time.monotonic()
             out = cards.card(kind, "claude", path, {"used": 1000}, None, self.env)
             took = time.monotonic() - start

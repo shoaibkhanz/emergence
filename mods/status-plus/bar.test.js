@@ -5,6 +5,7 @@ import { test, expect } from "bun:test";
 import { stand, colors, initCx } from "../stand-ins.js";
 const { Bar } = await import("./bar.js");
 const { ContextPopup } = await import("./context-popup.js");
+const { ModelPopup, tested } = await import("./model-popup.js");
 
 const ANSWER = { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s",
   set_by: "autoCompactWindow in ~/.claude/settings.json" };
@@ -108,6 +109,39 @@ test("the context card before its log is read, when it can't be, and without a p
   expect(none).not.toContain("Past the compaction point");
   const omp = (await card({ ...ANSWER, harness: "omp", estimate: false, used: 44000, point: 174400, window: 872000 })).said;
   expect(omp).toEqual(expect.arrayContaining(["omp, m", "130k", "44k · 25%", "698k"]));
+});
+
+const MODEL = { test: { command: "bun test", at: Date.now() - 43 * 60000, verdict: "pass", passed: 7, failed: null, since: ["src/a.ts"] }, edited: ["src/a.ts"],
+  time: { model: 20 * 60000, tools: 5 * 60000, subs: 0, you: 22 * 60000 }, calls: 41, failed: 2, subs: 3, failedSteps: 2, cost: 3.4, cache: 97, allowed: "Edit files." };
+
+function modelCard(read) {
+  stand.herdr = { theme: () => colors, appHome: () => "/a", setShared() {}, closeOverlay() {},
+    props: () => ({ popup: "model", answer: { ...ANSWER, effort: "high" }, request: { harness: "claude" } }),
+    exec: async () => ({ code: 0, stdout: JSON.stringify(read) }) };
+  const cx = initCx(), popup = new ModelPopup(cx);
+  return new Promise((ok) => setTimeout(() => { stand.said = []; popup.render(cx); ok(stand.said); }, 0));
+}
+
+test("the model card: tested, where the time went, the facts; a fact the log lacks has no line, and none of the context card's", async () => {
+  const said = await modelCard({ model: MODEL, partial: false });
+  expect(said).toEqual(expect.arrayContaining(["Model", "m", "high effort", "Were its edits tested?",
+    "bun test ran 43 min ago: 7 pass. It has edited src/a.ts since.", "Where its 47 min went", "Waiting for you", "22 min",
+    "Tool calls", "41, 2 failed", "3, 2 steps failed", "$3.40 at API prices, with its sub-agents", "97% of its last request", "Allowed to", "Edit files."]));
+  expect(said.some((s) => /compacts|Set by|Used/.test(s))).toBe(false);
+  expect(said).not.toContain("Waiting for sub-agents");
+  const bare = await modelCard({ model: { ...MODEL, test: null, edited: [], cost: null, cache: null, allowed: null, subs: 0 }, partial: false });
+  expect(bare).toContain("It hasn't edited any files, so there's nothing to test.");
+  for (const gone of ["Cost", "From cache", "Allowed to"]) expect(bare).not.toContain(gone);
+  expect(tested({ test: null, edited: ["a.py"] }, false)).toEqual(["Nothing has been run to test its edit to a.py.", true]);
+  expect(tested({ test: { ...MODEL.test, verdict: "fail", failed: 2, since: [] }, edited: [] }, false, MODEL.test.at + 60000)[0])
+    .toBe("bun test ran 1 min ago: 2 fail, 7 pass. Nothing has been edited since.");
+  expect(await modelCard({ error: "no session" })).toContain("no session");
+});
+
+test("the model's name opens the model card", () => {
+  const opened = drawn({ ...ANSWER, name: "Opus 5.5" });
+  stand.clicks["status-model"]();
+  expect(opened.map((o) => [o.key, o.props.popup])).toEqual([["model-popup", "model"]]);
 });
 
 test("Claude Code's popup says which setting in which file set it, and has no Compact at or /autocompact", () => {

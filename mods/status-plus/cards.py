@@ -1,7 +1,7 @@
-"""What the context card says about the focused agent, read from its own session log when the card opens.
+"""What the context and model cards say about the focused agent, read from its own session log when a card opens.
 
-`python3 cards.py --card context --json '{"harness", "pid", "cwd"}'` prints one line:
-{harness, partial, context: {...}, ctx: context.py's answer} or {harness, error}. Claude Code, Codex, pi and omp.
+`python3 cards.py --card context|model --json '{"harness", "pid", "cwd"}'` prints one line:
+{harness, partial, context|model: {...}, ctx: context.py's answer} or {harness, error}. Claude Code, Codex, pi and omp.
 The session is found as the bar's is (context.py). Each harness's lines are read by agent-graph's adapters (one event
 shape for all four); here only what they leave out. At most BYTES of logs, newest first, within SECONDS; `partial` says
 when that wasn't the whole of them. A fact a harness doesn't log is null, and its card says nothing about it.
@@ -344,18 +344,157 @@ def sub_logs(h: str, path: str, state: dict, adapters, env) -> list:
     return [(log, None) for tid in (state.get("subs") or {}) if (log := adapters.codex.thread_log(tid, env))]
 
 
+# ---- the model card ----
+
+# The test runners a command is recognised by, as the words that start it.
+RUNNERS = tuple(r.split() for r in (
+    "bun test", "bun run test", "npm test", "npm run test", "pnpm test", "pnpm run test", "yarn test", "yarn run test",
+    "pytest", "python -m pytest", "python -m unittest", "python3 -m pytest", "python3 -m unittest", "cargo test",
+    "cargo nextest", "go test", "make test", "make check", "vitest", "jest", "mocha", "rspec", "rails test", "deno test",
+    "mix test", "gradle test", "gradlew test", "mvn test", "swift test", "xcodebuild test", "dotnet test", "phpunit",
+    "tox", "nox", "ctest", "zig build test"))
+WRAPPERS = (["npx"], ["bunx"], ["poetry", "run"], ["uv", "run"], ["env"], ["time"], ["nice"])
+
+
+def test_run(command: str):
+    """(it runs tests, its exit status is the shell's, not lost behind a pipe or a `;`)."""
+    command = re.sub(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\b", "\n", command, flags=re.S)  # heredoc bodies
+    lex = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace, lex.whitespace_split = " \t\r", True
+    try:
+        words = list(lex)
+    except ValueError:
+        return False, False
+    parts, seps = [[]], []
+    for w in words:
+        if w and all(ch in ";|&\n()" for ch in w):
+            seps.append(w)
+            parts.append([])
+        else:
+            parts[-1].append(w)
+    for i, part in enumerate(parts):
+        while part:
+            if re.match(r"^\w+=", part[0]):
+                part = part[1:]
+            elif part[0] == "timeout" and len(part) > 2:
+                part = part[2:]
+            elif w := next((w for w in WRAPPERS if part[: len(w)] == w), None):
+                part = part[len(w):]
+            else:
+                break
+        if part:
+            head = [os.path.basename(part[0]), *part[1:]]
+            if any(head[: len(r)] == r for r in RUNNERS):
+                return True, all(x == "&&" or not x.strip("\n") for x in seps[i:] if x not in ("(", ")")) or not any(parts[i + 1:])
+    return False, False
+
+
+def counts(output: str) -> tuple:
+    """(passed, failed) as the runner's own summary says, each None when it says neither."""
+    lines = output.splitlines()
+    summary = [x for x in lines if x.lstrip().startswith("Tests")] or lines  # jest and vitest count suites too
+    found = [[int(n) for x in summary for n in re.findall(rf"(\d+) {word}(?:ed|ing)?\b", x)] for word in ("pass", "fail")]
+    passed, failed = (sum(f) if f else None for f in found)
+    return passed, failed
+
+
+def test_facts(logs: list, cwd) -> tuple:
+    """(the last test run across the session and its sub-agents, or None; the files edited, oldest first)."""
+    edits, runs = [], []
+    for log in logs:
+        edits += [(at, p) for at, p in log.diffed]
+        for c in log.calls.values():
+            if c["ok"] is None:
+                continue
+            if c["kind"] == "edit" and c["ok"] and c["path"]:
+                edits.append((c["done"], c["path"]))
+            elif isinstance(c["command"], str):
+                is_test, own_status = test_run(c["command"])
+                if is_test:
+                    runs.append((c["done"], c, own_status))
+    # Scratch files aren't the work (unless the session's folder is one); neither are a harness's internal addresses.
+    temp = ("/tmp/", "/private/tmp/", "/private/var/folders/", "/var/folders/")
+    scratch = () if cwd and (cwd.rstrip("/") + "/").startswith(temp) else temp
+    edits = sorted(e for e in edits if "://" not in e[1] and not e[1].startswith(scratch))
+    files = [short(rel(p, cwd)) for _, p in edits]
+    if not runs:
+        return None, list(dict.fromkeys(files))
+    at, c, own_status = max(runs, key=lambda r: r[0])
+    passed, failed = counts(c["output"] or "")
+    if c["background"]:
+        verdict = passed = failed = None
+    elif failed:
+        verdict = "fail"
+    elif passed is not None:
+        verdict = "pass"
+    else:
+        verdict = ("pass" if c["ok"] else "fail") if own_status else None
+    since = list(dict.fromkeys(short(rel(p, cwd)) for t, p in edits if t > at))
+    return {"command": short(c["command"].split("\n")[0]), "at": at, "verdict": verdict, "passed": passed,
+            "failed": failed, "since": since}, list(dict.fromkeys(files))
+
+
+def cost(h: str, rows: list, adapters):
+    """The requests' cost at API prices, or None when the log has no price (Codex) or names a model without one."""
+    seen, total, priced = set(), 0.0, False
+    for o in rows:
+        m = _d(o.get("message"))
+        u = _d(m.get("usage"))
+        if not u:
+            continue
+        if h == "claude":
+            if o.get("type") != "assistant" or m.get("id") in seen:
+                continue
+            seen.add(m.get("id"))
+            usd = adapters.claude.claude_cost(m.get("model"), u)
+        else:
+            usd = _d(u.get("cost")).get("total")
+        if isinstance(usd, (int, float)):
+            total, priced = total + usd, True
+    return round(total, 2) if priced else None
+
+
+def model_facts(h: str, path: str, state: dict, main: Log, rows: list, adapters, transcripts, env, budget: Budget, cwd) -> dict:
+    found = sub_logs(h, path, state, adapters, env)
+    subs, sub_rows = [], []
+    for log, begins in sorted(found, key=lambda f: -os.path.getmtime(f[0])):
+        if time.monotonic() > budget.until or budget.left <= 0:
+            budget.partial = True
+            break
+        own = records(log, budget, begins)
+        if begins and own:  # a forked run starts with a copy of its parent's records
+            at = next((i for i, o in enumerate(own) if begins(o)), None)
+            own = own[at + 1:] if at is not None else own
+        subs.append(Log(h, adapters.HARNESSES[h], own, transcripts.ms, transcripts.blank()))
+        sub_rows += own
+    test, edited = test_facts([main, *subs], cwd)
+    done = [c for c in main.calls.values() if c["ok"] is not None]
+    last = list(main.requests.values())[-1:]
+    usd = None if h == "codex" else cost(h, rows + sub_rows, adapters)
+    return {"test": test, "edited": edited[-1:], "time": main.time, "calls": len(main.calls),
+            "failed": sum(1 for c in done if not c["ok"]), "subs": len(found),
+            "failedSteps": sum(1 for log in subs for c in log.calls.values() if c["ok"] is False),
+            "cost": usd, "cache": last[0][1] if last else None, "allowed": main.allowed}
+
+
 def card(kind: str, h: str, path: str, ctx: dict, cwd, env, budget: Budget | None = None) -> dict:
     adapters, transcripts = graph()
     harness, budget = adapters.HARNESSES[h], budget or Budget()
     state = transcripts.blank()
+    held = 0.4 if kind == "model" else 0  # seconds kept back from the main log for its sub-agents'
+    budget.until -= held
     rows = records(path, budget, (lambda o: compaction(h, o)) if kind == "context" else None)
     main = Log(h, harness, rows, transcripts.ms, state)
-    return {"harness": h, "partial": budget.partial, "context": context_facts(main, ctx, cwd)}
+    budget.until += held
+    if kind == "context":
+        return {"harness": h, "partial": budget.partial, "context": context_facts(main, ctx, cwd)}
+    facts = model_facts(h, path, state, main, rows, adapters, transcripts, env, budget, cwd)
+    return {"harness": h, "partial": budget.partial, "model": facts}
 
 
 def read(kind: str, req: dict, env) -> dict:
     h = req.get("harness")
-    if h not in context.KEYS or kind != "context":
+    if h not in context.KEYS or kind not in ("context", "model"):
         return {"harness": h, "error": "not read for this agent"}
     try:
         path, owner, err = context.session_file(h, req, env)
