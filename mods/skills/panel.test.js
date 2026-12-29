@@ -1,7 +1,7 @@
 // The Library drawn through its real renderPalette(), with stand-ins for Herdr (mods/stand-ins.js).
 import { test, expect } from "bun:test";
 import { stand, colors, initCx } from "../stand-ins.js";
-import { ScrollHandle } from "gpui-base";
+const { ScrollHandle } = await import("gpui-base");
 const { default: Skills } = await import("./main.js?panel");
 
 const long = "a-skill-with-a-rather-long-name-that-should-not-be-cut";
