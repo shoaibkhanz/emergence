@@ -845,6 +845,15 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(kept2, kept)
         self.assertFalse(any("show" in call.args[0] for call in run.call_args_list))  # nothing diffed the second time
 
+    def test_a_subject_in_any_shape_loses_no_commit(self):
+        g = lambda *a, **kw: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, **kw)
+        g("-c", "i18n.commitEncoding=ISO-8859-1", "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", "-", input="caf\u00e9 one\rtwo\n".encode("latin-1"))
+        g("config", "i18n.logOutputEncoding", "ISO-8859-1")
+        self.assertEqual(len(output.commit_counts(self.repo, "me@example.com", SINCE, {})[0]), 3)
+        with mock.patch.object(output, "run", wraps=output.run) as run:  # a signature's lines come before its commit's
+            output.commit_counts(self.repo, "me@example.com", SINCE, {})
+        self.assertIn("--no-show-signature", run.call_args_list[0].args[0])
+
     def test_a_rebased_copy_on_another_branch_is_the_same_commit(self):
         g = lambda *a, **env: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, env={**os.environ, **env})
         day = 86400
