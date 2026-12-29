@@ -16,12 +16,14 @@ import { rhythm } from "./rhythm.js";
 import { outputTab } from "./output.js";
 import { compare } from "./compare.js";
 import { lasted } from "./lasted.js";
+import { quality } from "./quality.js";
 import { keepOutcomes } from "./outcomes.js";
 import { ciCard } from "./ci-card.js";
 import { skills } from "./skills.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const RANGES = [[7, "7d"], [30, "30d"], [90, "90d"], [365, "1y"], ["custom", "Custom"]];
+const LONG = { 7: "7 days", 30: "30 days", 90: "90 days", 365: "1 year" }; // the ranges' names, where there's room
 // In the order worth looking at: the picture, how the harnesses compare, what got delivered, then the detail.
 const TABS = [["overview", "Overview"], ["compare", "Compare"], ["output", "Output"], ["harnesses", "Harnesses"], ["skills", "Skills"], ["rhythm", "Rhythm"]];
 
@@ -196,39 +198,44 @@ export default class Usage extends View {
     const field = (state) => h_flex().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(Input.new(state).w(104).h(24).px(8).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
         .text_size(12).text_color(t.foreground));
+    const tabs = h_flex().flex_wrap().gap(2).children(TABS.map(([id, label]) => {
+      const on = this.tab === id;
+      return div().id(`tab-${id}`).h(28).px(this.width < 420 ? 7 : 10).flex().flex_none().items_center().rounded(7).text_size(13).cursor_pointer()
+        .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
+        .on_click((_e, cx) => { this.show(id); cx.notify(); }).child(label);
+    }));
+    // The harnesses' key, which also switches each on and off.
+    const filters = h_flex().flex_wrap().gap(2).children(present.map((h) => {
+      const on = !this.off.has(h);
+      return h_flex().id(`harness-${h}`).h(26).px(7).gap(6).flex_none().items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.raised))
+        .text_size(12).text_color(on ? t.foreground : t.dim).tooltip(on ? `Hide ${HARNESS[h].name}` : `Show ${HARNESS[h].name}`)
+        .on_click((_e, cx) => { on ? this.off.add(h) : this.off.delete(h); localStorage.setItem("off", JSON.stringify([...this.off])); cx.notify(); })
+        .child(div().size(9).flex_none().rounded(2).bg(on ? HARNESS[h].color : t.input))
+        .child(div().when(!on, (el) => el.line_through()).child(HARNESS[h].name))
+        .child(div().text_size(11).text_color(t.dim).child(String(counts[h] ?? 0)));
+    }));
+    const ranges = RANGES.map(([v, short]) => [v, this.width >= 640 ? LONG[v] ?? short : short]);
     return v_flex().flex_none().border_b(1).border_color(t.border)
-      .child(h_flex().h(42).px(14).gap(8).items_center()
-        .child(div().flex_none().text_size(13).font_semibold().child("Usage"))
-        .child(this.segmented(t, "range", RANGES, this.range, (v) => { this.range = v; this.picking = false; this.setSel(null); localStorage.setItem("range", String(v)); }))
+      .child(h_flex().flex_wrap().min_h(46).px(14).py(6).gap(8).items_center()
+        .child(div().flex_none().text_size(15).font_semibold().child("Usage"))
+        .child(this.segmented(t, "range", ranges, this.range, (v) => { this.range = v; this.picking = false; this.setSel(null); localStorage.setItem("range", String(v)); }))
         .child(div().flex_1())
-        .when(Boolean(data) && (this.width >= 440 || this.error), (el) => el.child(div().min_w(0).max_w(260).truncate().text_size(11).text_color(this.error ? t.blocked : t.dim)
-          .child(this.busy ? "scanning…" : this.error ? `rescan failed: ${this.error}` : `scanned ${ago(data.scanned_at)}`)))
+        .when(Boolean(data) && (this.width >= 560 || this.error), (el) => el.child(div().min_w(0).max_w(260).truncate().text_size(12).text_color(this.error ? t.blocked : t.dim)
+          .child(this.busy ? "Reading…" : this.error ? `Rescan failed: ${this.error}` : `Read ${ago(data.scanned_at)}`)))
         .child(button("usage-refresh", "Rescan the session logs", svg("mods/agent-graph/refresh.svg").size(13), (_e, cx) => { this.scan(cx); cx.notify(); }))
         .when(this.panel, (el) => el.child(button("usage-expand", "Open large", svg("mods/agent-graph/expand.svg").size(13), () => run("mod.open", { name: "usage" }))))
         .when(!this.panel && Boolean(props()?.overlay), (el) => el.child(div().id("usage-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim)
           .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => closeOverlay(props().overlay)).child("Esc"))))
-      .when(this.range === "custom", (el) => el.child(h_flex().px(14).pb(10).gap(8).items_center().text_size(12).text_color(t.muted)
+      .when(this.range === "custom", (el) => el.child(h_flex().flex_wrap().px(14).pb(10).gap(8).items_center().text_size(12).text_color(t.muted)
         .child("From").child(field(this.fromInput)).child("to").child(field(this.toInput))
-        .child(div().text_size(11).text_color(t.dim).child(`${p.days} day${p.days === 1 ? "" : "s"}, both dates included · or click two days on the calendar`))))
-      .when(present.length > 0, (el) => el.child(h_flex().flex_wrap().px(14).pb(10).gap(6).items_center().children(present.map((h) => {
-        const on = !this.off.has(h);
-        return h_flex().id(`harness-${h}`).h(24).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer()
-          .border(1).border_color(on ? alpha(HARNESS[h].color, 0.5) : t.border).when(on, (el) => el.bg(alpha(HARNESS[h].color, 0.1)))
-          .text_size(12).text_color(on ? t.foreground : t.dim).tooltip(on ? `Hide ${HARNESS[h].name}` : `Show ${HARNESS[h].name}`)
-          .on_click((_e, cx) => { on ? this.off.add(h) : this.off.delete(h); localStorage.setItem("off", JSON.stringify([...this.off])); cx.notify(); })
-          .child(div().when(!on, (el) => el.opacity(0.4)).child(this.icon(t, h, 14))).child(HARNESS[h].name)
-          .child(div().text_size(11).text_color(t.dim).child(String(counts[h] ?? 0)));
-      }))))
-      // The views, one at a time, so none needs scrolling; then what's picked, if anything (click to clear).
-      .child(h_flex().h(36).px(14).gap(this.width < 420 ? 10 : 18).items_end().children(TABS.map(([id, label]) => {
-        const on = this.tab === id;
-        return div().id(`tab-${id}`).h(36).flex().flex_none().items_center().text_size(13).cursor_pointer()
-          .text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_medium().border_b(2).border_color(t.accent))
-          .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.show(id); cx.notify(); }).child(label);
-      })).when(Boolean(this.sel), (el) => el.child(div().flex_1()).child(h_flex().id("usage-sel").h(24).mb(6).px(8).gap(6).min_w(0).items_center().rounded(6)
-        .border(1).border_color(alpha(t.accent, 0.5)).bg(alpha(t.accent, 0.1)).text_size(12).cursor_pointer().tooltip("Show the whole period")
-        .hover((s) => s.bg(alpha(t.accent, 0.18))).on_click((_e, cx) => { this.setSel(null); cx.notify(); })
-        .child(div().min_w(0).truncate().child(this.selLabel())).child(div().flex_none().text_color(t.muted).child("✕")))));
+        .child(div().text_size(11).text_color(t.dim).child(`${p.days} day${p.days === 1 ? "" : "s"}, both dates included. Or click two days on the calendar.`))))
+      // The views, one at a time, so none needs scrolling; the harnesses at their right, under them when narrow; then
+      // what's picked, if anything (click to clear).
+      .child(h_flex().flex_wrap().px(10).pb(8).gap_x(18).gap_y(6).items_center().child(tabs).child(div().flex_1()).when(present.length > 0, (el) => el.child(filters))
+        .when(Boolean(this.sel), (el) => el.child(h_flex().id("usage-sel").h(24).px(8).gap(6).min_w(0).items_center().rounded(6)
+          .border(1).border_color(alpha(t.accent, 0.5)).bg(alpha(t.accent, 0.1)).text_size(12).cursor_pointer().tooltip("Show the whole period")
+          .hover((s) => s.bg(alpha(t.accent, 0.18))).on_click((_e, cx) => { this.setSel(null); cx.notify(); })
+          .child(div().min_w(0).truncate().child(this.selLabel())).child(div().flex_none().text_color(t.muted).child("✕")))));
   }
 
   // The large popup (mod.open) closing gives the keyboard back to the side panel showing (emergence.back).
@@ -283,7 +290,7 @@ export default class Usage extends View {
     }
     const on = new Set(present.filter((h) => !this.off.has(h)));
     // Weekday labels 31 + 14 per week must fit inside the body and card padding.
-    const weeks = Math.max(8, Math.min(53, Math.floor((this.width - 32 - 28 - 31 - 12) / 14)));
+    const weeks = Math.max(8, Math.min(53, Math.floor((this.inner() - 31 - 12) / 14)));
     const key = `${data.scanned_at}|${p.from}|${p.to === now ? startOfDay(now) : p.to}|${[...on]}|${this.same}|${this.kind}|${weeks}|${this.metric}|${this.selV}|${this.skillBy}|${this.tab === "skills"}`;
     // The sums run after this frame: Herdr interrupts a render after ~100 ms, and a heavy year of sessions takes
     // longer than that (async work has no limit). Until they land, the last ones show. r0 and o0 are the whole
@@ -307,6 +314,7 @@ export default class Usage extends View {
     }
     if (!this.memo || (this.tab === "skills" && !this.memo.sk)) return root.child(v_flex().flex_1().items_center().justify_center().text_size(12).text_color(t.dim).child("Adding up…"));
     const { r0, r, o0, o, sk, cells } = this.memo, shown = present.filter((h) => on.has(h));
+    Object.assign(this, { ciAsked: checks.pieces, ciError: checks.error, workError: work.error }); // Overview's questions read them
     const empty = div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${p.label} for the harnesses shown.`);
     const busy = (x) => x.tiles.sessions || x.tiles.tokens; // or only sessions begun before it were at work
     const view = this.tab === "harnesses" ? (busy(r0) ? [this.over(t, r0, r, shown), this.models(t, r), this.effort(t, r, shown)] : [empty])
@@ -324,13 +332,14 @@ export default class Usage extends View {
             .child(v_flex().flex_1().min_w(0).gap(12).child(this.parallel(t, r0, r)).child(lengths).child(days))
           : v_flex().gap(12).child(this.punch(t, r0, r)).child(this.parallel(t, r0, r)).child(lengths).child(days)];
       })() : [empty])
-      : [this.tiles(t, r), ...(r.tiles.sessions ? [this.lastedCard(t, r, work.error)] : []),
-        ...(r.tiles.sessions && (checks.pieces?.prs?.length || checks.error) ? [this.ciCard(t, r, checks.pieces?.error, checks.error)] : []), ...(busy(r0) ? [this.dayCard(t, r0, r, shown)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
-        ...(busy(r) ? [this.pair(this.spendCard(t, r), this.workCard(t, r)), this.tokensCard(t, r)]
+      : [this.headline(t, r), ...(busy(r0) ? [this.dayCard(t, r0, r, shown)] : []), ...(r.tiles.sessions ? [this.quality(t, r)] : []),
+        ...(busy(r) ? [this.spendCard(t, r)] : []), this.heatmap(t, cells, weeks, p, r.tiles),
+        ...(busy(r) ? [this.workCard(t, r), this.tokensCard(t, r)]
         : this.sel ? [div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${this.selLabel()}. Clear it (✕, top right) to see ${p.label}.`)] : [])];
-    return root.child(v_flex().id("usage-body").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar().children(view));
+    return root.child(v_flex().id("usage-body").flex_1().min_h(0).px(20).py(20).items_center().overflow_y_scrollbar()
+      .child(v_flex().w(this.inner()).flex_none().gap(30).children(view)));
   }
 }
 
 // The views' methods live beside this file, one file per tab (plus the shared widgets); each keeps using `this`.
-Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, lasted, ciCard, skills);
+Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, lasted, ciCard, quality, skills);

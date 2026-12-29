@@ -36,7 +36,7 @@ export const outputTab = {
         .child(div().font_semibold().child(x ? `${step === DAY ? WD[(new Date(x.t).getDay() + 6) % 7] : "Week of"} ${date(x.t)}` : this.sel ? this.selLabel() : p.label))
         .child(div().text_color(t.muted).child(x ? `${x.commits} commits · +${short(x.add)} −${short(x.del)}${x.merged ? ` · ${x.merged} PR${x.merged === 1 ? "" : "s"} merged` : ""}`
           : this.sel ? `${o.commits} commits · +${short(o.add)} −${short(o.del)}` : "hover a bar for its day · press or drag to pick days"))));
-    const w = this.innerW(), top = Math.max(1, ...o.repos.map((x) => x.commits));
+    const w = this.inner(), top = Math.max(1, ...o.repos.map((x) => x.commits));
     const where = this.card(t, "Where you committed", null, v_flex().gap(4).children(o.repos.map((x) => h_flex().h(20).gap(8).items_center().text_size(12)
       .child(div().w(110).flex_none().truncate().child(base(x.repo)))
       .child(div().w(Math.max(40, w - 110 - 90 - 16)).h(8).rounded(3).bg(t.raised).child(div().h(8).rounded(3).w(Math.max(2, (x.commits / top) * Math.max(40, w - 216))).bg(t.accent)))
@@ -52,6 +52,6 @@ export const outputTab = {
       .child(h_flex().h(18).px(6).flex_none().items_center().rounded(5).text_size(11)
         .bg(alpha(prInk(t, x.state), 0.16)).text_color(prInk(t, x.state)).child(x.state))
       .child(div().w(130).flex_none().whitespace_nowrap().text_size(11).text_color(t.dim).child(x.merged ? `merged in ${mins((x.merged - x.created) / 60000)}` : date(x.created)))))) : null;
-    return [tiles, lines, this.pair(where, cost), ...(prs ? [prs] : [])];
+    return [tiles, lines, where, cost, ...(prs ? [prs] : [])];
   },
 };

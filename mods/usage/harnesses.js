@@ -13,7 +13,7 @@ export const harnesses = {
     const max = Math.max(1e-9, ...src.buckets.map((b) => Object.values(b[field]).reduce((a, n) => a + n, 0)));
     // Smooth stacked areas (charts.js), one point per bucket edge to edge. Over them, a hit column per bucket centred
     // on its point: hovering draws a guide and a dot per harness, pressing or dragging picks, picked days are a band.
-    const H = 150, W = this.width - 32 - 30, unit = src.step === DAY ? "Day" : "Week of", n = src.buckets.length;
+    const H = 150, W = this.inner(), unit = src.step === DAY ? "Day" : "Week of", n = src.buckets.length;
     const X = (i) => (n > 1 ? (i / (n - 1)) * W : W / 2), half = n > 1 ? W / (n - 1) / 2 : W / 2;
     const colors = Object.fromEntries(present.map((h) => [h, HARNESS[h].color]));
     const hi = src.buckets.findIndex((b) => b.t === this.hoverBar);
@@ -45,7 +45,7 @@ export const harnesses = {
     // The legend shows the hovered bar's split, else what's picked, else the period's.
     const hb = src.buckets.find((b) => b.t === this.hoverBar);
     const totals = hb ? hb[field] : Object.fromEntries(present.map((h) => [h, r.buckets.reduce((a, b) => a + (b[field][h] ?? 0), 0)]));
-    const legend = h_flex().h(20).gap(12).items_center().child(div().text_size(12).font_semibold().child(hb ? (src.step === DAY ? dayName(hb.t) : `${unit} ${date(hb.t)}`) : this.sel ? this.selLabel() : "All"))
+    const legend = h_flex().flex_wrap().min_h(20).gap_x(12).gap_y(4).items_center().child(div().text_size(12).font_semibold().child(hb ? (src.step === DAY ? dayName(hb.t) : `${unit} ${date(hb.t)}`) : this.sel ? this.selLabel() : "All"))
       .children(present.filter((h) => totals[h]).map((h) => h_flex().gap(6).items_center().text_size(12)
         .child(div().size(8).rounded(2).bg(HARNESS[h].color)).child(HARNESS[h].name).child(div().text_size(11).text_color(t.dim).child(fmt(totals[h])))));
     return this.card(t, title, right ?? div().text_size(11).text_color(t.dim).child("hover a bar for its split · press or drag to pick"), v_flex().gap(8).child(bars).child(axis).child(legend));
