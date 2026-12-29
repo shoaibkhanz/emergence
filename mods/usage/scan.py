@@ -390,8 +390,8 @@ def codex_record(row, path):
             name = p.get("name") or pt[:-5]  # local_shell_call -> local_shell, web_search_call -> web_search
             if name == CODEX_WRAPPER and pt == "custom_tool_call":
                 continue
-            if name in CODEX_RAN:
-                ran.add(p.get("call_id"))
+            if name in CODEX_RAN and isinstance(p.get("call_id"), str):
+                ran.add(p["call_id"])
             if name in CODEX_SHELL:
                 shell.append(name)  # counted at the end, unless item records counted the commands already
             else:
@@ -407,7 +407,7 @@ def codex_record(row, path):
             log.call(p.get("call_id"), cmd, args.get("workdir") or cwd, ms(o.get("timestamp")))
         elif pt == "function_call_output":
             text, bad = codex_output(p.get("output"))
-            failed += bad and p.get("call_id") in ran
+            failed += bad and isinstance(p.get("call_id"), str) and p["call_id"] in ran
             log.result(p.get("call_id"), text, bad)
         elif pt == "turn_aborted":
             r["aborts"] += 1

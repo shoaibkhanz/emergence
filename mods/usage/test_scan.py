@@ -815,6 +815,8 @@ class CommitLogTest(unittest.TestCase):
         row = ("c9", T * 1000, (T + 9) * 1000, "cli", "gpt", None, 5, "/cwd")
         jsonl(path, lines)
         self.assertEqual(scan.codex_record(row, path)[0]["toolErr"], 2)
+        jsonl(path, [*lines, call(["odd"], "exec_command"), out(["odd"], "Exit code: 1")])
+        self.assertEqual(scan.codex_record(row, path)[0]["toolErr"], 2)  # an id that isn't a string is nobody's
         jsonl(path, [*lines, {"timestamp": iso(T + 3), "type": "event_msg", "payload": {"type": "item_completed", "item": {
             "type": "CommandExecution", "id": "a", "command": ["x"], "cwd": "/wd", "status": "completed", "exit_code": 2, "aggregated_output": ""}}}])
         self.assertEqual(scan.codex_record(row, path)[0]["toolErr"], 1)  # its item records count them: never twice
