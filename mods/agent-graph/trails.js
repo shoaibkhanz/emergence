@@ -75,7 +75,7 @@ export function kidRow(t, { d, h, depth }, top, axis) {
     .children(lines.map(([j, line]) => bar(axis.x(j.from) - 8, first + line * step, axis.x(j.to) - axis.x(j.from), thick, toneOf(t, j.k))));
   const name = this.branchTag(t, kidName(t, d), d, 1, false).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
   const state = kidStateEl(t, d, axis.now), price = cost ? [div().flex_none().text_size(12).text_color(t.dim).child(cost)] : [];
-  if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 6).h(22).gap(8).items_center().child(name).child(state).children(price));
+  if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 6).h(22).gap(8).items_center().child(name).child(state).children(W < 420 ? [] : price));
   return el.child(h_flex().absolute().left(left).top(0).w(axis.x0 - 8 - left - 12).h(h).items_center().child(name))
     .when(!!doing && room > 90, (el) => el.child(h_flex().absolute().left(axis.x0 - 8).top(0).w(room).h(h).items_center().justify_end().child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(doing))))
     .child(h_flex().absolute().right(6).top(0).w(axis.right).h(h).gap(8).items_center().child(state).child(div().flex_1()).children(price));
@@ -85,7 +85,7 @@ export function kidRow(t, { d, h, depth }, top, axis) {
 export function laneHead(t, lane, top, axis) {
   const { a, w, r } = lane, { narrow, W } = axis, now = axis.now, scan = this.subs[a.id], git = w.kind === "worktree";
   const known = stretches(this.changes?.[a.id], scan?.active, now), live = a.status === "working" || a.status === "blocked";
-  const line = narrow ? lane.h - 12 : 20, icon = a.program?.icon, L = 24, wide = W - 16;
+  const line = narrow ? lane.h - 8 : 20, icon = a.program?.icon, L = 24, wide = W - 16;
   const mark = !icon ? null : a.program.tint ? svg(icon).size(16).flex_none().text_color(t.foreground) : image(icon).w(16).h(16).flex_none();
   const place = h_flex().w_full().h(18).gap(4).items_center().text_size(12).text_color(t.muted)
     .child(div().id(`rp-${a.id}`).flex_shrink(1).min_w(0).truncate().when(r.kind !== "none", (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).tooltip(`Every worktree of ${r.name}`)
@@ -103,8 +103,8 @@ export function laneHead(t, lane, top, axis) {
     .when(!narrow, (el) => el.child(nowLine(t, axis.x1 - 8, 0, lane.h)))
     .children(this.laneLine(t, a, known, scan?.startedAt, live, axis, line));
   if (narrow) return el.child(v_flex().absolute().left(4).top(4).w(wide - 12)
-    .child(h_flex().w_full().gap(8).items_center().child(name.flex_1().min_w(0)).child(state))
-    .child(h_flex().w_full().pl(L).gap(8).items_center().child(place.flex_1().min_w(0)).child(spent)).child(more.w_full().pl(L)));
+    .child(name).child(h_flex().w_full().pl(L).gap(8).items_center().child(state).child(div().flex_1()).child(spent)) // the name has its own line
+    .child(place.pl(L)).child(more.w_full().pl(L)));
   return el.child(v_flex().absolute().left(4).top(8).w(axis.x0 - 8 - 4 - 12).child(name).child(place.pl(L)))
     .child(more.absolute().left(axis.x0 - 8).top(31).w(axis.len))
     .child(v_flex().absolute().right(5).top(8).w(axis.right).child(h_flex().h(22).items_center().child(state)).child(spent));
@@ -156,7 +156,7 @@ export function laneMore(t, { a, w }) {
 }
 
 export function laneTip({ a, w }) {
-  return [a.agent && !a.ended ? STATE_WORD[a.status] : null, this.tip(a), a.folded && `Inside: ${summary(a.below)}`, w.agents.length > 1 && this.totalLine(w.total) && `Everything in ${w.name}: ${this.totalLine(w.total)}`].filter(Boolean).join("\n");
+  return [a.name, a.agent && !a.ended ? STATE_WORD[a.status] : null, this.tip(a), a.folded && `Inside: ${summary(a.below)}`, w.agents.length > 1 && this.totalLine(w.total) && `Everything in ${w.name}: ${this.totalLine(w.total)}`].filter(Boolean).join("\n");
 }
 export function placeTip(w) {
   const total = this.totalLine(w.total);

@@ -16,7 +16,7 @@ export function placeRows(lanes, { narrow }) {
   const rows = [];
   let y = 0;
   const placed = lanes.map((lane) => {
-    const at = { ...lane, y, h: narrow ? HEAD + 28 : HEAD };
+    const at = { ...lane, y, h: narrow ? HEAD + 40 : HEAD };
     rows.push({ id: lane.a.id, y, h: at.h, lane: at, d: null, depth: 0 });
     y += at.h;
     for (const { d, depth } of lane.rows) {

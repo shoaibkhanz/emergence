@@ -79,7 +79,7 @@ export default class AgentGraph extends View {
     this.busy = false;
     this.loaded = false;
     this.activeOnly = null; // Active | All: decided each time the panel opens (lib openOnActive), then the person's
-    this.mode = ["map", "graph"].includes(localStorage.getItem("pick")) ? "map" : "trails"; // the person's pick, kept ("graph" and "list": saved before Trails)
+    this.pick = localStorage.getItem("pick"); // Trails or the Map (render): the person's choice, kept
     this.range = [1, 3, 12].find((h) => String(h) === localStorage.getItem("range")) ?? 1; // hours Trails shows
     this.view = null; // { x, y, z } once the person pans or zooms; null = fitted
     this.offsets = new Map(JSON.parse(localStorage.getItem("offsets") || "[]")); // node id -> { x, y } the person dragged it by
@@ -305,6 +305,7 @@ export default class AgentGraph extends View {
   render(cx) {
     if (this.detail) return this.detail.render(cx);
     const t = theme();
+    this.mode = this.pick === "map" || this.pick === "graph" ? "map" : "trails"; // "graph" and "list" were saved before Trails
     this.Z = zoom();
     if (this.raw) this.size = { width: this.raw.width / this.Z, height: this.raw.height / this.Z };
     const place = this.dock && this.size ? dock.dockPlace(this.size) : null; // where the open details go
@@ -396,7 +397,7 @@ export default class AgentGraph extends View {
   setMode(mode) {
     const seen = this.onMap ? this.nodesShown() : this.rowsShown();
     this.want = this.dock?.id ?? (seen.includes(this.sel) ? this.sel : seen[0] ?? this.sel);
-    this.mode = mode;
+    this.pick = mode;
     localStorage.setItem("pick", mode);
   }
 

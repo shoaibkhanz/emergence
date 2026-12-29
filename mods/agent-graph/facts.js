@@ -41,8 +41,8 @@ export function totalLine(t) {
 export function tip(d) {
   if (d.shellCard) return `${d.name} this agent left open, ${shellsLine(d, this.now)}\nClick to ${d.folded ? "open" : "fold"}`;
   const failed = failures(d), bad = failed ? `${failed} failed step${failed > 1 ? "s" : ""}` : "";
-  if (d.shell) return [d.shell.by ? `Started by its sub-agent: ${d.shell.by}` : "Started by this agent", shellLine(d.shell, this.now), "Click: its command and output"].join("\n");
-  const head = d.sub ? this.fileTip(d.sub, d.machine) : d.group ? `${d.name}: click to ${d.folded ? "open" : "fold"}` : d.tab;
+  if (d.shell) return [d.name, d.shell.by ? `Started by its sub-agent: ${d.shell.by}` : "Started by this agent", shellLine(d.shell, this.now), "Click: its command and output"].join("\n");
+  const head = d.sub ? `${d.name}\n${this.fileTip(d.sub, d.machine)}` : d.group ? `${d.name}: click to ${d.folded ? "open" : "fold"}` : d.tab;
   const own = d.m && metricLine(d.m), all = d.below && (d.below.tools || d.below.tokens) ? metricLine(d.total) : "";
   return [head, bad, own && `${own}${all ? " (its own)" : ""}`, all && `${d.group ? "" : "with sub-agents: "}${all}`,
     d.total?.estimate && ESTIMATE, d.total?.unpriced && "+: some requests had no known price"].filter(Boolean).join("\n");
