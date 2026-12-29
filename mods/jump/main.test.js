@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 
 function enter(text) {
-  const view = new Jump(), cx = { timer: { after() {} }, spawn() {}, notify() {} };
+  const view = new Jump(), cx = { timer: { after() {}, every() {} }, spawn() {}, notify() {} };
   stand.said.length = opened.length = 0;
   typed = text;
   view.init({}, cx);
@@ -48,7 +48,7 @@ function open(text, saved) {
   stand.herdr = { ...stand.herdr, shared: (k) => (k === "jump.last" ? saved : undefined), setShared: (k, v) => writes.push([k, v]) };
   stand.input.set_value = (v) => { set.push(v); typed = v; };
   typed = text;
-  const view = new Jump(), cx = { timer: { after() {} }, spawn() {}, notify() {}, stop_propagation() {} };
+  const view = new Jump(), cx = { timer: { after() {}, every() {} }, spawn() {}, notify() {}, stop_propagation() {} };
   view.init({}, cx);
   view.wts = [{ path: "/r/app", key: "app", repo: "app", branch: "main", main: true, machine: null, at: 0 }];
   return { view, el: view.render(cx), cx, set, last: () => writes.filter(([k]) => k === "jump.last") };
@@ -88,7 +88,7 @@ test("ctrl-j and ctrl-k move like ↓ and ↑ when they reach the window", () =>
 
 // Opens Jump with a pane in `cwd` -> the worktrees it lists.
 async function openedIn(cwd, exec) {
-  const tasks = [], cx = { timer: { after() {} }, spawn: (f) => tasks.push(f(cx)), notify() {}, sleep: async () => {} }, view = new Jump();
+  const tasks = [], cx = { timer: { after() {}, every() {} }, spawn: (f) => tasks.push(f(cx)), notify() {}, sleep: async () => {} }, view = new Jump();
   Object.assign(stand.herdr, { exec, panes: () => [{ tab: "t1", terminal: "x", cwd }] });
   view.init({}, cx);
   await Promise.all(tasks);
@@ -125,7 +125,7 @@ test("an ordinary repo's worktrees keep their dates; a real bare repo's worktree
 test("opening Jump ticks its welcome card, once", () => {
   const saved = {}, wrote = [];
   Object.assign(stand.herdr, { shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; wrote.push(k); } });
-  const cx = { timer: { after() {} }, spawn() {}, notify() {} };
+  const cx = { timer: { after() {}, every() {} }, spawn() {}, notify() {} };
   new Jump().init({}, cx);
   new Jump().init({}, cx);
   expect(wrote.filter((k) => k.startsWith("welcome."))).toEqual(["welcome.tried.jump"]);
@@ -141,10 +141,11 @@ test("ctrl-r leaves the cursor at the end, so typing goes on after the restored 
   expect(ranges).toEqual([{ start: 7, end: 7 }]);
 });
 
-test("the hint row shows the prefixes, and no colon list", () => {
+test("the segments name the places and their tooltips the prefixes, and no colon list", () => {
+  stand.tips.length = 0;
   open("");
-  expect(stand.said).toContain("s:");
-  expect(stand.said).toContain("sessions");
+  for (const word of ["All", "Sessions", "Commits", "Drawings"]) expect(stand.said).toContain(word);
+  expect(stand.tips).toContain("Or type s: before your words");
   expect(stand.said.some((s) => /prefixes|^list$/.test(s))).toBe(false);
 });
 
@@ -192,7 +193,7 @@ function withCommits(text, { log = record(1, "Fix the tax") + record(2, "Add tax
     shared: (k) => (k === "jump.last" ? saved : undefined), setShared: (k, v) => writes.push([k, v]), run: (c, a) => runs.push([c, a]), closeOverlay() {} };
   stand.input.set_value = (v) => { typed = v; };
   typed = text;
-  const tasks = [], cx = { timer: { after() {} }, notify() {}, stop_propagation() {}, sleep: () => new Promise(() => {}), spawn: (f) => tasks.push(f(cx)) };
+  const tasks = [], cx = { timer: { after() {}, every() {} }, notify() {}, stop_propagation() {}, sleep: () => new Promise(() => {}), spawn: (f) => tasks.push(f(cx)) };
   const view = new Jump();
   view.init({}, cx);
   tasks.length = 0; // init's own reads wait for a first frame that never comes here
