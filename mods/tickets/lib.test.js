@@ -1,0 +1,142 @@
+// A ticket's rules: its stage follows from what happened, and what can't have happened is refused.
+import { expect, test } from "bun:test";
+import { refuses, replay, toTry } from "./lib.js";
+
+const T = "bun test", APP = "sh tests/app.sh";
+const start = { type: "created", id: "T1", title: "Rate limits", repo: "/w/api", asked: "Add rate limits.", h: "codex", rev: "claude", you: "whole" };
+const spec = { type: "spec", what: "One client can't slow the rest down.", out: ["Limits per plan"] };
+const plan = (parts, want = [{ what: "A real client is refused", cmd: APP, app: true }]) => ({ type: "plan", want, parts });
+const part = (name, more) => ({ name, asked: `${name}.`, want: [{ what: "Every test passes", cmd: T }], ...more });
+const passed = (n, head, cmd = T) => ({ type: "tried", n, cmd, on: head, got: "passed" });
+const failed = (n, head, cmd = T) => ({ type: "tried", n, cmd, on: head, got: "failed", out: "1 fail" });
+const handin = (n, head) => ({ type: "handin", n, head, out: "Done." });
+const fine = (n, head) => ({ type: "reviewed", n, head, problems: [] });
+const go = (...events) => replay([start, ...events].map((e, i) => ({ at: i, ...e })));
+const begun = (parts = [part("Count"), part("Refuse", { after: [1] })], want) => [spec, plan(parts, want), { type: "started" }];
+const stages = (t) => t.parts.map((p) => p.stage);
+
+test("spec, then a plan that waits for you, then one sub-ticket at a time", () => {
+  expect(go().stage).toBe("spec");
+  expect(go(spec).stage).toBe("plan");
+  expect(go(spec, plan([part("Count")]))).toMatchObject({ stage: "plan", hold: 2, parts: [{ n: 1, stage: "todo" }] });
+  const t = go(...begun([part("Count"), part("Count more")]));
+  expect(t).toMatchObject({ stage: "build", hold: null, okd: [APP, T] });
+  expect(stages(t)).toEqual(["build", "todo"]); // one agent makes the changes, so the second waits its turn
+});
+
+test("your words about a plan send it back to Spec, and it has to be handed in again", () => {
+  const t = go(spec, plan([part("Count")]), { type: "back", text: "Leave webhooks out." });
+  expect(t).toMatchObject({ stage: "spec", hold: null, said: ["Leave webhooks out."] });
+  expect(refuses(t, { type: "started" })).toBeTruthy();
+});
+
+test("a hand-in is checked before anyone reads it, then reviewed, and the next one starts meanwhile", () => {
+  const two = begun([part("Count"), part("Docs")]);
+  const t = go(...two, handin(1, "aaa1111"));
+  expect(stages(t)).toEqual(["verify", "build"]);
+  expect(toTry(t)).toEqual({ n: 1, cmd: T, on: "aaa1111" });
+  expect(refuses(t, fine(1, "aaa1111"))).toBeTruthy(); // nobody reviews what hasn't passed
+  expect(stages(go(...two, handin(1, "aaa1111"), passed(1, "aaa1111")))).toEqual(["review", "build"]);
+  expect(stages(go(...two, handin(1, "aaa1111"), passed(1, "aaa1111"), fine(1, "aaa1111")))).toEqual(["done", "build"]);
+});
+
+test("a failed check or a problem found goes back to Build and through both again", () => {
+  const t = go(...begun(), handin(1, "aaa1111"), failed(1, "aaa1111"));
+  expect(t.parts[0]).toMatchObject({ stage: "build", round: 2, from: "verify", why: "1 check failed" });
+  const again = go(...begun(), handin(1, "aaa1111"), failed(1, "aaa1111"), handin(1, "bbb2222"), passed(1, "bbb2222"), { type: "reviewed", n: 1, head: "bbb2222", problems: [{ at: "a.js:9", what: "Off by one" }] });
+  expect(again.parts[0]).toMatchObject({ stage: "build", round: 3, from: "review", why: "1 problem found" });
+});
+
+test("what was sent back waits its turn when another sub-ticket is changing files, then goes first", () => {
+  const three = begun([part("Count"), part("Docs"), part("Help")]);
+  const t = go(...three, handin(1, "aaa1111"), failed(1, "aaa1111"));
+  expect(stages(t)).toEqual(["todo", "build", "todo"]);
+  expect(stages(go(...three, handin(1, "aaa1111"), failed(1, "aaa1111"), handin(2, "bbb2222")))).toEqual(["build", "verify", "todo"]);
+});
+
+test("still wrong after three rounds comes to you", () => {
+  const round = (head) => [handin(1, head), failed(1, head)];
+  expect(go(...begun(), ...round("a1"), ...round("a2"), ...round("a3")).parts[0]).toMatchObject({ stage: "approve", stuck: true, round: 3 });
+});
+
+test("a result counts only for the commit it was tried on, and only if you approved the command", () => {
+  const t = go(...begun(), handin(1, "aaa1111"));
+  expect(refuses(t, passed(1, "old0000"))).toBeTruthy();
+  expect(refuses(t, passed(1, "aaa1111", "rm -rf x"))).toBeTruthy();
+  const newer = go(...begun(), handin(1, "aaa1111"), handin(1, "bbb2222")); // committed again before its checks ran
+  expect(newer.parts[0]).toMatchObject({ stage: "verify", round: 1, head: "bbb2222" });
+  expect(refuses(newer, passed(1, "aaa1111"))).toBeTruthy();
+});
+
+test("a new command waits for you: allowed it runs, refused its check stays not checked", () => {
+  const found = { type: "added", by: 1, parts: [part("Charge once", { want: [{ what: "One payment", cmd: "bun test charge" }] })] };
+  const t = go(...begun([part("Count")]), found, handin(1, "a1"), passed(1, "a1"), fine(1, "a1"));
+  expect(t.parts[1]).toMatchObject({ n: 2, by: 1, stage: "todo" });
+  expect(t.waiting).toEqual(["bun test charge"]);
+  const yes = go(...begun([part("Count")]), found, handin(1, "a1"), passed(1, "a1"), fine(1, "a1"), { type: "allowed", cmd: "bun test charge" });
+  expect(yes.parts[1].stage).toBe("build");
+  const no = go(...begun([part("Count")]), found, handin(1, "a1"), passed(1, "a1"), fine(1, "a1"), { type: "refused", cmd: "bun test charge" }, handin(2, "b2"));
+  expect(no.parts[1].stage).toBe("review"); // nothing to run
+  expect(no.parts[1].want[0].got).toBeUndefined();
+});
+
+test("a check that couldn't be tried isn't a failure, and never a pass", () => {
+  const t = go(...begun(), handin(1, "a1"), { type: "tried", n: 1, cmd: T, on: "a1", got: "untried", why: "No bun here." });
+  expect(t.parts[0]).toMatchObject({ stage: "review", want: [{ got: "untried", why: "No bun here." }] });
+});
+
+test("a sub-ticket that changed no files is done at once, but not one that has checks", () => {
+  const t = go(...begun([part("Look", { want: [] }), part("Count")]));
+  expect(stages(replay([...t.events, { at: 9, ...handin(1, null) }]))).toEqual(["done", "build"]);
+  expect(refuses(go(...begun()), handin(1, null))).toBeTruthy();
+});
+
+test("you see each one when you asked to, or when it's risky", () => {
+  const each = replay([{ ...start, you: "each", at: 0 }, ...[...begun(), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")].map((e, i) => ({ at: i + 1, ...e }))]);
+  expect(stages(each)).toEqual(["approve", "todo"]);
+  expect(stages(go(...begun([part("Charge", { risk: "It changes how people pay" }), part("Docs", { after: [1] })]), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")))).toEqual(["approve", "todo"]);
+});
+
+const whole = [...begun([part("Count")]), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")];
+test("after the last one the whole ticket is checked, comes to you, and merges only after your yes", () => {
+  const t = go(...whole);
+  expect(t).toMatchObject({ stage: "verify", head: "a1" });
+  expect(toTry(t)).toEqual({ n: null, cmd: APP, on: "a1" });
+  const ready = go(...whole, passed(null, "a1", APP));
+  expect(ready.stage).toBe("approve");
+  expect(refuses(ready, { type: "merged", commit: "m1" })).toBeTruthy();
+  expect(refuses(ready, { type: "approved", n: null, head: "old0000" })).toBeTruthy(); // you approved something else
+  const yes = [...whole, passed(null, "a1", APP), { type: "approved", n: null, head: "a1" }];
+  expect(go(...yes)).toMatchObject({ stage: "merge", merged: null });
+  expect(go(...yes, { type: "merged", commit: "m1" })).toMatchObject({ stage: "merge", merged: { commit: "m1" } });
+});
+
+test("the whole ticket failing needs a sub-ticket that fixes it, then every check again", () => {
+  const bad = [...whole, failed(null, "a1", APP)];
+  expect(go(...bad)).toMatchObject({ stage: "build", round: 2, why: "1 check failed" });
+  expect(toTry(go(...bad))).toBe(null); // the same commit isn't tried twice
+  const fix = [...bad, { type: "added", by: "whole", parts: [part("Fix it")] }, handin(2, "b2"), passed(2, "b2"), fine(2, "b2")];
+  expect(go(...fix)).toMatchObject({ stage: "verify", head: "b2" });
+});
+
+test("sending finished work back adds your words as a sub-ticket", () => {
+  const t = go(...whole, passed(null, "a1", APP), { type: "back", n: null, text: "Say it in the docs too." });
+  expect(t).toMatchObject({ stage: "build", round: 1 });
+  expect(t.parts[1]).toMatchObject({ n: 2, asked: "Say it in the docs too.", stage: "build" });
+});
+
+test("a plan has to say how it will be checked, once with the real app", () => {
+  const t = go(spec), no = (e) => refuses(t, e);
+  expect(no(plan([]))).toBeTruthy();
+  expect(no(plan([part("Count")], [{ what: "Tests pass", cmd: T }]))).toMatch(/real app/);
+  expect(no(plan([part("Count", { after: [2] }), part("Docs")]))).toBeTruthy(); // waits for a later one: it would never start
+  expect(no(plan([part("Count")]))).toBe(null);
+  for (const odd of [null, {}, { type: "plan" }, plan("x"), plan([null]), plan([part("Count", { after: "1" })]), plan([part("Count")], "x"), { ...spec, out: "x" }]) expect(typeof refuses(t, odd)).toBe("string"); // an agent wrote it
+});
+
+test("what can't have happened changes nothing, and is kept to be shown", () => {
+  const t = go({ type: "approved", n: null, head: "x" }, { type: "nonsense" }, spec);
+  expect(t.stage).toBe("plan");
+  expect(t.odd.length).toBe(2);
+  expect(() => replay([])).toThrow();
+});

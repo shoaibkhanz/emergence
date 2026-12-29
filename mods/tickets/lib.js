@@ -1,0 +1,158 @@
+// What a ticket is, worked out from what happened to it. Its file (store.js) keeps only events; no stage is ever saved or
+// set, by a person or an agent. replay(events) gives the ticket; refuses(ticket, event) says why something can't happen.
+//
+// A ticket goes through Spec, Plan, Build, Verify, Review, Approve and Merge. Its sub-tickets go Build, Verify, Review (and
+// Approve, when you asked to see each one or it's risky) on their own while the ticket is in Build.
+
+export const ROUNDS = 3; // a sub-ticket that is still wrong after this many comes to the person
+const GOT = ["passed", "failed", "untried"];
+const text = (s) => typeof s === "string" && s.trim() !== "";
+const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// A check is settled once it was tried on the commit it's about. One with no command, or whose command you refused, can't
+// be tried: it stays "not checked" and holds nothing up.
+const settled = (t, x) => (c) => !c.cmd || t.no.includes(c.cmd) || Boolean(c.got && c.on === x.head);
+export const failures = (x) => x.want.filter((c) => c.got === "failed" && c.on === x.head).length;
+const isNew = (t, cmd) => Boolean(cmd) && !t.okd.includes(cmd) && !t.no.includes(cmd);
+const newIn = (t, x) => x.want.map((c) => c.cmd).filter((cmd) => isNew(t, cmd));
+const done = (t, n) => t.parts.find((p) => p.n === n)?.stage === "done";
+const allDone = (t) => t.parts.length > 0 && t.parts.every((p) => p.stage === "done");
+
+function stageOf(t) {
+  if (t.approved != null) return "merge";
+  if (t.stuck) return "approve";
+  if (!t.started) return t.specAt == null ? "spec" : "plan";
+  if (!allDone(t) || !t.want.every(settled(t, t))) return allDone(t) ? "verify" : "build";
+  return failures(t) ? "build" : "approve"; // failed as a whole: it needs a sub-ticket that fixes it
+}
+
+/** The next check to run: { n (null: the whole ticket), cmd, on }, or null. */
+export function toTry(t) {
+  const x = t.parts.find((p) => p.stage === "verify") ?? (t.stage === "verify" ? t : null);
+  const c = x?.want.find((c) => !settled(t, x)(c));
+  return c ? { n: x.n ?? null, cmd: c.cmd, on: x.head } : null;
+}
+
+// Why these sub-tickets can't be added after the `had` there are, or null.
+function badParts(parts, had) {
+  if (!Array.isArray(parts) || !parts.length) return "There are no sub-tickets.";
+  for (const [i, p] of parts.entries()) {
+    const n = had + i + 1;
+    if (!text(p?.name) || !text(p.asked)) return `Sub-ticket ${n} needs a name and what to do.`;
+    if (badWant(p.want ?? [])) return `Sub-ticket ${n}: ${badWant(p.want)}`;
+    if (!Array.isArray(p.after ?? []) || !(p.after ?? []).every((a) => Number.isInteger(a) && a >= 1 && a < n)) return `Sub-ticket ${n} can only wait for one before it.`;
+  }
+  return null;
+}
+const badWant = (want) => (Array.isArray(want) && want.every((c) => text(c?.what) && (c.cmd == null || text(c.cmd))) ? null
+  : "Each check needs words for what it shows, and its exact command if it has one.");
+
+const RULES = {
+  created: (t) => (t ? "This ticket exists already." : null),
+  spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) ? "The spec has to say what is wanted." : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
+  plan: (t, e) => (t.stage !== "plan" || t.hold != null ? "A plan is handed in once, after the spec." : badParts(e.parts, 0) ?? badWant(e.want)
+    ?? (e.want.some((c) => c.app && c.cmd) ? null : "One of the ticket's checks has to use the real app.")),
+  started: (t) => (t.hold == null ? "There's no plan to start." : null),
+  added: (t, e) => (!t.started || t.approved != null ? "Sub-tickets are added while the ticket is being built." : badParts(e.parts, t.parts.length)),
+  handin: (t, e, p) => (!["build", "verify", "review"].includes(p?.stage) ? "This sub-ticket isn't being built."
+    : e.head == null ? (p.want.length ? "It has checks, so it needs a commit to try them on." : null)
+      : !text(e.head) ? "That isn't a commit." : p.head === e.head ? "Nothing was committed since the last hand-in." : null),
+  tried: (t, e, p) => {
+    const x = e.n == null ? t : p;
+    return x?.stage !== "verify" ? "Nothing is being checked here." : !x.want.some((c) => c.cmd && c.cmd === e.cmd) ? "That isn't one of its checks."
+      : !t.okd.includes(e.cmd) ? "You haven't approved that command." : e.on !== x.head ? "That result is from another commit." : GOT.includes(e.got) ? null : "That isn't a result.";
+  },
+  reviewed: (t, e, p) => (p?.stage !== "review" ? "This sub-ticket isn't being reviewed." : e.head !== p.head ? "That review is of another commit."
+    : Array.isArray(e.problems) && e.problems.every((x) => text(x?.what)) ? null : "A review has to list its problems, or say there are none."),
+  allowed: (t, e) => (t.started && (t.waiting.includes(e.cmd) || t.no.includes(e.cmd)) ? null : "That command isn't waiting for you."),
+  refused: (t, e) => (t.waiting.includes(e.cmd) ? null : "That command isn't waiting for you."),
+  approved: (t, e, p) => {
+    const x = e.n == null ? t : p;
+    return x?.stage !== "approve" ? "It isn't ready to approve." : e.head !== x.head ? "It has changed since you looked." : null;
+  },
+  back: (t, e, p) => (!text(e.text) ? "Say what to change." : (e.n == null ? t.hold != null || t.stage === "approve" || t.stage === "merge" : p?.stage === "approve") ? null : "It isn't waiting for you."),
+  merged: (t, e) => (t.stage !== "merge" ? "It hasn't been approved." : text(e.commit) ? null : "That isn't a commit."),
+  stopped: () => null,
+};
+
+/** Why `e` can't happen to this ticket now, in words, or null when it can. */
+export function refuses(t, e) {
+  const rule = Object.hasOwn(RULES, e?.type) ? RULES[e.type] : null;
+  if (!rule) return "That isn't something that happens to a ticket.";
+  if (!t && e.type !== "created") return "There's no such ticket.";
+  if (t?.stopped != null) return "The ticket was stopped.";
+  if (t?.merged) return "The ticket is merged.";
+  return rule(t, e, t?.parts.find((p) => p.n === e.n));
+}
+
+const setPart = (t, n, f) => ({ ...t, parts: t.parts.map((p) => (p.n === n ? { ...p, ...f(p) } : p)) });
+const newPart = (n, by, at) => (p) => ({ n, by, name: p.name, asked: p.asked, after: p.after ?? [], want: p.want ?? [], risk: p.risk ?? null, stage: "todo", since: at, round: 1, head: null });
+const addParts = (t, parts, by, at) => ({ ...t, parts: [...t.parts, ...parts.map((p, i) => newPart(t.parts.length + i + 1, by, at)(p))] });
+// Wrong again: another round, or, after the last, the person's.
+const wrong = (x, from, why) => (x.round >= ROUNDS ? { stage: "approve", stuck: true, from, why } : { stage: "todo", round: x.round + 1, from, why });
+const right = { from: null, why: null };
+
+// Once every check of a sub-ticket was tried: what failed goes back, the rest is read.
+function judged(t, p, at) {
+  if (p.stage !== "verify" || !p.want.every(settled(t, p))) return p;
+  const bad = failures(p);
+  return { ...p, since: at, ...(bad ? wrong(p, "verify", `${many(bad, "check")} failed`) : { stage: "review", ...right }) };
+}
+const withResult = (x, e) => ({ want: x.want.map((c) => (c.cmd === e.cmd ? { ...c, got: e.got, on: e.on, at: e.at, out: e.out ?? null, why: e.why ?? null } : c)) });
+
+const HAPPENS = {
+  spec: (t, e) => ({ ...t, spec: { what: e.what, out: e.out ?? [] }, specAt: e.at }),
+  plan: (t, e) => addParts({ ...t, hold: e.at, want: e.want, parts: [] }, e.parts, null, e.at),
+  started: (t) => ({ ...t, hold: null, started: true, okd: [...new Set([t, ...t.parts].flatMap((x) => x.want.map((c) => c.cmd)).filter(Boolean))] }),
+  added: (t, e) => addParts(t, e.parts, e.by ?? null, e.at),
+  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
+  tried: (t, e) => {
+    if (e.n != null) return setPart(t, e.n, (p) => withResult(p, e));
+    const next = { ...t, ...withResult(t, e) };
+    if (!next.want.every(settled(next, next))) return next;
+    const bad = failures(next);
+    return bad ? { ...next, why: `${many(bad, "check")} failed`, from: "verify", ...(t.round >= ROUNDS ? { stuck: true } : { round: t.round + 1 }) } : { ...next, ...right };
+  },
+  reviewed: (t, e) => setPart(t, e.n, (p) => ({ since: e.at, problems: e.problems, ...(e.problems.length ? wrong(p, "review", `${many(e.problems.length, "problem")} found`) : { stage: t.you === "each" || p.risk ? "approve" : "done", ...right }) })),
+  allowed: (t, e) => ({ ...t, okd: [...t.okd, e.cmd], no: t.no.filter((c) => c !== e.cmd) }),
+  refused: (t, e) => ({ ...t, no: [...t.no, e.cmd] }),
+  approved: (t, e) => (e.n == null ? { ...t, approved: e.at, stuck: false } : setPart(t, e.n, () => ({ stage: "done", since: e.at, stuck: false }))),
+  back: (t, e) => {
+    const why = { from: null, why: "You sent it back" };
+    if (e.n != null) return setPart(t, e.n, () => ({ stage: "todo", round: 1, stuck: false, since: e.at, words: e.text, ...why }));
+    if (t.hold != null) return { ...t, hold: null, specAt: null, said: [...t.said, e.text] };
+    return addParts({ ...t, approved: null, stuck: false, round: 1, ...why }, [{ name: "Make the change you asked for", asked: e.text }], "you", e.at);
+  },
+  merged: (t, e) => ({ ...t, merged: { at: e.at, commit: e.commit } }),
+  stopped: (t, e) => ({ ...t, stopped: e.at }),
+};
+
+// One agent makes the changes, so one sub-ticket is built at a time: what was sent back first, then in order. One waits
+// for those it comes after, and while a command of its checks waits for the person.
+function turn(t, at) {
+  if (!t.started || t.parts.some((p) => p.stage === "build")) return t;
+  const next = t.parts.filter((p) => p.stage === "todo" && p.after.every((n) => done(t, n)) && !newIn(t, p).length).sort((a, b) => Boolean(b.why) - Boolean(a.why) || a.n - b.n)[0];
+  return next ? setPart(t, next.n, () => ({ stage: "build", since: at })) : t;
+}
+
+function settle(t, at) {
+  const next = turn({ ...t, parts: t.parts.map((p) => judged(t, p, at)) }, at), stage = stageOf(next);
+  const open = [next, ...next.parts.filter((p) => !["approve", "done"].includes(p.stage))];
+  return { ...next, stage, since: stage === t.stage ? t.since : at, waiting: next.started ? [...new Set(open.flatMap((x) => newIn(next, x)))] : [] };
+}
+
+const born = (e) => ({ id: e.id, title: e.title, repo: e.repo, asked: e.asked, h: e.h, rev: e.rev, you: e.you, events: [], odd: [], spec: null, specAt: null, said: [], hold: null, started: false,
+  want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, stopped: null, ...right });
+
+/** A ticket after one more event. The caller asks refuses() first: what can't happen is kept in `odd` and changes nothing. */
+export function after(t, e) {
+  const events = [...(t?.events ?? []), e];
+  if (refuses(t, e)) return { ...t, events, odd: [...t.odd, e] };
+  return { ...settle(e.type === "created" ? born(e) : HAPPENS[e.type](t, e), e.at), events };
+}
+
+/** The ticket its events make. Throws when they don't start with one being created. */
+export function replay(events) {
+  if (!Array.isArray(events) || events[0]?.type !== "created") throw new Error("This isn't a ticket.");
+  return events.reduce(after, null);
+}
