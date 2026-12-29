@@ -148,7 +148,7 @@ export async function restore(name) {
 // Out of the trash for good: the file, its preview and its entry.
 export async function deleteForever(name) {
   const { index } = await readIndex(), preview = index.files[name]?.preview;
-  await exec("rm", ["-f", `${dir()}/.trash/${name}`, ...(preview ? [`${dir()}/${preview}`] : [])]);
+  await exec("rm", ["-f", `${dir()}/.trash/${name}`, `${dir()}/.seen/${name}.json`, ...(preview ? [`${dir()}/${preview}`] : [])]);
   await updateIndex((ix) => { const { [name]: _gone, ...files } = ix.files; return { ...ix, files }; });
 }
 export async function duplicate(name, copy, entry) {
