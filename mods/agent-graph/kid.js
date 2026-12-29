@@ -15,10 +15,11 @@ export const toneOf = (t, d) => { const tone = kidTone(d); return tone === "idle
 /** How it's going: [sign, words, tone]. A failure is said before anything else. */
 export function kidState(t, d, now, z = 1) {
   const bad = failures(d), { sub, shell } = d;
-  if (d.group) return [null, bad ? `${bad} failed step${bad > 1 ? "s" : ""}` : d.shellCard ? `oldest ${ago(d.oldest, now)}` : "", bad ? t.blocked : t.muted];
+  const mark = (writing) => (writing ? hollow(t, z).border_color(t.foreground).loop("opacity", BREATH) : hollow(t, z)); // a script writing
+  if (d.group) return [d.shellCard ? mark(shellWriting(d.lastOutput, now)) : null, bad ? `${bad} failed step${bad > 1 ? "s" : ""}` : d.shellCard ? `oldest ${ago(d.oldest, now)}` : "", bad ? t.blocked : t.muted];
   if (shell) {
-    const writing = shellWriting(shell.outputAt, now), wrote = shell.outputAt ? ago(shell.outputAt, now) : null;
-    return [writing ? hollow(t, z).border_color(t.foreground).loop("opacity", BREATH) : hollow(t, z), wrote ? (wrote === "now" ? "wrote just now" : `wrote ${wrote} ago`) : "no output", t.muted];
+    const wrote = shell.outputAt ? ago(shell.outputAt, now) : null;
+    return [mark(shellWriting(shell.outputAt, now)), wrote ? (wrote === "now" ? "wrote just now" : `wrote ${wrote} ago`) : "no output", t.muted];
   }
   if (!sub) return d.status === "blocked" ? [needsYou(t, STATE_WORD.blocked, z), "", t.blocked]
     : [d.status === "working" ? ring(t, z) : d.status === "done" ? tick(t, z) : null, d.agent ? STATE_WORD[d.status] : d.kind ?? "", t.muted];

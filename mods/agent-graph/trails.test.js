@@ -61,6 +61,13 @@ test("a script's row: its command, when it last wrote, a sign that breathes only
   expect(p.view.dock.id).toBe("t1#~shells#b1");
 });
 
+test("the scripts' group breathes while any in it writes", async () => {
+  for (const [at, breathes] of [[Date.now() - MIN, true], [null, false]]) {
+    const p = await openPanel([agent("t1", { shells: many((i) => shell(i, { outputAt: i === 1 ? at : null }), 4) })]);
+    expect(inside(drawn(p.view.root, "tr-t1#~shells")[0]).some((x) => x.calls.some(([k]) => k === "loop"))).toBe(breathes);
+  }
+});
+
 test("a wait is dotted, work is solid, and only what was seen: the transcript's stretches before that", async () => {
   const now = Date.now(), shared = { "agent-graph.trail": { t1: [["working", now - 30 * MIN], ["blocked", now - 12 * MIN]] } };
   const p = await openPanel([agent("t1", { status: "blocked", since: now - 12 * MIN, active: [[now - 50 * MIN, now - 45 * MIN]] })], { shared });
