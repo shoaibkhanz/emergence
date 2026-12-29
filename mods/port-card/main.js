@@ -201,7 +201,7 @@ export default class PortCard extends View {
     const shown = url.replace(/^http:\/\//, ""), text = web ? url : shown;
     return h_flex().h(30).flex_none().gap(10).items_center()
       .child(div().w(LABEL_W).flex_none().text_color(t.muted).child(label))
-      .child(div().id(`pc-${id}`).flex_1().min_w(0).truncate().font_family(MONO).text_size(12.5).text_color(t.foreground).tooltip(url).child(shown))
+      .child(div().id(`pc-${id}`).flex_1().min_w(0).truncate().font_family(MONO).text_size(12).text_color(t.foreground).tooltip(url).child(shown))
       .child(h_flex().id(`pc-copy-${id}`).h(26).px(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(11).text_color(t.muted)
         .hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip(`Copy ${text}`).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => this.copy(cx, text))
@@ -218,7 +218,7 @@ export default class PortCard extends View {
       .child(div().flex_1().min_w(0).text_color(t.foreground).child(value));
 
     // The command behind it: whole, up to three lines.
-    const command = div().id("pc-cmd").flex_none().max_h(54).overflow_hidden().line_height("18px").font_family(MONO).text_size(12.5)
+    const command = div().id("pc-cmd").flex_none().max_h(54).overflow_hidden().line_height("18px").font_family(MONO).text_size(12)
       .text_color(t.foreground).when(Boolean(this.args), (el) => el.tooltip(this.args)).child(shortArgs(this.args, s.command) || s.command);
 
     // Where you'd open it from. A server bound to one network address has no other address on this Mac.
@@ -254,7 +254,7 @@ export default class PortCard extends View {
     const facts = v_flex().flex_none().gap(8)
       .child(fact("Started by", owner))
       .when(Boolean(s.cwd), (el) => el.child(fact("Folder", div().id("pc-folder").whitespace_nowrap().overflow_hidden().text_ellipsis_start()
-        .font_family(MONO).text_size(12.5).tooltip(s.cwd).child(w.folderText || s.cwd))))
+        .font_family(MONO).text_size(12).tooltip(s.cwd).child(w.folderText || s.cwd))))
       .child(fact("Running for", div().id("pc-running").tooltip(`pid ${s.pid}`).child(age)))
       .child(fact("Using", using))
       .when(others.length > 0, (el) => el.child(fact("Also on", div().child(others.map((x) => `:${x}`).join("  ")))));
