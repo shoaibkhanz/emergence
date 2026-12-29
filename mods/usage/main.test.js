@@ -5,7 +5,7 @@ import { stand, initCx, colors, paintPath } from "../stand-ins.js";
 import { addDays } from "./lib.js";
 const { Background } = await import("gpui-kit"); // stand-ins.js provides it
 Object.assign(Background, { linear_gradient: () => 0, stop: () => 0 });
-const { default: Usage } = await import("./main.js");
+const { default: Usage } = await import("./main.js?drawn"); // its own copy: a read another test file left unanswered would hold this one up
 
 const HOUR = 3600000, tc = { edit: 5, read: 1, bash: 1, web: 0, agent: 0, other: 0 };
 const texts = (el) => typeof el === "string" ? [el] : (el?.calls ?? []).flatMap(([k, a]) => k === "child" ? texts(a) : k === "children" ? a.flatMap(texts) : []);

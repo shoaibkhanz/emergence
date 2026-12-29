@@ -20,7 +20,7 @@ export const INFO = {
     means: "What the tokens used in this period come to, sub-agents included, as each tool recorded it. A session that began earlier counts for what it used in the period.",
     formula: ["Tokens of each kind × the model's API price", "Per day = cost ÷ days in the period"],
     now: r.tiles.costKnown ? `${usd(r.tiles.cost)} ÷ ${r.tiles.days} = ${usd(r.tiles.cost / r.tiles.days)} a day` : null,
-    notes: [PAID, "Claude Code writes its total when a session ends, so one still running isn't in yet. That total is exact; which day it falls on is worked out from each reply's tokens. Codex records no cost, and OpenCode often none, so those add nothing."],
+    notes: [PAID, "Claude Code writes its exact total when a session ends, so one still running isn't in yet. Its split into days is worked out from each reply's tokens. Codex records no cost, and OpenCode often none, so those add nothing."],
   }),
   commits: (r) => ({
     title: "Agent commits",
