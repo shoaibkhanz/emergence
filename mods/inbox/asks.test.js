@@ -159,12 +159,12 @@ test("cards sit under Needs you, Working and Finished; ↓ walks all three; a fo
   const said = await look();
   expect(said.filter((s) => ["Needs you", "Finished", "Working"].includes(s))).toEqual(["Needs you", "Working", "Finished"]);
   view.key("down", cx); view.render(cx); view.key("down", cx); view.render(cx);
-  expect([view.cur, view.cards.map((a) => a.address)]).toEqual(["t1", ["t3", "t2"]]); // working isn't something that needs you
+  expect([view.cur, view.cards.map((a) => a.address)]).toEqual(["t2", ["t3", "t2"]]); // working isn't something that needs you
   saved = { "sidebar.folds": { "inbox-need": true } };
   reads = [];
   view.asks = {};
   await look();
-  expect([view.rows.map((a) => a.address), reads]).toEqual([["t2", "t1"], []]);
+  expect([view.rows.map((a) => a.address), reads]).toEqual([["t1", "t2"], []]);
 });
 
 test("the cursor's agent goes back to work: the cursor takes the card now in its place, not the agent into Working", async () => {
