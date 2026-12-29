@@ -35,7 +35,7 @@ export const SECTIONS = {
   },
   "side-chats": {
     has: {},
-    says: ["Side chats", "1", "↵ open", "Claude Code · shop", "Working"],
+    says: ["Side chats", "1", "↵ open", "About main", "Working"],
     clicks: ["side-chat-side-1"],
     shares: { "side-chats.want": 41 + 30 },
   },
