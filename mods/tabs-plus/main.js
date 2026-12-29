@@ -263,7 +263,7 @@ export default class Tabs extends View {
   welcome() {
     if (!window() || shared("welcome.shown")) return;
     setShared("welcome.shown", true);
-    openOverlay({ mod: "emergence-welcome", kind: "window", key: "emergence-welcome", width: 880, height: 0.85, props: { auto: true } });
+    openOverlay({ mod: "emergence-welcome", kind: "window", key: "emergence-welcome", width: 700, height: 0.85, props: { auto: true } });
   }
 
   toggle(id, key = false, tab = "prs") {
