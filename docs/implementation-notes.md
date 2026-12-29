@@ -402,7 +402,7 @@ thousands, memory in 1024s, as macOS does.
   there are 32 or more (a first scan: about 8 s for 8 GB of logs, was 27 s on one). `commits.py` reads each commit
   call and its result (subject, SHA, branch, folder, PRs: what isn't shown stays empty); `pin.py` then finds each full
   SHA with one `git log --all --reflog` per folder, and a re-parse keeps what it found. `repos.py` asks git each
-  folder's repo and keeps git's answers in `data/usage/repos.json`, so a session keeps its repo after its folder is
+  folder's repo (on the minute timer only folders it hasn't named, the rest every 15 min and on ↻) and keeps its answers in `data/usage/repos.json`, so a session keeps its repo after its folder is
   removed (a removed `<repo>/.claude/worktrees/<name>` is also matched to `<repo>` while that's still a repo). For a
   removed folder, `pin.py` expands short SHAs in its repo with one `git cat-file --batch-check` (never by subject: the
   repo may hold a rebased copy under the same one).
@@ -417,7 +417,8 @@ thousands, memory in 1024s, as macOS does.
   total; the panel says $19.9k, and said $35.4k with the forks' inherited totals in. The advisor's requests
   (`usage.iterations`) count in the tokens. A message copied to another session under that session's own id still
   counts in both (about 1% of the tokens).
-- `output.py` lists your commits (`git log`, no diffs), diffs only commits it hasn't counted before (`git show
+- `output.py` lists your commits (`git log` on every branch, no diffs; copies a rebase or an amend left on other
+  branches share their author time and subject, and count once, on the day the commit was written), diffs only commits it hasn't counted before (`git show
   --numstat`; a commit's counts never change, kept in `data/usage/commits.json` for the year's window), both with
   `-c safe.bareRepository=explicit` ("A repo's committed Git folder" below), then runs
   `gh pr list` or `glab mr list` and `git worktree list`.
@@ -470,7 +471,7 @@ compares its lines with the older ones in the same files, each file weighing as 
 
 A git call that fails or times out is never an answer: the piece is `pending` and asked again. Answers are kept in
 `data/usage/outcomes.json` by repo and commits, and dropped if main no longer holds the commit they were taken at. A
-first run takes about 2 minutes for a year of heavy use (it stops starting new pieces after 2, oldest first), then 7 s.
+first run takes about 2 minutes for a year of heavy use (it stops starting new pieces after 2, oldest first), then about 12 s.
 
 What it can't see: a bug fixed by adding lines, code moved to another file (counted as replaced), and changes made on
 a branch before it landed.
@@ -976,6 +977,12 @@ file opens or it closes).
 - **The picked commit's message** over its changes is one line (subject, short ID, Copy, Open, Compare, a chevron) until
   the chevron or the subject opens the body, author and branches; open or not is kept for every repo in shared
   `pr-review.log-message`. Beside the log (a window's three columns) it has its own column and is always open.
+- **The session that committed it**, under the author ("Committed in a Claude Code session, started 9 Dec 2026", with a
+  button to copy its ID). Usage's `blame.py` finds it, in a task of its own, once per commit: the session whose `git commit`
+  call recorded the commit's ID; else, as a rebase gives a commit a new one, the only one that committed the same subject
+  at about its author time (up to 15 minutes before; a call known to have made another commit is out), in this repo or a folder no longer known. "Committed in", not "written in": an agent can commit what someone else
+  wrote. Not found (a person's commit, or no record of it) says nothing. A commit newer than Usage's last read of the
+  logs says so, and is asked again after a minute or on Refresh. Not asked for a repo on another machine.
 - **How it reads Git** (`log-read.js`). Every command starts with `READ`, as Changes' do, then `--no-replace-objects`, so
   it shows what's stored, not what `git replace` puts in its place. (A grafts file still counts: no option turns it off.)
   - The log is `git log -z --topo-order --decorate=full` with one format (`LOG_FORMAT`: ID, parents, author, dates,
@@ -1093,7 +1100,7 @@ file opens or it closes).
 
 ## The System popup
 
-It has the Library's segmented tabs (CPU, Memory, Disk), a 15px headline with a `dim` caption and a 6px meter (`accent`,
+It has the Library's segmented tabs (CPU, Memory, Disk), a 15px headline with a `dim` caption and a 6px meter (`muted`,
 `working`, `blocked`), then "By agent" (32px rows: mark, branch, value; ≥ 1% CPU or ≥ 100 MB; click goes to the
 agent), "Everything else" (`dim`), and "Top processes" (8: name, a `:port` chip unless it's an agent's own, owner
 branch or —, value). Disk: free of total, then every worktree of the open terminals' repos by size (`du -sk`, one

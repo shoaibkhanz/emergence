@@ -61,7 +61,7 @@ export function radar(t, { size, labels, values, color }) {
   }
   const els = [layer(size, size, rings.build(), alpha(t.border, 1)), layer(size, size, dashed.build(), alpha(t.border, 0.8))];
   if (anyEdge) els.push(layer(size, size, wedges.build(), alpha(color, 0.22)), layer(size, size, edges.build(), color));
-  for (const f of [0.5, 1]) els.push(div().absolute().left(c + 4).top(c - r * f - 6).text_size(9).text_color(t.dim).child(`${f * 100}%`));
+  for (const f of [0.5, 1]) els.push(div().absolute().left(c + 4).top(c - r * f - 6).text_size(10).text_color(t.dim).child(`${f * 100}%`));
   values.forEach((v, i) => {
     if (v != null) { const [x, y] = P(i, v); els.push(div().absolute().left(x - 3).top(y - 3).size(6).rounded_full().bg(color)); }
     const [lx, ly] = radarPoint(i, n, 1, c, c, r + 14);

@@ -264,6 +264,15 @@ class ScanTest(unittest.TestCase):
             for rec in e["r"]:
                 self.assertEqual("commitLog" in rec, k != "/gone/ghost.jsonl", k)
 
+    def test_a_copy_read_again_beats_an_old_one_just_as_full(self):  # a project folder that moved: the old path's record stays
+        old = {"h": "claude", "id": "a", "start": 1, "req": 3, "tok": 5, "sub": False, "commits": 1}
+        new = {**old, "commitLog": [{"t": 2}]}
+        for cache in ({"/old": {"st": None, "r": [old]}, "/new": {"st": [1, 2], "r": [new]}},
+                      {"/new": {"st": [1, 2], "r": [new]}, "/old": {"st": None, "r": [old]}}):
+            self.assertIs(scan.sessions(cache)[0]["claude", "a"], new)
+        fuller = {**old, "req": 4}
+        self.assertIs(scan.sessions({"/old": {"st": None, "r": [fuller]}, "/new": {"st": [1, 2], "r": [new]}})[0]["claude", "a"], fuller)
+
     def test_v7_session_kept_when_its_reparse_fails(self):  # I4
         path, _ = self.v7_cache()
         with mock.patch.object(scan, "parse_claude", side_effect=RuntimeError("boom")), mock.patch("sys.stderr"):
@@ -907,6 +916,28 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(kept2, kept)
         self.assertFalse(any("show" in call.args[0] for call in run.call_args_list))  # nothing diffed the second time
 
+    def test_a_subject_in_any_shape_loses_no_commit(self):
+        g = lambda *a, **kw: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, **kw)
+        g("-c", "i18n.commitEncoding=ISO-8859-1", "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", "-", input="caf\u00e9 one\rtwo\n".encode("latin-1"))
+        g("config", "i18n.logOutputEncoding", "ISO-8859-1")
+        self.assertEqual(len(output.commit_counts(self.repo, "me@example.com", SINCE, {})[0]), 3)
+        with mock.patch.object(output, "run", wraps=output.run) as run:  # a signature's lines come before its commit's
+            output.commit_counts(self.repo, "me@example.com", SINCE, {})
+        self.assertIn("--no-show-signature", run.call_args_list[0].args[0])
+
+    def test_a_rebased_copy_on_another_branch_is_the_same_commit(self):
+        g = lambda *a, **env: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, env={**os.environ, **env})
+        day = 86400
+        g("checkout", "-qb", "side", "HEAD~1")
+        with open(os.path.join(self.repo, "c.txt"), "w") as f: f.write("1\n2\n3\n4\n")
+        g("add", "."); g("commit", "-qm", "three", GIT_AUTHOR_DATE=f"@{T - day} +0000", GIT_COMMITTER_DATE=f"@{T - day} +0000")
+        g("branch", "before-the-rebase"); g("rebase", "-q", "-")
+        self.assertNotEqual(*(subprocess.run(["git", "rev-parse", b], cwd=self.repo, capture_output=True).stdout for b in ("side", "before-the-rebase")))
+        commits, kept = output.commit_counts(self.repo, "me@example.com", SINCE, {})
+        self.assertEqual(sorted(c["add"] for c in commits), [2, 3, 4])
+        self.assertIn((T - day) * 1000, [c["t"] for c in commits])  # the day it was written, not the day it was rebased
+        self.assertEqual(len(kept), 3)
+
 
 class GitSettingsTest(unittest.TestCase):
     def test_git_here_starts_no_background_maintenance_and_reads_no_outside_config(self):
@@ -930,7 +961,7 @@ class CommittedGitFolderTest(unittest.TestCase):
     def test_output_counts_lines_without_running_its_programs(self) -> None:
         def read(kit: str) -> None:  # a commit the list named, whose contents aren't there
             real = output.run
-            listed = lambda args, cwd: f"{ABSENT} 1700000000\n" if "log" in args else real(args, cwd)
+            listed = lambda args, cwd: f"{ABSENT} 1700000000 one\n" if "log" in args else real(args, cwd)
             with mock.patch.object(output, "run", listed):
                 output.commit_counts(kit, "me@example.com", SINCE, {})
         self.assertEqual(programs_run(read, True), {"ran": ["show"], "refused": []})
@@ -1225,6 +1256,16 @@ class RepoMemoryTest(unittest.TestCase):
     def test_live_beats_a_changed_memory(self):  # a moved repo: the dead path is never kept over git's answer
         got, learned = repos.resolve({self.repo}, {self.repo: "/old/place"})
         self.assertEqual((got, learned), ({self.repo: self.repo}, {self.repo: self.repo}))
+
+    def test_quick_asks_git_only_about_folders_it_has_not_named(self):  # the minute refresh
+        new, gone = os.path.join(self.home, "new"), os.path.join(self.home, "gone")
+        git_repo(new)
+        known = {self.repo: "/said/before", gone: "/r"}
+        with mock.patch.object(repos, "repo_of", wraps=repos.repo_of) as asked:
+            got, learned = repos.resolve([self.repo, new, gone], known, quick=True)
+        self.assertNotIn(self.repo, [c.args[0] for c in asked.call_args_list])
+        self.assertEqual(got, {self.repo: "/said/before", new: new, gone: "/r"})
+        self.assertEqual(learned, {**known, new: new})
 
     def test_not_a_repo_is_not_remembered(self):  # so a later `git init` is picked up
         plain = os.path.join(self.home, "plain")

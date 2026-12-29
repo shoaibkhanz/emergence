@@ -25,7 +25,7 @@ export const harnesses = {
     const bars = div().relative().w(W).h(H)
       // smooth curves (the person's pick over straight segments); hovering shows each day's values
       .children(areas(t, { w: W, h: H, buckets: src.buckets, field, order: present, colors, max }))
-      .children([1, 0.5].map((f) => div().absolute().right(0).top(H - f * (H - 2) - 15).text_size(10).text_color(t.dim).child(fmt(max * f))))
+      .children([1, 0.5].map((f) => div().absolute().right(0).top(H - f * (H - 2) - 16).px(3).rounded(3).bg(alpha(t.surface, 0.75)).text_size(10).text_color(t.muted).child(fmt(max * f))))
       .when(hi >= 0, (el) => el.child(div().absolute().left(X(hi)).top(0).w(1).h(H).bg(alpha(t.foreground, 0.3))).children(dots))
       .children(src.buckets.map((b, i) => {
         const at = [b.t, src.step === DAY ? b.t : Math.min(addDays(b.t, 6), this.last)], x0 = Math.max(0, X(i) - half);

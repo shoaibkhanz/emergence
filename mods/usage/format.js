@@ -26,7 +26,8 @@ export const parse = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim(
 export const LEVEL = [0, 0.3, 0.5, 0.75, 1];
 // Token kinds (ColorBrewer Set2: apart from the harness hues): what an agent's spend is made of.
 export const MIX = [["tin", "Fresh input", "#8da0cb"], ["tcw", "Cache write", "#fc8d62"], ["tcr", "Cache read", "#66c2a5"], ["tout", "Output", "#e78ac3"]];
-export const usd = (x) => (x == null ? "–" : x >= 100 ? `$${Math.round(x)}` : `$${x.toFixed(2)}`);
+export const thousands = (x) => String(Math.round(x)).replace(/\B(?=(\d{3})+$)/g, ","); // 8202 -> "8,202"
+export const usd = (x) => (x == null ? "–" : `$${x >= 100 ? thousands(x) : x.toFixed(2)}`);
 export const num = (x) => (x == null ? "–" : x >= 10 || Number.isInteger(x) ? String(Math.round(x)) : x.toFixed(1));
-export const mins = (m) => (m < 1 ? "<1m" : m < 60 ? `${Math.round(m)}m` : `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, "0")}m`);
+export const mins = (m) => { const n = Math.round(m); return m < 1 ? "<1m" : n < 60 ? `${n}m` : `${Math.floor(n / 60)}h ${String(n % 60).padStart(2, "0")}m`; };
 export const hh = (h) => `${String(h % 24).padStart(2, "0")}:00`;

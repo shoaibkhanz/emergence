@@ -12,7 +12,7 @@ const ANSWER = { harness: "claude", model: "m", used: 182000, point: 367000, win
 function drawn(answer, commands = []) {
   const opened = [];
   stand.herdr = { theme: () => colors, shared: (key) => (key === "status.system" ? false : undefined), focused: () => ({ terminal: "t1" }),
-    spaces: () => [], agents: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
+    spaces: () => [], agents: () => [], terminals: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
     openOverlay: (o) => opened.push(o), nextCommand: () => (commands.length ? Promise.resolve(commands.shift()) : new Promise(() => {})) };
   const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
   bar.ctx = { term: "t1", answer };
@@ -35,7 +35,7 @@ test("the meter's dots: lit in the level's ink, empty ones in the input colour, 
   const t = { ...Object.fromEntries(["chrome", "hover", "dim", "foreground", "working", "blocked"].map((k) => [k, "#808080"])),
     muted: "#lit", input: "#input", border: "#border" };
   stand.herdr = { theme: () => t, shared: (key) => (key === "status.system" ? false : undefined), focused: () => ({ terminal: "t1" }),
-    spaces: () => [], agents: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
+    spaces: () => [], agents: () => [], terminals: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
     nextCommand: () => new Promise(() => {}) };
   const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
   bar.ctx = { term: "t1", answer: { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s" } };
@@ -99,7 +99,7 @@ test("Claude Code's popup says which setting in which file set it, and has no Co
 test("memory and disk draw their icon and 16 dots each, with no figures; CPU keeps its figure", () => {
   const t = new Proxy({ muted: "#lit", input: "#input" }, { get: (o, k) => o[k] ?? "#808080" });
   stand.herdr = { theme: () => t, shared: () => undefined, focused: () => ({ terminal: "t1" }), home: () => "/h",
-    spaces: () => [], agents: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
+    spaces: () => [], agents: () => [], terminals: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
     nextCommand: () => new Promise(() => {}) };
   const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
   bar.cpus = [32];
@@ -115,7 +115,7 @@ test("memory and disk draw their icon and 16 dots each, with no figures; CPU kee
 });
 
 test("CPU goes blank when iostat stops answering, rather than staying at its last figure", async () => {
-  stand.herdr = { theme: () => colors, shared: () => undefined, focused: () => null, home: () => "/h", spaces: () => [], agents: () => [],
+  stand.herdr = { theme: () => colors, shared: () => undefined, focused: () => null, home: () => "/h", spaces: () => [], agents: () => [], terminals: () => [],
     exec: () => Promise.resolve({ code: 1 }), nextCommand: () => new Promise(() => {}) };
   const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
   await new Promise((ok) => setTimeout(ok, 1));
@@ -127,4 +127,20 @@ test("CPU goes blank when iostat stops answering, rather than staying at its las
 test("the bar's items show no hover text", () => {
   drawn(ANSWER);
   expect(stand.tips).toEqual([]);
+});
+
+test("the agent count: one agent is \"1 agent\", and blocked sub-agents need you too, as in the Inbox", () => {
+  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) };
+  const says = (agents, subs) => {
+    stand.herdr = { theme: () => colors, shared: () => false, focused: () => null, spaces: () => [], agents: () => agents, terminals: () => subs,
+      keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }), nextCommand: () => new Promise(() => {}) };
+    const bar = new Bar(cx);
+    stand.said = [];
+    bar.render(cx);
+    return stand.said.filter((s) => /agent|need/.test(s));
+  };
+  const agent = (address, status) => ({ address, status }), sub = { address: "s", state: "live", parent: "a", report: true, status: "blocked" };
+  expect(says([agent("a", "working")], [])).toEqual(["1 agent"]);
+  expect(says([agent("a", "blocked"), agent("b", "idle")], [])).toEqual(["2 agents", "· 1 needs you"]);
+  expect(says([agent("a", "blocked"), agent("b", "idle")], [sub])).toEqual(["3 agents", "· 2 need you"]);
 });

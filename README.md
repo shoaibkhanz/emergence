@@ -82,7 +82,7 @@ with a button to turn it on). Nothing goes online. **Settings › Welcome** open
 
 ![Agents panel](docs/images/agents.png)
 
-Every agent in one tree: repo → worktree (with its PR) → agent → sub-agents. Red is blocked, amber working, green done.
+Every agent in one tree: repo → worktree (with its PR) → agent → sub-agents. Red needs you, amber is working, green finished.
 
 - Cards show tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at API prices). A worktree totals everything under
   it, and ✎ counts the files a sub-agent edited.
@@ -92,8 +92,8 @@ Every agent in one tree: repo → worktree (with its PR) → agent → sub-agent
   wrote (it blinks while it's writing), and which sub-agent started it. Click one for its whole command and the end
   of its output (for Codex, which keeps no output file, the last output Codex read); ↵ there goes to the agent, which
   can stop it.
-- **Active | All** (`A`) filters, and **Graph | List** switches the view. The list adds each agent's context
-  (`69%` to compacting).
+- **Active | All** (`A`) filters, and **Graph | List** switches the view. The panel opens on the list when it's too
+  narrow to read the graph, until you pick one yourself. The list adds each agent's context (`69%` to compacting).
 - Click an agent to jump to it, or a PR to review it.
 
 ![The Agents list: each agent row shows a small context meter and the percentage to compacting](docs/images/agents-list.png)
@@ -187,8 +187,8 @@ the top switches worktree and says who's working in each.
 - Labels mark branches, tags, open pull requests, the pull request a commit was merged as (GitHub only), and "Not pushed". A small
   robot marks commits an agent co-authored.
 - Filter by **Branch**, **Author** (or **With an agent**), **Date** and **Path**, or type text or a commit ID and **Go to** it.
-- Pick a commit for its changes, under the first line of its message (the chevron opens the rest, with its authors and
-  branches), with a **Conflicts** view for a hand-fixed merge. Copy
+- Pick a commit for its changes, under the first line of its message (the chevron opens the rest, with its authors, the
+  agent session that committed it and its branches), with a **Conflicts** view for a hand-fixed merge. Copy
   its ID, open it on GitHub or GitLab, or compare it with your files. In a wide panel (usually **Full size**), the picked
   file gets its own column.
 - Its own window (⤢) lists each worktree and branch, how far behind the default branch it is, and which would conflict.

@@ -31,18 +31,19 @@ let scanned = 0, outputAt = 0; // when the last scan (started or) finished, and 
 let inflight = null; // the scan running now, shared: a copy opened meanwhile waits for it rather than starting its own
 const SLOW_MS = 5000; // a scan running past this says why (a first scan reads every session on the machine)
 
-// One scan for every copy: the sessions (scan.py), then git and gh for Output (output.py, at most every 15 min on the
-// minute timer since gh shares your GitHub budget with your agents). `sessions` resolves as soon as they're read, so
+// One scan for every copy: the sessions (scan.py), then git and gh for Output (output.py). On the minute timer, Output and
+// asking git again which repo each folder is in wait 15 min: gh shares your GitHub budget with your agents. `sessions` resolves as soon as they're read, so
 // the panel draws them while Output is still reading.
 function startScan(quick) {
   scanned = Date.now();
+  const light = quick && Date.now() - outputAt <= 15 * 60000;
   const sessions = (async () => {
-    const r = await exec("python3", [`${appHome()}/mods/usage/scan.py`], { timeout: 600000 });
+    const r = await exec("python3", [`${appHome()}/mods/usage/scan.py`, ...(light ? ["--quick"] : [])], { timeout: 600000 });
     if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `scan.py exited ${r.code}`);
     data = JSON.parse(r.stdout);
   })();
   const done = sessions.then(async () => {
-    if (quick && Date.now() - outputAt <= 15 * 60000) return;
+    if (light) return;
     // Your commits, PRs and worktrees in the repos the sessions name, for the last year.
     const repos = [...new Set(data.sessions.map((s) => s.repo).filter(Boolean))];
     const o = await exec("python3", [`${appHome()}/mods/usage/output.py`, String(addDays(Date.now(), -365)), ...repos], { timeout: 180000 });
@@ -71,6 +72,8 @@ export default class Usage extends View {
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
       this.kb = holder({ id: "usage", panel: true, handle: this.handle, shown: () => this.shown() }, cx);
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
+      // A hidden panel isn't drawn, so render can't see that it was: without this, only its first showing rescans.
+      cx.timer.every(500, () => { if (!this.shown()) this.wasShown = false; });
     }
     // Every minute while it shows: a rescan reads only the logs that changed (about 1.5 s); Output's git and gh every 15.
     cx.timer.every(60000, (cx) => { if (this.shown() && Date.now() - scanned > 50000) this.scan(cx, true); });
@@ -281,10 +284,11 @@ export default class Usage extends View {
     const on = new Set(present.filter((h) => !this.off.has(h)));
     // Weekday labels 31 + 14 per week must fit inside the body and card padding.
     const weeks = Math.max(8, Math.min(53, Math.floor((this.width - 32 - 28 - 31 - 12) / 14)));
-    const key = `${data.scanned_at}|${p.from}|${p.to === now ? startOfDay(now) : p.to}|${[...on]}|${this.same}|${this.kind}|${weeks}|${this.metric}|${this.selV}|${this.skillBy}`;
+    const key = `${data.scanned_at}|${p.from}|${p.to === now ? startOfDay(now) : p.to}|${[...on]}|${this.same}|${this.kind}|${weeks}|${this.metric}|${this.selV}|${this.skillBy}|${this.tab === "skills"}`;
     // The sums run after this frame: Herdr interrupts a render after ~100 ms, and a heavy year of sessions takes
     // longer than that (async work has no limit). Until they land, the last ones show. r0 and o0 are the whole
-    // period, for the chart something was picked on; r and o are what's picked (the same, with nothing picked).
+    // period, for the chart something was picked on; r and o are what's picked (the same, with nothing picked). Skills
+    // costs more than all the rest over a year, so only its own tab asks for it.
     if (this.memoKey !== key || this.memoOut !== output || this.memoPieces !== work.pieces || this.memoCi !== checks.pieces) {
       this.memoKey = key;
       const was = (this.memoPieces = work.pieces), ci = (this.memoCi = checks.pieces);
@@ -296,12 +300,12 @@ export default class Usage extends View {
         const r0 = summarize(sessions, { ...base, from: p.from, to: p.to }), r = sel ? summarize(sessions, { ...base, ...win, keep }) : r0;
         const o0 = out && outputOf(out, { from: p.from, to: p.to, step: r0.step }), o = sel ? out && outputOf(out, { from: win.from, to: win.to, step: r.step, keep }) : o0;
         const slots = sel?.kind === "slots";
-        const sk = skillsOf(sessions, { from: win.from, to: win.to, harnesses: on, by: this.skillBy ?? "skill" });
+        const sk = this.tab === "skills" && skillsOf(sessions, { from: win.from, to: win.to, harnesses: on, by: this.skillBy ?? "skill" });
         this.memo = { r0, r, o0, o, sk, cells: heat(sessions.filter((s) => on.has(s.h)), { weeks, metric: this.metric, ...(slots ? { keep } : {}) }) };
         cx.notify();
       });
     }
-    if (!this.memo) return root.child(v_flex().flex_1().items_center().justify_center().text_size(12).text_color(t.dim).child("Adding up…"));
+    if (!this.memo || (this.tab === "skills" && !this.memo.sk)) return root.child(v_flex().flex_1().items_center().justify_center().text_size(12).text_color(t.dim).child("Adding up…"));
     const { r0, r, o0, o, sk, cells } = this.memo, shown = present.filter((h) => on.has(h));
     const empty = div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${p.label} for the harnesses shown.`);
     const busy = (x) => x.tiles.sessions || x.tiles.tokens; // or only sessions begun before it were at work

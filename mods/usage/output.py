@@ -24,7 +24,7 @@ SAFE_GIT = ["git", "-c", "safe.bareRepository=explicit"]
 
 def run(args, cwd):
     try:
-        r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=60)
+        r = subprocess.run(args, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -33,6 +33,7 @@ def run(args, cwd):
 # A commit's line counts never change, so each is worked out once (`git show --numstat`, the slow part of a big repo's
 # year) and kept in <app>/data/usage/commits.json; later runs list commits cheaply and diff only new ones.
 COUNTS_VERSION = 1
+HASH = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 BATCH = 200  # commits per `git show`, well under any argv limit
 
 
@@ -76,9 +77,16 @@ def numstat(text):
 
 def commit_counts(repo, email, since, known):
     """Your commits since `since` (ms) with their line counts: listed without diffs, and only commits missing from
-    `known` ({hash: [add, del]}) diffed. -> (commits, the counts of every commit listed: what's worth keeping)."""
-    log = run([*SAFE_GIT, "log", "--all", "--no-merges", f"--author={email}", f"--since=@{since // 1000}", "--format=%H %ct"], repo)
-    listed = [line.split() for line in log.splitlines() if line.count(" ") == 1]
+    `known` ({hash: [add, del]}) diffed. A commit's rebased or amended copies on other branches keep its author time and
+    subject: they're one commit, made at that time, with its newest copy's lines.
+    -> (commits, the counts of every commit listed: what's worth keeping)."""
+    log = run([*SAFE_GIT, "log", "--all", "--no-merges", "--no-show-signature", "--encoding=UTF-8", f"--author={email}", f"--since=@{since // 1000}", "--format=%H %at %s"], repo)
+    newest = {}  # {"<author time> <subject>": hash}; git lists the newest first
+    for line in log.split("\n"):
+        h, _, made = line.partition(" ")
+        if HASH.fullmatch(h):  # anything else is the rest of a subject with a line end in it
+            newest.setdefault(made, h)
+    listed = [(h, made.split(" ", 1)[0]) for made, h in newest.items()]
     missing = [h for h, _ in listed if h not in known]
     new = {}
     for i in range(0, len(missing), BATCH):

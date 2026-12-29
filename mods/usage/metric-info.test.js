@@ -27,3 +27,7 @@ test("Where the tokens go: the four kinds are the whole total", () => {
   const { tin, tcw, tcr, tout } = r.mix;
   expect(tin + tcw + tcr + tout).toBe(r.tiles.tokens);
 });
+
+test("usd: cents under $100, whole dollars above, in thousands", () => {
+  expect([null, 0, 9.5, 99.994, 100, 999.4, 8202, 1234567].map(usd)).toEqual(["–", "$0.00", "$9.50", "$99.99", "$100", "$999", "$8,202", "$1,234,567"]);
+});

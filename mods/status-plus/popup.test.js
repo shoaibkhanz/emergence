@@ -81,3 +81,11 @@ test("the Context window's ⓘ: i and Esc, the same way; nothing to explain when
     expect(closed).toEqual(answer ? [] : ["o1"]);
   }
 });
+
+test("a healthy figure's bar is grey, never the orange kept for what wants you", async () => {
+  const { popup, cx } = await open("cpu");
+  stand.herdr.theme = () => new Proxy({}, { get: (_t, k) => `#${String(k)}` });
+  const all = (el) => [el, ...(el?.calls ?? []).flatMap(([k, ...a]) => (k === "child" ? a : k === "children" ? a[0] : [])).filter((x) => x?.calls).flatMap(all)];
+  const fill = all(popup.render(cx)).find((el) => el.calls.some(([k, v]) => k === "w" && /%$/.test(v)));
+  expect(fill.calls.find(([k]) => k === "bg")[1]).toBe("#muted"); // 46% of the CPU
+});

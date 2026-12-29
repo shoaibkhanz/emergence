@@ -3,11 +3,10 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
-import { subState, metricLine, ctxFigure, CTX_COLS, shellLine, shellsLine, shellWriting } from "./lib.js";
+import { STATE_WORD, subState, metricLine, ctxFigure, CTX_COLS, shellLine, shellsLine, shellWriting } from "./lib.js";
 import { ctxDots } from "./ctx-dots.js";
 
 const MAX_FILES = 8; // a selected sub-agent's edited files listed under its row
-const WORD = { blocked: "Blocked", done: "Done", working: "Working", idle: "Idle" };
 const ICON = (f) => `mods/agent-graph/${f}.svg`;
 const ESTIMATE = "≈ its tokens at API prices; not a bill on a subscription";
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
@@ -38,7 +37,7 @@ export function list(t, tree) {
       .when(!a.history && !shell, (el) => el.child(sub // what it's doing now shares the row with its title
         ? div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(subState(sub, this.now))
         : div().flex_none().text_size(11).text_color(loud ? t.blocked : t.dim).when(loud, (el) => el.font_semibold())
-          .child(a.agent ? WORD[a.status] : a.kind)))
+          .child(a.agent ? STATE_WORD[a.status] : a.kind)))
       .when(!!fig, (el) => el.child(h_flex().id(`lc-${a.id}`).flex_none().gap(6).items_center().child(ctxDots(t, fig, CTX_COLS))
         .child(div().text_size(11).text_color({ warn: t.working, crit: t.blocked }[fig.level] ?? t.dim).child(fig.short))))
       .when(!!sub?.edited.length, (el) => el.child(dim(`✎ ${sub.edited.length}`)))

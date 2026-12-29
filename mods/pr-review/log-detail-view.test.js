@@ -335,3 +335,69 @@ test("the branches that have the commit are read again after a look that finds n
   await later(6000);
   expect(detail()).toEqual(expect.arrayContaining(["On main,", "new"]));
 });
+
+// Usage's blame.py, beside the log's own Git: w.blame is what it answers.
+const asked = () => w.runs.filter(({ args }) => args.some((arg) => String(arg).endsWith("usage/blame.py"))).map(({ args }) => JSON.parse(args.at(-1)));
+const withBlame = (blame, more = {}) => open({}, { ...more, exec: async (args, options, program) => {
+  if (program !== "python3") return logExec(args, options, program);
+  const got = typeof blame === "function" ? await blame() : blame;
+  return typeof got === "string" ? { code: 1, stdout: "", stderr: got } : { code: 0, stdout: JSON.stringify(got), stderr: "" };
+} });
+const session = () => { const el = byId(draw(), "log-session"); return el && words(el).join(""); };
+
+test("the session that committed it is named, asked once a commit, and its ID can be copied", async () => {
+  await withBlame({ h: "claude", id: "abc-123", start: Date.parse("2026-11-30T09:00:00Z") });
+  expect(asked()).toEqual([]); // only for a commit a person picked
+  await click(ID(2));
+  expect([asked(), session()]).toEqual([[{ repo: "/r/shop", oid: ID(2) }], expect.stringMatching(/^Committed in a Claude Code session, started .*30/)]);
+  await press("log-session-copy");
+  expect(copied).toEqual(["abc-123"]);
+  await click(ID(3)); await click(ID(2));
+  expect(asked().map(({ oid }) => oid)).toEqual([ID(2), ID(3)]);
+});
+
+test("a commit no session is known for says nothing, one Usage hasn't read yet says so, and a failed lookup is no error", async () => {
+  await withBlame({});
+  await click(ID(2));
+  expect(session()).toBeUndefined();
+  await withBlame({ unread: true });
+  await click(ID(2));
+  expect(session()).toBe("Usage hasn't read the latest sessions yet, so this commit's isn't known");
+  await withBlame("no python3");
+  await click(ID(2));
+  expect([session(), detail().includes("Subject line")]).toEqual([undefined, true]);
+});
+
+test("a commit Usage hasn't read yet is asked about again once a minute, and on Refresh, until it's known", async () => {
+  let got = { unread: true };
+  await withBlame(() => got);
+  await click(ID(2));
+  await later(30000);
+  expect(asked()).toHaveLength(1);
+  await later(31000);
+  expect([asked().length, session()]).toEqual([2, expect.stringMatching(/^Usage hasn't/)]);
+  got = { h: "codex", id: "x", start: Date.parse(AT) };
+  view.refreshLog(cx); await show();
+  expect([asked().length, session()]).toEqual([3, expect.stringMatching(/^Committed in a Codex session/)]);
+  await later(61000);
+  expect(asked()).toHaveLength(3);
+});
+
+test("a slow lookup holds up nothing, and its answer is that commit's only", async () => {
+  let answer;
+  await withBlame(() => new Promise((r) => { answer ??= r; }));
+  await click(ID(2));
+  expect([detail().includes("a.js"), session()]).toEqual([true, undefined]);
+  await click(ID(3));
+  answer({ h: "omp", id: "x", start: Date.parse(AT) });
+  await show();
+  expect(session()).toBeUndefined();
+  await click(ID(2));
+  expect(session()).toMatch(/^Committed in an omp session/);
+});
+
+test("a repo on another machine isn't asked about: its sessions aren't on this Mac", async () => {
+  await withBlame({ h: "pi", id: "x", start: 0 }, { space: "far" });
+  await click(ID(2));
+  expect([detail().includes("Subject line"), asked(), session()]).toEqual([true, [], undefined]);
+});

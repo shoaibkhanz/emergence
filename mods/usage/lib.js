@@ -234,7 +234,7 @@ export function summarize(all, { from, to, harnesses, sameRepos = false, kind = 
   // When work starts: weekday x hour.
   const punch = Array.from({ length: 7 }, () => Array(24).fill(0));
   for (const s of top) punch[weekday(s.start)][new Date(s.start).getHours()]++;
-  const rhythm = rhythmOf(top, from, to);
+  const rhythm = rhythmOf(top, from, to, keep);
 
   // Comparison per harness x main model (3+ runs), optionally for one kind of work. Same repos: only repos
   // two or more harnesses worked in, so a harness isn't judged on easier work than another.
@@ -306,13 +306,19 @@ export const mixOf = (ss) => ({ tin: sum(ss, (s) => s.tin), tcw: sum(ss, (s) => 
 // Session lengths, the weekly shape, and how many agents ran at once.
 // ponytail: a run counts as at most 8h, because a resumed session's start-to-end spans the days in between.
 export const LENGTHS = [[5, "<5m"], [15, "5–15m"], [30, "15–30m"], [60, "30m–1h"], [120, "1–2h"], [240, "2–4h"], [Infinity, "4h+"]];
-export function rhythmOf(top, from = null, to = null) {
-  const mins = top.map((s) => Math.min(480, Math.max(0, (s.end - s.start) / 60000))); // resumed runs span days: 8h at most
+export const LONGEST = 480; // minutes
+export function rhythmOf(top, from = null, to = null, keep = () => true) {
+  const mins = top.map((s) => Math.min(LONGEST, Math.max(0, (s.end - s.start) / 60000)));
   const lengths = LENGTHS.map(([max], i) => mins.filter((m) => m < max && (i === 0 || m >= LENGTHS[i - 1][0])).length);
-  const events = top.flatMap((s) => [[s.start, 1], [Math.min(s.end, s.start + 8 * 3600000), -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const peak = new Map();
-  let cur = 0;
-  for (const [t, d] of events) { cur += d; if (d > 0) peak.set(dayKey(t), Math.max(peak.get(dayKey(t)) ?? 0, cur)); }
+  // a run that ends as it starts still ran: 1 ms, so its end sorts after its start
+  const events = top.flatMap((s) => [[s.start, 1], [Math.min(Math.max(s.end, s.start + 1), s.start + LONGEST * 60000), -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const peak = new Map(), open = (t, n) => { if ((to == null || t < to) && keep(t)) peak.set(dayKey(t), Math.max(peak.get(dayKey(t)) ?? 0, n)); };
+  let cur = 0, last = 0;
+  for (const [t, d] of events) {
+    if (cur) for (let m = addDays(last - 1, 1); m < t; m = addDays(m, 1)) open(m, cur); // still going past midnight
+    cur += d; last = t;
+    if (d > 0) open(t, cur);
+  }
   const peaks = [...peak.values()];
   const weekdays = Array(7).fill(0);
   for (const s of top) weekdays[weekday(s.start)]++;
@@ -321,7 +327,7 @@ export function rhythmOf(top, from = null, to = null) {
   if (from != null) for (let t = startOfDay(from); t < to; t = startOfDay(t + DAY + 3600000)) daily.push({ t, n: peak.get(dayKey(t)) ?? 0 });
   return {
     lengths, medianMin: median(mins), longestMin: mins.length ? Math.max(...mins) : 0,
-    perDay: peak.size ? top.length / peak.size : 0, weekdays, weekend: top.length ? (weekdays[5] + weekdays[6]) / top.length : 0,
+    perDay: top.length ? top.length / new Set(top.map((s) => dayKey(s.start))).size : 0, weekdays, weekend: top.length ? (weekdays[5] + weekdays[6]) / top.length : 0,
     peakParallel: peaks.length ? Math.max(...peaks) : 0, typicalParallel: median(peaks) ?? 0, daily,
   };
 }

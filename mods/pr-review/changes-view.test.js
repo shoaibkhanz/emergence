@@ -325,7 +325,7 @@ describe("the worktree picker", () => {
     await click("changes-worktree");
     expect(rows()).toEqual([["✓", "shop", "main"], ["", "tax", "feat/tax", "Working"], ["", "shop-2", "detached", "Needs you"]]);
     put(["/r/shop", "done"]);
-    expect(rows()[0]).toEqual(["✓", "shop", "main", "Done"]);
+    expect(rows()[0]).toEqual(["✓", "shop", "main", "Finished"]);
     expect([await key("up"), await key("enter")]).toEqual([true, true]); // up from the first: the last
     expect([c().cur.id, c().picking, ran("status").at(-1).cwd]).toEqual([{ repo: "/r/shop-2", machine: null }, false, "/r/shop-2"]);
     await click("changes-worktree");

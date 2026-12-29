@@ -199,19 +199,20 @@ export const railView = {
 
   // A PR in the list says what it compares: its branch → the one it merges into (set by the PR, not by the picks above).
   // Line 2 keeps "→ base" whole: the PR's own branch shortens first. Counts are in the PR's header once open. Before its
-  // age, the mark of the most urgent agent on its branch here (state), in words in the tooltip.
+  // age, the mark of the most urgent agent on its branch here (state), in words in the tooltip: after the bot icon, as the
+  // mark alone, a spinner or a check, reads as the PR's CI.
   prRow(t, p, state) {
     return v_flex().flex_1().min_w(0).gap(4)
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().child(shown(p.title)))
         .child(this.stateChip(t, p)))
       .child(h_flex().id(`pr-pair-${p.number}`).gap(4).items_center().text_size(11).text_color(t.dim)
-        .tooltip(`${shown(p.headRefName ?? "?")} → ${shown(p.baseRefName ?? "?")}${p.author?.login ? ` · by ${shown(p.author.login)}` : ""}${state ? ` · ${URGENT[state]}` : ""}`)
+        .tooltip(`${shown(p.headRefName ?? "?")} → ${shown(p.baseRefName ?? "?")}${p.author?.login ? ` · by ${shown(p.author.login)}` : ""}${state ? ` · Agent: ${URGENT[state]}` : ""}`)
         .child(div().flex_none().child(`#${p.number} ·`))
         .child(div().min_w(0).truncate().child(shown(p.headRefName ?? "?")))
         .child(div().flex_none().child(`→ ${shown(p.baseRefName ?? "?")}`))
         .child(div().flex_1())
-        .when(Boolean(state), (el) => el.child(mark(t, state)))
+        .when(Boolean(state), (el) => el.child(icon("bot").size(12).flex_none()).child(mark(t, state)))
         .child(div().flex_none().text_size(11).child(ago(p.updatedAt))));
   },
 };

@@ -5,10 +5,11 @@
 //
 // detailView's methods, which log-view.js adds to PrReview, read them in the log's own read (log-live.js), after its
 // look and readLog, and draw them. Only a commit a person picked is read, not the one the log picks by itself. The
-// forge's lookup, for Open and the pull requests' labels, is a task of its own (forgeWake).
+// forge's lookup, for Open and the pull requests' labels, is a task of its own (forgeWake), and so is the agent session
+// that committed it (sessionWake), which Usage's blame.py finds.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { shared, setShared } from "herdr";
+import { appHome, exec, shared, setShared } from "herdr";
 import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete } from "./changes-lib.js";
 import { diffPane } from "./diff-view.js";
 import { findForge } from "./find-forge.js";
@@ -94,9 +95,11 @@ export async function loadView(given, { id, args, text }) {
 
 // ---- in the log ----
 
+const ASK_AGAIN_MS = 60000; // before blame.py is asked again
 const KEEP = 20; // views kept, and commits' details: the oldest loaded goes first
 const SHOWN = 20000; // characters of a message that are drawn
 const keyOf = (...parts) => JSON.stringify(parts);
+const SESSIONS = { claude: "a Claude Code", codex: "a Codex", omp: "an omp", opencode: "an OpenCode", pi: "a pi" }; // blame.py's "h"
 
 // The fields diff-view.js reads (as Changes' worktree state has them): one view's files, and its picked file and scroll.
 // A click on a line selects nothing here: it calls clicked().
@@ -116,11 +119,11 @@ export const detailView = {
   // (print: the look it was read after). views: each view's { s, note }, { say } or { error }. forges: each repo's
   // { asks, api, info, merged }, with the open pull requests (open, or openError), or { asks, error } (asks: the
   // Refresh it was read after). forging: the forge lookup
-  // that's running ({ since, lost }), or null. forgeGit: how many of the lookups' Git commands are running. opened: the
+  // that's running ({ since, lost }), or null. sessions: blame.py's answer for each commit (asking: while it's asked). forgeGit: how many of the lookups' Git commands are running. opened: the
   // commit a person picked. chosen: { oid, at }, its view's number, or "work". compares: how many times Compare was pressed.
   // logDiff: the diff's own state (diffPane), for the view that shows. Its expand would run Git without READ.
   initDetail() {
-    this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), forging: null, forgeGit: 0, opened: null, chosen: null, compares: 0 };
+    this.logDetails = { infos: new Map(), views: new Map(), forges: new Map(), sessions: new Map(), forging: null, forgeGit: 0, opened: null, chosen: null, compares: 0 };
     const pane = (this.logDiff = diffPane(this, { readOnly: true, afterPick: () => { this.logUi.level = "file"; } })); // the file shows drilled down, and has the keys
     Object.defineProperties(pane, { cur: { get: () => this.detailShown()?.got?.s ?? null }, narrow: { get: () => this.narrow },
       keysAway: { get: () => !this.logInFiles() } });
@@ -192,6 +195,26 @@ export const detailView = {
     const listed = await views(git, { oid, parents }), [top] = listed; // Conflicts' text is shown, not kept
     const first = top.text === undefined ? null : { key: keyOf(want.repo, ...top.args, 0), got: await shownView(git, at, top, clicked) };
     return { message, ...held, views: listed.map(({ text, ...each }) => each), first };
+  },
+
+  // Which agent's session committed the picked commit, beside the log's read. Asked once; one that Usage hasn't read yet,
+  // or a lookup that failed, again after a minute (Usage reads every minute) or on Refresh. Another machine's sessions
+  // aren't on this one.
+  sessionWake(cx) {
+    const { sessions } = this.logDetails, want = this.logWanted() ? this.detailWanted() : null, at = this.changesPane.cur?.id;
+    if (!want || at.machine) return;
+    const { asks } = this.logPane, { oid } = want.row, key = keyOf(want.repo, oid), had = sessions.get(key);
+    if (had && (had.asking || !had.again || (had.asks === asks && Math.abs(Date.now() - had.end) < ASK_AGAIN_MS))) return;
+    remember(sessions, key, { ...had, asking: true }, KEEP);
+    cx.spawn(async (cx) => {
+      let got;
+      try {
+        const { stdout } = await exec("python3", ["-B", `${appHome()}/mods/usage/blame.py`, "--json", JSON.stringify({ repo: at.repo, oid })], { timeout: LIMIT_MS });
+        got = JSON.parse(stdout);
+      } catch { got = { failed: true }; } // no Usage or no python3: nothing is said
+      remember(sessions, key, { ...got, asks, end: Date.now(), again: Boolean(got.unread || got.failed) }, KEEP);
+      cx.notify();
+    });
   },
 
   // The forge's lookup and its merged pull requests, as a task of its own beside the log's read, so a slow gh or glab
@@ -289,6 +312,9 @@ export const detailView = {
     const names = info.names.map(shown), bits = names.length ? [...names.map((n, i) => `${i ? "" : "On "}${n}${i < names.length - 1 ? "," : ""}`), ...(info.more ? [`and ${info.more} more`] : [])] : ["On no branch"];
     const co = row.coAuthors ?? [], named = co.slice(0, NAMES).map((value) => shown(value.split("<", 1)[0].trim() || value)); // a name, else its email
     const by = `${shown(row.author)}${co.length ? ` with ${named.join(", ")}${co.length > NAMES ? ` and ${co.length - NAMES} more` : ""}` : ""}`;
+    const made = this.logDetails.sessions.get(keyOf(repo, row.oid)) ?? {}, [, month, day, year] = String(new Date(made.start)).split(" ");
+    const session = SESSIONS[made.h] ? `Committed in ${SESSIONS[made.h]} session, started ${Number(day)} ${month} ${year}`
+      : made.unread ? "Usage hasn't read the latest sessions yet, so this commit's isn't known" : null;
     const fold = part !== "head", open = !fold || shared(MESSAGE) === true, flip = (cx) => { setShared(MESSAGE, !open); cx.notify(); };
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
       .child(h_flex().flex_none().gap(8).items_center()
@@ -302,6 +328,9 @@ export const detailView = {
       .when(open && Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
       .when(open, (el) => el.child(div().id("log-by").flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(by)))
+      .when(open && Boolean(session), (el) => el.child(h_flex().flex_none().gap(4).items_center()
+        .child(div().id("log-session").min_w(0).truncate().text_size(12).text_color(t.dim).child(session))
+        .when(Boolean(made.id), (row) => row.child(this.iconBtn("log-session-copy", "copy", "Copy the session's ID", (cx) => cx.write_to_clipboard(made.id))))))
       .when(open, (el) => el.child(h_flex().id("log-on").flex_none().min_w(0).max_h(48).overflow_hidden().flex_wrap().gap_x(4).text_size(12).line_height("16px").text_color(t.dim).tooltip(on) // three lines
         .children(bits.map((bit) => div().min_w(0).truncate().child(bit)))));
   },

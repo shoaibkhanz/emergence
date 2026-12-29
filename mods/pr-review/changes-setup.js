@@ -42,7 +42,7 @@ export async function start({ width = 1200, ...more } = {}) {
     props: () => (w.window ? { placed: true, overlay: "o1" } : { panel: true }), shared: (k) => w.saved[k], setShared: (k, v) => { w.saved[k] = v; },
     layout: () => ({ id: "root", children: [{ id: "panel", ...(w.hidden && { hidden: true }), children: [{ id: "panel-body", active: w.body }] }] }),
     focused: () => w.cwd && { cwd: w.cwd, space: w.space }, spaces: () => [{ id: "s1", machine: null }, { id: "far", machine: "box" }],
-    panes: () => w.panes, agents: () => w.agents, theme: () => colors, settings: () => ({ zoom: 1 }), window: () => ({ visible: w.visible }),
+    panes: () => w.panes, agents: () => w.agents, theme: () => colors, settings: () => ({ zoom: 1 }), appHome: () => "/h", window: () => ({ visible: w.visible }),
     nextCommand: () => new Promise(() => {}), run() {}, openOverlay: () => "o2", closeOverlay() {},
     watchFolder: (path) => { let done; const { framed } = w, watch = new Promise((r) => { done = framed ? r : () => {}; }); w.watches.push(Object.assign(watch, { path, live: true, end: (v) => { watch.live = false; done(v); }, cancel: () => watch.end([]) })); return watch; },
     exec: async (program, args, options) => { world.runs.push({ args, ...options }); if (!world.framed) await never(); try { return await (world.exec ? world.exec(args, options, program) : world.git[kindOf(args)]({ args, ...options })); } finally { await tick(); if (world.over) await never(); } },

@@ -41,6 +41,8 @@ jobs:
         run: python3 mods/usage/test_squash.py
       - name: Usage's "did CI pass first time" tests
         run: python3 mods/usage/test_ci.py
+      - name: Usage commit-to-session tests
+        run: python3 mods/usage/test_blame.py
       - name: Side sessions helper tests
         run: python3 mods/side/test_side.py
       - name: Status bar context reader tests

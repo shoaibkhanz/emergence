@@ -267,12 +267,12 @@ export class LibraryView {
       : div().h(24).flex_none().px(8).flex().items_end().pb(4).text_size(11).text_color(t.muted).child(h.label);
     const marks = (r) => div().w(10).h(10).flex_none().flex().items_center().justify_center().rounded_full()
       .when(r.name === this.openNow, (el) => el.border(1).border_color(t.muted))
-      .when(this.tab !== "trash" && unseen(r), (el) => el.child(div().w(6).h(6).rounded_full().bg(t.blocked)));
+      .when(this.tab !== "trash" && unseen(r), (el) => el.child(div().w(6).h(6).rounded_full().bg(t.accent)));
     const drawingRow = (r, found) => { // found: the words it was found by, under the title
       const on = r.name === row?.name;
       const title = div().flex_1().min_w(0).truncate().text_size(13).text_color(this.tab === "trash" ? t.muted : t.foreground).child(`${r.pinned ? "\u2605 " : ""}${r.title}`);
       return h_flex().id(`row-${r.name}`).h(found ? 44 : ROW).flex_none().px(8).gap(8).items_center().rounded(5).cursor_pointer()
-        .when(on, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
+        .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
         .child(marks(r))
         .child(found ? v_flex().flex_1().min_w(0).gap(2).child(title).child(div().truncate().text_size(11.5).text_color(t.dim).child(found)) : title)
         .when(r.repos.length > 0 && this.tab !== "repo", (el) => el.child(div().max_w(96).truncate().text_size(12).text_color(t.dim).child(repoName(r.repos[0].key))))
@@ -295,7 +295,7 @@ export class LibraryView {
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.chooseFolder()).child("Choose folder\u2026"))
           .child(div().id("esc").self_center().flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => this.close()).child("Esc"))))
-      .child(div().relative().on_mouse_down("left", hold).child(Input.new(this.query).h(36).px(12).rounded(8).border(1).border_color(t.input).bg(t.input).text_size(13))
+      .child(div().relative().on_mouse_down("left", hold).child(Input.new(this.query).h(36).px(12).rounded(8).border(1).border_color(t.input).bg(t.surface).text_size(13))
         .when(!this.query.value(), (el) => el.child(div().absolute().left(13).top(0).h(36).flex().items_center().text_size(13).text_color(t.dim)
           .child(`Search all ${this.entries.length} drawings\u2026`))))
       .child(h_flex().p(2).gap(2).rounded(6).border(1).border_color(t.input).bg(t.raised).self_start().on_mouse_down("left", hold)

@@ -9,6 +9,7 @@ import { h_flex } from "gpui-base";
 import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, openOverlay, shared, focused, terminals, appHome, nextCommand } from "herdr";
 import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseIostat, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
 import { ctxDots } from "./ctx-dots.js";
+import { needYou, subAgents } from "./waiting.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const FAST_MS = 5000; // vm_stat, sysctl, iostat; the agent's context
@@ -165,8 +166,9 @@ export class Bar {
     this.off = !isOn();
     const t = theme();
     const space = spaces().find((s) => s.active);
-    const list = agents();
-    const needs = list.filter((a) => a.status === "blocked").length;
+    // With the sub-agents an agent started itself, as the Inbox counts them, so nobody who needs you is left out.
+    const list = agents(), known = new Set(list.map((a) => a.address)), count = list.length + subAgents(terminals(), known).length;
+    const needs = needYou(list, terminals());
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     const ink = levelInk(t);
     const segs = this.segs();
@@ -185,8 +187,8 @@ export class Bar {
       })
       .when(Boolean(space?.machine), (el) => el.child(label("server", space.machine))) // this computer goes without saying
       .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))
-      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
-        .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
+      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${count} agent${count === 1 ? "" : "s"}`)
+        .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${needs} need${needs === 1 ? "s" : ""} you`))))
       .child(div().flex_1())
       .when(Boolean(space?.machine), (el) => el.child(div().text_color(t.dim).child("This Mac")))
       .child(h_flex().gap(4).items_center().children(segs.map(seg)))
