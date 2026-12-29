@@ -23,9 +23,13 @@ afterEach(() => { Object.assign(globalThis, real); });
 
 const start = () => { cx = initCx(); view = Object.create(AgentGraph.prototype); view.init({}, cx); view.raw = { width: NARROW, height: 900 }; };
 const has = (el, id) => (el?.calls ?? []).some(([k, a]) => (k === "id" && a === id) || (k === "child" && has(a, id)) || (k === "children" && a.some((c) => has(c, id))));
+// Which of Graph | List is lit (each is a box that gets a background when it's on).
+const lit = (el) => (el?.calls ?? []).flatMap(([k, a]) => (k === "child" ? lit(a) : k === "children" ? a.flatMap(lit) : []))
+  .concat(["ag-graph", "ag-list-pick"].filter((id) => (el?.calls ?? []).some(([k, a]) => k === "id" && a === id) && el.calls.some(([k]) => k === "bg")));
 const drawn = () => { const el = view.render(cx); return has(el, "ag-list") ? "list" : has(el, "ag-canvas") ? "graph" : null; };
 const read = () => Object.assign(view, { loaded: true, subsRead: true, subs: { t1: { edited: [], subagents: [sub] } } }); // git and the sub-agents are in
-const reopen = (px) => { panel = { ...panel, hidden: true }; view.render(cx); panel = { ...panel, hidden: false, size: { px } }; };
+// Herdr doesn't draw a hidden panel: only its timers run.
+const reopen = (px) => { panel = { ...panel, hidden: true }; cx.every(500); panel = { ...panel, hidden: false, size: { px } }; };
 
 test("a narrow panel opens on the list, a wide one on the graph", () => {
   start(); read();
@@ -40,8 +44,10 @@ test("nothing is chosen before the sub-agents are read: their column is what mak
   start(); view.loaded = true;
   drawn();
   expect([view.opened, stand.said.at(-1)]).toEqual([null, "Reading repositories…"]);
+  expect(lit(view.render(cx))).toEqual([]);
   read();
   expect(drawn()).toBe("list");
+  expect(lit(view.render(cx))).toEqual(["ag-list-pick"]);
 });
 
 test("it never changes while the panel is open: not on a drag of its edge, nor as sub-agents come and go", () => {

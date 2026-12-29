@@ -107,6 +107,8 @@ export default class AgentGraph extends View {
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
       this.kb = holder({ id: "graph", panel: true, handle: this.h, shown: () => this.shown() }, cx);
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
+      // A hidden panel isn't drawn, so render can't see that it was: without this, only its first showing is an opening.
+      cx.timer.every(500, () => { if (!this.shown()) this.wasShown = false; });
     }
     if (!this.panel) {
       this.h.focus();
@@ -406,7 +408,7 @@ export default class AgentGraph extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(this.header(t, items, list))
+      .child(this.header(t, items, view))
       .child(list ? this.list(t, tree) : this.canvas(t, items, tree, M, !view));
   }
 
@@ -420,7 +422,7 @@ export default class AgentGraph extends View {
     });
   }
 
-  header(t, items, list) {
+  header(t, items, view) {
     const W = this.panel ? this.size?.width ?? Infinity : Infinity;
     const n = filterCounts(items);
     const button = (id, tip, onClick) => h_flex().id(id).h(24).px(8).gap(6).items_center().rounded(6).flex_none()
@@ -454,8 +456,8 @@ export default class AgentGraph extends View {
         .child(seg("ag-all", false, "All", n.all, "Every agent and terminal (A)")))
       // Graph | List: the person's pick, kept; without one, what this opening chose.
       .child(group("ag-view")
-        .child(box("ag-graph", !list, "Show the graph", () => this.setPick("graph")).child("Graph"))
-        .child(box("ag-list-pick", list, "Show a list", () => this.setPick("list")).child("List")))
+        .child(box("ag-graph", view === "graph", "Show the graph", () => this.setPick("graph")).child("Graph"))
+        .child(box("ag-list-pick", view === "list", "Show a list", () => this.setPick("list")).child("List")))
       // Fold every card, or open every one (history included); ←/→ fold the selected card.
       .when(this.allFolds.length > 0, (el) => el.child(icon(button("ag-fold", this.anyOpen ? "Collapse all (←/→ one card)" : "Expand all (←/→ one card)",
         () => this.setFold(this.allFolds, this.anyOpen))).child(svg(ICON(this.anyOpen ? "collapse" : "unfold")).size(13))))
