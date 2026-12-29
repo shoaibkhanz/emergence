@@ -16,12 +16,13 @@ import { agentsIn } from "./changes-lib.js";
 import { READ, conflictsWith, isMergeCheck } from "./git-read.js";
 import { FULL_ID, filterable, folderName, headsOf } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST_MS, logLive, remember } from "./log-live.js";
-import { ROW_H, shown, tip } from "./log-draw.js";
-import { NARROW, URGENT, icon, mark, thousands } from "./ui.js";
+import { shown, tip } from "./log-draw.js";
+import { LIST_ROOM, URGENT, icon, mark, thousands } from "./ui.js";
 import { DETAILS_W, LIST_W } from "./log-sizes.js";
 
 // The columns' sizes are log-sizes.js's (dragged, or their defaults); the layouts change at the defaults' widths.
 const LIST_H = 200; // the list's height over the log, in a window under 760 px
+const ROW_H = 28;
 export const LOG_NARROW = 480; // the panel's width below which the log drills down (Pull requests and Changes: NARROW)
 const THREE = LIST_W + DETAILS_W + 640; // the window's width from which the log keeps 640 px between the other two
 const WIDE = 440 + 660; // the panel's width from which the file has a column of its own
@@ -89,7 +90,7 @@ export const logNav = {
   // down: "list" (a window's list over the log; a panel's log), "commit" (its details and files) or "file".
   logLayout() {
     if (this.panel && !this.logNarrow()) return (this.width ?? 0) >= WIDE ? "beside" : "over";
-    if (!this.panel && this.W >= NARROW) return this.W >= THREE ? "three" : "two";
+    if (!this.panel && this.W >= LIST_ROOM) return this.W >= THREE ? "three" : "two";
     const { level } = this.logUi;
     return level !== "list" && this.detailWanted() ? level : "list";
   },
@@ -106,8 +107,16 @@ export const logNav = {
   // and their borders.
   logRowWidth() {
     const layout = this.logLayout(), picked = Boolean(this.detailWanted()), { list, details, file } = this.sizesNow();
-    if (this.panel) return (this.width ?? NARROW) - 2 - (layout === "beside" && picked ? file : 0);
+    if (this.panel) return (this.width ?? LIST_ROOM) - 2 - (layout === "beside" && picked ? file : 0);
     return this.W - 2 - (layout === "three" || layout === "two" ? list + 1 + (layout === "three" && picked ? details : 0) : 0);
+  },
+
+  // The room a picked commit's files and file have: the panel's, or the window's less the list (and, in three columns,
+  // the details).
+  logFileRoom(part) {
+    if (this.panel) return (this.width ?? LIST_ROOM) - 2;
+    const { list, details } = this.sizesNow(), layout = this.logLayout();
+    return this.W - 2 - (layout === "list" ? 0 : list + 1) - (part === "diff" ? details : 0);
   },
 
   // A panel's under LOG_NARROW: the log drills down there.
@@ -118,7 +127,8 @@ export const logNav = {
   // only in the drill-down gives them back to the list, and the level is the commit's, so narrower drills back to it.
   navResize(width) {
     const was = this.tab === "log" && this.logLayout(), drilled = this.logNarrow(), lu = this.logUi;
-    Object.assign(this, { width, narrow: width < NARROW }); // as render() works it out
+    this.width = width;
+    this.sized();
     if (!drilled && this.logNarrow()) lu.held = lu.level === "file";
     else if (drilled && !this.logNarrow() && lu.level === "file" && !lu.held) lu.level = "commit";
     const i = was && was !== this.logLayout() ? this.log?.data?.rows.findIndex(({ oid }) => oid === this.log.picked) ?? -1 : -1;

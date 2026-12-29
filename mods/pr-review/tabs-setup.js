@@ -3,7 +3,7 @@
 import { setSystemTime } from "bun:test";
 import { stand } from "../stand-ins.js";
 import { READ } from "./git-read.js";
-import { w, view, cx, ok, failed, kindOf, start, settle, drawingCx } from "./changes-setup.js";
+import { w, view, cx, ok, failed, kindOf, start, settle, drawingCx, pressFile } from "./changes-setup.js";
 import { byId, calls, inside, val, words } from "../sidebar-setup.js";
 const { InputState, TextareaState, ScrollHandle, VirtualListScrollHandle } = await import("gpui-base");
 const { default: PrReview } = await import("./main.js");
@@ -80,7 +80,7 @@ export async function copy(props, { width = 1200, drawn = true } = {}) {
 
 export const press = async (id, v = view) => { val(byId(draw(v), id), "on_click")({ modifiers: {} }, cx); await show(v); };
 export const pick = (tab, v = view) => press(`git-tab-${tab}`, v);
-export const pickFile = async (path) => { val(byId(draw(), "changes-files"), "on_item_click")(path, cx); await show(); }; // in Changes
+export const pickFile = async (path) => { pressFile(draw(), path); await show(); }; // in Changes
 export const ask = (tab, more) => { w.saved["git.tab"] = { tab, at: Date.now(), ...more }; };
 export const link = (number, more) => { w.saved["pr-review.open"] = { repo: "/r/shop", machine: null, number, at: Date.now(), ...more }; };
 export const later = async (ms, v = view) => {

@@ -206,13 +206,13 @@ export const railView = {
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().child(shown(p.title)))
         .child(this.stateChip(t, p)))
-      .child(h_flex().id(`pr-pair-${p.number}`).gap(4).items_center().text_size(11).text_color(t.dim)
-        .tooltip(`${shown(p.headRefName ?? "?")} → ${shown(p.baseRefName ?? "?")}${p.author?.login ? ` · by ${shown(p.author.login)}` : ""}${state ? ` · Agent: ${URGENT[state]}` : ""}`)
-        .child(div().flex_none().child(`#${p.number} ·`))
+      .child(h_flex().id(`pr-pair-${p.number}`).gap(4).items_center().text_size(12).text_color(t.dim)
+        .tooltip(`${shown(p.headRefName ?? "?")} → ${shown(p.baseRefName ?? "?")}${p.author?.login ? `, by ${shown(p.author.login)}` : ""}${state ? `. Agent: ${URGENT[state]}` : ""}`)
+        .child(div().flex_none().child(`#${p.number}`))
         .child(div().min_w(0).truncate().child(shown(p.headRefName ?? "?")))
         .child(div().flex_none().child(`→ ${shown(p.baseRefName ?? "?")}`))
         .child(div().flex_1())
         .when(Boolean(state), (el) => el.child(icon("bot").size(12).flex_none()).child(mark(t, state)))
-        .child(div().flex_none().text_size(11).child(ago(p.updatedAt))));
+        .child(div().flex_none().child(ago(p.updatedAt))));
   },
 };

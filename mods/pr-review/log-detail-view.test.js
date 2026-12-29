@@ -2,7 +2,7 @@
 // (log-live-setup.js, tabs-setup.js): what's read and when, what's drawn, and its actions.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { w, view, cx, failed, hold, begin, end } from "./changes-setup.js";
-import { byId, calls, inside, val, words } from "../sidebar-setup.js";
+import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 import { draw, key } from "./tabs-setup.js";
 import { ID, commits, status, patch, goLog, logExec, logRan, logRuns, show, press, pick, later } from "./log-live-setup.js";
 import { READ } from "./git-read.js";
@@ -24,7 +24,11 @@ async function open(git = {}, more = {}) {
   Object.assign(cx, { write_to_clipboard: (text) => copied.push(text), open_url: (url) => opened.push(url) });
 }
 const click = async (oid) => { val(byId(draw(), "log-rows"), "on_item_click")(oid, cx); await show(); };
-const detail = () => words(byId(draw(), "log-detail"));
+// Its words, and each diff line's text whole too: a line is drawn in a part for each colour.
+const detail = () => {
+  const el = byId(draw(), "log-detail");
+  return [...words(el), ...all(el).filter((e) => /^r-\d/.test(val(e, "id") ?? "")).map((e) => words(e).slice(3).join(""))];
+};
 const details = (n = 0) => logRan(n).filter((name) => DETAIL.includes(name));
 const merged = (...prs) => prs.map(([number, oid]) => ({ number, title: `PR ${number}`, mergeCommit: oid && { oid } }));
 
@@ -57,8 +61,8 @@ test("with a message body, the head's other lines never shrink, and the body scr
   await open();
   await click(ID(2));
   const lines = inside(inside(byId(draw(), "log-detail"))[0]), message = lines.find((el) => val(el, "id") === "log-message");
-  expect(lines.map((el) => val(el, "id") ?? words(el)[0])).toEqual(["Subject line", "log-message", "log-by", "log-on"]);
-  expect(lines.filter((el) => el !== message).map((el) => calls(el, "flex_none").length)).toEqual([1, 1, 1]);
+  expect(lines.map((el) => val(el, "id") ?? words(el)[0])).toEqual(["Subject line", "log-line", "log-message", "log-by", "log-on"]);
+  expect(lines.filter((el) => el !== message).map((el) => calls(el, "flex_none").length)).toEqual([1, 1, 1, 1]);
   expect([val(message, "max_h"), calls(message, "overflow_y_scrollbar").length, calls(message, "flex_none").length]).toEqual([160, 1, 0]);
 });
 
@@ -77,7 +81,7 @@ test("a merge resolved by hand shows Conflicts first, then each parent, from one
   await open({ log: MERGE, show: ({ args }) => (args.includes("-s") ? "Merge side\n" : patch("by hand")) });
   const was = w.runs.length;
   await click(ID(1));
-  expect(detail()).toEqual(expect.arrayContaining(["Conflicts", `Parent 1 · ${ID(2).slice(0, 7)}`, `Parent 2 · ${ID(3).slice(0, 7)}`, "by hand"]));
+  expect(detail()).toEqual(expect.arrayContaining(["Conflicts", `Parent 1, ${ID(2).slice(0, 7)}`, `Parent 2, ${ID(3).slice(0, 7)}`, "by hand"]));
   expect(logRuns(was).filter(({ args }) => args.includes("--remerge-diff")).length).toBe(1);
   const n = w.runs.length;
   await press("log-view-2");
@@ -88,7 +92,7 @@ test("a merge whose Conflicts check fails shows its message, its branches and ea
   await open({ log: MERGE, show: ({ args }) => (args.includes("-s") ? "Merge side\n" : args.includes("--remerge-diff") ? { code: 1, stdout: "", stderr: "fatal: odd" } : patch("p")) });
   await click(ID(1));
   const words = detail();
-  expect(words).toEqual(expect.arrayContaining(["Merge side", "On main", `Parent 1 · ${ID(2).slice(0, 7)}`, `Parent 2 · ${ID(3).slice(0, 7)}`, "diff 02 01"]));
+  expect(words).toEqual(expect.arrayContaining(["Merge side", "On main", `Parent 1, ${ID(2).slice(0, 7)}`, `Parent 2, ${ID(3).slice(0, 7)}`, "diff 02 01"]));
   expect([words.includes("Conflicts"), words.some((text) => text.includes("odd"))]).toEqual([false, false]);
 });
 

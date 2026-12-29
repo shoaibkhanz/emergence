@@ -65,7 +65,7 @@ test("Changes' reads and its watch start and stop with Changes, while following 
   view.showChanges(true, cx);
   draw();
   await settle();
-  expect([asked().map(([kind]) => kind), live()]).toEqual([["rev-parse", "status", "worktree"], 1]);
+  expect([asked().map(([kind]) => kind), live()]).toEqual([["rev-parse", "status", "worktree", "count", "count"], 1]);
   await pick("a.js");
   await changed(); // a read waits 150 ms
   const slow = hold();

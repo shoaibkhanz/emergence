@@ -29,10 +29,10 @@ test.each([[1100, "beside"], [1099, "over"], [760, "over"], [600, "over"], [480,
     expect(view.logLayout()).toBe(layout);
   });
 
-test("at 600 the log is over the commit with its tree, with no back arrow; Pull requests and Changes still read it as narrow", async () => {
+test("at 600 the log is over the commit with its tree, with no back arrow; Pull requests and Changes aren't narrow either", async () => {
   await panel(600);
   await click(ID(2));
-  expect([...state(), Boolean(byId(draw(), "log-detail")), Boolean(byId(draw(), "files")), view.narrow]).toEqual(["over", ID(2), true, false, false, true, true, true]);
+  expect([...state(), Boolean(byId(draw(), "log-detail")), Boolean(byId(draw(), "files")), view.narrow]).toEqual(["over", ID(2), true, false, false, true, true, false]);
 });
 
 test("at 600 a commit with several files draws its file list beside the diff; at 470 the drill-down shows them alone, then the file alone", async () => {

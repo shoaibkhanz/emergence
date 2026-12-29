@@ -35,20 +35,20 @@ export const logMenus = {
     else this.handle.focus(); // it has no box, but takes the keyboard from the search box
   },
 
-  // The bar: a button for each menu (saying what it's set to), the search box, Go to, and Clear filters.
+  // The bar: a button for each menu (its name, then what it's set to), the search box, Go to, and Clear filters.
   logBar(t, log) {
     const f = log.filter, lu = this.logUi, set = JSON.stringify(f) !== JSON.stringify(BLANK);
-    const branch = f.refs.length === 1 ? shown(short(f.refs[0])) : f.refs.length ? `${f.refs.length} branches` : "Branch";
-    const author = f.agent ? "With an agent" : f.author ? shown(f.author) : "Author";
-    const btn = (name, iconName, text, on) => h_flex().id(`log-filter-${name}`).h(26).px(8).gap(6).flex_none().max_w(160).items_center().rounded(6).cursor_pointer()
+    const branch = f.refs.length === 1 ? shown(short(f.refs[0])) : f.refs.length ? `${f.refs.length} branches` : null;
+    const author = f.agent ? "With an agent" : f.author ? shown(f.author) : null;
+    const btn = (name, iconName, label, on) => h_flex().id(`log-filter-${name}`).h(26).px(8).gap(6).flex_none().max_w(220).items_center().rounded(6).cursor_pointer()
       .text_size(12).bg(lu.menu === name ? t.selected : t.raised).text_color(on ? t.foreground : t.muted).hover((x) => x.bg(t.hover))
       .on_mouse_down("left", field).on_click((_e, cx) => { this.logOpenMenu(name); cx.notify(); })
-      .child(icon(iconName).size(13).flex_none()).child(div().min_w(0).truncate().child(text)).child(icon("chevron-down").size(12).flex_none());
+      .child(icon(iconName).size(13).flex_none()).child(div().min_w(0).truncate().child(on ? `${label}: ${on}` : label)).child(icon("chevron-down").size(12).flex_none());
     return h_flex().flex_none().px(12).py(8).gap(6).items_center().flex_wrap().border_b(1).border_color(t.border)
-      .child(btn("branch", "git-branch", branch, f.refs.length > 0))
-      .child(btn("author", "user-round", author, Boolean(f.author || f.agent)))
-      .child(btn("date", "calendar", f.since ? shown(f.since) : "Date", Boolean(f.since)))
-      .child(btn("path", "file", f.path ? shown(f.path) : "Path", Boolean(f.path)))
+      .child(btn("branch", "git-branch", "Branch", branch))
+      .child(btn("author", "user-round", "Author", author))
+      .child(btn("date", "calendar", "Date", f.since && shown(f.since)))
+      .child(btn("path", "file", "Path", f.path && shown(f.path)))
       .child(h_flex().id("log-search").flex_1().min_w(120).h(26).px(8).gap(6).items_center().rounded(6).bg(t.background).border_1()
         .border_color(lu.searching ? t.accent : t.input).on_mouse_down("left", field)
         .child(icon("search").size(13).flex_none().text_color(t.dim))

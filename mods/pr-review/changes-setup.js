@@ -10,12 +10,14 @@ import { byId, inside, tick, val, words } from "../sidebar-setup.js";
 import { READ } from "./git-read.js";
 const { InputState, TextareaState } = await import("gpui-base");
 const { default: PrReview } = await import("./main.js");
+const { fileTree } = await import("./file-list.js");
 
 export const NOW = Date.parse("2026-12-01T12:00:00Z");
 export const STATUS = [...READ, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"];
 export const WORKTREES = [...READ, "worktree", "list", "--porcelain"];
 export const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" }), failed = (stderr, code = 128) => ({ code, stdout: "", stderr });
-export const kindOf = (args) => args.find((a) => ["status", "diff", "worktree", "rev-parse"].includes(a));
+// "count": how many files another worktree has changed.
+export const kindOf = (args) => (args.includes("status") && !args.includes("--branch") ? "count" : args.find((a) => ["status", "diff", "worktree", "rev-parse"].includes(a)));
 export const listed = (...files) => ["# branch.oid abc", "# branch.head main", ...files.map(([xy, path]) =>
   (xy === "?" ? `? ${path}` : xy === "U" ? `u UU N... 1 1 1 1 a a a ${path}` : `1 ${xy} N... 1 1 1 a a ${path}`)), ""].join("\0");
 export const patch = (path, ...lines) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,${lines.length} @@\n${lines.map((l) => `+${l}\n`).join("")}`;
@@ -36,7 +38,7 @@ export async function start({ width = 1200, ...more } = {}) {
   const world = w;
   setTimeout(() => { world.framed = true; }, 0);
   w.git = { "rev-parse": ({ cwd }) => ok(`${/^\/r\/[^/]+(\/\.claude\/worktrees\/[^/]+)?/.exec(cwd)[0]}\n`), status: () => ok(listed(...FILES)),
-    worktree: () => ok(TREES), diff: ({ args }) => ok(patch(args.at(-1), "x")), ...more.git };
+    worktree: () => ok(TREES), count: () => ok(""), diff: ({ args }) => ok(patch(args.at(-1), "x")), ...more.git };
   cx = Object.assign(initCx(), { stop_propagation() {}, spawn: (task) => (w.late ? void w.late.push(() => task(cx)) : task(cx)), sleep: (ms) => new Promise((wake) => ([0, 16].includes(ms) && !world.holds.includes(ms) ? setTimeout(() => world.over || wake(), 0) : world.sleeps.push({ ms, wake }))) });
   stand.herdr = {
     props: () => (w.window ? { placed: true, overlay: "o1" } : { panel: true }), shared: (k) => w.saved[k], setShared: (k, v) => { w.saved[k] = v; },
@@ -73,13 +75,22 @@ export const draw = () => view.drawChanges(colors, drawingCx());
 export async function open(options) { await start(options); view.showChanges(true, cx); draw(); await settle(); }
 export const c = () => view.changesPane, d = () => c().cur.diffs.get("changes"), picked = () => d().files[d().fi];
 export async function click(id, e = {}) { val(byId(draw(), id), "on_click")(e, cx); draw(); await settle(); }
-export async function pick(path) { val(byId(draw(), "changes-files"), "on_item_click")(path, cx); draw(); await settle(); }
+// A file's row in Changes' list, and a press on it. A long list's rows are drawn as they scroll into view: the list takes the press.
+export const rowOf = (root, path) => {
+  const files = view.changesPane.cur.diffs.get("changes").files, at = fileTree(files).findIndex((r) => !r.dir && files[r.fi].file === path);
+  return byId(root, `tree-${at}`);
+};
+export function pressFile(root, path) {
+  const long = byId(root, "changes-files");
+  if (long) val(long, "on_item_click")(path, cx); else val(rowOf(root, path), "on_click")({}, cx);
+}
+export async function pick(path) { pressFile(draw(), path); draw(); await settle(); }
 export async function key(k, more = {}) { const used = view.changesKey({ key: k, keystroke: k, modifiers: {}, ...more }, cx); draw(); await settle(); return used; }
 export async function wake(ms) { w.sleeps.splice(0).forEach((s) => (s.ms === ms ? s.wake() : w.sleeps.push(s))); await settle(); }
 export async function changed() { w.watches.findLast((x) => x.live).end(["/r/shop/a.js"]); await settle(); }
 export const later = async (ms) => { setSystemTime(Date.now() + ms); cx.every(1000); await settle(); };
 export const says = () => words(draw());
-export const rowsOf = () => inside(byId(draw(), "changes-files")).map((row) => words(row));
+export const rowsOf = () => { const root = draw(), long = byId(root, "changes-files"); return long ? inside(long).map((row) => words(row)) : d().order.map((fi) => words(rowOf(root, d().files[fi].file))); };
 export const hold = () => { let answer; const p = new Promise((r) => { answer = r; }); return Object.assign(p, { answer }); };
 
 // Real Git, in throwaway repos only. They're all in one temporary folder, which is also HOME: its .gitconfig is the

@@ -74,6 +74,15 @@ export function agentsIn(root, machine, agents, panes, worktrees = []) {
   });
 }
 
+// Who's in a worktree, in words, by the most urgent state there: { agent, state, words }, or null.
+const HERE = { blocked: ["is waiting for you here", "are waiting for you here"], working: ["is working here", "are working here"], done: ["finished here", "finished here"] };
+export function whoHere(here) {
+  const state = Object.keys(HERE).find((k) => here.some((a) => a.status === k)), mine = here.filter((a) => a.status === state);
+  if (!state) return null;
+  const [one, many] = HERE[state];
+  return { agent: mine[0], state, words: mine.length > 1 ? `${mine.length} agents ${many}` : `${mine[0].program?.name ?? "An agent"} ${one}` };
+}
+
 // The first `max` worktrees, with the open one in place of the last if it's past them.
 export function firstWith(worktrees, open, max) {
   const shown = worktrees.slice(0, max), here = worktrees.find((w, i) => i >= max && w.path === open);
