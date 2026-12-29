@@ -4,12 +4,12 @@
 import { glyphs } from "./glyphs.js";
 
 export const CARDS = [
-  { id: "inbox", name: "Inbox", what: "Every agent waiting on you, newest first.", action: "tabs-plus.attention", icon: "mods/emergence-welcome/inbox.svg" },
-  { id: "jump", name: "Jump", what: "Any tab, agent or worktree. Type “needs you”.", action: "mod.open:jump", icon: "mods/emergence-welcome/jump.svg" },
-  { id: "agents", name: "Agents", what: "Every agent and sub-agent, with each step it took.", action: "tabs-plus.graph", icon: "mods/tabs-plus/graph.svg" },
+  { id: "inbox", name: "Inbox", what: "Answer every agent that’s waiting on you.", action: "tabs-plus.attention", icon: "mods/emergence-welcome/inbox.svg" },
+  { id: "jump", name: "Jump", what: "Go to any agent, branch, commit or drawing.", action: "mod.open:jump", icon: "mods/emergence-welcome/jump.svg" },
+  { id: "agents", name: "Agents", what: "See what each one did, and when it stopped for you.", action: "tabs-plus.graph", icon: "mods/tabs-plus/graph.svg" },
   { id: "side", name: "Side chat", what: "Ask about an agent’s work while it keeps going.", action: "tabs-plus.side", icon: "mods/tabs-plus/side.svg" },
-  { id: "git", name: "Review a PR", what: "Diffs and inline comments beside the agent.", action: "tabs-plus.prs", icon: "mods/tabs-plus/git-graph.svg" },
-  { id: "usage", name: "Usage", what: "Cost and commits by harness, model and skill.", action: "tabs-plus.usage", icon: "mods/tabs-plus/usage.svg" },
+  { id: "git", name: "Review a pull request", what: "Read the changes and comment beside the agent.", action: "tabs-plus.prs", icon: "mods/tabs-plus/git-graph.svg" },
+  { id: "usage", name: "Usage", what: "What the agents cost, and what the work was worth.", action: "tabs-plus.usage", icon: "mods/tabs-plus/usage.svg" },
 ];
 
 export function cards(bindings, tried) {
@@ -31,7 +31,7 @@ export function setup(checks) {
     checks.gh ? { id: "gh", state: "ok", name: "Pull requests ready" }
       : { id: "gh", state: "missing", name: "Pull requests need gh or glab", note: "gh auth login, or install glab." },
     checks.dot ? { id: "dot", state: "ok", name: "Graphviz installed" }
-      : { id: "dot", state: "missing", name: "Graphviz not found", note: "For agents’ drawings: brew install graphviz" },
+      : { id: "dot", state: "missing", name: "Graphviz not found", note: "For agents’ drawings: brew install graphviz", copy: "brew install graphviz" },
     on ? { id: "theme", state: "ok", name: "Emergence theme is on" }
       : { id: "theme", state: "off", name: "Emergence theme is off", note: "Optional near-black look.", fix: ["app.theme", { name: "emergence" }] },
   ];

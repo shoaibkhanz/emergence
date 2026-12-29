@@ -61,6 +61,22 @@ test("Side: the key or button that closes the panel asks for nothing", () => {
   expect(ran).toEqual(["layout.hide panel"]);
 });
 
+test("panel names: only the open one, all with Panel names on in a wide window, only the open one under 1080 px; no button goes", () => {
+  const real = globalThis.window;
+  body.children = ["files", "usage", "side"].map((id) => ({ id }));
+  panel.hidden = false; body.active = "usage";
+  const named = (width, names) => {
+    globalThis.window = { viewport_size: () => ({ width, height: 800 }) };
+    saved = { "tabs.names": names };
+    const root = view().render(cx);
+    return ["files", "usage", "side"].map((id) => words(byId(root, `panel-${id}`)).join(""));
+  };
+  expect(named(1400, undefined)).toEqual(["", "Usage", ""]);
+  expect(named(1080, true)).toEqual(["Files", "Usage", "Side"]);
+  expect(named(1079, true)).toEqual(["", "Usage", ""]);
+  globalThis.window = real;
+});
+
 describe("the Git panel (block prs)", () => {
   const SIDE = { size: { px: 268 } }, HIDE = ["layout.hide", { id: "panel" }];
   const showing = (id, last) => { panel.hidden = !id; body.active = id ?? "files"; if (last) saved["git.last"] = last; };

@@ -25,12 +25,12 @@ const show = (r) => r.kind === "label" ? `# ${r.text}` : r.kind === "space" ? `$
   : r.kind === "more" ? `${pad(r)}+${r.count}` : `${r.kind} ${r.branch ?? r.repo}`;
 const jump = (query = "", more = {}) => jumpRows({ spaces: SPACES, tabs: TABS, wts: WTS, recent: RECENT, query, ...more });
 
-test("jumpRows: Recent (the last three sessions, not where you are), then every space as the sidebar nests them", () => {
+test("jumpRows: who needs you, then where to go back to, then every space as the sidebar nests them, under its repo", () => {
   const { rows, pick } = jump();
   expect(rows.map(show)).toEqual([
-    "# Recent", "r t2", "r t6", "r t3", "# Spaces",
+    "# Needs you", "t6", "# Go back to", "r t2", "r t3", "# app",
     "Testing", "  t1", "  t5", "  jump-a =t6", "  ⑂ b", "  ⑂ c", "  +2", // a space with one session is one row; worktrees past two fold
-    "website =t3", "notes =t8", "pi =t2", "demo =t4", "  demo-x =t7"]);
+    "# web", "website =t3", "# notes", "notes =t8", "# pi", "pi =t2", "# demo", "demo =t4", "  demo-x =t7"]);
   expect(rows[pick]).toMatchObject({ recent: true, tb: { id: "t2" } }); // ⌘E ↵ goes back to the session before this one
 });
 
@@ -41,9 +41,9 @@ test("jumpRows: ⌘E ↵ then ⌘E ↵ again comes back", () => {
 });
 
 test("jumpRows: folded worktrees open (expanded), archived ones show only while typing", () => {
-  expect(jump("", { expanded: new Set(["app"]) }).rows.map(show).slice(9, 14)).toEqual(["  ⑂ b", "  ⑂ c", "  ⑂ d", "  ⑂ e", "website =t3"]);
+  expect(jump("", { expanded: new Set(["app"]) }).rows.map(show).slice(10, 16)).toEqual(["  ⑂ b", "  ⑂ c", "  ⑂ d", "  ⑂ e", "# web", "website =t3"]);
   const archived = new Set([JSON.stringify([null, "/r/app/.wt/b"])]);
-  expect(jump("", { archived }).rows.map(show).slice(9, 13)).toEqual(["  ⑂ c", "  ⑂ d", "  ⑂ e", "website =t3"]); // "+1" would save nothing
+  expect(jump("", { archived }).rows.map(show).slice(10, 15)).toEqual(["  ⑂ c", "  ⑂ d", "  ⑂ e", "# web", "website =t3"]); // "+1" would save nothing
   expect(jump("b", { archived }).rows.map(show)).toContain("  ⑂ b");
 });
 
@@ -122,9 +122,9 @@ test("jumpRows: a worktree of a repo no space is in gets its repo as the heading
 
 test("step: ↑/↓ skip the section labels and repo headings", () => {
   const { rows } = jump();
-  expect(rows[step(rows, 3, 1)].s.name).toBe("Testing"); // from the last recent row, past "# Spaces"
-  expect(rows[step(rows, 5, -1)].tb.id).toBe("t3");
-  expect(rows[step(rows, 1, -1)].s.name).toBe("demo-x"); // wraps, past "# Recent"
+  expect(rows[step(rows, 4, 1)].s.name).toBe("Testing"); // from the last row to go back to, past "# app"
+  expect(rows[step(rows, 6, -1)].tb.id).toBe("t3");
+  expect(rows[step(rows, 1, -1)].s.name).toBe("demo-x"); // wraps, past "# Needs you"
 });
 
 test("selected: the highlight follows its row when worktrees arrive late and shift the list", () => {
@@ -134,4 +134,10 @@ test("selected: the highlight follows its row when worktrees arrive late and shi
   expect(after.rows[selected(after, web)].s.name).toBe("website");
   expect(selected(after, null)).toBe(after.pick);
   expect(selected(after, "tab:gone")).toBe(after.pick);
+});
+
+test("jumpRows: ⌘E ↵ still goes back when others wait, and to the last one even when it's the one waiting", () => {
+  expect(jump().rows[jump().pick].tb.id).toBe("t2"); // t6 waits, above it
+  const { rows, pick } = jump("", { recent: ["t1", "t6", "t2"] });
+  expect(rows[pick]).toMatchObject({ needs: true, tb: { id: "t6" } });
 });

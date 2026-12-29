@@ -8,7 +8,7 @@ const tab = (tb, extra = {}) => ({ kind: "tab", s, tb, cwd: "/home/code/acme", b
 
 test("previewOf: a session says who, its state, what it's on, its branch and folder", () => {
   expect(previewOf(tab({ id: "t1", name: "checkout", status: "blocked", changed_at: 1 }), h)).toEqual({
-    title: "checkout", lines: ["Claude Code · acme-shop", "needs you 4m", "Fix tax rounding", "feat/x", "~/code/acme"], action: "↵ go to the session" });
+    title: "Fix tax rounding", lines: ["Claude Code in acme-shop", "needs you 4m", "checkout", "feat/x", "~/code/acme"], action: "↵ go to the session" });
 });
 
 test("previewOf: a session with no agent has no empty or null lines", () => {
@@ -19,7 +19,7 @@ test("previewOf: a session with no agent has no empty or null lines", () => {
 
 test("previewOf: a space with one session previews that session; with several, lists them", () => {
   const one = tab({ id: "t1", name: "checkout", status: "working", working_since: 1 });
-  expect(previewOf({ kind: "space", s, tab: one }, h).title).toBe("checkout");
+  expect(previewOf({ kind: "space", s, tab: one }, h).title).toBe("Fix tax rounding");
   const many = { kind: "space", s: { ...s, tabs: [{ id: "a", name: "api", status: "done" }, { id: "b", name: "web" }] } };
   expect(previewOf(many, h)).toEqual({ title: "acme-shop", lines: ["2 sessions", "api · finished", "web"], action: "↵ go to the space" });
 });

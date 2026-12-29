@@ -6,9 +6,9 @@ const OFFER = { names: { claude: "Claude Code", opencode: "OpenCode", codex: "Co
 const of = (store) => (k) => store[k];
 const row = (secs, id) => secs.flatMap((s) => s.rows).find((r) => r.id === id);
 
-test("Git and Library: each switch reads its shared key and writes the flip", () => {
+test("Files: each switch reads its shared key and writes the flip", () => {
   const off = sections(of({}), null);
-  expect(off.find((s) => s.rows.some((r) => r.id === "prs.split")).title).toBe("Git");
+  expect(off.find((s) => s.rows.some((r) => r.id === "prs.split")).title).toBe("Files");
   expect(row(off, "prs.split")).toMatchObject({ on: false, writes: [["pr-review.split", true]] });
   expect(row(off, "skills.big")).toMatchObject({ on: false, writes: [["skills.big", true], ["skills.wsize", null]] });
   const on = sections(of({ "pr-review.split": true, "skills.big": true }), null);
@@ -55,7 +55,7 @@ test("side chats: a flip writes only supported harnesses, and side's decide foll
 
 test("toggles: the rows the keyboard walks, in drawn order", () => {
   const secs = sections(of({ "side.supported": OFFER }), { claude: true, opencode: true });
-  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "tabs.names", "status.system", "status.context", "prs.split", "skills.big", "side.claude", "side.opencode", "welcome"]);
+  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "tabs.names", "status.system", "status.context", "side.claude", "side.opencode", "prs.split", "skills.big", "welcome"]);
 });
 
 test("sub-agent history: shown only once the Agents graph offers it; 1 day, 3 days or 1 week, a week unless chosen", () => {
@@ -70,7 +70,7 @@ test("sub-agent history: shown only once the Agents graph offers it; 1 day, 3 da
   expect(toggles(sections(of({ "agent-graph.historyOffered": true }), null)).map((x) => x.id)).toContain("agents.history");
 });
 
-test("background: under Agents with history; seven styles, sparse dots unless chosen, the same names agent-graph draws", async () => {
+test("background: its own section once Agents offers history; seven styles, sparse dots unless chosen, the same names agent-graph draws", async () => {
   expect(row(sections(of({}), null), "agents.pattern")).toBeUndefined();
   const r = row(sections(of({ "agent-graph.historyOffered": true }), null), "agents.pattern");
   expect(r).toMatchObject({ kind: "choice", value: "sparse", name: "Background" });

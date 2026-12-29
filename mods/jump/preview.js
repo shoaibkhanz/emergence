@@ -1,10 +1,12 @@
-// ⌘E's preview: what Herdr already knows about the row you're on, as a title, a few lines and what ↵ does.
+// ⌘E's preview: what Herdr already knows about the row you're on, as a title (a session's: what its agent is on), a
+// few lines and what ↵ does.
 import { STATE } from "./lib.js";
 
 const session = (r, { ago, tilde }) => {
   const st = r.tb.status, since = st === "working" ? r.tb.working_since : r.tb.changed_at;
-  const lines = [[r.who, r.s.name].filter(Boolean).join(" · "), st ? `${STATE[st]}${since ? ` ${ago(since)}` : ""}` : null, r.on, r.branch, r.cwd ? tilde(r.cwd) : null];
-  return { title: r.tb.name, lines: lines.filter(Boolean), action: "↵ go to the session" };
+  const lines = [r.who ? `${r.who} in ${r.s.name}` : r.s.name, st ? `${STATE[st]}${since ? ` ${ago(since)}` : ""}` : null,
+    r.on && r.on !== r.tb.name ? r.tb.name : null, r.branch, r.cwd ? tilde(r.cwd) : null];
+  return { title: r.on || r.tb.name, lines: lines.filter(Boolean), action: "↵ go to the session" };
 };
 
 // row: a Jump row (lib.js jumpRows); helpers: { ago(ms), tilde(path) } -> { title, image?, lines, action } | null
