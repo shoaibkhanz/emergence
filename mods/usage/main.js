@@ -72,6 +72,8 @@ export default class Usage extends View {
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
       this.kb = holder({ id: "usage", panel: true, handle: this.handle, shown: () => this.shown() }, cx);
       cx.spawn(async () => { for (;;) this.kb.command(await nextCommand()); });
+      // A hidden panel isn't drawn, so render can't see that it was: without this, only its first showing rescans.
+      cx.timer.every(500, () => { if (!this.shown()) this.wasShown = false; });
     }
     // Every minute while it shows: a rescan reads only the logs that changed (about 1.5 s); Output's git and gh every 15.
     cx.timer.every(60000, (cx) => { if (this.shown() && Date.now() - scanned > 50000) this.scan(cx, true); });
