@@ -50,3 +50,12 @@ test("the week chart can be read as a table", async () => {
   stand.clicks["day-table"]({}, cx);
   expect(texts(v.render(cx))).toEqual(expect.arrayContaining(["Show the chart", "Claude Code", "All"]));
 });
+
+test("Compare sorts by the column pressed, and draws every figure when narrow", async () => {
+  const narrow = await draw("compare", 300);
+  expect(narrow.said.join("\n")).toContain("Still there later: not read yet");
+  stand.clicks["cmp-h-cost"]({}, narrow.cx);
+  expect(narrow.v.sortBy).toBe("cost");
+  const wide = await draw("compare", 1000);
+  expect(wide.said).toEqual(expect.arrayContaining(["Runs", "Ran smoothly", "Still there later", "Cost of a smooth run", "Tool loops", "Led to a commit"]));
+});
