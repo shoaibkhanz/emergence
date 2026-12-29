@@ -604,3 +604,22 @@ test("real Git: Delete removes only the worktrees with nothing to lose, and the 
     expect([await left(), await refs(at.lost), await refs(at.orphan), await refs(at.changed)]).toEqual([["clone"], "", "", "refs/heads/changed"]); // as the question said
   });
 }, 60000);
+
+test("sizes come after the dialog is drawn, a few at a time, and stop when it closes; the button for the safe ones says what it frees", async () => {
+  const { view, done } = checked([[CLEAN, count(0)], [CHANGED, count(0)]]);
+  await done;
+  const items = stand.herdr.props().items, answer = stand.herdr.exec, ran = [];
+  stand.herdr.exec = async (cmd, args, o) => (cmd === "du" ? (ran.push(args.at(-1)), { code: 0, stdout: "831000\tx\n" }) : answer(cmd, args, o));
+  expect(drawn(view)).not.toContain("851 MB");
+  await view.measure({ notify() {} });
+  expect(ran).toEqual(items.map((it) => it.path));
+  const list = drawn(view);
+  expect([list.indexOf("Nothing would be lost") < list.indexOf("w0"), list.indexOf("w0") < list.indexOf("Has work that is only here"),
+    list.indexOf("Has work that is only here") < list.indexOf("w1")]).toEqual([true, true, true]);
+  view.ask();
+  expect(drawn(view)).toContain("Delete the other 1, free 851 MB");
+  view.sizes = {};
+  view.closed = true;
+  await view.measure({ notify() {} });
+  expect(ran.length).toBe(2);
+});

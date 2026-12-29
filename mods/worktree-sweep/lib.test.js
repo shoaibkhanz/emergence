@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { step, tick, plan, tally, question, choices, commitsMark } from "./lib.js";
+import { step, tick, plan, tally, question, choices, commitsMark, nextToMeasure, freed } from "./lib.js";
 import * as spaces from "../spaces-plus/lib.js";
 
 const items = [{ key: "a", label: "a" }, { key: "b", label: "b" }, { key: "c", label: "c" }, { key: "d", label: "d" }];
@@ -199,4 +199,12 @@ test("the question, up to its reasons, is never longer than the words that were 
     expect(tally(...args).length).toBeLessThanOrEqual(measured);
   }
   expect(most).toBe(longest);
+});
+
+test("measuring starts at the first row on screen and comes back for those above; a freed size needs every one", () => {
+  const items = [{ key: "a" }, { key: "b" }, { key: "c" }];
+  expect(nextToMeasure(items, [0, 1, 2], 1, {})).toEqual({ key: "b" });
+  expect(nextToMeasure(items, [0, 1, 2], 9, { c: 1 })).toEqual({ key: "a" });
+  expect(nextToMeasure(items, [0, 1, 2], 0, { a: 1, b: null, c: 1 })).toBe(null);
+  expect([freed(items, { a: 1000, b: 1000, c: null }), freed([], {}), freed([items[0]], { a: 831000 })]).toEqual(["", "", ", free 851 MB"]);
 });
