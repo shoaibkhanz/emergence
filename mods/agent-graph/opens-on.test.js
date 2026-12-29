@@ -6,11 +6,11 @@ const { default: AgentGraph } = await import("./main.js");
 
 const NARROW = 620, WIDE = 1000; // with a sub-agent's column the graph fits at 47% and 79%; without, at 66% and more
 const real = { window: globalThis.window, localStorage: globalThis.localStorage };
-let store, panel, view, cx, subagents, status, ran, held;
+let store, panel, view, cx, subagents, status, ran, held, live;
 const sub = { id: "s1", title: "Review the diff", running: true, status: "working", edited: [], startedAt: 1, tools: 1 };
 
 beforeEach(() => {
-  store = {}; subagents = [sub]; status = "working"; ran = []; held = null;
+  store = {}; subagents = [sub]; status = "working"; ran = []; held = null; live = true;
   panel = { id: "panel", size: { px: NARROW }, children: [{ id: "panel-body", active: "graph" }] };
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
   globalThis.window = { paint_path: paintPath, viewport_size: () => ({ width: 1600, height: 1000 }) };
@@ -28,11 +28,12 @@ beforeEach(() => {
     agents: () => [{ address: "t1", status, title: "Checkout", app: "claude" }],
     terminals: () => [{ address: "t1", state: "live", status, pid: 5, cwd: "/r", program: { name: "Claude Code", key: "claude", agent: true } }] };
 });
-afterEach(() => { Object.assign(globalThis, real); });
+// The panel's loop ends with its test: a view left polling would call the next file's stand-ins.
+afterEach(async () => { live = false; await new Promise((r) => setTimeout(r, 20)); Object.assign(globalThis, real); });
 
 const start = () => {
   cx = initCx();
-  cx.sleep = () => new Promise((r) => setTimeout(r, 1));
+  cx.sleep = () => new Promise((r) => setTimeout(() => { if (live) r(); }, 1));
   view = Object.create(AgentGraph.prototype);
   view.init({}, cx);
   view.raw = { width: NARROW, height: 900 };
