@@ -2,14 +2,14 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { alpha } from "./charts.js";
-import { levels, addDays } from "./lib.js";
+import { levels, addDays, LONGEST } from "./lib.js";
 import { WD, LEVEL, pct, date, mins, hh } from "./format.js";
 
 export const rhythm = {
   rhythmTiles(t, r) {
     const x = r.rhythm, hrs = r.punch.reduce((a, row) => a.map((n, i) => n + row[i]), Array(24).fill(0)), busy = Math.max(...hrs) ? hrs.indexOf(Math.max(...hrs)) : null;
     return this.tileRow(t, [
-      ["Typical run", x.medianMin == null ? "–" : mins(x.medianMin), `longest ${mins(x.longestMin)}`],
+      ["Typical run", x.medianMin == null ? "–" : mins(x.medianMin), `longest ${x.longestMin >= LONGEST ? "8h or more" : mins(x.longestMin)}`],
       ["Runs per active day", x.perDay.toFixed(1), `${pct(x.weekend)} on weekends`],
       ["Agents at once", `${x.typicalParallel} typical`, `peak ${x.peakParallel} on one day`],
       ["Busiest hour", busy == null ? "–" : `${String(busy).padStart(2, "0")}:00`, "most runs start then"],
