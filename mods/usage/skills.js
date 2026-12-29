@@ -61,7 +61,7 @@ export const skills = {
       return v_flex().rounded(8).border(1).border_color(on ? alpha(t.accent, 0.5) : alpha(t.border, 0))
         .when(on, (el) => el.bg(t.selected).pb(8).my(4))
         .child(h_flex().id(`sk-${x.key}`).min_h(44).px(10).gap(8).items_center().rounded(8).cursor_pointer()
-          .when(!on, (el) => el.hover((s) => s.bg(t.hover))).when(x.few, (el) => el.opacity(0.6))
+          .when(!on, (el) => el.hover((s) => s.bg(t.hover))).when(x.few, (el) => el.opacity(0.85))
           .when(x.few, (el) => el.tooltip(`Only ${x.n} session${x.n === 1 ? "" : "s"}: too few to tell`))
           .on_click((_e, cx) => { this.skillSel = on ? null : x.key; cx.notify(); })
           .child(v_flex().flex_1().min_w(0).gap(2).child(div().truncate().text_size(13).child(x.key))

@@ -29,11 +29,11 @@ export const overview = {
     for (let i = 0; i < cells.length; i += 7) cols.push(cells.slice(i, i + 7));
     const ink = t.done;
     const grid = h_flex().gap(3).items_start().overflow_hidden()
-      .child(v_flex().w(28).flex_none().gap(3).pt(17).children(WD.map((w, i) => div().h(cs).flex().items_center().text_size(9).text_color(t.dim).child(i % 2 ? "" : w))))
+      .child(v_flex().w(28).flex_none().gap(3).pt(17).children(WD.map((w, i) => div().h(cs).flex().items_center().text_size(10).text_color(t.dim).child(i % 2 ? "" : w))))
       .children(cols.map((col, ci) => {
         const first = new Date(col[0].t), prev = ci ? new Date(cols[ci - 1][0].t) : null;
         return v_flex().w(cs).flex_none().gap(3)
-          .child(div().w(cs).h(14).text_size(9).text_color(t.dim).whitespace_nowrap().child(prev && prev.getMonth() !== first.getMonth() ? MONTH[first.getMonth()] : ""))
+          .child(div().w(cs).h(14).text_size(10).text_color(t.dim).whitespace_nowrap().child(prev && prev.getMonth() !== first.getMonth() ? MONTH[first.getMonth()] : ""))
           .children(col.map((d) => {
             // Outside the period (or not picked) a day keeps its level in grey: fading it would make a quiet day look
             // empty, since colour is all a cell has.

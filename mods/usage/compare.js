@@ -4,7 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { radar, alpha } from "./charts.js";
 import { KINDS } from "./lib.js";
 import { columnsOf } from "./columns.js";
-import { HARNESS, MIX, short, pct } from "./format.js";
+import { thousands, HARNESS, MIX, short, pct } from "./format.js";
 
 export const compare = {
   // Model comparison, after Artificial Analysis' success-vs-cost charts, but of smooth runs (too little
@@ -26,7 +26,7 @@ export const compare = {
       .children(KINDS.filter(([k]) => r.kinds[k]).map(([k, label]) => chip(k, label, r.kinds[k]))).child(div().flex_1()).child(same);
 
     const rows = r.score, byCost = rows.some((x) => x.cps != null);
-    const xOf = (x) => (byCost ? x.cps : x.tps), money = (v) => (byCost ? `$${v < 10 ? v.toFixed(2) : Math.round(v)}` : short(v));
+    const xOf = (x) => (byCost ? x.cps : x.tps), money = (v) => (byCost ? `$${v < 10 ? v.toFixed(2) : thousands(v)}` : short(v));
     const plotted = rows.filter((x) => xOf(x) > 0); // log scale: a zero would put every dot at NaN
     const W = Math.max(240, this.width - 32 - 28), H = 210, L = 40, B = 22, PW = W - L - 12, PH = H - B - 10;
     let chart = null;
@@ -168,7 +168,7 @@ export const compare = {
     const rows = r.score, cols = columnsOf("anatomy", this.width), left = this.width - 60 - cols.size * 80 - 8;
     const name = Math.max(122, Math.min(210, left - 80)), bar = left - name;
     const head = (label, w) => div().w(w).flex_none().text_size(11).text_color(t.dim).child(label);
-    const usd = (v, d = 2) => (v == null ? "–" : `$${v < 10 ? v.toFixed(d) : Math.round(v)}`);
+    const usd = (v, d = 2) => (v == null ? "–" : `$${v < 10 ? v.toFixed(d) : thousands(v)}`);
     return this.card(t, "Cost anatomy", null, v_flex().gap(4)
       .child(h_flex().h(20).gap(8).items_center().child(div().w(name).flex_none().truncate().text_size(11).text_color(t.dim).child("Harness · main model"))
         .child(head("Token mix", bar)).child(head("$ / 1M tok", 72)).when(cols.has("per1kOut"), (el) => el.child(head("$ / 1K out", 72)))

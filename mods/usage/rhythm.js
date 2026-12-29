@@ -33,9 +33,9 @@ export const rhythm = {
     const parts = [["Night", 0], ["Morning", 6], ["Afternoon", 12], ["Evening", 18]].map(([label, h0]) => [label, hrs.slice(h0, h0 + 6).reduce((a, n) => a + n, 0) / all]);
     const pick = (el, at, onHover) => this.pick(el, "slots", at, onHover);
     return this.card(t, "When you start work", null, v_flex().flex_1().gap(3)
-      .child(h_flex().gap(3).pl(37).children(WD.map((w, d) => pick(div().id(`punch-d-${d}`).w(11).flex_none().text_size(9).text_color(t.dim).hover((s) => s.text_color(t.foreground)).child(w[0]), [[d, d], [0, 23]]))))
+      .child(h_flex().gap(3).pl(37).children(WD.map((w, d) => pick(div().id(`punch-d-${d}`).w(11).flex_none().text_size(10).text_color(t.dim).hover((s) => s.text_color(t.foreground)).child(w[0]), [[d, d], [0, 23]]))))
       .children(Array.from({ length: 24 }, (_, h) => h_flex().gap(3).items_center()
-        .child(pick(div().id(`punch-h-${h}`).w(34).flex_none().text_size(9).text_color(t.dim).hover((s) => s.text_color(t.foreground)).child(h % 3 ? "" : hh(h)), [[0, 6], [h, h]]))
+        .child(pick(div().id(`punch-h-${h}`).w(34).flex_none().text_size(10).text_color(t.dim).hover((s) => s.text_color(t.foreground)).child(h % 3 ? "" : hh(h)), [[0, 6], [h, h]]))
         // Hours not picked keep their level in grey (as the calendar's days): faded, a quiet hour would look empty.
         .children(grid.map((row, d) => pick(div().id(`punch-${d}-${h}`).size(11).flex_none().rounded(3)
           .bg(row[h] ? alpha(slots && !this.sel.keys.has(d * 24 + h) ? t.muted : t.done, LEVEL[lvl(row[h])]) : t.raised)
