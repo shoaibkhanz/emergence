@@ -23,27 +23,37 @@ function drawn(answer, commands = []) {
   return opened;
 }
 
-test("the context segment draws the agent's name and its meter, with no figures beside it", () => {
-  const figures = () => stand.said.filter((s) => /\d+(\.\d+)?[kM]\b|%/.test(s));
-  drawn(ANSWER);
-  expect([stand.said.includes("Claude"), figures()]).toEqual([true, []]);
+test("the bar says the model, its effort, the share to compacting and this Mac in words", () => {
   drawn({ ...ANSWER, name: "Opus 5.5", effort: "high" });
-  expect([stand.said.includes("Opus 5.5 · high"), figures()]).toEqual([true, []]);
+  expect(stand.said).toEqual(expect.arrayContaining(["Opus 5.5", "high effort", "50%", "to compacting"]));
+  stand.herdr.shared = () => undefined;
+  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
+  Object.assign(bar, { cpus: [31], mem: { used: 11.5 * 2 ** 30, total: 16 * 2 ** 30, pressure: "normal" }, disk: { size: 926e6, free: 393e9 / 1024 } });
+  stand.said = [];
+  bar.render(cx);
+  expect(stand.said).toEqual(expect.arrayContaining(["CPU", "31%", "Memory", "11.5", "of 16 GB", "Disk", "393 GB", "free"]));
 });
 
-test("the meter's dots: lit in the level's ink, empty ones in the input colour, those past the compaction line dimmer", () => {
-  const t = { ...Object.fromEntries(["chrome", "hover", "dim", "foreground", "working", "blocked"].map((k) => [k, "#808080"])),
-    muted: "#lit", input: "#input", border: "#border" };
-  stand.herdr = { theme: () => t, shared: (key) => (key === "status.system" ? false : undefined), focused: () => ({ terminal: "t1" }),
-    spaces: () => [], agents: () => [], terminals: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
-    nextCommand: () => new Promise(() => {}) };
-  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
-  bar.ctx = { term: "t1", answer: { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s" } };
-  const all = (el) => [el, ...(el.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])).flatMap(all)];
-  const look = (el) => [el.calls.find(([k]) => k === "bg")[1], el.calls.find(([k]) => k === "opacity")?.[1] ?? 1];
-  const dots = all(bar.render(cx)).filter((el) => el.calls?.some(([k, v]) => k === "size" && v === 3)).map(look);
-  // 182k of a 367k point in 1M: the line before column 6, so dots 0–5 lit, 6–11 empty before it, 12–31 past it
-  expect(dots).toEqual([...Array(6).fill(["#lit", 1]), ...Array(6).fill(["#input", 1]), ...Array(20).fill(["#input", 0.6])]);
+test("the branch with what it still holds opens Changes; a repo with no remote counts nothing as unpushed", async () => {
+  const ran = [], status = (ab) => `# branch.oid abc\0# branch.head feat/x\0${ab}1 .M N... 100644 100644 100644 a b f\0`;
+  const git = async (answers) => {
+    stand.herdr = { theme: () => colors, shared: () => false, focused: () => ({ terminal: "t1" }), spaces: () => [{ active: true, branch: "main" }], agents: () => [],
+      terminals: () => [{ address: "t1", cwd: "/r", machine: null }], keys: () => [], settings: () => ({}), run: (a) => ran.push(a),
+      exec: async (_c, args) => { const key = args.find((a) => ["status", "for-each-ref", "rev-list"].includes(a)); return { code: 0, stdout: answers[key] ?? "" }; },
+      nextCommand: () => new Promise(() => {}) };
+    const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
+    await new Promise((r) => setTimeout(r, 0));
+    stand.said = [];
+    bar.render(cx);
+    return stand.said;
+  };
+  expect(await git({ status: status("# branch.ab +2 -0\0") })).toEqual(expect.arrayContaining(["feat/x", "1 not committed, 2 not pushed"]));
+  stand.clicks["status-branch"]();
+  expect(ran).toEqual(["tabs-plus.git-changes"]);
+  expect(await git({ status: status(""), "for-each-ref": "abc\n", "rev-list": "3\n" })).toContain("1 not committed, 3 not pushed");
+  expect(await git({ status: status("") })).toContain("1 not committed");
+  const plain = await git({});
+  expect([plain.includes("main"), plain.some((s) => /not committed|not pushed/.test(s))]).toEqual([true, false]);
 });
 
 test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", async () => {
@@ -96,24 +106,6 @@ test("Claude Code's popup says which setting in which file set it, and has no Co
   expect(Object.keys(stand.clicks).filter((k) => k.startsWith("ctx-stop"))).toEqual([]);
 });
 
-test("memory and disk draw their icon and 16 dots each, with no figures; CPU keeps its figure", () => {
-  const t = new Proxy({ muted: "#lit", input: "#input" }, { get: (o, k) => o[k] ?? "#808080" });
-  stand.herdr = { theme: () => t, shared: () => undefined, focused: () => ({ terminal: "t1" }), home: () => "/h",
-    spaces: () => [], agents: () => [], terminals: () => [], keys: () => [], settings: () => ({}), exec: () => Promise.resolve({ code: 1 }),
-    nextCommand: () => new Promise(() => {}) };
-  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
-  bar.cpus = [32];
-  bar.mem = { used: 12, total: 16, pressure: "normal" };
-  bar.disk = { size: 1000, free: 400 };
-  stand.said = [];
-  const all = (el) => [el, ...(el.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])).flatMap(all)];
-  const lit = (el) => el.calls.find(([k]) => k === "bg")[1] === "#lit";
-  const dots = all(bar.render(cx)).filter((el) => el.calls?.some(([k, v]) => k === "size" && v === 3));
-  expect([dots.length, dots.filter(lit).length]).toEqual([32, 12 + 10]); // memory 12 of 16 lit, disk 60% used: 10 of 16
-  expect(stand.said).toContain("32%");
-  expect(stand.said.filter((s) => /GB/.test(s))).toEqual([]);
-});
-
 test("CPU goes blank when iostat stops answering, rather than staying at its last figure", async () => {
   stand.herdr = { theme: () => colors, shared: () => undefined, focused: () => null, home: () => "/h", spaces: () => [], agents: () => [], terminals: () => [],
     exec: () => Promise.resolve({ code: 1 }), nextCommand: () => new Promise(() => {}) };
@@ -141,6 +133,6 @@ test("the agent count: one agent is \"1 agent\", and blocked sub-agents need you
   };
   const agent = (address, status) => ({ address, status }), sub = { address: "s", state: "live", parent: "a", report: true, status: "blocked" };
   expect(says([agent("a", "working")], [])).toEqual(["1 agent"]);
-  expect(says([agent("a", "blocked"), agent("b", "idle")], [])).toEqual(["2 agents", "· 1 needs you"]);
-  expect(says([agent("a", "blocked"), agent("b", "idle")], [sub])).toEqual(["3 agents", "· 2 need you"]);
+  expect(says([agent("a", "blocked"), agent("b", "idle")], [])).toEqual(["2 agents", "1 needs you"]);
+  expect(says([agent("a", "blocked"), agent("b", "idle")], [sub])).toEqual(["3 agents", "2 need you"]);
 });

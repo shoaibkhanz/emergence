@@ -1,14 +1,15 @@
-// The status bar: Herdr 0.1.15's workspace-status (MIT), plus on the right the focused agent's context (its model or
-// name and a dot meter, from context.py; a click or the command `status-plus.context` opens
-// the context popup) and this Mac's CPU, memory and disk (these two as dots), and (on battery) battery, these four each opening the System popup
-// (popup.js, this mod opened as a popup) on its tab. lib.js parses and decides; this
-// file polls and draws. Nothing animates; it re-renders only when a shown number or colour changes.
+// The status bar: Herdr 0.1.15's workspace-status (MIT), plus on the left the focused pane's branch and what it still
+// holds (a click opens Changes), and on the right the focused agent's model and context (context.py; a click on the
+// meter or the command `status-plus.context` opens the context popup) and this Mac's CPU, memory, disk and (on battery)
+// battery in words, each opening the System popup (popup.js, this mod opened as a popup) on its tab. lib.js parses,
+// decides and fits the words to the width; this file polls and draws. Nothing animates; it re-renders only when a shown
+// number or colour changes.
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, openOverlay, shared, focused, terminals, appHome, nextCommand } from "herdr";
-import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseIostat, barSegments, ctxHarness, CTX_DOTS } from "./lib.js";
-import { ctxDots } from "./ctx-dots.js";
+import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseIostat, barSegments, ctxHarness, barFit, barWords, leftWords } from "./lib.js";
+import { parseStatus, READ } from "./git-read.js"; // shared/git-read.js
 import { needYou, subAgents } from "./waiting.js";
 import { windowSize, zoom } from "./window-fit.js";
 
@@ -18,7 +19,10 @@ const FOCUS_MS = 500; // how soon a change of focused terminal reads that agent'
 const CPU_ARGS = ["-n", "0", "-w", "4", "-c", "2"]; // the Mac's CPU over 4 s of every 5
 const CPU_SAMPLES = 2; // the bar's CPU is the mean of the last two samples (10 s)
 const EXEC = { timeout: 4000 }, CPU_EXEC = { timeout: 8000 };
-const ICON = { cpu: "cpu", mem: "memory-stick", disk: "hard-drive", battery: "battery-medium" };
+const GIT_EXEC = { timeout: 8000 };
+const METER_W = 84;
+// Names from a repo are drawn without the characters that could disguise them.
+const clean = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, "");
 const POPUP = { width: 560, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
 export const CTX_POPUP = { width: 560, height: 282 };
 
@@ -50,10 +54,13 @@ async function readContext(term) {
 export class Bar {
   constructor(cx) {
     this.cpus = []; // the last CPU_SAMPLES totals
+    this.term = null; // the last focused terminal, whose branch the left side names
     this.width = Infinity;
     this.fast(cx);
     this.load(cx);
     this.slow(cx);
+    this.git(cx);
+    cx.timer.every(FAST_MS, (cx) => this.git(cx));
     cx.timer.every(FAST_MS, (cx) => this.fast(cx));
     cx.timer.every(FAST_MS, (cx) => this.load(cx));
     cx.timer.every(SLOW_MS, (cx) => this.slow(cx));
@@ -66,8 +73,8 @@ export class Bar {
 
   // The context popup, for the answer the bar shows (none when it shows none, or "–").
   openContext() {
-    const segs = this.segs(), answer = this.ctx?.answer;
-    if (!segs.some((s) => s.id === "ctx") || !answer || answer.error) return;
+    const answer = this.ctx?.answer;
+    if (!this.segs().ctx || !answer || answer.error) return;
     openOverlay({ mod: "status-plus", kind: "window", key: "context-popup", width: CTX_POPUP.width,
       height: CTX_POPUP.height, props: { popup: "context", answer } });
   }
@@ -86,8 +93,36 @@ export class Bar {
     }
   }
 
-  // Read at once when the focused terminal changes; switched off, forget it, so switching on reads afresh.
+  // The branch of the focused pane's folder, what isn't committed and what is on no remote. Not a repo, or git failed:
+  // null, and the space's own branch is named alone.
+  async git(cx) {
+    const address = focused()?.terminal ?? this.term, t = address && terminals().find((x) => x.address === address);
+    const cwd = t?.foreground?.cwd ?? t?.cwd;
+    this.term = address ?? null;
+    if (!cwd || this.gitting === address) return;
+    this.gitting = address;
+    const run = async (args) => {
+      const r = await exec("git", [...READ, "-C", cwd, ...args], { ...GIT_EXEC, on: t.machine ?? undefined }).catch(() => null);
+      return r?.code === 0 ? r.stdout : null;
+    };
+    try {
+      const text = await run(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
+      const s = text == null ? null : parseStatus(text);
+      let unpushed = s?.ahead ?? 0;
+      // No upstream to be ahead of: count the commits no remote has, in a repo that has a remote.
+      if (s?.oid && !text.includes("# branch.ab ") && (await run(["for-each-ref", "--count=1", "refs/remotes"]))?.trim())
+        unpushed = Number((await run(["rev-list", "--count", "HEAD", "--not", "--remotes"]))?.trim()) || 0;
+      if (this.term === address) this.repo = s && { term: address, branch: s.branch, left: leftWords(s.changed + s.fresh + s.conflicts, unpushed) };
+      this.changed(cx);
+    } finally {
+      if (this.gitting === address) this.gitting = null;
+    }
+  }
+
+  // Read at once when the focused terminal changes; switched off, forget the context, so switching on reads afresh.
   watch(cx) {
+    const at = focused()?.terminal;
+    if (at && at !== this.term) this.git(cx);
     if (!ctxOn()) {
       if (this.ctx) { this.ctx = null; this.changed(cx); }
       return;
@@ -136,12 +171,22 @@ export class Bar {
   segs() {
     const cpu = this.cpus.length ? this.cpus.reduce((a, b) => a + b, 0) / this.cpus.length : null;
     return barSegments({ system: isOn(), context: ctxOn() }, { cpu, mem: this.mem, disk: this.disk, battery: this.battery },
-      this.ctx, focused()?.terminal ?? null, this.width);
+      this.ctx, focused()?.terminal ?? null);
+  }
+
+  // Everything the bar says, before it's fitted to the width.
+  data() {
+    const space = spaces().find((s) => s.active), repo = this.repo?.term === this.term ? this.repo : null;
+    // With the sub-agents an agent started itself, as the Inbox counts them, so nobody who needs you is left out.
+    const list = agents(), known = new Set(list.map((a) => a.address));
+    const branch = repo?.branch ?? space?.branch;
+    return { ...this.segs(), machine: space?.machine ? clean(space.machine) : null, branch: branch ? clean(branch) : null,
+      left: repo?.left ?? null, agents: list.length + subAgents(terminals(), known).length, needs: needYou(list, terminals()), ...this.hint() };
   }
 
   // Re-render only when what the bar shows changes.
   changed(cx) {
-    const sig = JSON.stringify(this.segs());
+    const sig = JSON.stringify([this.segs(), this.repo, this.width]);
     if (sig !== this.sig) { this.sig = sig; cx.notify(); }
   }
 
@@ -153,45 +198,50 @@ export class Bar {
     const b = keys().find((k) => k.section === "global" && k.action === "app.palette");
     const parts = b && b.keys.endsWith("--") ? [...b.keys.slice(0, -2).split("-"), "-"] : b?.keys.split("-");
     const key = parts && parts.map((p) => mod[p.toLowerCase()] ?? p.toUpperCase()).join("");
-    return key ? `${key}  commands` : "commands";
+    return { hint: key ? `${key}  commands` : "commands", key: key ?? "commands" };
   }
 
-  open(tab) {
+  // tabs: the popup offers its own only when the bar doesn't show all three figures.
+  open(tab, tabs) {
     const h = Math.min(POPUP.height, Math.round(windowSize().height * POPUP.share));
-    openOverlay({ mod: "status-plus", kind: "window", key: "status-popup", width: POPUP.width, height: h, props: { popup: true, tab } });
+    openOverlay({ mod: "status-plus", kind: "window", key: "status-popup", width: POPUP.width, height: h, props: { popup: true, tab, tabs } });
   }
 
   render(cx) {
     if (isOn() && this.off) cx.timer.after(0, (cx) => { this.fast(cx); this.load(cx); this.slow(cx); }); // back on: fresh numbers at once
     this.off = !isOn();
-    const t = theme();
-    const space = spaces().find((s) => s.active);
-    // With the sub-agents an agent started itself, as the Inbox counts them, so nobody who needs you is left out.
-    const list = agents(), known = new Set(list.map((a) => a.address)), count = list.length + subAgents(terminals(), known).length;
-    const needs = needYou(list, terminals());
-    const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
-    const ink = levelInk(t);
-    const segs = this.segs();
-    const seg = (s) => h_flex().id(`sys-${s.id}`).h(22).px(6).gap(6).items_center().rounded(6).text_color(ink[s.level])
-      .hover((x) => x.bg(t.hover))
-      .when(s.id !== "ctx", (el) => el.cursor_pointer().on_click(() => this.open(s.id === "battery" ? "cpu" : s.id)))
-      .when(s.id === "ctx" && s.level !== "off", (el) => el.cursor_pointer().on_click(() => this.openContext()))
-      .children(s.id === "ctx" ? [div().text_color(t.dim).child(s.name), ctxDots(t, s, CTX_DOTS / 2)]
-        : [svg(`mods/status-plus/${s.id === "battery" && s.level !== "ok" ? "battery-low" : ICON[s.id]}.svg`).size(13)])
-      .children(s.dots ? [ctxDots(t, s, s.dots)] : [])
-      .children(s.text ? [div().child(s.text)] : []);
-    return h_flex().id("status-plus").size_full().px(14).gap(16).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
+    const t = theme(), d = this.data(), w = barWords(d, barFit(d, this.width)), c = d.ctx;
+    const ink = levelInk(t), strong = (level) => (level === "ok" ? t.foreground : ink[level]);
+    const label = (icon, text) => h_flex().gap(6).items_center().flex_none().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
+    const word = (text, color) => div().flex_none().when(Boolean(color), (el) => el.text_color(color)).child(text);
+    const button = (id, onClick) => h_flex().id(id).h(22).px(8).gap(6).items_center().rounded(6)
+      .when(Boolean(onClick), (el) => el.cursor_pointer().hover((x) => x.bg(t.raised).text_color(t.foreground)).on_click(onClick));
+    const figures = ["cpu", "mem", "disk"].every((id) => w.system.some((s) => s.id === id));
+    const meter = () => div().w(METER_W).h(6).flex_none().rounded(3).bg(t.selected)
+      .child(div().h_full().rounded(3).bg(c.level === "ok" ? t.foreground : ink[c.level]).w(Math.round(METER_W * c.fill)));
+    return h_flex().id("status-plus").size_full().px(8).gap(4).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
+      .whitespace_nowrap().overflow_hidden()
       .on_size_change((size, cx) => {
-        const w = Math.round(size.width / zoom());
-        if (w !== this.width) { this.width = w; this.changed(cx); }
+        const width = Math.round(size.width / zoom());
+        if (width !== this.width) { this.width = width; this.changed(cx); }
       })
-      .when(Boolean(space?.machine), (el) => el.child(label("server", space.machine))) // this computer goes without saying
-      .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))
-      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${count} agent${count === 1 ? "" : "s"}`)
-        .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${needs} need${needs === 1 ? "s" : ""} you`))))
+      .when(Boolean(w.machine), (el) => el.child(div().px(6).child(label("server", w.machine)))) // this computer goes without saying
+      .when(Boolean(w.branch), (el) => el.child(button("status-branch", () => run("tabs-plus.git-changes")).min_w(0)
+        .child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none())
+        .child(div().min_w(0).truncate().text_color(t.foreground).child(w.branch))
+        .when(Boolean(w.left), (x) => x.child(word(w.left)))))
+      .child(h_flex().px(6).gap(6).items_center().flex_none().child(div().size(6).rounded(3).bg(t.dim)).child(w.agents)
+        .when(Boolean(w.needs), (el) => el.child(word(w.needs, t.blocked))))
       .child(div().flex_1())
-      .when(Boolean(space?.machine), (el) => el.child(div().text_color(t.dim).child("This Mac")))
-      .child(h_flex().gap(4).items_center().children(segs.map(seg)))
-      .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint()));
+      .when(Boolean(w.here), (el) => el.child(word(w.here, t.dim)))
+      .when(Boolean(w.model), (el) => el.child(button("status-model").flex_none()
+        .child(word(w.model, t.foreground)).when(Boolean(w.effort), (x) => x.child(word(w.effort)))))
+      .when(Boolean(c), (el) => el.child(button("sys-ctx", c?.level !== "off" ? () => this.openContext() : null).flex_none()
+        .when(c?.level !== "off" && Boolean(c?.share), (x) => x.child(meter()))
+        .child(word(w.share, strong(c?.level))).when(Boolean(w.to), (x) => x.child(word(w.to)))))
+      .children(w.system.map((s) => button(`sys-${s.id}`, () => this.open(s.id === "battery" ? "cpu" : s.id, !figures)).flex_none()
+        .child(word(s.label)).child(word(s.value, strong(s.level)))
+        .when(Boolean(s.tail), (x) => x.child(word(s.tail)))))
+      .child(div().id("palette").px(6).flex_none().text_color(t.dim).cursor_pointer().on_click(() => run("app.palette")).child(w.hint));
   }
 }
