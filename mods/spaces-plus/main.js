@@ -330,7 +330,7 @@ export default class Spaces extends View {
     const head = headOf(await exec("git", [...SAFE, "-C", path, "symbolic-ref", "-q", "HEAD"], { on }).catch(() => ({ code: null })));
     const label = space ? head.branch ?? base(path) : target.label;
     const [st, only] = await Promise.all([
-      exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch(() => ({ code: 1 })), // a machine away
+      exec("git", [...SAFE, "-C", path, "status", "--porcelain", "--untracked-files=all"], { on }).catch(() => ({ code: 1 })), // a machine away
       head.known ? exec("git", [...SAFE, "-C", path, ...onlyHereArgs(head.branch)], { on }).catch(() => ({ code: 1 })) : { code: null }]);
     const n = onlyHereCount(only), note = keptNote(n, head.branch); // where unshared commits stay, or that it couldn't check
     if (turn < this.askShown) return; // slow: a newer ask's dialog has opened, and this one mustn't replace it

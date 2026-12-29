@@ -95,8 +95,11 @@ const answering = async () => {
   stand.herdr.hc = (args) => { if (args.includes("down")) pointer = 1; return args[0] === "keys" ? (reads.push(args), Promise.resolve({ code: 0 })) : hc(args); };
   cx.sleep = async () => {};
   stand.clicks = {};
-  return look();
+  const said = await look();
+  stood();
+  return said;
 };
+const stood = () => { view.stood = { ...view.stood, at: 0 }; }; // its choices have been there a while
 const press = (k, held = false) => view.key(k, cx, held);
 
 test("its choices are on the card, with a way to its terminal; a number picks one, typed into the agent once", async () => {
@@ -151,6 +154,58 @@ test("a second question waits closed: a click opens it instead of leaving for it
   expect([view.openCard, ran]).toEqual(["t2", []]);
   stand.clicks["card-t2"]({}, cx);
   expect(ran.map((a) => a[0])).toEqual(["agent.focus", "pane.focus"]);
+});
+
+test("answered, the next agent's choices take no press until they've stood a second: the same key again was for the first", async () => {
+  agents = [agent("t1", "blocked"), agent("t2", "blocked")];
+  await answering();
+  view.key("up", cx); await look();
+  press("1");
+  for (let i = 0; i < 5; i++) await settle();
+  agents = [agent("t1", "working"), agent("t2", "blocked")];
+  await look();
+  expect([view.cur, view.openCard]).toEqual(["t2", "t2"]);
+  press("1"); stand.clicks["opt-t2-0"]({}, { ...cx, stop_propagation() {} });
+  await settle();
+  expect(keyed()).toEqual([["enter"]]);
+  stood(); press("1");
+  for (let i = 0; i < 5; i++) await settle();
+  expect(keyed()).toEqual([["enter"], ["enter"]]);
+});
+
+test("an agent that starts waiting doesn't take the open card's place, and moving it down stops a press for a second", async () => {
+  await answering();
+  agents = [agent("t0", "blocked", Date.now() + 1), ...agents];
+  await look();
+  expect([view.rows[0].address, view.openCard]).toEqual(["t0", "t1"]);
+  stand.clicks["opt-t1-1"]({}, { ...cx, stop_propagation() {} });
+  await settle();
+  expect(keyed()).toEqual([]);
+});
+
+test("↓ to a card, then its number: no wait, as you put it there", async () => {
+  agents = [agent("t1", "blocked"), agent("t2", "blocked")];
+  await answering();
+  view.fh.focus?.();
+  view.fh.is_focused = () => true;
+  await look();
+  view.key("down", cx); view.render(cx);
+  expect(view.openCard).toBe(view.cur);
+  press("1");
+  for (let i = 0; i < 5; i++) await settle();
+  expect(keyed()).toEqual([["enter"]]);
+});
+
+test("what an agent wants to run is whole on its open card; too long for that, it's only answered in its terminal", async () => {
+  const run = (cmd) => async () => ({ code: 0, stdout: `${"─".repeat(300)}\n ${cmd}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n` });
+  const cmd = `cp ${"a".repeat(150)} b && rm -rf c`;
+  answer = run(cmd);
+  expect(await look()).toEqual(expect.arrayContaining([`Allow this? ${cmd}`, "Yes"]));
+  answer = run(`cp ${"a".repeat(240)} b && rm -rf c`);
+  view.asks = {};
+  const said = await look();
+  expect(said.some((s) => s.startsWith("Allow this? cp") && s.endsWith("…"))).toBe(true);
+  expect(said).not.toContain("Yes");
 });
 
 test("cards sit under Needs you, Working and Finished; ↓ walks all three; a folded group's cards aren't walked, or read", async () => {

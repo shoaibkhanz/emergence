@@ -121,7 +121,7 @@ export function pressInBox(root, keystroke, cx, box, { skip = [] } = {}) {
   let stopped = false;
   const pressed = Object.assign(Object.create(cx), { stop_propagation: () => { stopped = true; } });
   const key = keystroke.split("-").at(-1);
-  for (const handle of handlers) if (!stopped) handle({ key, keystroke, is_held: false }, pressed);
+  for (const handle of handlers) if (!stopped) handle({ key, keystroke, is_held: false, modifiers: { control: keystroke.startsWith("ctrl-") } }, pressed);
   if (!stopped && keystroke.length === 1) box.type(box.value() + keystroke);
   return stopped;
 }

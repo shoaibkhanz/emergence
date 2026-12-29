@@ -39,23 +39,25 @@ async function open() {
   return { view, cx, box, draw, press };
 }
 
-test("the waiting agent's question and choices are in the preview, and a digit answers it with the box empty", async () => {
+test("the waiting agent's question and choices are in the preview, and ctrl with its number answers it", async () => {
   const j = await open();
   expect(stand.said).toContain(Q);
   expect(stand.said).toContain("Never limit them");
-  expect(await j.press("1")).toBe(true);
+  expect(await j.press("ctrl-1")).toBe(true);
   expect([pressed, told, closed, j.box.value()]).toEqual([["a1", "enter"], ["Answered api"], 1, ""]);
 });
 
-test("a digit typed into a search is never an answer, nor one with no such choice", async () => {
+test("a digit is always typed, the first of a search too, and a number with no such choice does nothing", async () => {
   const j = await open();
+  expect(await j.press("2")).toBe(false);
+  expect(j.box.value()).toBe("2");
   j.box.type("s:");
   j.draw();
   expect(await j.press("1")).toBe(false);
   expect(j.box.value()).toBe("s:1");
   j.box.type("");
   j.draw();
-  expect(await j.press("7")).toBe(false);
+  expect(await j.press("ctrl-7")).toBe(false);
   expect(pressed).toEqual([]);
 });
 
@@ -63,7 +65,7 @@ test("while sending, a second press does nothing; a screen that changed is read 
   const j = await open();
   shows = screen("Delete the table?");
   const before = reads;
-  j.view.numberKey({ key: "1" }, Object.assign(Object.create(j.cx), { stop_propagation() {} }));
+  j.view.numberKey({ key: "1", modifiers: { control: true } }, Object.assign(Object.create(j.cx), { stop_propagation() {} }));
   stand.clicks["jump-answer-1"]({}, j.cx);
   await tick();
   await tick();
@@ -77,7 +79,7 @@ test("while sending, a second press does nothing; a screen that changed is read 
 test("an answer that can't be given says so, and ↵ still goes to the agent's terminal", async () => {
   const j = await open();
   keysCode = 1;
-  await j.press("1");
+  await j.press("ctrl-1");
   expect(stand.said).toContain("Couldn't answer it here");
   expect(closed).toBe(0);
   j.view.go(j.view.list().rows[j.view.list().pick], j.cx);

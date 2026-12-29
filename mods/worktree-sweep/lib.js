@@ -117,7 +117,7 @@ export function groups(items, counts, only, branches) {
   const all = items.map((_it, i) => i);
   if (!items.every((it) => it.key in counts && it.key in only)) return [[null, all]];
   const risk = (i) => atRisk(items[i].key, counts, only, branches);
-  return [["Nothing would be lost", all.filter((i) => !risk(i))], ["Has work that is only here", all.filter(risk)]].filter(([, list]) => list.length);
+  return [["No work would be lost", all.filter((i) => !risk(i))], ["Has work that is only here", all.filter(risk)]].filter(([, list]) => list.length);
 }
 
 // The next item to measure: from the first one on screen (`first`, a place in `order`) down, then those above it.

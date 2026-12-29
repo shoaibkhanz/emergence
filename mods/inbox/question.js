@@ -15,8 +15,8 @@ const VAGUE = /^(do you want to proceed|would you like to run the following comm
 
 const indent = (line) => line.length - line.trimStart().length;
 
-/** { text, choices: [{ n, label }], at } or null. choices: the ones that can be picked for you, in the agent's order (none
- *  when you tick several, or when no line has its pointer); n: its line in the list; at: the line its pointer is on. */
+/** { text, choices: [{ n, label }], at, allow } or null. allow: it asks to run something, and text says all of it. choices: the ones that can be picked for you, in the agent's order (none
+ *  when you tick several, when no line has its pointer, or when part of what it wants to run isn't on its screen); n: its line in the list; at: the line its pointer is on. */
 export function askOf(screen) {
   const lines = String(screen ?? "").split("\n").map((l) => l.replace(/[│┃]/g, " ").trimEnd());
   const width = Math.max(...lines.map((l) => l.length));
@@ -34,11 +34,11 @@ export function askOf(screen) {
   let from = q;
   while (from > 0 && full(lines, from - 1, width)) from--;
   const text = lines.slice(from, q + 1).map((l) => l.trim()).join(" ");
-  const about = VAGUE.test(text) && subject(lines, from, q, top), rows = choicesIn(lines, top, last, width);
+  const about = VAGUE.test(text) && subject(lines, from, q, top, width), rows = choicesIn(lines, top, last, width);
   if (about === null) return null;
   const at = rows.findIndex((r) => r.pointer), ticks = rows.some((r) => TICKS.test(r.label));
-  return { text: about ? `Allow this? ${about}` : text, at,
-    choices: at < 0 || ticks ? [] : rows.map(({ label }, n) => ({ n, label })).filter(({ label }) => !OWN_WORDS.test(label)) };
+  return { text: about ? `Allow this? ${about.text}` : text, at, allow: about ? true : undefined,
+    choices: at < 0 || ticks || (about && !about.whole) ? [] : rows.map(({ label }, n) => ({ n, label })).filter(({ label }) => !OWN_WORDS.test(label)) };
 }
 export const questionOf = (screen) => askOf(screen)?.text ?? null;
 
@@ -77,13 +77,17 @@ export async function answer({ hc, sleep }, address, ask, n) {
   } catch { return "failed"; }
 }
 
-// What a vague question is about: Codex's "$ command" under it, else the lines just over it (Claude Code rules them off).
-function subject(lines, from, q, top) {
-  const command = lines.slice(q + 1, top).find((l) => /^\s*\$ /.test(l));
-  if (command) return command.trim().slice(2);
+// What a vague question is about, every line of it: Codex's "$ command" under it, else what's over it, up to the line that
+// rules it off (Claude Code). { text, whole }; not whole: its start isn't on the screen. Null: nothing there.
+function subject(lines, from, q, top, width) {
+  const said = (a, b) => lines.slice(a, b + 1).reduce((all, l, i) => (!l ? all : !all ? l.trim() : `${all}${full(lines, a + i - 1, width) ? " " : " ↵ "}${l.trim()}`), "");
+  const command = lines.findIndex((l, i) => i > q && i < top && /^\s*\$ /.test(l));
+  if (command >= 0) return { text: said(command, top - 1).slice(2), whole: true };
   let end = from - 1;
   while (end >= 0 && (!lines[end] || RULE.test(lines[end]))) end--;
+  if (end < 0) return null;
+  const shut = lines[end + 1], over = lines.slice(0, end).findLastIndex((l) => (RULE.test(shut) ? l === shut : RULE.test(l))); // a drawn line inside a command isn't its edge
   let start = end;
   while (start > 0 && lines[start - 1] && !RULE.test(lines[start - 1])) start--;
-  return end < 0 ? null : lines.slice(start, end + 1).map((l) => l.trim()).join(" ");
+  return { text: said(over < 0 ? start : over + 1, end), whole: over >= 0 };
 }

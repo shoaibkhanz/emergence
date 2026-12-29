@@ -408,10 +408,10 @@ export default class Jump extends View {
     });
   }
 
-  // 1–9 answer the waiting session you're on, only with nothing typed: a digit in a search is never an answer.
+  // ctrl-1 to ctrl-9 answer the waiting session you're on. A digit alone is always typed: a search can start with one.
   numberKey(e, cx) {
     const m = e.modifiers ?? {};
-    if (m.control || m.platform || m.alt || m.shift || !/^[1-9]$/.test(e.key) || this.input.value() !== "") return;
+    if (!m.control || m.platform || m.alt || m.shift || !/^[1-9]$/.test(e.key)) return;
     const l = this.list(), w = waitingOn(l.rows[selected(l, this.sel)]);
     const choice = w && this.drawn?.key === w.key ? this.drawn.ask.choices[e.key - 1] : null; // as the Inbox numbers them
     if (!choice) return;
@@ -595,6 +595,7 @@ export default class Jump extends View {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.pick(w, c.n, cx))
         .child(div().h(20).min_w(20).flex_none().flex().items_center().justify_center().rounded(5).bg(alpha(t.foreground, 0.1)).text_size(11).child(String(i + 1)))
         .child(div().flex_1().min_w(0).text_color(busy ? t.dim : t.foreground).child(clean(c.label)))))
+      .when(ask.choices.length > 0 && !busy, (x) => x.child(div().text_size(12).text_color(t.muted).child("Click one, or press ctrl and its number.")))
       .when(!ask.choices.length, (x) => x.child(div().text_size(12).text_color(t.muted).child("Answer it in its terminal.")))
       .when(busy, (x) => x.child(div().text_size(12).text_color(t.muted).child("Sending…")))
       .when(this.wrong?.key === w.key, (x) => x.child(div().text_size(12).text_color(t.blocked).child(this.wrong?.text ?? "")));

@@ -2,7 +2,7 @@
 // worktrees…" on a worktree's right-click), props { items, ticked } from spaces-plus lib's sweepItems. Each row: a
 // checkbox, the branch, its repo (and "open" / "archived"), its state and Open (O: go there, to look first). The
 // sizes, at the right, come from `du` as it answers: a few at a time, the rows on screen first, none after closing.
-// Once every check has ended the rows group: "Nothing would be lost", then "Has work that is only here" (lib.js atRisk).
+// Once every check has ended the rows group: "No work would be lost", then "Has work that is only here" (lib.js atRisk).
 // state: uncommitted changes, counted here with `git status --porcelain` (red dot and count), and the commits check's
 // mark (amber dot), or both; "…" for a check that hasn't ended; "clean" when neither. ↑/↓ move, Space or a click
 // ticks, ↵ asks once each ticked one's checks end: the line under the list turns into the question (red if any is at
@@ -48,7 +48,7 @@ export default class WorktreeSweep extends View {
     for (const it of props()?.items ?? []) cx.spawn(async (cx) => {
       const head = headOf(await exec("git", [...SAFE, "-C", it.path, "symbolic-ref", "-q", "HEAD"], { on: it.on }).catch(() => ({ code: null })));
       if (head.known) this.branches = { ...this.branches, [it.key]: head.branch };
-      const st = await exec("git", [...SAFE, "-C", it.path, "status", "--porcelain"], { on: it.on }).catch(() => ({ code: 1 }));
+      const st = await exec("git", [...SAFE, "-C", it.path, "status", "--porcelain", "--untracked-files=all"], { on: it.on }).catch(() => ({ code: 1 }));
       this.counts = { ...this.counts, [it.key]: st.code === 0 ? st.stdout.split("\n").filter(Boolean).length : null };
       cx.notify();
       const only = head.known ? await exec("git", [...SAFE, "-C", it.path, ...onlyHereArgs(head.branch)], { on: it.on }).catch(() => ({ code: 1 })) : { code: null };

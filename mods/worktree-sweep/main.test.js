@@ -614,7 +614,7 @@ test("sizes come after the dialog is drawn, a few at a time, and stop when it cl
   await view.measure({ notify() {} });
   expect(ran).toEqual(items.map((it) => it.path));
   const list = drawn(view);
-  expect([list.indexOf("Nothing would be lost") < list.indexOf("w0"), list.indexOf("w0") < list.indexOf("Has work that is only here"),
+  expect([list.indexOf("No work would be lost") < list.indexOf("w0"), list.indexOf("w0") < list.indexOf("Has work that is only here"),
     list.indexOf("Has work that is only here") < list.indexOf("w1")]).toEqual([true, true, true]);
   view.ask();
   expect(drawn(view)).toContain("Delete the other 1, free 851 MB");

@@ -224,7 +224,7 @@ export default class Skills extends View {
 
     // One row for a skill or a plugin: a click selects (narrow: shows its page); a double click always opens.
     const row = (s, i) => {
-      const d = s.description.replace(/\s+/g, " ").trim(), on = wide && i === this.at;
+      const d = s.description.replace(/\s+/g, " ").trim(), on = i === this.at;
       return v_flex().id(`sk-${s.real}`).mx(8).px(10).py(8).gap(2).rounded(9).cursor_pointer()
         .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
         .on_click((e, cx) => { this.at = i; if (e.click_count === 2) this.open(s); else if (!wide) this.reading = true; cx.notify(); })

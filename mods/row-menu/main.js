@@ -26,7 +26,7 @@ export default class RowMenu extends View {
 
   async read(at, cx) {
     const git = (options, args) => exec("git", [...options, "-C", at.path, ...args], { on: at.on, timeout: 5000 }).catch(() => ({ code: null }));
-    const [h, st] = await Promise.all([git(READ, ["symbolic-ref", "-q", "HEAD"]), git(READ, ["status", "--porcelain"])]);
+    const [h, st] = await Promise.all([git(READ, ["symbolic-ref", "-q", "HEAD"]), git(READ, ["status", "--porcelain", "--untracked-files=all"])]);
     const head = headOf(h);
     const only = head.known ? onlyHereCount(await git(SAFE, onlyHereArgs(head.branch))) : null;
     this.left = leftText({ changes: st.code === 0 ? st.stdout.split("\n").filter(Boolean).length : null, only, detached: head.known && !head.branch });

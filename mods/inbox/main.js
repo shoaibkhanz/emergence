@@ -40,6 +40,8 @@ const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
 const ASK_MS = 5000; // how often a waiting agent's screen is read again: it can ask a second question without a pause
 const ASK_CHARS = 100, ASK_LINE = 18, ASK_LINES = 3; // a question on a card: three lines at most when open, else one
+const ALLOW_CHARS = 240; // what an agent wants to run is shown whole on the open card; longer, it's answered in its terminal
+const SETTLE_MS = 1000; // a card's choices take no press this long after they came or moved: it was meant for what was there before
 const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
 
@@ -91,6 +93,7 @@ export default class Inbox extends View {
     this.reading.add(key);
     let ask = null;
     try { const r = await hc(["read", a.address]); if (r.code === 0) ask = askOf(r.stdout); } catch {} // the card says "Needs you" either way
+    if (ask?.allow && ask.text.length > ALLOW_CHARS) ask = { ...ask, choices: [] };
     this.reading.delete(key);
     const sig = signature(ask), changed = signature(this.asks[key] ?? null) !== sig, now = new Set((this.cards ?? []).map(askKey));
     const kept = (all) => Object.fromEntries(Object.entries(all).filter(([k]) => now.has(k)));
@@ -106,10 +109,23 @@ export default class Inbox extends View {
   askOf(a) { return a.status === "blocked" ? this.asks[askKey(a)] ?? null : null; }
   noteOf(a) { return a.status === "blocked" ? this.notes[askKey(a)] ?? null : null; }
 
+  // The open card's choices, once they've stood still for SETTLE_MS: anything over them that comes, goes or grows moves
+  // them. The arrows put them where you meant (chose), so those are ready at once.
+  settle(now, cx) {
+    const at = this.rows.findIndex((a) => a.address === this.openCard), over = this.rows.slice(0, at + 1);
+    const sig = JSON.stringify([over.map((a) => [a.address, this.tall(a)]), signature(this.askOf(over.at(-1) ?? {}) ?? null)]);
+    if (at >= 0 && sig !== this.stood?.sig) {
+      this.stood = { sig, at: this.chose ? 0 : now };
+      if (!this.chose) cx.timer.after(SETTLE_MS + 20, (cx) => cx.notify());
+    }
+    this.chose = false;
+  }
+  settling() { return Date.now() - (this.stood?.at ?? 0) < SETTLE_MS; }
+
   // A choice picked on a card, typed into the agent's own terminal (shared/question.js). Once at a time.
   pick(a, n, cx) {
     const key = askKey(a), ask = this.askOf(a), was = this.notes[key]?.kind;
-    if (!ask?.choices.some((c) => c.n === n) || was === "sending" || was === "sent") return;
+    if (!ask?.choices.some((c) => c.n === n) || was === "sending" || was === "sent" || this.settling()) return;
     this.notes = { ...this.notes, [key]: { kind: "sending" } };
     cx.notify();
     cx.spawn(async (cx) => {
@@ -155,6 +171,7 @@ export default class Inbox extends View {
       const j = Math.max(0, Math.min(this.rows.length - 1, i + (k === "up" ? -1 : 1)));
       this.cur = this.rows[j]?.address ?? null;
       this.curWorking = this.rows[j]?.status === "working";
+      this.chose = true;
       if (this.cur) this.reveal();
     } else if (k === "enter" && i >= 0) this.go(this.rows[i]);
     cx.notify();
@@ -263,7 +280,7 @@ export default class Inbox extends View {
     const folder = pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name, at = [folder, pane?.branch].filter(Boolean).join(", ");
     const task = taskOf(a, tab, shared("tabs.auto")), known = Boolean(task) && task !== a.program?.name; // else the place leads: three "Claude Code"s say nothing
     const over = this.hovered === a.address, ask = this.askOf(a), note = this.noteOf(a), open = a.address === this.openCard;
-    const busy = note?.kind === "sending" || note?.kind === "sent";
+    const busy = note?.kind === "sending" || note?.kind === "sent" || (open && this.settling());
     const settle = div().id(`settle-${a.address}`).h(18).px(6).gap(4).flex().flex_none().items_center().rounded(5)
       .border(1).border_color(t.border).text_size(11).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Put it away until its agent needs you again")
@@ -292,10 +309,10 @@ export default class Inbox extends View {
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
       .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(known ? at : task))
       .when(Boolean(ask), (el) => {
-        const text = ask.text;
+        const text = ask.text, whole = open && ask.allow && text.length <= ALLOW_CHARS;
         return el.child(div().id(`ask-${a.address}`).ml(20).line_height(`${ASK_LINE}px`).text_size(13).text_color(t.foreground).tooltip(text)
-          .when(open, (q) => q.mt(2).mb(3).max_h(ASK_LINE * ASK_LINES).overflow_hidden().font_medium()).when(!open, (q) => q.truncate())
-          .child(text.length > ASK_CHARS ? `${text.slice(0, ASK_CHARS).trimEnd()}…` : text));
+          .when(open, (q) => q.mt(2).mb(3).font_medium()).when(open && !whole, (q) => q.max_h(ASK_LINE * ASK_LINES).overflow_hidden()).when(!open, (q) => q.truncate())
+          .child(!whole && text.length > ASK_CHARS ? `${text.slice(0, ASK_CHARS).trimEnd()}…` : text));
       })
       .when(open, (el) => el.children(ask.choices.map((c, i) => this.option(t, a, c, i, busy))))
       .when(Boolean(note), (el) => el.child(div().ml(20).mt(2).text_size(12).text_color(note?.kind === "failed" ? t.blocked : t.muted).child(SAID[note?.kind])))
@@ -376,9 +393,11 @@ export default class Inbox extends View {
     }
     const folded = this.sectionFolded();
     // Header, the list's content (plain cards are alike: one is measured), the feet and the open shelf.
-    // The question whose choices show: the keyboard's card, else the one clicked, else the first.
+    // The question whose choices show: the keyboard's card, else the one clicked, else the one that was, else the first.
     const choosable = rows.filter((a) => this.askOf(a)?.choices.length);
-    this.openCard = (choosable.find((a) => this.ringed && a.address === this.cur) ?? choosable.find((a) => a.address === this.opened) ?? choosable[0])?.address;
+    this.openCard = (choosable.find((a) => this.ringed && a.address === this.cur) ?? choosable.find((a) => a.address === this.opened)
+      ?? choosable.find((a) => a.address === this.openCard) ?? choosable[0])?.address;
+    this.settle(now, cx);
     const cardH = this.cardH ?? CARD_H, asking = rows.filter((a) => this.tall(a)), plain = rows.find((a) => !this.tall(a));
     // A line of question (open, two and its choices) until it's measured.
     const guess = (a) => cardH + 4 + ASK_LINE + (a.address === this.openCard ? 45 + 26 * this.askOf(a).choices.length : 0);

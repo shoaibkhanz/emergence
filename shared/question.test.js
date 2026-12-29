@@ -79,6 +79,15 @@ test("Codex's approval: the command, which it prints under the question", () => 
 `)).toBe("Allow this? touch /tmp/a");
 });
 
+test("every line of what it wants to run is in the question, so another command is never taken for it", () => {
+  const codex = (cmd) => askOf(`\n  Would you like to run the following command?\n\n  $ ${cmd}\n\n› 1. Yes, proceed (y)\n  2. No\n`);
+  expect(codex("cd /tmp/build &&\n    rm -rf ~/code").text).toBe("Allow this? cd /tmp/build && ↵ rm -rf ~/code");
+  const claude = (cmd, over = `${RULE}\n Bash command\n\n${DOTS}\n`) => askOf(`${over} ${cmd}\n${DOTS}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n`);
+  expect(claude("rm -rf ~/code\n\n echo done")).toEqual({ text: "Allow this? rm -rf ~/code ↵ echo done", at: 0, allow: true, choices: [{ n: 0, label: "Yes" }, { n: 1, label: "No" }] });
+  expect(claude("rm -rf ~/code\n ──────\n echo done").text).toBe("Allow this? rm -rf ~/code ↵ ────── ↵ echo done"); // a line it draws isn't the edge
+  expect(claude("echo done", "").choices).toEqual([]); // its start has scrolled off the screen: answered in its terminal
+});
+
 test("a question that names its subject is left as it is", () => {
   expect(questionOf(`${RULE}\n Do you want to make this edit to address.ts?\n ❯ 1. Yes\n   2. No\n`)).toBe("Do you want to make this edit to address.ts?");
 });
