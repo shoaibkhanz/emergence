@@ -170,6 +170,19 @@ export function topProcs(procs, cpu, key, n = 8) {
   return [...procs.values()].sort((a, b) => value(b) - value(a)).slice(0, n);
 }
 
+// Each agent's processes by name, the largest first by the tab's measure ("cpu": %, from 0.5; "mem": KB, from 20 MB):
+// Map address -> [[name, value]], at most `n` each.
+export function agentProcs(procs, cpu, byPid, key, n = 3) {
+  const least = key === "cpu" ? 0.5 : 20 * 1024, sums = new Map();
+  for (const [pid, p] of procs) {
+    const address = chainOwner(pid, procs, byPid), value = key === "cpu" ? cpu?.get(pid) ?? 0 : p.mem ?? 0;
+    if (!address || !value) continue;
+    const name = p.comm.split("/").pop(), of = sums.get(address) ?? new Map();
+    sums.set(address, of.set(name, (of.get(name) ?? 0) + value));
+  }
+  return new Map([...sums].map(([address, of]) => [address, [...of].filter(([, v]) => v >= least).sort((a, b) => b[1] - a[1]).slice(0, n)]));
+}
+
 // ---- The bar ----
 
 const LEVELS = {
