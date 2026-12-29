@@ -8,7 +8,7 @@ import { theme, shared, setShared, knownAgents, run } from "herdr";
 import { sections, toggles, choose } from "./lib.js";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
 
-const ROW = 36, ROW_ABOUT = 52; // a row with only its name; with its one-line about under it
+const ROW = 36, ROW_ABOUT = 52; // the least a row takes: with only its name; with its about under it, which wraps
 
 export default class EmergenceSettings extends View {
   init(_props, cx) {
@@ -76,11 +76,11 @@ export default class EmergenceSettings extends View {
 
   row(t, r, first) {
     const acts = r.writes || r.options || r.open;
-    return h_flex().id(`es-${r.id}`).w_full().h(r.about ? ROW_ABOUT : ROW).flex_none().px(12).gap(16).items_center()
+    return h_flex().id(`es-${r.id}`).w_full().min_h(r.about ? ROW_ABOUT : ROW).py(7).flex_none().px(12).gap(16).items_center()
       .when(!first, (el) => el.border_t_1().border_color(t.border)).when(r.id === this.cursor, (el) => el.bg(t.hover))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().truncate().text_size(13).font_medium().text_color(acts ? t.foreground : t.dim).child(r.name))
-        .when(Boolean(r.about), (el) => el.child(div().id(`es-a-${r.id}`).truncate().text_size(12).text_color(t.muted).tooltip(r.about).child(r.about))))
+        .when(Boolean(r.about), (el) => el.child(div().text_size(12).text_color(t.muted).child(r.about))))
       .child(r.open ? dialogButton(t, `es-o-${r.id}`, "Open", false, false, () => this.open(r)) : r.options ? this.choice(t, r) : r.writes ? this.toggle(t, r) : div().flex_none().text_size(11).text_color(t.dim).child(r.note));
   }
 
