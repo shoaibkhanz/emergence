@@ -24,7 +24,7 @@ export function trails(t, P) {
   this.want = null;
   this.placed = P;
   const span = this.range * HOUR, axis = { ...c, W, len: c.x1 - c.x0, now, from: now - span, x: (at) => c.x0 + Math.max(0, Math.min(1, (at - now + span) / span)) * (c.x1 - c.x0) };
-  const y0 = this.scrollY, seen = (r) => r.y + r.h > y0 && r.y < y0 + view;
+  const y0 = this.scrollY, seen = (r) => r.y - y0 + r.h > stickTo(r.lane, y0) + r.lane.h && r.y < y0 + view; // not under its agent's name
   const kids = P.rows.filter((r) => r.d && seen(r)), heads = P.lanes.filter((l) => l.end > y0 && l.y < y0 + view);
   const move = (to, cx) => { this.scrollY = to; cx.notify(); };
   return div().id("ag-trails").flex_1().min_w(0).min_h(0).relative().overflow_hidden().bg(t.background)
@@ -75,7 +75,7 @@ export function kidRow(t, { d, h, depth }, top, axis) {
     .children(lines.map(([j, line]) => bar(axis.x(j.from) - 8, first + line * step, axis.x(j.to) - axis.x(j.from), thick, toneOf(t, j.k))));
   const name = this.branchTag(t, kidName(t, d), d, 1, false).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
   const state = kidStateEl(t, d, axis.now), price = cost ? [div().flex_none().text_size(12).text_color(t.dim).child(cost)] : [];
-  if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 6).h(22).gap(8).items_center().child(name).child(state).children(W < 420 ? [] : price));
+  if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 12).h(22).gap(8).items_center().child(name).child(state).children(W < 420 ? [] : price));
   return el.child(h_flex().absolute().left(left).top(0).w(axis.x0 - 8 - left - 12).h(h).items_center().child(name))
     .when(!!doing && room > 90, (el) => el.child(h_flex().absolute().left(axis.x0 - 8).top(0).w(room).h(h).items_center().justify_end().child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(doing))))
     .child(h_flex().absolute().right(6).top(0).w(axis.right).h(h).gap(8).items_center().child(state).child(div().flex_1()).children(price));
@@ -100,7 +100,7 @@ export function laneHead(t, lane, top, axis) {
     .border_color(a.here ? t.accent : this.sel === a.id ? t.selected : t.background).when(!a.ended || a.foldable, (el) => el.cursor_pointer().hover((s) => s.bg(this.sel === a.id ? t.selected : t.hover))).tooltip(this.laneTip(lane))
     .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
     .on_click((_e, cx) => { this.sel = a.id; this.open(a, cx); cx.notify(); })
-    .when(!narrow, (el) => el.child(nowLine(t, axis.x1 - 8, 0, lane.h)))
+    .child(narrow ? nowLine(t, axis.x1 - 8, lane.h - 16, 16) : nowLine(t, axis.x1 - 8, 0, lane.h))
     .children(this.laneLine(t, a, known, scan?.startedAt, live, axis, line));
   if (narrow) return el.child(v_flex().absolute().left(4).top(4).w(wide - 12)
     .child(name).child(h_flex().w_full().pl(L).gap(8).items_center().child(state).child(div().flex_1()).child(spent)) // the name has its own line

@@ -108,7 +108,9 @@ test("the wheel moves only what's drawn; the thumb drags", async () => {
   expect(drawn(p.view.root, "tr-t1#s60").length + drawn(p.view.root, "tr-t1#s1").length).toBe(1); // the longest running is on screen, the newest isn't
   wheel(-99999);
   expect(drawn(p.view.root, "tr-t1#s1").length).toBe(1);
-  expect(box(drawn(p.view.root, "tr-t1")[0]).top).toBe(0); // its agent's name is still there
+  const under = box(drawn(p.view.root, "tr-t1")[0]);
+  expect(under.top).toBe(0); // its agent's name is still there, and no row hides under it to be pressed or hovered
+  for (const r of p.view.placed.rows) for (const el of r.d ? drawn(p.view.root, `tr-${r.id}`) : []) expect(box(el).top + r.h).toBeGreaterThan(under.h);
   wheel(99999);
   expect(p.view.scrollY).toBe(0);
   drawn(p.view.root, "ag-thumb")[0].calls.find(([k]) => k === "on_mouse_down")[2]({ position: { x: 0, y: 40 } }, p.cx);
