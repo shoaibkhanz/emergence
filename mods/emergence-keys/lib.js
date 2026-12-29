@@ -48,6 +48,7 @@ export const GROUPS = [
   ["Tickets", [
     [{ keys: "N · A · C" }, "New ticket · active or all · collapse or expand every ticket", ["New", "All", "Collapse"]],
     [{ keys: "← →" }, "On a ticket: fold · unfold it", ["Fold", "Unfold"]],
+    [{ keys: "↵ · ⌘↵" }, "Open or close the one you're on · send back what you wrote", ["Open", "Send"]],
   ]],
   ["Jump and worktrees", [
     [{ action: "mod.open:jump" }, "Jump: every session and worktree; s: sessions only, c: the repo's commits, d: drawings", "Jump"],

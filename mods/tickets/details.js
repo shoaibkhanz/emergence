@@ -1,0 +1,142 @@
+// The open ticket or sub-ticket: what was asked, its plan, what each check showed, what happened, and what you can decide.
+// Along the panel's bottom, or beside the board when the panel is very wide. Methods of Tickets (main.js installs them);
+// the words are words.js'.
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex, Textarea } from "gpui-base";
+import { SEVEN, many, track } from "./board.js";
+import { folderName, HARNESS } from "./marks.js";
+import { addEvent } from "./store.js";
+import { checkRow, decision, history, partGate, short, ticketGate, waitsFor } from "./words.js";
+
+const SIDE_FROM = 1140, SIDE_W = 400, SHARE = 0.5; // beside the board from this width, this wide; else this much of the height
+const MONO = "Geist Mono";
+export const besideBoard = (width) => width >= SIDE_FROM;
+
+const section = (t, title, ...rows) => v_flex().gap(8).child(div().text_size(13).font_semibold().child(title)).children(rows.filter(Boolean));
+// Geist Mono draws "--" as one shape, a character too narrow, so the space before it is lost. A command is drawn a word at a
+// time with its hyphens apart, and each space as wide as it is: what you read is exactly what runs.
+const CHAR = 7.2; // px, one character at 12 px
+const command = (t, cmd) => h_flex().flex_wrap().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted)
+  .children(cmd.split(/(?<= )(?! )/).map((word) => h_flex().max_w_full().pr((word.length - word.trimEnd().length) * CHAR).children(word.trimEnd().split(/(?<=-)(?=-)/).map((s) => div().child(s)))));
+const code = (t, text) => div().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted).child(text);
+const fact = (t, name, value) => h_flex().gap(12).items_start().child(div().w(76).flex_none().text_color(t.muted).child(name))
+  .child(v_flex().flex_1().min_w(0).gap(4).children([value].flat().map((line) => div().child(line))));
+
+export const details = {
+  // The open one: { t, p (null: the ticket itself) }, or null.
+  opened() {
+    const [id, n] = this.open && this.on ? this.on.split(".") : [], t = id && (this.tickets ?? []).find((x) => x.id === id);
+    const p = t && n ? t.parts?.[Number(n) - 1] : null;
+    return !t || t.unreadable || (n && !p) ? null : { t, p };
+  },
+
+  // What you decided. The store asks again whether it can happen, as the ticket may have moved on since this was drawn.
+  async decide(id, event, cx) {
+    if (this.deciding) return;
+    this.deciding = true;
+    this.trouble = null;
+    cx.notify();
+    try { await addEvent(id, event); this.back = null; } catch (e) { this.trouble = e.message; }
+    this.deciding = false;
+    await this.load(cx);
+  },
+
+  details(t) {
+    const now = this.opened();
+    if (!now) return null;
+    const { t: x, p } = now, beside = besideBoard(this.width);
+    return v_flex().id("tk-details").flex_none().min_h(0).bg(t.surface).border_color(t.border)
+      .map((el) => (beside ? el.w(SIDE_W).h_full().border_l(1) : el.w_full().h(Math.round((this.height ?? 800) * SHARE)).border_t(1)))
+      .child(h_flex().flex_none().px(16).pt(14).pb(8).gap(10).items_start()
+        .child(v_flex().flex_1().min_w(0).child(div().text_size(15).font_semibold().child(p?.name ?? x.title))
+          .child(div().text_size(12).text_color(t.muted).child(p ? `${x.id}.${p.n}, part of ${x.title}${p.by > 0 ? `. Found by ${p.by} while it worked` : ""}` : `${x.id} in ${folderName(x.repo)}`)))
+        .child(this.button(t, "tk-close", "", "mods/pr-review/x.svg", "Close (Esc)", () => { this.open = false; this.back = null; })))
+      .when(!p, (el) => el.child(this.stages(t, x)))
+      .child(v_flex().id(`tk-read-${this.on}`).flex_1().min_h(0).px(16).pt(6).pb(20).gap(20).overflow_y_scrollbar().children((p ? this.partBody(t, x, p) : this.ticketBody(t, x)).filter(Boolean)))
+      .children([this.foot(t, x, p)].filter(Boolean));
+  },
+
+  // The seven stages, each named.
+  stages(t, x) {
+    const { i } = track(x);
+    return h_flex().flex_none().px(16).pb(10).justify_between().children(SEVEN.map(([, label], k) => v_flex().gap(6)
+      .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : el.bg(k === i ? t.foreground : t.dim))))
+      .child(div().text_size(12).text_color(k === i ? t.foreground : k > i ? t.dim : t.muted).child(label))));
+  },
+
+  gate(t, [name, says]) { return div().text_color(t.muted).child(h_flex().flex_wrap().gap_x(6).child(div().font_semibold().text_color(t.foreground).child(`${name}.`)).child(says)); },
+
+  checks(t, x, of) {
+    return of.want.map((c, i) => {
+      const { word, tone, says, out } = checkRow(x, of, c);
+      return v_flex().id(`tk-check-${i}`).gap(4)
+        .child(h_flex().gap(8).items_start().child(tone ? svg(`mods/pr-review/${tone === "done" ? "check" : "x"}.svg`).size(13).mt(3).flex_none().text_color(t[tone]) : div().size(9).mx(2).mt(5).flex_none().rounded_full().border_1().border_color(t.dim))
+          .child(v_flex().flex_1().min_w(0).gap(3).items_start().child(div().child(`${c.what}${c.app ? " (real app)" : ""}`)).child(div().text_size(12).text_color(t.muted).child(says)).when(Boolean(c.cmd), (el) => el.child(command(t, c.cmd))))
+          .child(div().flex_none().text_size(12).text_color(tone ? t[tone] : t.muted).child(word)))
+        .when(Boolean(out), (el) => el.child(div().ml(21).p(8).rounded(6).bg(t.raised).font_family(MONO).text_size(12).line_height("18px").children(out.split("\n").slice(-30).map((l) => div().child(l || " ")))));
+    });
+  },
+
+  verify(t, x, of) {
+    if (!of.want.length) return null;
+    const tried = of.want.some((c) => c.got);
+    return section(t, "Verify", div().text_size(12).text_color(t.muted).child(tried ? "Run by Emergence, not by an agent." : `Emergence runs these ${of === x ? "when every sub-ticket is done" : "once this is committed"}. No agent decides a result.`), ...this.checks(t, x, of));
+  },
+
+  // The exact command that isn't in the plan you approved, and what it's for.
+  newCommand(t, x, of) {
+    const c = waitsFor(x, of);
+    return c && x.started ? v_flex().p(12).gap(8).rounded(8).border_1().border_color(t.accent).child(div().font_semibold().child("New command")).child(command(t, c.cmd)).child(fact(t, "What for", `To check this: ${c.what}`)) : null;
+  },
+
+  happened(t, x, n) {
+    const rows = history(x, n);
+    return rows.length ? section(t, "History", ...rows.map(([at, words]) => h_flex().gap(12).items_start().text_size(12).child(div().w(36).flex_none().text_color(t.dim).child(at)).child(div().flex_1().min_w(0).text_color(t.muted).child(words)))) : null;
+  },
+
+  partBody(t, x, p) {
+    const h = HARNESS[x.rev]?.name ?? x.rev;
+    return [this.gate(t, partGate(x, p)), this.newCommand(t, x, p), section(t, "What was asked for", div().child(p.asked), p.words && fact(t, "You added", p.words)),
+      p.said && section(t, "What it says it did", div().child(p.said)), this.verify(t, x, p),
+      p.head && section(t, "Review", div().text_size(12).text_color(t.muted).child(`${h} reads this. It didn't write it, and can only read.`),
+        ...(p.problems?.length ? p.problems.map((q) => h_flex().gap(8).items_start().child(svg("mods/pr-review/triangle-alert.svg").size(13).mt(3).flex_none().text_color(t.working)).child(v_flex().flex_1().min_w(0).gap(3).items_start().child(q.what).when(Boolean(q.at), (el) => el.child(code(t, q.at)))))
+          : [div().child(p.problems ? "Nothing to fix." : "Not started. It starts when every check has run and none failed.")])), this.happened(t, x, p.n)];
+  },
+
+  ticketBody(t, x) {
+    const own = x.want.map((c) => c.what), built = x.parts.filter((p) => p.head);
+    const spec = section(t, "Spec", x.spec && fact(t, "What", x.spec.what), own.length > 0 && fact(t, "Done when", own), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked));
+    const planned = (c) => v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
+      .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”."));
+    const plan = x.hold != null && section(t, "Plan", ...x.parts.map((p) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n)))
+      .child(v_flex().flex_1().min_w(0).gap(8).child(v_flex().child(div().font_medium().child(p.name)).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`)))).children(p.want.map(planned)))),
+      div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned));
+    const commits = built.length > 0 && section(t, "Commits", ...built.map((p) => h_flex().gap(10).items_center().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n))).child(div().flex_1().min_w(0).truncate().child(p.name))
+      .when(Boolean(p.diff), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`+${p.diff[0]} −${p.diff[1]} in ${many(p.diff[2], "file")}`))).child(code(t, short(p.head)))));
+    return [this.gate(t, ticketGate(x)), this.newCommand(t, x, x), spec, plan, commits, x.started && this.verify(t, x, x), this.happened(t, x, null)];
+  },
+
+  // Commands you already approved on another ticket in this repository: a plan marks the rest as new.
+  usedIn(x) { return new Set((this.tickets ?? []).filter((o) => o.repo === x.repo && o.id !== x.id).flatMap((o) => o.okd ?? [])); },
+
+  // Your decision stays at the foot. Where something failed, sending it back is the one that stands out.
+  foot(t, x, p) {
+    const d = decision(x, p), says = this.trouble && div().text_size(12).text_color(t.blocked).child(this.trouble);
+    if (!d) return says ? div().flex_none().p(12).child(says) : null;
+    const press = (id, label, main, onClick) => h_flex().id(id).h(28).px(12).flex_none().items_center().rounded(7).border_1().text_size(12).font_medium().cursor_pointer().role("button")
+      .map((el) => (main ? el.bg(t.solid).border_color(t.solid).text_color(t.solid_foreground) : el.bg(t.raised).border_color(t.input))).when(this.deciding, (el) => el.opacity(0.5)).hover((s) => s.opacity(0.88)).on_click((_e, cx) => { onClick(cx); cx.notify(); }).child(label);
+    const box = v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).when(Boolean(says), (el) => el.child(says));
+    if (this.back) return box.child(div().text_size(12).text_color(t.muted).child(d.ask))
+      .child(div().px(10).py(6).rounded(8).bg(t.background).border_1().border_color(t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.words.focus(); }).child(Textarea.new(this.words).id("tk-words").h(56).w_full().text_size(13)))
+      .child(h_flex().gap(8).child(press("tk-send", "Send ⌘↵", true, (cx) => this.sendBack(cx))).child(press("tk-keep", "Cancel", false, () => { this.back = null; this.handle.focus(); })));
+    const yes = d.yes && press("tk-yes", d.yes[0], !d.backFirst, (cx) => this.decide(x.id, d.yes[1], cx));
+    const no = press("tk-no", d.no[0], d.backFirst === true, (cx) => (d.no[1] ? this.decide(x.id, d.no[1], cx) : this.askWhy()));
+    return box.child(h_flex().gap(8).flex_wrap().children((d.backFirst ? [no, yes] : [yes, no]).filter(Boolean)));
+  },
+
+  askWhy() { this.back = this.on; this.trouble = null; this.words.set_value(""); this.words.focus(); },
+  sendBack(cx) {
+    const { t, p } = this.opened() ?? {}, text = this.words.value().trim();
+    if (t && text) return this.decide(t.id, { type: "back", n: p?.n ?? null, text }, cx);
+  },
+};

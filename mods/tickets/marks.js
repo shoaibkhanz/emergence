@@ -6,6 +6,8 @@ import { h_flex } from "gpui-base";
 export const HARNESS = { claude: { name: "Claude Code", icon: "icons/claude.svg" }, codex: { name: "Codex", icon: "icons/codex.svg" },
   pi: { name: "pi", icon: "icons/pi.svg", tint: true }, omp: { name: "omp", icon: "mods/inbox/omp.svg" } };
 
+export const folderName = (path) => path.split("/").filter(Boolean).at(-1) ?? path;
+
 export function mark(t, h, size) {
   const { icon, tint } = HARNESS[h] ?? {};
   return tint ? svg(icon).size(size).flex_none().text_color(t.foreground) : icon ? image(icon).w(size).h(size).flex_none().rounded(4) : h_flex().size(size).flex_none();

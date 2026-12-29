@@ -28,7 +28,7 @@ beforeEach(() => {
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); await Bun.sleep(1); };
 const board = async (width = 1200) => { const view = new Tickets(); view.init({}, cx); await settle(); view.width = width; return view; };
 const draw = (view) => { stand.said.length = 0; view.render(cx); return stand.said; };
-const press = (view, k) => view.key({ keystroke: k }, { stop_propagation() {}, notify() {} });
+const press = (view, k) => view.key({ keystroke: k }, { ...cx, stop_propagation() {}, notify() {} });
 
 test("every ticket is a line with what needs you, and the button's number is kept", async () => {
   const said = draw(await board());
@@ -93,4 +93,36 @@ test("a ticket that couldn't be saved says so and keeps your words", async () =>
 test("a ticket's name is its first sentence, cut at a word", () => {
   expect(titleOf("Add limits. Then more.")).toBe("Add limits");
   expect(titleOf(`${"word ".repeat(20)}`)).toBe(`${"word ".repeat(12).trim()}…`);
+});
+
+test("the plan is read and started from its details, and sent back in your words", async () => {
+  const view = await board(), click = async (id) => { draw(view); stand.clicks[id]({}, cx); await settle(); await settle(); };
+  await click("tk-T1");
+  expect(draw(view)).toEqual(expect.arrayContaining(["Plan ready.", "bun", "test", "New command", "Start"]));
+  await click("tk-no");
+  expect(draw(view)).toContain("What should change in the spec or the plan?");
+  press(view, "n"); // typed into the box, not a command
+  expect(opened).toEqual([]);
+  await click("tk-send"); // nothing written yet
+  expect(files.T1.length).toBe(3);
+  boxes[0].type("Leave webhooks out."); press(view, "cmd-enter"); await settle(); await settle();
+  expect(files.T1.at(-1)).toMatchObject({ type: "back", n: null, text: "Leave webhooks out." });
+  expect([view.tickets[1].stage, view.back]).toEqual(["spec", null]);
+  files = { T1 }; await view.load(cx);
+  await click("tk-yes");
+  expect(files.T1.at(-1)).toMatchObject({ type: "started" });
+  expect(view.tickets[0].parts[0].stage).toBe("build");
+  press(view, "escape"); expect([view.open, view.on]).toEqual([false, "T1"]);
+  press(view, "down"); press(view, "enter");
+  expect(draw(view)).toEqual(expect.arrayContaining(["What was asked for", "It starts after 1, because only one sub-ticket changes files at a time."]));
+});
+
+test("a decision that came too late isn't kept, and says why", async () => {
+  const view = await board();
+  view.pick("T1", cx); draw(view);
+  const yes = stand.clicks["tk-yes"];
+  files = { ...files, T1: [...T1, { type: "started" }] }; // started in another window meanwhile
+  yes({}, cx); await settle(); await settle();
+  expect(files.T1.filter((e) => e.type === "started").length).toBe(1);
+  expect(draw(view)).toContain("There's no plan to start.");
 });
