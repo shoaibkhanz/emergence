@@ -23,9 +23,9 @@ function spacesIn(exec) {
 }
 
 test("a repo's committed Git folder: looking at it runs none of its programs", async () => {
-  const look = (kit, exec) => spacesIn(exec).view.check(JSON.stringify([null, kit]), {}), reads = ["rev-list", "for-each-ref", "for-each-ref"];
+  const look = (kit, exec) => spacesIn(exec).view.check(JSON.stringify([null, kit]), {}), reads = ["rev-list", "status", "for-each-ref", "for-each-ref"]; // status: the row's count of files not committed
   expect(await programsRun(look)).toEqual({ ran: [], refused: reads });
-  expect(await programsRun(look, true)).toEqual({ ran: reads, refused: [] }); // they would, without the option
+  expect(await programsRun(look, true)).toEqual({ ran: reads.filter((c) => c !== "status"), refused: [] }); // they would (status in a folder with no work tree runs nothing either way), without the option
 }, 30000);
 
 const UNCHECKED = "Couldn't check for commits that are only here.", ANY = "Delete permanently loses any uncommitted changes. Can't be undone.";
@@ -148,7 +148,7 @@ test("every read and delete runs on the worktree's own machine", async () => {
   await view.sweep({});
   expect(ran.splice(0)).toEqual(onBox("remove"));
   await view.check(JSON.stringify(["box", "/r"]), {});
-  expect(ran).toEqual(onBox("--show-toplevel", "--git-common-dir", "symbolic-ref", "rev-list", "list", "for-each-ref", "for-each-ref", "rev-parse"));
+  expect(ran).toEqual(onBox("--show-toplevel", "--git-common-dir", "symbolic-ref", "rev-list", "status", "list", "for-each-ref", "for-each-ref", "rev-parse"));
 });
 
 test("delete's and archive's reads start with the option that keeps Git out of a folder's own Git files", async () => {

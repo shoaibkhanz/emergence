@@ -13,7 +13,7 @@ export const SECTIONS = {
         { name: "c-empty", state: "connected" }, { name: "d-loading", state: "connected" }, { name: "e-asleep", state: "asleep" }],
       reconnecting: { "f-again": { machine: { name: "f-again", state: "unreachable" }, busy: true, error: "No route" } },
     },
-    says: ["Spaces", "← fold", "shop", "spike", "↑1", "Other worktrees", "This computer", "+", "a-login", "needs a login: run", "hc machine login a-login", "Copy",
+    says: ["Spaces", "← fold", "shop", "spike", "↑1", "1 not open", "This computer", "+", "a-login", "needs a login: run", "hc machine login a-login", "Copy",
       "New space there", "b-new", "rebuilt ·", "Connect", "c-empty", "d-loading", "Loading…", "e-asleep", "asleep", "f-again", "No route", "Connecting…"],
     clicks: ["space-new", "machine-local", "machine-add-local", "machine-login-copy-a-login", "machine-new-a-login", "machine-connect-b-new", "machine-new-c-empty"],
     list: [null, "s:s1", "o:s1", ...Array(11).fill(null)], // this computer, then a-login's 3, b's 1, c's, d's and e's 2, and f's 1
