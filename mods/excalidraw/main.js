@@ -34,7 +34,7 @@ import * as fs2 from "fs/promises";
 import { setDark, ink, isDark, canvasColor, uiColors, withInk } from "./theme.js";
 import { DIR as HANDOFF_DIR, OPEN as HANDOFF_OPEN, WANT as HANDOFF_WANT, wanted, requestedFile, openRecord, previewName, stalePreviews } from "./handoff.js";
 import { layout as herdrLayout, checking as herdrChecking } from "herdr";
-import { openWindow, panelShown } from "./open.js";
+import { panelShown } from "./open.js";
 import { exec as herdrExec } from "herdr"; // herdr-mods: export.js's IO
 import { atVersion } from "./drawing-files.js"; // herdr-mods: a picture only for the version asked
 import { saveExport, boxOf, groundPaths, pickScope, pngSize } from "./export.js"; // herdr-mods: SVG and PNG export
@@ -42,6 +42,8 @@ import { menuModel, exportMenu, isExportKey } from "./export-menu.js"; // herdr-
 import { pathScale, pointerScale } from "./coords.js"; // herdr-mods: shapes in logical px, as Herdr zooms them
 import { holder } from "./keyboard.js";
 import { LibraryView } from "./library-view.js";
+import { frame, controls, zoomCard, addedMarks, toggleDrawer, countDrawings, keepSeen } from "./panel-frame.js"; // herdr-mods: header, drawer, added shapes
+import { readSeen, shapeIds, unseenIds } from "./added.js";
 import { readDrawingText, writeText, markSeen } from "./store.js"; // herdr-mods: drawings up to 8 MB both ways, and a reason when one won't open
 import { backdrop as groundLayers, dotsAlpha, grainOpacity } from "./backdrop.js";
 import { cardsOf, alphaHex } from "./ground.js";
@@ -4985,7 +4987,7 @@ var Excalidraw = class extends View {
     // from open.json too (the drawing last remembered only when none is asked for), and only it records what it shows.
     this.panelCopy = !!p2.panel && !this.overlay && !herdrChecking();
     if (this.panelCopy) { // herdr-mods: one keyboard rule set (shared/keyboard.js): opened, windows closing, pane.go's focus
-      this.kb = holder({ id: "excalidraw", panel: true, focus: () => this.focus.focus(), held: () => this.focus.is_focused(), shown: panelShown });
+      this.kb = holder({ id: "excalidraw", panel: true, focus: () => (this.drawerOpen ? this.drawer.focus : this.focus).focus(), held: () => this.focus.is_focused(), shown: panelShown });
       cx.spawn(async (cx2) => { for (;;) { const c2 = await nextCommand(); if (c2 === "export-svg" || c2 === "export-png") this.exportAs(c2.slice(7), cx2); else this.kb.command(c2); } }); // herdr-mods: excalidraw.export-svg / -png (keys, agents)
     }
     if (this.panelCopy) cx.spawn(async (cx2) => {
@@ -4997,10 +4999,13 @@ var Excalidraw = class extends View {
         if (want && !this.closed) { if (this.dirty && this.status === "ready") await this.save(cx2); this.openFile(want, cx2); this.fitNext = true; }
         else if (first && !this.file) { const last = resolveFile(localStorage.getItem("file")); if (last && (await readDrawingText(last).catch(() => "")) != null) this.openFile(last, cx2); else this.showPicker(cx2); }
         cx2.spawn(() => this.drawWanted(dir)); // herdr-mods: ⌘E's ask for a drawing's picture (handoff.js WANT), never holding open.json up
+        this.countDue = true; // herdr-mods: the header's count, read in tick when on screen
         try { await watchFolder(dir); } catch { return; }
         if (this.closed) return;
       }
     });
+    this.cx = cx; // herdr-mods: the frame draws the drawer with it
+    this.countDue = true;
     this.fromPane = this.overlay ? focused()?.pane ?? null : null;
     cx.timer.every(200, (cx2) => this.tick(cx2));
     const file = resolveFile(p2.file) ?? (this.overlay || this.panelCopy ? null : resolveFile(localStorage.getItem("file"))); // herdr-mods: the panel starts from open.json
@@ -5098,6 +5103,7 @@ var Excalidraw = class extends View {
     else if (this.file) this.openFile(this.file, cx);
   }
   pickerKey(e4, cx) {
+    if (e4.keystroke === "cmd-o" && this.panelCopy) return this.drawings(cx); // herdr-mods
     if (e4.key === "escape") return this.pickerEsc(cx);
     const item = this.picker.key(e4);
     const actions = this.pickerActions();
@@ -5149,6 +5155,7 @@ var Excalidraw = class extends View {
     }
     this.flow = null; // herdr-mods
     this.scene.replaceAllElements(this.doc.elements);
+    this.seen = await readSeen(this.file); this.fresh = unseenIds(this.elements(), this.seen); // herdr-mods: added.js
     await this.writeImages();
     const els = this.elements();
     if (els.length) {
@@ -5214,7 +5221,9 @@ var Excalidraw = class extends View {
     this.lastText = text; this.seenDue = true; // herdr-mods: stamp it seen once it's on screen (store.js markSeen)
     this.dirty = false;
     this.flow = null; // herdr-mods: flowchart previews go with the replaced scene
+    this.seen ??= new Set(shapeIds(this.elements())); // herdr-mods: added.js
     this.scene.replaceAllElements(doc.elements);
+    this.fresh = unseenIds(this.elements(), this.seen);
     this.fitNext = true; // herdr-mods: an agent's change (or another editor's) comes into view
     const live = this.map();
     this.selected = new Set([...this.selected].filter((id) => live.has(id)));
@@ -5249,10 +5258,12 @@ var Excalidraw = class extends View {
   tick(cx) {
     globalThis.__runDueTimers();
     this.kb?.tick(cx); // herdr-mods: the panel's keyboard (shared/keyboard.js)
+    if (this.countDue && (!this.panelCopy || panelShown())) cx.spawn((cx2) => countDrawings(this, cx2)); // herdr-mods
+    if (this.drawer?.stale && this.drawerOpen && panelShown()) cx.spawn((cx2) => this.drawer.refresh(cx2)); // herdr-mods
     if (this.status !== "ready") return;
     if (isDark(theme()) !== this.builtDark) { this.builtDark = isDark(theme()); setDark(this.builtDark); this.rebuild(cx); } // herdr-mods: theme switched
     if (this.fitNext && this.size) { this.fitNext = false; this.fitView(cx); } // herdr-mods: an agent's drawing, or its change, in view
-    if (this.seenDue && this.file && (this.inWindow || (this.panelCopy && panelShown()))) { this.seenDue = false; markSeen(this.file).catch((e4) => console.log(`excalidraw: seen: ${e4?.message ?? e4}`)); } // herdr-mods: seen once shown (library.js unseen)
+    if (this.seenDue && this.file && (this.inWindow || (this.panelCopy && panelShown()))) { this.seenDue = false; keepSeen(this); markSeen(this.file).catch((e4) => console.log(`excalidraw: seen: ${e4?.message ?? e4}`)); } // herdr-mods: seen once shown (library.js unseen)
     const ask = this.inWindow && shared("excalidraw.window"); // herdr-mods: a drawing picked in the library opened from this window
     if (ask?.at > this.seenWindowAsk && ask.file) {
       this.seenWindowAsk = ask.at;
@@ -5393,8 +5404,16 @@ var Excalidraw = class extends View {
     const view = [-this.scrollX - w3 * 0.25, -this.scrollY - h2 * 0.25, -this.scrollX + w3 * 1.25, -this.scrollY + h2 * 1.25];
     return this.layers.map((l, i) => [l.bounds, this.layerViews[i]]).filter(([b]) => b[0] <= view[2] && view[0] <= b[2] && b[1] <= view[3] && view[1] <= b[3]).map(([, v2]) => v2);
   }
+  // herdr-mods: ⌘O and the Drawings button: the drawer in the panel, the Drawings window anywhere else
+  drawings(cx) {
+    return this.panelCopy ? toggleDrawer(this, cx, (host) => new LibraryView(cx, fileExporter, host)) : openLibrary(this.inWindow);
+  }
   render(_cx) {
     if (this.libraryView) return this.libraryView.render(_cx); // herdr-mods
+    const canvas = this.canvasView(_cx); // herdr-mods: panel-frame.js around it, but for the big and picker windows
+    return this.overlay ? canvas : frame(this, theme(), canvas);
+  }
+  canvasView(_cx) {
     const t = theme();
     const root = div2().id("excalidraw").size_full().relative().overflow_hidden().bg(t.background ?? "#ffffff").on_size_change((size, cx) => {
       this.size = size;
@@ -5419,7 +5438,7 @@ var Excalidraw = class extends View {
         this.spaceDown = false;
         cx.notify();
       }
-    }).children([canvas, this.toolbar(uiColors(t)), this.stylePanel(uiColors(t)), this.statusBar(uiColors(t)), this.corner(t), this.exportMenuEl(t)]); // herdr-mods: theme colours, the corner card, the Export menu
+    }).children([canvas, this.toolbar(uiColors(t)), this.stylePanel(uiColors(t)), zoomCard(this, t), ...addedMarks(this, t), this.exportMenuEl(t)]); // herdr-mods: theme colours, zoom card, what an agent added, the Export menu
     if (this.inWindow) return this.windowFrame(t, body); // herdr-mods
     return body;
   }
@@ -5466,8 +5485,8 @@ var Excalidraw = class extends View {
       cx.stop_propagation();
       this.setTool(it.id, cx);
     }).child(svg(`${ICONS}/${it.id}.svg`).size(18).text_color(active(it.id) ? SELECTION : t.foreground));
-    return div2().absolute().top(8).left(0).w_full().flex().justify_center().child(
-      div2().flex().gap(2).p(4).rounded(8).bg(t.surface).border(1).border_color(t.border).children(TOOLS.map(tool))
+    return div2().absolute().bottom(8).left(0).w_full().flex().justify_center().child( // herdr-mods: at the bottom; wraps when narrow
+      div2().flex().flex_wrap().justify_center().max_w_full().gap(2).p(4).rounded(8).bg(t.surface).border(1).border_color(t.border).children(TOOLS.map(tool))
     );
   }
   stylePanel(t) {
@@ -5515,8 +5534,8 @@ var Excalidraw = class extends View {
   // herdr-mods: the big window wears Emergence's window frame (RECIPE "Dialogs"): popover, a title row, the Esc chip
   windowFrame(t, body) {
     return div2().id("excalidraw-window").size_full().flex().flex_col().px(16).pt(14).pb(16).gap(12).rounded(10).bg(t.popover ?? "#ffffff").text_color(t.foreground ?? "#1e1e1e")
-      .child(div2().h(22).flex_none().px(8).flex().items_center().justify_between()
-        .child(div2().text_size(15).font_weight(600).child(basename(this.file ?? "Excalidraw")))
+      .child(div2().h(26).flex_none().px(8).flex().items_center().gap(8)
+        .child(div2().flex_none().text_size(15).font_weight(600).child("Excalidraw")).children(Object.values(controls(this, t)).filter(Boolean))
         .child(div2().id("excalidraw-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim ?? "#868e96").cursor_pointer()
           .hover((st) => st.bg(t.hover ?? "#f1f0ff").text_color(t.foreground ?? "#1e1e1e")).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => closeOverlay(this.overlay)).child("Esc")))
       .child(div2().flex_1().min_h(0).w_full().rounded(6).border(1).border_color(t.border ?? "#e9ecef").overflow_hidden().child(body));
@@ -5574,19 +5593,6 @@ var Excalidraw = class extends View {
     if (l.key) { if (!this.groundPaths || this.groundPaths.size > 64) this.groundPaths = new Map(); this.groundPaths.set(l.key, built); }
     return built;
   }
-  // herdr-mods: bottom right (clear of the tool bar and the zoom row), a card: the drawings window, the Export menu
-  // (export-menu.js, opens upward) and, in the panel, the drawing full size in a big window
-  corner(t) {
-    const ui = uiColors(t), dark = isDark(t);
-    const btn = (id, label, tip, on, active) => div2().id(id).h(28).px(10).flex().items_center().gap(6).rounded(7).text_size(12).cursor_pointer()
-      .when(active, (el) => el.bg(ui.selected)).text_color(ui.foreground)
-      .hover((st) => st.bg(ui.hover)).tooltip(tip).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); on(cx); }).child(label);
-    return div2().absolute().bottom(8).right(8).flex().items_center().gap(2).p(3).rounded(9).border(1).border_color(ui.border).bg(ui.surface)
-      .when(!dark, (el) => el.shadow_sm())
-      .child(btn("library", div2().flex().gap(6).child("Drawings").child(div2().text_color(ui.muted).child("\u2318O")), "Every drawing: search, pin, rename, trash", () => openLibrary(this.inWindow), false))
-      .when(!!this.file, (el) => el.child(btn("export", this.exporting ? "Exporting\u2026" : "Export \u25BE", "Copy or save this drawing as PNG or SVG (\u2325\u2318E)", (cx) => this.toggleExportMenu(cx), !!this.exportMenu)))
-      .when(!this.inWindow && !!this.file, (el) => el.child(btn("big", "\u2922", "Full size: open this drawing big, in a window (Esc closes it)", () => openWindow(this.file), false)));
-  }
   // herdr-mods: the Export menu opens with the selection and both PNG sizes worked out once (the selection's only when
   // shapes are selected); scope and look stay for this copy's session.
   toggleExportMenu(cx) {
@@ -5611,18 +5617,6 @@ var Excalidraw = class extends View {
       scope: (v, cx) => { this.exportScope = v; cx.notify(); }, look: (v, cx) => { this.exportLook = v; cx.notify(); },
       copy: run("png", true), png: run("png", false), svg: run("svg", false),
     });
-  }
-  statusBar(t) {
-    const state = this.editing ? "Editing text \xB7 Esc to finish" : this.saveError ? `Save failed: ${this.saveError}` : this.saving ? "Saving\u2026" : this.dirty ? "Unsaved" : this.lastText == null ? "New file" : "Saved";
-    const w = (this.size?.width ?? 800) / this.herdrZoom(), narrow = w < 460, room = w - (narrow ? 290 : 430); // herdr-mods: logical px; the card takes ~220 of it
-    return div2().absolute().bottom(8).left(8).flex().gap(6).items_center().text_size(12).text_color(t.muted).children([
-      this.button("zoom-out", "\u2212", false, t, (cx) => this.zoomBy(1 / 1.2, null, cx)),
-      ...(narrow ? [] : [this.button("zoom-reset", `${Math.round(this.vz * 100)}%`, false, t, (cx) => this.setZoom(1, null, cx))]), // herdr-mods: a narrow panel keeps − + and the card
-      this.button("zoom-in", "+", false, t, (cx) => this.zoomBy(1.2, null, cx)),
-      ...(narrow ? [] : [this.button("undo", "\u21B6", false, t, (cx) => this.undo(cx)), this.button("redo", "\u21B7", false, t, (cx) => this.redo(cx))]), // herdr-mods: ⌘Z still undoes
-      ...(room < 48 ? [] : [div2().min_w(0).max_w(room).truncate().child(`${basename(this.file)} \xB7 ${state}`)]) // herdr-mods: Open… is the card's Drawings; the name gives way before the card
-
-    ]);
   }
   // ---- tools and styles --------------------------------------------------------------
   setTool(tool, cx) {
@@ -6210,7 +6204,7 @@ var Excalidraw = class extends View {
     const k2 = e4.keystroke;
     if (this.flow && !/^cmd-(left|right|up|down)$/.test(k2) && k2 !== "enter" && k2 !== "escape") this.flowCommit(cx); // herdr-mods: any other key adds the previews first
     const map = this.map();
-    if (k2 === "cmd-o") return openLibrary(this.inWindow); // herdr-mods
+    if (k2 === "cmd-o") return this.drawings(cx); // herdr-mods
     if (isExportKey(e4)) return this.toggleExportMenu(cx); // herdr-mods: the Export menu, ⌥⌘E (export-menu.js)
     if (this.exportMenu && (k2 === "escape" || k2 === "cmd-shift-c")) { const scope = this.exportScope; this.exportMenu = null; if (k2 === "cmd-shift-c") this.exportAs("png", cx, { scope: this.selected.size ? scope : "whole", look: this.exportLook, copy: true }); cx.notify(); return; } // herdr-mods
     // herdr-mods: copy, cut and paste are the canvas's while it has the keyboard: stopped here, so Herdr's terminal
