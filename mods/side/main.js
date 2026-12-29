@@ -11,17 +11,19 @@
 // (click state), never a layout-file write. One idle host is kept warm, so a key press shows its slot at once
 // ("Opening a side chat…") while the helper finds the session and the agent loads.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { holdKeyboard, dialogButton, DIALOG } from "./dialog.js";
 import { exec, hc, run, theme, props, nextCommand, focused, panes, agents, terminals, spaces, knownAgents, notify,
-  openOverlay, appHome, home, layout, shared, setShared } from "herdr";
+  openOverlay, appHome, home, layout, shared, setShared, settings } from "herdr";
 import { NAMES, harnessOf, decide, noticeFor, tabsOf, started, claim, BANNER, withoutTab, INTRO, withoutStarting, withoutStale, sideFrame, entry } from "./lib.js";
 import { slotView, show as showSlot } from "./slots.js";
 import { holder } from "./keyboard.js";
 import { tried } from "./tried.js";
 
 const SUPPORTED = ["claude", "codex", "opencode", "pi", "omp"]; // harnesses with an adapter in side.py
+// Each harness's mark, as Herdr draws it (tint: a one-colour icon, inked like the text).
+const MARKS = { claude: ["icons/claude.svg"], codex: ["icons/codex.svg"], opencode: ["icons/opencode.svg", true], pi: ["icons/pi.svg", true], omp: ["mods/inbox/omp.svg"] };
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 // The person's harness switches: only the ones they flipped (never switched = on). Shared, not localStorage: each copy
 // of a mod (key listener, popup) has its own store.
@@ -214,18 +216,62 @@ export default class Side extends View {
     const d = stack && onSide() ? sideFrame({ open, active: stack.active, hidden: stack.hidden, watched }) : null;
     if (d?.show) show(d.show, false);
     else if (d?.close) { run("layout.hide", { id: "side-slots" }); if (d.close === "panel") run("layout.hide", { id: "panel" }); }
-    const tabs = tabsOf(open, shared("side.tabs") ?? {});
-    const bar = h_flex().id("side-header").size_full().px(8).gap(4).items_center().bg(t.chrome).border_b_1().border_color(t.border).text_size(12);
-    if (!tabs.length) return bar.child(div().px(8).text_color(t.dim).truncate().child("Press ⌘⌥/ on an agent to ask it something on the side"));
-    return bar.children(tabs.map(({ slot, label }) => h_flex().id(`tab-${slot}`).h(26).pl(10).pr(4).gap(6).items_center().rounded(6)
-      .cursor_pointer().map((el) => slot === stack?.active ? el.bg(t.selected).text_color(t.foreground) : el.text_color(t.muted))
-      .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => show(slot))
-      .child(div().truncate().max_w(220).child(label))
-      .child(h_flex().id(`end-${slot}`).size(20).flex_none().items_center().justify_center().rounded(4).tooltip("End this chat").role("button").accessibility_label(`End ${label}`).text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.end(slot, open); }).child("✕"))))
-      .child(div().flex_1().min_w(4)) // the banner, right of the tabs: it has the conversation, and can't reach the agent
-      .child(div().flex_none().max_w(320).truncate().pr(6).text_size(11.5).text_color(t.dim)
-        .child(BANNER));
+    return this.renderHeader(t, open, stack);
+  }
+
+  // The panel's top: the chats' tabs and "New chat", then what the chat shown can see. With none open and the whole
+  // column to itself, the way to start one.
+  renderHeader(t, open, stack) {
+    const saved = shared("side.tabs") ?? {};
+    const root = v_flex().id("side-header").size_full().bg(t.background).text_size(13).text_color(t.foreground)
+      .on_size_change((size, cx) => { const z = Number(settings()?.zoom) || 1; this.size = { w: size.width / z, h: size.height / z }; cx.notify(); });
+    const start = (id, label, main) => h_flex().id(id).flex_none().h(main ? 32 : 26).px(main ? 14 : 10).items_center().rounded(8).text_size(12).cursor_pointer()
+      .map((el) => (main ? el.bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.9))
+        : el.border_1().border_color(t.border).hover((s) => s.bg(t.hover))))
+      .tooltip("⌘⌥/").on_click(() => run("side.chat")).child(label);
+    const title = () => div().flex_none().text_size(15).font_semibold().child("Side chats");
+    if (!open.length) {
+      const { pane, agent, h, remote } = here();
+      const what = (h && !remote && (pane.branch || agent?.tab_name)) || "an agent's work";
+      const ask = `Ask about ${what} without stopping it.`;
+      const sees = "The chat starts with everything the agent knows now. Nothing you ask reaches the agent.";
+      if ((this.size?.h ?? 0) >= 200) {
+        return root.items_center().justify_center().child(v_flex().w_full().max_w(380).p(24).gap(10).items_start()
+          .child(div().text_size(15).font_semibold().child(ask)).child(div().text_color(t.muted).child(sees))
+          .child(start("side-start", "Start a side chat", true)));
+      }
+      return root.justify_center().px(12).gap(6)
+        .child(h_flex().gap(8).items_center().child(title()).child(div().flex_1()).child(start("side-start", "Start a side chat", true)))
+        .child(div().text_size(12).line_height("16px").text_color(t.muted).child(`${ask} Nothing you ask reaches it.`));
+    }
+    const tab = ({ slot, label }) => {
+      const about = saved[slot] ?? {}, on = slot === stack?.active, [icon, tint] = MARKS[about.harness] ?? [];
+      // The agent's branch or tab, else the folder in the label: the mark already says which harness.
+      const name = about.from || label.split(" · ").at(-1);
+      return h_flex().id(`tab-${slot}`).h(28).flex_none().pl(10).pr(4).gap(6).items_center().rounded(8).cursor_pointer().tooltip(label)
+        .map((el) => (on ? el.bg(t.selected) : el.text_color(t.muted))).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => show(slot))
+        .when(Boolean(icon), (el) => el.child(tint ? svg(icon).size(14).flex_none().text_color(t.foreground) : image(icon).w(14).h(14).flex_none().rounded(4)))
+        .child(div().truncate().max_w(220).child(name))
+        .child(h_flex().id(`end-${slot}`).size(20).flex_none().items_center().justify_center().rounded(4).tooltip("End this chat").role("button").accessibility_label(`End ${label}`).text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.end(slot, open); }).child("✕"));
+    };
+    const about = saved[stack?.active] ?? saved[open[0]] ?? {};
+    const at = about.at ? new Date(about.at) : null;
+    const upTo = at ? ` up to ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "";
+    const there = about.agent && (panes() ?? []).some((p) => p.terminal === about.agent);
+    const knows = !about.from ? div().child(BANNER) : h_flex().flex_wrap().gap_x(4)
+      .child("Knows")
+      .child(div().id("side-agent").min_w(0).truncate().text_color(t.foreground)
+        .when(Boolean(there), (el) => el.cursor_pointer().tooltip("Go to the agent").hover((s) => s.text_color(t.accent)).on_click(() => run("pane.focus", { terminal: about.agent })))
+        .child(about.from))
+      .when(Boolean(upTo), (el) => el.child(`${upTo.trim()}.`)).child("Nothing here reaches it.");
+    return root.border_b_1().border_color(t.border)
+      .child(h_flex().h(40).flex_none().px(10).gap(8).items_center()
+        // The panel's button already names it: where it's narrow, the tabs get the room.
+        .when((this.size?.w ?? 1000) >= 420, (el) => el.child(title()))
+        .child(h_flex().id("side-tabs").flex_1().min_w(0).h_full().items_center().gap(4).overflow_x_scrollbar().children(tabsOf(open, saved).map(tab)))
+        .when(open.length < (layoutSlots().length || 6), (el) => el.child(start("side-new", "New chat", false))))
+      .child(div().flex_1().min_h(0).px(14).overflow_hidden().text_size(12).line_height("16px").text_color(t.muted).child(knows));
   }
 
   // ---- which harnesses (first use, or side.harnesses) ----
