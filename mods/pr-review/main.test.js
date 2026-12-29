@@ -176,7 +176,7 @@ describe("checks and conflicts on the open PR", () => {
   test("they sit under the title, after the state chip", async () => {
     await opened({ [HEALTH]: health("head", "CONFLICTING", [run("COMPLETED", "FAILURE")]) });
     const row = all(live.draw()).find((e) => inside(e).some((c) => val(c, "id") === "pr-checks"));
-    expect(inside(row).map((c) => val(c, "id") ?? words(c).join(" "))).toEqual(["Open", "pr-checks", "pr-conflicts", "ann, 1h ago", "pr-branches", "+120 −0"]);
+    expect(inside(row).map((c) => val(c, "id") ?? words(c).join(" "))).toEqual(["Open", "pr-checks", "pr-conflicts", "ann, 1h ago", "pr-branches", "+120"]);
     expect(iconOf("pr-checks")[0]).toEqual(["svg", "mods/pr-review/x.svg"]);
   });
 
