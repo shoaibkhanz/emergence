@@ -4,6 +4,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, Editor, ScrollHandle } from "gpui-base";
 import { codeView } from "./code-view.js";
+import { fileList, fileTree, fileOrder, listShown, showFiles, LIST as FILE_LIST } from "./file-list.js";
 import { readImage, dropPictures, pictureSize, imageFacts, BACKDROP } from "./file-image.js";
 import { exec, home, appHome, focused, spaces, theme, props, layout, run, openOverlay, closeOverlay, readTextFile, nextCommand, shared, setShared } from "herdr";
 import { holder } from "./keyboard.js";
@@ -395,6 +396,7 @@ export default class Skills extends View {
     this.name = p.name ?? p.path.split("/").pop();
     this.sources = p.sources ?? [];
     this.files = null;
+    this.fileScroll = ScrollHandle.new();
     [this.W, this.H] = winSize();
     cx.timer.after(50, () => this.handle.focus());
     // `herdr-app do skills.close` closes the skill window (scripts, agents).
@@ -476,63 +478,56 @@ export default class Skills extends View {
   renderWindow(cx) {
     const t = theme(), files = this.files ?? [], cur = this.view?.path;
     const close = () => closeOverlay(this.overlay), big = shared("skills.big") === true;
+    const order = fileOrder(files), rows = fileTree(files), at = files.findIndex((f) => f.path === cur);
     const step = (d, cx) => {
-      const i = files.findIndex((f) => f.path === cur);
-      const next = files[Math.max(0, Math.min(i + d, files.length - 1))];
-      if (next && next.path !== cur) { this.show(next.path, cx); cx.notify(); }
+      const next = files[order[Math.max(0, Math.min(order.indexOf(at) + d, order.length - 1))]];
+      if (!next || next.path === cur) return;
+      this.show(next.path, cx);
+      this.fileScroll?.scroll_to_item(rows.findIndex((r) => r.fi === files.indexOf(next)));
+      cx.notify();
     };
-    const group = (f) => (fileKind(f.path) === "md" ? "Docs" : fileKind(f.path) === "asset" ? "Assets" : f.path.startsWith("scripts/") ? "Scripts" : "Files");
-    const strip = [];
-    let last = null;
-    for (const f of files) {
-      const g = group(f), on = f.path === cur, kind = fileKind(f.path);
-      if (g !== last) strip.push(div().px(18).pt(strip.length ? 16 : 4).pb(4).text_size(11).text_color(t.dim).child(g));
-      last = g;
-      const label = g === "Scripts" ? f.path.slice(8) : f.path.startsWith("references/") ? f.path.slice(11) : f.path;
-      strip.push(h_flex().id(`f-${f.path}`).mx(6).h(32).px(12).gap(8).items_center().rounded(6).cursor_pointer()
-        .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-        .on_click((_e, cx) => { this.show(f.path, cx); cx.notify(); })
-        .child(icon(kind === "md" ? "doc" : kind === "asset" || kind === "image" ? "asset" : "code").size(14).flex_none().text_color(on ? t.foreground : t.dim))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(on ? t.foreground : t.muted).child(label))
-        .when(kind === "asset" || kind === "image", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(formatSize(f.size)))));
-    }
+    // Every viewer's list: beside the file, above it in a narrow window, or hidden (one choice for all of them).
+    const listed = files.length > 0 && listShown(), stacked = this.W < FILE_LIST.stackAt;
+    const list = listed && fileList(t, { files, on: at, scroll: this.fileScroll, place: stacked ? "top" : "side",
+      pick: (fi, cx) => this.show(files[fi].path, cx),
+      look: (f) => ({ tail: ["asset", "image"].includes(fileKind(f.path)) ? [div().flex_none().text_size(11).text_color(t.dim).child(formatSize(f.size))] : [] }) });
 
-    const v = this.view, fileInfo = files.find((f) => f.path === cur);
-    let content;
-    if (this.listError) content = quiet(t, this.listError);
-    else if (!v) content = quiet(t, "Loading skill…");
-    else if (v.note) content = v_flex().flex_1().items_center().justify_center().gap(4)
-      .child(div().text_size(13).text_color(t.muted).child(v.note))
-      .child(div().text_size(11).text_color(t.dim).child(cur));
+    const v = this.view, fileInfo = files[at];
+    const name = cur?.split("/").pop(), folder = cur?.includes("/") ? cur.slice(0, cur.lastIndexOf("/")) : "";
+    const head = v && h_flex().min_h(36).flex_none().px(16).py(4).gap(8).items_center().border_b(1).border_color(t.border)
+      .when(!listed && files.length > 0, (el) => el.child(showFiles(t, files.length)))
+      .child(h_flex().flex_1().min_w(0).gap(8).items_center()
+        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(name ?? ""))
+        .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(folder)))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(v.image ? imageFacts(v.image) : fileInfo ? formatSize(fileInfo.size) : ""))
+      .child(h_flex().id("skw-copy").flex_none().h(26).px(10).items_center().rounded(6).border_1().border_color(t.border).text_size(12).text_color(t.foreground)
+        .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+        .on_click((_e, cx) => { cx.write_to_clipboard(`${tilde(this.dir, home())}/${cur}`); this.copied = cur; cx.notify(); })
+        .child(this.copied === cur && cur ? "Copied" : "Copy path"));
+    let body;
+    if (this.listError) body = quiet(t, this.listError);
+    else if (!v) body = quiet(t, "Loading skill…");
+    else if (v.note) body = v_flex().flex_1().items_center().justify_center().px(16).child(div().text_size(13).text_color(t.muted).child(v.note));
     else if (v.image) {
-      const fit = pictureSize(v.image, Math.max(120, this.W - 232 - 48), Math.max(120, this.H - 40 - 32 - 48));
-      content = v_flex().flex_1().min_w(0).min_h(0)
-        .child(h_flex().h(32).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
-          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(cur))
-          .child(div().text_size(11).text_color(t.dim).child(imageFacts(v.image))))
-        .child(v_flex().id(`sk-pic-${cur}`).flex_1().min_h(0).items_center().justify_center().p(24)
-          .child(div().w(fit.width).h(fit.height).flex_none().rounded(4).overflow_hidden().bg(BACKDROP).child(image(v.image.src).w(fit.width).h(fit.height))));
+      const fit = pictureSize(v.image, Math.max(120, this.W - (listed && !stacked ? FILE_LIST.w : 0) - 48), Math.max(120, this.H - 40 - 36 - (listed && stacked ? FILE_LIST.stackH : 0) - 48));
+      body = v_flex().id(`sk-pic-${cur}`).flex_1().min_h(0).items_center().justify_center().p(24)
+        .child(div().w(fit.width).h(fit.height).flex_none().rounded(4).overflow_hidden().bg(BACKDROP).child(image(v.image.src).w(fit.width).h(fit.height)));
     }
-    else if (this.code) content = v_flex().flex_1().min_w(0).min_h(0)
-      .child(h_flex().h(32).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(cur))
-        .child(div().text_size(11).text_color(t.dim).child(fileInfo ? formatSize(fileInfo.size) : "")))
-      .child(Editor.new(this.code).flex_1().min_h(0));
-    else if (v.text === null) content = quiet(t, "Loading…");
+    else if (this.code) body = Editor.new(this.code).flex_1().min_h(0);
+    else if (v.text === null) body = quiet(t, "Loading…");
     else {
       const skillMd = cur === "SKILL.md", desc = skillMd ? v.meta?.description : null;
-      content = v_flex().id(`md-scroll-${cur}`).flex_1().min_w(0).min_h(0).overflow_y_scrollbar()
+      body = v_flex().id(`md-scroll-${cur}`).flex_1().min_w(0).min_h(0).overflow_y_scrollbar()
         .child(v_flex().w_full().max_w(720).px(24).py(20).gap(16)
-          .child(skillMd
-            ? v_flex().p(12).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface)
-              .when(Boolean(desc), (el) => el.child(div().text_size(13).line_height("20px").text_color(t.muted).child(desc)))
-              .child(h_flex().gap(8).items_center().text_size(11).text_color(t.dim)
-                .child(div().flex_1().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().child(tilde(this.dir, home())))
-                .child(div().flex_none().child(`${files.length} file${files.length === 1 ? "" : "s"}`)))
-            : div().text_size(11).text_color(t.dim).child(cur))
+          .when(skillMd, (el) => el.child(v_flex().gap(6)
+            .when(Boolean(desc), (d) => d.child(div().text_size(13).line_height("20px").text_color(t.muted).child(desc)))
+            .child(h_flex().gap(8).items_center().text_size(11).text_color(t.dim)
+              .child(div().min_w(0).text_ellipsis_start().whitespace_nowrap().overflow_hidden().font_family("Geist Mono").child(tilde(this.dir, home())))
+              .child(div().flex_none().child(`${files.length} file${files.length === 1 ? "" : "s"}`)))))
           .child(div().text_size(13).text_color(t.foreground).child(TextView.markdown(`md-${this.dir}/${cur}`, v.text).selectable(true)
             .on_link_click((url, cx) => this.follow(url, cx)))));
     }
+    const content = v_flex().flex_1().min_w(0).min_h(0).when(Boolean(head), (el) => el.child(head)).child(body);
 
     const ui = v_flex().id("skill-window").track_focus(this.handle).relative().w(this.W).h(this.H).min_h(0).bg(t.background).text_color(t.foreground)
       .rounded(10).overflow_hidden().border_1().border_color(t.border).shadow_lg()
@@ -554,9 +549,9 @@ export default class Skills extends View {
         .child(h_flex().id("skw-close").flex_none().size(24).items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop).on_click(close)
           .child(icon("close").size(14))))
-      .child(h_flex().flex_1().min_h(0).items_stretch().on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.handle.focus(); })
-        .child(v_flex().id("skw-files").w(232).flex_none().min_h(0).py(8).gap(2).bg(t.surface).border_r(1).border_color(t.border).overflow_y_scrollbar()
-          .children(this.files ? strip : [quiet(t, this.listError ? "" : "Loading files…")]))
+      .child(div().flex().flex_1().min_h(0).items_stretch().map((el) => (stacked ? el.flex_col() : el)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.handle.focus(); })
+        .when(!this.files, (el) => el.child(div().w(FILE_LIST.w).flex_none().child(quiet(t, this.listError ? "" : "Loading files…"))))
+        .when(Boolean(list), (el) => el.child(list))
         .child(content))
       .child(this.grip("grip-r", 1, 0, (g) => g.top(14).bottom(14).right(0).w(4)))
       .child(this.grip("grip-b", 0, 1, (g) => g.left(14).right(14).bottom(0).h(4)))
