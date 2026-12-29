@@ -972,6 +972,12 @@ file opens or it closes).
 - **The picked commit's message** over its changes is one line (subject, short ID, Copy, Open, Compare, a chevron) until
   the chevron or the subject opens the body, author and branches; open or not is kept for every repo in shared
   `pr-review.log-message`. Beside the log (a window's three columns) it has its own column and is always open.
+- **The session that committed it**, under the author ("Committed in a Claude Code session, started 9 Dec 2026", with a
+  button to copy its ID). Usage's `blame.py` finds it, in a task of its own, once per commit: the session whose `git commit`
+  call recorded the commit's ID; else, as a rebase gives a commit a new one, the only one that committed the same subject
+  at about its author time (up to 15 minutes before; a call known to have made another commit is out), in this repo or a folder no longer known. "Committed in", not "written in": an agent can commit what someone else
+  wrote. Not found (a person's commit, or no record of it) says nothing. A commit newer than Usage's last read of the
+  logs says so, and is asked again after a minute or on Refresh. Not asked for a repo on another machine.
 - **How it reads Git** (`log-read.js`). Every command starts with `READ`, as Changes' do, then `--no-replace-objects`, so
   it shows what's stored, not what `git replace` puts in its place. (A grafts file still counts: no option turns it off.)
   - The log is `git log -z --topo-order --decorate=full` with one format (`LOG_FORMAT`: ID, parents, author, dates,

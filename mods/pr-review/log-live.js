@@ -119,11 +119,12 @@ export const logLive = {
 
   logWanted() { return this.tab === "log" && Boolean(this.changesPane.cur) && this.followLive(); },
 
-  // Starts a read if the log is drawn, none is running, and there's something to do. The forge's lookup isn't part of
-  // it (log-detail.js forgeWake).
+  // Starts a read if the log is drawn, none is running, and there's something to do. The forge's lookup and
+  // the commit's session aren't part of it (log-detail.js forgeWake, sessionWake).
   logWake(cx) {
     const lp = this.logPane;
     this.forgeWake(cx);
+    this.sessionWake(cx);
     if (lp.run) return;
     if (!this.logWanted()) return void (lp.away = true);
     if (!this.logNext()) return;

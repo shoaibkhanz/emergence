@@ -187,8 +187,8 @@ the top switches worktree and says who's working in each.
 - Labels mark branches, tags, open pull requests, the pull request a commit was merged as (GitHub only), and "Not pushed". A small
   robot marks commits an agent co-authored.
 - Filter by **Branch**, **Author** (or **With an agent**), **Date** and **Path**, or type text or a commit ID and **Go to** it.
-- Pick a commit for its changes, under the first line of its message (the chevron opens the rest, with its authors and
-  branches), with a **Conflicts** view for a hand-fixed merge. Copy
+- Pick a commit for its changes, under the first line of its message (the chevron opens the rest, with its authors, the
+  agent session that committed it and its branches), with a **Conflicts** view for a hand-fixed merge. Copy
   its ID, open it on GitHub or GitLab, or compare it with your files. In a wide panel (usually **Full size**), the picked
   file gets its own column.
 - Its own window (⤢) lists each worktree and branch, how far behind the default branch it is, and which would conflict.
