@@ -102,7 +102,8 @@ export default class AgentGraph extends View {
     this.subs = {}; // subagents.py's last answer: address -> { edited, subagents }
     this.subsJSON = "{}";
     this.subsLoop = false;
-    this.subsRead = false; // once they've been read, the graph's width is known
+    this.subsRead = false; // read since this opening: now the graph's width is known
+    this.settled = !this.panel; // opened is final for this opening
     this.h = cx.focus_handle();
     if (this.panel) { // the keyboard: opened, windows closing, dialogs, pane.go's focus (shared/keyboard.js)
       this.kb = holder({ id: "graph", panel: true, handle: this.h, shown: () => this.shown() }, cx);
@@ -150,11 +151,11 @@ export default class AgentGraph extends View {
   }
 
   refresh(cx, force = false) {
+    this.pollSubs(cx); // also while one is busy: an opening waits for this read
     // busy = start time; a refresh hung past a minute no longer blocks the next one.
     if (this.busy && Date.now() - this.busy < 60000) return;
     const me = this.busy = Date.now();
     const items = [...this.items(), ...endedItems(this.sessions, this.subs, 0)]; // ended agents' folders too: they sit in their worktree
-    this.pollSubs(cx);
     cx.spawn(async (cx) => {
       try {
         await cx.sleep(16); // host calls made before a copy's first frame never resolve
@@ -188,10 +189,12 @@ export default class AgentGraph extends View {
       try {
         for (let i = 0; i < 100 && !this.loaded; i++) await cx.sleep(50); // git tops first: files show worktree-relative
         for (;;) {
+          const due = !this.subsRead; // a read begun before this opening doesn't count
           await this.readSubs(cx);
-          if (!this.subsRead) { this.subsRead = true; cx.notify(); }
-          if (!this.shown() || !this.lively()) break;
-          await cx.sleep(SUB_FAST);
+          if (due) { this.subsRead = true; cx.notify(); }
+          if (ctxDue(this.shown() && (this.pick ?? this.opened ?? "list"), this.ctxAt, Date.now())) await this.readContext(cx, this.items(), this.subs);
+          if (!this.shown() || (this.subsRead && !this.lively())) break;
+          for (let ms = 0; ms < SUB_FAST && this.subsRead; ms += 250) await cx.sleep(250); // an opening is read at once
           if (!this.shown()) break;
         }
       } finally {
@@ -219,7 +222,6 @@ export default class AgentGraph extends View {
       if (!o.agents) return; // a failed run keeps the last answer
       agents = o.agents;
     }
-    if (ctxDue(this.shown() && (this.pick ?? this.opened ?? "list"), this.ctxAt, Date.now())) await this.readContext(cx, items, agents);
     // Sessions seen running are remembered; one that stops is an ended agent, kept for the Sub-agent history window.
     const t = trackSessions(this.sessions, items, agents, top, Date.now(), historySince(7, Date.now())); // kept the longest window; shown by the setting
     this.sessions = t.sessions;
@@ -232,7 +234,7 @@ export default class AgentGraph extends View {
     cx.notify();
   }
 
-  // Each live agent's context for the list's rows (list.js), in readSubs' task: one run for them all; a failed one keeps
+  // Each live agent's context for the list's rows (list.js), in pollSubs' loop: one run for them all; a failed one keeps
   // the last answer.
   async readContext(cx, items, agents) {
     this.ctxAt = Date.now();
@@ -372,10 +374,12 @@ export default class AgentGraph extends View {
     const tree = fold(whole, this.folds); // totals on every card; folded ones without their subtree (lib)
     const L = graphLayout(tree), M = this.moved(L); // M: with the person's dragged offsets
     // Chosen once an opening, never while it's open: opening a group in the graph used to flip it to a list.
-    if (opening && this.panel) this.opened = null;
-    if (!this.opened && this.loaded && this.subsRead && tree.length) {
+    // Shown again, it chooses at once, and once more when the sub-agents that came or went meanwhile are read.
+    if (opening && this.panel) this.settled = this.subsRead = false;
+    if (!this.settled && this.loaded && (this.subsRead || this.opened) && tree.length) {
       const px = find(layout(), "panel")?.size?.px ?? Infinity; // not this.size: that's from when it was last drawn
       this.opened = (px - 2 * PANEL_PAD) / M.width < PANEL_Z ? "list" : "graph";
+      this.settled = this.subsRead;
     }
     const view = this.pick ?? this.opened, list = view === "list";
     const walk = (a) => [{ data: a }, ...a.children.flatMap(walk)];
@@ -409,7 +413,7 @@ export default class AgentGraph extends View {
         cx.notify();
       })
       .child(this.header(t, items, view))
-      .child(list ? this.list(t, tree) : this.canvas(t, items, tree, M, !view));
+      .child(list && tree.length ? this.list(t, tree) : this.canvas(t, items, tree, M, !view));
   }
 
   // The body reports its size (logical px times zoom); fitting and the header's width breakpoints read it.
