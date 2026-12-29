@@ -264,6 +264,15 @@ class ScanTest(unittest.TestCase):
             for rec in e["r"]:
                 self.assertEqual("commitLog" in rec, k != "/gone/ghost.jsonl", k)
 
+    def test_a_copy_read_again_beats_an_old_one_just_as_full(self):  # a project folder that moved: the old path's record stays
+        old = {"h": "claude", "id": "a", "start": 1, "req": 3, "tok": 5, "sub": False, "commits": 1}
+        new = {**old, "commitLog": [{"t": 2}]}
+        for cache in ({"/old": {"st": None, "r": [old]}, "/new": {"st": [1, 2], "r": [new]}},
+                      {"/new": {"st": [1, 2], "r": [new]}, "/old": {"st": None, "r": [old]}}):
+            self.assertIs(scan.sessions(cache)[0]["claude", "a"], new)
+        fuller = {**old, "req": 4}
+        self.assertIs(scan.sessions({"/old": {"st": None, "r": [fuller]}, "/new": {"st": [1, 2], "r": [new]}})[0]["claude", "a"], fuller)
+
     def test_v7_session_kept_when_its_reparse_fails(self):  # I4
         path, _ = self.v7_cache()
         with mock.patch.object(scan, "parse_claude", side_effect=RuntimeError("boom")), mock.patch("sys.stderr"):
