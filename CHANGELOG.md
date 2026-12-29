@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.8.2 (2026-12-29)
+
+- **Usage counts work when it happened:** tokens, cost and commits land on the day they happened, not the day their session started, so a week now includes what older sessions did in it. Your last 7 days may rise a lot; a year barely moves. Sessions, smooth runs, Compare and Skills still go by when a session started. Claude Code only records a running total of its cost, so which day it lands on is an estimate; a session's total stays exact ([#219](https://github.com/shoaibkhanz/emergence/pull/219)).
+- **Which session committed this?** A commit picked in the Git log names the agent session that committed it, with a button to copy the session's ID. It works for Claude Code, Codex, pi, omp and OpenCode, and says nothing when it isn't sure ([#214](https://github.com/shoaibkhanz/emergence/pull/214)).
+- **The Agents panel opens on the list when it's too narrow** to read the graph, until you pick Graph or List yourself. If you had chosen the graph, click it once more ([#220](https://github.com/shoaibkhanz/emergence/pull/220)).
+- **One meaning per colour and one name per state:** in Git and Usage an open pull request is green and a merged one grey, as in the Agents graph. A blocked agent is "Needs you" and a done one "Finished" everywhere, the status bar counts blocked sub-agents, and healthy CPU, memory and disk bars are grey ([#216](https://github.com/shoaibkhanz/emergence/pull/216)).
+- **Easier to read:** Usage's money has thousands separators and no text under 10px, settings' descriptions wrap, the Drawings window's search hint is readable and its Trash no longer cut off, and the ✕ on tabs and side chats is bigger ([#217](https://github.com/shoaibkhanz/emergence/pull/217), [#218](https://github.com/shoaibkhanz/emergence/pull/218)).
+- **Usage's counts are right:** Output counts a rebased commit once ([#208](https://github.com/shoaibkhanz/emergence/pull/208)); Agent commits leaves out failed and amended ones, and all of Codex's failed commands count ([#209](https://github.com/shoaibkhanz/emergence/pull/209)); Rhythm keeps runs that go past midnight ([#210](https://github.com/shoaibkhanz/emergence/pull/210)); and a session whose folder moved no longer hides its commits ([#212](https://github.com/shoaibkhanz/emergence/pull/212)).
+- **Usage is faster:** "Did the work last?" took 12 s instead of 35 on one Mac ([#211](https://github.com/shoaibkhanz/emergence/pull/211)), Skills are worked out only on their tab ([#213](https://github.com/shoaibkhanz/emergence/pull/213)), and the minute refresh asks Git only about new folders ([#215](https://github.com/shoaibkhanz/emergence/pull/215)).
+- **Panels notice they're opened again:** Usage rescans at once instead of within a minute, and Agents refreshes and chooses Active or All each time ([#220](https://github.com/shoaibkhanz/emergence/pull/220), [#221](https://github.com/shoaibkhanz/emergence/pull/221)).
+- **After updating,** Usage reads each session once more, so its first scan is slower.
+
 ## v0.8.1 (2026-12-21)
 
 - **Did CI pass first time?** A card on Usage's Overview: of the pull requests your agents opened, how many passed CI on the first answer, which checks failed first most often, and what isn't in the rate. It covers pull requests opened with `gh pr create` on github.com, and asks GitHub with your own `gh` sign-in ([#203](https://github.com/shoaibkhanz/emergence/pull/203), [#204](https://github.com/shoaibkhanz/emergence/pull/204)).
