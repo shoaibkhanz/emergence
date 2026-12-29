@@ -22,13 +22,14 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
 
-from commits import Log, commit_calls
+from commits import Log, commit_calls, made
 from pin import carry, pin_cache
 import repos as repo_memory
 
-CACHE_VERSION = 12  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
+CACHE_VERSION = 13  # 5: skills per session; 6: commits from the transcript; 7: not mentions of one; 8: commit logs;
 # 9: Codex code mode's commands, failures and commits; 10: a fork's cost without its parent's, the advisor's tokens;
-# 11: a Codex sub-agent's session; 12: pull requests opened, not mentions of `gh pr create`
+# 11: a Codex sub-agent's session; 12: pull requests opened, not mentions of `gh pr create`;
+# 13: the failed commands of a Codex without code mode
 EFFORTS = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 # Envelope timestamp. JSON escapes quotes inside strings, so this only matches structural keys.
 TS = re.compile(rb'"timestamp":"(\d{4}-[^"]+)"')
@@ -315,9 +316,10 @@ def parse_claude(path, sub):
 
 CODEX_KEYS = (b'"type":"token_count"', b'"type":"function_call"', b'"type":"custom_tool_call"',
               b'"type":"local_shell_call"', b'"type":"web_search_call"', b'"type":"turn_aborted"',
-              b'"type":"compacted"', b'"type":"item_completed"')
+              b'"type":"compacted"', b'"type":"item_completed"', b'"type":"function_call_output"')
 CODEX_WRAPPER = "exec"  # Codex 0.172+ code mode: one call runs a script of tool calls; its item_completed records say what ran
 CODEX_SHELL = {"shell", "exec_command", "local_shell", "apply_patch"}  # without code mode, these calls are the commands themselves
+CODEX_RAN = CODEX_SHELL | {"write_stdin"}  # calls whose output says how a command ended (write_stdin's: one started earlier)
 CODEX_EXIT = re.compile(r"(?:exit code:?|exited with code) (-?\d+)", re.I)
 CODEX_TOOLS = ("function_call", "custom_tool_call", "local_shell_call", "web_search_call")
 
@@ -342,7 +344,8 @@ def codex_output(out):
         except (ValueError, AttributeError):
             pass
     text = text_of(out)
-    m = CODEX_EXIT.search(text) if code is None else None  # the exit code, when given, beats the text
+    # the exit code, when given, beats the text; what the command printed, under "Output:", says nothing
+    m = CODEX_EXIT.search(text.split("\nOutput:", 1)[0]) if code is None else None
     return text, bool(code) or (m is not None and m.group(1) != "0")
 
 
@@ -366,7 +369,7 @@ def codex_record(row, path):
     if lines is None:
         r["logComplete"] = False  # no rollout, so no results to read
         return [r]
-    usage, r["commits"], log, items, shell = None, 0, Log(), 0, []
+    usage, r["commits"], log, items, shell, ran, failed = None, 0, Log(), 0, [], set(), 0
     for line in lines:
         if not any(k in line for k in CODEX_KEYS) and not log.waits(line):
             continue
@@ -387,6 +390,8 @@ def codex_record(row, path):
             name = p.get("name") or pt[:-5]  # local_shell_call -> local_shell, web_search_call -> web_search
             if name == CODEX_WRAPPER and pt == "custom_tool_call":
                 continue
+            if name in CODEX_RAN and isinstance(p.get("call_id"), str):
+                ran.add(p["call_id"])
             if name in CODEX_SHELL:
                 shell.append(name)  # counted at the end, unless item records counted the commands already
             else:
@@ -401,13 +406,17 @@ def codex_record(row, path):
             r["commits"] += git_commits(cmd)
             log.call(p.get("call_id"), cmd, args.get("workdir") or cwd, ms(o.get("timestamp")))
         elif pt == "function_call_output":
-            log.result(p.get("call_id"), *codex_output(p.get("output")))
+            text, bad = codex_output(p.get("output"))
+            failed += bad and isinstance(p.get("call_id"), str) and p["call_id"] in ran
+            log.result(p.get("call_id"), text, bad)
         elif pt == "turn_aborted":
             r["aborts"] += 1
         elif pt == "compacted":
             r["compactions"] += 1
-    for name in shell if not items else []:
-        add_tool(r, name)
+    if not items:
+        r["toolErr"] += failed
+        for name in shell:
+            add_tool(r, name)
     log.into(r)
     if usage:
         cached, cw = usage.get("cached_input_tokens") or 0, usage.get("cache_write_input_tokens") or 0
@@ -711,6 +720,15 @@ def sessions(cache):
     return {k: r for k, (r, _) in best.items()}, {k: session_of(k, parents) for k in parents}
 
 
+def commits_made(recs):
+    """How many commits a session's `git commit` calls (recs: its record, then its sub-agents') made: all of them, less
+    those the logs show failed or only amended one (commits.py's made). None when its own has no transcript to read."""
+    if recs[0].get("commits") is None:
+        return None
+    log = [c for r in recs for c in r.get("commitLog") or ()]
+    return sum(r.get("commits") or 0 for r in recs) - len(log) + len(made(log))
+
+
 def known_sum(values):
     """The sum of the known values, None when none is."""
     known = [v for v in values if v is not None]
@@ -748,16 +766,14 @@ def scan(home):
         subs.setdefault(owner, []).append(recs[k])
     out = []
     for r in recs.values():
-        repo, commits = repos.get(r["cwd"]), r.get("commits")
+        repo = repos.get(r["cwd"])
         own = subs.get((r["h"], r["id"]), []) if not r["sub"] else []
-        if commits is not None:
-            commits += sum(x.get("commits") or 0 for x in own)
         out.append({"h": r["h"], "id": r["id"], "start": r["start"], "end": r["end"], "repo": repo,
                     "where": place_of(repo, r["cwd"]),
                     "sub": r["sub"], "models": r["models"], "effort": r["effort"], "tok": r["tok"],
                     "tin": r["tin"], "tout": r["tout"], "tcr": r["tcr"], "tcw": r["tcw"], "cost": r["cost"],
                     "req": r["req"], "tools": r["tools"], "toolErr": r["toolErr"], "tc": r["tc"], "aborts": r["aborts"],
-                    "apiErr": r["apiErr"], "compactions": r["compactions"], "commits": commits,
+                    "apiErr": r["apiErr"], "compactions": r["compactions"], "commits": commits_made([r, *own]),
                     "skills": r.get("skills") or {},
                     **({"all": {k: known_sum(x[k] for x in (r, *own)) for k in WHOLE}} if own else {})})
     return {"scanned_at": int(time.time() * 1000), "sessions": out}

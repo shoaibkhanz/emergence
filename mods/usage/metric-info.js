@@ -24,7 +24,7 @@ export const INFO = {
   }),
   commits: (r) => ({
     title: "Agent commits",
-    means: "The git commit commands your agents and their sub-agents ran in these sessions.",
+    means: "The commits your agents and their sub-agents made in these sessions. A git commit that failed, or only amended one, doesn't count.",
     formula: "Per commit = cost ÷ commits, where a cost is recorded",
     now: r.tiles.perCommit == null ? null : `${usd(r.tiles.cost)} ÷ ${Math.round(r.tiles.cost / r.tiles.perCommit)} = ${usd(r.tiles.perCommit)}`,
     notes: ["Output counts the commits in your Git history instead, yours included, so the two differ."],
