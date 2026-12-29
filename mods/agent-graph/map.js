@@ -174,7 +174,7 @@ export function canvas(t, items, tree, base) {
   const paths = new Map();
   for (const e of L.edges) {
     const ax = X(e.a.x), ay = Y(e.a.y), bx = X(e.b.x), by = Y(e.b.y), mx = (bx - ax) / 2;
-    const b = paths.get(e.status) ?? PathBuilder.stroke(e.status === "idle" ? 1.25 : 1.5);
+    const b = paths.get(e.status) ?? PathBuilder.stroke(1);
     paths.set(e.status, b.move_to(ax, ay).cubic_bezier_to(bx, by, ax + mx, ay, bx - mx, by));
   }
   for (const st of [...STATUS].reverse()) if (paths.has(st)) els.push(layer(paths.get(st).build(), ink[st]));
@@ -216,7 +216,7 @@ export function card(t, n, x, y, z, tone) {
 // Where you are (lib's buildTree marks it here): an accent border and a soft halo.
 export function ring(t, el, n, z, on) {
   return !on ? el : el.border_color(t.accent).child(div().absolute().left(-4 * z).top(-4 * z).w(n.w * z + 8 * z).h(n.h * z + 8 * z)
-    .rounded(13 * z).border(2).border_color(alpha(t.accent, 0.3)));
+    .rounded(13 * z).border(1).border_color(alpha(t.accent, 0.3)));
 }
 
 export function node(t, n, x, y, z) {
