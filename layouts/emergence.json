@@ -240,7 +240,7 @@
                           "id": "side-header",
                           "type": "block",
                           "size": {
-                            "px": 36
+                            "px": 72
                           },
                           "content": {
                             "mod": "side",

@@ -6,49 +6,51 @@ import { levels, addDays, LONGEST } from "./lib.js";
 import { WD, LEVEL, pct, date, mins, hh } from "./format.js";
 
 export const rhythm = {
-  rhythmTiles(t, r) {
+  // When runs start and how long they last, in a sentence; the rest as figures.
+  rhythmHead(t, r) {
     const x = r.rhythm, hrs = r.punch.reduce((a, row) => a.map((n, i) => n + row[i]), Array(24).fill(0)), busy = Math.max(...hrs) ? hrs.indexOf(Math.max(...hrs)) : null;
-    return this.tileRow(t, [
-      ["Typical run", x.medianMin == null ? "–" : mins(x.medianMin), `longest ${x.longestMin >= LONGEST ? "8h or more" : mins(x.longestMin)}`],
-      ["Runs per active day", x.perDay.toFixed(1), `${pct(x.weekend)} on weekends`],
-      ["Agents at once", `${x.typicalParallel} typical`, `peak ${x.peakParallel} on one day`],
-      ["Busiest hour", busy == null ? "–" : `${String(busy).padStart(2, "0")}:00`, "most runs start then"],
-    ]);
+    const start = busy == null ? "" : `Most runs start around *${hh(busy)}*`, typical = x.medianMin == null ? "" : `a typical one lasts *${mins(x.medianMin).replace(" ", "\u00a0")}*`;
+    const line = start && typical ? `${start} and ${typical}.` : start || typical ? `${start || typical}.` : "No run started in this period.";
+    return v_flex().flex_none().gap(6).child(this.say(t, line))
+      .child(div().text_size(12).text_color(t.muted).child(`Usually ${x.typicalParallel} agent${x.typicalParallel === 1 ? "" : "s"} at once, ${x.peakParallel} at the most on one day.`))
+      .child(this.tileRow(t, [
+        ["Longest run", x.longestMin >= LONGEST ? "8h or more" : mins(x.longestMin), ""],
+        ["Runs per active day", x.perDay.toFixed(1), `${pct(x.weekend)} on weekends`],
+      ]));
   },
 
   // Horizontal bars stacked down the card: a label, the bar, the count.
   bars(t, title, sub, items) {
     const max = Math.max(1, ...items.map(([, n]) => n));
-    return this.card(t, title, div().text_size(11).text_color(t.dim).child(sub), v_flex().gap(4).children(items.map(([label, n]) => h_flex().h(20).gap(8).items_center()
-      .child(div().w(56).flex_none().text_size(11).text_color(t.muted).child(label))
+    return this.card(t, title, div().text_size(11).text_color(t.dim).child(sub), v_flex().gap(4).children(items.map(([label, n]) => h_flex().h(22).gap(8).items_center()
+      .child(div().w(72).flex_none().text_size(11).text_color(t.muted).child(label))
       .child(div().flex_1().min_w(0).h(10).rounded(3).bg(t.raised).child(div().h(10).rounded(3).min_w(2).w(`${(n / max) * 100}%`).bg(alpha(t.done, 0.85))))
       .child(div().w(32).flex_none().text_right().text_size(11).text_color(t.dim).child(String(n))))));
   },
 
-  // Hours stacked down, weekdays across, in the calendar's own 11 px squares; under it, the day split in four.
-  // Press or drag cells, an hour (its label: every day) or a weekday (its letter: every hour) to pick them.
+  // Days down, hours across; under it, the day split in four. Press or drag cells, a day (its name: every hour) or an
+  // hour (its number: every day) to pick them.
   punch(t, r0, r) {
     const slots = this.sel?.kind === "slots", grid = (slots ? r0 : r).punch, lvl = levels(grid.flat()), x = this.hoverPunch;
     const hrs = r.punch.reduce((a, row) => a.map((n, i) => n + row[i]), Array(24).fill(0)), all = hrs.reduce((a, n) => a + n, 0) || 1;
     const parts = [["Night", 0], ["Morning", 6], ["Afternoon", 12], ["Evening", 18]].map(([label, h0]) => [label, hrs.slice(h0, h0 + 6).reduce((a, n) => a + n, 0) / all]);
     const pick = (el, at, onHover) => this.pick(el, "slots", at, onHover);
-    return this.card(t, "When you start work", null, v_flex().flex_1().gap(3)
-      .child(h_flex().gap(3).pl(37).children(WD.map((w, d) => pick(div().id(`punch-d-${d}`).w(11).flex_none().text_size(10).text_color(t.dim).hover((s) => s.text_color(t.foreground)).child(w[0]), [[d, d], [0, 23]]))))
-      .children(Array.from({ length: 24 }, (_, h) => h_flex().gap(3).items_center()
-        .child(pick(div().id(`punch-h-${h}`).w(34).flex_none().text_size(10).text_color(t.dim).hover((s) => s.text_color(t.foreground)).child(h % 3 ? "" : hh(h)), [[0, 6], [h, h]]))
+    const cw = Math.max(7, Math.floor((this.inner() - 34) / 24) - 2), hours = Array.from({ length: 24 }, (_, h) => h);
+    const every = cw * 6 >= 72 ? 3 : 6; // an hour's label needs about 3 cells' width, more when they're thin
+    return this.card(t, "When you start work", null, v_flex().gap(2)
+      .child(h_flex().gap(2).pl(36).children(hours.map((h) => pick(div().id(`punch-h-${h}`).w(cw).h(14).flex_none().text_size(11).whitespace_nowrap().text_color(t.dim)
+        .hover((s) => s.text_color(t.foreground)).child(h % every ? "" : String(h).padStart(2, "0")), [[0, 6], [h, h]]))))
+      .children(WD.map((w, d) => h_flex().gap(2).items_center()
+        .child(pick(div().id(`punch-d-${d}`).w(34).flex_none().text_size(11).text_color(t.muted).hover((s) => s.text_color(t.foreground)).child(w), [[d, d], [0, 23]]))
         // Hours not picked keep their level in grey (as the calendar's days): faded, a quiet hour would look empty.
-        .children(grid.map((row, d) => pick(div().id(`punch-${d}-${h}`).size(11).flex_none().rounded(3)
-          .bg(row[h] ? alpha(slots && !this.sel.keys.has(d * 24 + h) ? t.muted : t.done, LEVEL[lvl(row[h])]) : t.raised)
+        .children(grid[d].map((n, h) => pick(div().id(`punch-${d}-${h}`).w(cw).h(20).flex_none().rounded(3)
+          .bg(n ? alpha(slots && !this.sel.keys.has(d * 24 + h) ? t.muted : t.done, LEVEL[lvl(n)]) : t.raised)
           .when(x?.d === d && x?.h === h, (el) => el.border(1).border_color(t.foreground)), [[d, d], [h, h]],
-          (on) => { if (on) this.hoverPunch = { d, h, n: row[h] }; else if (this.hoverPunch?.d === d && this.hoverPunch?.h === h) this.hoverPunch = null; })))))
+          (on) => { if (on) this.hoverPunch = { d, h, n }; else if (this.hoverPunch?.d === d && this.hoverPunch?.h === h) this.hoverPunch = null; })))))
       .child(div().h(20).pt(4).truncate().text_size(11).text_color(t.muted)
         .child(x ? `${WD[x.d]} ${hh(x.h)}: ${x.n} session${x.n === 1 ? "" : "s"}` : slots ? `${r.tiles.sessions} session${r.tiles.sessions === 1 ? "" : "s"} picked` : "drag to pick hours"))
-      .child(div().flex_1())
-      .child(div().h(1).my(6).bg(t.border))
-      .children(parts.map(([label, share]) => h_flex().h(18).gap(6).items_center().text_size(11)
-        .child(div().w(62).flex_none().text_color(t.muted).child(label))
-        .child(div().w(52).h(6).rounded(3).bg(t.raised).child(div().h(6).rounded(3).w(Math.max(2, share * 52)).bg(alpha(t.done, 0.85))))
-        .child(div().text_color(t.dim).child(pct(share))))));
+      .child(h_flex().flex_wrap().gap_x(20).gap_y(4).pt(4).children(parts.map(([label, share]) => h_flex().gap(6).items_center().text_size(12)
+        .child(div().text_color(t.muted).child(label)).child(div().child(pct(share)))))));
   },
 
   // The busiest moment of each day (each week, past 120 days, so bars never overflow): how many agents ran at once.

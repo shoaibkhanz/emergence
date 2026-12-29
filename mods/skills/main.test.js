@@ -30,3 +30,16 @@ test("an outdated picture read leaves the shown picture's copy alone", async () 
   await view.dropCopies(); // as the window's close does
   expect(ran.filter((c) => c[0] === "rm").flat()).toContain(shown);
 });
+
+// The window's list is the shared one: beside the file, above it when the window is narrow, hidden by the one choice.
+test("the skill window lists its files in the shared tree, and ↑/↓ follow its rows", () => {
+  let shown = true;
+  Object.assign(stand.herdr, { settings: () => ({ zoom: 1 }), shared: (k) => (k === "files.list" ? shown : undefined), setShared() {} });
+  const view = Object.assign(Object.create(Skills.prototype), { dir: "/s", name: "s", sources: [], W: 760, H: 600, handle: { focus() {} },
+    files: [{ path: "SKILL.md", size: 1 }, { path: "references/a.md", size: 1 }], view: { path: "references/a.md", text: "x" } });
+  const draw = () => { stand.said = []; view.render({ notify() {} }); return stand.said; };
+  expect(draw()).toEqual(expect.arrayContaining(["2 files", "references", "a.md", "SKILL.md", "Copy path"]));
+  shown = false;
+  expect(draw()).not.toContain("references/a.md");
+  expect(stand.said.filter((x) => x === "2 files")).toEqual(["2 files"]); // the button that brings the list back
+});

@@ -257,3 +257,32 @@ test("the other copies of the mod (the panel, the key listener) close without to
   }
   expect(values["emergence.over"]).toBe(undefined);
 });
+
+// ---- the header's drawing ----
+const drawn = (saved, width = 640) => {
+  chats = Object.keys(saved); values["side.tabs"] = saved;
+  Object.assign(stand.herdr, { run: (name, args = {}) => ran.push([name, ...Object.values(args)].join(" ")), settings: () => ({ zoom: 1 }), panes: () => [{ pane: "p1", terminal: "tA" }] });
+  const view = new Side(), cx = { timer: { every() {}, after() {} }, notify() {}, spawn() {} };
+  view.init({}, cx);
+  view.size = { w: width, h: 72 };
+  stand.said = []; stand.clicks = {};
+  view.render(cx);
+  return stand.said;
+};
+const chat = { harness: "claude", label: "Claude Code · app", from: "feat/a-branch-with-a-long-name", agent: "tA", at: new Date(2026, 0, 1, 9, 5).getTime() };
+
+test.each([300, 480, 640, 1000])("at %i px: a chat's tab is named for its agent's branch, and the line says what it can see", (width) => {
+  const said = drawn({ "side-1": chat }, width);
+  expect(said.filter((x) => x === chat.from)).toHaveLength(2); // the tab and the line
+  expect(said).toEqual(expect.arrayContaining(["Knows", "up to 09:05.", "Nothing here reaches it.", "New chat"]));
+  expect(said.includes("Side chats")).toBe(width >= 420);
+  stand.clicks["side-agent"]();
+  stand.clicks["side-new"]();
+  expect(ran).toEqual(expect.arrayContaining(["pane.focus tA", "side.chat"]));
+});
+
+test("with no chat open the header offers to start one", () => {
+  expect(drawn({})).toEqual(expect.arrayContaining(["Side chats", "Start a side chat"]));
+  stand.clicks["side-start"]();
+  expect(ran).toContain("side.chat");
+});
