@@ -24,7 +24,7 @@ const METER_W = 84;
 // Names from a repo are drawn without the characters that could disguise them.
 const clean = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, "");
 const POPUP = { width: 480, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
-export const CTX_POPUP = { width: 560, height: 282 };
+const CARD = { width: 480, height: 640, share: 0.85 }; // the context and model cards
 
 export const levelInk = (t) => ({ ok: t.muted, warn: t.working, near: t.accent, crit: t.blocked, off: t.dim }); // near: the context meter's orange
 
@@ -39,10 +39,15 @@ const ctxOn = () => shared("status.context") !== false; // the same, for the age
 
 // context.py's answer for a terminal: null for a pane with no Claude Code, omp, Codex or pi, or on another machine (its pids are
 // that machine's); { harness, error } when it couldn't be read.
-async function readContext(term) {
+function requestOf(term) {
   const t = terminals().find((x) => x.address === term), h = ctxHarness(t, agents().find((a) => a.address === term));
   if (!t || !h || t.machine != null || term.includes("/")) return null;
-  const req = JSON.stringify({ harness: h, pid: t.foreground?.pid ?? t.pid, cwd: t.foreground?.cwd ?? null });
+  return { harness: h, pid: t.foreground?.pid ?? t.pid, cwd: t.foreground?.cwd ?? null };
+}
+
+async function readContext(term, request) {
+  if (!request) return null;
+  const h = request.harness, req = JSON.stringify(request);
   const r = await exec("python3", ["-B", `${appHome()}/mods/status-plus/context.py`, "--json", req], EXEC).catch(() => null);
   try {
     return r?.code === 0 ? JSON.parse(r.stdout) : { harness: h, error: "context.py didn't answer" };
@@ -67,16 +72,20 @@ export class Bar {
     cx.timer.every(FAST_MS, (cx) => this.context(cx));
     cx.timer.every(FOCUS_MS, (cx) => this.watch(cx));
     cx.spawn(async () => {
-      for (;;) if (await nextCommand() === "context") this.openContext();
+      for (let c; (c = await nextCommand()) != null;) if (c === "context") this.openCard(c);
     });
   }
 
-  // The context popup, for the answer the bar shows (none when it shows none, or "–").
-  openContext() {
-    const answer = this.ctx?.answer;
+  // The context card, for the answer the bar shows (none when it shows none, or "–").
+  openContext() { this.openCard("context"); }
+
+  openCard(popup) {
+    const { answer, request, term } = this.ctx ?? {};
     if (!this.segs().ctx || !answer || answer.error) return;
-    openOverlay({ mod: "status-plus", kind: "window", key: "context-popup", width: CTX_POPUP.width,
-      height: CTX_POPUP.height, props: { popup: "context", answer } });
+    const status = agents().find((a) => a.address === term)?.status;
+    openOverlay({ mod: "status-plus", kind: "window", key: `${popup}-popup`, width: CARD.width,
+      height: Math.min(CARD.height, Math.round(windowSize().height * CARD.share)),
+      props: { popup, answer, request, live: status === "working" || status === "blocked" } });
   }
 
   // The focused terminal's context, kept with that terminal; with a panel or mod pane (no terminal) focused, the last
@@ -86,7 +95,8 @@ export class Bar {
     if (this.ctxBusy || !ctxOn() || !term) return;
     this.ctxBusy = true;
     try {
-      this.ctx = { term, answer: await readContext(term) };
+      const request = requestOf(term);
+      this.ctx = { term, request, answer: await readContext(term, request) };
       this.changed(cx);
     } finally {
       this.ctxBusy = false;

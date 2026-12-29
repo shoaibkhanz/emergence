@@ -293,21 +293,13 @@ export function ctxDetail(c) {
   return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c).level, setBy: c.set_by ?? c.source ?? "unknown" };
 }
 
-// The popup's legend, a [kind, label, value] for each part of the grid: used (with its share of the point), what's left
+// The context card's figures, a [kind, label, value] for each: used (with its share of the point), what's left
 // before the point and the window past it ("~" on an estimate). Without a point, what's left in the window.
 export function ctxLegend(c) {
   const about = c.estimate ? "~" : "", used = ["used", "Used", c.point ? `${kTok(c.used)} · ${Math.round(100 * c.used / c.point)}%` : kTok(c.used)];
   if (!c.point) return [used, ...(c.window ? [["left", "Left in the window", kTok(Math.max(0, c.window - c.used))]] : [])];
   return [used, ["left", "Left before it compacts", `${about}${kTok(Math.max(0, c.point - c.used))}`],
     ...(c.window > c.point ? [["past", "Past the compaction point", `${about}${kTok(c.window - c.point)}`]] : [])];
-}
-
-// The popup's grid: the status bar's meter in 4 rows of slightly bigger dots, kept compact (it doesn't fill the popup).
-// Without a point, the dots stand for the window, with no line; with neither, no grid.
-export const CTX_GRID = { rows: 4, cols: 56, size: 5, gap: 2 };
-export function ctxGrid(c) {
-  const g = c.point ? c : c.window ? { ...c, point: c.window, window: null } : null;
-  return g && ctxMeter(g, CTX_GRID.cols, "", CTX_GRID.rows);
 }
 
 // The bar's two parts, each behind its own switch: the context read for terminal ctx.term (kept while a panel or mod

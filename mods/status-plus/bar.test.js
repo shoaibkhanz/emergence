@@ -59,11 +59,12 @@ test("the branch with what it still holds opens Changes; a repo with no remote c
 test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", async () => {
   const opened = drawn(ANSWER);
   stand.clicks["sys-ctx"]();
-  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 560, height: 282, props: { popup: "context", answer: ANSWER } }]);
+  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup", width: 480, height: 640,
+    props: { popup: "context", answer: ANSWER, request: undefined, live: false } }]);
   const omp = { ...ANSWER, harness: "omp", estimate: false };
   const ompOpened = drawn(omp, ["context"]);
   await new Promise((r) => setTimeout(r, 0));
-  expect(ompOpened.map((o) => o.height)).toEqual([282]);
+  expect(ompOpened.map((o) => o.props.answer)).toEqual([omp]);
   drawn({ harness: "claude", error: "no ~/.claude/sessions/<pid>.json under this pane" });
   expect(stand.clicks["sys-ctx"]).toBe(undefined);
 });
@@ -71,28 +72,42 @@ test("a click on the context segment opens its popup with the bar's answer; not 
 test("the command status-plus.context opens the same popup", async () => {
   const opened = drawn(ANSWER, ["context"]);
   await new Promise((r) => setTimeout(r, 0));
-  expect(opened.map((o) => o.props)).toEqual([{ popup: "context", answer: ANSWER }]);
+  expect(opened.map((o) => [o.props.popup, o.props.answer])).toEqual([["context", ANSWER]]);
 });
 
 
-test("the context popup draws a grid of dots with a legend (used and its share, left, past the point); Esc closes it", () => {
-  const closed = [], drawPopup = (answer) => {
-    stand.herdr = { theme: () => colors, props: () => ({ popup: "context", answer, overlay: "o1" }), setShared() {},
-      closeOverlay: (o) => closed.push(o) };
-    const cx = initCx(), popup = new ContextPopup(cx);
-    stand.said = [];
-    return { popup, el: popup.render(cx) };
-  };
-  const { popup } = drawPopup(ANSWER);
-  expect(stand.said).toEqual(expect.arrayContaining(["Context", "Claude Code, m", "Used", "182k · 50%", "Left before it compacts", "~185k",
-    "Past the compaction point", "~633k", "Set by", ANSWER.set_by]));
+const FACTS = { context: { fill: [["output", 96000], ["files", 58000], ["rest", 28000]], big: [{ what: "bun test", how: "run", n: 9, tokens: 71000 },
+  { what: "src/flow.ts", how: "read", n: 1, tokens: 17000 }], turns: 14, compactedAt: null }, partial: false };
+
+// The card drawn with what cards.py answers (read: null while it hasn't).
+function card(answer, read = null, closed = [], live = true) {
+  stand.herdr = { theme: () => colors, appHome: () => "/a", setShared() {}, closeOverlay: (o) => closed.push(o),
+    props: () => ({ popup: "context", answer, live, overlay: "o1", request: { harness: "claude" } }),
+    exec: () => new Promise((ok) => { if (read) ok({ code: 0, stdout: JSON.stringify(read) }); }) };
+  const cx = initCx(), popup = new ContextPopup(cx);
+  return new Promise((ok) => setTimeout(() => { stand.said = []; popup.render(cx); ok({ popup, said: stand.said }); }, 0));
+}
+
+test("the context card: tokens left, turns, what fills it (estimated), the largest things, where it compacts; Esc closes it", async () => {
+  const closed = [];
+  const { popup, said } = await card(ANSWER, FACTS, closed);
+  expect(said).toEqual(expect.arrayContaining(["Context", "Claude Code, m", "~185k", "tokens left before Claude Code compacts",
+    "About 14 more turns, going by its last few.", "What fills it now, estimated", "Command output", "96k", "Instructions and tools",
+    "The largest single things", "bun test", "run 9 times", "read once", "Used", "182k · 50%", "Past the compaction point", "~633k",
+    "Compacts at", "~367k of a 1M window", "Compacted", "Not yet", "Set by", ANSWER.set_by]));
   popup.key({ key: "escape" }, { stop_propagation() {} });
   expect(closed).toEqual(["o1"]);
-  drawPopup({ ...ANSWER, harness: "omp", estimate: false, used: 44000, point: 174400, window: 872000 });
-  expect(stand.said).toEqual(expect.arrayContaining(["omp, m", "44k · 25%", "130k", "698k"]));
-  drawPopup({ ...ANSWER, point: null });
-  expect(stand.said).toEqual(expect.arrayContaining(["182k", "Left in the window", "818k"]));
-  expect(stand.said).not.toContain("Past the compaction point");
+  expect((await card(ANSWER, FACTS, [], false)).said.join()).not.toContain("more turns"); // it isn't working
+});
+
+test("the context card before its log is read, when it can't be, and without a point", async () => {
+  expect((await card(ANSWER)).said).toEqual(expect.arrayContaining(["~185k", "Reading its log…", "Set by"]));
+  expect((await card(ANSWER, { error: "no session" })).said).toContain("no session");
+  const none = (await card({ ...ANSWER, point: null })).said;
+  expect(none).toEqual(expect.arrayContaining(["182k", "tokens used", "Left in the window", "818k"]));
+  expect(none).not.toContain("Past the compaction point");
+  const omp = (await card({ ...ANSWER, harness: "omp", estimate: false, used: 44000, point: 174400, window: 872000 })).said;
+  expect(omp).toEqual(expect.arrayContaining(["omp, m", "130k", "44k · 25%", "698k"]));
 });
 
 test("Claude Code's popup says which setting in which file set it, and has no Compact at or /autocompact", () => {

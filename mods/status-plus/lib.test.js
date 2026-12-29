@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, parseProcs, cpuSample, parseIostat, withMem, cpuRest, fmtDisk,
   localTerminals, chainOwner, byAgent, visibleAgents, topProcs, level, segments, fmtBytes,
-  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, ctxLegend, ctxGrid, CTX_GRID,
+  worktreePaths, parseDu, portsByPid, splitAgents, chipPort, ctxHarness, ctxSegment, barSegments, ctxDetail, ctxLegend,
   barFit, barWords, barWidth, leftWords, GIVE_UP } from "./lib.js";
 import { VM_STAT, IOSTAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
@@ -322,14 +322,3 @@ test("ctxLegend: used with its share, left before the point, the window past it;
   expect(ctxLegend({ ...CLAUDE, window: null })).toEqual([["used", "Used", "182k · 50%"], ["left", "Left before it compacts", "~185k"]]);
   expect(ctxLegend({ ...CLAUDE, point: null, window: null })).toEqual([["used", "Used", "182k"]]);
 });
-
-test("ctxGrid: the popup's 4 rows of dots cut at the point; no point: used of the window, no line; neither: no grid", () => {
-  expect(ctxGrid(CLAUDE)).toMatchObject({ lit: 42, line: 21 });
-  expect(ctxGrid({ ...OMP, used: 200000 })).toMatchObject({ lit: 51, line: 11 }); // past it: 7 dots after the line
-  expect(ctxGrid({ ...CLAUDE, point: null })).toMatchObject({ lit: 41, line: null });
-  expect(ctxGrid({ ...CLAUDE, point: null, window: null })).toBe(null);
-  // cols dots, a gap after each (the line adds one) and the line with its margins, inside the popup: an overfull row
-  // would shrink the line away
-  expect(CTX_GRID.cols * (CTX_GRID.size + CTX_GRID.gap) + 5).toBeLessThanOrEqual(560 - 48 - 10);
-});
-
