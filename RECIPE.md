@@ -143,8 +143,8 @@ card), 680 (a list or palette). Movable windows (`kind: "window"` with a `key`: 
 closes itself on Esc), centred the first time, as tall as their content if known
 up front, else a fixed height (or a share of the window, as the keys list's 0.9) whose lists scroll inside.
 Grouped rows (settings, the keys list) sit in one card per section: `surface`, a 1px `border`, radius 6, the header
-6px above it, 18px between sections; rows divided by 1px `border` hairlines (settings: 36px, or 52px with a one-line
-12 `muted` about, its whole text on hover) or a `p(4)` card of 28px rows (keys). The keyboard's row has the `hover`
+6px above it, 18px between sections; rows divided by 1px `border` hairlines (settings: 36px, or 52px and up with a
+12 `muted` about, which wraps) or a `p(4)` card of 28px rows (keys). The keyboard's row has the `hover`
 fill, never a ring, and starts on the first row. A switch is `accent` when on, `raised` with an `input` border when off;
 a choice is segments in a `raised` track, the chosen one `background`. Keys are 11px chips: `raised`, `input` border,
 `foreground`. A list that scrolls keeps an 18px 12 `muted` footer of its keys. `shared/dialog.js` holds every
@@ -443,7 +443,7 @@ its card together.
     Fast arrow release and its patch: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#excalidraws-arrow-speed).
   - Under the drawing, the Agents graph's background (`backdrop.js`, its copy, kept equal by a test; `ground.js`),
     from the same Settings rows. Heavy patterns build in a timer step of their own, never in render.
-  - Drawings window (`library*.js`, `store.js`), 680 × 640: All | This repo | Unfiled | Pinned | Trash, search (also
+  - Drawings window (`library*.js`, `store.js`), 680 × 700: All | This repo | Unfiled | Pinned | Trash, search (also
     `words` inside), rows by file date (Older folded), a pane with preview and actions; ring = open, amber = changed
     unseen. Trash: 30 days. `index.json`: compare-and-swap. A file in the folder is never trashed. Choose
     folder… never `pane.split`.

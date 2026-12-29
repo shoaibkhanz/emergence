@@ -33,7 +33,7 @@ export function drawingPane(v, t, r, now, real = null) {
     .child(preview(t, r, false, real))
     .child(v_flex().gap(4)
       .child(v.renaming === r.name
-        ? Input.new(v.renameInput).h(26).px(6).rounded(5).border(1).border_color(t.accent).bg(t.input).text_size(14)
+        ? Input.new(v.renameInput).h(26).px(6).rounded(5).border(1).border_color(t.accent).bg(t.surface).text_size(14)
         : div().text_size(14).font_weight(600).truncate().child(`${r.pinned ? "★ " : ""}${r.title}`))
       .child(div().text_size(12).text_color(t.muted).truncate().child(`${r.name} · ${r.nodes ?? 0} shapes`))
       .child(div().text_size(12).text_color(t.muted).truncate().child(`${filed} · file changed ${ago(when(r), now)}${ago(when(r), now) === "now" ? "" : " ago"}`))
@@ -72,7 +72,7 @@ export function picker(v, t, r) {
     .child(v_flex().id("picker-list").max_h(150).overflow_y_scroll().gap(1)
       .children(repos.map((x, i) => {
         const has = r.repos.some((y) => y.key === x.key), on = i === v.pickCursor;
-        return h_flex().id(`pick-${x.key}`).h(26).px(6).gap(8).items_center().rounded(4).cursor_pointer().when(on, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
+        return h_flex().id(`pick-${x.key}`).h(26).px(6).gap(8).items_center().rounded(4).cursor_pointer().when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
           .on_click((_e, cx) => v.act(r, { repo: x }, cx))
           .child(div().w(14).text_color(t.accent).child(has ? "✓" : ""))
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(has ? t.foreground : t.muted).child(x.key === v.repo?.key ? `${repoName(x.key)} · this repo` : repoName(x.key)));

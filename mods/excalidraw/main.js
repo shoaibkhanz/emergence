@@ -48,10 +48,12 @@ import { cardsOf, alphaHex } from "./ground.js";
 import { copyText, pasted } from "./clipboard.js";
 import { edgeDots, dotAt, flowchart, neighbour } from "./connect.js";
 import { placed } from "./placed.js";
+import { fitWindow } from "./window-fit.js";
 const LINKABLE = new Set(["rectangle", "ellipse", "diamond"]); // herdr-mods: shapes with connection dots and ⌘+arrow
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); // herdr-mods: pasted and flowchart elements
 // herdr-mods: the library; opened from the big window, what it picks opens in that window (excalidraw.window), not the panel
-const openLibrary = (fromWindow = false) => openOverlay({ mod: "excalidraw", kind: "window", key: "excalidraw-library", width: 680, height: 640, props: { library: true, ...(fromWindow && { into: "window" }) } });
+const LIBRARY = { width: 680, height: 700 }; // tall enough for every action beside a drawing, Trash the last
+const openLibrary = (fromWindow = false) => openOverlay({ mod: "excalidraw", kind: "window", key: "excalidraw-library", ...fitWindow(LIBRARY, { width: 0.95, height: 0.92 }), props: { library: true, ...(fromWindow && { into: "window" }) } });
 
 // node_modules/@excalidraw/math/dist/prod/index.js
 var y = 1e-4;
