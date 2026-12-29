@@ -401,7 +401,7 @@ thousands, memory in 1024s, as macOS does.
   there are 32 or more (a first scan: about 8 s for 8 GB of logs, was 27 s on one). `commits.py` reads each commit
   call and its result (subject, SHA, branch, folder, PRs: what isn't shown stays empty); `pin.py` then finds each full
   SHA with one `git log --all --reflog` per folder, and a re-parse keeps what it found. `repos.py` asks git each
-  folder's repo and keeps git's answers in `data/usage/repos.json`, so a session keeps its repo after its folder is
+  folder's repo (on the minute timer only folders it hasn't named, the rest every 15 min and on ↻) and keeps its answers in `data/usage/repos.json`, so a session keeps its repo after its folder is
   removed (a removed `<repo>/.claude/worktrees/<name>` is also matched to `<repo>` while that's still a repo). For a
   removed folder, `pin.py` expands short SHAs in its repo with one `git cat-file --batch-check` (never by subject: the
   repo may hold a rebased copy under the same one).

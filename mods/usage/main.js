@@ -31,18 +31,19 @@ let scanned = 0, outputAt = 0; // when the last scan (started or) finished, and 
 let inflight = null; // the scan running now, shared: a copy opened meanwhile waits for it rather than starting its own
 const SLOW_MS = 5000; // a scan running past this says why (a first scan reads every session on the machine)
 
-// One scan for every copy: the sessions (scan.py), then git and gh for Output (output.py, at most every 15 min on the
-// minute timer since gh shares your GitHub budget with your agents). `sessions` resolves as soon as they're read, so
+// One scan for every copy: the sessions (scan.py), then git and gh for Output (output.py). On the minute timer, Output and
+// asking git again which repo each folder is in wait 15 min: gh shares your GitHub budget with your agents. `sessions` resolves as soon as they're read, so
 // the panel draws them while Output is still reading.
 function startScan(quick) {
   scanned = Date.now();
+  const light = quick && Date.now() - outputAt <= 15 * 60000;
   const sessions = (async () => {
-    const r = await exec("python3", [`${appHome()}/mods/usage/scan.py`], { timeout: 600000 });
+    const r = await exec("python3", [`${appHome()}/mods/usage/scan.py`, ...(light ? ["--quick"] : [])], { timeout: 600000 });
     if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `scan.py exited ${r.code}`);
     data = JSON.parse(r.stdout);
   })();
   const done = sessions.then(async () => {
-    if (quick && Date.now() - outputAt <= 15 * 60000) return;
+    if (light) return;
     // Your commits, PRs and worktrees in the repos the sessions name, for the last year.
     const repos = [...new Set(data.sessions.map((s) => s.repo).filter(Boolean))];
     const o = await exec("python3", [`${appHome()}/mods/usage/output.py`, String(addDays(Date.now(), -365)), ...repos], { timeout: 180000 });
