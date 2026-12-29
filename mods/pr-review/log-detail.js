@@ -325,7 +325,7 @@ export const detailView = {
           .child(shown(subject) || "No message"))
         .when(fold, (el) => el.child(this.iconBtn("log-more", open ? "chevron-up" : "chevron-down", open ? "Hide the message" : "Show the message", flip))))
       .child(h_flex().id("log-line").flex_none().gap(8).items_center().text_size(12).text_color(t.muted)
-        .child(div().min_w(0).truncate().child(shown(row.author)))
+        .when(!open, (el) => el.child(div().min_w(0).truncate().child(shown(row.author)))) // open, "log-by" says who
         .when(Boolean(when), (el) => el.child(div().flex_none().child(when === "now" ? when : `${when} ago`)))
         .child(div().flex_1().child(row.oid.slice(0, 7)))
         .child(this.iconBtn("log-copy", "copy", "Copy the commit's ID", (cx) => cx.write_to_clipboard(row.oid)))
