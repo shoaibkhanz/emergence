@@ -13,8 +13,8 @@ import sys
 
 from sessions import codex_meta, codex_own, codex_rollout
 from transcripts import (
-    bash_target, ms, RECENT, RUN_LABEL, STALE, _abs, Cache, Dirty, edited, Env, error, Harness, metrics, mtime_ms, _pend, read,
-    subagent,
+    bash_target, ms, RECENT, RUN_LABEL, STALE, _abs, Cache, Dirty, edited, Env, error, Harness, metrics, mtime_ms, patch_rows, _pend, read,
+    subagent, times, unified_rows,
 )
 
 TOOLS = {"CommandExecution", "FileChange", "McpToolCall", "WebSearch", "ImageGeneration"}  # items that are its work
@@ -216,6 +216,7 @@ def _event(p: dict, st: dict, at: int) -> None:
         if isinstance(total, int):
             st["n"]["tokens"] = total  # Codex's totals are the whole thread's so far
     elif pt == "item_completed" and isinstance(p.get("item"), dict):
+        st["n"]["failed"] += sum(1 for e in codex_events({"type": "event_msg", "payload": p}) if e[0] == "result" and not e[2])
         it, ty = p["item"], p["item"].get("type")
         st["n"]["tools"] += ty in TOOLS or (ty == "SubAgentActivity" and it.get("kind") == "started")
         if ty == "CommandExecution" and isinstance(it.get("process_id"), str):
@@ -267,6 +268,19 @@ def codex_events(o: dict) -> list:
         return [("call", cid, name, inp, "Searching the web" if ty == "WebSearch" else name, None),
                 ("result", cid, it.get("status") != "failed", None)]
     return []
+
+
+def codex_rows(o: dict, call: str) -> list:
+    """A file change's lines: one file of it when the change had several (call: <id>#<its place>)."""
+    changes = (_payload(o).get("item") or {}).get("changes")
+    i = int(call.rsplit("#", 1)[1]) if re.search(r"#\d+$", call) else 0
+    ch = list(changes.values())[i] if isinstance(changes, dict) and i < len(changes) else None
+    if not isinstance(ch, dict):
+        return []
+    if isinstance(ch.get("unified_diff"), str):
+        return unified_rows(ch["unified_diff"])
+    sign = "-" if ch.get("type") == "delete" else "+"
+    return patch_rows(1, 1, [sign + x for x in ch["content"].rstrip("\n").split("\n")]) if isinstance(ch.get("content"), str) else []
 
 
 def codex_session(a: dict, env: Env) -> str | None:
@@ -322,7 +336,7 @@ def scan(a: dict, env: Env, cache: dict, dirty: Dirty) -> dict:
         return out
     top = a.get("top")
     st = read(session, cache, parse_codex, mtime_ms(session))
-    out = {**out, "session": session, "edited": edited(st, top, dirty, env.now - RECENT), **metrics(st, "recorded")}
+    out = {**out, "session": session, "edited": edited(st, top, dirty, env.now - RECENT), **metrics(st, "recorded"), **times(st, env.now)}
     shells = [_shell(k, v, None, False) for k, v in (st.get("bg") or {}).items()]
     try:
         for sid, title, log, sub, done in _subs(session, env, cache):
@@ -423,4 +437,4 @@ def locate(req: dict, sid: str, env: Env) -> dict:
 
 KINDS = {"exec": "run", "exec_command": "run", "shell": "run", "local_shell": "run", "apply_patch": "edit",
          "spawn_agent": "agent", "web_search": "web"}
-HARNESS = Harness(scan, locate, parse_codex, codex_events, "Its rollout is gone.", KINDS, shell_detail)
+HARNESS = Harness(scan, locate, parse_codex, codex_events, "Its rollout is gone.", KINDS, shell_detail, codex_rows)

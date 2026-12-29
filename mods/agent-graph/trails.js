@@ -1,0 +1,164 @@
+// Trails: a row per agent on a time axis, those needing you first, what each started in rows under it. A line is work, a
+// dotted one waiting for you, a gap a time nothing is known of (history.js). Methods of AgentGraph (main.js).
+//
+// It scrolls by itself (this.scrollY), as the Map pans: only the rows on screen are drawn, however many there are, and
+// an agent's name can stay at the top while its rows go by, which Herdr's own scrolling can't do.
+
+import { div, svg, image, PathBuilder } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { ago, ctxFigure, calls, costLabel, summary, STATE_WORD } from "./lib.js";
+import { stretches, ticks, pack } from "./history.js";
+import { AXIS, GAP, columns, rowsIn, stickTo, scrollFor } from "./trails-lib.js";
+import { spanOf } from "./rows.js";
+import { toneOf, kidStateEl, kidCost, kidName } from "./kid.js";
+import { alpha, ring, tick, hollow, needsYou } from "./marks.js";
+import { clock } from "./detail-head.js";
+import { ESTIMATE } from "./facts.js";
+
+const HOUR = 3_600_000;
+const nowLine = (t, x, top, h) => div().absolute().left(x - 1).top(top).w(1).h(h).bg(alpha(t.accent, 0.35));
+
+export function trails(t, P) {
+  const { width: W, height: H } = this.area, now = this.now, c = columns(W), view = Math.max(0, H - AXIS), Z = this.Z;
+  this.scrollY = scrollFor(P, this.want, this.scrollY ?? 0, view);
+  this.want = null;
+  this.placed = P;
+  const span = this.range * HOUR, axis = { ...c, W, len: c.x1 - c.x0, now, from: now - span, x: (at) => c.x0 + Math.max(0, Math.min(1, (at - now + span) / span)) * (c.x1 - c.x0) };
+  const y0 = this.scrollY, seen = (r) => r.y - y0 + r.h > stickTo(r.lane, y0) + r.lane.h && r.y < y0 + view; // not under its agent's name
+  const kids = P.rows.filter((r) => r.d && seen(r)), heads = P.lanes.filter((l) => l.end > y0 && l.y < y0 + view);
+  const move = (to, cx) => { this.scrollY = to; cx.notify(); };
+  return div().id("ag-trails").flex_1().min_w(0).min_h(0).relative().overflow_hidden().bg(t.background)
+    .on_scroll_wheel((e, cx) => move(this.scrollY - (e.delta_lines ? e.delta_lines.y * 40 : e.delta.y / Z), cx))
+    .on_mouse_move((e, cx) => { if (this.thumb) move(this.thumb.from + ((e.position.y - this.thumb.y) / Z) * (P.height / view), cx); })
+    .on_mouse_up("left", () => { this.thumb = null; })
+    .on_hover((on) => { if (!on) this.thumb = null; })
+    .child(nowLine(t, c.x1, AXIS, view))
+    .child(div().absolute().left(0).top(AXIS).w(W).h(view).overflow_hidden()
+      .children(P.lanes.filter((l) => l.end < P.rows.at(-1).y && l.end > y0 && l.end < y0 + view).map((l) => div().absolute().left(14).top(l.end - y0 + GAP / 2).w(W - 28).h(1).bg(t.border)))
+      .children(kids.map((r) => this.kidRow(t, r, r.y - y0, axis)))
+      .children(heads.map((l) => this.laneHead(t, l, stickTo(l, y0), axis)))
+      .when(P.height > view, (el) => el.child(this.scrollThumb(t, P.height, view))))
+    .child(hours(t, axis, this.range));
+}
+
+/** The rows you can read now, top to bottom: ids. */
+export function rowsShown() { return this.placed && this.area ? rowsIn(this.placed, this.scrollY, this.area.height - AXIS) : []; }
+
+// The hours along the top, and "now" at the right.
+function hours(t, axis, range) {
+  const label = (left, w, text) => div().absolute().left(left).top(0).w(w).h(AXIS).flex().items_center().whitespace_nowrap().text_size(11.5).child(text);
+  return div().absolute().left(0).top(0).w(axis.W).h(AXIS).border_b(1).border_color(t.border).bg(t.background).text_color(t.dim)
+    .children(ticks(range, axis.now, axis.len).map(([at]) => label(axis.x(at) - 24, 48, clock(at)).justify_center()))
+    .child(label(axis.x1 - 40, 40, "now").justify_end().font_medium().text_color(t.accent));
+}
+
+export function scrollThumb(t, height, view) {
+  const h = Math.max(28, (view * view) / height), top = (this.scrollY / (height - view)) * (view - h);
+  return div().id("ag-thumb").absolute().right(2).top(top).w(8).h(h).cursor_pointer()
+    .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.thumb = { y: e.position.y, from: this.scrollY }; })
+    .child(div().absolute().right(1).top(0).w(4).h(h).rounded(2).bg(t.input));
+}
+
+const bar = (left, top, w, h, color) => div().absolute().left(left).top(top).w(Math.max(3, w)).h(h).rounded(h / 2).bg(color);
+
+// What an agent started: one sub-agent or script, or the row that folds the rest of its kind.
+export function kidRow(t, { d, h, depth }, top, axis) {
+  const { narrow, W } = axis, sel = this.sel === d.id, open = this.dock?.id === d.id, warn = this.cardConflicts(d), cost = kidCost(d), left = 6 + (narrow ? 12 : 22) + depth * 14, mid = narrow ? 27 : 12;
+  const jobs = (d.group ? d.inside : [d]).map((k) => ({ k, ...spanOf(k, axis.now) })).filter((j) => j.to != null && j.to > axis.from);
+  const lines = d.group ? pack(jobs) : jobs.map((j) => [j, 0]);
+  const [first, step, thick] = !d.group ? [mid, 0, narrow ? 3 : 4] : narrow ? [23, 3, 2] : [5, 5, 3];
+  const doing = d.sub?.running && d.sub.action, room = jobs[0] ? axis.x(jobs[0].from) - axis.x0 - 10 : 0; // what it's doing now, in the empty part of its line
+  const el = div().id(`tr-${d.id}`).absolute().left(8).top(top).w(W - 16).h(h).rounded(7).cursor_pointer()
+    .when(open || sel, (el) => el.bg(open ? t.selected : t.hover)).hover((s) => s.bg(open ? t.selected : t.hover)).tooltip(this.tip(d))
+    .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
+    .on_click((_e, cx) => { this.sel = d.id; this.open(d, cx); cx.notify(); })
+    .children(lines.map(([j, line]) => bar(axis.x(j.from) - 8, first + line * step, axis.x(j.to) - axis.x(j.from), thick, toneOf(t, j.k))));
+  const name = this.branchTag(t, kidName(t, d), d, 1, false).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
+  const state = kidStateEl(t, d, axis.now), price = cost ? [div().flex_none().text_size(12).text_color(t.dim).child(cost)] : [];
+  if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 12).h(22).gap(8).items_center().child(name).child(state).children(W < 420 ? [] : price));
+  return el.child(h_flex().absolute().left(left).top(0).w(axis.x0 - 8 - left - 12).h(h).items_center().child(name))
+    .when(!!doing && room > 90, (el) => el.child(h_flex().absolute().left(axis.x0 - 8).top(0).w(room).h(h).items_center().justify_end().child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(doing))))
+    .child(h_flex().absolute().right(6).top(0).w(axis.right).h(h).gap(8).items_center().child(state).child(div().flex_1()).children(price));
+}
+
+// An agent's own row. Its time: what was seen, else the stretches its transcript shows.
+export function laneHead(t, lane, top, axis) {
+  const { a, w, r } = lane, { narrow, W } = axis, now = axis.now, scan = this.subs[a.id], git = w.kind === "worktree";
+  const known = stretches(this.changes?.[a.id], scan?.active, now), live = a.status === "working" || a.status === "blocked";
+  const line = narrow ? lane.h - 8 : 20, icon = a.program?.icon, L = 24, wide = W - 16;
+  const mark = !icon ? null : a.program.tint ? svg(icon).size(16).flex_none().text_color(t.foreground) : image(icon).w(16).h(16).flex_none();
+  const place = h_flex().w_full().h(18).gap(4).items_center().text_size(12).text_color(t.muted)
+    .child(div().id(`rp-${a.id}`).flex_shrink(1).min_w(0).truncate().when(r.kind !== "none", (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).tooltip(`Every worktree of ${r.name}`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.worktrees(r); })).child(`${r.kind === "none" ? w.name : r.name}${r.machine ? ` on ${r.machine}` : ""}${git ? "," : ""}`))
+    .when(git, (el) => el.child(div().id(`br-of-${a.id}`).flex_1().min_w(0).truncate().tooltip(this.placeTip(w)).child(w.branch ?? "detached")))
+    .when(!!a.folded, (el) => el.child(div().id(`in-${a.id}`).flex_none().text_color(t.dim).tooltip(summary(a.below)).child(`${a.inside.reduce((n, k) => n + (k.group ? k.inside.length : 1), 0)} inside`)));
+  const name = h_flex().w_full().h(22).gap(7).items_center().child(this.chevron(t, a, 1)).when(!!mark, (el) => el.child(mark))
+    .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(a.name));
+  const state = this.laneState(t, a, now), spent = this.laneSpent(t, a);
+  const more = h_flex().h(20).gap(8).items_center().overflow_hidden().text_size(12).text_color(t.dim).children(this.laneMore(t, lane));
+  const el = div().id(`tr-${a.id}`).absolute().left(8).top(top).w(wide).h(lane.h).rounded(7).bg(this.sel === a.id ? t.selected : t.background).border_1()
+    .border_color(a.here ? t.accent : this.sel === a.id ? t.selected : t.background).when(!a.ended || a.foldable, (el) => el.cursor_pointer().hover((s) => s.bg(this.sel === a.id ? t.selected : t.hover))).tooltip(this.laneTip(lane))
+    .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
+    .on_click((_e, cx) => { this.sel = a.id; this.open(a, cx); cx.notify(); })
+    .child(narrow ? nowLine(t, axis.x1 - 8, lane.h - 16, 16) : nowLine(t, axis.x1 - 8, 0, lane.h))
+    .children(this.laneLine(t, a, known, scan?.startedAt, live, axis, line));
+  if (narrow) return el.child(v_flex().absolute().left(4).top(4).w(wide - 12)
+    .child(name).child(h_flex().w_full().pl(L).gap(8).items_center().child(state).child(div().flex_1()).child(spent)) // the name has its own line
+    .child(place.pl(L)).child(more.w_full().pl(L)));
+  return el.child(v_flex().absolute().left(4).top(8).w(axis.x0 - 8 - 4 - 12).child(name).child(place.pl(L)))
+    .child(more.absolute().left(axis.x0 - 8).top(31).w(axis.len))
+    .child(v_flex().absolute().right(5).top(8).w(axis.right).child(h_flex().h(22).items_center().child(state)).child(spent));
+}
+
+// Its line: work, waits, where the session began, and how it stands now.
+export function laneLine(t, a, known, began, live, axis, y) {
+  const ink = live ? t.working : t.done, at = (when) => axis.x(when) - 8, end = known.at(-1), out = [];
+  for (const [from, to, what] of known) {
+    if (to <= axis.from) continue;
+    const x = at(from), w = Math.max(3, at(to) - x);
+    out.push(what === "work" ? bar(x, y - 2, w, 4, ink)
+      : div().absolute().left(x).top(y - 2).w(w).h(4).child(window.paint_path(PathBuilder.stroke(3).dash_array([3, 4]).move_to(0, 2).line_to(w, 2).build(), t.blocked)));
+  }
+  const dot = (x, size) => div().absolute().left(x - size / 2).top(y - size / 2).size(size).rounded(size / 2);
+  if (began != null && began > axis.from) out.push(dot(at(began), 9).bg(t.background).border(2).border_color(t.foreground));
+  if (a.status === "blocked") out.push(dot(at(axis.now), 13).bg(t.foreground).border(3).border_color(t.blocked));
+  else if (a.status === "working") out.push(dot(at(axis.now), 17).bg(alpha(ink, 0.25)), dot(at(axis.now), 9).bg(ink));
+  else if (end && end[1] > axis.from) out.push(dot(at(end[1]), 9).bg(ink));
+  return out;
+}
+
+// "Needs you 12m", "Working 43m", "Finished 6m ago". z: the Map's zoom.
+export function laneState(t, a, now, z = 1) {
+  const time = a.since != null ? ago(a.since, now) : null, for_ = time && time !== "now" ? ` ${time}` : "", was = time ? (time === "now" ? " just now" : ` ${time} ago`) : "";
+  if (a.status === "blocked") return needsYou(t, `${STATE_WORD.blocked}${for_}`, z);
+  const [sign, words] = a.ended ? [hollow(t, z), `Ended ${ago(a.ended, now) === "now" ? "just now" : `${ago(a.ended, now)} ago`}`] : !a.agent ? [null, a.kind]
+    : a.status === "working" ? [ring(t, z), `${STATE_WORD.working}${for_}`] : a.status === "done" ? [tick(t, z), `${STATE_WORD.done}${was}`] : [hollow(t, z), `${STATE_WORD.idle}${for_}`];
+  return h_flex().h(20 * z).flex_none().gap(6 * z).items_center().text_size(12 * z).text_color(a.status === "working" ? t.foreground : t.muted).when(!!sign, (el) => el.child(sign)).child(words ?? "");
+}
+
+// Its cost, and how full its context is: the share of the way to compacting.
+export function laneSpent(t, a, z = 1) {
+  const cost = costLabel(a.m ?? a.total), read = this.ctx?.[a.id], fig = ctxFigure(read, a.program?.name ?? read?.harness);
+  const ink = fig && ({ warn: t.working, near: t.working, crit: t.blocked }[fig.level] ?? t.muted);
+  return h_flex().h(18 * z).flex_none().gap(7 * z).items_center().text_size(12 * z).text_color(t.dim).when(!!cost, (el) => el.child(div().flex_none().child(cost)))
+    .when(!!fig, (el) => el.child(h_flex().id(`ctx-${a.id}`).flex_none().gap(5 * z).items_center()
+      .child(div().w(20 * z).h(5 * z).rounded(2 * z).overflow_hidden().bg(t.input).child(div().h(5 * z).w(Math.min(20, Math.max(1, (parseFloat(fig.short) / 100) * 20 || 0)) * z).bg(ink)))
+      .child(div().text_color(fig.level === "ok" ? t.dim : ink).child(fig.short))));
+}
+
+// Beside or under its line: what two agents both edited, its pull request, ahead and behind, its tool calls, who works in its worktree.
+export function laneMore(t, { a, w }) {
+  const own = this.cardConflicts(a), files = [...new Set([...own, ...this.worktreeConflicts(w)])];
+  const ab = [w.ahead && `↑${w.ahead}`, w.behind && `↓${w.behind}`].filter(Boolean).join(" "), n = (a.m ?? a.total).tools;
+  return [...(files.length ? [this.warn(t, `w-${a.id}`, files, 1, true)] : []), ...(w.pr ? [this.chip(t, { ...w, id: a.id }, 1)] : []),
+    ...(ab ? [div().flex_none().child(ab)] : []), ...(n ? [div().flex_none().child(calls(n))] : []),
+    ...(this.owners.has(w.id) ? [this.workedBy(t, w, w.path, 12, a.id)] : [])];
+}
+
+export function laneTip({ a, w }) {
+  return [a.name, a.agent && !a.ended ? STATE_WORD[a.status] : null, this.tip(a), a.folded && `Inside: ${summary(a.below)}`, w.agents.length > 1 && this.totalLine(w.total) && `Everything in ${w.name}: ${this.totalLine(w.total)}`].filter(Boolean).join("\n");
+}
+export function placeTip(w) {
+  const total = this.totalLine(w.total);
+  return [w.path, total && `Everything in it: ${total}`, w.total.estimate && ESTIMATE].filter(Boolean).join("\n");
+}

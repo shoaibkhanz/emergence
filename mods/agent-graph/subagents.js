@@ -18,6 +18,8 @@ export const scan = (agents) => ask("--json", agents);
 export const detail = (req) => ask("--detail", req);
 // One step's input and the start of its output, read when opened -> {step} | {error}
 export const step = (req, call) => ask("--step", { ...req, call });
+// Several at once (the failed ones), in one run -> {steps: {call: step}} | {error}
+export const steps = (req, calls) => ask("--step", { ...req, calls });
 // One open shell's command and the end of its output, read when its window opens and while it's open -> {shell} | {error}
 export const shell = (req) => ask("--shell", req);
 

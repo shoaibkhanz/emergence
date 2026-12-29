@@ -83,7 +83,7 @@ test("f jumps from failure to failure, round to the first; the Steps tab counts 
   view.render();
   expect(stand.said).toContain("2 failed");
   expect(stand.said.some((x) => /f next failure/.test(x))).toBe(true);
-  const cx = { stop_propagation() {}, notify() {} };
+  const cx = { stop_propagation() {}, notify() {}, spawn() {} };
   const press = () => { view.key({ key: "f", key_char: "f" }, cx); view.render(); return [view.tab, view.selected()]; };
   expect([press(), press(), press()]).toEqual([["steps", "c1"], ["steps", "c3"], ["steps", "c1"]]);
   view.d = { ...view.d, steps: steps.map((x) => ({ ...x, ok: true })) };
