@@ -1,9 +1,12 @@
 // The colours of a line of code: its comments, strings, numbers, keywords and names, for the lines that are drawn. Herdr's
-// kit colours only a whole file in an editor, and the diff draws its own lines.
+// kit colours only a whole file in an editor, and a diff draws its own lines (Git's, and an edit in a sub-agent's Steps).
+// Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI.
 //
 // shortcut: each line is read alone, so the middle of a comment or string that runs over lines is plain (but for a " * "
 // line); keep the state between lines if that shows.
 const MOST = 1000, PARTS = 40; // a line's characters looked at, and the parts it's given: more take too long to draw
+/** Each kind's colour, the same as a whole file's (code-view.js). */
+export const inks = (t) => ({ comment: t.dim, keyword: t.ansi5, value: t.ansi6, name: t.ansi4 });
 const words = (text) => new Set(text.split(" "));
 const VALUES = words("true false null undefined nil None True False NaN");
 const CURLY = words("abstract as async await break case catch class const continue default defer delete do else enum export extends extern final finally fn for from func fun function get go goto if impl implements import in instanceof interface is let loop match mod module mut namespace new of operator override package private protected pub public readonly ref return select self set static struct super switch template this throw throws trait try type typedef typeof union unsafe use using val var virtual void volatile when where while with yield");

@@ -89,7 +89,7 @@ test("an opened read or edit is code with the file's own line numbers", () => {
 });
 
 test("a line's colours: words, strings, numbers, comments and calls, and never a letter lost", () => {
-  expect(pieces("return go('a # b', 12) # why", "a.py")).toEqual([["return", "ansi5"], [" ", null], ["go", "ansi4"], ["(", null], ["'a # b'", "ansi2"], [", ", null], ["12", "ansi1"], [") ", null], ["# why", "dim"]]);
+  expect(pieces("return go('a # b', 12) # why", "a.py")).toEqual([["return", "keyword"], [" ", null], ["go", "name"], ["(", null], ["'a # b'", "value"], [", ", null], ["12", "value"], [") ", null], ["# why", "comment"]]);
   for (const line of ["", "  a\"open", "x = `t` // y", "日本 = 'x'", "a.b?.c ?? null"]) for (const path of ["a.js", "a.py", "a.md", "Makefile"])
     expect(pieces(line, path).map((p) => p[0]).join("")).toBe(line);
   expect(() => codeRows(colors, "x", [], "a.py")).not.toThrow();
@@ -116,6 +116,24 @@ test("the arrows go to the next one and keep the tab, across a script; at the en
   stand.clicks = {};
   w.render(cx);
   expect(stand.clicks["dt-next"]).toBeUndefined();
+});
+
+test("opened by F, its Steps start at the failed step; opened any other way, at the first", async () => {
+  const opened = async (p) => {
+    let loop;
+    const one = { ...cx, sleep: (ms) => (ms === 16 ? Promise.resolve() : new Promise(() => {})), spawn: (f) => (loop ??= f(one)) };
+    answer = { v: 1, detail: { steps: [step("c1", "run", true), step("c2", "read", true), step("c3", "run", false)], read: [], edited: [], running: false } };
+    const v = new Detail(one, { detail: { id: "a" }, tab: "steps", ...p }, { dock: true, room: () => 700 });
+    await new Promise((r) => setTimeout(r, 5));
+    return v.selected();
+  };
+  expect([await opened({ atFailure: true }), await opened({})]).toEqual(["c3", "c1"]);
+});
+
+test("one huge line, as in a minified file, is cut and drawn in a few pieces", () => {
+  const el = codeRows(colors, "x", [["+", 1, "f(1);".repeat(100_000)]], "a.js");
+  const all = (x) => [x, ...(x?.calls ?? []).flatMap(([k, a]) => (k === "child" ? [a] : k === "children" ? a : [])).filter((y) => y?.calls).flatMap(all)];
+  expect(all(el).length).toBeLessThan(100);
 });
 
 test("in a hidden panel nothing is read until it shows", async () => {

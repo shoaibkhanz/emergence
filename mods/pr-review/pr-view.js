@@ -96,7 +96,7 @@ export const prView = {
       .when(!bare && local && Boolean(this.basePick), (el) => el.child(div().mx(12).mt(8).max_w(480).flex_none().rounded(8).overflow_hidden()
         .border_1().border_color(t.border).shadow_lg().child(this.basePicker(t, s)))) // under the header's pickers
       .when(Boolean(d.commit), (el) => el.child(this.commitBar(t, s, d)))
-      .when(Boolean(d.threadsError) && !d.pane && !info.quiet, (el) => el.child(this.threadsBanner(t, d)));
+      .when(Boolean(d.threadsError) && !info.quiet, (el) => el.child(this.threadsBanner(t, d)));
   },
 
   // The open entry: its files and the picked one's diff. With room the file list sits beside the diff; without, above it

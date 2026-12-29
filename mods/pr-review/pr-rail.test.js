@@ -79,6 +79,17 @@ describe("railOn", () => {
     expect([view.cur.entry, key("escape"), view.cur.entry]).toEqual([null, false, null]);
   });
 
+  test("Esc on the list alone goes back to the PR, with what you had written and selected there", async () => {
+    await opened(700);
+    view.cur.sel = { fi: 0, anchor: 1, focus: 2 };
+    view.composer.type("half a comment");
+    await show();
+    await press("pr-back");
+    key("escape");
+    await show();
+    expect([view.cur.entry, view.cur.sel, view.composer.value()]).toEqual([7, { fi: 0, anchor: 1, focus: 2 }, "half a comment"]);
+  });
+
   test.each([640, 900])("a window of %i keeps the list beside the open PR, as before", async (width) => {
     await go({ window: true, saved: { "pr-review.wsize": [width, 800] } });
     await press("rail-1");

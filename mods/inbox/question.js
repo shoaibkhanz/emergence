@@ -89,5 +89,6 @@ function subject(lines, from, q, top, width) {
   const shut = lines[end + 1], over = lines.slice(0, end).findLastIndex((l) => (RULE.test(shut) ? l === shut : RULE.test(l))); // a drawn line inside a command isn't its edge
   let start = end;
   while (start > 0 && lines[start - 1] && !RULE.test(lines[start - 1])) start--;
-  return { text: said(over < 0 ? start : over + 1, end), whole: over >= 0 };
+  const named = over >= 0 && lines[over + 1]?.trim() === "Bash command" ? 2 : 1; // its title says nothing more
+  return { text: said(over < 0 ? start : over + named, end), whole: over >= 0 };
 }

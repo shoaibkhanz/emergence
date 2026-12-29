@@ -64,3 +64,9 @@ test("jobs in one row take the first free line, four at most", () => {
   expect(pack([job(0, 5), job(1, 9), job(5, 8), job(2, 3)]).map(([j, l]) => [j.from, l])).toEqual([[0, 0], [1, 1], [2, 2], [5, 0]]);
   expect(Math.max(...pack(Array.from({ length: 60 }, () => job(0, 9))).map(([, l]) => l))).toBe(3);
 });
+
+test("with more agents than are kept, a look that finds nothing new changes nothing", () => {
+  const many = Array.from({ length: 45 }, (_, i) => ({ id: `t${i}`, agent: true, status: "working", since: 1000 })), once = record({}, many, 5000);
+  expect(Object.keys(once).length).toBe(40);
+  expect(record(once, many, 6000)).toBe(once);
+});

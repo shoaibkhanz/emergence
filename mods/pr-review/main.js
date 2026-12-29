@@ -542,13 +542,13 @@ export default class PrReview extends View {
   prEscape(s, cx) {
     if (this.basePick) this.closeBase();
     else if (this.finding && (this.inFind || !this.typing)) this.closeFind();
+    else if (s?.browsed && s.entry == null && s.left != null) { this.open(s, s.left, cx); s.level = "pr"; } // before what's unsent there: it isn't on screen
     else if (this.draft) this.dropDraft();
     else if (this.confirm) this.confirm = null;
     else if (s?.sel) { s.sel = null; this.tag = null; this.unfocus(); }
     else if (s?.diffs.get(s.entry)?.pane) { s.diffs.get(s.entry).pane = null; this.unfocus(); }
     else if (this.narrow && s?.entry != null && (s.level ?? "list") !== "list") this.back(s);
     else if (!this.narrow && s?.entry != null) { s.left = s.entry; s.entry = null; } // the arrows walk the PR list again
-    else if (s?.browsed && s.left != null) { this.open(s, s.left, cx); s.level = "pr"; }
     else return false;
     return true;
   }

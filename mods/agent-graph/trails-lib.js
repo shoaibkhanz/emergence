@@ -1,7 +1,8 @@
 // Where everything in Trails goes, for a panel this wide (host-free).
 export const AXIS = 34, NARROW = 560; // the hours' row; under NARROW px the time axis runs under each row's words, not beside them
 export const GAP = 10; // between agents
-const EDGE = 14, HEAD = 58, KID = 28;
+const EDGE = 14, HEAD = 58, KID = 28, SPENT = 18; // SPENT: an agent's second line, its cost and context
+export const isAgent = (d) => Boolean(d.agent && !d.sub && !d.shell && !d.group); // one an agent started in a terminal of its own
 
 /** { narrow, x0, x1: the time axis; name, right: the columns either side of it (narrow: none) }. */
 export function columns(W) {
@@ -20,7 +21,7 @@ export function placeRows(lanes, { narrow }) {
     rows.push({ id: lane.a.id, y, h: at.h, lane: at, d: null, depth: 0 });
     y += at.h;
     for (const { d, depth } of lane.rows) {
-      const h = narrow ? KID + 8 : KID;
+      const h = narrow ? KID + 8 : isAgent(d) ? KID + SPENT : KID;
       rows.push({ id: d.id, y, h, lane: at, d, depth });
       y += h;
     }

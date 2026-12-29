@@ -3,7 +3,7 @@
 // (you clicked them, or pressed Enter on the open row) rather than on the rows. Methods of AgentGraph (main.js).
 
 import { div } from "gpui-kit";
-import { openOverlay } from "herdr";
+import { openOverlay, focused } from "herdr";
 import { detailRequest, shellRequest } from "./lib.js";
 import { openDetails, stepDetails } from "./details.js";
 import { WINDOW } from "./detail-head.js";
@@ -45,9 +45,10 @@ export function openDock(n, cx, tab = null) {
     step: (by, cx) => { const { all, at } = around.call(this, this.dock.id); if (all[at + by]) this.openDock(all[at + by], cx); },
     bigger: () => this.openWindow(this.dock.n),
     dismiss: (went) => { if (!went) this.closeDock(); else if (!this.panel) this.dismiss(); }, // gone to its agent: the panel comes along, the details still open
+    text: () => { this.reading = true; }, // pressed text (readable): comes before the press here
     closed() {},
   };
-  const was = this.dock?.view, next = tab ? { ...p, tab } : p;
+  const was = this.dock?.view, next = tab ? { ...p, tab, atFailure: tab === "steps" } : p;
   this.dock = { id: n.id, n, view: was ? stepDetails(cx, was, next, host) : openDetails(cx, next, host) };
   this.sel = n.id;
   this.reveal(n.id);
@@ -74,6 +75,13 @@ export function openWindow(n) {
 
 export function dockView(t, cx, place) {
   const el = div().id("ag-dock").flex_none().overflow_hidden().bg(t.surface).border_color(this.inDock ? t.accent : t.border)
-    .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = true; cx.notify(); });
+    .on_mouse_down("left", (_e, cx) => {
+      cx.stop_propagation();
+      if (!this.reading) this.h.focus();
+      this.reading = false;
+      this.inDock = true;
+      cx.notify();
+      cx.timer.after(50, () => { if (focused()?.terminal) this.h.focus(); }); // text that took no keyboard: it isn't left in a terminal
+    });
   return (place.side ? el.w(place.w).h_full().border_l(1) : el.w_full().h(place.h).border_t(1)).child(this.dock.view.render(cx));
 }

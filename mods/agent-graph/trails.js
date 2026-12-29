@@ -8,7 +8,7 @@ import { div, svg, image, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { ago, ctxFigure, calls, costLabel, summary, STATE_WORD } from "./lib.js";
 import { stretches, ticks, pack } from "./history.js";
-import { AXIS, GAP, columns, rowsIn, stickTo, scrollFor } from "./trails-lib.js";
+import { AXIS, GAP, columns, rowsIn, stickTo, scrollFor, isAgent } from "./trails-lib.js";
 import { spanOf } from "./rows.js";
 import { toneOf, kidStateEl, kidCost, kidName } from "./kid.js";
 import { alpha, ring, tick, hollow, needsYou } from "./marks.js";
@@ -63,8 +63,31 @@ export function scrollThumb(t, height, view) {
 
 const bar = (left, top, w, h, color) => div().absolute().left(left).top(top).w(Math.max(3, w)).h(h).rounded(h / 2).bg(color);
 
+// Which harness an agent runs in.
+const markOf = (t, { program: p }, size) => (!p?.icon ? null : p.tint ? svg(p.icon).size(size).flex_none().text_color(t.foreground) : image(p.icon).w(size).h(size).flex_none());
+
+// An agent that another agent started: a row under it, with what a lane says (its harness, how it stands, its time, its
+// cost and context, whether you're on it).
+export function agentRow(t, { d, h, depth }, top, axis) {
+  const { narrow, W } = axis, warn = this.cardConflicts(d), mark = markOf(t, d, 14), left = 27 + (mark ? 0 : SIGN) + depth * 14;
+  const known = stretches(this.changes?.[d.id], this.subs[d.id]?.active, axis.now), live = d.status === "working" || d.status === "blocked";
+  const name = h_flex().flex_1().min_w(0).gap(6).items_center().when(!!mark, (el) => el.child(mark))
+    .child(div().min_w(0).truncate().text_size(12).text_color(t.foreground).child(d.name)).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
+  const state = this.laneState(t, d, axis.now), spent = this.laneSpent(t, d);
+  const el = div().id(`tr-${d.id}`).absolute().left(8).top(top).w(W - 16).h(h).rounded(7).border_1().border_color(d.here ? t.accent : alpha(t.border, 0)).cursor_pointer()
+    .when(this.sel === d.id, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).tooltip(this.tip(d))
+    .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
+    .on_click((_e, cx) => { this.sel = d.id; this.open(d, cx); cx.notify(); })
+    .children(this.laneLine(t, d, known, this.subs[d.id]?.startedAt, live, axis, narrow ? h - 7 : 14));
+  if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 13).h(22).gap(8).items_center().child(name).child(state).child(spent));
+  return el.child(h_flex().absolute().left(left).top(3).w(axis.x0 - 8 - left - 13).h(22).items_center().child(name))
+    .child(v_flex().absolute().right(5).top(3).w(axis.right).child(h_flex().h(22).items_center().child(state)).child(spent));
+}
+
 // What an agent started: one sub-agent or script, or the row that folds the rest of its kind.
-export function kidRow(t, { d, h, depth }, top, axis) {
+export function kidRow(t, row, top, axis) {
+  if (isAgent(row.d)) return this.agentRow(t, row, top, axis);
+  const { d, h, depth } = row;
   const { narrow, W } = axis, sel = this.sel === d.id, open = this.dock?.id === d.id, warn = this.cardConflicts(d), cost = kidCost(d), left = 28 + (d.group || d.shell ? 0 : SIGN) + depth * 14, mid = narrow ? 27 : 12;
   const jobs = (d.group ? d.inside : [d]).map((k) => ({ k, ...spanOf(k, axis.now) })).filter((j) => j.to != null && j.to > axis.from);
   const lines = d.group ? pack(jobs) : jobs.map((j) => [j, 0]);
@@ -75,7 +98,7 @@ export function kidRow(t, { d, h, depth }, top, axis) {
     .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
     .on_click((_e, cx) => { this.sel = d.id; this.open(d, cx); cx.notify(); })
     .children(lines.map(([j, line]) => bar(axis.x(j.from) - 8, first + line * step, axis.x(j.to) - axis.x(j.from), thick, toneOf(t, j.k))));
-  const name = this.branchTag(t, kidName(t, d), d, 1, false).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
+  const name = this.branchTag(t, kidName(t, d), d, 1).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
   const state = kidStateEl(t, d, axis.now), price = cost ? [div().flex_none().text_size(12).text_color(t.dim).child(cost)] : [];
   if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 12).h(22).gap(8).items_center().child(name).child(state).children(W < 420 ? [] : price));
   return el.child(h_flex().absolute().left(left).top(0).w(axis.x0 - 8 - left - 12).h(h).items_center().child(name))
@@ -88,8 +111,8 @@ export function laneHead(t, lane, top, axis) {
   const { a, w, r } = lane, { narrow, W } = axis, now = axis.now, scan = this.subs[a.id], git = w.kind === "worktree";
   const known = stretches(this.changes?.[a.id], scan?.active, now), live = a.status === "working" || a.status === "blocked";
   const line = narrow ? lane.h - 8 : 20, icon = a.program?.icon, L = icon ? 42 : 19, wide = W - 16;
-  const mark = !icon ? null : a.program.tint ? svg(icon).size(16).flex_none().text_color(t.foreground) : image(icon).w(16).h(16).flex_none();
-  const place = h_flex().w_full().h(18).gap(4).items_center().text_size(12).text_color(t.muted)
+  const mark = markOf(t, a, 16);
+  const place = h_flex().w_full().h(18).gap(4).items_center().text_size(12).text_color(w.here ? t.accent : t.muted) // here: the sidebar's cursor is on this space or worktree
     .child(div().id(`rp-${a.id}`).flex_shrink(1).min_w(0).truncate().when(r.kind !== "none", (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).tooltip(`Every worktree of ${r.name}`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.worktrees(r); })).child(`${r.kind === "none" ? w.name : r.name}${r.machine ? ` on ${r.machine}` : ""}${git ? "," : ""}`))
     .when(git, (el) => el.child(div().id(`br-of-${a.id}`).flex_1().min_w(0).truncate().tooltip(this.placeTip(w)).child(w.branch ?? "detached")))

@@ -11,7 +11,7 @@ const UNKNOWN = "?";
 /** The noted changes with what `items` ({ id, agent, status, since }) say now: { id: [[state, at], …] }, oldest first; the
  *  same object when nothing changed. fresh: the first look since this copy started, so nothing was watching before it. A finished agent you've looked at is idle: one state here. */
 export function record(prev, items, now, fresh = false) {
-  const live = items.filter((i) => i.agent && i.status);
+  const live = items.filter((i) => i.agent && i.status).slice(0, AGENTS);
   let next = prev;
   for (const { id, status, since } of live) {
     const list = prev[id] ?? [], last = list.at(-1), state = status === "done" ? "idle" : status;
@@ -21,7 +21,7 @@ export function record(prev, items, now, fresh = false) {
     const kept = [...seen, [state, at]].filter((_, k, all) => k === all.length - 1 || all[k + 1][1] > now - KEEP);
     next = { ...next, [id]: kept.slice(-CHANGES) };
   }
-  const ids = new Set(live.slice(0, AGENTS).map((i) => i.id));
+  const ids = new Set(live.map((i) => i.id));
   return Object.keys(next).every((id) => ids.has(id)) ? next : Object.fromEntries(Object.entries(next).filter(([id]) => ids.has(id)));
 }
 

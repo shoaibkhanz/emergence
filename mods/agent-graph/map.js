@@ -277,7 +277,7 @@ export function kidCard(t, n, x, y, z) {
   return this.card(t, n, x, y, z).cursor_pointer().when(on, (el) => el.bg(t.selected))
     .hover((s) => s.bg(on ? t.selected : t.raised).border_color(t.input)).tooltip(this.tip(d))
     .on_click((_e, cx) => { if (this.drag?.moved) return; this.sel = d.id; this.open(d, cx); cx.notify(); }) // a pan that started on the card isn't a click
-    .child(h_flex().gap(8 * z).items_center().child(this.branchTag(t, kidName(t, d, z), d, z, false))
+    .child(h_flex().gap(8 * z).items_center().child(this.branchTag(t, kidName(t, d, z), d, z))
       .when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, z, false)))
       .child(kidStateEl(t, d, this.now, z)).when(!!cost, (el) => el.child(div().flex_none().text_size(12 * z).text_color(t.dim).child(cost))));
 }

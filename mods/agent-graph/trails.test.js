@@ -1,6 +1,6 @@
 // Trails drawn with stand-ins for Herdr's modules: where rows go, what they say, scrolling, keys, and how quick it is.
 import { test, expect } from "bun:test";
-import { stand } from "../stand-ins.js";
+import { stand, colors } from "../stand-ins.js";
 import { openPanel, drawn, agent, sub, done, shell, MIN, HOUR } from "./panel-setup.js";
 import { columns, placeRows, stickTo, scrollFor, rowsIn } from "./trails-lib.js";
 const { spanOf } = await import("./rows.js");
@@ -190,5 +190,22 @@ test("quick with 5 agents and 60 sub-agents each, folded and opened (Herdr's eng
     const ms = (performance.now() - from) / 20;
     if (process.env.TIMES) console.log("trails", Object.keys(folds).length, ms.toFixed(2));
     expect(ms).toBeLessThan(30);
+  }
+});
+
+test("an agent another agent started: its harness, since when, its context, and whether you're on it", async () => {
+  const kid = agent("t2", { parent: "t1", status: "blocked", since: Date.now() - 3 * MIN, title: "Fix the tax" });
+  for (const width of [420, 800]) {
+    const p = await openPanel([agent("t1"), kid], { width });
+    const read = { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s" };
+    p.view.ctx = { t1: read, t2: read };
+    stand.herdr.focused = () => ({ terminal: "t2" });
+    stand.herdr.theme = () => Object.assign(Object.create(colors), { accent: "#abcdef" });
+    p.draw();
+    const row = drawn(p.view.root, "tr-t2")[0], says = [row, ...inside(row)].flatMap((x) => x.calls.filter(([k, a]) => k === "child" && typeof a === "string").map(([, a]) => a));
+    for (const words of ["Fix the tax", "Needs you 3m", "50%"]) expect(says).toContain(words);
+    expect(last(row, "border_color")).toBe("#abcdef");
+    expect(last(drawn(p.view.root, "tr-t1")[0], "border_color")).not.toBe("#abcdef");
+    expect(inside(row).some((x) => x.calls.some(([k]) => k === "dash_array") || x.calls[0][0] === "paint_path")).toBe(true); // its wait is on its line
   }
 });

@@ -496,3 +496,12 @@ describe("the focused folder is checked again", () => {
     expect([counts()["rev-parse"], c().cur.name]).toEqual([n + 1, "shop-2"]);
   });
 });
+
+test("a count Git never answered is asked for again", async () => {
+  let stuck = true, asked = 0;
+  await open({ git: { count: () => { asked++; return stuck ? never() : ok(""); } } });
+  const first = asked;
+  stuck = false;
+  for (let i = 0; i < 30; i++) { await later(10000); await wake(10000); }
+  expect([first > 0, asked > first, c().cur.lanes.counts.busy]).toEqual([true, true, false]);
+});

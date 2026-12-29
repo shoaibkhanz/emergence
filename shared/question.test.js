@@ -85,6 +85,7 @@ test("every line of what it wants to run is in the question, so another command 
   const claude = (cmd, over = `${RULE}\n Bash command\n\n${DOTS}\n`) => askOf(`${over} ${cmd}\n${DOTS}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n`);
   expect(claude("rm -rf ~/code\n\n echo done")).toEqual({ text: "Allow this? rm -rf ~/code ↵ echo done", at: 0, allow: true, choices: [{ n: 0, label: "Yes" }, { n: 1, label: "No" }] });
   expect(claude("rm -rf ~/code\n ──────\n echo done").text).toBe("Allow this? rm -rf ~/code ↵ ────── ↵ echo done"); // a line it draws isn't the edge
+  expect(askOf(`${RULE}\n Bash command\n\n   bun add x\n   Add it\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n`).text).toBe("Allow this? bun add x ↵ Add it");
   expect(claude("echo done", "").choices).toEqual([]); // its start has scrolled off the screen: answered in its terminal
 });
 

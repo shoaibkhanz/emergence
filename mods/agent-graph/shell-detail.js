@@ -9,8 +9,9 @@ import { props, theme } from "herdr";
 import { ago, shellOutputHead, shellWriting } from "./lib.js";
 import { holdKeyboard, DIALOG } from "./dialog.js";
 import { shell as readShell } from "./subagents.js";
-import { detailHead, goToAgent, heading, clock, roomOf, SIDE_BY_SIDE } from "./detail-head.js";
+import { detailHead, goToAgent, heading, readable, clock, roomOf, SIDE_BY_SIDE } from "./detail-head.js";
 import { hollow, ring } from "./marks.js";
+import { windowSize } from "./window-fit.js";
 
 const LIVE_MS = 5000;
 // A code block whose fence is longer than any run of backticks in the text, so the text can't close it (a shell's
@@ -66,7 +67,7 @@ export class ShellDetail {
   // Its command: whole, selectable, or why it isn't there.
   command(t) {
     const c = this.d ? this.d.command : undefined;
-    return v_flex().gap(8).child(heading(t, "Command"))
+    return readable(this.dialog, v_flex()).gap(8).child(heading(t, "Command"))
       .child(c ? TextView.markdown(`sh-cmd-${c.length}`, code(c)).selectable(true).scrollable(false).w_full().text_size(13)
         : div().w_full().text_color(t.muted).child(c === null ? "Its command isn't in a transcript Emergence can read." : "Reading…"))
       .child(div().text_size(12).text_color(t.dim).child("Only the agent can stop it."));
@@ -80,7 +81,7 @@ export class ShellDetail {
       .child(heading(t, head))
       .child(!d ? div().text_color(t.muted).child("Reading…")
         : !d.output ? div().text_color(t.muted).child("It hasn't written anything yet.")
-        : v_flex().id("sh-out").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
+        : readable(this.dialog, v_flex()).id("sh-out").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
           .child(TextView.markdown(`sh-out-${d.bytes}`, code(d.output)).selectable(true).scrollable(false).w_full().text_size(13))
           .child(div().h(1)));
   }
@@ -101,7 +102,8 @@ export class ShellDetail {
     const body = this.err ? div().flex_1().text_color(t.muted).child(this.err.message)
       : beside ? h_flex().w_full().flex_1().min_h(0).items_stretch().gap(36)
         .child(v_flex().id("sh-cmd").flex_1().min_w(0).min_h(0).overflow_y_scroll().child(this.command(t))).child(this.output(t, now))
-      : v_flex().w_full().flex_1().min_h(0).gap(18).child(this.command(t).flex_none()).child(this.output(t, now));
+      : v_flex().w_full().flex_1().min_h(0).gap(18) // a long command scrolls: its output always has the larger part
+        .child(v_flex().id("sh-cmd").flex_none().max_h(Math.round((this.dialog.tall?.() ?? windowSize().height * 0.8) * 0.25)).overflow_y_scroll().child(this.command(t))).child(this.output(t, now));
     if (this.dialog.dock) return v_flex().id("ag-shell").size_full().min_h(0).px(16).pt(14).pb(12).gap(14).text_size(13).child(head).child(body);
     return v_flex().id("ag-shell").track_focus(this.h).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)

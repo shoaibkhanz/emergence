@@ -108,7 +108,7 @@ const SESSIONS = { claude: "a Claude Code", codex: "a Codex", omp: "an omp", ope
 function diffState(id, files, clicked) {
   const order = fileOrder(files);
   return { id, info: {}, entry: "log", level: "diff", scroll: {}, get sel() { return null; }, set sel(_lines) { clicked(); },
-    diffs: new Map([["log", { files, order, fi: order[0] ?? 0, view: "diff", commit: true }]]) };
+    diffs: new Map([["log", { files, order, fi: order[0] ?? 0, commit: true }]]) };
 }
 // A view as it's kept: { s, note } or { say }.
 async function shownView(git, at, view, clicked) {

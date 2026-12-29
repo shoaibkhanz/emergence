@@ -4,7 +4,7 @@ import { div, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, VirtualListScrollHandle } from "gpui-base";
 import { exec, shared, setShared, appHome } from "herdr";
 import { selectRange, anchorThreads, firstVisible, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows, wrapped } from "./lib.js";
-import { codeParts } from "./code-colors.js";
+import { codeParts, inks } from "./code-colors.js";
 import { fileTree, fileList, showFiles } from "./file-list.js";
 import { MONO, icon, tint, H, GUTTER, CH, WRAP_LINES, field, holds, git, SAFE, shown as named } from "./ui.js"; // named: a name written out; lib.js's shown only widens tabs
 import { SAFE_DIFF } from "./changes-lib.js";
@@ -142,7 +142,7 @@ export const diffView = {
   // A drawn line's text from `from` to `to`, in its colours (code-colors.js) with find's matches over them; the current
   // match is solid. Plain text alone comes back as it is.
   coded(t, text, parts, ms = [], from = 0, to = text.length) {
-    const ink = { comment: t.dim, keyword: t.ansi5, value: t.ansi6, name: t.ansi4 }, out = [];
+    const ink = inks(t), out = [];
     let at = from, k = 0;
     const upTo = (end) => {
       while (at < end) {

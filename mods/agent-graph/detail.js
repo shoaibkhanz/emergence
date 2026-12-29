@@ -21,7 +21,7 @@ import { windowSize } from "./window-fit.js";
 import { holdKeyboard, DIALOG } from "./dialog.js";
 import { detail as readDetail, step as readStep, steps as readSteps } from "./subagents.js";
 import { fileList, fileOrder, fileTree, listShown, showFiles, LIST } from "./file-list.js"; // shared/file-list.js
-import { detailHead, goToAgent, pair, heading, clock, roomOf } from "./detail-head.js";
+import { detailHead, goToAgent, pair, heading, clock, roomOf, readable } from "./detail-head.js";
 import { codeRows, MONO } from "./step-code.js";
 import { alpha, glyph, ring, tick } from "./marks.js";
 
@@ -63,10 +63,15 @@ export class Detail {
         if (this.closed) return;
         const out = await readDetail(p.detail);
         if (this.closed) return;
+        const first = !this.got;
         if (out?.detail) { this.d = out.detail; this.err = null; this.got = true; misses = 0; this.follow = true; }
         else if (!this.got) this.err = out?.error ?? { code: "failed", message: "Couldn't read it." }; // a later miss keeps what it showed
         else misses++;
         this.loading = false;
+        if (first && this.got && p.atFailure && this.tab === "steps") { // F on the rows: the step that failed, not the first
+          this.nextFailure(null);
+          cx.timer.after(50, () => this.scrollTo(this.selected()));
+        }
         this.fetch(cx);
         cx.notify();
         if (this.err || !this.d?.running || misses >= 3) return;
@@ -208,10 +213,10 @@ export class Detail {
   }
 
   // f: the Steps tab, on the next failed step after the selected one (round to the first).
-  nextFailure() {
+  nextFailure(from) {
     const failed = new Set((this.d?.steps ?? []).filter((s) => s.ok === false).map((s) => s.call));
     if (!failed.size) return;
-    const was = this.tab === "steps" ? this.selected() : this.sel.steps;
+    const was = from !== undefined ? from : this.tab === "steps" ? this.selected() : this.sel.steps;
     this.show("steps");
     this.sel = { ...this.sel, steps: nextFailed(this.items(), failed, was) };
     this.followed = false;
@@ -234,7 +239,7 @@ export class Detail {
   // (lib foldMarkdown: a cut never leaves a code fence open).
   text(t, id, body, fold) {
     const whole = this.open.has(id), all = foldMarkdown(body, Infinity), part = foldMarkdown(body, fold), shown = whole ? all : part;
-    return v_flex().w_full().gap(6)
+    return readable(this.dialog, v_flex()).w_full().gap(6)
       .child(TextView.markdown(`md-${id}-${whole ? "all" : part.more}`, shown.text).raw_html(false).selectable(true).scrollable(false)
         .w_full().text_size(13).text_color(t.foreground))
       .when(part.more > 0, (el) => el.child(div().id(`more-${id}`).self_start().text_size(12).text_color(this.cur === id ? t.foreground : t.muted).cursor_pointer()
@@ -330,7 +335,7 @@ export class Detail {
     const file = info.input ?? "";
     const out = info.output == null ? div().text_size(12).text_color(t.dim).child(this.d?.running ? "No output yet." : "Its agent ended before it answered.")
       : code ? part(info.diff ? "What it changed" : "Output", codeRows(t, `sc-${s.call}`, code, file)) : part(info.ok === false ? "Output, failed" : "Output", plain("Output", info.output));
-    return v_flex().id(`so-${s.call}`).flex_none().ml(roomOf(this.dialog) < 560 ? 12 : 62).mr(8).mb(8).gap(8)
+    return readable(this.dialog, v_flex()).id(`so-${s.call}`).flex_none().ml(roomOf(this.dialog) < 560 ? 12 : 62).mr(8).mb(8).gap(8)
       .child(info === "loading" ? div().text_size(12).text_color(t.dim).child("Reading…")
         : info.error ? div().text_size(12).text_color(t.muted).child(info.error)
         : v_flex().w_full().gap(8).when(Boolean(info.input), (el) => el.child(part(s.kind === "run" ? "Command" : "Input", plain("Input", info.input)))).child(out)
@@ -361,7 +366,7 @@ export class Detail {
       : info.code ? Editor.new(info.code).flex_1().min_h(0)
       : v_flex().id("dt-file-md").flex_1().min_h(0).px(16).py(12).overflow_y_scrollbar()
         .child(TextView.markdown(`fv-${id}-${info.text.length}`, info.text).raw_html(false).selectable(true).scrollable(false).w_full().text_size(13).text_color(t.foreground));
-    return v_flex().id("dt-file").flex_1().min_w(0).min_h(0).overflow_hidden()
+    return readable(this.dialog, v_flex()).id("dt-file").flex_1().min_w(0).min_h(0).overflow_hidden()
       .child(h_flex().h(36).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
         .when(!listShown(), (el) => el.child(showFiles(t, n)))
         .child(div().flex_none().max_w(320).truncate().text_color(t.foreground).child(p.slice(p.lastIndexOf("/") + 1)))

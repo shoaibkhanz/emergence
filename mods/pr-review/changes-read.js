@@ -297,6 +297,7 @@ export const changesReads = {
     for (const owner of [c, ...c.states.values()]) for (const [kind, lane] of Object.entries(owner.lanes)) {
       if (!lane.busy || Math.abs(Date.now() - lane.since) <= LOST_MS) continue;
       this.showError(owner, kind, LOST, cx);
+      if (kind === "counts") owner.countDue = Date.now() + COUNT_MS;
       this.freeLane(owner, kind, cx);
     }
   },

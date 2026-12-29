@@ -13,16 +13,16 @@ export const ICON = (f) => `mods/agent-graph/${f}.svg`;
 export const ESTIMATE = "≈ its tokens at API prices; not a bill on a subscription";
 export const key = (m, p) => `${m ?? ""}|${p}`;
 
-// An isolated sub-agent's own branch (git, not the meta's: the person may have switched it). A graph card has no room
-// for the name beside its title: the icon, the name on hover; a list row (wide) shows it.
-export function branchTag(t, el, d, z, named) {
+// An isolated sub-agent's own branch (git, not the meta's: the person may have switched it): the icon, its name on hover,
+// as there's no room for it beside the title.
+export function branchTag(t, el, d, z) {
   const w = d.sub?.worktree, f = w && this.git.get(key(d.machine, w))?.v, br = f?.branch;
   if (f?.gone) return el.child(h_flex().id(`br-${d.id}`).flex_none().gap(4 * z).items_center().text_size(11 * z).text_color(t.dim)
     .tooltip(`Its worktree was deleted\n${w.replace(home(), "~")}`)
-    .child(svg(ICON("branch")).size(11 * z).flex_none().opacity(0.5)).when(named, (el) => el.child("worktree deleted")));
-  return !br ? el : el.child(h_flex().id(`br-${d.id}`).flex_none().max_w(160 * z).gap(4 * z).items_center().text_size(11 * z).text_color(t.dim)
+    .child(svg(ICON("branch")).size(11 * z).flex_none().opacity(0.5)));
+  return !br ? el : el.child(h_flex().id(`br-${d.id}`).flex_none().gap(4 * z).items_center().text_size(11 * z).text_color(t.dim)
     .tooltip(`Works in its own worktree on ${br}\n${w.replace(home(), "~")}`)
-    .child(svg(ICON("branch")).size(11 * z).flex_none()).when(named, (el) => el.child(div().min_w(0).truncate().child(br))));
+    .child(svg(ICON("branch")).size(11 * z).flex_none()));
 }
 
 // A worktree's dim line: the sub-agent working there ("↳ Ticket 2"), else its path.

@@ -49,5 +49,7 @@ export function detailHead(t, { p, host, name, mark, line, notes = [], tabs, go 
 /** Two texts beside each other, or one under the other where there's no room for both. */
 export const pair = (host, a, b) => (roomOf(host) >= SIDE_BY_SIDE ? h_flex().w_full().items_start().gap(36) : v_flex().w_full().gap(22))
   .children([a, b].map((el) => (roomOf(host) >= SIDE_BY_SIDE ? el.flex_1().min_w(0) : el.w_full())));
+/** Text you can select: a press on it leaves the keyboard with it, for ⌘C, where the panel would take it (dock.js). */
+export const readable = (host, el) => el.on_mouse_down("left", () => host.text?.());
 export const heading = (t, text, on = true) => div().flex_none().text_size(12).font_semibold().text_color(on ? t.foreground : t.muted).child(text);
 export const clock = (at) => { const x = new Date(at); return `${x.getHours()}:${String(x.getMinutes()).padStart(2, "0")}`; };
