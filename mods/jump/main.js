@@ -412,9 +412,10 @@ export default class Jump extends View {
     const m = e.modifiers ?? {};
     if (m.control || m.platform || m.alt || m.shift || !/^[1-9]$/.test(e.key) || this.input.value() !== "") return;
     const l = this.list(), w = waitingOn(l.rows[selected(l, this.sel)]);
-    if (!w || this.drawn?.key !== w.key || !this.drawn.ask?.choices.some((c) => c.n === e.key - 1)) return;
+    const choice = w && this.drawn?.key === w.key ? this.drawn.ask.choices[e.key - 1] : null; // as the Inbox numbers them
+    if (!choice) return;
     cx.stop_propagation();
-    if (!e.is_held) this.pick(w, e.key - 1, cx);
+    if (!e.is_held) this.pick(w, choice.n, cx);
   }
 
   // A segment: the same words under another prefix.
@@ -588,10 +589,10 @@ export default class Jump extends View {
     const busy = this.sending === w.key;
     return v_flex().flex_none().mt(8).p(12).gap(4).rounded(10).bg(t.raised)
       .child(div().pb(4).text_size(14).font_medium().text_color(t.foreground).child(clean(ask.text)))
-      .children(ask.choices.map((c) => h_flex().id(`jump-answer-${c.n}`).p(6).gap(9).items_start().rounded(7)
+      .children(ask.choices.map((c, i) => h_flex().id(`jump-answer-${i}`).p(6).gap(9).items_start().rounded(7).role("button").accessibility_label(clean(c.label))
         .when(!busy, (x) => x.cursor_pointer().hover((h) => h.bg(t.hover)))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.pick(w, c.n, cx))
-        .child(div().h(20).min_w(20).flex_none().flex().items_center().justify_center().rounded(5).bg(t.background).border_1().border_color(t.input).text_size(11).child(String(c.n + 1)))
+        .child(div().h(20).min_w(20).flex_none().flex().items_center().justify_center().rounded(5).bg(t.background).border_1().border_color(t.input).text_size(11).child(String(i + 1)))
         .child(div().flex_1().min_w(0).text_color(busy ? t.dim : t.foreground).child(clean(c.label)))))
       .when(!ask.choices.length, (x) => x.child(div().text_size(12).text_color(t.muted).child("Answer it in its terminal.")))
       .when(busy, (x) => x.child(div().text_size(12).text_color(t.muted).child("Sending…")))
