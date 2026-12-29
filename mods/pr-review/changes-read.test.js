@@ -217,8 +217,7 @@ describe("an answer that Herdr may have cut off", () => {
     for (const cut of [long.slice(0, most + 1), `${listed([".M", "a.js"])}? part-of-a-na`, long.slice(0, most)]) {
       w.git.status = () => ok(cut);
       await later(10000);
-      expect([rowsOf(), says().includes("Too many changes to show here."), says().includes("Try again")]).toEqual([FILES.map(([, f]) => f).sort()
-        .map((f) => [f === "new.js" ? "A" : "M", ...f.split("/").reverse()]), true, true]);
+      expect([rowsOf(), says().includes("Too many changes to show here."), says().includes("Try again")]).toEqual([[["b.js", "M"], ["a.js", "M"], ["new.js", "A"]], true, true]);
     }
     w.git.status = () => ok(`${listed([".M", "a.js"], [".M", "b.js"])}! `.padEnd(most - 1, "x") + "\0"); // "!": ignored, so it isn't listed
     await later(10000);
@@ -235,7 +234,7 @@ describe("an answer that Herdr may have cut off", () => {
         w.git.status = () => ok(list);
         parsed.length = 0;
         await later(10000);
-        expect([nuls, rowsOf().length, says().includes("Too many changes to show here."), says().includes("Showing the first 1,000 files"), parsed.length]).toEqual([nuls, rows, many, limited, parses]);
+        expect([nuls, rowsOf().length, says().includes("Too many changes to show here."), says().includes("1,000 files, more aren't shown"), parsed.length]).toEqual([nuls, rows, many, limited, parses]);
       }
     } finally { String.prototype.split = split; }
   });

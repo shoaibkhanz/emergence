@@ -42,7 +42,7 @@ describe("keys on Changes", () => {
     expect(view.tab).toBe("prs");
     await pick("changes");
     const was = fi();
-    expect([key("down"), fi()]).toEqual([true, was + 1]);
+    expect([was, key("down"), fi()]).toEqual([1, true, 0]); // in the list's order: lib/b.js, then a.js
     expect([key("up"), fi()]).toEqual([true, was]);
   });
 

@@ -5,20 +5,27 @@
 // scrollbars, sizes and more on `this`. Here they're called on this.changesPane instead: an object that inherits from
 // the view, with its own copy of everything they write, so PR review's never changes (diffPane).
 import { div } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, Scrollbar, v_virtual_list } from "gpui-base";
-import { agents, panes } from "herdr";
-import { agentsIn, firstWith } from "./changes-lib.js";
+import { v_flex, h_flex, ScrollHandle, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
+import { agents, panes, run } from "herdr";
+import { fileList, listShown, showFiles, toggleList, LIST } from "./file-list.js";
+import { agentsIn, firstWith, whoHere } from "./changes-lib.js";
 import { ENTRY, picked, newLane, changesReads } from "./changes-read.js";
 import { icon, mark, shown, writtenOut, URGENT, NARROW, PICKER_ROWS, thousands } from "./ui.js";
 import { diffPane } from "./diff-view.js";
 import { folderName } from "./log-lib.js";
 
 const CHECK_MS = 1000;
-const LIST_W = 330, ROW_H = 30;
+const ROW_H = 30, LONG = 300; // more files than LONG are drawn as they scroll into view, not in folders: a draw has 100 ms
 const WORD = { A: "Added", D: "Deleted", M: "Modified", U: "Conflict" };
 const INK = { A: "done", D: "idle", M: "working", U: "blocked" }; // the theme's status colours
 
-const pickerRows = (worktrees, open) => firstWith(worktrees, open, PICKER_ROWS);
+// A worktree's changed files, or undefined while they aren't known. The open one's are its list.
+const countOf = (s, path) => (path !== s.id.repo ? s.counts.get(path) : s.read ? s.diffs.get(ENTRY).files.length : undefined);
+// The picker's worktrees: those with changes first.
+const pickerRows = (s) => {
+  const listed = firstWith(s.worktrees, s.id.repo, PICKER_ROWS), changed = (w) => countOf(s, w.path) > 0;
+  return [...listed.filter(changed), ...listed.filter((w) => !changed(w))];
+};
 // The highlighted row: the worktree at path, or the open one if it's gone, else none (-1). A path, not an index: the
 // picker's re-read can add or take away rows above it.
 const pickIndex = (rows, path, open) => {
@@ -28,24 +35,25 @@ const pickIndex = (rows, path, open) => {
 
 // ---- drawing ----
 
-const statusLetter = (t, f) => div().w(14).flex_none().text_size(12).font_semibold().text_color(t[INK[f.letter]]).child(f.letter);
+const statusLetter = (t, f) => div().id(`letter-${f.file}`).w(14).flex_none().text_size(12).font_semibold().text_color(t[INK[f.letter]])
+  .tooltip(`${WORD[f.letter]}${f.untracked ? ", not tracked" : ""}`).child(f.letter);
+const conflict = (t, f) => (f.letter === "U" ? [div().flex_none().text_size(11).text_color(t.blocked).child(WORD.U)] : []);
 
-// No handlers: Herdr refuses them in a virtual list's rows (the list has on_item_click).
+// A row of a long list. No handlers: Herdr refuses them in a virtual list's rows (the list has on_item_click).
 function listRow(t, f, on) {
-  const at = f.path.replace(/\/$/, "").lastIndexOf("/"), folder = f.path.slice(0, Math.max(0, at));
+  const at = f.path.lastIndexOf("/"), folder = f.path.slice(0, Math.max(0, at));
   return h_flex().id(`change-${f.file}`).w_full().h(ROW_H).flex_none().px(16).gap(8).items_center().cursor_pointer()
     .tooltip(`${f.path}\n${WORD[f.letter]}${f.untracked ? ", not tracked" : ""}`)
     .when(on, (el) => el.bg(t.selected)).hover((x) => x.bg(on ? t.selected : t.hover))
-    .child(statusLetter(t, f))
-    .when(f.letter === "U", (el) => el.child(div().flex_none().text_size(11).text_color(t.blocked).child(WORD.U)))
     .child(div().min_w(0).truncate().child(f.path.slice(at + 1)))
-    .when(Boolean(folder), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(folder)));
+    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(folder))
+    .children([...conflict(t, f), statusLetter(t, f)]);
 }
 
 export const changesView = {
   ...changesReads,
 
-  // Once, in init(). In a list with no PR list beside it, 760 px has room for the diff too (side).
+  // Once, in init().
   initChanges(cx) {
     const view = this;
     this.changesPane = diffPane(view, {
@@ -54,18 +62,15 @@ export const changesView = {
       // visit: the shown worktree while it's kept up to date. picking: the worktree picker is open. pickPath: its highlighted
       // worktree's path.
       states: new Map(), lanes: { folder: newLane() }, folder: null, asked: null, home: null, homeOf: null, pin: null, visit: null,
-      picking: false, pickPath: null, pickScroll: ScrollHandle.new(),
+      picking: false, pickPath: null, pickScroll: ScrollHandle.new(), longScroll: VirtualListScrollHandle.new(),
       // expand() would ask the forge for an uncommitted file's lines, or the branch being compared: no hidden lines here.
       readOnly: true,
       // Only the picked file is read, so there's no "All files" (the conversation's find has none either).
       findBar(t, d) { return view.findBar.call(this, t, { ...d, pane: "talk" }); },
       stepFile(s, d, by) {
-        const fi = d.fi < 0 ? 0 : Math.max(0, Math.min(d.fi + by, d.files.length - 1));
-        if (fi === d.fi) return;
-        d.fi = fi;
-        s.scroll[ENTRY] = 0;
+        view.stepFile.call(this, s, d, by);
         if (!this.narrow) s.level = "diff"; // made narrow, it still shows
-        this.treeScroll.scroll_to_item(fi);
+        this.longScroll.scroll_to_item(d.order.indexOf(d.fi));
       },
     });
     cx.timer.every(CHECK_MS, (cx) => { this.endLostReads(cx); this.syncChanges(cx); });
@@ -102,7 +107,7 @@ export const changesView = {
   },
 
   worktreeKey(key, cx) {
-    const c = this.changesPane, worktrees = pickerRows(c.cur.worktrees, c.cur.id.repo), n = worktrees.length;
+    const c = this.changesPane, worktrees = pickerRows(c.cur), n = worktrees.length;
     const at = pickIndex(worktrees, c.pickPath, c.cur.id.repo);
     if (key === "escape") c.picking = false;
     else if (key === "enter") { if (at >= 0) this.pickWorktree(worktrees[at], cx); } // with none highlighted, it does nothing
@@ -163,24 +168,29 @@ export const changesView = {
     return this.quiet(t, home?.none ?? (lanes.folder.busy ? "Loading changes…" : "Focus a terminal in a git repository to see its changes."));
   },
 
-  // The worktree (its name opens the picker) and its branch; then how many files, and who's still working here.
+  // The way to the other worktrees; then, as text, the one that shows, its branch and who's working there.
   changesHead(t, s) {
-    const c = this.changesPane, { repo, machine } = s.id, n = s.diffs.get(ENTRY).files.length;
-    const working = agentsIn(repo, machine, agents(), panes(), s.worktrees.map((w) => w.path)).filter((a) => a.status === "working");
-    const who = working.length > 1 ? `${working.length} agents are` : `${working[0]?.program?.name ?? "An agent"} is`;
-    const quiet = (text) => div().min_w(0).truncate().text_size(12).text_color(t.muted).child(text);
-    return v_flex().flex_none().px(8).py(8).gap(4).border_b(1).border_color(t.border)
-      .child(h_flex().min_w(0).gap(8).items_center()
-        .child(h_flex().id("changes-worktree").min_w(0).h(26).px(8).gap(6).items_center().rounded(6).cursor_pointer()
-          .bg(c.picking ? t.selected : t.raised).hover((x) => x.bg(t.hover)).tooltip(`${writtenOut(repo)}\nShow another worktree`)
-          .on_click((_e, cx) => { this.toggleWorktrees(cx); cx.notify(); })
-          .child(this.treeIcon(t, s, repo))
-          .child(div().min_w(0).truncate().font_medium().child(writtenOut(s.name)))
-          .child(icon("chevron-down").size(12).flex_none().text_color(t.dim)))
-        .when(s.read, (el) => el.child(quiet(s.oid ? shown(s.branch ?? "detached") : "No commits yet"))))
-      .when(s.read || working.length > 0, (el) => el.child(h_flex().min_w(0).px(8).gap(12).items_center()
-        .when(s.read, (x) => x.child(quiet(s.limited ? "Showing the first 1,000 files" : `${n} file${n === 1 ? "" : "s"}`)))
-        .when(working.length > 0, (x) => x.child(h_flex().min_w(0).gap(6).items_center().child(mark(t, "working")).child(quiet(`${who} still working here`))))));
+    const c = this.changesPane, { repo, machine } = s.id, counts = s.worktrees.map((w) => countOf(s, w.path));
+    const n = counts.length && !counts.includes(undefined) ? counts.filter(Boolean).length : null;
+    const who = whoHere(agentsIn(repo, machine, agents(), panes(), s.worktrees.map((w) => w.path)));
+    return h_flex().flex_none().px(16).py(10).gap_x(12).gap_y(6).flex_wrap().items_center().border_b(1).border_color(t.border)
+      .child(h_flex().id("changes-worktree").h(28).px(10).gap(6).flex_none().items_center().rounded(6).cursor_pointer().text_size(12).border_1().border_color(t.input)
+        .when(c.picking, (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover)).tooltip("Every worktree of this repo, those with work that isn't committed first")
+        .on_click((_e, cx) => { this.toggleWorktrees(cx); cx.notify(); })
+        .child(icon("git-branch").size(14).flex_none().text_color(t.dim)).child("Changed branches")
+        .when(n != null, (el) => el.child(div().flex_none().text_color(t.muted).child(`${n}`)))
+        .child(icon("chevron-down").size(12).flex_none().text_color(t.dim)))
+      .child(h_flex().id("changes-where").min_w(0).gap(8).items_center().tooltip(writtenOut(repo))
+        .child(div().min_w(0).truncate().font_medium().child(writtenOut(s.name)))
+        .when(s.read, (el) => el.child(div().min_w(0).truncate().text_color(t.muted).child(s.oid ? shown(s.branch ?? "detached") : "No commits yet"))))
+      .when(Boolean(who), (el) => el.child(this.agentHere(t, "changes-agent", who)));
+  },
+
+  // Who's in the worktree that shows, or that a PR's branch is in (whoHere): a click goes to it.
+  agentHere(t, id, who) {
+    return h_flex().id(id).flex_none().gap(6).items_center().cursor_pointer().text_size(12).text_color(t.muted).hover((x) => x.text_color(t.foreground)).tooltip("Go to its terminal")
+      .on_click(() => { run("agent.focus", { terminal: who.agent.address }); run("pane.focus", { terminal: who.agent.address }); })
+      .child(mark(t, who.state)).child(who.words);
   },
 
   // As in the sidebar: the repo's own folder, or a worktree linked to it.
@@ -188,9 +198,9 @@ export const changesView = {
 
   worktreePicker(t, s) {
     const c = this.changesPane, all = agents(), where = panes(), tops = s.worktrees.map((w) => w.path);
-    const listed = pickerRows(s.worktrees, s.id.repo), more = s.treesTotal - listed.length, lit = pickIndex(listed, c.pickPath, s.id.repo);
+    const listed = pickerRows(s), more = s.treesTotal - listed.length, lit = pickIndex(listed, c.pickPath, s.id.repo);
     const row = (w, i) => {
-      const here = agentsIn(w.path, s.id.machine, all, where, tops), state = Object.keys(URGENT).find((k) => here.some((a) => a.status === k));
+      const here = agentsIn(w.path, s.id.machine, all, where, tops), n = countOf(s, w.path), state = Object.keys(URGENT).find((k) => here.some((a) => a.status === k));
       return h_flex().id(`changes-worktree-${i}`).h(ROW_H).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().tooltip(writtenOut(w.path))
         .when(i === lit, (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
         .on_click((_e, cx) => { this.pickWorktree(w, cx); cx.notify(); })
@@ -198,7 +208,8 @@ export const changesView = {
         .child(this.treeIcon(t, s, w.path))
         .child(div().min_w(0).truncate().child(writtenOut(folderName(w.path))))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(shown(w.branch ?? "detached")))
-        .when(Boolean(state), (el) => el.child(mark(t, state)).child(div().flex_none().text_size(12).text_color(t.muted).child(URGENT[state])));
+        .when(Boolean(state), (el) => el.child(mark(t, state)).child(div().flex_none().text_size(12).text_color(t.muted).child(URGENT[state])))
+        .when(n != null, (el) => el.child(div().flex_none().text_size(12).text_color(n ? t.foreground : t.dim).child(n ? `${thousands(n)} file${n === 1 ? "" : "s"}` : "No changes")));
     };
     const none = s.treesError ? shown(s.treesError) : tops.length ? null : "Loading worktrees…";
     const quiet = (text) => div().px(14).pb(8).text_size(12).text_color(t.muted).child(text);
@@ -209,14 +220,15 @@ export const changesView = {
       .when(Boolean(none), (el) => el.child(quiet(none)));
   },
 
-  // Wide: the files beside the picked one. Narrow: the files, or the picked one with a way back.
+  // The files beside the picked one, or above it with no room there. Narrow: the files, or the picked one with a way back.
   changesBody(t, s) {
     const c = this.changesPane, d = s.diffs.get(ENTRY), f = picked(c, s);
     if (!s.read) return s.error ? this.quiet(t, shown(s.error), this.tryAgain(t)) : this.quiet(t, "Loading changes…");
-    if (!d.files.length) return this.quiet(t, "No changes");
-    if (c.narrow && !f) return this.changesList(t, s, d);
-    const file = f ? this.changesFile(t, s, d, f) : this.quiet(t, "Pick a file to see its changes.");
-    if (!c.narrow) return h_flex().flex_1().min_h(0).child(this.changesList(t, s, d)).child(file);
+    if (!d.files.length) return this.quiet(t, "Nothing to commit here.");
+    if (c.narrow && !f) return this.changesList(t, s, d, "full");
+    const list = !c.narrow && listShown(), place = (this.width ?? Infinity) >= LIST.stackAt ? "side" : "top";
+    const file = f ? this.changesFile(t, s, d, f, !c.narrow && !list) : this.quiet(t, "Pick a file to see its changes.", !list && showFiles(t, d.files.length));
+    if (!c.narrow) return this.filesAnd(place, list && this.changesList(t, s, d, place), file);
     return v_flex().flex_1().min_h(0)
       .child(h_flex().h(36).flex_none().px(8).gap(8).items_center().border_b(1).border_color(t.border)
         .child(this.iconBtn("changes-back", "chevron-left", "Back to the files  Esc", () => this.backToFiles()))
@@ -224,14 +236,24 @@ export const changesView = {
       .child(file);
   },
 
-  changesList(t, s, d) {
-    const c = this.changesPane;
-    return v_flex().id("changes-list").h_full().min_h(0)
-      .when(c.narrow, (el) => el.flex_1().min_w(0)).when(!c.narrow, (el) => el.w(LIST_W).flex_none().border_r(1).border_color(t.border))
+  changesList(t, s, d, place) {
+    const c = this.changesPane, clashes = d.files.filter((f) => f.letter === "U").length;
+    const note = s.limited ? ", more aren't shown" : clashes ? `, ${clashes} conflict${clashes === 1 ? "" : "s"}` : "";
+    if (d.files.length > LONG) return this.longList(t, s, d, place, note);
+    return fileList(t, { files: d.files, on: d.fi, scroll: c.treeScroll, place, note, pick: (fi) => c.pickFile(s, d, fi),
+      look: (f) => ({ ink: t[INK[f.letter]], faint: f.letter === "D", tail: [...conflict(t, f), statusLetter(t, f)] }) });
+  },
+
+  // As the shared list, without its folders. shortcut: until file-list.js draws only the rows in view.
+  longList(t, s, d, place, note) {
+    const c = this.changesPane, at = d.order;
+    return v_flex().id("files-list").min_h(0).border_color(t.border).when(place === "full", (el) => el.flex_1())
+      .when(place === "side", (el) => el.w(LIST.w).h_full().flex_none().border_r(1)).when(place === "top", (el) => el.w_full().h(LIST.stackH).flex_none().border_b(1))
+      .child(h_flex().h(36).flex_none().pl(16).pr(8).items_center().text_size(12).text_color(t.muted).child(div().flex_1().min_w(0).truncate().child(`${thousands(d.files.length)} files${note}`))
+        .when(place !== "full", (el) => el.child(this.iconBtn("files-hide", "panel-left-close", "Hide the files", () => toggleList()))))
       .child(div().relative().flex_1().min_h(0)
-        .child(v_virtual_list("changes-files", d.files.length, ROW_H, (i) => d.files[i].file,
-          ({ start, end }) => d.files.slice(start, end).map((f, i) => listRow(t, f, start + i === d.fi)))
-          .size_full().track_scroll(c.treeScroll)
+        .child(v_virtual_list("changes-files", at.length, ROW_H, (i) => d.files[at[i]].file, ({ start, end }) => at.slice(start, end).map((fi) => listRow(t, d.files[fi], fi === d.fi)))
+          .size_full().track_scroll(c.longScroll)
           .on_item_click((file, cx) => { // named, not numbered: the list may have changed since it was drawn
             const fi = d.files.findIndex((f) => f.file === file);
             if (fi >= 0) c.pickFile(s, d, fi);
@@ -241,10 +263,10 @@ export const changesView = {
   },
 
   // The picked file: PR review's header, find and lines, drawn with Changes' own state (c), or what's said instead.
-  changesFile(t, s, d, f) {
+  changesFile(t, s, d, f, hidden) {
     const c = this.changesPane;
     const say = f.say ?? (f.text != null ? null : f.error == null ? "Loading diff…" : shown(f.error));
-    return v_flex().flex_1().min_w(0).min_h(0).h_full().child(c.fileHead(t, s, d))
+    return v_flex().flex_1().min_w(0).min_h(0).child(c.fileHead(t, s, d, hidden))
       .when(c.finding, (el) => el.child(c.findBar(t, d)))
       .child(say ? this.quiet(t, say, f.error && !f.say ? this.tryAgain(t) : null) : c.diff(t, s, d, c.layout(s, d)));
   },

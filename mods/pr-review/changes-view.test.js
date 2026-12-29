@@ -3,7 +3,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { stand, textBox } from "../stand-ins.js";
 import { READ } from "./git-read.js";
 import { w, view, cx, STATUS, WORKTREES, FILES, ok, failed, listed, patch, ran, kindOf, start, settle, draw, open, c, d, picked, click, pick, key, wake,
-  changed, later, says, rowsOf, hold, begin, end } from "./changes-setup.js";
+  changed, later, says, rowsOf, rowOf, hold, begin, end } from "./changes-setup.js";
 import { all, byId, calls, inside, val, words } from "../sidebar-setup.js";
 
 beforeEach(begin);
@@ -13,7 +13,8 @@ describe("what's read, and when", () => {
   test("each command, in the worktree's top folder, for at most 10 s; no file's diff until it's picked", async () => {
     await open({ cwd: "/r/shop/lib" });
     const at = (cwd) => ({ cwd, on: null, timeout: 10000 });
-    expect(w.runs).toEqual([{ args: [...READ, "rev-parse", "--show-toplevel"], ...at("/r/shop/lib") }, { args: STATUS, ...at("/r/shop") }, { args: WORKTREES, ...at("/r/shop") }]);
+    expect(w.runs).toEqual([{ args: [...READ, "rev-parse", "--show-toplevel"], ...at("/r/shop/lib") }, { args: STATUS, ...at("/r/shop") }, { args: WORKTREES, ...at("/r/shop") },
+      ...["/r/shop/.claude/worktrees/tax", "/r/shop-2"].map((path) => ({ args: [...READ, "status", "--porcelain=v2", "-z", "--untracked-files=all"], ...at(path) }))]);
     for (let i = 0; i < 3; i++) draw();
     await later(10000);
     expect(ran("diff")).toEqual([]);
@@ -37,9 +38,9 @@ describe("what's read, and when", () => {
   });
   test("... adds nothing to the next one's commands", async () => {
     await open();
-    expect(w.runs.map((r) => kindOf(r.args))).toEqual(["rev-parse", "status", "worktree"]);
+    expect(w.runs.map((r) => kindOf(r.args))).toEqual(["rev-parse", "status", "worktree", "count", "count"]);
     await settle();
-    expect(w.runs.map((r) => kindOf(r.args))).toEqual(["rev-parse", "status", "worktree"]);
+    expect(w.runs.map((r) => kindOf(r.args))).toEqual(["rev-parse", "status", "worktree", "count", "count"]);
   });
 
   const HIDE = {
@@ -52,7 +53,7 @@ describe("what's read, and when", () => {
   test("hidden, and the pane moves to another repo: shown again, nothing else is read or watched until its folder is checked", async () => {
     await open();
     const slow = hold(), runs = w.runs.length, watches = w.watches.length;
-    const since = () => [w.runs.slice(runs).map((r) => [kindOf(r.args), r.cwd]), w.watches.slice(watches).map((x) => x.path)];
+    const since = () => [w.runs.slice(runs).map((r) => [kindOf(r.args), r.cwd]).filter(([kind]) => kind !== "count"), w.watches.slice(watches).map((x) => x.path)];
     w.hidden = true;
     cx.every(1000);
     w.git["rev-parse"] = () => slow;
@@ -104,7 +105,7 @@ describe("what's read, and when", () => {
     w.git.status = () => ok(listed([".M", "now.js"]));
     slow.answer(ok(listed([".M", "before.js"])));
     await settle();
-    expect([ran("status").length, rowsOf()]).toEqual([2, [["M", "now.js"]]]);
+    expect([ran("status").length, rowsOf()]).toEqual([2, [["now.js", "M"]]]);
   });
 
   test("ten changes within 150 ms: one read; changes during a read: exactly one more", async () => {
@@ -169,7 +170,7 @@ describe("what's read, and when", () => {
     expect(picked().file).toBe("0.js"); // none after it: the last
     w.git.status = () => ok(listed());
     await later(10000);
-    expect([picked(), says().includes("No changes")]).toEqual([undefined, true]);
+    expect([picked(), says().includes("Nothing to commit here.")]).toEqual([undefined, true]);
   });
 });
 
@@ -184,7 +185,7 @@ describe("an old answer never shows", () => {
     expect([c().cur.name, d().files]).toEqual(["shop-2", []]);
     slow["/r/shop-2"].answer(ok(listed([".M", "two-only.js"])));
     await settle();
-    expect([rowsOf(), says().includes("shop-only.js")]).toEqual([[["M", "two-only.js"]], false]);
+    expect([rowsOf(), says().includes("shop-only.js")]).toEqual([[["two-only.js", "M"]], false]);
     slow["/r/shop"] = hold();
     view.openChanges(null, { root: "/r/shop", machine: null }, cx);
     await settle();
@@ -292,26 +293,63 @@ describe("the heading", () => {
   const working = (...where) => {
     w.agents = where.map(([, more], i) => ({ address: `t${i}`, pane: `p${i}`, status: "working", program: { name: ["Claude Code", "Codex"][i % 2] }, ...more }));
     w.panes = where.map(([cwd], i) => ({ pane: `p${i}`, cwd }));
-    return says().filter((x) => /still working/.test(x));
+    return says().filter((x) => / here$/.test(x));
   };
-  test("who's still working here: none, one or several, and never one in another worktree or on another machine", async () => {
+  test("who's here, the most urgent: none, one or several, and never one in another worktree or on another machine", async () => {
     await open();
     expect(working()).toEqual([]);
-    expect(working(["/r/shop-2"], ["/r/shop", { address: "box/t1" }], ["/r/shop", { status: "blocked" }], ["/r/shop/.claude/worktrees/tax/lib"])).toEqual([]);
-    expect(working(["/r/shop/sub"], ["/r/shop-2"])).toEqual(["Claude Code is still working here"]);
-    expect(working(["/r/shop"], ["/r/shop/sub"])).toEqual(["2 agents are still working here"]);
+    expect(working(["/r/shop-2"], ["/r/shop", { address: "box/t1" }], ["/r/shop", { status: "idle" }], ["/r/shop/.claude/worktrees/tax/lib"])).toEqual([]);
+    expect(working(["/r/shop/sub"], ["/r/shop-2"])).toEqual(["Claude Code is working here"]);
+    expect(working(["/r/shop"], ["/r/shop/sub"])).toEqual(["2 agents are working here"]);
+    expect(working(["/r/shop"], ["/r/shop", { status: "blocked" }])).toEqual(["Codex is waiting for you here"]);
+    expect(working(["/r/shop", { status: "done" }])).toEqual(["Claude Code finished here"]);
   });
 
-  test("the worktree, its branch or why it has none, and how many files", async () => {
-    const heading = async (...rows) => { w.git.status = () => ok([...rows, ""].join("\0")); view.refreshChanges(cx); await settle(); return says().slice(0, 3); };
+  test("the worktree, its branch or why it has none, and how many files, with the conflicts", async () => {
+    const heading = async (...rows) => {
+      w.git.status = () => ok([...rows, ""].join("\0"));
+      view.refreshChanges(cx);
+      await settle();
+      const root = draw(), list = byId(root, "files-list");
+      return [words(byId(root, "changes-where")), list && words(list)[0]];
+    };
     await open();
-    expect(says().slice(0, 3)).toEqual(["shop", "main", "3 files"]);
-    expect(await heading("# branch.oid abc", "# branch.head (detached)", "? f")).toEqual(["shop", "detached", "1 file"]);
-    expect(await heading("# branch.oid (initial)", "# branch.head main", "? f")).toEqual(["shop", "No commits yet", "1 file"]);
-    expect(await heading("# branch.oid abc", "# branch.head main", ...Array.from({ length: 1001 }, (_, i) => `? f${i}`))).toEqual(["shop", "main", "Showing the first 1,000 files"]);
+    expect([words(byId(draw(), "changes-where")), words(byId(draw(), "files-list"))[0]]).toEqual([["shop", "main"], "3 files"]);
+    expect(await heading("# branch.oid abc", "# branch.head (detached)", "? f")).toEqual([["shop", "detached"], "1 file"]);
+    expect(await heading("# branch.oid (initial)", "# branch.head main", "? f")).toEqual([["shop", "No commits yet"], "1 file"]);
+    expect(await heading("# branch.oid abc", "# branch.head main", "u UU N... 1 1 1 1 a a a c", "? f")).toEqual([["shop", "main"], "2 files, 1 conflict"]);
+    expect(await heading("# branch.oid abc", "# branch.head main", ...Array.from({ length: 1001 }, (_, i) => `? f${i}`))).toEqual([["shop", "main"], "1,000 files, more aren't shown"]);
     expect(rowsOf().length).toBe(1000);
-    expect((await heading("# branch.oid abc", "# branch.head main"))[2]).toBe("0 files");
-    expect(says()).toContain("No changes");
+    expect((await heading("# branch.oid abc", "# branch.head main"))[1]).toBe(undefined);
+    expect(says()).toContain("Nothing to commit here.");
+  });
+
+  test("Changed branches says how many have work that isn't committed, once each is known; the picker lists those first", async () => {
+    const counts = { "/r/shop-2": "? a\0? b\0", "/r/shop/.claude/worktrees/tax": "" }, button = () => words(byId(draw(), "changes-worktree"));
+    await open({ git: { count: ({ cwd }) => ok(counts[cwd]) } });
+    expect(button()).toEqual(["Changed branches", "2"]);
+    await click("changes-worktree");
+    expect(inside(byId(draw(), "changes-worktrees")).map((row) => words(row))).toEqual([["✓", "shop", "main", "3 files"], ["", "shop-2", "detached", "2 files"], ["", "tax", "feat/tax", "No changes"]]);
+    await key("escape");
+    w.git.count = ({ cwd }) => (cwd === "/r/shop-2" ? failed("fatal: gone") : ok(""));
+    view.refreshChanges(cx);
+    await settle();
+    expect(button()).toEqual(["Changed branches"]); // one can't be read, so no number
+    const before = ran("count").length;
+    await later(10000);
+    expect(ran("count").length).toBe(before); // the list is read again; the others wait their minute
+    await later(60000);
+    expect(ran("count").length).toBe(before + 2);
+  });
+
+  test("the list hidden: a button says how many files there are, and brings it back", async () => {
+    await open({ saved: { "files.list": false } });
+    expect([byId(draw(), "files-list"), words(byId(draw(), "files-show"))]).toEqual([undefined, ["3 files"]]);
+    await click("files-show");
+    await pick("a.js");
+    expect(Boolean(byId(draw(), "files-list"))).toBe(true);
+    await click("files-hide");
+    expect(words(byId(byId(draw(), "file-head"), "files-show"))).toEqual(["3 files"]);
   });
 });
 
@@ -323,15 +361,15 @@ describe("the worktree picker", () => {
     const put = (...list) => { w.agents = list.map(([, status], i) => ({ address: `t${i}`, pane: `p${i}`, status })); w.panes = list.map(([cwd], i) => ({ pane: `p${i}`, cwd })); };
     put(["/r/shop", "idle"], ["/r/shop/.claude/worktrees/tax", "done"], ["/r/shop/.claude/worktrees/tax", "working"], ["/r/shop-2", "done"], ["/r/shop-2", "working"], ["/r/shop-2/x", "blocked"]);
     await click("changes-worktree");
-    expect(rows()).toEqual([["✓", "shop", "main"], ["", "tax", "feat/tax", "Working"], ["", "shop-2", "detached", "Needs you"]]);
+    expect(rows()).toEqual([["✓", "shop", "main", "3 files"], ["", "tax", "feat/tax", "Working", "No changes"], ["", "shop-2", "detached", "Needs you", "No changes"]]);
     put(["/r/shop", "done"]);
-    expect(rows()[0]).toEqual(["✓", "shop", "main", "Finished"]);
+    expect(rows()[0]).toEqual(["✓", "shop", "main", "Finished", "3 files"]);
     expect([await key("up"), await key("enter")]).toEqual([true, true]); // up from the first: the last
     expect([c().cur.id, c().picking, ran("status").at(-1).cwd]).toEqual([{ repo: "/r/shop-2", machine: null }, false, "/r/shop-2"]);
     await click("changes-worktree");
     expect([await key("down"), await key("escape"), c().picking, c().cur.name]).toEqual([true, true, false, "shop-2"]);
     await click("changes-worktree");
-    await click("changes-worktree-1");
+    await click("changes-worktree-2"); // shop-2, the open one, has changes: it's first
     expect([c().cur.name, c().picking]).toEqual(["tax", false]);
   });
 
@@ -348,26 +386,26 @@ describe("the worktree picker", () => {
 
   test.each([[1001, 1000, "801 more"], [80001, 80000, "79,801 more"]])("with %p worktrees and the open one at %p, past the 1,000 kept, it's kept, drawn with ✓ and kept by Enter; \"more\" counts them all", async (n, at, more) => {
     const trees = Array.from({ length: n }, (_, i) => (i ? `worktree /w${i}\ndetached` : "worktree /r/shop\nbranch refs/heads/main")).join("\n\n");
-    await open({ git: { worktree: () => ok(trees) } });
+    await open({ git: { worktree: () => ok(trees), status: () => ok(listed()) } });
     view.openChanges(null, { root: `/w${at}`, machine: null }, cx);
     await settle();
     draw();
     await click("changes-worktree");
     const kept = c().cur.worktrees.map((x) => x.path);
     expect([kept.length, kept[998], kept[999], rows()[199], rows()[200], says().includes("Showing the first 1,000 worktrees")])
-      .toEqual([1000, "/w998", `/w${at}`, ["✓", `w${at}`, "detached"], [more], true]);
+      .toEqual([1000, "/w998", `/w${at}`, ["✓", `w${at}`, "detached", "No changes"], [more], true]);
     expect([await key("enter"), c().cur.name]).toEqual([true, `w${at}`]);
   }, 60000);
 
   test("with the open worktree past row 200, it's still drawn and highlighted, and Enter picks it, or the next drawn row after ↓", async () => {
     const trees = Array.from({ length: 1000 }, (_, i) => (i ? `worktree /r/shop-${i}\ndetached` : "worktree /r/shop\nbranch refs/heads/main")).join("\n\n");
-    await open({ git: { worktree: () => ok(trees) } });
+    await open({ git: { worktree: () => ok(trees), status: () => ok(listed()) } });
     view.openChanges(null, { root: "/r/shop-700", machine: null }, cx);
     await settle();
     draw();
     await click("changes-worktree");
-    expect([rows().length, rows()[199], rows()[200], rows()[199].at(0)]).toEqual([201, ["✓", "shop-700", "detached"], ["800 more"], "✓"]);
-    expect(lit()).toEqual([["✓", "shop-700", "detached"]]); // exactly one drawn row, the open one
+    expect([rows().length, rows()[199], rows()[200], rows()[199].at(0)]).toEqual([201, ["✓", "shop-700", "detached", "No changes"], ["800 more"], "✓"]);
+    expect(lit()).toEqual([["✓", "shop-700", "detached", "No changes"]]); // exactly one drawn row, the open one
     expect([await key("enter"), c().cur.name]).toEqual([true, "shop-700"]);
     await click("changes-worktree");
     expect([await key("down"), await key("enter"), c().cur.name]).toEqual([true, true, "shop"]); // the next drawn row wraps to the first
@@ -379,7 +417,7 @@ describe("the worktree picker", () => {
     let now = ten;
     const openAt = async (root) => {
       now = ten;
-      await open({ git: { worktree: () => ok(now.map((p, i) => (i ? `worktree ${p}\ndetached` : `worktree ${p}\nbranch refs/heads/main`)).join("\n\n")) } });
+      await open({ git: { worktree: () => ok(now.map((p, i) => (i ? `worktree ${p}\ndetached` : `worktree ${p}\nbranch refs/heads/main`)).join("\n\n")), status: () => ok(listed()) } });
       view.openChanges(null, { root, machine: null }, cx);
       await settle();
       draw();
@@ -388,26 +426,26 @@ describe("the worktree picker", () => {
       await openAt("/w5");
       now = ten.filter((p) => p !== "/w2");
       await click("changes-worktree");
-      expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached"]]]);
+      expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached", "No changes"]]]);
       expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
     });
     test("the highlighted worktree goes: the highlight goes to the open one, and Enter keeps it", async () => {
       await openAt("/w5");
       await click("changes-worktree");
-      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached"]]]);
+      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached", "No changes"]]]);
       now = ten.filter((p) => p !== "/w6");
       view.readChanges("list", cx);
       await settle();
-      expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached"]]]);
+      expect([rows().length, lit()]).toEqual([9, [["✓", "w5", "detached", "No changes"]]]);
       expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
     });
     test("opening it again after ↓ and Escape: the highlight is back on the open one, and Enter keeps it", async () => {
       await openAt("/w5");
       await click("changes-worktree");
-      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached"]]]);
+      expect([await key("down"), lit()]).toEqual([true, [["", "w6", "detached", "No changes"]]]);
       await key("escape");
       await click("changes-worktree");
-      expect(lit()).toEqual([["✓", "w5", "detached"]]);
+      expect(lit()).toEqual([["✓", "w5", "detached", "No changes"]]);
       expect([await key("enter"), c().cur.name]).toEqual([true, "w5"]);
     });
     test.each([[null, ["/w5"]], ["down", ["/w5", "/w6"]]])("the open worktree goes too (after %p): nothing is highlighted, Enter does nothing, and the picker stays open", async (keys, gone) => {
@@ -427,11 +465,11 @@ describe("the worktree picker", () => {
       now = ten.filter((p) => p !== "/w5");
       view.readChanges("list", cx);
       await settle();
-      expect([await key("down"), lit()]).toEqual([true, [["", "w1", "detached"]]]);
+      expect([await key("down"), lit()]).toEqual([true, [["", "w1", "detached", "No changes"]]]);
       now = ten.filter((p) => p !== "/w5" && p !== "/r/shop");
       view.readChanges("list", cx);
       await settle();
-      expect(lit()).toEqual([["", "w1", "main"]]); // the list's first worktree shows the main branch
+      expect(lit()).toEqual([["", "w1", "main", "No changes"]]); // the list's first worktree shows the main branch
     });
   });
 
@@ -472,16 +510,15 @@ describe("the worktree picker", () => {
 
 describe("what it draws", () => {
   const LONG = `${"deep/".repeat(40)}${"long-name-".repeat(20)}.js`;
-  const tips = () => inside(byId(draw(), "changes-files")).map((row) => val(row, "tooltip"));
   test.each([[1200, true], [760, true], [380, true], [379, false], [280, false]])("at %i px", async (width, wide) => {
     await open({ width, git: { status: () => ok(listed(["U", "lib/clash.js"], [".M", LONG], ["?", "line\nbreak"], [".D", "gone.js"], ["A.", "added.js"])) } });
-    const list = byId(draw(), "changes-files"), shows = () => ({ list: Boolean(byId(draw(), "changes-files")), file: Boolean(byId(draw(), "find-open")), back: Boolean(byId(draw(), "changes-back")) });
-    expect(calls(list, "v_virtual_list")[0].slice(1, 3)).toEqual([5, 30]);
-    expect(rowsOf()).toEqual([["U", "Conflict", "clash.js", "lib"], ["A", "added.js"], ["M", `${"long-name-".repeat(20)}.js`, "deep/".repeat(40).slice(0, -1)], ["D", "gone.js"], ["A", "line\\nbreak"]]);
-    expect(tips()).toEqual(["lib/clash.js\nConflict", "added.js\nAdded", `${LONG}\nModified`, "gone.js\nDeleted", "line\\nbreak\nAdded, not tracked"]);
-    const long = inside(byId(draw(), "changes-files"))[2];
-    expect(all(long).filter((e) => [`${"long-name-".repeat(20)}.js`, "deep/".repeat(40).slice(0, -1)].includes(val(e, "child"))).map((e) => [calls(e, "truncate").length, val(e, "min_w")])).toEqual([[1, 0], [1, 0]]);
-    expect(val(byId(draw(), "changes-list"), "w")).toBe(wide ? 330 : undefined);
+    const shows = () => ({ list: Boolean(byId(draw(), "files-list")), file: Boolean(byId(draw(), "find-open")), back: Boolean(byId(draw(), "changes-back")) });
+    const name = `${"long-name-".repeat(20)}.js`, tips = (row) => all(row).flatMap((el) => calls(el, "tooltip").map(([, tip]) => tip));
+    expect(rowsOf()).toEqual([[name, "M"], ["clash.js", "Conflict", "U"], ["added.js", "A"], ["gone.js", "D"], ["line\\nbreak", "A"]]);
+    expect(d().order.map((fi) => tips(rowOf(draw(), d().files[fi].file)))).toEqual([[LONG, "Modified"], ["lib/clash.js", "Conflict"], ["added.js", "Added"], ["gone.js", "Deleted"], ["line\\nbreak", "Added, not tracked"]]);
+    expect(all(rowOf(draw(), LONG)).filter((e) => val(e, "child") === name).map((e) => [calls(e, "truncate").length, val(e, "min_w")])).toEqual([[1, 0]]);
+    const list = byId(draw(), "files-list");
+    expect([val(list, "w"), val(list, "max_h")]).toEqual(width >= 560 ? [260, undefined] : wide ? [undefined, 190] : [undefined, undefined]); // beside the file, above it, or alone
     expect(shows()).toEqual({ list: true, file: false, back: false });
     await pick(LONG);
     expect(shows()).toEqual({ list: wide, file: true, back: !wide });
@@ -492,6 +529,16 @@ describe("what it draws", () => {
     }
     await pick("lib/clash.js");
     expect(says()).toContain("Conflict");
+  });
+
+  test("more than 300 files are drawn as they scroll into view, in the same order as ↑ and ↓", async () => {
+    await open({ git: { status: () => ok(listed(...Array.from({ length: 301 }, (_, i) => [".M", `${i % 2 ? "b" : "a"}/${String(i).padStart(3, "0")}.js`]))) } });
+    const list = byId(draw(), "changes-files");
+    expect([calls(list, "v_virtual_list")[0].slice(1, 3), rowsOf().slice(0, 2), words(byId(draw(), "files-list"))[0]]).toEqual([[301, 30], [["000.js", "a", "M"], ["002.js", "a", "M"]], "301 files"]);
+    val(list, "on_item_click")("b/001.js", cx);
+    expect(picked().file).toBe("b/001.js");
+    await key("up");
+    expect(picked().file).toBe("a/300.js");
   });
 
   test("a window, 640 px or more, is never narrow", async () => {
@@ -507,7 +554,7 @@ describe("what it draws", () => {
     await click("split");
     expect([byId(draw(), "p-0-null-1") !== undefined, w.saved["pr-review.split"]]).toEqual([true, true]);
     await click("file-1");
-    expect([picked().file, ran("diff").at(-1).args.at(-1)]).toEqual(["lib/b.js", "lib/b.js"]);
+    expect([picked().file, ran("diff").at(-1).args.at(-1)]).toEqual(["new.js", "./new.js"]); // the list's order: lib/b.js, a.js, new.js
     await click("file--1");
     expect(picked().file).toBe("a.js");
     await click("find-open");
@@ -541,11 +588,11 @@ describe("what it draws", () => {
   test("keys: arrows, ↵, ⌘F and Esc, and any it doesn't use are left for others", async () => {
     await open({ width: 340 });
     expect([await key("escape"), await key("x"), await key("f", { modifiers: { platform: true } })]).toEqual([false, false, false]);
-    expect([await key("down"), await key("down"), picked().file, ran("diff")]).toEqual([true, true, "lib/b.js", []]); // only highlighted in the list
+    expect([await key("down"), await key("down"), picked().file, ran("diff")]).toEqual([true, true, "a.js", []]); // only highlighted in the list
     expect([await key("enter"), ran("diff").length, Boolean(byId(draw(), "changes-back"))]).toEqual([true, 1, true]);
     expect([await key("f", { modifiers: { platform: true } }), c().finding]).toEqual([true, true]);
     c().typing = true;
-    expect([await key("down"), picked().file]).toEqual([false, "lib/b.js"]);
+    expect([await key("down"), picked().file]).toEqual([false, "a.js"]);
     expect([await key("escape"), c().finding, await key("escape"), c().cur.level, await key("escape")]).toEqual([true, false, true, "list", false]);
   });
 

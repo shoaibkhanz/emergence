@@ -2,10 +2,10 @@
 // main.js adds.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, panes, run } from "herdr";
+import { agents, panes } from "herdr";
 import { parseDiff, ago, anchorThreads, logRef, branchesHere } from "./lib.js";
 import { fileOrder, fileTree, listShown } from "./file-list.js";
-import { icon, field, git, mark, shown } from "./ui.js";
+import { icon, field, git, shown } from "./ui.js";
 import { SAFE_DIFF, agentsIn, whoHere } from "./changes-lib.js";
 import { healthItems } from "./health.js";
 import { writtenOut } from "./log-draw.js";
@@ -175,9 +175,7 @@ export const prView = {
     if (!on.length) return null;
     const all = agents(), where = panes(), tops = s.trees.map((w) => w.path);
     const who = whoHere(on.flatMap((w) => agentsIn(w.path, s.id.machine, all, where, tops)));
-    return who && h_flex().id("pr-agent").flex_none().gap(6).items_center().rounded(4).cursor_pointer().hover((x) => x.text_color(t.foreground)).tooltip("Go to its terminal")
-      .on_click(() => { run("agent.focus", { terminal: who.agent.address }); run("pane.focus", { terminal: who.agent.address }); })
-      .child(mark(t, who.state)).child(who.words);
+    return who && this.agentHere(t, "pr-agent", who);
   },
 
   // ---- the PR's open comments, one after another ----
