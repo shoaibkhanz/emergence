@@ -17,11 +17,21 @@ const GRAIN = 256; // grain.png's tile (logical px at zoom 1); how strong is Set
 const clamp = (z) => Math.min(ZMAX, Math.max(ZMIN, z));
 
 export function fitView(L) {
-  const W = this.size.width, H = this.size.height, p = this.panel ? PANEL_PAD : PAD;
+  const W = this.area.width, H = this.area.height, p = this.panel ? PANEL_PAD : PAD;
   const wz = (W - 2 * p) / Math.max(1, L.width), hz = (H - 2 * p) / Math.max(1, L.height);
   // A panel is tall and narrow: rather than shrink text to fit the height, run off the bottom (scroll pans).
   const z = clamp(Math.min(ZFIT, wz, this.panel ? Math.max(hz, PANEL_Z) : hz));
   return { z, x: (W - L.width * z) / 2 - L.x0 * z, y: Math.max(p, (H - L.height * z) / 2) - L.y0 * z };
+}
+
+// A row asked for (this.want: the details just opened, an arrow key) comes into view: the canvas pans as little as it takes.
+export function bringIn(L) {
+  const n = this.want && L.nodes.find((n) => n.data.id === this.want), v = this.view ?? this.fitted, m = 12;
+  this.want = null;
+  if (!n) return;
+  const by = (at, len, room) => (at < m ? m - at : at + len > room - m ? Math.max(m - at, room - m - at - len) : 0);
+  const dx = by(n.x * v.z + v.x, n.w * v.z, this.area.width), dy = by(n.y * v.z + v.y, n.h * v.z, this.area.height);
+  if (dx || dy) this.view = { ...v, x: v.x + dx, y: v.y + dy };
 }
 
 // Cards the person dragged keep their offset (graph px) on top of the automatic layout; edges follow.
@@ -61,13 +71,13 @@ export function zoomAt(f, px, py) {
 
 export function canvas(t, items, tree, L, undecided) {
   const Z = this.Z;
-  let el = this.measure(div().id("ag-canvas").flex_1().min_h(0).relative().overflow_hidden().bg(t.background))
+  let el = div().id("ag-canvas").flex_1().min_w(0).min_h(0).relative().overflow_hidden().bg(t.background)
     .map((el) => (this.drag?.moved ? el.cursor_grabbing() : el.cursor_grab()))
     .on_scroll_wheel((e, cx) => {
       if (!this.fitted) return;
       const v = this.view ?? this.fitted;
       const r = e.local_position ?? (e.bounds ? { x: e.position.x - e.bounds.x, y: e.position.y - e.bounds.y } : null);
-      const p = r ? { x: r.x / Z, y: r.y / Z } : { x: this.size.width / 2, y: this.size.height / 2 };
+      const p = r ? { x: r.x / Z, y: r.y / Z } : { x: this.area.width / 2, y: this.area.height / 2 };
       // A mouse wheel (it reports lines) zooms, like a map; a trackpad's two-finger scroll pans; ⌘/ctrl-scroll zooms either way.
       if (e.delta_lines || e.modifiers.control || e.modifiers.platform) this.zoomAt(Math.exp((e.delta_lines ? e.delta_lines.y * 40 : e.delta.y) * 0.003), p.x, p.y);
       else this.view = { ...v, x: v.x + e.delta.x / Z, y: v.y + e.delta.y / Z };
@@ -76,7 +86,7 @@ export function canvas(t, items, tree, L, undecided) {
     .on_pinch((e, cx) => { // trackpad pinch zooms about the fingers
       if (!this.fitted) return;
       const r = e.local_position ?? (e.bounds ? { x: e.position.x - e.bounds.x, y: e.position.y - e.bounds.y } : null);
-      this.zoomAt(1 + e.delta, r ? r.x / Z : this.size.width / 2, r ? r.y / Z : this.size.height / 2);
+      this.zoomAt(1 + e.delta, r ? r.x / Z : this.area.width / 2, r ? r.y / Z : this.area.height / 2);
       cx.notify();
     })
     .on_mouse_down("left", (e) => {
@@ -99,11 +109,11 @@ export function canvas(t, items, tree, L, undecided) {
       cx.notify();
     })
     .on_hover((h) => { if (!h) this.endDrag(); });
-  if (!this.size) return el;
+  if (!this.area) return el;
   // Film grain behind everything, for depth: grain.png (512px: light and dark specks, so any theme) tiled at one image
   // px per screen px on a 2x display, still while the graph pans and zooms.
   const g = GRAIN / Z, grain = grainOpacity(shared("agent-graph.filmGrain"));
-  if (grain) for (let y = 0; y < this.size.height; y += g) for (let x = 0; x < this.size.width; x += g)
+  if (grain) for (let y = 0; y < this.area.height; y += g) for (let x = 0; x < this.area.width; x += g)
     el = el.child(image("mods/agent-graph/grain.png").absolute().left(x).top(y).w(g).h(g).opacity(grain));
 
   const quiet = (line, hint, action) => el.child(v_flex().absolute().left(0).top(0).size_full().px(16).items_center().justify_center().gap(8)
@@ -118,7 +128,7 @@ export function canvas(t, items, tree, L, undecided) {
   if (undecided) return quiet("Reading repositories…");
 
   this.fitted = this.fitView(L);
-  const v = this.view ?? this.fitted, z = v.z, W = this.size.width, H = this.size.height;
+  const v = this.view ?? this.fitted, z = v.z, W = this.area.width, H = this.area.height;
   const X = (x) => x * z + v.x, Y = (y) => y * z + v.y;
   const layer = (path, color) => div().absolute().left(0).top(0).w(W).h(H).child(window.paint_path(path, color));
   const els = [];
@@ -227,7 +237,7 @@ export function node(t, n, x, y, z) {
     .when(sel && !tone, (el) => el.bg(t.selected))
     .cursor_pointer()
     .hover((s) => s.bg(tone ? mix(t.background, tone, 0.14) : sel ? t.selected : t.raised).border_color(isFoc ? t.accent : tone ?? t.input).shadow_sm())
-    .on_click(() => { if (this.drag?.moved) return; if (sub) this.sel = d.id; this.open(d); }) // a pan that started on the card isn't a click
+    .on_click((_e, cx) => { if (this.drag?.moved) return; if (sub) this.sel = d.id; this.open(d, cx); cx.notify(); }) // a pan that started on the card isn't a click
     .when(!!tip, (el) => el.tooltip(tip))
     .map((el) => this.ring(t, el, n, z, isFoc))
     .child(h_flex().gap(8 * z).items_center()

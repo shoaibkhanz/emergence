@@ -25,7 +25,7 @@ export function list(t, tree) {
       .when(!!tone, (el) => el.bg(alpha(tone, 0.08))).when(sel && !tone, (el) => el.bg(t.selected))
       .hover((s) => s.bg(tone ? alpha(tone, 0.14) : t.hover))
       .when(!!tip, (el) => el.tooltip(tip))
-      .on_click((_e, cx) => { if (sub || group || a.shell) this.sel = a.id; if (group) { this.toggle(a); cx.notify(); } else this.open(a); })
+      .on_click((_e, cx) => { if (sub || group || a.shell) this.sel = a.id; if (group) { this.toggle(a); cx.notify(); } else { this.open(a, cx); cx.notify(); } })
       .child(this.chevron(t, a, 1))
       .child(shell ? this.shellMark(t, 1, shellWriting(a.shell ? a.shell.outputAt : a.lastOutput, this.now)) : this.dot(t, a.status, 8))
       .when(!!ic && !group && !shell, (el) => el.child(ic))
@@ -75,7 +75,7 @@ export function list(t, tree) {
       for (const a of w.agents) agent(a, 2);
     }
   }
-  return this.measure(div().id("ag-list-body").flex_1().min_h(0).relative())
+  return div().id("ag-list-body").flex_1().min_w(0).min_h(0).relative()
     .child(v_flex().id("ag-list").absolute().inset_0().overflow_y_scroll().p(6).children(rows))
     .child(Scrollbar.vertical("ag-list").absolute().inset_0());
 }

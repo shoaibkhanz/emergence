@@ -4,10 +4,10 @@
 // props().panel: lives in the emergence layout's right panel (block "graph") instead of a popup.
 
 import { View } from "gpui-kit";
-import { v_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, exec, run, theme, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
-import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, sidebarCursor, openOnActive, graphTerminals,
-  subItems, harnessOf, subRequests, overlaps, metered, fold, foldables, refold, worktreeOwners, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, shellItems, writingShells } from "./lib.js";
+import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, sidebarCursor, openOnActive, graphTerminals, kin,
+  subItems, isFolded, harnessOf, subRequests, overlaps, metered, fold, foldables, refold, worktreeOwners, GONE, historySince, trackSessions, endedItems, ctxDue, ctxRequests, shellItems, writingShells } from "./lib.js";
 import { windowDetails } from "./details.js";
 import { holder } from "./keyboard.js";
 import { scan, contexts } from "./subagents.js";
@@ -15,7 +15,8 @@ import { list } from "./list.js";
 import { header } from "./header.js";
 import * as map from "./map.js";
 import * as said from "./facts.js";
-import { shellMark, shellsCard, shellCard, openShell } from "./shells-view.js";
+import { shellMark, shellsCard, shellCard } from "./shells-view.js";
+import * as dock from "./dock.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
@@ -141,7 +142,7 @@ export default class AgentGraph extends View {
     // busy = start time; a refresh hung past a minute no longer blocks the next one.
     if (this.busy && Date.now() - this.busy < 60000) return;
     const me = this.busy = Date.now();
-    const items = [...this.items(), ...endedItems(this.sessions, this.subs, 0)]; // ended agents' folders too: they sit in their worktree
+    const items = this.everyone(); // ended agents' folders too: they sit in their worktree
     cx.spawn(async (cx) => {
       try {
         await cx.sleep(16); // host calls made before a copy's first frame never resolve
@@ -242,20 +243,24 @@ export default class AgentGraph extends View {
     this.dismiss();
   }
 
-  // A sub-agent: its details in a dialog over the graph (detail.js), not its agent's terminal; one it can't read yet
-  // (omp, another machine) still goes to its agent. The large popup closes first: a dialog doesn't sit over a popup.
-  open(n) {
+  // A sub-agent or a script opens its details in the panel (dock.js), a second time closes them; one it can't read
+  // (OpenCode's, another machine's) goes to its agent instead.
+  open(n, cx) {
     if (noTerminal(n)) return this.toggle(n); // an ended agent, a history card, a worktree: nothing to go to
-    if (n.shell) return this.openShell(n, (i) => this.git.get(key(i.machine, i.cwd))?.v?.top ?? null);
-    if (!n.sub) return this.focusAgent(n);
-    const owners = [...this.items(), ...endedItems(this.sessions, this.subs, 0)];
-    const req = detailRequest(n, owners, (i) => this.git.get(key(i.machine, i.cwd))?.v?.top ?? null, this.subs ?? {});
-    if (!req) return this.focusAgent(n);
-    this.handoff = true; // the dialog takes the keyboard: the side panel mustn't (close's emergence.back)
-    this.dismiss();
-    const width = Math.max(680, Math.min(1000, Math.round(windowSize().width * 0.9))); // room for Files' list beside a file
-    openOverlay({ mod: "agent-graph", kind: "window", key: "agent-details", width, height: 0.9, props: { detail: req, owner: n.owner, ownerName: owners.find((i) => i.id === n.owner)?.name ?? null, name: n.name, sub: n.sub, panel: this.panel } });
+    if (!n.sub && !n.shell) return this.focusAgent(n);
+    if (this.dock?.id === n.id) return this.closeDock();
+    this.openDock(n, cx);
   }
+
+  // Unfolds what hides a row: its group, its agent, its worktree.
+  reveal(id) {
+    const ids = [];
+    for (let p = this.up?.get(id); p; p = this.up.get(p)) if (isFolded({ id: p, history: /#~/.test(p) }, this.folds)) ids.push(p);
+    if (ids.length) this.setFold(ids, false);
+    this.want = id; // the next draw brings it into view
+  }
+
+  everyone() { return [...this.items(), ...endedItems(this.sessions, this.subs, 0)]; }
 
   // Cross-mod deep link: pr-review picks this up (if < 30 s old) and selects the PR.
   // With a PRs panel in the layout (emergence) that panel takes it; otherwise the pr-review window.
@@ -286,6 +291,7 @@ export default class AgentGraph extends View {
   // The large popup (mod.open) closing gives the keyboard back to the side panel showing (emergence.back).
   async close() {
     if (this.detail) return this.detail.close();
+    this.closeDock();
     if (!this.panel && props()?.overlay && !this.handoff) setShared("emergence.back", Date.now());
   }
 
@@ -294,6 +300,8 @@ export default class AgentGraph extends View {
     const t = theme();
     this.Z = zoom();
     if (this.raw) this.size = { width: this.raw.width / this.Z, height: this.raw.height / this.Z };
+    const place = this.dock && this.size ? dock.dockPlace(this.size) : null; // where the open details go
+    this.area = this.size && { width: this.size.width - (place?.side ? place.w : 0), height: this.size.height - (place && !place.side ? place.h : 0) }; // what's left for the agents
     const shown = this.shown();
     const opening = shown && !this.wasShown; // a popup's first render, or a hidden panel shown again
     if (opening) this.refresh(cx);
@@ -314,6 +322,7 @@ export default class AgentGraph extends View {
     this.owners = worktreeOwners(withEnded, subs); // worktree card id -> the sub-agent working there (lib)
     const whole = buildTree(metered(withEnded, this.subs), (m, c) => this.git.get(key(m, c))?.v ?? null, (m, c) => this.prs.get(key(m, c))?.v ?? undefined,
       { activeOnly: this.activeOnly, cursor, focused: foc, subs }); // marks here: lib
+    Object.assign(this, kin(whole)); // kin, up: what the open details step through, and what hides a row (lib)
     const tree = fold(whole, this.folds); // totals on every card; folded ones without their subtree (lib)
     const L = graphLayout(tree), M = this.moved(L); // M: with the person's dragged offsets
     // Chosen once an opening, never while it's open: opening a group in the graph used to flip it to a list.
@@ -342,21 +351,29 @@ export default class AgentGraph extends View {
       .on_key_down((e, cx) => {
         const k = e.key, i = picks.findIndex((n) => n.data.id === this.sel), m = e.modifiers;
         if (m.platform || m.control || m.alt) return; // ⌘R, ⌘= … belong to the app
-        if (k === "escape") return this.panel ? run("tabs-plus.back") : this.dismiss(); // the panel: back to the terminal
-        if (k === "f") this.view = null;
+        if (this.dock && this.inDock) { this.dock.view.key(e, cx); cx.notify(); return; } // the details have the keys
+        if (k === "escape" && this.dock) this.closeDock();
+        else if (k === "escape") return this.panel ? run("tabs-plus.back") : this.dismiss(); // the panel: back to the terminal
+        else if (k === "f") this.view = null;
         else if ((k === "-" || k === "=" || k === "+") && this.fitted && this.size) this.zoomAt(k === "-" ? 0.8 : 1.25, this.size.width / 2, this.size.height / 2);
         else if (k === "r") { this.offsets.clear(); localStorage.removeItem("offsets"); this.view = null; }
         else if (k === "a") { this.activeOnly = !this.activeOnly; this.view = null; this.nudge = false; }
         else if ((k === "left" || k === "right") && picks[i]?.data.foldable && picks[i].data.folded !== (k === "left")) this.setFold([this.sel], k === "left");
-        else if ((k === "down" || k === "up") && picks.length) this.sel = picks[(i + (k === "down" ? 1 : picks.length - 1)) % picks.length].data.id;
+        else if ((k === "down" || k === "up") && picks.length) {
+          const n = picks[(i + (k === "down" ? 1 : picks.length - 1)) % picks.length].data;
+          this.sel = this.want = n.id;
+          if (this.dock && (n.sub || n.shell)) this.openDock(n, cx); // the open details go along
+        } else if (k === "enter" && this.dock && this.dock.id === this.sel) this.inDock = true; // again: into its details
         else if (k === "enter" && i >= 0 && noTerminal(picks[i].data)) this.toggle(picks[i].data);
-        else if (k === "enter" && i >= 0) return this.open(picks[i].data);
+        else if (k === "enter" && i >= 0) this.open(picks[i].data, cx);
         else return;
         cx.stop_propagation();
         cx.notify();
       })
       .child(this.header(t, items, view))
-      .child(list && tree.length ? this.list(t, tree) : this.canvas(t, items, tree, M, !view));
+      .child(this.measure((place?.side ? h_flex().items_stretch() : v_flex()).id("ag-body").flex_1().min_h(0).on_mouse_down("left", () => { this.inDock = false; }))
+        .child(list && tree.length ? this.list(t, tree) : this.canvas(t, items, tree, M, !view))
+        .when(!!place, (el) => el.child(this.dockView(t, cx, place))));
   }
 
   // The body reports its size (logical px times zoom); fitting and the header's width breakpoints read it.
@@ -378,4 +395,4 @@ export default class AgentGraph extends View {
 }
 
 // The rest of its methods, each kept in the file of what it draws.
-Object.assign(AgentGraph.prototype, map, said, { header, list, shellMark, shellsCard, shellCard, openShell });
+Object.assign(AgentGraph.prototype, map, said, dock, { header, list, shellMark, shellsCard, shellCard });

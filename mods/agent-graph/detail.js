@@ -195,7 +195,7 @@ export class Detail {
     } else if (e.key === "space" || e.key_char === " ") this.toggle(this.selected(), cx);
     else if (e.key === "f" && !e.modifiers?.platform && !e.modifiers?.control) this.nextFailure();
     else return;
-    this.fetch(cx);
+    if (!this.closed) this.fetch(cx);
     this.scrollTo(this.selected());
     cx.stop_propagation();
     cx.notify();

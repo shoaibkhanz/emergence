@@ -368,6 +368,19 @@ export const foldables = (repos) => repos.flatMap((r) => r.worktrees.flatMap(fun
   return kids.length ? [n.id, ...kids.flatMap(ids)] : [];
 }));
 
+// From buildTree's tree: kin, each agent's sub-agents and scripts in the order of their rows (address -> cards); up, what
+// each card sits in (id -> id).
+export function kin(repos) {
+  const kin = new Map(), up = new Map();
+  const walk = (n, parent) => {
+    up.set(n.id, parent);
+    if (n.sub || n.shell) (kin.get(n.owner) ?? kin.set(n.owner, []).get(n.owner)).push(n);
+    for (const k of under(n)) walk(k, n.id);
+  };
+  for (const r of repos) for (const w of r.worktrees) walk(w, null);
+  return { kin, up };
+}
+
 // An isolated sub-agent's worktree (machine|top, a worktree card's id) -> who works there, a running sub-agent before
 // finished ones: an orchestrator's worktrees otherwise show no agent, since its sub-agents sit under it (subItems).
 export function worktreeOwners(items, subs) {
