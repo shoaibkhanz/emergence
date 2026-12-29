@@ -10,6 +10,8 @@ const { ModelPopup, tested } = await import("./model-popup.js");
 const ANSWER = { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s",
   set_by: "autoCompactWindow in ~/.claude/settings.json" };
 
+const settled = () => new Promise((ok) => setTimeout(ok, 0));
+
 function drawn(answer, commands = []) {
   const opened = [];
   stand.herdr = { theme: () => colors, shared: (key) => (key === "status.system" ? false : undefined), focused: () => ({ terminal: "t1" }),
@@ -59,9 +61,10 @@ test("the branch with what it still holds opens Changes; a repo with no remote c
 
 test("a click on the context segment opens its popup with the bar's answer; not read, there's nothing to click", async () => {
   const opened = drawn(ANSWER);
-  stand.clicks["sys-ctx"]();
-  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "context-popup",
-    props: { popup: "context", answer: ANSWER, request: undefined, live: false } }]);
+  await stand.clicks["sys-ctx"](null, initCx());
+  await settled();
+  expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "status-card",
+    props: { popup: "context", answer: ANSWER, request: undefined, read: null, live: false } }]);
   const omp = { ...ANSWER, harness: "omp", estimate: false };
   const ompOpened = drawn(omp, ["context"]);
   await new Promise((r) => setTimeout(r, 0));
@@ -138,10 +141,11 @@ test("the model card: tested, where the time went, the facts; a fact the log lac
   expect(await modelCard({ error: "no session" })).toContain("no session");
 });
 
-test("the model's name opens the model card", () => {
+test("the model's name opens the model card", async () => {
   const opened = drawn({ ...ANSWER, name: "Opus 5.5" });
-  stand.clicks["status-model"]();
-  expect(opened.map((o) => [o.key, o.props.popup])).toEqual([["model-popup", "model"]]);
+  await stand.clicks["status-model"](null, initCx());
+  await settled();
+  expect(opened.map((o) => [o.key, o.props.popup])).toEqual([["status-card", "model"]]);
 });
 
 test("Claude Code's popup says which setting in which file set it, and has no Compact at or /autocompact", () => {
@@ -184,4 +188,25 @@ test("the agent count: one agent is \"1 agent\", and blocked sub-agents need you
   expect(says([agent("a", "working")], [])).toEqual(["1 agent"]);
   expect(says([agent("a", "blocked"), agent("b", "idle")], [])).toEqual(["2 agents", "1 needs you"]);
   expect(says([agent("a", "blocked"), agent("b", "idle")], [sub])).toEqual(["3 agents", "2 need you"]);
+});
+
+test("a card opens once, whole: its log is read before it opens, and only a slow read opens it without", async () => {
+  const opened = drawn(ANSWER), asked = [], waits = [], cx = { ...initCx(), timer: { every() {}, after: (ms, f) => waits.push(f) }, spawn: (f) => f(cx) };
+  let answer;
+  const bar = new Bar({ ...cx, spawn() {} });
+  bar.ctx = { term: "t1", answer: ANSWER, request: { harness: "claude" } };
+  stand.herdr.exec = (_c, args) => { asked.push(args.at(-3)); return new Promise((ok) => { answer = () => ok({ code: 0, stdout: JSON.stringify(FACTS) }); }); };
+  bar.readAhead("context"); // the pointer reaches the words
+  bar.openCard("context", cx);
+  bar.openCard("context", cx); // a second click while it's read
+  await settled();
+  expect([opened.length, asked]).toEqual([0, ["context"]]);
+  answer();
+  await settled();
+  expect(opened.map((o) => o.props.read)).toEqual([FACTS]);
+  bar.ahead = null;
+  bar.openCard("context", cx);
+  waits.at(-1)();
+  await settled();
+  expect(opened.map((o) => o.props.read)).toEqual([FACTS, null]);
 });

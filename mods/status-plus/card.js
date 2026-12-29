@@ -1,5 +1,5 @@
 // What the context and model cards share: the dialog they're drawn in, their rows, and the read of the agent's session
-// log (cards.py), made once, when the card opens.
+// log (cards.py), made once: by the bar before it opens the card, or here when that was too slow.
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -24,9 +24,9 @@ export class Card {
   constructor(card, cx) {
     this.handle = cx.focus_handle();
     this.dialog = holdKeyboard(cx, () => this.handle.focus());
-    this.read = null;
+    this.read = props()?.read ?? null; // the bar's, made before it opened this
     const request = props()?.request;
-    if (request) cx.spawn(async (cx) => { this.read = await readCard(card, request); cx.notify(); });
+    if (request && !this.read) cx.spawn(async (cx) => { this.read = await readCard(card, request); cx.notify(); });
   }
 
   async close() { this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook

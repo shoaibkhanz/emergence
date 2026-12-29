@@ -12,6 +12,7 @@ import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseIostat, 
 import { parseStatus, READ } from "./git-read.js"; // shared/git-read.js
 import { needYou, subAgents } from "./waiting.js";
 import { windowSize, zoom } from "./window-fit.js";
+import { readCard } from "./card.js";
 
 const FAST_MS = 5000; // vm_stat, sysctl, iostat; the agent's context
 const SLOW_MS = 60000; // df, pmset
@@ -20,6 +21,8 @@ const CPU_ARGS = ["-n", "0", "-w", "4", "-c", "2"]; // the Mac's CPU over 4 s of
 const CPU_SAMPLES = 2; // the bar's CPU is the mean of the last two samples (10 s)
 const EXEC = { timeout: 4000 }, CPU_EXEC = { timeout: 8000 };
 const GIT_EXEC = { timeout: 8000 };
+const AHEAD_MS = 5000; // how long a card's read made ahead of a click is still used
+const OPEN_MS = 1500; // a card whose log takes longer opens without it, and fills in
 const METER_W = 84;
 // Names from a repo are drawn without the characters that could disguise them.
 const clean = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, "");
@@ -71,19 +74,34 @@ export class Bar {
     cx.timer.every(FAST_MS, (cx) => this.context(cx));
     cx.timer.every(FOCUS_MS, (cx) => this.watch(cx));
     cx.spawn(async () => {
-      for (let c; (c = await nextCommand()) != null;) if (c === "context" || c === "model") this.openCard(c);
+      for (let c; (c = await nextCommand()) != null;) if (c === "context" || c === "model") this.openCard(c, cx);
     });
   }
 
   // The context card, for the answer the bar shows (none when it shows none, or "–").
-  openContext() { this.openCard("context"); }
+  openContext(cx) { this.openCard("context", cx); }
 
-  openCard(popup) {
+  // A card's read of the log, begun when the pointer reaches the words that open it.
+  readAhead(card) {
+    const { request, term } = this.ctx ?? {}, a = this.ahead;
+    if (a?.card === card && a.term === term && Date.now() - a.at < AHEAD_MS) return a.read;
+    this.ahead = { card, term, at: Date.now(), read: request ? readCard(card, request) : Promise.resolve(null) };
+    return this.ahead.read;
+  }
+
+  // Opened once its log is read, so it opens at its full size instead of growing into it.
+  openCard(popup, cx) {
     const { answer, request, term } = this.ctx ?? {};
-    if (!this.segs().ctx || !answer || answer.error) return;
-    const status = agents().find((a) => a.address === term)?.status;
-    openOverlay({ mod: "status-plus", kind: "window", key: `${popup}-popup`,
-      props: { popup, answer, request, live: status === "working" || status === "blocked" } });
+    if (this.opening || !this.segs().ctx || !answer || answer.error) return;
+    this.opening = true;
+    const late = new Promise((ok) => cx.timer.after(OPEN_MS, () => ok(null)));
+    cx.spawn(async () => {
+      const read = await Promise.race([this.readAhead(popup), late]);
+      this.opening = false;
+      const status = agents().find((a) => a.address === term)?.status;
+      openOverlay({ mod: "status-plus", kind: "window", key: "status-card", // one key: a card takes the other's place
+        props: { popup, answer, request, read, live: status === "working" || status === "blocked" } });
+    });
   }
 
   // The focused terminal's context, kept with that terminal; with a panel or mod pane (no terminal) focused, the last
@@ -242,9 +260,9 @@ export class Bar {
         .when(Boolean(w.needs), (el) => el.child(word(w.needs, t.blocked))))
       .child(div().flex_1())
       .when(Boolean(w.here), (el) => el.child(word(w.here, t.dim)))
-      .when(Boolean(w.model), (el) => el.child(button("status-model", c?.level !== "off" ? () => this.openCard("model") : null).flex_none()
+      .when(Boolean(w.model), (el) => el.child(button("status-model", c?.level !== "off" ? (_e, cx) => this.openCard("model", cx) : null).flex_none().on_hover((on) => { if (on && c?.level !== "off") this.readAhead("model"); })
         .child(word(w.model, t.foreground)).when(Boolean(w.effort), (x) => x.child(word(w.effort)))))
-      .when(Boolean(c), (el) => el.child(button("sys-ctx", c?.level !== "off" ? () => this.openContext() : null).flex_none()
+      .when(Boolean(c), (el) => el.child(button("sys-ctx", c?.level !== "off" ? (_e, cx) => this.openContext(cx) : null).flex_none().on_hover((on) => { if (on && c?.level !== "off") this.readAhead("context"); })
         .when(c?.level !== "off" && Boolean(c?.share), (x) => x.child(meter()))
         .child(word(w.share, strong(c?.level))).when(Boolean(w.to), (x) => x.child(word(w.to)))))
       .children(w.system.map((s) => button(`sys-${s.id}`, () => this.open(s.id === "battery" ? "cpu" : s.id, !figures)).flex_none()
