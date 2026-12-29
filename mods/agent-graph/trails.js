@@ -127,22 +127,22 @@ export function laneLine(t, a, known, began, live, axis, y) {
   return out;
 }
 
-// "Needs you 12m", "Working 43m", "Finished 6m ago".
-export function laneState(t, a, now) {
+// "Needs you 12m", "Working 43m", "Finished 6m ago". z: the Map's zoom.
+export function laneState(t, a, now, z = 1) {
   const time = a.since != null ? ago(a.since, now) : null, for_ = time && time !== "now" ? ` ${time}` : "", was = time ? (time === "now" ? " just now" : ` ${time} ago`) : "";
-  if (a.status === "blocked") return needsYou(t, `${STATE_WORD.blocked}${for_}`);
-  const [sign, words] = a.ended ? [hollow(t), `Ended ${ago(a.ended, now) === "now" ? "just now" : `${ago(a.ended, now)} ago`}`] : !a.agent ? [null, a.kind]
-    : a.status === "working" ? [ring(t), `${STATE_WORD.working}${for_}`] : a.status === "done" ? [tick(t), `${STATE_WORD.done}${was}`] : [hollow(t), `${STATE_WORD.idle}${for_}`];
-  return h_flex().h(20).flex_none().gap(6).items_center().text_size(12).text_color(a.status === "working" ? t.foreground : t.muted).when(!!sign, (el) => el.child(sign)).child(words ?? "");
+  if (a.status === "blocked") return needsYou(t, `${STATE_WORD.blocked}${for_}`, z);
+  const [sign, words] = a.ended ? [hollow(t, z), `Ended ${ago(a.ended, now) === "now" ? "just now" : `${ago(a.ended, now)} ago`}`] : !a.agent ? [null, a.kind]
+    : a.status === "working" ? [ring(t, z), `${STATE_WORD.working}${for_}`] : a.status === "done" ? [tick(t, z), `${STATE_WORD.done}${was}`] : [hollow(t, z), `${STATE_WORD.idle}${for_}`];
+  return h_flex().h(20 * z).flex_none().gap(6 * z).items_center().text_size(12 * z).text_color(a.status === "working" ? t.foreground : t.muted).when(!!sign, (el) => el.child(sign)).child(words ?? "");
 }
 
 // Its cost, and how full its context is: the share of the way to compacting.
-export function laneSpent(t, a) {
+export function laneSpent(t, a, z = 1) {
   const cost = costLabel(a.m ?? a.total), read = this.ctx?.[a.id], fig = ctxFigure(read, a.program?.name ?? read?.harness);
   const ink = fig && ({ warn: t.working, near: t.working, crit: t.blocked }[fig.level] ?? t.muted);
-  return h_flex().h(18).flex_none().gap(7).items_center().text_size(12).text_color(t.dim).when(!!cost, (el) => el.child(div().flex_none().child(cost)))
-    .when(!!fig, (el) => el.child(h_flex().id(`ctx-${a.id}`).flex_none().gap(5).items_center()
-      .child(div().w(20).h(5).rounded(2).overflow_hidden().bg(t.input).child(div().h(5).w(Math.min(20, Math.max(1, (parseFloat(fig.short) / 100) * 20 || 0))).bg(ink)))
+  return h_flex().h(18 * z).flex_none().gap(7 * z).items_center().text_size(12 * z).text_color(t.dim).when(!!cost, (el) => el.child(div().flex_none().child(cost)))
+    .when(!!fig, (el) => el.child(h_flex().id(`ctx-${a.id}`).flex_none().gap(5 * z).items_center()
+      .child(div().w(20 * z).h(5 * z).rounded(2 * z).overflow_hidden().bg(t.input).child(div().h(5 * z).w(Math.min(20, Math.max(1, (parseFloat(fig.short) / 100) * 20 || 0)) * z).bg(ink)))
       .child(div().text_color(fig.level === "ok" ? t.dim : ink).child(fig.short))));
 }
 

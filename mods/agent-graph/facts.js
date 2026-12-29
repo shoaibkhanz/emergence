@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { home } from "herdr";
-import { conflictsOf, calls, metricLine, costLabel, subState, shellLine, shellsLine, worktreeNote, BREATH } from "./lib.js";
+import { conflictsOf, calls, metricLine, costLabel, subState, shellLine, shellsLine, worktreeNote } from "./lib.js";
 import { alpha } from "./marks.js";
 import { failures } from "./rows.js";
 
@@ -12,11 +12,6 @@ const MAX_FILES = 8; // a sub-agent's edited files listed in its hover
 export const ICON = (f) => `mods/agent-graph/${f}.svg`;
 export const ESTIMATE = "≈ its tokens at API prices; not a bill on a subscription";
 export const key = (m, p) => `${m ?? ""}|${p}`;
-
-export function dot(t, s, size = 8) {
-  return div().size(size).flex_none().rounded(size).bg(t[s] ?? t.idle)
-    .when(s === "working", (el) => el.loop("opacity", BREATH)); // breathes; everything else is still
-}
 
 // An isolated sub-agent's own branch (git, not the meta's: the person may have switched it). A graph card has no room
 // for the name beside its title: the icon, the name on hover; a list row (wide) shows it.

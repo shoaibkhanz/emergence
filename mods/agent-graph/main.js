@@ -18,7 +18,6 @@ import { record } from "./history.js";
 import { header } from "./header.js";
 import * as map from "./map.js";
 import * as said from "./facts.js";
-import { shellMark, shellsCard, shellCard } from "./shells-view.js";
 import * as dock from "./dock.js";
 import { windowSize, zoom } from "./window-fit.js";
 
@@ -415,4 +414,4 @@ export default class AgentGraph extends View {
 }
 
 // The rest of its methods, each kept in the file of what it draws.
-Object.assign(AgentGraph.prototype, map, trails, said, dock, { header, shellMark, shellsCard, shellCard });
+Object.assign(AgentGraph.prototype, map, trails, said, dock, { header });

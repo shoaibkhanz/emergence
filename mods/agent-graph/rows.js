@@ -23,6 +23,9 @@ export function grouped(owner, kind, cards, base, facts) {
 /** Failed steps under a card (a sub-agent's own, or everything a group holds). */
 export const failures = (n) => (n.sub ? n.sub.failed ?? 0 : (n.inside ?? []).reduce((sum, k) => sum + failures(k), 0));
 
+/** What its bar and its line to its agent are coloured by. */
+export const kidTone = (d) => (failures(d) ? "blocked" : d.shell || d.shellCard ? "idle" : d.status === "working" ? "working" : "done");
+
 const LAST = 9, ORDER = { blocked: 0, working: 1, done: 2, idle: 3 };
 // The most pressing thing under an agent: one that's finished with sub-agents still going isn't done.
 const press = (n) => Math.min(n.ended ? LAST : !n.agent ? LAST - 1 : ORDER[n.status] ?? 3, ...(n.inside ?? []).map((k) => (k.sub || k.group ? (k.status === "working" ? 1 : LAST) : press(k))));

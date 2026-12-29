@@ -2,15 +2,15 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { ago, costLabel, shellWriting, BREATH, STATE_WORD } from "./lib.js";
-import { failures } from "./rows.js";
+import { failures, kidTone } from "./rows.js";
 import { MONO } from "./step-code.js";
 import { glyph, ring, tick, hollow, needsYou } from "./marks.js";
 
 const ran = (s) => (s.startedAt != null && (s.finishedAt ?? s.updatedAt) != null ? ago(0, Math.max(0, (s.finishedAt ?? s.updatedAt) - s.startedAt)) : null);
 const lasted = (text) => (text === "now" ? "under 1m" : text);
 
-/** The colour of its bar and of what joins it to its agent. */
-export const toneOf = (t, d) => (failures(d) ? t.blocked : d.shell || d.group === "shell" ? t.muted : d.status === "working" ? t.working : t.done);
+/** The colour of its bar. */
+export const toneOf = (t, d) => { const tone = kidTone(d); return tone === "idle" ? t.muted : t[tone]; };
 
 /** How it's going: [sign, words, tone]. A failure is said before anything else. */
 export function kidState(t, d, now, z = 1) {

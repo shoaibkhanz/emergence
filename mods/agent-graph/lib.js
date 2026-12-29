@@ -1,6 +1,6 @@
 // Host-free logic: terminals + git facts -> tree, tree -> positioned nodes and edges.
 import { ctxMeter } from "./ctx-meter.js";
-import { grouped, GROUP_ID } from "./rows.js";
+import { grouped, kidTone, GROUP_ID } from "./rows.js";
 
 export const RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
 export const STATE_WORD = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
@@ -64,7 +64,6 @@ export function buildTree(items, git, prs, { activeOnly = false, cursor = null, 
   const nodes = all.map((i) => ({ ...i, children: [] }));
   for (const n of nodes) if (n.parent && ids.has(n.parent) && n.parent !== n.id) (kids.get(n.parent) ?? kids.set(n.parent, []).get(n.parent)).push(n);
   const inSpace = (n) => cursor?.kind === "space" && n.space === cursor.id;
-  const inproc = (n) => n.sub || n.group || n.shell; // in-process sub-agents, shells, the rows that fold them
   // Most urgent status in a subtree; Active only drops idle ones, but not the sidebar cursor's, a space's agents, or one
   // holding them (an idle child that survived was kept).
   const settle = (n) => {
@@ -109,36 +108,47 @@ export function buildTree(items, git, prs, { activeOnly = false, cursor = null, 
   return out.sort((a, b) => a.rank - b.rank || (a.kind === "none") - (b.kind === "none") || a.name.localeCompare(b.name));
 }
 
-export const SIZE = { repo: { w: 200, h: 64 }, worktree: { w: 252, h: 64 }, agent: { w: 268, h: 64 } };
-const GAP_X = 72, ROW = 76, REPO_GAP = 16;
+export const SIZE = { repo: { w: 200, h: 64 }, worktree: { w: 252, h: 64 }, agent: { w: 268, h: 64 }, kid: { w: 326, h: 34 } };
+const inproc = (n) => n.sub || n.group || n.shell; // in-process sub-agents, shells, the rows that fold them
+const GAP_X = 72, ROW = 76, REPO_GAP = 16, KID_ROW = 42, IN = 16; // IN: what an open group holds sits this far in
 const statusOf = (r) => Object.keys(RANK)[r] ?? "idle";
 
 /**
- * Layered columns: repo | worktree | agent | sub-agent...; each leaf takes a row,
- * parents sit centred on their children. -> { nodes, edges, width, height }
- * nodes: { id, kind, x, y, w, h, data }; edges: { from, to, status, a: {x,y}, b: {x,y} } (right-mid -> left-mid).
+ * Layered columns: repo | worktree | agent | what it started...; each leaf takes a row, parents sit centred on their
+ * children. A sub-agent, a script and the row that folds them are small cards (kind "kid"); an open group's are under it.
+ * -> { nodes, edges, width, height }; nodes: { id, kind, x, y, w, h, data, band: [top, bottom] of what's under it };
+ * edges: { from, to, status, a: {x,y}, b: {x,y} } (right-mid -> left-mid).
  */
 export function layout(repos) {
   const nodes = [], edges = [];
+  let y = 0;
   const colX = (c) => (c === 0 ? 0 : c === 1 ? SIZE.repo.w + GAP_X : SIZE.repo.w + SIZE.worktree.w + 2 * GAP_X + (c - 2) * (SIZE.agent.w + GAP_X));
-  let y = 0, right = 0;
+  const kid = (data, col, inside) => {
+    const { w, h } = SIZE.kid, dx = inside ? IN : 0, n = { id: `a:${data.id}`, kind: "kid", x: colX(col) + dx, y, w: w - dx, h, data };
+    nodes.push(n);
+    y += KID_ROW;
+    return [n, ...(data.children ?? []).flatMap((c) => kid(c, col, true))];
+  };
   const place = (kind, data, col) => {
-    const kids = kind === "repo" ? data.worktrees : kind === "worktree" ? data.agents : data.children;
-    const placed = kids.map((c) => place(kind === "repo" ? "worktree" : "agent", c, col + 1));
+    const top = y, first = nodes.length, under = kind === "repo" ? data.worktrees : kind === "worktree" ? data.agents : data.children;
+    const placed = under.flatMap((c) => (inproc(c) ? kid(c, col + 1) : [place(kind === "repo" ? "worktree" : "agent", c, col + 1)]));
     const s = SIZE[kind];
     const mid = (n) => n.y + n.h / 2;
-    const cy = placed.length ? (mid(placed[0]) + mid(placed[placed.length - 1])) / 2 : y + s.h / 2;
-    if (!placed.length) y += ROW;
-    const n = { id: `${kind[0]}:${data.id}`, kind, x: colX(col), y: cy - s.h / 2, w: s.w, h: s.h, data };
+    if (y - top < ROW) { // a row's height at least: one or no small card beside it
+      if (placed.length) for (const n of nodes.slice(first)) n.y += (SIZE.agent.h - (y - top - (KID_ROW - SIZE.kid.h))) / 2;
+      y = top + ROW;
+    } else if (placed.at(-1)?.kind === "kid") y += ROW - SIZE.agent.h - (KID_ROW - SIZE.kid.h); // as far to the next as between two agents
+    const cy = placed.length ? (mid(placed[0]) + mid(placed[placed.length - 1])) / 2 : top + s.h / 2;
+    const n = { id: `${kind[0]}:${data.id}`, kind, x: colX(col), y: cy - s.h / 2, w: s.w, h: s.h, data, band: [Math.min(top, cy - s.h / 2), Math.max(y - (ROW - SIZE.agent.h), cy + s.h / 2)] };
     nodes.push(n);
-    right = Math.max(right, n.x + n.w);
-    for (const p of placed) edges.push({ from: n.id, to: p.id, status: statusOf(p.data.rank), a: { x: n.x + n.w, y: cy }, b: { x: p.x, y: mid(p) } });
+    for (const p of placed) edges.push({ from: n.id, to: p.id, status: p.kind === "kid" ? kidTone(p.data) : statusOf(p.data.rank), a: { x: n.x + n.w, y: cy }, b: { x: p.x, y: mid(p) } });
     return n;
   };
   repos.forEach((r, i) => {
     if (i) y += REPO_GAP;
     place("repo", r, 0);
   });
+  const right = Math.max(0, ...nodes.map((n) => n.x + n.w));
   return { nodes, edges, width: right, height: Math.max(0, y - (ROW - SIZE.agent.h)) };
 }
 

@@ -4,14 +4,15 @@
 import { div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { shared, home } from "herdr";
-import { STATE_WORD, mix, dotsAlpha, grainOpacity, backdrop, subState, metricLine, summary, BREATH } from "./lib.js";
+import { mix, dotsAlpha, grainOpacity, backdrop, summary } from "./lib.js";
+import { kidStateEl, kidCost, kidName } from "./kid.js";
 import { ICON, ESTIMATE } from "./facts.js";
 import { alpha } from "./marks.js";
 
 const ZMIN = 0.3, ZMAX = 2, ZFIT = 1, PAD = 48;
-// A panel fits the graph to its width; below this zoom it runs off the bottom rather than shrink the text, and a panel
-// too narrow for the graph even so opens on the list.
-export const PANEL_PAD = 24, PANEL_Z = 0.6;
+// A panel fits the graph to its width, but never smaller than its words can be read: then it runs off the right and the
+// bottom, and scrolls.
+const PANEL_PAD = 24, PANEL_Z = 0.85;
 const STATUS = ["blocked", "done", "working", "idle"];
 const GRAIN = 256; // grain.png's tile (logical px at zoom 1); how strong is Settings' Grain (grainOpacity)
 const clamp = (z) => Math.min(ZMAX, Math.max(ZMIN, z));
@@ -19,9 +20,8 @@ const clamp = (z) => Math.min(ZMAX, Math.max(ZMIN, z));
 export function fitView(L) {
   const W = this.area.width, H = this.area.height, p = this.panel ? PANEL_PAD : PAD;
   const wz = (W - 2 * p) / Math.max(1, L.width), hz = (H - 2 * p) / Math.max(1, L.height);
-  // A panel is tall and narrow: rather than shrink text to fit the height, run off the bottom (scroll pans).
-  const z = clamp(Math.min(ZFIT, wz, this.panel ? Math.max(hz, PANEL_Z) : hz));
-  return { z, x: (W - L.width * z) / 2 - L.x0 * z, y: Math.max(p, (H - L.height * z) / 2) - L.y0 * z };
+  const z = clamp(Math.min(ZFIT, this.panel ? Math.max(wz, PANEL_Z) : Math.min(wz, hz)));
+  return { z, x: Math.max(p, (W - L.width * z) / 2) - L.x0 * z, y: Math.max(p, (H - L.height * z) / 2) - L.y0 * z };
 }
 
 // A row asked for (this.want: the details just opened, an arrow key) comes into view: the canvas pans as little as it takes.
@@ -39,17 +39,33 @@ export function bringIn(L) {
 /** The cards you can see now, top to bottom: ids. */
 export function nodesShown() {
   const v = this.view ?? this.fitted;
-  return !v || !this.area ? [] : this.onMap.nodes.filter((n) => n.kind === "agent" && n.x * v.z + v.x >= 0 && n.y * v.z + v.y >= 0 && n.y * v.z + v.y < this.area.height)
+  return !v || !this.area ? [] : this.onMap.nodes.filter((n) => (n.kind === "agent" || n.kind === "kid") && n.x * v.z + v.x >= 0 && n.y * v.z + v.y >= 0 && n.y * v.z + v.y < this.area.height)
     .sort((a, b) => a.y - b.y || a.x - b.x).map((n) => n.data.id);
+}
+
+// The drawing with its edges joined to where its cards are.
+function joined(L, nodes) {
+  const by = new Map(nodes.map((n) => [n.id, n]));
+  const edges = L.edges.map((e) => { const a = by.get(e.from), b = by.get(e.to); return { ...e, a: { x: a.x + a.w, y: a.y + a.h / 2 }, b: { x: b.x, y: b.y + b.h / 2 } }; });
+  return { ...L, nodes, edges };
 }
 
 // Cards the person dragged keep their offset (graph px) on top of the automatic layout; edges follow.
 export function moved(L) {
-  const nodes = L.nodes.map((n) => { const o = this.offsets.get(n.id); return o ? { ...n, x: n.x + o.x, y: n.y + o.y } : n; });
-  const by = new Map(nodes.map((n) => [n.id, n]));
-  const edges = L.edges.map((e) => { const a = by.get(e.from), b = by.get(e.to); return { ...e, a: { x: a.x + a.w, y: a.y + a.h / 2 }, b: { x: b.x, y: b.y + b.h / 2 } }; });
+  const nodes = L.nodes.map((n) => { const o = this.offsets.get(n.id); return o ? { ...n, x: n.x + o.x, y: n.y + o.y, band: null } : n; });
   const x0 = Math.min(...nodes.map((n) => n.x)), y0 = Math.min(...nodes.map((n) => n.y));
-  return { nodes, edges, x0, y0, width: Math.max(...nodes.map((n) => n.x + n.w)) - x0, height: Math.max(...nodes.map((n) => n.y + n.h)) - y0 };
+  return { ...joined(L, nodes), x0, y0, width: Math.max(...nodes.map((n) => n.x + n.w)) - x0, height: Math.max(...nodes.map((n) => n.y + n.h)) - y0 };
+}
+
+// A card with a long list beside it slides along the list as you pan, so its name stays in view, as an agent's does in Trails.
+export function slid(L, v) {
+  const top = (8 - v.y) / v.z, bottom = (this.area.height - 8 - v.y) / v.z;
+  const nodes = L.nodes.map((n) => {
+    if (!n.band) return n;
+    const y = Math.max(n.band[0], Math.min(n.band[1] - n.h, Math.max(top, Math.min(bottom - n.h, n.y))));
+    return Math.abs(y - n.y) < 0.5 ? n : { ...n, y, slid: y - n.y };
+  });
+  return nodes.some((n) => n.slid) ? joined(L, nodes) : L;
 }
 
 // A drag ends on release or when the pointer leaves the canvas; arranged cards are remembered,
@@ -78,7 +94,7 @@ export function zoomAt(f, px, py) {
   this.view = { z, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
 }
 
-export function canvas(t, items, tree, L) {
+export function canvas(t, items, tree, base) {
   const Z = this.Z;
   let el = div().id("ag-canvas").flex_1().min_w(0).min_h(0).relative().overflow_hidden().bg(t.background)
     .map((el) => (this.drag?.moved ? el.cursor_grabbing() : el.cursor_grab()))
@@ -135,17 +151,18 @@ export function canvas(t, items, tree, L) {
   if (!this.loaded) return quiet("Reading repositories…");
   if (!tree.length) return quiet("Nothing active right now.", null, ["Show all", () => { this.activeOnly = false; }]);
 
-  this.fitted = this.fitView(L);
-  this.bringIn(L);
-  const v = this.view ?? this.fitted, z = v.z, W = this.area.width, H = this.area.height;
+  this.fitted = this.fitView(base);
+  this.bringIn(base);
+  const v = this.view ?? this.fitted, z = v.z, W = this.area.width, H = this.area.height, L = (this.onMap = this.slid(base, v));
   const X = (x) => x * z + v.x, Y = (y) => y * z + v.y;
+  const drawnNodes = L.nodes.filter((n) => X(n.x + n.w) > -20 && X(n.x) < W + 20 && Y(n.y + n.h) > -20 && Y(n.y) < H + 20);
   const layer = (path, color) => div().absolute().left(0).top(0).w(W).h(H).child(window.paint_path(path, color));
   const els = [];
 
   // The backdrop that moves with the drawing: Settings' Background (lib PATTERNS) at its strength.
   const strength = dotsAlpha(shared("agent-graph.dots"));
   if (strength) {
-    const cards = L.nodes.map((n) => ({ x: X(n.x), y: Y(n.y), w: n.w * z, h: n.h * z }));
+    const cards = base.nodes.map((n) => ({ x: X(n.x), y: Y(n.y), w: n.w * z, h: n.h * z }));
     for (const l of backdrop(shared("agent-graph.pattern"), W, H, z, v.x, v.y, cards, Date.now(), !!this.drag?.moved).layers) {
       const [ox, oy] = l.off ?? [0, 0];
       els.push(div().absolute().left(ox).top(oy).w(W + 400).h(H + 400).child(window.paint_path(this.backdropPath(l), alpha(t.foreground, Math.min(1, strength * l.alpha)))));
@@ -162,23 +179,23 @@ export function canvas(t, items, tree, L) {
   }
   for (const st of [...STATUS].reverse()) if (paths.has(st)) els.push(layer(paths.get(st).build(), ink[st]));
 
-  for (const n of L.nodes) els.push(this.node(t, n, X(n.x), Y(n.y), z));
+  for (const n of drawnNodes) els.push(this.node(t, n, X(n.x), Y(n.y), z));
   // On a card with something under it: a chevron on its right edge; once folded, what it hides rides on its bottom
-  // edge (in the gap between rows, so folding never widens the graph). A history card is its own summary.
-  for (const n of L.nodes) if (n.data.foldable) {
+  // edge (in the gap between rows, so folding never widens the graph). A group's card says it all itself.
+  for (const n of drawnNodes) if (n.data.foldable && !n.data.group) {
     const x = X(n.x), y = Y(n.y), w = n.w * z;
     els.push(this.chevron(t, n.data, z).absolute().left(x + w - 9 * z).top(y + (n.h / 2 - 9) * z).size(18 * z).rounded_full().justify_center()
       .border(1).border_color(t.border).bg(t.surface));
-    if (n.data.folded && !n.data.group) els.push(h_flex().absolute().left(x + 12 * z).top(y + (n.h - 10) * z).w(w - 36 * z).justify_end()
+    if (n.data.folded) els.push(h_flex().absolute().left(x + 12 * z).top(y + (n.h - 10) * z).w(w - 36 * z).justify_end()
       .child(this.summaryChip(t, n.data, z)));
   }
-  // Zoom controls (pinch, ⌘/ctrl-scroll and - / = zoom too): − · the zoom (click: fit) · +.
+  // Zoom controls (pinch, ⌘/ctrl-scroll and - / = zoom too): −, the zoom (click: fit), +.
   const zb = (id, tip, label, onClick) => h_flex().id(id).h(24).px(8).items_center().justify_center().text_size(12).text_color(t.muted)
     .cursor_pointer().tooltip(tip).hover((s) => s.bg(t.hover).text_color(t.foreground))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { onClick(); cx.notify(); }).child(label);
   els.push(h_flex().absolute().right(12).bottom(12).rounded(7).border(1).border_color(t.border).bg(t.surface).overflow_hidden().shadow_sm()
     .child(zb("ag-zoom-out", "Zoom out (-)", "−", () => this.zoomAt(0.8, W / 2, H / 2)))
-    .child(zb("ag-zoom-fit", "Fit (F)", `${Math.round(z * 100)}%`, () => { this.view = null; }).min_w(52).border_l(1).border_r(1).border_color(t.border))
+    .child(zb("ag-zoom-fit", "Fit (0)", `${Math.round(z * 100)}%`, () => { this.view = null; }).min_w(52).border_l(1).border_r(1).border_color(t.border))
     .child(zb("ag-zoom-in", "Zoom in (=)", "+", () => this.zoomAt(1.25, W / 2, H / 2))));
   return el.children(els);
 }
@@ -192,7 +209,7 @@ export function card(t, n, x, y, z, tone) {
     .on_mouse_down("left", (e, cx) => {
       cx.stop_propagation();
       this.h.focus(); // the press stops here, so the root's focus never runs
-      this.drag = { node: n.id, x: e.position.x, y: e.position.y, o: this.offsets.get(n.id) ?? { x: 0, y: 0 }, moved: false, fitted: this.view == null };
+      this.drag = { node: n.id, x: e.position.x, y: e.position.y, o: this.offsets.get(n.id) ?? { x: 0, y: n.slid ?? 0 }, moved: false, fitted: this.view == null };
     });
 }
 
@@ -234,50 +251,35 @@ export function node(t, n, x, y, z) {
           .when(d.total.estimate, (el) => el.tooltip(`${total}: everything under it\n${ESTIMATE}`)).child(total)) : el; })
         .when(!!d.pr, (el) => el.child(this.chip(t, d, z))));
   }
-  if (d.history || d.group === "run") return this.historyCard(t, n, x, y, z);
-  if (d.shellCard) return this.shellsCard(t, n, x, y, z);
-  if (d.shell) return this.shellCard(t, n, x, y, z);
+  if (n.kind === "kid") return this.kidCard(t, n, x, y, z);
   const loud = d.status === "blocked", tone = loud ? t.blocked : d.status === "working" ? t.working : null; // working stands out too
-  const sel = this.sel === d.id, line = metricLine(d.m ?? d.total), tip = this.tip(d);
-  const sub = d.sub, warn = this.cardConflicts(d); // sub: an in-process sub-agent (lib subItems)
+  const sel = this.sel === d.id, tip = this.tip(d), warn = this.cardConflicts(d);
   const p = d.program;
   const icon = p?.icon ? (p.tint ? svg(p.icon).size(16 * z).flex_none().text_color(t.foreground) : image(p.icon).w(16 * z).h(16 * z).flex_none()) : null;
   return this.card(t, n, x, y, z, tone)
     .when(sel && !tone, (el) => el.bg(t.selected))
     .cursor_pointer()
     .hover((s) => s.bg(tone ? mix(t.background, tone, 0.14) : sel ? t.selected : t.raised).border_color(isFoc ? t.accent : tone ?? t.input).shadow_sm())
-    .on_click((_e, cx) => { if (this.drag?.moved) return; if (sub) this.sel = d.id; this.open(d, cx); cx.notify(); }) // a pan that started on the card isn't a click
+    .on_click((_e, cx) => { if (this.drag?.moved) return; this.sel = d.id; this.open(d, cx); cx.notify(); }) // a pan that started on the card isn't a click
     .when(!!tip, (el) => el.tooltip(tip))
     .map((el) => this.ring(t, el, n, z, isFoc))
     .child(h_flex().gap(8 * z).items_center()
       .when(!!icon, (el) => el.child(icon))
       .child(div().flex_1().min_w(0).truncate().text_size(13 * z).font_semibold().text_color(t.foreground).child(d.name))
-      .map((el) => this.branchTag(t, el, d, z, false)))
-    .child(h_flex().gap(6 * z).items_center()
-      .child(this.dot(t, d.status, 8 * z))
-      .child(sub // "Working · Run the tests" / "Finished 4m", and its edited files' count in the dim slot
-        ? div().flex_1().min_w(0).truncate().text_size(12 * z).text_color(t.muted).child(subState(sub, this.now))
-        : div().flex_none().text_size(12 * z).text_color(loud ? t.blocked : t.muted).when(loud, (el) => el.font_semibold())
-          .child(d.agent ? STATE_WORD[d.status] : d.kind))
-      .when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, z, false)))
-      .child(sub ? div().flex_none().text_size(11 * z).text_color(t.dim).child(sub.edited.length ? `✎ ${sub.edited.length}` : "")
-        : div().flex_1().min_w(0).truncate().text_right().text_size(11 * z).text_color(t.dim).child(d.tab ?? (d.parent ? "sub-agent" : "")))
-      .when(!!line, (el) => el.child(div().flex_none().text_size(11 * z).text_color(t.dim).child(line)))); // "⚒ 66 · ≈ $1.20": its own
+      .when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, z, false))))
+    .child(h_flex().h(20 * z).gap(6 * z).items_center().overflow_hidden()
+      .child(this.laneState(t, d, this.now, z)).child(div().flex_1()).child(this.laneSpent(t, d, z)));
 }
 
-// One card for every sub-agent an agent ran that has finished: "12 earlier sub-agents", their calls and cost. A click
-// (or Enter) opens it into their cards, newest first.
-export function historyCard(t, n, x, y, z) {
-  const d = n.data, sel = this.sel === d.id;
-  return this.card(t, n, x, y, z).cursor_pointer()
-    .when(sel, (el) => el.bg(t.selected))
-    .hover((s) => s.bg(sel ? t.selected : t.raised).border_color(t.input).shadow_sm())
-    .on_click((_e, cx) => { if (this.drag?.moved) return; this.sel = d.id; this.toggle(d); cx.notify(); })
-    .tooltip(this.tip(d))
-    .child(div().min_w(0).truncate().text_size(13 * z).font_semibold().text_color(t.muted).child(d.name))
-    .child(h_flex().gap(6 * z).items_center()
-      .child(this.dot(t, "idle", 8 * z))
-      .child(div().flex_1().min_w(0).truncate().text_size(12 * z).text_color(t.muted).child(metricLine(d.total) || "Finished")));
+// What an agent started: the same row as in Trails (kid.js), as a small card.
+export function kidCard(t, n, x, y, z) {
+  const d = n.data, on = this.dock?.id === d.id || this.sel === d.id, warn = this.cardConflicts(d), cost = kidCost(d);
+  return this.card(t, n, x, y, z).cursor_pointer().when(on, (el) => el.bg(t.selected))
+    .hover((s) => s.bg(on ? t.selected : t.raised).border_color(t.input)).tooltip(this.tip(d))
+    .on_click((_e, cx) => { if (this.drag?.moved) return; this.sel = d.id; this.open(d, cx); cx.notify(); }) // a pan that started on the card isn't a click
+    .child(h_flex().gap(8 * z).items_center().child(this.branchTag(t, kidName(t, d, z), d, z, false))
+      .when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, z, false)))
+      .child(kidStateEl(t, d, this.now, z)).when(!!cost, (el) => el.child(div().flex_none().text_size(12 * z).text_color(t.dim).child(cost))));
 }
 
 // ▾ open / ▸ folded, on a card with something under it (a fixed slot in the list, so rows line up).
@@ -289,7 +291,7 @@ export function chevron(t, d, z) {
     .child(d.folded ? "▸" : "▾");
 }
 
-// What a folded card hides: "3 agents · 5 sub-agents · ≈ $14". A click opens it.
+// What a folded card hides: "3 agents, 5 sub-agents, ≈ $14". A click opens it.
 export function summaryChip(t, d, z) {
   return h_flex().id(`sum-${d.id}`).min_w(0).h(20 * z).px(8 * z).items_center().rounded(6 * z).border(1).border_color(t.border)
     .bg(t.surface).text_size(11 * z).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
