@@ -11,7 +11,7 @@ import re
 import shlex
 import sys
 
-from sessions import codex_meta, codex_own, codex_rollout
+from sessions import codex_meta, codex_own, codex_rollout, codex_served, codex_server
 from transcripts import (
     bash_target, ms, RECENT, RUN_LABEL, STALE, _abs, Cache, Dirty, edited, Env, error, Harness, metrics, mtime_ms, _pend, read,
     subagent,
@@ -271,12 +271,15 @@ def codex_events(o: dict) -> list:
 
 def codex_session(a: dict, env: Env) -> str | None:
     """An ended Codex's remembered rollout (only one under ~/.codex/sessions), else the one rollout of its own (not a
-    sub-agent's) its process holds open; two of its own: None, never a guess."""
+    sub-agent's) its process, or for it Codex's background server, holds open; two that could be: None, never a guess."""
     if codex_rollout(a.get("session"), env.home):
         return a["session"]
     if not a.get("pid"):
         return None
     mains = codex_own(env.files(int(a["pid"])), env.home)
+    server = codex_server(env.home) if not mains and not a.get("shared") else None
+    if server:
+        mains = codex_served(env.files(server), env.home, a.get("cwd"), env.started(int(a["pid"])))
     return mains[0] if len(mains) == 1 else None
 
 
