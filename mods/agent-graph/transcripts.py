@@ -348,7 +348,7 @@ def subagent(sid, title, st, running, worktree, top, mtime, dirty, kind) -> dict
             "finishedAt": None if running else mtime, "startedAt": st["first"], "failed": st["n"]["failed"], **metrics(st, kind)}
 
 
-DIFF_LINES = 200  # an opened edit's lines
+DIFF_LINES = 120  # an opened edit's lines: the view says when there may be more
 DIFF_LINE = re.compile(r"^([ +-])\s*(\d+)[| ](.*)$")  # omp's and pi's own: "-18| old", "+4 new"
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 

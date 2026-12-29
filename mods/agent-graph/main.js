@@ -8,8 +8,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, exec, run, theme, props, closeOverlay, openOverlay, setShared, shared, home, layout, appHome, nextCommand } from "herdr";
 import { buildTree, layout as graphLayout, parseRevParse, prsByBranch, mrsAsPRs, cleanTitle, RANK, STATE_WORD, mix, sidebarCursor, openOnActive, filterCounts, activeNudge, graphTerminals,
   subItems, dotsAlpha, grainOpacity, backdrop, subState, harnessOf, subRequests, overlaps, conflictsOf, metered, fold, foldables, metricLine, costLabel, summary, refold, worktreeOwners, worktreeNote, GONE, detailRequest, historySince, trackSessions, endedItems, ctxDue, ctxRequests, BREATH, shellItems, writingShells } from "./lib.js";
-import { Detail } from "./detail.js";
-import { ShellDetail } from "./shell-detail.js";
+import { windowDetails } from "./details.js";
 import { holder } from "./keyboard.js";
 import { scan, contexts } from "./subagents.js";
 import { list } from "./list.js";
@@ -79,8 +78,7 @@ const GRAIN = 256; // grain.png's tile (logical px at zoom 1); how strong is Set
 
 export default class AgentGraph extends View {
   init(_props, cx) {
-    if (props()?.detail) { this.detail = new Detail(cx); return; } // a sub-agent's details (openDetail): its own view
-    if (props()?.shell) { this.detail = new ShellDetail(cx); return; } // a shell's window (openShell): its own view
+    if (props()?.detail || props()?.shell) { this.detail = windowDetails(cx); return; } // a sub-agent's or a script's window: its own view
     setShared("agent-graph.historyOffered", true); // Emergence settings shows Sub-agent history once this reads it
     this.sessions = shared("agent-graph.ended") ?? {}; // agents' sessions, so an ended one keeps its sub-agents (lib trackSessions)
     this.panel = props()?.panel === true;

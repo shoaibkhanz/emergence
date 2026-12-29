@@ -733,7 +733,7 @@ test("shellRequest: a shell row asks its agent's session for it by task id; only
   expect(shellRequest(row, [{ ...agent, harness: "pi" }], top)).toBe(null); // pi has no background shells
   expect(SHELLS).toEqual(["claude", "codex", "omp"]);
   expect([shellOutputHead(null, 0), shellOutputHead({ bytes: 2048, outputAt: 0 }, 60000), shellOutputHead({ more: true, bytes: 10, read: true, outputAt: 0 }, 120000)])
-    .toEqual(["Output", "Output · 2 KB · output 1m ago", "The last output its agent read · 10 B · read 2m ago"]); // Codex keeps no output file
+    .toEqual(["Output", "Output, 2 KB, written 1m ago", "The last output its agent read, 10 B, read 2m ago"]); // Codex keeps no output file
   expect(shellRequest({ id: "t1", owner: "t1" }, [agent], top)).toBe(null); // not a shell
 });
 

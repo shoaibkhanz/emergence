@@ -409,7 +409,7 @@ export function shellRequest(card, items, top) {
 // Its window's output heading. read: the output is what its agent last read of it (Codex keeps no output file).
 export const shellSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.floor(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 export const shellOutputHead = (d, now) => !d ? "Output"
-  : `${d.read ? "The last output its agent read" : d.more ? "Its last lines" : "Output"} · ${shellSize(d.bytes)}${d.outputAt != null ? ` · ${d.read ? "read" : "output"} ${ago(d.outputAt, now)} ago` : ""}`;
+  : `${d.read ? "The last output its agent read" : d.more ? "Its last lines" : "Output"}, ${shellSize(d.bytes)}${d.outputAt != null ? `, ${d.read ? "read" : "written"} ${ago(d.outputAt, now)} ago` : ""}`;
 
 // "45s", "6m 26s", "1h 13m".
 export function took(ms) {
