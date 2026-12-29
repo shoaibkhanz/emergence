@@ -71,10 +71,16 @@ test("the scripts' group breathes while any in it writes", async () => {
 test("a wait is dotted, work is solid, and only what was seen: the transcript's stretches before that", async () => {
   const now = Date.now(), shared = { "agent-graph.trail": { t1: [["working", now - 30 * MIN], ["blocked", now - 12 * MIN]] } };
   const p = await openPanel([agent("t1", { status: "blocked", since: now - 12 * MIN, active: [[now - 50 * MIN, now - 45 * MIN]] })], { shared });
-  const row = drawn(p.view.root, "tr-t1")[0], dotted = inside(row).filter((x) => x.calls[0][0] === "paint_path");
-  expect(dotted.length).toBe(1);
-  const solid = inside(row).filter((x) => last(x, "h") === 4 && last(x, "rounded") === 2);
-  expect(solid.length).toBe(2);
+  const row = drawn(p.view.root, "tr-t1")[0], painted = (kind) => inside(row).filter((x) => x.calls[0][0] === "paint_path" && x.calls[0][1][kind]);
+  expect([painted("stroke").length, painted("fill").length]).toEqual([1, 2]);
+});
+
+test("a light surges along the line of an agent that works, and nothing moves on one that waits", async () => {
+  const now = Date.now();
+  for (const [status, surges] of [["working", true], ["blocked", false]]) {
+    const p = await openPanel([agent("t1", { status, since: now - 12 * MIN })], { shared: { "agent-graph.trail": { t1: [[status, now - 12 * MIN]] } }, width: 1200 });
+    expect(inside(drawn(p.view.root, "tr-t1")[0]).some((x) => x.calls.some(([k, prop]) => k === "loop" && prop === "width"))).toBe(surges);
+  }
 });
 
 test("its changes of state are noted while the panel is hidden, and nothing is written when nothing changed", async () => {
@@ -149,7 +155,7 @@ test("keys: ↑↓ keep the row in view, ← in an open group folds it, F opens 
 });
 
 test("the hours: kept, and a bar outside them isn't drawn", async () => {
-  const p = await openPanel([agent("t1", { subagents: [done(100)] })], { width: 1200 }), bars = () => inside(drawn(p.view.root, "tr-t1#s100")[0]).filter((x) => last(x, "h") === 4).length;
+  const p = await openPanel([agent("t1", { subagents: [done(100)] })], { width: 1200 }), bars = () => inside(drawn(p.view.root, "tr-t1#s100")[0]).filter((x) => x.calls[0][0] === "paint_path" || last(x, "size") === 2.5).length;
   expect(bars()).toBe(0);
   p.click("ag-range-3");
   expect([bars(), p.store.range]).toEqual([1, "3"]);
@@ -204,8 +210,8 @@ test("an agent another agent started: its harness, since when, its context, and 
     p.draw();
     const row = drawn(p.view.root, "tr-t2")[0], says = [row, ...inside(row)].flatMap((x) => x.calls.filter(([k, a]) => k === "child" && typeof a === "string").map(([, a]) => a));
     for (const words of ["Fix the tax", "Needs you 3m", "50%"]) expect(says).toContain(words);
-    expect(last(row, "border_color")).toBe("#abcdef");
-    expect(last(drawn(p.view.root, "tr-t1")[0], "border_color")).not.toBe("#abcdef");
+    expect(last(row, "border_color")).toBe("#abcdef8c");
+    expect(last(drawn(p.view.root, "tr-t1")[0], "border_color")).not.toContain("#abcdef");
     expect(inside(row).some((x) => x.calls.some(([k]) => k === "dash_array") || x.calls[0][0] === "paint_path")).toBe(true); // its wait is on its line
   }
 });

@@ -4,9 +4,9 @@
 // It scrolls by itself (this.scrollY), as the Map pans: only the rows on screen are drawn, however many there are, and
 // an agent's name can stay at the top while its rows go by, which Herdr's own scrolling can't do.
 
-import { div, svg, image, PathBuilder } from "gpui-kit";
+import { Background, div, svg, image, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { ago, ctxFigure, calls, costLabel, summary, STATE_WORD } from "./lib.js";
+import { ago, ctxFigure, calls, costLabel, mix, summary, STATE_WORD } from "./lib.js";
 import { stretches, ticks, pack } from "./history.js";
 import { AXIS, GAP, columns, rowsIn, stickTo, scrollFor, isAgent } from "./trails-lib.js";
 import { spanOf } from "./rows.js";
@@ -18,7 +18,7 @@ import { ESTIMATE } from "./facts.js";
 const HOUR = 3_600_000;
 const SIGN = 20; // a fold's or a script's sign before its name: a row without one starts where their names do
 const IN = 9; // an agent's row: its place in the panel and its outline, which its line is measured from
-const nowLine = (t, x, top, h) => div().absolute().left(x - 1).top(top).w(1).h(h).bg(alpha(t.accent, 0.35));
+const nowLine = (t, x, top, h) => div().absolute().left(x - 1).top(top).w(1).h(h).bg(mix(t.background, t.accent, 0.35)); // opaque: its pieces overlap, or zoom leaves gaps between them
 
 export function trails(t, P) {
   const { width: W, height: H } = this.area, now = this.now, c = columns(W), view = Math.max(0, H - AXIS), Z = this.Z;
@@ -61,7 +61,16 @@ export function scrollThumb(t, height, view) {
     .child(div().absolute().right(1).top(0).w(4).h(h).rounded(2).bg(t.input));
 }
 
-const bar = (left, top, w, h, color) => div().absolute().left(left).top(top).w(Math.max(3, w)).h(h).rounded(h / 2).bg(color);
+// Hairlines, lit by time: faint where they began and full at now, so the eye runs along them to what's happening.
+const HERE = 0.55, SPECK = 2.5, SURGE = 110; // a run too short to be a line is a small dot; the light that surges up to now, at its longest
+const fades = new Map(), fade = (c, from, to) => { const k = `${c}${from}|${to}`; return fades.get(k) ?? fades.set(k, Background.linear_gradient(90, alpha(c, from), alpha(c, to))).get(k); };
+const lit = (axis, x) => Math.round((0.35 + 0.65 * Math.max(0, Math.min(1, (x - axis.x0) / axis.len)) ** 2) * 20) / 20; // twentieths: few gradients, each made once
+const streak = (paint) => window.paint_path(PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build(), paint).absolute().h(1);
+/** One run from x to x + w (the panel's own x), drawn in a row that starts `off` in. */
+const bar = (axis, off, x, w, mid, color) => {
+  if (w > SPECK) return streak(fade(color, lit(axis, x), lit(axis, x + w))).left(x - off).top(mid - 0.5).w(w);
+  return div().absolute().left(x - off).top(mid - SPECK / 2).size(SPECK).rounded(SPECK / 2).bg(alpha(color, lit(axis, x)));
+};
 
 // Which harness an agent runs in.
 const markOf = (t, { program: p }, size) => (!p?.icon ? null : p.tint ? svg(p.icon).size(size).flex_none().text_color(t.foreground) : image(p.icon).w(size).h(size).flex_none());
@@ -74,7 +83,7 @@ export function agentRow(t, { d, h, depth }, top, axis) {
   const name = h_flex().flex_1().min_w(0).gap(6).items_center().when(!!mark, (el) => el.child(mark))
     .child(div().min_w(0).truncate().text_size(12).text_color(t.foreground).child(d.name)).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
   const state = this.laneState(t, d, axis.now), spent = this.laneSpent(t, d);
-  const el = div().id(`tr-${d.id}`).absolute().left(8).top(top).w(W - 16).h(h).rounded(7).border_1().border_color(d.here ? t.accent : alpha(t.border, 0)).cursor_pointer()
+  const el = div().id(`tr-${d.id}`).absolute().left(8).top(top).w(W - 16).h(h).rounded(7).border_1().border_color(alpha(d.here ? t.accent : t.border, d.here ? HERE : 0)).cursor_pointer()
     .when(this.sel === d.id, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).tooltip(this.tip(d))
     .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
     .on_click((_e, cx) => { this.sel = d.id; this.open(d, cx); cx.notify(); })
@@ -91,13 +100,13 @@ export function kidRow(t, row, top, axis) {
   const { narrow, W } = axis, sel = this.sel === d.id, open = this.dock?.id === d.id, warn = this.cardConflicts(d), cost = kidCost(d), left = 28 + (d.group || d.shell ? 0 : SIGN) + depth * 14, mid = narrow ? 27 : 12;
   const jobs = (d.group ? d.inside : [d]).map((k) => ({ k, ...spanOf(k, axis.now) })).filter((j) => j.to != null && j.to > axis.from);
   const lines = d.group ? pack(jobs) : jobs.map((j) => [j, 0]);
-  const [first, step, thick] = !d.group ? [mid, 0, narrow ? 3 : 4] : narrow ? [23, 3, 2] : [5, 5, 3];
+  const [first, step] = !d.group ? [mid + 2, 0] : narrow ? [24, 3] : [6.5, 5];
   const doing = d.sub?.running && d.sub.action, room = jobs[0] ? axis.x(jobs[0].from) - axis.x0 - 10 : 0; // what it's doing now, in the empty part of its line
   const el = div().id(`tr-${d.id}`).absolute().left(8).top(top).w(W - 16).h(h).rounded(7).cursor_pointer()
     .when(open || sel, (el) => el.bg(open ? t.selected : t.hover)).hover((s) => s.bg(open ? t.selected : t.hover)).tooltip(this.tip(d))
     .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
     .on_click((_e, cx) => { this.sel = d.id; this.open(d, cx); cx.notify(); })
-    .children(lines.map(([j, line]) => bar(axis.x(j.from) - 8, first + line * step, axis.x(j.to) - axis.x(j.from), thick, toneOf(t, j.k))));
+    .children(lines.map(([j, line]) => bar(axis, 8, axis.x(j.from), axis.x(j.to) - axis.x(j.from), first + line * step, toneOf(t, j.k))));
   const name = this.branchTag(t, kidName(t, d), d, 1).when(warn.length > 0, (el) => el.child(this.warn(t, `w-${d.id}`, warn, 1, false)));
   const state = kidStateEl(t, d, axis.now), price = cost ? [div().min_w(0).truncate().text_size(12).text_color(t.dim).child(cost)] : [];
   if (narrow) return el.child(h_flex().absolute().left(left).top(0).w(W - 16 - left - 12).h(22).gap(8).items_center().child(name).child(state).children(W < 420 ? [] : price));
@@ -122,10 +131,10 @@ export function laneHead(t, lane, top, axis) {
   const state = this.laneState(t, a, now), spent = this.laneSpent(t, a);
   const more = h_flex().h(20).gap(8).items_center().overflow_hidden().text_size(12).text_color(t.dim).children(this.laneMore(t, lane));
   const el = div().id(`tr-${a.id}`).absolute().left(8).top(top).w(wide).h(lane.h).rounded(7).bg(this.sel === a.id ? t.selected : t.background).border_1()
-    .border_color(a.here ? t.accent : this.sel === a.id ? t.selected : t.background).when(!a.ended || a.foldable, (el) => el.cursor_pointer().hover((s) => s.bg(this.sel === a.id ? t.selected : t.hover))).tooltip(this.laneTip(lane))
+    .border_color(alpha(a.here ? t.accent : t.border, a.here ? HERE : 0)).when(!a.ended || a.foldable, (el) => el.cursor_pointer().hover((s) => s.bg(this.sel === a.id ? t.selected : t.hover))).tooltip(this.laneTip(lane))
     .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.h.focus(); this.inDock = false; })
     .on_click((_e, cx) => { this.sel = a.id; this.open(a, cx); cx.notify(); })
-    .when(!narrow, (el) => el.child(nowLine(t, axis.x1 - IN, -1, lane.h)))
+    .when(!narrow, (el) => el.child(a.here ? nowLine(t, axis.x1 - IN, 0, lane.h - 2) : nowLine(t, axis.x1 - IN, -3, lane.h + 4)))
     .children(this.laneLine(t, a, known, scan?.startedAt, live, axis, line));
   if (narrow) return el.child(v_flex().absolute().left(4).top(4).w(wide - 12)
     .child(name).child(h_flex().w_full().pl(L).gap(8).items_center().child(state).child(div().flex_1()).child(spent)) // the name has its own line
@@ -141,14 +150,19 @@ export function laneLine(t, a, known, began, live, axis, y) {
   for (const [from, to, what] of known) {
     if (to <= axis.from) continue;
     const x = at(from), w = Math.max(3, at(to) - x);
-    out.push(what === "work" ? bar(x, y - 2, w, 4, ink)
-      : div().absolute().left(x).top(y - 2).w(w).h(4).child(window.paint_path(PathBuilder.stroke(3).dash_array([3, 4]).move_to(0, 2).line_to(w, 2).build(), t.blocked)));
+    out.push(what === "work" ? bar(axis, IN, x + IN, w, y, ink)
+      : div().absolute().left(x).top(y - 2).w(w).h(4).child(window.paint_path(PathBuilder.stroke(1).dash_array([1.5, 4]).move_to(0, 2).line_to(w, 2).build(), fade(t.blocked, lit(axis, x + IN), lit(axis, x + IN + w)))));
   }
   const dot = (x, size) => div().absolute().left(x - size / 2).top(y - size / 2).size(size).rounded(size / 2);
-  if (began != null && began > axis.from) out.push(dot(at(began), 9).bg(t.background).border(2).border_color(t.foreground));
-  if (a.status === "blocked") out.push(dot(at(axis.now), 13).bg(t.foreground).border(3).border_color(t.blocked));
-  else if (a.status === "working") out.push(dot(at(axis.now), 17).bg(alpha(ink, 0.25)), dot(at(axis.now), 9).bg(ink));
-  else if (end && end[1] > axis.from) out.push(dot(at(end[1]), 9).bg(ink));
+  if (began != null && began > axis.from) out.push(dot(at(began), 5).bg(t.background).border(1).border_color(t.muted));
+  if (a.status === "blocked") out.push(dot(at(axis.now), 9).bg(t.background).border(1).border_color(t.blocked), dot(at(axis.now), SPECK).bg(t.blocked));
+  else if (a.status === "working") {
+    const run = end?.[2] === "work" ? Math.min(SURGE, at(end[1]) - at(end[0])) : 0;
+    if (run > 24) out.push(div().absolute().right(axis.W - 16 - 2 - at(axis.now)).top(y - 0.5).h(1).w(run).overflow_hidden().loop("width", { from: run * 0.15, to: run, period: 2600 })
+      .child(streak(fade(t.foreground, 0, 1)).left(0).top(0).w_full()));
+    out.push(dot(at(axis.now), 9).bg(alpha(ink, 0.18)), dot(at(axis.now), 3).bg(t.foreground));
+  }
+  else if (end && end[1] > axis.from) out.push(dot(at(end[1]), 3).bg(ink));
   return out;
 }
 
@@ -167,7 +181,7 @@ export function laneSpent(t, a, z = 1) {
   const ink = fig && ({ warn: t.working, near: t.working, crit: t.blocked }[fig.level] ?? t.muted);
   return h_flex().h(18 * z).flex_none().gap(7 * z).items_center().text_size(12 * z).text_color(t.dim).when(!!cost, (el) => el.child(div().flex_none().child(cost)))
     .when(!!fig, (el) => el.child(h_flex().id(`ctx-${a.id}`).flex_none().gap(5 * z).items_center()
-      .child(div().w(20 * z).h(5 * z).rounded(2 * z).overflow_hidden().bg(t.input).child(div().h(5 * z).w(Math.min(20, Math.max(1, (parseFloat(fig.short) / 100) * 20 || 0)) * z).bg(ink)))
+      .child(div().w(20 * z).h(2 * z).rounded(z).overflow_hidden().bg(t.input).child(div().h(2 * z).w(Math.min(20, Math.max(1, (parseFloat(fig.short) / 100) * 20 || 0)) * z).bg(ink)))
       .child(div().text_color(fig.level === "ok" ? t.dim : ink).child(fig.short))));
 }
 

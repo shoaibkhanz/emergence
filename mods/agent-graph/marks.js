@@ -7,7 +7,7 @@ import { BREATH } from "./lib.js";
 export const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 export const glyph = (name, size = 14) => svg(`mods/pr-review/${name}.svg`).size(size).flex_none();
 
-export const ring = (t, z = 1) => div().size(9 * z).flex_none().rounded(5 * z).border(2 * z).border_color(t.working).loop("opacity", BREATH);
+export const ring = (t, z = 1) => div().size(9 * z).flex_none().rounded(5 * z).border(z).border_color(t.working).loop("opacity", BREATH);
 export const tick = (t, z = 1) => glyph("check", 13 * z).text_color(t.done);
 export const hollow = (t, z = 1) => div().size(8 * z).flex_none().rounded(4 * z).border(z).border_color(t.dim);
 export const needsYou = (t, text, z = 1) => h_flex().h(20 * z).flex_none().items_center().text_size(12 * z).font_medium().text_color(t.blocked).child(text);
