@@ -700,15 +700,16 @@ def session_of(k, parents):
 
 def sessions(cache):
     """({(harness, id): record}, {a sub-agent's (harness, id): its session's, or None}), each session once: forks copy
-    Claude sub-agent transcripts verbatim into the new session's folder, and the fullest copy is kept."""
+    Claude sub-agent transcripts verbatim into the new session's folder, and the fullest copy is kept. Of two as full,
+    the one read by this version: a moved project's old path keeps a record from before commit logs (load_cache's "st")."""
     best = {}
     for key, e in cache.items():
         for r in e["r"]:
-            k = (r["h"], r["id"])
-            if r["start"] is not None and (r["req"] or r["tok"]) and (k not in best or r["req"] > best[k][0]["req"]):
-                best[k] = (r, key)
-    parents = {k: parent_of(key, r, cache, best) for k, (r, key) in best.items() if r["sub"]}
-    return {k: r for k, (r, _) in best.items()}, {k: session_of(k, parents) for k in parents}
+            k, rank = (r["h"], r["id"]), (r["req"], e.get("st") is not None)
+            if r["start"] is not None and (r["req"] or r["tok"]) and (k not in best or rank > best[k][2]):
+                best[k] = (r, key, rank)
+    parents = {k: parent_of(key, r, cache, best) for k, (r, key, _) in best.items() if r["sub"]}
+    return {k: r for k, (r, _, _) in best.items()}, {k: session_of(k, parents) for k in parents}
 
 
 def known_sum(values):
