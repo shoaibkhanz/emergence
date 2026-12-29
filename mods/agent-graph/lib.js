@@ -403,7 +403,7 @@ export function detailRequest(card, items, top, scan = {}) {
 export const SHELLS = ["claude", "codex", "omp"]; // harnesses with background shells: Claude's Bash calls, omp's services, Codex's exec sessions (pi has none)
 export function shellRequest(card, items, top) {
   const o = card?.shell && items.find((i) => i.id === card.owner);
-  return o && !o.machine && SHELLS.includes(o.harness) && o.pid ? { pid: o.pid, harness: o.harness, top: top(o), task: card.shell.id } : null;
+  return o && !o.machine && SHELLS.includes(o.harness) && o.pid ? { pid: o.pid, harness: o.harness, top: top(o), cwd: o.cwd ?? null, task: card.shell.id } : null;
 }
 
 // Its window's output heading. read: the output is what its agent last read of it (Codex keeps no output file).

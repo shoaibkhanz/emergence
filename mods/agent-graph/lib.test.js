@@ -724,12 +724,12 @@ test("ctxRequests: each local agent the scan found a session for, by that sessio
 
 test("shellRequest: a shell row asks its agent's session for it by task id; only a local agent that's running, of a harness with shells", () => {
   const row = { id: "t1#~shells#b1", owner: "t1", shell: { id: "b1" } }, top = () => "/repo";
-  const agent = { id: "t1", pid: 42, harness: "claude", machine: null, top: null };
-  expect(shellRequest(row, [agent], top)).toEqual({ pid: 42, harness: "claude", top: "/repo", task: "b1" });
+  const agent = { id: "t1", pid: 42, harness: "claude", machine: null, top: null, cwd: "/repo/a" };
+  expect(shellRequest(row, [agent], top)).toEqual({ pid: 42, harness: "claude", top: "/repo", cwd: "/repo/a", task: "b1" });
   expect(shellRequest(row, [{ ...agent, machine: "box" }], top)).toBe(null); // another machine's: not read from here
   expect(shellRequest(row, [{ ...agent, pid: null }], top)).toBe(null); // ended: its shells went with it
-  expect(shellRequest(row, [{ ...agent, harness: "omp" }], top)).toEqual({ pid: 42, harness: "omp", top: "/repo", task: "b1" }); // its services
-  expect(shellRequest(row, [{ ...agent, harness: "codex" }], top)).toEqual({ pid: 42, harness: "codex", top: "/repo", task: "b1" });
+  expect(shellRequest(row, [{ ...agent, harness: "omp" }], top)).toEqual({ pid: 42, harness: "omp", top: "/repo", cwd: "/repo/a", task: "b1" }); // its services
+  expect(shellRequest(row, [{ ...agent, harness: "codex" }], top)).toEqual({ pid: 42, harness: "codex", top: "/repo", cwd: "/repo/a", task: "b1" });
   expect(shellRequest(row, [{ ...agent, harness: "pi" }], top)).toBe(null); // pi has no background shells
   expect(SHELLS).toEqual(["claude", "codex", "omp"]);
   expect([shellOutputHead(null, 0), shellOutputHead({ bytes: 2048, outputAt: 0 }, 60000), shellOutputHead({ more: true, bytes: 10, read: true, outputAt: 0 }, 120000)])

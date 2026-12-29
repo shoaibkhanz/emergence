@@ -314,8 +314,9 @@ class CodexTest(unittest.TestCase):
         side.handle("locate", {"harness": "codex", "pid": 1, "cwd": "/w"}, env(self.home, files=lambda pids: asked.extend(pids) or [], procs=lambda pid: tree))
         self.assertEqual(asked, list(range(1, len(own) + 1)))
 
-    def served(self, *sessions, cwd="/w"):
-        """Codex 0.180 and later: one background server holds every session open. sessions: (id, folder, minute begun, the one it's forked from)."""
+    def served(self, *sessions, cwd="/w", others=(), there="/w"):
+        """Codex 0.180 and later: one background server holds every session open. sessions: (id, folder, minute begun, the one it's forked from).
+        others: Codex in other terminals, in the folder `there`."""
         d = os.path.join(self.home, ".codex", "app-server-daemon")
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "daemon.pid"), "w") as f:
@@ -326,22 +327,35 @@ class CodexTest(unittest.TestCase):
             with open(held[-1], "w") as f:
                 f.write(json.dumps({"type": "session_meta", "payload": {"id": tid, "cwd": folder, "source": "vscode", "timestamp": f"2026-12-12T19:{minute}:00.000Z", **({"forked_from_id": of[0]} if of else {})}}) + "\n")
         began = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(calendar.timegm((2026, 12, 12, 19, 41, 0))))
-        e = env(self.home, files=lambda pids: held if pids == [900] else [], procs=lambda pid: self.tree,
+        e = env(self.home, files=lambda pids: held if pids == [900] else [there] if pids == [700] else [],
+                procs=lambda pid: [*self.tree, *others] if pid == 1 else self.tree,
                 run=lambda argv: (0, began + "\n") if "lstart=" in argv and argv[-1] == "200" else (1, ""))
         return side.handle("locate", {"harness": "codex", "pid": 100, "cwd": cwd}, e)
 
     def test_locate_in_the_background_server(self):
-        r = self.served(("ended", "/w", 30), ("elsewhere", "/x", 42), ("mine", "/w", 42))  # one closed stays held open
-        self.assertEqual((r["session"]["id"], r["confidence"]), ("mine", "exact"))
-        r = self.served(("mine", "/w", 42), ("side", "/w", 45, "mine"))  # its side chat is a fork of it
-        self.assertEqual((r["session"]["id"], r["confidence"]), ("mine", "exact"))
-        r = self.served(("mine", "/w", 45, "ended"), ("ended", "/w", 30))  # `codex fork` of an older one
-        self.assertEqual((r["session"]["id"], r["confidence"]), ("mine", "exact"))
-        r = self.served(("mine", "/w", 42), ("newer", "/w", 45))  # /new, or a second Codex here: the newest, said to be a guess
-        self.assertEqual((r["session"]["id"], r["confidence"]), ("newer", "guess"))
-        self.tree[1].args.extend(["resume", "ended"])
-        r = self.served(("ended", "/w", 30), ("mine", "/w", 42))  # named by its own command
-        self.assertEqual((r["session"]["id"], r["confidence"]), ("ended", "exact"))
+        got = lambda *a, **kw: (lambda r: (r["session"]["id"], r["confidence"]))(self.served(*a, **kw))
+        self.assertEqual(got(("ended", "/w", 30), ("elsewhere", "/x", 42), ("mine", "/w", 42)), ("mine", "exact"))  # one closed stays held open
+        self.assertEqual(got(("mine", "/w", 42), ("side", "/w", 45, "mine"), ("side2", "/w", 45, "gone")), ("mine", "exact"))  # side chats are forks
+        self.assertEqual(got(("mine", "/w", 42), ("newer", "/w", 45)), ("newer", "guess"))  # /new, or an ended one: can't tell
+
+    def test_locate_beside_another_codex_of_its_folder(self):
+        other = side.Proc(700, ["codex"], "ttys009")
+        self.assertEqual(self.served(("its", "/w", 42), others=[other])["confidence"], "guess")  # this pane may have none yet
+        self.assertEqual(self.served(("its", "/w", 42), others=[side.Proc(700, ["codex", "fork", "its"], "ttys009")])["confidence"], "exact")
+        self.assertEqual(self.served(("its", "/w", 42), others=[other], there="/x")["confidence"], "exact")
+
+    def test_locate_by_the_command_that_started_it(self):
+        got = lambda *a, **kw: (lambda r: (r["session"]["id"], r["confidence"]))(self.served(*a, **kw))
+        plain = self.tree[1].args[:]
+        self.tree[1].args[:] = [*plain, "resume", "old"]
+        self.assertEqual(got(("old", "/w", 30), ("side", "/w", 45, "old")), ("old", "exact"))
+        self.assertEqual(got(("old", "/w", 30), ("new", "/w", 45)), ("new", "guess"))  # /new in it since
+        self.tree[1].args[:] = [*plain, "fork", "--sandbox", "read-only", "old"]  # a side chat's own pane
+        self.assertEqual(got(("old", "/w", 30), ("copy", "/w", 42, "old"), ("other", "/w", 42)), ("copy", "exact"))
+
+    def test_locate_survives_a_malformed_session(self):
+        r = self.served((["x"], "/w", 42), ("nul", "/w\0", 42), ("mine", "/w", 42))
+        self.assertEqual(r["session"]["id"], "mine")
 
     def test_locate_nothing_of_this_panes_in_the_server(self):
         self.assertEqual(self.served(("ended", "/w", 30), ("elsewhere", "/x", 42))["error"]["code"], "not-found")
