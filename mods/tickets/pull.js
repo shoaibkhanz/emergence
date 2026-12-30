@@ -82,12 +82,12 @@ export async function openPull(t, f, words) {
   return addEvent(t.id, { type: "proposed", url: api.prUrl(info, n), head: t.head });
 }
 
-/** How its pull request is now: { state: "OPEN" | "MERGED" | "CLOSED", into (the branch it goes into), all (merged: with all of the ticket's work), checks, conflicts }. */
+/** How its pull request is now: { state: "OPEN" | "MERGED" | "CLOSED", into (the branch it goes into), all (merged: with all of the ticket's work), newest (its head is the ticket's), checks, conflicts }. */
 export async function askPull(t, f) {
   const { api, id, info, n, ref } = await forgeOf(t), [pr, health] = await Promise.all([api.viewPR(id, info, n), api.prHealth(id, info, n)]), head = pr.headRefOid, merged = pr.state === "MERGED";
   // Its server may have added a commit to it (the latest main), which isn't here yet.
   if (merged && head !== t.head) await git(t.repo, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", f.server.remote, ref], SAFE, { timeout: LONG });
-  return { state: pr.state, into: pr.baseRefName, all: merged && (head === t.head || await holds(t.repo, t.head, head)), checks: health.oid === t.head ? health.checks : null, conflicts: health.conflicts };
+  return { state: pr.state, into: pr.baseRefName, all: merged && (head === t.head || await holds(t.repo, t.head, head)), newest: head === t.head, checks: health.oid === t.head ? health.checks : null, conflicts: health.conflicts };
 }
 /** It went in there, all of it, into the branch it was for. */
 export const wentIn = (there, f) => there?.state === "MERGED" && there.all && there.into === f.server.base;
@@ -113,6 +113,8 @@ export async function whereNow(t) {
   const f = await standing(t);
   if (f.there && t.stage === "merge") { await addEvent(t.id, { type: "merged", commit: f.tip }); return { ...f, pull: null }; }
   const there = t.pull && f.server ? await askNow(t, f) : null;
+  // Sent, but not written down: the board was closed meanwhile, or somebody pushed it by hand.
+  if (there?.state === "OPEN" && there.newest && t.pushed !== t.head && t.stage === "merge") await addEvent(t.id, { type: "proposed", url: t.pull, head: t.head });
   if (wentIn(there, f) && t.stage === "merge") await addEvent(t.id, { type: "merged", commit: t.head, there: true });
   return { ...f, pull: there };
 }

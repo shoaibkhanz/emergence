@@ -131,3 +131,12 @@ test("a server that doesn't know yet whether it conflicts is asked again soon, a
   await ask({ state: "CLOSED", unsure: true }); wait(11_000); const { at } = kept["tickets.pulls"].T1; await whereNow(t); expect(kept["tickets.pulls"].T1.at).toBe(at); // one that's closed never knows: not asked again and again
   stand.herdr = was;
 });
+
+test("sent, but the board closed before that was written down: it's noticed, not asked for again", async () => {
+  const { whereNow } = await import("./pull.js"), was = stand.herdr, kept = {}; stand.herdr = { ...was, shared: (k) => kept[k], setShared: (k, v) => { kept[k] = v; } };
+  const t = await open(await approved()), lost = { ...t, pushed: "before" }, count = async () => (await readTicket("T1")).events.filter((e) => e.type === "proposed").length;
+  await whereNow(t); expect(await count()).toBe(1);
+  await whereNow(lost); expect([await count(), (await readTicket("T1")).pushed]).toEqual([2, t.head]);
+  prs[0].oid = "other"; kept["tickets.pulls"] = {}; await whereNow(lost); expect(await count()).toBe(2); // it has something else
+  stand.herdr = was;
+});
