@@ -83,7 +83,7 @@ test("open: its checks there are told; a conflict goes back to the agent with th
   t = await pass(2, commit(place, "b.txt", "newer\n")); expect(await says(t, await askPull(t, await standing(t)))).toMatchObject({ act: "send" }); t = await open(t); expect([there("ticket/t1"), t.pull, posts.length]).toEqual([t.head, "https://github.example/acme/api/pull/41", 1]);
 });
 test("merged there, the ticket is done by itself; not when newer work hadn't been sent. Closed there, you can open another", async () => {
-  let t = await open(await approved()); const look = async () => { const view = { ...approvedFoot, asked: {}, tickets: [await readTicket("T1")] }; return (await view.stand()).T1; };
+  let t = await open(await approved()); const { kept } = sharing(), look = async () => { const x = await readTicket("T1"); kept["tickets.pulls"] = {}; await askAbout(x); return { ...approvedFoot, tickets: [x] }.stand().then((f) => f.T1); };
   prs[0].state = "CLOSED"; expect(await says(t, (await look()).pull)).toMatchObject({ act: "open", label: "Open another…" }); prs[0].state = "MERGED";
   await add({ type: "back", n: null, text: "One more" }); t = await pass(2, commit(place, "b.txt", "newer\n")); prs[0].oid = git(place, "rev-parse", "HEAD^"); git(server, "update-ref", "refs/pull/41/head", prs[0].oid); expect(await says(t, (await look()).pull)).toMatchObject({ act: "open", why: "Pull request 41 was merged without the newest work" }); expect((await readTicket("T1")).merged).toBe(null);
   t = await open(t); expect(t.pull).toContain("/pull/42"); prs[1].state = "MERGED"; await look(); expect((await readTicket("T1")).merged).toMatchObject({ there: true });
@@ -101,7 +101,7 @@ test("a place that isn't where its pull requests go: nothing is sent, on another
 });
 test("merged there with a commit its server added on top: it's done", async () => {
   await open(await approved()); git(repo, "fetch", "-q", "origin", "ticket/t1"); git(repo, "worktree", "add", "-q", "--detach", join(root, "o"), "FETCH_HEAD"); commit(join(root, "o"), "main.txt", "x"); git(join(root, "o"), "push", "-q", "origin", "HEAD:refs/pull/41/head"); prs[0].oid = git(join(root, "o"), "rev-parse", "HEAD"); prs[0].state = "MERGED";
-  const view = { ...approvedFoot, asked: {}, tickets: [await readTicket("T1")] }; await view.stand(); expect((await readTicket("T1")).merged).toMatchObject({ there: true });
+  sharing(); await askAbout(await readTicket("T1")); expect((await readTicket("T1")).merged).toMatchObject({ there: true });
 });
 test("what went wrong is said: ssh turned you down, or the server did", async () => {
   const t = await approved(), f = await standing(t); writeFileSync(join(server, "hooks/pre-receive"), "#!/bin/sh\necho 'Push cannot contain secrets: b.txt:1' >&2\nexit 1\n", { mode: 0o755 }); await expect(open(t)).rejects.toThrow("secrets: b.txt:1");
@@ -115,46 +115,46 @@ test("a pull request whose checks failed there waits for you, with the board clo
   const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(10); }, worker = Object.assign(Object.create(Worker.prototype), { asked: {}, busy: new Set(["T1"]), quiet: {} });
   expect(says()).toEqual([]); await worker.look(); await until(() => pullSaid(t)); await worker.look();
   expect([says(), kept["tickets.yours"]]).toEqual([["Fix its pull request: its checks failed"], 1]);
-  const { whereNow } = await import("./pull.js"), before = asks; await whereNow(t); expect(asks).toBe(before);
-  down = true; at(61_000); expect((await whereNow(t)).pull.error).toBeTruthy(); expect(asks).toBeGreaterThan(before); expect(says()).toEqual(["Fix its pull request: its checks failed"]);
+  const { askAbout, whereNow } = await import("./pull.js"), before = asks; await askAbout(t); expect(asks).toBe(before);
+  down = true; at(61_000); await askAbout(t); expect((await whereNow(t)).pull.error).toBeTruthy(); expect(asks).toBeGreaterThan(before); expect(says()).toEqual(["Fix its pull request: its checks failed"]);
   expect(pullSaid({ ...t, pushed: "new", head: "new" })).toBe(null); // what was said is about the commits it had then
   stand.herdr = was;
 });
 
 test("a server that doesn't know yet whether it conflicts is asked again soon, and the last answer holds until then", async () => {
-  const { pullSaid, whereNow } = await import("./pull.js"), was = stand.herdr, kept = {}, wait = (ms) => { kept["tickets.pulls"].T1.at -= ms; };
+  const { askAbout, pullSaid } = await import("./pull.js"), was = stand.herdr, kept = {}, wait = (ms) => { kept["tickets.pulls"].T1.at -= ms; };
   stand.herdr = { ...was, shared: (k) => kept[k], setShared: (k, v) => { kept[k] = v; } };
-  const t = await open(await approved()), ask = async (now, ms = 61_000) => { Object.assign(prs[0], now); if (kept["tickets.pulls"]) wait(ms); await whereNow(t); return pullSaid(t).conflicts; };
+  const t = await open(await approved()), ask = async (now, ms = 61_000) => { Object.assign(prs[0], now); if (kept["tickets.pulls"]) wait(ms); await askAbout(t); return pullSaid(t).conflicts; };
   expect(await ask({ clash: true, unsure: true })).toBe(false);
   expect([await ask({ unsure: false }, 9_000), await ask({}, 2_000)]).toEqual([false, true]);
   expect([await ask({ unsure: true, clash: false }), await ask({ unsure: false }, 11_000)]).toEqual([true, false]);
-  await ask({ state: "CLOSED", unsure: true }); wait(11_000); const { at } = kept["tickets.pulls"].T1; await whereNow(t); expect(kept["tickets.pulls"].T1.at).toBe(at); // one that's closed never knows: not asked again and again
+  await ask({ state: "CLOSED", unsure: true }); wait(11_000); const { at } = kept["tickets.pulls"].T1; await askAbout(t); expect(kept["tickets.pulls"].T1.at).toBe(at); // one that's closed never knows: not asked again and again
   stand.herdr = was;
 });
 
 // The app-wide values, for one test; each ask of the server's checks is counted.
 const sharing = (exec = (was, ...a) => was(...a)) => { const was = stand.herdr, kept = {}, seen = { kept, asks: 0, busy: 0 }; stand.herdr = { ...was, shared: (k) => kept[k], setShared: (k, v) => { kept[k] = v; }, panes: () => [], terminals: () => [], exec: async (cmd, args, o) => { if (args.at(-1) === "headRefOid,mergeable,statusCheckRollup") seen.asks++; seen.busy++; try { return await exec(was.exec, cmd, args, o); } finally { seen.busy--; } } }; return seen; };
-const { pullSaid, whereNow } = await import("./pull.js"), { Worker, yoursNow } = await import("./worker.js"), red = (t) => yoursNow(t).map((m) => m.says), proposals = async () => (await readTicket("T1")).events.filter((e) => e.type === "proposed").length;
+const { askAbout, pullSaid, whereNow } = await import("./pull.js"), { Worker, yoursNow } = await import("./worker.js"), red = (t) => yoursNow(t).map((m) => m.says), proposals = async () => (await readTicket("T1")).events.filter((e) => e.type === "proposed").length;
 
 test("sent, but the board closed before that was written down: it's noticed once, and what's known of its checks stays", async () => {
   const seen = sharing(); await open(await approved()); await add({ type: "back", n: null, text: "More" }); const t = await pass(2, commit(place, "b.txt", "newer\n"));
-  await whereNow(t); expect([await proposals(), red(t)]).toEqual([1, ["Send its new commits"]]); // it isn't there yet
-  git(place, "push", "-q", "origin", "HEAD:ticket/t1"); seen.kept["tickets.pulls"] = {}; await Promise.all([whereNow(t), whereNow(t)]); // the board and the worker at once
+  await askAbout(t); expect([await proposals(), red(t)]).toEqual([1, ["Send its new commits"]]); // it isn't there yet
+  git(place, "push", "-q", "origin", "HEAD:ticket/t1"); seen.kept["tickets.pulls"] = {}; await Promise.all([askAbout(t), whereNow(t)]); // the worker, and the board
   const now = await readTicket("T1"); expect([await proposals(), now.pushed, seen.asks, red(now)]).toEqual([2, now.head, 2, ["Fix its pull request: its checks failed"]]);
-  await whereNow(t); expect(await proposals()).toBe(2); // with the ticket as it was
+  await askAbout(t); expect(await proposals()).toBe(2); // with the ticket as it was
 });
 test("merged there: it's done, nothing is kept, and a look with the ticket as it was says no error", async () => {
   const seen = sharing(); await open(await approved()); const t = await readTicket("T1"), said = []; prs[0].state = "MERGED";
   const put = stand.herdr.setShared; stand.herdr.setShared = (k, v) => { put(k, v); said.push(...red(t)); };
-  await whereNow(t); expect([said, seen.kept["tickets.pulls"], (await readTicket("T1")).merged.there]).toEqual([[], {}, true]); // never red on the way
-  await whereNow(t); expect((await readTicket("T1")).events.filter((e) => e.type === "merged")).toHaveLength(1);
+  await askAbout(t); expect([said, seen.kept["tickets.pulls"], (await readTicket("T1")).merged.there]).toEqual([[], {}, true]); // never red on the way
+  await askAbout(t); await whereNow(t); expect((await readTicket("T1")).events.filter((e) => e.type === "merged")).toHaveLength(1);
 });
 test("a commit its server added counts, one of ours from before doesn't; a late answer about older work is dropped", async () => {
   let slow = 0; sharing(async (was, cmd, args, o) => { if (slow && args[0] === "repo" && slow-- === 1) await Bun.sleep(400); return was(cmd, args, o); });
-  const t = await open(await approved()); prs[0].oid = "f".repeat(40); await whereNow(t); expect(red(t)).toEqual(["Fix its pull request: its checks failed"]); // "Update branch" was pressed there
+  const t = await open(await approved()); prs[0].oid = "f".repeat(40); await askAbout(t); expect(red(t)).toEqual(["Fix its pull request: its checks failed"]); // "Update branch" was pressed there
   await add({ type: "back", n: null, text: "More" }); await pass(2, commit(place, "b.txt", "newer\n")); prs[0].oid = null; const next = await open(await readTicket("T1"), null);
-  prs[0].oid = t.head; await whereNow(next); expect([pullSaid(next).checks, red(next)]).toEqual([null, []]); prs[0].oid = null;
-  slow = 1; const late = whereNow({ ...t, stage: "x", pushed: "older" }); await Bun.sleep(100); stand.herdr.shared("tickets.pulls").T1.at -= 61_000; await whereNow(next); await late; expect(pullSaid(next)).not.toBe(null);
+  prs[0].oid = t.head; await askAbout(next); expect([pullSaid(next).checks, red(next)]).toEqual([null, []]); prs[0].oid = null;
+  slow = 1; const late = askAbout({ ...t, pushed: "older" }); await Bun.sleep(100); stand.herdr.shared("tickets.pulls").T1.at -= 61_000; await askAbout(next); await late; expect(pullSaid(next)).not.toBe(null);
 });
 test("the worker alone asks once a minute, after 10 seconds while the server doesn't know, and not for ever", async () => {
   const seen = sharing(), real = Date.now; let clock = real(); await open(await approved()); Date.now = () => clock;
@@ -165,4 +165,8 @@ test("the worker alone asks once a minute, after 10 seconds while the server doe
     expect(await play(30)).toBeGreaterThanOrEqual(3); prs[0].unsure = false; await play(15); expect(red(await readTicket("T1"))).toEqual(["Fix its pull request: it conflicts with main"]);
     prs[0].unsure = true; clock += 60_000; expect(await play(300)).toBeLessThan(12);
   } finally { Date.now = real; }
+});
+test("the board asks no server: a window that closes takes what it started with it", async () => {
+  const seen = sharing(), t = await open(await approved()), view = { ...approvedFoot, tickets: [t] }, before = seen.asks;
+  expect([(await view.stand()).T1.pull, seen.asks]).toEqual([null, before]); await askAbout(t); expect([(await view.stand()).T1.pull.checks, seen.asks]).toEqual(["failed", before + 1]);
 });
