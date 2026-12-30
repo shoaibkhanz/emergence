@@ -54,6 +54,6 @@ export const approvedFoot = {
       m.act === "open" ? this.press(t, "tk-open", m.label, true, look) : m.ready && !m.act && this.press(t, "tk-merge", `Merge into ${main}…`, true, () => { this.merging = x.id; }),
       act && this.press(t, "tk-merge-act", m.label, true, after(act)),
       m.act === "see" && this.press(t, "tk-merge-see", m.label, false, () => this.leave(() => { setShared("git.tab", { tab: "changes", root: f.at, machine: null, at: Date.now() }); showPanel("prs"); })),
-      x.stage === "merge" && this.press(t, "tk-no", this.sendsNotes(x).length ? this.backWords(x) : "Send back…", !act && f?.pull?.checks === "failed", () => this.askWhy(x.id))));
+      x.stage === "merge" && this.press(t, "tk-no", this.sendsNotes(x).length ? this.backWords(x) : "Send back…", !m.act && f?.pull?.checks === "failed", () => this.askWhy(x.id))));
   },
 };

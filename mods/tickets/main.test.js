@@ -405,3 +405,14 @@ test("an agent that asks in its terminal is counted beside a plan that's ready, 
   expect([says(view.tickets[0]), main]).toEqual([["Start the plan", "Answer Codex in its terminal"], ["Start"]]);
   files = { T1: [...files.T1, { type: "stopped" }] }; await view.load(cx); expect(says(view.tickets[0])).toEqual([]);
 });
+
+test("a pull request in trouble: its card comes first and says so, and so does its page", async () => {
+  const well = [T1[0], { type: "opened", path: "/p/x", branch: "ticket/x", base: "0" }, { type: "spec", what: "w" }, { ...T1[2], parts: [part("Count")] }, { type: "started", plan: 3 }, { type: "handin", n: 1, head: "a1" }, { type: "tried", n: 1, cmd: "bun test", on: "a1", got: "passed" }, { type: "reviewed", n: 1, head: "a1", problems: [] }, { type: "tried", n: null, cmd: "sh app.sh", on: "a1", got: "passed" }, { type: "approved", n: null, head: "a1" }, { type: "proposed", head: "a1", url: "https://github.example/a/api/pull/7" }];
+  const run = stand.herdr.exec; stand.herdr.exec = async (cmd, ...a) => (cmd === "git" ? { code: 1, stdout: "", stderr: "no" } : run(cmd, ...a));
+  files = { T1: well, T2: [{ ...T2[0] }, ...well.slice(1)] }; const key = "https://github.example/a/api/pull/7 a1 a1", known = (more) => ({ key, at: Date.now(), gap: 60_000, said: null, known: { state: "OPEN", checks: "passed", conflicts: false, ...more } });
+  values["tickets.pulls"] = { T1: known(), T2: known() }; const order = (view) => draw(view).filter((w) => ["Limits", "Search"].includes(w)); const first = order(await board()); expect(draw(await board())).not.toContain("Fix its pull request: its checks failed");
+  values["tickets.pulls"] = { T1: known(first[0] === "Limits" ? {} : { checks: "failed" }), T2: known(first[0] === "Search" ? {} : { checks: "failed" }) }; // the one that was last
+  const view = await board(); expect(order(view)).toEqual(first.toReversed()); expect(draw(view)).toContain("Fix its pull request: its checks failed");
+  const id = first[0] === "Limits" ? "T2" : "T1"; view.pick(id, cx); expect(draw(view)).toContain("How it is, and what you can do, is at the bottom.");
+  values["tickets.pulls"][id] = known({ state: "CLOSED" }); expect(draw(await board())).toContain("Pull request 7 was closed");
+});

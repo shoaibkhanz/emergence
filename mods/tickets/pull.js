@@ -9,13 +9,14 @@ import { linkIn, pullIn } from "./link.js";
 import { forgeOf } from "./aim.js";
 import { approvedNow, standing, toMerge } from "./merge.js";
 import { quiet } from "./send.js";
-import { addEvent } from "./store.js";
+import { addEvent, readTicket } from "./store.js";
 import { remoteWeb } from "./web-url.js";
 import { exec, setShared, shared } from "herdr";
 
 const LONG = 600_000; // ms: Herdr's most. The repository's own pre-push hook runs, tests and all.
-export const ASK_EVERY = 60_000; // ms between asking a server about a pull request
-const ASK_AGAIN = 10_000; // ms, when it didn't know yet whether it conflicts
+const ASK_EVERY = 60_000; // ms between asking a server about a pull request
+export const ASK_AGAIN = 10_000; // ms, when it didn't know yet whether it conflicts
+const UNSURE = 6; // times in a row it's asked that soon
 const CI = { passed: "Its checks passed there", failed: "Its checks failed there", running: "Its checks are still running there" };
 
 /** What it says until you change it: what was wanted, the ticket it came from, and what Emergence tried. No commands and no
@@ -87,34 +88,57 @@ export async function askPull(t, f) {
   const { api, id, info, n, ref } = await forgeOf(t), [pr, health] = await Promise.all([api.viewPR(id, info, n), api.prHealth(id, info, n)]), head = pr.headRefOid, merged = pr.state === "MERGED";
   // Its server may have added a commit to it (the latest main), which isn't here yet.
   if (merged && head !== t.head) await git(t.repo, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", f.server.remote, ref], SAFE, { timeout: LONG });
-  return { state: pr.state, into: pr.baseRefName, all: merged && (head === t.head || await holds(t.repo, t.head, head)), newest: head === t.head, checks: health.oid === t.head ? health.checks : null, conflicts: health.conflicts };
+  // Just after sending, its checks can still be those of an older commit of ours. Those of one its server added count.
+  const old = health.oid !== t.head && t.events.some((e) => e.head === health.oid);
+  return { state: pr.state, into: pr.baseRefName, all: merged && (head === t.head || await holds(t.repo, t.head, head)), newest: head === t.head, checks: health.oid && !old ? health.checks : null, conflicts: health.conflicts };
 }
 /** It went in there, all of it, into the branch it was for. */
 export const wentIn = (there, f) => there?.state === "MERGED" && there.all && there.into === f.server.base;
 
-const keyOf = (t) => `${t.pull} ${t.pushed} ${t.head}`, KEPT = "tickets.pulls"; // shared: ticket -> { key, at, said, known (the last answer that wasn't an error) }
+const keyOf = (t) => `${t.pull} ${t.pushed} ${t.head}`, KEPT = "tickets.pulls"; // shared: ticket -> { key, at, gap (ms until it's asked again), soon (how often in a row it didn't know), said, known (the last answer that wasn't an error) }
+const keep = (t, entry) => setShared(KEPT, { ...shared(KEPT), [t.id]: { ...entry, key: keyOf(t) } });
 const lastOf = (t) => { const last = shared(KEPT)?.[t.id]; return last?.key === keyOf(t) ? last : null; };
 /** How its pull request was when last asked, or null: what the board and the panel's button go by. */
 export const pullSaid = (t) => (t.pull ? lastOf(t)?.known ?? null : null);
-/** Asked again at the next look, however short ago it was. */
-export const forgetPull = (t) => setShared(KEPT, { ...shared(KEPT), [t.id]: null });
-// Asked for once a minute, for the board and the worker together, or at once when something new was sent. One that can't be asked says why.
+/** It's time to ask about it again. */
+export const pullDue = (t) => { const last = lastOf(t); return !last || Math.abs(Date.now() - last.at) >= last.gap; };
+/** What was said is dropped: it's asked at the next look, or, once it's merged, never. */
+export function forgetPull(t) {
+  const { [t.id]: _, ...rest } = shared(KEPT) ?? {};
+  setShared(KEPT, rest);
+}
+// Asked for the board and the worker together, once a minute. One that can't be asked says why.
 async function askNow(t, f) {
-  const last = lastOf(t);
-  if (last && Math.abs(Date.now() - last.at) < ASK_EVERY) return last.said;
-  const r = await askPull(t, f).catch((e) => ({ error: e.message })), unsure = r.state === "OPEN" && r.conflicts === null; // until it knows, the last answer holds
-  const said = r.error ? r : { ...r, conflicts: Boolean(f.clash || (unsure ? last?.known?.conflicts : r.conflicts)) };
-  setShared(KEPT, { ...shared(KEPT), [t.id]: { key: keyOf(t), at: Date.now() - (unsure ? ASK_EVERY - ASK_AGAIN : 0), said, known: said.error ? last?.known ?? null : said } });
+  if (!pullDue(t)) return lastOf(t).said;
+  const before = shared(KEPT)?.[t.id], r = await askPull(t, f).catch((e) => ({ error: e.message })), now = shared(KEPT)?.[t.id], last = lastOf(t);
+  const unsure = r.state === "OPEN" && r.conflicts === null, soon = unsure ? (last?.soon ?? 0) + 1 : 0; // until it knows, the last answer holds
+  const said = r.error ? r : { ...r, conflicts: Boolean(unsure ? last?.known?.conflicts : r.conflicts), clash: Boolean(f.clash), in: wentIn(r, f) };
+  if (now && !last && now.at !== before?.at) return said; // the ticket went on meanwhile, and newer work was asked about
+  keep(t, { at: Date.now(), gap: unsure && soon <= UNSURE ? ASK_AGAIN : ASK_EVERY, soon, said, known: said.error ? last?.known ?? null : said });
   return said;
 }
+// Writes down what was seen, unless the ticket has gone on, or somebody else wrote it, since it was read.
+async function noticed(t, event) {
+  const now = await readTicket(t.id);
+  if (now.stage === "merge" && !now.merged && now.stopped == null && now.head === t.head && (event.type === "merged" || now.pushed !== t.head)) await addEvent(t.id, event);
+}
+async function look(t) {
+  const f = await standing(t), approved = t.stage === "merge";
+  if (f.there && approved) { await noticed(t, { type: "merged", commit: f.tip }); forgetPull(t); return { ...f, pull: null }; }
+  const there = t.pull && f.server ? await askNow(t, f) : null;
+  // Sent, but not written down: the board was closed meanwhile, or somebody pushed it by hand. What was said still holds.
+  if (there?.state === "OPEN" && there.newest && t.pushed !== t.head && approved) {
+    if (lastOf(t)) keep({ ...t, pushed: t.head }, lastOf(t));
+    await noticed(t, { type: "proposed", url: t.pull, head: t.head, there: true });
+  }
+  if (there?.in && approved) { await noticed(t, { type: "merged", commit: t.head, there: true }); forgetPull(t); }
+  return { ...f, pull: there };
+}
+const looking = new Map(); // a ticket as it is -> the look that's under way, for the board and the worker together
 /** Where an approved ticket stands: merge.js's standing(), with how its pull request is. One that's in already, there or
  *  merged by hand, is written down as merged. */
-export async function whereNow(t) {
-  const f = await standing(t);
-  if (f.there && t.stage === "merge") { await addEvent(t.id, { type: "merged", commit: f.tip }); return { ...f, pull: null }; }
-  const there = t.pull && f.server ? await askNow(t, f) : null;
-  // Sent, but not written down: the board was closed meanwhile, or somebody pushed it by hand.
-  if (there?.state === "OPEN" && there.newest && t.pushed !== t.head && t.stage === "merge") await addEvent(t.id, { type: "proposed", url: t.pull, head: t.head });
-  if (wentIn(there, f) && t.stage === "merge") await addEvent(t.id, { type: "merged", commit: t.head, there: true });
-  return { ...f, pull: there };
+export function whereNow(t) {
+  const key = `${t.id} ${t.stage} ${keyOf(t)}`;
+  if (!looking.has(key)) looking.set(key, look(t).finally(() => looking.delete(key)));
+  return looking.get(key);
 }

@@ -77,9 +77,11 @@ const decide = (x, name, unsure) => `${x.stuck || unsure || failures(x) ? "Decid
 function toGoIn(t, server, there) {
   if (failures(t)) return "Decide on the ticket";
   if (!t.pull) return server ? "Open its pull request" : "Merge it";
-  if (there && there.state !== "OPEN") return "Open another pull request";
+  const conflict = `Fix its pull request: it conflicts with ${t.start}`; // the same order as pull.js's toPull, which has the buttons
+  if (there?.clash) return conflict;
+  if (there && there.state !== "OPEN") return there.in ? null : "Open another pull request";
   if (t.pushed !== t.head) return "Send its new commits";
-  return there?.conflicts ? `Fix its pull request: it conflicts with ${t.start}` : there?.checks === "failed" ? "Fix its pull request: its checks failed" : null;
+  return there?.conflicts ? conflict : there?.checks === "failed" ? "Fix its pull request: its checks failed" : null;
 }
 /** What only you can do on it, the first to do first: [{ says, at (since when it waits, null when that isn't known), n (its sub-ticket, or null), agent }]. agent: its
  *  agent stopped ("lost"), or asks something in its terminal ("asks"). server: it goes in by a pull request. there: how that is (pull.js pullSaid). */

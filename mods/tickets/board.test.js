@@ -125,6 +125,7 @@ test("a pull request that failed, conflicts, was closed or lacks the newest work
   expect([{ ...open, checks: "failed" }, { ...open, conflicts: true }, { ...open, state: "CLOSED" }].map((there) => says(there))).toEqual(["Fix its pull request: its checks failed", "Fix its pull request: it conflicts with null", "Open another pull request"]);
   expect(says(open, { ...t, pushed: "a0" })).toBe("Send its new commits");
   expect([cardSays(t), cardSays(t, open), cardSays(t, { ...open, state: "CLOSED" })]).toEqual(["Pull request 7 is open", "Pull request 7 is open", "Pull request 7 was closed"]);
+  expect([null, { ...open, checks: "failed" }].map((there) => ticketTone(t, forYou(t, { there })))).toEqual(["wait", "you"]);
   const well = { ...go([part("A")], ...okd, { type: "proposed", head: "a1", url }), id: "T8" };
   expect(stops([well, t], null, (x) => (x.id === "T1" ? 1 : 0))).toEqual(["T1", "T8"]); // what needs you is first
 });

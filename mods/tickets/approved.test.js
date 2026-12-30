@@ -29,3 +29,12 @@ test("a repository with a server: the last look says where it goes and as whom, 
   const v = view(f, on); stand.said.length = 0; v.pullDraft(colors, t); expect(stand.said.join("\n")).toContain("- It reads well: not checked"); expect(v.presses).toEqual(["tk-pull-words"]); expect(view(fine, { merging: "T1" }).pullDraft(colors, t)).toBe(null);
   const open = { ...t, pull: "https://github.example/a/api/pull/7", pushed: "a1" }; expect(drawn(view({ ...f, pull: { state: "OPEN", checks: "running", conflicts: false } }), open)).toEqual({ said: ["Pull request 7 is open. Its checks are still running there"], can: ["tk-no"] });
 });
+test("what the card asks for is what the foot's one main button does, however its pull request is", async () => {
+  const { forYou } = await import("./board.js"), server = { remote: "origin", base: "main", ref: "refs/remotes/origin/main", tip: "0" }, url = "https://github.example/a/api/pull/7", seen = new Set();
+  const does = { "Fix its pull request: it conflicts with main": "Send back to fix it", "Fix its pull request: its checks failed": "Send back…", "Open another pull request": "Open another…", "Send its new commits": "Send the new commits" };
+  for (const state of ["OPEN", "CLOSED", "MERGED"]) for (const clash of [0, 1]) for (const conflicts of [false, true]) for (const checks of ["passed", "failed", "running", null]) for (const pushed of ["a1", "a0"]) {
+    const there = { state, checks, conflicts, clash: Boolean(clash), in: false, into: "main" }, main = [], v = view({ ...fine, server, extra: 0, clash, pull: there }, { press(_t, id, label, on) { if (on) main.push(label); return { child: null, label }; } }), x = { ...t, pull: url, pushed };
+    const says = forYou(x, { there })[0]?.says; drawn(v, x); expect([there, pushed, main]).toEqual([there, pushed, says ? [does[says]] : []]); seen.add(says);
+  }
+  expect(seen.size).toBe(5);
+});

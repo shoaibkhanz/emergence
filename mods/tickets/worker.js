@@ -9,7 +9,7 @@ import { STATUS, git, holds } from "./git.js";
 import { parseStatus, parseWorktrees, READ, SAFE } from "./git-read.js";
 import { HARNESS, argvOf, readerOf } from "./programs.js";
 import { agentFor, isOver, isReview, oneLine, refuses, toRead, toTry } from "./lib.js";
-import { ASK_EVERY, pullSaid, whereNow } from "./pull.js";
+import { ASK_AGAIN, pullDue, pullSaid, whereNow } from "./pull.js";
 import { askOfPull, askOfStep, askToDoubt } from "./review.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
@@ -164,7 +164,7 @@ export class Worker {
     this.owed = {}; // ticket -> why its last note couldn't be used, until the agent was told
     this.quiet = {}; // ticket -> since when its agent has been idle on its turn
     this.tries = {}; // a job's name -> the job that was asked for last: { key, at }
-    this.asked = {}; // ticket -> when its pull request was last looked at
+    this.asked = {}; // ticket -> when its pull request was last looked at: one that can't be asked isn't tried at every look
     this.busy = new Set(); // tickets being looked at: a message that waits for one agent holds up no other
     cx.spawn(async (cx) => { for (;;) { this.look().catch((e) => console.error("tickets:", e)); await cx.sleep(EVERY); } });
   }
@@ -179,7 +179,7 @@ export class Worker {
       try { await this.one(t); } catch (e) { console.error(`tickets: ${t.id}:`, e); } finally { this.busy.delete(t.id); }
     }));
     // Its server can be slow, so nothing waits for it.
-    for (const t of all.filter((t) => t.pull && !isReview(t) && t.stage === "merge" && !isOver(t) && Date.now() - (this.asked[t.id] ?? 0) >= ASK_EVERY)) {
+    for (const t of all.filter((t) => t.pull && !isReview(t) && t.stage === "merge" && !isOver(t) && pullDue(t) && Date.now() - (this.asked[t.id] ?? 0) >= ASK_AGAIN)) {
       this.asked[t.id] = Date.now();
       whereNow(t).catch((e) => console.error(`tickets: ${t.id}'s pull request:`, e));
     }

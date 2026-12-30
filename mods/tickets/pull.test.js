@@ -132,11 +132,37 @@ test("a server that doesn't know yet whether it conflicts is asked again soon, a
   stand.herdr = was;
 });
 
-test("sent, but the board closed before that was written down: it's noticed, not asked for again", async () => {
-  const { whereNow } = await import("./pull.js"), was = stand.herdr, kept = {}; stand.herdr = { ...was, shared: (k) => kept[k], setShared: (k, v) => { kept[k] = v; } };
-  const t = await open(await approved()), lost = { ...t, pushed: "before" }, count = async () => (await readTicket("T1")).events.filter((e) => e.type === "proposed").length;
-  await whereNow(t); expect(await count()).toBe(1);
-  await whereNow(lost); expect([await count(), (await readTicket("T1")).pushed]).toEqual([2, t.head]);
-  prs[0].oid = "other"; kept["tickets.pulls"] = {}; await whereNow(lost); expect(await count()).toBe(2); // it has something else
-  stand.herdr = was;
+// The app-wide values, for one test; each ask of the server's checks is counted.
+const sharing = (exec = (was, ...a) => was(...a)) => { const was = stand.herdr, kept = {}, seen = { kept, asks: 0, busy: 0 }; stand.herdr = { ...was, shared: (k) => kept[k], setShared: (k, v) => { kept[k] = v; }, panes: () => [], terminals: () => [], exec: async (cmd, args, o) => { if (args.at(-1) === "headRefOid,mergeable,statusCheckRollup") seen.asks++; seen.busy++; try { return await exec(was.exec, cmd, args, o); } finally { seen.busy--; } } }; return seen; };
+const { pullSaid, whereNow } = await import("./pull.js"), { Worker, yoursNow } = await import("./worker.js"), red = (t) => yoursNow(t).map((m) => m.says), proposals = async () => (await readTicket("T1")).events.filter((e) => e.type === "proposed").length;
+
+test("sent, but the board closed before that was written down: it's noticed once, and what's known of its checks stays", async () => {
+  const seen = sharing(); await open(await approved()); await add({ type: "back", n: null, text: "More" }); const t = await pass(2, commit(place, "b.txt", "newer\n"));
+  await whereNow(t); expect([await proposals(), red(t)]).toEqual([1, ["Send its new commits"]]); // it isn't there yet
+  git(place, "push", "-q", "origin", "HEAD:ticket/t1"); seen.kept["tickets.pulls"] = {}; await Promise.all([whereNow(t), whereNow(t)]); // the board and the worker at once
+  const now = await readTicket("T1"); expect([await proposals(), now.pushed, seen.asks, red(now)]).toEqual([2, now.head, 2, ["Fix its pull request: its checks failed"]]);
+  await whereNow(t); expect(await proposals()).toBe(2); // with the ticket as it was
+});
+test("merged there: it's done, nothing is kept, and a look with the ticket as it was says no error", async () => {
+  const seen = sharing(); await open(await approved()); const t = await readTicket("T1"), said = []; prs[0].state = "MERGED";
+  const put = stand.herdr.setShared; stand.herdr.setShared = (k, v) => { put(k, v); said.push(...red(t)); };
+  await whereNow(t); expect([said, seen.kept["tickets.pulls"], (await readTicket("T1")).merged.there]).toEqual([[], {}, true]); // never red on the way
+  await whereNow(t); expect((await readTicket("T1")).events.filter((e) => e.type === "merged")).toHaveLength(1);
+});
+test("a commit its server added counts, one of ours from before doesn't; a late answer about older work is dropped", async () => {
+  let slow = 0; sharing(async (was, cmd, args, o) => { if (slow && args[0] === "repo" && slow-- === 1) await Bun.sleep(400); return was(cmd, args, o); });
+  const t = await open(await approved()); prs[0].oid = "f".repeat(40); await whereNow(t); expect(red(t)).toEqual(["Fix its pull request: its checks failed"]); // "Update branch" was pressed there
+  await add({ type: "back", n: null, text: "More" }); await pass(2, commit(place, "b.txt", "newer\n")); prs[0].oid = null; const next = await open(await readTicket("T1"), null);
+  prs[0].oid = t.head; await whereNow(next); expect([pullSaid(next).checks, red(next)]).toEqual([null, []]); prs[0].oid = null;
+  slow = 1; const late = whereNow({ ...t, stage: "x", pushed: "older" }); await Bun.sleep(100); stand.herdr.shared("tickets.pulls").T1.at -= 61_000; await whereNow(next); await late; expect(pullSaid(next)).not.toBe(null);
+});
+test("the worker alone asks once a minute, after 10 seconds while the server doesn't know, and not for ever", async () => {
+  const seen = sharing(), real = Date.now; let clock = real(); await open(await approved()); Date.now = () => clock;
+  const worker = Object.assign(Object.create(Worker.prototype), { asked: {}, busy: new Set(["T1"]), quiet: {} }), done = async () => { for (let still = 0; still < 3; still = seen.busy ? 0 : still + 1) await Bun.sleep(1); };
+  const play = async (secs) => { const from = seen.asks; for (let s = 0; s < secs; s += 3) { const n = seen.asks; clock += 3000; await worker.look(); await done(); if (seen.asks > n) clock += 1500; } return seen.asks - from; }; // an answer takes a while
+  try {
+    expect(await play(168)).toBe(3); Object.assign(prs[0], { unsure: true, clash: true }); clock += 60_000;
+    expect(await play(30)).toBeGreaterThanOrEqual(3); prs[0].unsure = false; await play(15); expect(red(await readTicket("T1"))).toEqual(["Fix its pull request: it conflicts with main"]);
+    prs[0].unsure = true; clock += 60_000; expect(await play(300)).toBeLessThan(12);
+  } finally { Date.now = real; }
 });
