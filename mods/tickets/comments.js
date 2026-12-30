@@ -12,15 +12,18 @@ const QUOTE = 200; // characters of a line the agent gets back: it wrote it
 const checksOf = (want, key, where) => want.map((c, i) => ({ key: `${key}.${i}`, where, quote: c.cmd ? `${c.what}: ${c.cmd}` : c.what }));
 
 /** A plan's lines, in the order they're read: [{ key, where (what it is, in words), quote }]. */
-export const planLines = (t) => [{ key: "what", where: "what is wanted", quote: t.spec.what },
+export const planLines = (t) => [{ key: "all", where: "the whole plan" }, { key: "what", where: "what is wanted", quote: t.spec.what },
   ...t.want.map((c, i) => ({ key: `done.${i}`, where: "when it's done", quote: c.what })), ...t.spec.out.map((o, i) => ({ key: `out.${i}`, where: "what is left out", quote: o })),
   ...t.parts.flatMap((p) => [{ key: String(p.n), where: `step ${p.n}`, quote: p.name }, ...checksOf(p.want, p.n, `a check of step ${p.n}`)]), ...checksOf(t.want, "want", "a check of the finished ticket")];
 
-/** Comments ({ line: text }) and what you wrote about all of it, as the agent reads them. */
-export const inWords = (t, notes, all = "") => [...planLines(t).filter((l) => notes[l.key]).map((l) => `On ${l.where}, "${l.quote.length > QUOTE ? `${l.quote.slice(0, QUOTE)}…` : l.quote}":\n${notes[l.key]}`), all].filter(Boolean).join("\n\n");
+const quoted = (words) => `, "${words.length > QUOTE ? `${words.slice(0, QUOTE)}…` : words}"`;
+/** Comments ({ line: text }) as the agent reads them. */
+export const inWords = (t, notes) => planLines(t).filter((l) => notes[l.key]).map((l) => `On ${l.where}${l.quote ? quoted(l.quote) : ""}:\n${notes[l.key]}`).join("\n\n");
 
-/** "Send 2 comments", and what else can be done about them. */
-export const noteWords = (n) => ({ send: `Send ${many(n, "comment")}`, start: `Start without ${n > 1 ? "them" : "it"}`, along: n > 1 ? `Your ${n} comments go with it.` : "Your comment goes with it." });
+/** "Send 2 comments", and starting anyway. */
+export const noteWords = (n) => ({ send: `Send ${many(n, "comment")}`, start: `Start without ${n > 1 ? "them" : "it"}` });
+
+const written = (t, text) => v_flex().ml(2).pl(10).border_l(2).border_color(t.accent).children(text.split("\n").map((s) => div().child(s || " ")));
 
 export const comments = {
   // This ticket's: { line: text }, with the one you're writing as it is now.
@@ -55,6 +58,12 @@ export const comments = {
   },
   stopNote() { this.noting = null; this.handle.focus(); },
 
+  // What you said about all of the plan stays with the buttons at the foot: a press on it changes it.
+  wholeNote(t, x) {
+    const text = this.notes(x).all;
+    if (this.writingNote() && this.noting.line === "all") return this.noteBox(t, x, "all");
+    return text && div().id("tk-line-all").rounded(6).cursor_pointer().hover((s) => s.bg(t.hover)).role("button").accessibility_label("Change your comment on the whole plan").on_click((_e, cx) => { this.startNote(x, "all"); cx.notify(); }).child(written(t, text));
+  },
   // A line of the plan: el, with your comment or its box under it. Once it's started there's nothing to comment on.
   line(t, x, line, el) {
     if (x.hold == null) return el;
@@ -64,7 +73,7 @@ export const comments = {
         .on_hover((on, cx) => { if (on) this.overLine = line; else if (this.overLine === line) this.overLine = null; cx.notify(); })
         .on_click((_e, cx) => { this.startNote(x, line); cx.notify(); })
         .child(div().flex_1().min_w(0).child(el)).child(div().size(13).mt(3).flex_none().when(this.overLine === line && !open, (el) => el.child(svg("mods/pr-review/message.svg").size(13).text_color(t.muted)))))
-      .children([open ? this.noteBox(t, x, line) : text && v_flex().ml(2).mb(6).pl(10).border_l(2).border_color(t.accent).children(text.split("\n").map((s) => div().child(s || " ")))].filter(Boolean));
+      .children([open ? this.noteBox(t, x, line) : text && written(t, text).mb(6)].filter(Boolean));
   },
   noteBox(t, x, line) {
     const done = (f) => () => { f(); this.handle.focus(); }, { [line]: was, ...rest } = shared(KEY)?.[x.id]?.on ?? {};

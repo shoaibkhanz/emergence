@@ -6,7 +6,8 @@ import { h_flex, v_flex, Textarea } from "gpui-base";
 import { focused, run, setShared, shared, spaces } from "herdr";
 import { SEVEN, many, stepSays, track } from "./board.js";
 import { inWords, noteWords } from "./comments.js";
-import { folderName, HARNESS } from "./marks.js";
+import { linkIn } from "./link.js";
+import { folderName, HARNESS, stageInk } from "./marks.js";
 import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
 import { agentOf, idleNow, startAgent } from "./worker.js";
@@ -107,12 +108,12 @@ export const details = {
       .on_click((e, cx) => { if (e?.click_count > 1) return; onClick(cx); cx.notify(); }).child(label); // a double-click's second press would be about what came next, unread
   },
 
-  // The seven stages, each named.
+  // The seven stages, each named, in its colour once it's reached.
   stages(t, x) {
     const { i } = track(x);
     return h_flex().flex_none().max_w(READ_W).px(16).pb(10).justify_between().children(SEVEN.map(([, label], k) => v_flex().gap(6)
-      .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : el.bg(k === i ? t.foreground : t.dim))))
-      .child(div().text_size(12).text_color(k === i ? t.foreground : k > i ? t.dim : t.muted).child(label))));
+      .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : el.bg(stageInk(t, SEVEN[k][0])))))
+      .child(div().text_size(12).text_color(k === i ? stageInk(t, SEVEN[k][0]) : k > i ? t.dim : t.muted).when(k === i, (el) => el.font_medium()).child(label))));
   },
 
   gate(t, [name, says]) { return v_flex().child(div().font_semibold().child(name)).child(div().text_color(t.muted).child(says)); },
@@ -154,9 +155,16 @@ export const details = {
           : [div().child(p.problems ? "Nothing to fix." : "Not started. It starts when every check has run and none failed.")])), this.happened(t, x, p.n)];
   },
 
+  // The ticket it came from, when a link was pasted, and whether its agent says it read it: Emergence can't open it.
+  source(t, x) {
+    const link = linkIn(x.asked), h = HARNESS[x.h]?.name ?? "Its agent";
+    return link && fact(t, "Ticket", [div().id("tk-link").cursor_pointer().tooltip(link.url).role("link").hover((s) => s.text_color(t.accent)).on_click((_e, cx) => cx.open_url(link.url)).child(link.name),
+      div().text_size(12).text_color(t.muted).child(x.spec?.read ? `${h} says it read it: ${x.spec.read}` : x.spec ? `${h} didn't say it read it` : `${h} opens it first`)]);
+  },
+
   ticketBody(t, x) {
     const own = x.want.map((c) => c.what), kids = this.kids[x.id] ?? [], on = (key) => (el, i) => this.line(t, x, key === "what" ? key : `${key}.${i}`, el); // comments.js
-    const spec = section(t, "Spec", x.spec && fact(t, "What", x.spec.what, on("what")), own.length > 0 && fact(t, "Done when", own, on("done")), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out, on("out")), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked));
+    const spec = section(t, "Spec", this.source(t, x), x.spec && fact(t, "What", x.spec.what, on("what")), own.length > 0 && fact(t, "Done when", own, on("done")), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out, on("out")), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked));
     const planned = (key) => (c, i) => on(key)(v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
       .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”.")), i);
     const plan = x.hold != null && section(t, "Plan", ...x.parts.map((p) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n)))
@@ -172,8 +180,8 @@ export const details = {
   step(t, x, p) {
     const c = stepSays(x, p, Date.now()), now = ["build", "verify", "review"].includes(p.stage), key = `${x.id}.${p.n}`;
     return h_flex().id(`tk-${key}`).mx(-6).px(6).py(5).gap(8).items_start().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.on = key; this.open = true; this.back = null; cx.notify(); })
-      .child(p.stage === "done" ? svg("mods/pr-review/check.svg").size(13).mt(3).flex_none().text_color(c.ok ? t.done : t.muted) : div().size(9).mx(2).mt(5).flex_none().rounded_full().map((el) => (now ? el.bg(t.working) : el.border_1().border_color(t.dim))))
-      .child(v_flex().flex_1().min_w(0).child(div().child(`${p.n}. ${p.name}`)).when(Boolean(c.says), (el) => el.child(div().text_size(12).text_color(c.red ? t.blocked : t.muted).child(c.says))))
+      .child(p.stage === "done" ? svg("mods/pr-review/check.svg").size(13).mt(3).flex_none().text_color(c.ok ? t.done : t.muted) : div().size(9).mx(2).mt(5).flex_none().rounded_full().map((el) => (now ? el.bg(stageInk(t, p.stage)) : el.border_1().border_color(t.dim))))
+      .child(v_flex().flex_1().min_w(0).child(div().child(`${p.n}. ${p.name}`)).when(Boolean(c.says), (el) => el.child(div().text_size(12).text_color(c.red ? t.blocked : now ? stageInk(t, p.stage) : t.muted).child(c.says))))
       .when(c.added != null, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`+${c.added} −${c.deleted}`)));
   },
 
@@ -186,14 +194,14 @@ export const details = {
     if (!d) return says ? div().flex_none().p(12).child(says) : null;
     const press = (...of) => this.press(t, ...of);
     const box = v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).when(Boolean(says), (el) => el.child(says));
-    const n = p ? 0 : Object.keys(this.notes(x)).length, words = noteWords(n);
-    if (this.back) return box.child(div().text_size(12).text_color(t.muted).child(d.ask)).when(n > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(words.along)))
+    const plan = !p && x.hold != null, n = plan ? Object.keys(this.notes(x)).length : 0, words = noteWords(n), whole = plan && this.wholeNote(t, x);
+    if (this.back) return box.child(div().text_size(12).text_color(t.muted).child(d.ask))
       .child(this.textBox(t, "tk-words", this.words))
       .child(h_flex().gap(8).child(press("tk-send", "Send ⌘↵", true, (cx) => this.sendBack(cx))).child(press("tk-keep", "Cancel", false, () => this.stopWriting())));
     const send = n > 0 && press("tk-send-notes", words.send, true, (cx) => this.sendBack(cx));
     const yes = d.yes && press("tk-yes", n ? words.start : d.yes[0], !d.backFirst && !n, (cx) => this.decide(x.id, d.yes[1], cx));
-    const no = press("tk-no", d.no[0], d.backFirst === true, (cx) => (d.no[1] ? this.decide(x.id, d.no[1], cx) : this.askWhy(p ? `${x.id}.${p.n}` : x.id)));
-    return box.child(h_flex().gap(8).flex_wrap().children((n ? [send, no, yes] : d.backFirst ? [no, yes] : [yes, no]).filter(Boolean)));
+    const no = !whole && press("tk-no", d.no[0], d.backFirst === true, (cx) => (d.no[1] ? this.decide(x.id, d.no[1], cx) : plan ? this.startNote(x, "all") : this.askWhy(p ? `${x.id}.${p.n}` : x.id)));
+    return box.when(Boolean(whole), (el) => el.child(whole)).child(h_flex().gap(8).flex_wrap().children((n ? [send, no, yes] : d.backFirst ? [no, yes] : [yes, no]).filter(Boolean)));
   },
 
   textBox(t, id, state) {
@@ -211,7 +219,7 @@ export const details = {
   },
   stopWriting() { this.back = null; this.handle.focus(); },
   sendBack(cx) {
-    const { t, p } = this.opened() ?? {}, words = this.back ? this.words.value().trim() : "", text = t && !p && t.hold != null ? inWords(t, this.notes(t), words) : words, back = t && decision(t, p)?.back;
+    const { t, p } = this.opened() ?? {}, text = t && !p && t.hold != null ? inWords(t, this.notes(t)) : this.words.value().trim(), back = t && decision(t, p)?.back;
     if (back && text) return this.decide(t.id, { ...back, text }, cx);
   },
   // The tickets were read again: what you're writing about may have moved on, so there's nothing left to send it back to.

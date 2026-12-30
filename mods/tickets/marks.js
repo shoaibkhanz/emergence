@@ -1,10 +1,16 @@
 // The agents a ticket can be given to, and the small signs the board and the New ticket window draw alike.
 import { svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { onDark } from "./on-dark.js";
 
 // Each harness's name and mark, as Herdr draws it (tint: a one-colour icon, inked like the text).
 export const HARNESS = { claude: { name: "Claude Code", icon: "icons/claude.svg" }, codex: { name: "Codex", icon: "icons/codex.svg" },
   pi: { name: "pi", icon: "icons/pi.svg", tint: true }, omp: { name: "omp", icon: "mods/inbox/omp.svg" } };
+
+// Each stage's colour, on dark and on light, wherever its name is: the board's columns, a card, the ticket's page. Approve
+// is the colour of what's yours to do, and Merge that of what's done.
+const INK = { spec: ["#b9a5f0", "#6b4bb8"], plan: ["#8fb1ff", "#2b5bc7"], build: ["#6fc6de", "#0b6b80"], verify: ["#c3cf6e", "#55690a"], review: ["#e59bc6", "#a8296f"] };
+export const stageInk = (t, stage) => (stage === "approve" ? t.accent : stage === "merge" ? t.done : INK[stage]?.[onDark(t) ? 0 : 1] ?? t.muted);
 
 export const folderName = (path) => path.split("/").filter(Boolean).at(-1) ?? path;
 

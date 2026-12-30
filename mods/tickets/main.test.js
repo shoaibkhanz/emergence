@@ -65,7 +65,7 @@ test("a new ticket is saved with the branch you're on, and a reviewer of another
   const view = new Tickets();
   view.init({}, cx);
   await settle();
-  expect(draw(view)).toContain("It gets a branch of its own, from feat/x");
+  expect(draw(view)).toEqual(expect.arrayContaining(["Starts from", "api, feat/x"]));
   view.form.create(cx);
   expect(files).toEqual({}); // nothing written, nothing to save
   boxes[0].type("Add rate limits. Every plan has its own."); boxes[1].type("A client over it is refused"); boxes[2].type("The webhooks");
@@ -74,6 +74,25 @@ test("a new ticket is saved with the branch you're on, and a reviewer of another
   expect(Object.keys(files)).toEqual(["T1"]);
   expect(files.T1[0]).toMatchObject({ title: "Add rate limits", repo: "/w/api", from: "feat/x", h: "claude", rev: "pi", asked: "Add rate limits. Every plan has its own.\n\nDone when: A client over it is refused\n\nLeave alone: The webhooks" });
   expect(opened).toEqual(["closed"]);
+});
+
+test("you may name the new ticket's branch; one Git can't make is said before anything is saved", async () => {
+  files = {}; stand.herdr.props = () => ({ overlay: "o" });
+  const exec = stand.herdr.exec; stand.herdr.exec = async (cmd, args) => (args.includes("check-ref-format") ? { code: args.at(-1).includes(" ") ? 1 : 0, stdout: "" } : args.includes("for-each-ref") ? { code: 0, stdout: "refs/heads/feat/old\n" } : exec(cmd, args));
+  const view = new Tickets(); view.init({}, cx); await settle(); boxes[0].type("Add limits");
+  for (const [name, says] of [["my limits", "Git can't have a branch called my limits."], ["-x", "Git can't have a branch called -x."], ["Feat/old", "There's a branch called feat/old already."], ["feat", "There's a branch called feat/old already, so there can't be one called feat."], ["feat/old/2", "There's a branch called feat/old already, so there can't be one called feat/old/2."]]) {
+    boxes[3].type(name); view.form.create(cx); await settle(); expect([draw(view).includes(says) || draw(view), files]).toEqual([true, {}]);
+  }
+  boxes[3].type(" feat/limits "); view.form.create(cx); await settle(); expect(files.T1[0]).toMatchObject({ branch: "feat/limits", from: "feat/x" });
+});
+
+test("main is always there to start from, and what's offered when you're in another ticket's folder", async () => {
+  files = {}; stand.herdr.props = () => ({ overlay: "o" }); values["tickets.on"] = { "/wt/t1": "T1" };
+  stand.herdr.panes = () => [{ pane: "p1", tab: "a", cwd: "/wt/t1", branch: "ticket/t1" }, { pane: "p3", tab: "a", cwd: "/w/api-x", branch: "feat/x" }];
+  stand.herdr.exec = async (cmd, args) => { const at = args[args.indexOf("-C") + 1], has = (w) => args.some((a) => a.includes(w)), out = (stdout) => ({ code: 0, stderr: "", stdout });
+    return cmd !== "git" ? out("") : has("--git-common-dir") ? out(`/w/api/.git\n${at === "/wt/t1" ? "ticket/t1" : "feat/x"}\n${at}\n`) : has("symbolic-ref") ? out("refs/remotes/origin/main\n") : has("refs/heads/main") || has("refs/remotes/origin/main") ? out("a0\n") : { code: 1, stdout: "", stderr: "" }; };
+  const view = new Tickets(); view.init({}, cx); await settle(); await settle();
+  expect(view.form.places.map((p) => p.branch)).toEqual(["ticket/t1", "feat/x", "main"]); expect(draw(view)).toContain("api, main");
 });
 
 test("a ticket that couldn't be saved says so and keeps your words", async () => {
@@ -90,17 +109,18 @@ test("a ticket that couldn't be saved says so and keeps your words", async () =>
 });
 
 test("the plan is read and started from its details, and sent back in your words", async () => {
+  stand.clicks = {};
   const view = await board(), click = async (id) => { draw(view); stand.clicks[id]({}, cx); await settle(); await settle(); };
   await click("tk-T1");
   expect(draw(view)).toEqual(expect.arrayContaining(["Plan ready", "bun", "test", "New command", "Start"]));
   await click("tk-no");
-  expect(draw(view)).toContain("What should change in the spec or the plan?");
   press(view, "n"); // typed into the box, not a command
   expect(opened).toEqual([]);
-  await click("tk-send"); // nothing written yet
-  expect(files.T1.length).toBe(3);
-  boxes[0].type("Leave webhooks out."); press(view, "cmd-enter"); await settle(); await settle();
-  expect(files.T1.at(-1)).toMatchObject({ type: "back", n: null, text: "Leave webhooks out." });
+  expect(draw(view)).toContain("Start"); expect(stand.clicks["tk-send-notes"]).toBeUndefined(); // nothing written yet
+  boxes[1].type("Leave webhooks out."); press(view, "cmd-enter"); expect(draw(view)).toEqual(expect.arrayContaining(["Leave webhooks out.", "Send 1 comment"]));
+  expect(draw(view)).not.toContain("Comment on the whole plan"); // it's there: a press on it changes it
+  await click("tk-line-all"); expect(boxes[1].value()).toBe("Leave webhooks out."); press(view, "cmd-enter"); await click("tk-send-notes");
+  expect(files.T1.at(-1)).toMatchObject({ type: "back", n: null, text: "On the whole plan:\nLeave webhooks out." });
   expect([view.tickets[1].stage, view.back]).toEqual(["spec", null]);
   files = { T1 }; await view.load(cx);
   await click("tk-yes");
@@ -130,19 +150,21 @@ test("a double-click decides once: the second press would be about something you
 
 test("what you're writing keeps its box and its ticket, and gives the keyboard back", async () => {
   let focus = 0;
+  const done = [T1[0], T1[1], { ...T1[2], parts: [{ name: "Count", asked: "Count" }] }, { type: "started", plan: 2 }, { type: "handin", n: 1, head: "a1" }, { type: "reviewed", n: 1, head: "a1", problems: [] }, { type: "tried", n: null, cmd: "sh app.sh", on: "a1", got: "passed" }];
+  files = { ...files, T1: done }; // finished: yours to approve
   cx.focus_handle = () => ({ is_focused: () => false, focus() { focus++; } });
   const view = await board(), said = () => boxes[0].value();
   view.pick("T1", cx); draw(view); stand.clicks["tk-no"]({}, cx); boxes[0].type("Leave webhooks out.");
   view.fold(view.tickets[1], true); view.on = "T2"; // folded, and another one selected, meanwhile
-  expect(draw(view)).toContain("What should change in the spec or the plan?");
+  expect(draw(view)).toContain("What should change?");
   focus = 0; press(view, "cmd-enter"); await settle(); await settle();
   expect([files.T1.at(-1).text, files.T2.length, view.back, focus > 0]).toEqual(["Leave webhooks out.", 1, null, true]);
 
-  files = { ...files, T1 }; await view.load(cx); // ready again, and you write again, but it moves on
+  files = { ...files, T1: done }; await view.load(cx); // ready again, and you write again, but it moves on
   view.on = "T2"; view.open = false; view.pick("T1", cx); draw(view); stand.clicks["tk-no"]({}, cx);
   expect(said()).toBe(""); // what was sent is gone
   boxes[0].type("And smaller."); focus = 0;
-  files = { ...files, T1: [...T1, { type: "started", plan: 2 }] }; await view.load(cx);
+  files = { ...files, T1: [...done, { type: "approved", n: null, head: "a1" }, { type: "merged", commit: "b1" }] }; await view.load(cx);
   expect([view.back, focus > 0, said()]).toEqual([null, true, "And smaller."]);
   expect(draw(view)).toContain("It moved on while you were writing, so nothing was sent.");
 });
@@ -258,8 +280,8 @@ test("you comment on lines of a plan, and send them together", async () => {
 test("comments go with what you write about all of it; ones on a plan that has changed aren't on the new one", async () => {
   const view = await board(), click = async (id) => { draw(view); stand.clicks[id]({}, cx); await settle(); await settle(); };
   view.pick("T1", cx); await click("tk-line-1"); boxes[1].set_value("Per hour.");
-  await click("tk-no"); expect(draw(view)).toContain("Your comment goes with it."); boxes[0].type("Smaller."); 
-  const was = files; await click("tk-send"); expect(files.T1.at(-1).text).toBe('On step 1, "Count":\nPer hour.\n\nSmaller.');
+  await click("tk-no"); boxes[1].type("Smaller."); expect(draw(view)).toContain("Send 2 comments");
+  const was = files; await click("tk-send-notes"); expect(files.T1.at(-1).text).toBe('On the whole plan:\nSmaller.\n\nOn step 1, "Count":\nPer hour.');
   files = was; await view.load(cx); await click("tk-line-1"); boxes[1].set_value("Per day.");
   files = { ...was, T1: [...was.T1, { type: "back", n: null, plan: 2, text: "x" }, { type: "spec", what: "w" }, { type: "plan", want: was.T1[2].want, parts: was.T1[2].parts }] };
   await view.load(cx); expect(view.tickets.find((t) => t.id === "T1").hold).toBe(5);
@@ -271,4 +293,13 @@ test("a plan you've started has no lines to comment on", async () => {
   files = { ...files, T1: [...T1, { type: "started", plan: 2 }] };
   const view = await board(); view.pick("T1", cx); stand.clicks = {}; draw(view);
   expect(Object.keys(stand.clicks).filter((id) => id.startsWith("tk-line"))).toEqual([]);
+});
+
+test("the spec names the ticket it came from, and whether the agent says it read it", async () => {
+  const url = "https://acme.atlassian.net/browse/PAY-214", made = { ...T1[0], asked: `Do ${url}`, h: "pi" }, says = async (events) => { files = { T1: events }; const view = await board(); view.pick("T1", cx); return draw(view); };
+  expect(await says([made])).toEqual(expect.arrayContaining(["Jira PAY-214", "pi opens it first"]));
+  expect(await says([made, { ...T1[1], read: "Refund mail is wrong" }])).toEqual(expect.arrayContaining(["Jira PAY-214", "pi says it read it: Refund mail is wrong"]));
+  expect(await says([made, T1[1]])).toContain("pi didn't say it read it");
+  const view = await board(); view.pick("T1", cx); draw(view); let went; stand.clicks["tk-link"]({}, { ...cx, open_url: (u) => { went = u; } }); expect(went).toBe(url);
+  expect(await says(T1)).not.toContain("Ticket");
 });

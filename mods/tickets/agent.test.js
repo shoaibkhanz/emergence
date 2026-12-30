@@ -6,7 +6,7 @@ const T = "bun test", APP = "sh app.sh";
 const start = { type: "created", id: "T7", title: "Add rate limits!", repo: "/w/api", from: "main", asked: "Limit each client.\nTell them when.", h: "codex", rev: "claude" };
 const plan = { step: "plan", what: "Each client is limited.", out: ["Billing"], parts: [{ name: "Count", asked: "Count each client's requests", want: [{ what: "Tests pass", cmd: T }] }, { name: "Refuse", asked: "Refuse past the limit", after: [1] }], want: [{ what: "In the app", cmd: APP, app: true }] };
 const grow = (t, events) => events.reduce((t, e) => { const at = t.events.length, all = { at, ...e }; expect(refuses(t, all)).toBe(null); return after(t, all); }, t);
-const ticket = () => replay([{ at: 0, ...start }]), planned = () => grow(ticket(), readNote(JSON.stringify(plan)).events), begun = () => { const t = planned(); return grow(t, [{ type: "started", plan: t.hold }]); };
+const ticket = (more) => replay([{ at: 0, ...start, ...more }]), planned = () => grow(ticket(), readNote(JSON.stringify(plan)).events), begun = () => { const t = planned(); return grow(t, [{ type: "started", plan: t.hold }]); };
 
 test("its branch says which ticket it is, and is always under ticket/", () => {
   expect(branchOf(ticket())).toBe("ticket/t7-add-rate-limits");
@@ -83,4 +83,16 @@ test("a link is the agent's to open, and it never guesses what it says", () => {
   expect(from("Add limits")).not.toContain("links to");
   expect([from(url, { named: false }).includes('"title"'), from(url).includes('"title"')]).toEqual([true, false]);
   expect(readNote(JSON.stringify({ ...plan, title: "Limits" })).events[0].title).toBe("Limits");
+});
+
+test("a branch you named is the ticket's, and all Codex may commit to", () => {
+  expect(branchOf({ id: "T3", title: "Add limits", branch: "feat/limits" })).toBe("feat/limits");
+  const roots = JSON.parse(argvOf("codex", { common: "/r/.git", own: "/r/.git/worktrees/x", branch: "feat/limits" })[3].split("=")[1]).filter((r) => r.includes("refs"));
+  expect(roots).toEqual(["/r/.git/refs/heads/feat/limits", "/r/.git/refs/heads/feat/limits.lock", "/r/.git/logs/refs/heads/feat/limits"]);
+});
+
+test("an agent given a link is asked for that ticket's own title, which is kept as its word", () => {
+  const url = "https://linear.app/acme/issue/ENG-1";
+  expect(nextFor(ticket({ asked: `Do ${url}` }))).toContain('"read": "'); expect(nextFor(ticket())).not.toContain('"read"');
+  expect(readNote(JSON.stringify({ step: "plan", what: "w", read: "Limits", parts: [], want: [] })).events[0]).toMatchObject({ type: "spec", read: "Limits" });
 });

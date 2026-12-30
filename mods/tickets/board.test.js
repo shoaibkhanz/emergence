@@ -66,7 +66,7 @@ test("a ticket is one card, and it moves as a whole", () => {
 });
 
 test("its card names the step being worked on, and why it's there again", () => {
-  expect(stepNow(go([part("A"), part("B")]))).toEqual({ n: 1, name: "A", says: null });
+  expect(stepNow(go([part("A"), part("B")]))).toEqual({ n: 1, name: "A", stage: "build", says: null });
   expect(stepNow(go([part("A")], h(1, "a1"))).says).toBe("Verify, 1 of 1");
   expect(stepNow(go([part("A")], h(1, "a1"), tried(1, "a1", "failed"))).says).toBe("Round 2. 1 check failed in Verify");
   expect([stepNow(go([part("A")], ...whole)), stepNow(at(base)), stepNow(go([part("A")], { type: "stopped" }))]).toEqual([null, null, null]);

@@ -8,11 +8,11 @@ import { checking, nextCommand, openOverlay, props, run, shared, theme, watchFol
 import { holdKeyboard } from "./dialog.js";
 import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
-import { COLUMNS, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
+import { COLUMNS, NAME, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
 import { comments } from "./comments.js";
 import { details } from "./details.js";
 import { readKids } from "./kids.js";
-import { folderName, HARNESS, mark, segments } from "./marks.js";
+import { folderName, HARNESS, mark, segments, stageInk } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { Page } from "./page.js";
 import { panelShows } from "./panel.js";
@@ -90,7 +90,7 @@ export default class Tickets extends View {
     });
   }
 
-  create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 600 }, { width: 0.92, height: 0.9 }) }); }
+  create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 660 }, { width: 0.92, height: 0.9 }) }); }
 
   // The whole of Herdr's window, or back to the panel.
   resize() { this.keepNote(); if (this.full) this.dialog.dismiss(); else openOverlay({ mod: "tickets", kind: "window", key: "tickets-full", props: { full: true, on: this.open ? this.on : null }, ...fitWindow({ width: Infinity, height: Infinity }, { width: 0.97, height: 0.95 }) }); }
@@ -214,7 +214,7 @@ export default class Tickets extends View {
   }
 
   heading(t, { id, label, tickets }) {
-    return h_flex().h(32).flex_none().px(10).gap(7).items_center().text_size(12).text_color(id === "approve" && tickets.length ? t.blocked : t.muted).child(label).child(div().text_color(t.dim).child(String(tickets.length)));
+    return h_flex().h(32).flex_none().px(10).gap(7).items_center().text_size(12).text_color(tickets.length && id !== "todo" ? stageInk(t, id === "done" ? "merge" : id) : t.muted).child(label).child(div().text_color(t.dim).child(String(tickets.length)));
   }
 
   // The columns side by side, each scrolling on its own.
@@ -250,9 +250,9 @@ export default class Tickets extends View {
       .child(h_flex().gap(7).items_start().child(div().mt(1).flex_none().child(mark(t, x.h, 15))).child(div().flex_1().min_w(0).font_medium().child(x.title)).child(div().flex_none().text_size(12).text_color(t.dim).child(x.id))
         .when(Boolean(step) || kids.length > 0, (el) => el.child(h_flex().id(`tk-fold-${x.id}`).size(18).flex_none().items_center().justify_center().rounded(5).text_color(t.dim).hover((s) => s.bg(t.hover)).role("button")
           .accessibility_label(`${shut ? "Show" : "Hide"} what's being done on ${x.title}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(x, !shut); cx.notify(); }).child(svg(`mods/pr-review/chevron-${shut ? "right" : "down"}.svg`).size(12)))))
-      .child(v_flex().child(h_flex().gap(8).items_center().child(small().flex_1().min_w(0).truncate().child(folderName(x.repo))).when(!red.length, (el) => el.child(small().flex_none().text_color(t.dim).child(ago(x.since, now)))))
+      .child(v_flex().child(h_flex().gap(8).items_center().when(!x.merged && x.stopped == null, (el) => el.child(small().flex_none().text_color(stageInk(t, x.stage)).child(NAME[x.stage]))).child(small().flex_1().min_w(0).truncate().child(folderName(x.repo))).when(!red.length, (el) => el.child(small().flex_none().text_color(t.dim).child(ago(x.since, now)))))
         .when(Boolean(far), (el) => el.child(small().child(far))))
-      .when(!shut && Boolean(step), (el) => el.child(v_flex().child(div().child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small().child(step.says)))))
+      .when(!shut && Boolean(step), (el) => el.child(v_flex().child(div().child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small().text_color(["verify", "review"].includes(step.stage) ? stageInk(t, step.stage) : t.muted).child(step.says)))))
       .when(!shut && kids.length > 0, (el) => el.child(this.kidsList(t, x, kids)))
       .when(red.length > 0, (el) => el.child(h_flex().gap_x(10).flex_wrap().text_size(12).text_color(t.blocked).children(red.map((s) => div().child(s)))));
   }

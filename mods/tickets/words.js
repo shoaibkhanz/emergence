@@ -30,7 +30,7 @@ export function ticketGate(t) {
   const h = who(t.h), done = t.parts.filter((p) => p.stage === "done").length, asks = t.parts.filter((p) => waitsFor(t, p)).map((p) => p.n);
   if (t.stopped != null) return ["Stopped", "Nothing more happens on it. Its branch stays."];
   if (t.merged) return ["Merged", `It's in as ${short(t.merged.commit)}.`];
-  if (t.hold != null) return ["Plan ready", "Nothing has started. Press any line of the spec or the plan to comment on it. Only the commands listed here are run."];
+  if (t.hold != null) return ["Plan ready", "Nothing has started. Press any line of the spec or the plan to comment on it, or comment on all of it below. Only the commands listed here are run."];
   const [name, says] = { spec: ["Spec", `${h} writes down what is wanted, and asks you only if something isn't clear.`], plan: ["Plan", `${h} splits the work into steps. Nothing starts until you press Start.`],
     build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a step that fixes it, then every check runs again.` : `${done} of ${t.parts.length} steps are done. After the last one, the whole ticket is checked, and then it comes to you.`],
     verify: ["Verify", "Every step is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
@@ -62,7 +62,7 @@ export function history(t, n = null) {
 export function decision(t, p) {
   const x = p ?? t, n = p?.n ?? null, cmd = waitsFor(t, x)?.cmd, open = openIn(x);
   if (t.merged || t.stopped != null) return null;
-  if (!p && t.hold != null) return { yes: ["Start", { type: "started", plan: t.hold }], no: ["Change the spec or plan…", null], back: { type: "back", n, plan: t.hold }, ask: "What should change in the spec or the plan?" };
+  if (!p && t.hold != null) return { yes: ["Start", { type: "started", plan: t.hold }], no: ["Comment on the whole plan", null], back: { type: "back", n, plan: t.hold } };
   if (cmd) return { yes: ["Allow this command", { type: "allowed", cmd }], no: ["Don't run it", { type: "refused", cmd }] };
   if (x.stage === "approve") return { yes: [open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };
   return !p && t.stage === "merge" ? { no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?" } : null;

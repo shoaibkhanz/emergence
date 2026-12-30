@@ -2,7 +2,7 @@
 import { failures, ROUNDS } from "./lib.js";
 
 export const SEVEN = [["spec", "Spec"], ["plan", "Plan"], ["build", "Build"], ["verify", "Verify"], ["review", "Review"], ["approve", "Approve"], ["merge", "Merge"]];
-const NAME = Object.fromEntries(SEVEN);
+export const NAME = Object.fromEntries(SEVEN);
 // The columns tickets move through. One in Spec or Plan hasn't changed anything yet; one you approved waits for its merge.
 export const COLUMNS = [["todo", "To do"], ["build", "Build"], ["verify", "Verify"], ["approve", "Approve"], ["done", "Done"]];
 const COLUMN = { spec: "todo", plan: "todo", merge: "approve" };
@@ -82,7 +82,7 @@ export function cardSays(t) {
 /** The step being worked on: { n, name, says (null: it's being built) }, or null. */
 export function stepNow(t) {
   const p = ["build", "review", "verify"].map((s) => t.parts.find((x) => x.stage === s)).find(Boolean);
-  return p && t.stopped == null ? { n: p.n, name: p.name, says: p.stage === "build" ? (p.why ? backFor(p) : null) : `${p.stage === "review" ? "Review" : verifying(p)}${roundOf(p)}` } : null;
+  return p && t.stopped == null ? { n: p.n, name: p.name, stage: p.stage, says: p.stage === "build" ? (p.why ? backFor(p) : null) : `${p.stage === "review" ? "Review" : verifying(p)}${roundOf(p)}` } : null;
 }
 
 /** Its agent's sub-agents on the card: { show, rest (how many more), open }. The running ones come first, the longest at the top. */

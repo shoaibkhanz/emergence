@@ -2,6 +2,7 @@
 // draws, and calls nothing of Herdr's: a virtual list's rows mustn't. log-view.js puts the rows in the list.
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { isHex, onDark } from "./on-dark.js";
 import { icon, mark, shown, tint } from "./ui.js";
 import { ago } from "./lib.js";
 
@@ -16,9 +17,8 @@ const DARK = ["#d6d6da", "#92b4ff", "#c3a5cc", "#8dc0b6"];
 const age = (at, now) => (Number.isFinite(Date.parse(at)) ? ago(at, now) : ""); // an invalid date has none
 
 // The lanes' colours: the design's on a dark background (as Excalidraw tells), else the theme's own.
-const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0) / 255;
-export const laneColors = (t) => (/^#[0-9a-f]{6}/i.test(t.background ?? "") && lum(t.background) < 0.5 ? DARK
-  : [t.foreground, t.ansi4, t.ansi5, t.ansi6].map((c, i) => (/^#[0-9a-f]{6}/i.test(c ?? "") ? c : DARK[i])));
+export const laneColors = (t) => (onDark(t) ? DARK
+  : [t.foreground, t.ansi4, t.ansi5, t.ansi6].map((c, i) => (isHex(c) ? c : DARK[i])));
 const colorAt = (colors, place) => {
   const c = place === 0 ? colors[0] : colors[1 + ((place - 1) % 3)];
   return place >= SHOWN - 1 ? tint(c, "73") : c;

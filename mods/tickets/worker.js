@@ -75,8 +75,8 @@ export async function startAgent({ id }) {
   const text = nextFor(t);
   if (!text) throw new Error("There's nothing for an agent to do on it now.");
   const place = t.place ?? await makePlace(t);
-  const folders = await gitFolders(t.repo, place.path);
-  const r = await exec("sh", ["-c", '[ ! -L "$1" ] && mkdir -p "$1" && rm -f "$1/.gitignore" && printf "*\\n" > "$1/.gitignore"', "tickets", `${place.path}/.ticket`]);
+  const folders = { ...await gitFolders(t.repo, place.path), branch: place.branch }, refs = `${folders.common}/refs/heads/${place.branch}`;
+  const r = await exec("sh", ["-c", '[ ! -L "$1" ] && mkdir -p "$1" "$2" && rm -f "$1/.gitignore" && printf "*\\n" > "$1/.gitignore"', "tickets", `${place.path}/.ticket`, refs.slice(0, refs.lastIndexOf("/"))]);
   if (r.code !== 0) throw new Error("Couldn't make its .ticket folder.");
   const say = saying(t, text, 1); // with the opening that's next
   try { await writeTextFile(toldPath(t), say, was); } catch (e) { if (await told(t) === say) return; throw e; } // another press or window starts it

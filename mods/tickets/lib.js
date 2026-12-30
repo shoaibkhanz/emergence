@@ -34,9 +34,9 @@ export function toTry(t) {
   return c ? { n: x.n ?? null, cmd: c.cmd, on: x.head } : null;
 }
 
-const NAME_MAX = 120; // characters
+const NAME_MAX = 120, READ_MAX = 300; // characters: a name's, and a linked ticket's title's
 // A name is drawn on the board, so one line of it, with nothing hidden.
-const badName = (name) => name.length > NAME_MAX || HIDDEN.test(name);
+const badName = (name, most = NAME_MAX) => name.length > most || HIDDEN.test(name);
 const NAME = `has to be one line, ${NAME_MAX} characters at most, with no hidden characters.`;
 
 // Why these steps can't be added after the `had` there are, or null.
@@ -64,10 +64,10 @@ const badHandin = (e) => (maybe(e.out) && maybe(e.risk) && (e.diff == null || (A
 const samePlan = (t, e) => (e.plan === t.hold ? null : "The plan has changed since you read it.");
 
 const RULES = {
-  created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev"].every((k) => text(e[k])) && maybe(e.from) ? null : "This isn't a whole ticket."),
+  created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev"].every((k) => text(e[k])) && maybe(e.from) && maybe(e.branch) ? null : "This isn't a whole ticket."),
   // Emergence made its worktree and started an agent there; again, when that one stopped.
   opened: (t, e) => (!["path", "branch", "base"].every((k) => text(e[k])) || !e.path.startsWith("/") ? "That isn't a worktree." : t.place && ["path", "branch", "base"].some((k) => t.place[k] !== e[k]) ? "It has a worktree already." : null),
-  spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) || !maybe(e.title) ? "The spec has to say what is wanted." : e.title != null && badName(e.title) ? `The title ${NAME}` : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
+  spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) || !maybe(e.title) ? "The spec has to say what is wanted." : e.title != null && badName(e.title) ? `The title ${NAME}` : e.read != null && (!text(e.read) || badName(e.read, READ_MAX)) ? "`read` has to be the linked ticket's title, on one line." : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
   plan: (t, e) => (t.stage !== "plan" || t.hold != null ? "A plan is handed in once, after the spec." : badParts(e.parts, 0) ?? badWant(e.want)
     ?? (e.want.some((c) => c.app && c.cmd) ? null : "One of the ticket's checks has to use the real app.")),
   started: (t, e) => (t.hold == null ? "There's no plan to start." : samePlan(t, e)),
@@ -123,7 +123,7 @@ const withResult = (x, e) => ({ want: x.want.map((c) => (c.cmd === e.cmd ? { ...
 
 const HAPPENS = {
   opened: (t, e) => ({ ...t, place: { path: e.path, branch: e.branch, base: e.base } }),
-  spec: (t, e) => ({ ...t, title: t.named ? t.title : e.title ?? t.title, spec: { what: e.what, out: e.out ?? [] }, specAt: e.at }),
+  spec: (t, e) => ({ ...t, title: t.named ? t.title : e.title ?? t.title, spec: { what: e.what, out: e.out ?? [], read: e.read ?? null }, specAt: e.at }),
   plan: (t, e) => addParts({ ...t, hold: e.at, want: checks(e.want), parts: [] }, e.parts, null, e.at),
   started: (t) => ({ ...t, hold: null, started: true, okd: [...new Set([t, ...t.parts].flatMap((x) => x.want.map((c) => c.cmd)).filter(Boolean))] }),
   added: (t, e) => addParts(t, e.parts, e.by ?? null, e.at),
@@ -163,7 +163,7 @@ function settle(t, at) {
   return { ...next, stage, since: stage === t.stage ? t.since : at, waiting: next.started ? [...new Set(open.flatMap((x) => newIn(next, x)))] : [] };
 }
 
-const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, from: e.from ?? null, asked: e.asked, h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
+const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, from: e.from ?? null, branch: e.branch ?? null, asked: e.asked, h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
   want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, stopped: null, ...right });
 
 /** A ticket after one more event. The caller asks refuses() first: what can't happen is kept in `odd` and changes nothing. */

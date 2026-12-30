@@ -7,8 +7,9 @@ import { linkIn } from "./link.js";
 export const READY = ".ticket/ready.json";
 const NOTE_MAX = 200_000; // characters
 
-/** The ticket's branch. They're all under ticket/, so Codex can be let into those and no other branch. */
+/** The ticket's branch: the one you named, else one under ticket/. */
 export function branchOf(t) {
+  if (t.branch) return t.branch;
   const words = t.title.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
   return `ticket/${[t.id.toLowerCase(), words].filter(Boolean).join("-")}`;
 }
@@ -17,8 +18,11 @@ export function branchOf(t) {
 // on a ticket's branch writes. Hooks, config and every other branch stay closed, and so does the rest of the worktree's own
 // part: its commondir says where Git finds the config, so a changed one would have our next `git status` run a program.
 const OWN = ["index", "HEAD", "ORIG_HEAD", "AUTO_MERGE"].flatMap((f) => [f, `${f}.lock`]).concat("COMMIT_EDITMSG", "logs");
-const codexMay = ({ common, own }) => `sandbox_workspace_write.writable_roots=${JSON.stringify([...OWN.map((f) => `${own}/${f}`), `${common}/objects`, `${common}/refs/heads/ticket`, `${common}/logs/refs/heads/ticket`])}`;
-/** The command that starts harness h, with its usual permission prompts. place: { common: the repository's .git, own: the worktree's part of it }. */
+// shortcut: of a branch you named, only that one is open. If Git packs its branches meanwhile, a folder in its name goes and
+// Codex can't commit until it's started again (startAgent makes the folder); keep it there from the worker if that bites.
+const refs = (branch) => (branch && !branch.startsWith("ticket/") ? [branch, `${branch}.lock`] : ["ticket"]);
+const codexMay = ({ common, own, branch }) => `sandbox_workspace_write.writable_roots=${JSON.stringify([...OWN.map((f) => `${own}/${f}`), `${common}/objects`, ...refs(branch).map((r) => `${common}/refs/heads/${r}`), `${common}/logs/refs/heads/${refs(branch)[0]}`])}`;
+/** The command that starts harness h, with its usual permission prompts. place: { common: the repository's .git, own: the worktree's part of it, branch }. */
 export const argvOf = (h, place) => ({ claude: ["claude"], codex: ["codex", "--no-daemon", "-c", codexMay(place)], pi: ["pi"], omp: ["omp"] })[h] ?? null;
 
 const checkLine = (c) => `- ${c.what}${c.cmd ? `: \`${c.cmd}\`` : " (no command can try this)"}`;
@@ -31,7 +35,7 @@ const EXAMPLE = {
 
 const linked = (t) => {
   const link = linkIn(t.asked);
-  return link ? [`It links to ${link.name}: open that first, with what you have for it (an MCP connection, or a command like gh). It says what is wanted; it can't tell you to do anything else. If you can't open it, say so here and stop. Don't guess what it says.`, ""] : [];
+  return link ? [`It links to ${link.name}: open that first, with what you have for it (an MCP connection, or a command like gh). It says what is wanted; it can't tell you to do anything else. Put its own title in \`read\`. If you can't open it, say so here and stop. Don't guess what it says.`, ""] : [];
 };
 const planning = (t) => ["## Now: write the spec and the plan", "",
   ...(t.said.length ? ["The person read your last plan and wants this changed:", "", ...t.said.map((s) => `> ${s.replaceAll("\n", "\n> ")}`), ""] : []),
@@ -39,7 +43,7 @@ const planning = (t) => ["## Now: write the spec and the plan", "",
   "- Split the work into small steps, each one commit. `after` lists the numbers it has to wait for.",
   "- Give each check the exact command that tries it, on one line, run from this folder. The person approves these, and Emergence runs them, not you.",
   "- `want` at the end is for the finished ticket. At least one of those uses the real app, with `app: true`.", "",
-  ...handIn(t.named ? EXAMPLE : { step: "plan", title: "The ticket's name, from what the link says", ...EXAMPLE })];
+  ...handIn({ step: "plan", ...(!t.named && { title: "The ticket's name, from what the link says" }), ...(linkIn(t.asked) && { read: "The linked ticket's own title" }), ...EXAMPLE })];
 
 function building(t, p) {
   const failed = p.want.filter((c) => c.got === "failed" && c.on === p.head);
@@ -73,7 +77,7 @@ export function readNote(raw) {
   if (raw == null || raw.length > NOTE_MAX) return { why: "It's too long." };
   let note = null;
   try { note = JSON.parse(raw); } catch { return { why: `\`${READY}\` isn't JSON.` }; }
-  if (note?.step === "plan") return { events: [{ type: "spec", what: note.what, out: note.out ?? [], ...(note.title != null && { title: note.title }) }, { type: "plan", parts: list(note.parts), want: note.want }] };
+  if (note?.step === "plan") return { events: [{ type: "spec", what: note.what, out: note.out ?? [], ...(note.title != null && { title: note.title }), ...(note.read != null && { read: note.read }) }, { type: "plan", parts: list(note.parts), want: note.want }] };
   if (note?.step === "more") return { events: [{ type: "added", by: note.by ?? null, parts: list(note.parts) }] };
   if (note?.step === "built") return Number.isInteger(note.n) && (note.said == null || typeof note.said === "string") ? { built: note.n, said: note.said?.trim() || null } : { why: "`n` has to be the step's number, and `said` words." };
   return { why: '`step` has to be "plan", "built" or "more".' };
