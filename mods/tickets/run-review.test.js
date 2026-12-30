@@ -1,8 +1,9 @@
 // The reviewer's script, over real Git, with a small stand-in for the agent: what it's given, and what counts as an answer.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+setDefaultTimeout(60_000); // real Git, slow when every suite runs at once; one cut off would go on into the next
 
 let root, repo, data, env, first, head;
 const sh = (...args) => { const r = Bun.spawnSync(args, { cwd: repo, env }); if (r.exitCode) throw new Error(r.stderr.toString()); return r.stdout.toString().trim(); };

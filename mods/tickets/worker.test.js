@@ -1,10 +1,11 @@
 // Starting an agent and taking its notes, over real Git in the test's own repository. Herdr is a stand-in: `ran` is what
 // it was asked to open, `sent` what an agent was told.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stand } from "../stand-ins.js";
+setDefaultTimeout(60_000); // real Git, slow when every suite runs at once; one cut off would go on into the next
 const { addEvent, createTicket, readTickets } = await import("./store.js");
 const { agentOf, asksYou, idleNow, startAgent, Worker } = await import("./worker.js");
 

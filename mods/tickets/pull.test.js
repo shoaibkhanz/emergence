@@ -1,9 +1,10 @@
 // Approve to a pull request, over real Git and a repository to push to, with a stand-in for gh: what's sent, and what stops it.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stand } from "../stand-ins.js";
+setDefaultTimeout(60_000); // real Git, slow when every suite runs at once; one cut off would go on into the next
 const { mergeIn, sendBackToFix, standing } = await import("./merge.js");
 const { askPull, fetchBase, openPull, pullWords, toPull } = await import("./pull.js");
 const { approvedFoot } = await import("./approved.js");

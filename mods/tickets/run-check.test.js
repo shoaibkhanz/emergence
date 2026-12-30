@@ -1,8 +1,9 @@
 // The runner itself, over real Git: what counts as passed, and that nothing it starts is left behind.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+setDefaultTimeout(60_000); // real Git, slow when every suite runs at once; one cut off would go on into the next
 
 const RUNNER = join(import.meta.dir, "run_check.py");
 let root, repo, data, env, head;

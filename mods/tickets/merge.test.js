@@ -1,9 +1,10 @@
 // Approve to merged, over real Git: what stops it, bringing in the latest main, and that nothing else is touched.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stand } from "../stand-ins.js";
+setDefaultTimeout(60_000); // real Git, slow when every suite runs at once; one cut off would go on into the next
 const { bringIn, mergeIn, sendBackToFix, standing, toMerge } = await import("./merge.js");
 const { addEvent, createTicket, readTicket } = await import("./store.js");
 
