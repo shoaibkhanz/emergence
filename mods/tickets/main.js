@@ -19,6 +19,7 @@ import { menu } from "./menu.js";
 import { nameOf } from "./programs.js";
 import { folderName, mark, segments, stageInk } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
+import { lastLook } from "./last-look.js";
 import { ownWords } from "./own-words.js";
 import { Page } from "./page.js";
 import { panelShows } from "./panel.js";
@@ -281,4 +282,4 @@ export default class Tickets extends View {
 
   async close() { this.form?.closed(); this.dialog?.closed(); }
 }
-Object.assign(Tickets.prototype, details, comments, approvedFoot, ownWords, askView, reviewView);
+Object.assign(Tickets.prototype, details, comments, approvedFoot, ownWords, lastLook, askView, reviewView);

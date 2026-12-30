@@ -49,8 +49,7 @@ export const reviewView = {
   finding(t, x, f) {
     const mine = x.stage === "approve" && !isOver(x) && f.how !== "no", { off, words } = this.picksOf(x), on = !off.includes(f.n), edit = mine && this.isWriting(x, f.n);
     const tone = { Major: t.blocked, Minor: t.accent }[f.tag] ?? t.muted, small = () => div().text_size(12).text_color(t.muted), by = nameOf(x.rev);
-    const box = mine && h_flex().id(`tk-pick-${f.n}`).size(16).mt(2).flex_none().items_center().justify_center().rounded(4).border_1().cursor_pointer().role("check_box").accessibility_label(on ? "Leave this one out" : "Include this one")
-      .map((el) => (on ? el.bg(t.accent).border_color(t.accent) : el.border_color(t.dim))).on_click((_e, cx) => { this.setPicks(x, () => ({ off: on ? [...off, f.n] : off.filter((n) => n !== f.n) })); cx.notify(); }).when(on, (el) => el.child(svg("mods/pr-review/check.svg").size(11).text_color(t.background)));
+    const box = mine && this.pickBox(t, `tk-pick-${f.n}`, on, () => this.setPicks(x, () => ({ off: on ? [...off, f.n] : off.filter((n) => n !== f.n) })));
     const says = v_flex().flex_1().min_w(0).gap(6).when(mine && !on, (el) => el.opacity(0.55))
       .child(edit ? this.wordsBox(t)
         : h_flex().gap(8).items_start().child(div().flex_1().min_w(0).child(said(words[f.n] ?? f.what))).when(mine, (el) => el.child(this.button(t, `tk-words-${f.n}`, "Reword", "mods/pr-review/message.svg", "Say it in your own words", () => this.write(x, f.n, f.what)))))
@@ -77,17 +76,19 @@ export const reviewView = {
   reviewFoot(t, x, says) {
     if (isOver(x) || !["approve", "fixes"].includes(x.stage) || this.writing) return says ? div().flex_none().p(12).child(says) : null;
     const send = x.stage === "approve" && !x.from ? this.chosen(x) : [], n = send.length, act = (event) => (cx) => this.decide(x.id, event, cx);
-    return v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).when(Boolean(says), (el) => el.child(says)).child(h_flex().gap(8).flex_wrap().items_center().children([
-      ...this.verdicts(t, x, send),
+    const verdicts = this.verdicts(t, x, send), note = verdicts.length > 0 && div().text_size(12).text_color(t.muted).child(`What you press is posted to pull request ${pullIn(x.pull).n} as you.`);
+    return v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).children([says, note].filter(Boolean)).child(h_flex().gap(8).flex_wrap().items_center().children([
+      ...verdicts,
       !x.pull && n > 0 && this.press(t, "tk-fix", `Make a ticket to fix ${n > 1 ? `these ${n}` : "it"}`, true, (cx) => this.doing(() => this.makeFix(x, send), cx)),
       this.press(t, "tk-again", "Read it again", Boolean(x.from), act({ type: "again" })), this.press(t, "tk-shut", "Close it", false, act({ type: "closed" }))].filter(Boolean)));
   },
-  // On a pull request, as you. With something major chosen, asking for changes stands out; otherwise approving does.
+  // On a pull request, as you. Asking for changes stands out with something major chosen, or when it doesn't do what it was
+  // meant to; otherwise approving does.
   verdicts(t, x, send) {
     if (!x.pull || x.stage !== "approve" || x.from) return [];
-    const n = send.length, major = send.some((f) => f.tag === "Major"), post = (how) => (cx) => this.doing(() => sendReview(x, how, send), cx);
+    const n = send.length, major = n > 0 && (send.some((f) => f.tag === "Major") || x.says.some((s) => s.ok === false)), post = (how) => (cx) => this.doing(() => sendReview(x, how, send), cx);
     const ask = n > 0 && this.press(t, "tk-ask", `Ask for ${many(n, "change")}`, major, post("changes")), yes = this.press(t, "tk-approve", n ? `Approve with ${many(n, "comment")}` : "Approve", !major, post("approved"));
-    return [...(major ? [ask, yes] : [yes, ask]), n > 0 && this.press(t, "tk-comment", "Only comment", false, post("comment")), div().flex_none().text_size(12).text_color(t.muted).child(`Posted to pull request ${pullIn(x.pull).n} as you`)].filter(Boolean);
+    return [...(major ? [ask, yes] : [yes, ask]), n > 0 && this.press(t, "tk-comment", "Only comment", false, post("comment"))].filter(Boolean);
   },
 
   // What you chose becomes a ticket that builds, from the same branch, and its agent starts on a plan.

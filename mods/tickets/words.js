@@ -47,7 +47,7 @@ export function checkRow(t, x, c) {
   const got = resultOf(x, c), when = c.got && `at ${clock(c.at)} on ${short(c.on)}`;
   const says = !c.cmd ? "No command can try this." : t.no.includes(c.cmd) ? "You said not to run its command." : t.waiting.includes(c.cmd) ? "Not run. You haven't approved its command yet."
     : !c.got ? "Not tried yet." : !got ? `Before the last change. It was ${c.got === "untried" ? "not tried" : c.got} ${when}.` : got === "untried" ? `Couldn't be tried ${when}. ${c.why ?? ""}`.trim() : `Run here ${when}.`;
-  return { word: got === "passed" ? "Passed" : got === "failed" ? "Failed" : "Not checked", tone: got === "passed" ? "done" : got === "failed" ? "blocked" : null, says, out: got === "failed" ? c.out : null };
+  return { word: got === "passed" ? "Passed" : got === "failed" ? "Failed" : "Not checked", tone: got === "passed" ? "done" : got === "failed" ? "blocked" : null, says, out: got === "failed" || (got === "passed" && x === t && c.app) ? c.out : null }; // what the finished thing printed is what you got
 }
 
 const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} started in a worktree of its own`, spec: (t) => `${who(t.h)} wrote the spec`, plan: (t, e) => `${who(t.h)} planned ${many(e.parts.length, "step")}`, started: () => "You started the plan", asked: (t, e) => `${who(t.h)} asked you ${many(e.questions.length, "question")}`, answered: () => "You answered",

@@ -31,7 +31,10 @@ export const fact = (t, name, value, line = (el) => el) => h_flex().gap(12).item
 export const details = {
   // The open one, or the one you're writing about: { t, p (null: the ticket itself) }, or null.
   opened() {
-    const key = this.back ?? (this.open ? this.on : null), [id, n] = key?.split(".") ?? [], t = id && (this.tickets ?? []).find((x) => x.id === id);
+    return this.at(this.back ?? (this.open ? this.on : null));
+  },
+  at(key) {
+    const [id, n] = key?.split(".") ?? [], t = id && (this.tickets ?? []).find((x) => x.id === id);
     const p = t && n ? t.parts?.[Number(n) - 1] : null;
     return !t || t.unreadable || (n && !p) ? null : { t, p };
   },
@@ -180,9 +183,10 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
       .child(v_flex().flex_1().min_w(0).gap(8).child(this.line(t, x, String(p.n), v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(said(p.asked))).when(Boolean(p.risk), (el) => el.child(div().text_size(12).text_color(t.accent).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`))))).children(p.want.map(planned(p.n))))),
       div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned("want")));
     const steps = x.started && section(t, "Steps", v_flex().children(x.parts.map((p) => this.step(t, x, p))));
+    const looks = this.atLastLook(x) ? [this.verify(t, x, x), this.lookedAt(t, x)] : [];
     const working = kids.filter((k) => k.running).length;
     const started = kids.length > 0 && section(t, "Sub-agents", div().text_size(12).text_color(t.muted).child(`${nameOf(x.h, "Its agent")} started ${many(kids.length, "sub-agent")}. ${working ? `${working} still working.` : "All finished."}`), this.kidsList(t, x, kids));
-    return [this.gate(t, ticketGate(x)), this.questions(t, x), this.newCommand(t, x, x), steps, started, spec, plan, this.talked(t, x), x.started && this.verify(t, x, x), this.happened(t, x, null)];
+    return [this.gate(t, ticketGate(x)), this.questions(t, x), this.newCommand(t, x, x), ...looks, steps, started, spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
   },
 
   // One line of the plan's checklist. A press opens the step.
@@ -213,7 +217,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
       .child(h_flex().gap(8).child(press("tk-send", "Send ⌘↵", true, (cx) => this.sendBack(cx))).child(press("tk-keep", "Cancel", false, () => this.stopWriting())));
     const send = n > 0 && press("tk-send-notes", words.send, true, (cx) => this.sendBack(cx));
     const yes = d.yes && press("tk-yes", n ? words.start : d.yes[0], !d.backFirst && !n, (cx) => this.decide(x.id, d.yes[1], cx));
-    const no = !whole && press("tk-no", d.no[0], d.backFirst === true, (cx) => (d.no[1] ? this.decide(x.id, d.no[1], cx) : plan ? this.startNote(x, "all") : this.askWhy(p ? `${x.id}.${p.n}` : x.id)));
+    const no = !whole && press("tk-no", !p && this.sendsNotes(x).length ? this.backWords(x) : d.no[0], d.backFirst === true, (cx) => (d.no[1] ? this.decide(x.id, d.no[1], cx) : plan ? this.startNote(x, "all") : this.askWhy(p ? `${x.id}.${p.n}` : x.id)));
     return box.when(Boolean(whole), (el) => el.child(whole)).child(h_flex().gap(8).flex_wrap().children((n ? [send, no, yes] : d.backFirst ? [no, yes] : [yes, no]).filter(Boolean)));
   },
 
@@ -225,7 +229,8 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   // send are still there if you come back to the same one.
   askWhy(key) {
     this.keepNote();
-    if (this.wroteOn !== key) this.words.set_value("");
+    const { t, p } = this.at(key) ?? {}, was = this.wroteOn === key ? this.words.value() : "";
+    this.words.set_value(t && !p ? this.withNotes(t, was) : was);
     this.back = this.wroteOn = key;
     this.trouble = null;
     this.words.focus();

@@ -39,7 +39,7 @@ const planning = (t) => ["## Now: write the spec and the plan", "",
   ...linked(t), "Read the code first, and change nothing yet.", "", ...asking("**If something isn't clear, or there's more than one sensible way to do it, ask before you plan.**"), "With nothing left to ask:", "",
   "- Split the work into small steps, each one commit. `after` lists the numbers it has to wait for.",
   "- Give each check the exact command that tries it, on one line, run from this folder. The person approves these, and Emergence runs them, not you.",
-  "- `want` at the end is for the finished ticket. At least one of those uses the real app, with `app: true`.", "",
+  "- `want` at the end is for the finished ticket. At least one of those uses the real app, with `app: true`: let it print what a person would see, so they can judge it.", "",
   ...handIn({ step: "plan", ...(!t.named && { title: "The ticket's name, from what the link says" }), ...(linkIn(t.asked) && { read: "The linked ticket's own title" }), ...usedSkills(t), ...EXAMPLE })];
 
 // What a check printed, in a block that nothing in it can close.

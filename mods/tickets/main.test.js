@@ -350,3 +350,15 @@ test("words in backticks are drawn as code, with what follows them, and nothing 
   const { said } = await import("./marks.js"), el = said("Run `bun a.js -x`, then\nlook. A ` alone"); expect(el).toBeTruthy();
   files = { T1: [T1[0], { ...T1[1], what: "Run `bun a.js`, then look" }] }; const view = await board(); view.pick("T1", cx); const words = draw(view), at = words.indexOf("Run"); expect(words.slice(at, at + 6)).toEqual(["Run", "bun", "a.js", ",", "then", "look"]);
 });
+test("a finished ticket shows what it printed and its reviews' notes: those you choose are in what you send back", async () => {
+  const at = (n, e) => ({ n, on: "h1", ...e }), plan = { type: "plan", want: [{ what: "It runs", cmd: "bun a.js", app: true }], parts: [{ name: "Count", asked: "Count", want: [{ what: "Tests", cmd: "bun test" }] }] };
+  files = { T1: [T1[0], T1[1], plan, { type: "started", plan: 2 }, { type: "opened", path: "/w/t", branch: "ticket/t1", base: "b" }, { type: "handin", n: 1, head: "h1", out: "Done", diff: [3, 0, 1], paths: ["a.js"] }, at(1, { type: "tried", cmd: "bun test", got: "passed" }), at(1, { type: "reviewed", head: "h1", problems: [], notes: ["Prints 1 times", "Name is long"] }), at(null, { type: "tried", cmd: "bun a.js", got: "passed", out: "b is better" })] };
+  const view = await board(); expect(view.tickets[0]).toMatchObject({ stage: "approve", odd: [] }); view.pick("T1", cx); const said = draw(view); expect(said).toContain("b is better"); expect(said).toContain("Worth a look");
+  stand.clicks["tk-note-1.0"]({}, cx); expect(draw(view)).toContain("Send back 1 note…"); stand.clicks["tk-no"]({}, cx); expect(view.words.value()).toBe("- Prints 1 times");
+  view.words.set_value("Also this\n- Prints 1 times"); view.stopWriting(); view.askWhy("T1"); expect(view.words.value()).toBe("Also this\n- Prints 1 times"); // once
+});
+test("asking for changes comes first when it doesn't do what it was meant to; with nothing chosen there's only approving", async () => {
+  const of = (ok) => [{ type: "created", id: "T3", kind: "review", title: "Look", repo: "/w/api", from: "main", asked: "x", h: "claude", rev: "pi", pull: "https://github.com/a/api/pull/4" }, { type: "aimed", head: "h1", base: "b1" }, { type: "found", head: "h1", problems: [{ what: "Never used", tag: "Minor" }], says: [{ what: "Round once", ok }] }, { type: "judged", head: "h1", answers: [{ n: 1, agree: true }] }];
+  const shown = async (ok, off = []) => { files = { T3: of(ok) }; const view = await board(), [x] = view.tickets; view.setPicks(x, () => ({ off })); view.press = (_t, _id, label, main) => `${label}${main ? "!" : ""}`; return view.verdicts({}, x, view.chosen(x)); };
+  expect(await shown(false)).toEqual(["Ask for 1 change!", "Approve with 1 comment", "Only comment"]); expect(await shown(true)).toEqual(["Approve with 1 comment!", "Ask for 1 change", "Only comment"]); expect(await shown(false, [1])).toEqual(["Approve!"]);
+});
