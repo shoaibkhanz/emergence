@@ -309,3 +309,12 @@ test("a command is drawn so that no two of its symbols can join into one shape",
   const view = await board(); view.pick("T1", cx); const said = draw(view), at = said.indexOf("bun"), drawn = said.slice(at, said.indexOf("'", said.indexOf("-y)")) + 1);
   expect(drawn.join("")).toBe(cmd.replaceAll(" ", "")); expect(drawn.filter((s) => /[^\w\s]{2}/.test(s))).toEqual([]);
 });
+
+test("what's picked for each agent is saved with the ticket and said on its page, and the next ticket starts with defaults", async () => {
+  files = {}; stand.herdr.props = () => ({ overlay: "o" });
+  const view = new Tickets(); view.init({}, cx); await settle(); boxes[0].type("Add limits");
+  draw(view); stand.clicks["nt-h-model-2"]({}, cx); draw(view); stand.clicks["nt-h-effort-3"]({}, cx); view.form.create(cx); await settle();
+  expect(files.T1[0].how).toEqual({ build: { model: "opus", effort: "high" }, review: { model: null, effort: null } });
+  expect([view.form.build.get(), view.form.review.get()].map((w) => [w.model, w.effort])).toEqual([[null, null], [null, null]]);
+  stand.herdr.props = () => ({ panel: true }); const seen = await board(); seen.pick("T1", cx); expect(draw(seen)).toEqual(expect.arrayContaining(["Builder", "Claude Code, opus, high effort", "Reviewer", "pi"]));
+});

@@ -1,6 +1,6 @@
 // A ticket's rules: its stage follows from what happened, and what can't have happened is refused.
 import { expect, test } from "bun:test";
-import { refuses, replay, toTry } from "./lib.js";
+import { agentFor, refuses, replay, toTry } from "./lib.js";
 
 const T = "bun test", APP = "sh tests/app.sh";
 const start = { type: "created", id: "T1", title: "Rate limits", repo: "/w/api", asked: "Add rate limits.", h: "codex", rev: "claude" };
@@ -233,4 +233,12 @@ test("what doesn't pass is still fixed first after you sent it back", () => {
   const t = go(...begun([part("Count"), part("Docs")]), handin(1, "a1"), passed(1, "a1"), ...three, { type: "reviewed", n: 1, head: "a1", problems: [{ what: "Off by one" }] });
   expect(stages(t)).toEqual(["todo", "approve"]);
   expect(stages(replay([...t.events, { type: "back", n: 2, text: "Try a queue.", at: 99 }]))).toEqual(["todo", "build"]);
+});
+
+test("the model and effort picked for each part are kept, and nothing but a plain name is taken", () => {
+  const how = { build: { model: "anthropic/claude-x:free", effort: "high" }, review: { model: null, effort: null } };
+  const t = replay([{ at: 0, ...start, how }]); expect([agentFor(t, "build"), agentFor(t, "review")]).toEqual([{ h: "codex", model: "anthropic/claude-x:free", effort: "high" }, { h: "claude", model: null, effort: null }]);
+  expect(agentFor(go(), "build")).toEqual({ h: "codex", model: null, effort: null }); // a ticket from before
+  for (const bad of ["--yolo", "a b", "a\nb", "", 3, "$(x)"]) expect(refuses(null, { ...start, how: { build: { model: bad } } })).toBeTruthy();
+  expect(refuses(null, { ...start, how: { other: {} } })).toBeTruthy();
 });

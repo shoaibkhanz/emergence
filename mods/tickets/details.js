@@ -7,7 +7,9 @@ import { focused, run, setShared, shared, spaces } from "herdr";
 import { SEVEN, many, stepSays, track } from "./board.js";
 import { inWords, noteWords } from "./comments.js";
 import { linkIn } from "./link.js";
-import { folderName, HARNESS, stageInk } from "./marks.js";
+import { agentFor } from "./lib.js";
+import { nameOf, pickedWords } from "./harness.js";
+import { folderName, stageInk } from "./marks.js";
 import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
 import { agentOf, idleNow, startAgent } from "./worker.js";
@@ -75,7 +77,7 @@ export const details = {
 
   // Its agent, and stopping it. A ticket that's stopped leaves its branch and its agent's terminal as they are.
   tools(t, x) {
-    const pane = agentOf(x), h = HARNESS[x.h]?.name ?? "An agent", row = (...el) => h_flex().flex_none().px(16).pb(12).gap(8).flex_wrap().items_center().children(el.filter(Boolean));
+    const pane = agentOf(x), h = nameOf(x.h, "An agent"), row = (...el) => h_flex().flex_none().px(16).pb(12).gap(8).flex_wrap().items_center().children(el.filter(Boolean));
     if (this.stopping === x.id) return row(div().flex_1().min_w(200).text_size(12).text_color(t.muted).child(`Stop ${x.id}? ${x.place ? `Its branch and everything done so far stay${pane ? `, and so does ${h}'s terminal` : ""}.` : "It leaves the board."}`),
       this.press(t, "tk-stop-yes", "Stop ticket", true, (cx) => { this.stopping = null; this.decide(x.id, { type: "stopped" }, cx); }), this.press(t, "tk-stop-no", "Keep it", false, () => { this.stopping = null; }));
     return row(pane && this.press(t, "tk-go", "Terminal", false, () => this.leave(() => run("agent.focus", { terminal: pane.terminal }))),
@@ -147,7 +149,7 @@ export const details = {
   },
 
   partBody(t, x, p) {
-    const h = HARNESS[x.rev]?.name ?? x.rev;
+    const h = nameOf(x.rev);
     return [this.gate(t, partGate(x, p)), p.head && x.place && h_flex().child(this.press(t, "tk-commit", `Changes in ${short(p.head)}`, false, () => this.showGit(x, p.head))), this.newCommand(t, x, p), section(t, "What was asked for", div().child(p.asked), p.words && fact(t, "You added", p.words)),
       p.said && section(t, "What it says it did", div().child(p.said)), this.verify(t, x, p),
       p.head && section(t, "Review", div().text_size(12).text_color(t.muted).child(`${h} reads this. It didn't write it, and can only read.`),
@@ -157,14 +159,15 @@ export const details = {
 
   // The ticket it came from, when a link was pasted, and whether its agent says it read it: Emergence can't open it.
   source(t, x) {
-    const link = linkIn(x.asked), h = HARNESS[x.h]?.name ?? "Its agent";
+    const link = linkIn(x.asked), h = nameOf(x.h, "Its agent");
     return link && fact(t, "Ticket", [div().id("tk-link").cursor_pointer().tooltip(link.url).role("link").hover((s) => s.text_color(t.accent)).on_click((_e, cx) => cx.open_url(link.url)).child(link.name),
       div().text_size(12).text_color(t.muted).child(x.spec?.read ? `${h} says it read it: ${x.spec.read}` : x.spec ? `${h} didn't say it read it` : `${h} opens it first`)]);
   },
 
   ticketBody(t, x) {
     const own = x.want.map((c) => c.what), kids = this.kids[x.id] ?? [], on = (key) => (el, i) => this.line(t, x, key === "what" ? key : `${key}.${i}`, el); // comments.js
-    const spec = section(t, "Spec", this.source(t, x), x.spec && fact(t, "What", x.spec.what, on("what")), own.length > 0 && fact(t, "Done when", own, on("done")), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out, on("out")), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked));
+    const spec = section(t, "Spec", this.source(t, x), x.spec && fact(t, "What", x.spec.what, on("what")), own.length > 0 && fact(t, "Done when", own, on("done")), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out, on("out")), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked),
+      ...[["Builder", "build"], ["Reviewer", "review"]].map(([name, part]) => { const a = agentFor(x, part), more = pickedWords(a); return fact(t, name, `${nameOf(a.h)}${more ? `, ${more}` : ""}`); }));
     const planned = (key) => (c, i) => on(key)(v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
       .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”.")), i);
     const plan = x.hold != null && section(t, "Plan", ...x.parts.map((p) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n)))
@@ -172,7 +175,7 @@ export const details = {
       div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned("want")));
     const steps = x.started && section(t, "Steps", v_flex().children(x.parts.map((p) => this.step(t, x, p))));
     const working = kids.filter((k) => k.running).length;
-    const started = kids.length > 0 && section(t, "Sub-agents", div().text_size(12).text_color(t.muted).child(`${HARNESS[x.h]?.name ?? "Its agent"} started ${many(kids.length, "sub-agent")}. ${working ? `${working} still working.` : "All finished."}`), this.kidsList(t, x, kids));
+    const started = kids.length > 0 && section(t, "Sub-agents", div().text_size(12).text_color(t.muted).child(`${nameOf(x.h, "Its agent")} started ${many(kids.length, "sub-agent")}. ${working ? `${working} still working.` : "All finished."}`), this.kidsList(t, x, kids));
     return [this.gate(t, ticketGate(x)), this.newCommand(t, x, x), steps, started, spec, plan, x.started && this.verify(t, x, x), this.happened(t, x, null)];
   },
 

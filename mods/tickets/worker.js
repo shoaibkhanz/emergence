@@ -2,11 +2,11 @@
 // what's next, takes the notes it leaves, and has the checks you approved run on what it committed. One copy runs all the
 // time (the layout's 0px "tickets-work" block), whether or not the board is open. It never answers an agent's question or permission prompt: those are yours, in its terminal.
 import { appHome, exec, hc, home, panes, readTextFile, run, setShared, settings, shared, terminals, writeTextFile } from "herdr";
-import { READY, argvOf, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
+import { READY, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
 import { yours } from "./board.js";
 import { parseStatus, parseWorktrees, READ, SAFE } from "./git-read.js";
-import { refuses, toTry } from "./lib.js";
-import { HARNESS } from "./marks.js";
+import { HARNESS, argvOf } from "./harness.js";
+import { agentFor, refuses, toTry } from "./lib.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
 const EVERY = 3000; // ms between looks for a note
@@ -85,7 +85,7 @@ export async function startAgent({ id }) {
   const say = saying(t, text, 1); // with the opening that's next
   try { await writeTextFile(toldPath(t), say, was); } catch (e) { if (await told(t) === say) return; throw e; } // another press or window starts it
   await addEvent(t.id, { type: "opened", ...place });
-  run("space.new", { name: t.title, folder: place.path, argv: argvOf(t.h, folders), task: text, machine: "", focus: false });
+  run("space.new", { name: t.title, folder: place.path, argv: argvOf(agentFor(t, "build"), folders), task: text, machine: "", focus: false });
 }
 
 // Says what's next, once the agent has finished its turn. hc refuses to type into one that shows a prompt, so this can't

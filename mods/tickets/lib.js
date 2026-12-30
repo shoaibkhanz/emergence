@@ -61,10 +61,15 @@ const badWant = (want) => (!Array.isArray(want) || !want.every((c) => text(c?.wh
 const count = (n) => Number.isInteger(n) && n >= 0;
 // What an agent says it handed in: its words, how much changed ([added, deleted, files]) and where.
 const badHandin = (e) => (maybe(e.out) && maybe(e.risk) && (e.diff == null || (Array.isArray(e.diff) && e.diff.length === 3 && e.diff.every(count))) && (e.paths == null || (Array.isArray(e.paths) && e.paths.every(text))) ? null : "That hand-in can't be read.");
+// What was picked for each part's agent: { build: { model, effort }, review: { … } }. It becomes words of a command.
+const PARTS = { build: "h", review: "rev" }, PICK = /^[\w~][\w.:/@~+-]{0,199}$/;
+const badHow = (how) => Object.entries(how ?? {}).some(([part, picked]) => !Object.hasOwn(PARTS, part) || ![picked?.model ?? "x", picked?.effort ?? "x"].every((s) => typeof s === "string" && PICK.test(s)));
+/** Who does a part of the ticket ("build" | "review"): { h, model, effort }, null for the agent's own default. */
+export const agentFor = (t, part) => ({ h: t[PARTS[part]], model: t.how[part]?.model ?? null, effort: t.how[part]?.effort ?? null });
 const samePlan = (t, e) => (e.plan === t.hold ? null : "The plan has changed since you read it.");
 
 const RULES = {
-  created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev"].every((k) => text(e[k])) && maybe(e.from) && maybe(e.branch) ? null : "This isn't a whole ticket."),
+  created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev"].every((k) => text(e[k])) && maybe(e.from) && maybe(e.branch) && !badHow(e.how) ? null : "This isn't a whole ticket."),
   // Emergence made its worktree and started an agent there; again, when that one stopped.
   opened: (t, e) => (!["path", "branch", "base"].every((k) => text(e[k])) || !e.path.startsWith("/") ? "That isn't a worktree." : t.place && ["path", "branch", "base"].some((k) => t.place[k] !== e[k]) ? "It has a worktree already." : null),
   spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) || !maybe(e.title) ? "The spec has to say what is wanted." : e.title != null && badName(e.title) ? `The title ${NAME}` : e.read != null && (!text(e.read) || badName(e.read, READ_MAX)) ? "`read` has to be the linked ticket's title, on one line." : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
@@ -169,7 +174,7 @@ function settle(t, at) {
   return { ...next, stage, since: stage === t.stage ? t.since : at, waiting: next.started ? [...new Set(open.flatMap((x) => newIn(next, x)))] : [] };
 }
 
-const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, from: e.from ?? null, branch: e.branch ?? null, asked: e.asked, h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
+const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, from: e.from ?? null, branch: e.branch ?? null, how: e.how ?? {}, asked: e.asked, h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
   want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, stopped: null, ...right });
 
 /** A ticket after one more event. The caller asks refuses() first: what can't happen is kept in `odd` and changes nothing. */

@@ -1,12 +1,12 @@
 // What a ticket's details say: where it stands and what comes next, what each check showed, what happened, what you can decide.
 import { ROUNDS, unproven } from "./lib.js";
 import { backFor, many, openIn, resultOf } from "./board.js";
-import { HARNESS } from "./marks.js";
+import { nameOf } from "./harness.js";
 
 const two = (n) => String(n).padStart(2, "0");
 export const clock = (ms) => { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
 export const short = (head) => (head ?? "").slice(0, 7);
-const who = (h) => HARNESS[h]?.name ?? h;
+const who = (h) => nameOf(h);
 const list = (ns) => (ns.length > 1 ? `${ns.slice(0, -1).join(", ")} and ${ns.at(-1)}` : `${ns[0]}`);
 
 /** The first command on x (a ticket or one of its steps) that waits for you, with the check it's for; or null. */

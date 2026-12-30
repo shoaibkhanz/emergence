@@ -5,8 +5,9 @@ import { exec, focused, knownAgents, notify, panes, shared, spaces } from "herdr
 import { DIALOG, dialogButton, holdKeyboard } from "./dialog.js";
 import { READ, defaultBase } from "./git-read.js";
 import { linkIn, onlyLink, titleOf } from "./link.js";
-import { HARNESS, mark, segments } from "./marks.js";
+import { HARNESS, nameOf } from "./harness.js";
 import { menu } from "./menu.js";
+import { Who } from "./who.js";
 import { createTicket } from "./store.js";
 import { startAgent } from "./worker.js";
 
@@ -39,7 +40,10 @@ async function badBranch(repo, name) {
   return !there ? null : `There's a branch called ${there} already${there.toLowerCase() === low ? "" : `, so there can't be one called ${name}`}.`;
 }
 
-let draft = { text: "", done: "", not: "", branch: "", h: null, rev: null }; // what you typed is still there if the window closes by mistake
+const nobody = { h: null, model: null, effort: null };
+let draft = { text: "", done: "", not: "", branch: "", build: nobody, review: nobody }; // what you typed is still there if the window closes by mistake
+
+const picked = ({ model, effort }) => ({ model, effort });
 
 export class NewTicket {
   constructor(cx) {
@@ -58,6 +62,8 @@ export class NewTicket {
     this.branch = InputState.new({ placeholder: "Optional. Else it's named after the ticket", value: draft.branch });
     this.branch.on("change", (_e, cx) => { draft = { ...draft, branch: this.branch.value() }; this.error = null; cx.notify(); });
     for (const box of [this.text, this.done, this.not, this.branch]) box.on("submit", (e, cx) => { if (e.secondary) this.create(cx); });
+    this.build = new Who({ id: "nt-h", get: () => draft.build, set: (build) => { draft = { ...draft, build, review: draft.review.h === build.h ? this.other(build.h) : draft.review }; } });
+    this.review = new Who({ id: "nt-rev", get: () => draft.review, set: (review) => { draft = { ...draft, review }; } });
     this.dialog = holdKeyboard(cx, () => this.text.focus());
     cx.spawn(async (cx) => {
       this.places = await places();
@@ -70,14 +76,14 @@ export class NewTicket {
     cx.spawn(async (cx) => {
       const known = await knownAgents().catch(() => []);
       this.installed = Object.keys(HARNESS).filter((h) => known.some((a) => a.key === h && a.installed));
-      const h = this.installed.includes(draft.h) ? draft.h : this.installed[0] ?? null;
-      draft = { ...draft, h, rev: this.installed.includes(draft.rev) ? draft.rev : this.other(h) };
+      const here = (who) => this.installed.includes(who.h), build = here(draft.build) ? draft.build : { ...nobody, h: this.installed[0] ?? null };
+      draft = { ...draft, build, review: here(draft.review) ? draft.review : this.other(build.h) };
       cx.notify();
     });
   }
 
-  other(h) { return this.installed.find((x) => x !== h) ?? h; } // the reviewer starts on a different kind of agent
-  ready() { return Boolean(this.text.value().trim() && this.place && draft.h && !this.saving); }
+  other(h) { return { ...nobody, h: this.installed.find((x) => x !== h) ?? h }; } // the reviewer starts on a different kind of agent
+  ready() { return Boolean(this.text.value().trim() && this.place && draft.build.h && !this.saving); }
 
   create(cx) {
     if (!this.ready()) return;
@@ -88,8 +94,8 @@ export class NewTicket {
       try {
         const bad = branch && await badBranch(repo, branch);
         if (bad) { this.saving = false; this.error = bad; return cx.notify(); }
-        const t = await createTicket({ title: titleOf(text), repo, from, branch, asked: [text, done && `Done when: ${done}`, not && `Leave alone: ${not}`].filter(Boolean).join("\n\n"), h: draft.h, rev: draft.rev, named: !onlyLink(text) });
-        draft = { ...draft, text: "", done: "", not: "", branch: "" };
+        const t = await createTicket({ title: titleOf(text), repo, from, branch, asked: [text, done && `Done when: ${done}`, not && `Leave alone: ${not}`].filter(Boolean).join("\n\n"), h: draft.build.h, rev: draft.review.h, how: { build: picked(draft.build), review: picked(draft.review) }, named: !onlyLink(text) });
+        draft = { text: "", done: "", not: "", branch: "", build: { ...nobody, h: draft.build.h }, review: { ...nobody, h: draft.review.h } }; // the next one starts with their defaults
         await startAgent(t).catch((e) => notify({ title: `${t.id} is saved, but its agent couldn't start`, body: e.message })); // its Start button is on the board
         this.dialog.dismiss();
       } catch (e) { this.saving = false; this.error = `Couldn't save the ticket: ${e.message}`; cx.notify(); }
@@ -98,24 +104,30 @@ export class NewTicket {
 
   closed() { this.dialog.closed(); }
 
+  // Closes an open menu; true when there was one.
+  shut() {
+    const was = this.choosing || this.build.open || this.review.open;
+    this.choosing = false; this.build.open = null; this.review.open = null;
+    return Boolean(was);
+  }
+
   render(t) {
     const here = this.place, link = linkIn(this.text.value()), boxed = (el) => el.rounded(8).border_1().border_color(t.input).bg(t.surface);
     const row = (label, says, control) => h_flex().min_h(48).flex_none().py(6).gap(12).items_center().border_t(1).border_color(t.border)
       .child(v_flex().flex_1().min_w(0).child(div().font_medium().child(label)).when(Boolean(says), (el) => el.child(div().text_size(12).text_color(t.muted).child(says)))).children([control].filter(Boolean));
-    const agents = (id, value, pick) => !this.installed ? div().text_size(12).text_color(t.muted).child("Looking for agents…")
-      : segments(t, id, this.installed.map((h) => [h, h_flex().gap(6).items_center().child(mark(t, h, 14)).child(HARNESS[h].name)]), value, pick);
+    const agents = (who) => !this.installed ? div().text_size(12).text_color(t.muted).child("Looking for agents…") : this.installed.length ? who.render(t, this.installed) : null;
     return v_flex().id("new-ticket").size_full().min_h(0).p(DIALOG.pad).gap(10).rounded(DIALOG.radius).bg(t.popover).text_size(13).text_color(t.foreground)
-      .on_key_down((e, cx) => { if (e.keystroke === "escape") { this.dialog.dismiss(); cx.stop_propagation(); } else if (e.keystroke === "cmd-enter") { this.create(cx); cx.stop_propagation(); } })
+      .on_key_down((e, cx) => { if (e.keystroke === "escape") { if (!this.shut()) this.dialog.dismiss(); cx.stop_propagation(); } else if (e.keystroke === "cmd-enter") { this.create(cx); cx.stop_propagation(); } })
       .child(h_flex().h(DIALOG.title).flex_none().items_center().child(div().flex_1().text_size(15).font_semibold().child("New ticket")).child(this.dialog.escChip(t)))
       .child(v_flex().id("nt-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .child(boxed(div()).flex_none().px(10).py(8).on_mouse_down("left", () => this.text.focus()).child(Textarea.new(this.text).id("nt-text").h(100).w_full().text_size(13)))
-        .when(Boolean(link), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(`${link.name}: ${HARNESS[draft.h]?.name ?? "the agent"} opens it with its own connection. If it has none, it says so and waits for you.`)))
+        .when(Boolean(link), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(`${link.name}: ${nameOf(draft.build.h, "the agent")} opens it with its own connection. If it has none, it says so and waits for you.`)))
         .children([["Done when", this.done, "nt-done"], ["Leave alone", this.not, "nt-not"], ["New branch", this.branch, "nt-branch"]].map(([label, box, id]) => boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().w(72).flex_none().text_color(t.muted).child(label)).child(Input.new(box).id(id).flex_1().text_size(13))))
         .child(row("Starts from", here ? "The new branch is made from this one" : this.places ? "Open a repository in Herdr first" : "Looking at what's open…",
           here ? menu(t, { id: "nt-place", tip: "Start from another branch", label: `${here.name}, ${here.branch}`, boxed: true, anchor: "top_right", open: this.choosing, onOpen: (on) => { this.choosing = on; },
             choices: this.places.map((p) => [p.branch, p.name]), chosen: this.places.indexOf(here), pick: (i) => { this.place = this.places[i]; } }) : div()))
-        .child(row("Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : "It starts now, in a terminal you can watch, and shows you a plan first", agents("nt-h", draft.h, (h) => { draft = { ...draft, h, rev: draft.rev === h ? this.other(h) : draft.rev }; })))
-        .child(row("Reviewed by", draft.h && draft.h === draft.rev ? "It only reads. The same kind of agent may miss the same things" : "Never the agent that builds it. It only reads", agents("nt-rev", draft.rev, (rev) => { draft = { ...draft, rev }; })))
+        .child(row("Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : "It starts now, in a terminal you can watch, and shows you a plan first", agents(this.build)))
+        .child(row("Reviewed by", draft.build.h && draft.build.h === draft.review.h ? "It only reads. The same kind of agent may miss the same things" : "Never the agent that builds it. It only reads", agents(this.review)))
         .child(row("You're asked twice", "To start its plan, and to approve the finished ticket. In between, only for a new command or something risky", null)))
       .when(Boolean(this.error), (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child(this.error)))
       .child(h_flex().h(DIALOG.button).flex_none().gap(8).items_center().justify_end()

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { argvOf, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
+import { branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
+import { argvOf } from "./harness.js";
 import { after, refuses, replay } from "./lib.js";
 
 const T = "bun test", APP = "sh app.sh";
@@ -16,11 +17,11 @@ test("its branch says which ticket it is, and is always under ticket/", () => {
 
 test("each harness starts as it usually does, and Codex can commit on ticket branches and nothing else", () => {
   const place = { common: "/w/a b/.git", own: "/w/a b/.git/worktrees/t7" };
-  for (const h of ["claude", "pi", "omp"]) expect(argvOf(h, place)).toEqual([h]);
-  const codex = argvOf("codex", place);
+  for (const h of ["claude", "pi", "omp"]) expect(argvOf({ h }, place)).toEqual([h]);
+  const codex = argvOf({ h: "codex" }, place);
   expect(codex.slice(0, 3)).toEqual(["codex", "--no-daemon", "-c"]);
   expect(JSON.parse(codex[3].split("=")[1])).toEqual([...["index", "index.lock", "HEAD", "HEAD.lock", "ORIG_HEAD", "ORIG_HEAD.lock", "AUTO_MERGE", "AUTO_MERGE.lock", "COMMIT_EDITMSG", "logs"].map((f) => `${place.own}/${f}`), "/w/a b/.git/objects", "/w/a b/.git/refs/heads/ticket", "/w/a b/.git/logs/refs/heads/ticket"]);
-  expect(argvOf("other", place)).toBe(null);
+  expect(argvOf({ h: "other" }, place)).toBe(null);
 });
 
 test("it's told what to do when it's its turn, and nothing while it's yours", () => {
@@ -87,7 +88,7 @@ test("a link is the agent's to open, and it never guesses what it says", () => {
 
 test("a branch you named is the ticket's, and all Codex may commit to", () => {
   expect(branchOf({ id: "T3", title: "Add limits", branch: "feat/limits" })).toBe("feat/limits");
-  const roots = JSON.parse(argvOf("codex", { common: "/r/.git", own: "/r/.git/worktrees/x", branch: "feat/limits" })[3].split("=")[1]).filter((r) => r.includes("refs"));
+  const roots = JSON.parse(argvOf({ h: "codex" }, { common: "/r/.git", own: "/r/.git/worktrees/x", branch: "feat/limits" })[3].split("=")[1]).filter((r) => r.includes("refs"));
   expect(roots).toEqual(["/r/.git/refs/heads/feat/limits", "/r/.git/refs/heads/feat/limits.lock", "/r/.git/logs/refs/heads/feat/limits"]);
 });
 

@@ -1,11 +1,8 @@
-// The agents a ticket can be given to, and the small signs the board and the New ticket window draw alike.
+// The small signs the board and the New ticket window draw alike.
 import { svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { HARNESS } from "./harness.js";
 import { onDark } from "./on-dark.js";
-
-// Each harness's name and mark, as Herdr draws it (tint: a one-colour icon, inked like the text).
-export const HARNESS = { claude: { name: "Claude Code", icon: "icons/claude.svg" }, codex: { name: "Codex", icon: "icons/codex.svg" },
-  pi: { name: "pi", icon: "icons/pi.svg", tint: true }, omp: { name: "omp", icon: "mods/inbox/omp.svg" } };
 
 // Each stage's colour, on dark and on light, wherever its name is: the board's columns, a card, the ticket's page. Approve
 // is the colour of what's yours to do, and Merge that of what's done.

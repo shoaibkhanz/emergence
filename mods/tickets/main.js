@@ -13,7 +13,8 @@ import { comments } from "./comments.js";
 import { details } from "./details.js";
 import { readKids } from "./kids.js";
 import { menu } from "./menu.js";
-import { folderName, HARNESS, mark, segments, stageInk } from "./marks.js";
+import { nameOf } from "./harness.js";
+import { folderName, mark, segments, stageInk } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { Page } from "./page.js";
 import { panelShows } from "./panel.js";
@@ -232,7 +233,7 @@ export default class Tickets extends View {
   }
 
   // What waits for you on it, in red.
-  asks(x, now) { return [...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : asksYou(x) ? [`${HARNESS[x.h]?.name ?? "Its agent"} asks you`] : [])]; }
+  asks(x, now) { return [...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : asksYou(x) ? [`${nameOf(x.h, "Its agent")} asks you`] : [])]; }
 
   // Before there's a plan: what its agent is doing.
   soFar(x) {

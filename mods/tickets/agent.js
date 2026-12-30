@@ -1,4 +1,4 @@
-// The agent that builds a ticket: how it's started, what it's told to do now, and what the note it leaves means.
+// The agent that builds a ticket: what it's told to do now, and what the note it leaves means.
 // It works in a worktree of its own. Emergence tells it what to do in a message; it answers with .ticket/ready.json there,
 // and stops. The note is only a claim: what was committed is read from Git (worker.js), and the ticket's rules (lib.js)
 // decide what may happen.
@@ -13,17 +13,6 @@ export function branchOf(t) {
   const words = t.title.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
   return `ticket/${[t.id.toLowerCase(), words].filter(Boolean).join("-")}`;
 }
-
-// Codex may write only in its folder, and a worktree's commits are kept in the main checkout's .git. This is what a commit
-// on a ticket's branch writes. Hooks, config and every other branch stay closed, and so does the rest of the worktree's own
-// part: its commondir says where Git finds the config, so a changed one would have our next `git status` run a program.
-const OWN = ["index", "HEAD", "ORIG_HEAD", "AUTO_MERGE"].flatMap((f) => [f, `${f}.lock`]).concat("COMMIT_EDITMSG", "logs");
-// shortcut: of a branch you named, only that one is open. If Git packs its branches meanwhile, a folder in its name goes and
-// Codex can't commit until it's started again (startAgent makes the folder); keep it there from the worker if that bites.
-const refs = (branch) => (branch && !branch.startsWith("ticket/") ? [branch, `${branch}.lock`] : ["ticket"]);
-const codexMay = ({ common, own, branch }) => `sandbox_workspace_write.writable_roots=${JSON.stringify([...OWN.map((f) => `${own}/${f}`), `${common}/objects`, ...refs(branch).map((r) => `${common}/refs/heads/${r}`), `${common}/logs/refs/heads/${refs(branch)[0]}`])}`;
-/** The command that starts harness h, with its usual permission prompts. place: { common: the repository's .git, own: the worktree's part of it, branch }. */
-export const argvOf = (h, place) => ({ claude: ["claude"], codex: ["codex", "--no-daemon", "-c", codexMay(place)], pi: ["pi"], omp: ["omp"] })[h] ?? null;
 
 const checkLine = (c) => `- ${c.what}${c.cmd ? `: \`${c.cmd}\`` : " (no command can try this)"}`;
 const handIn = (json) => ["When it's ready, write this to `" + READY + "` and stop. Don't wait or start anything else: you'll be told here what's next.", "", "```json", JSON.stringify(json, null, 2), "```"];

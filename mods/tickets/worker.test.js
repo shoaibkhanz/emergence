@@ -285,3 +285,8 @@ test("a result is kept until it's written down, and one window's old copy of the
   await worker().check(old); expect((await now()).parts[0].want[0].got).toBe("failed"); expect(existsSync(ran)).toBe(false); // a broken test file
   await worker().check(old); await Bun.sleep(400); expect(existsSync(ran)).toBe(false); expect((await now()).events.filter((e) => e.type === "tried").length).toBe(1);
 });
+
+test("its agent is started with the model and effort picked for building", async () => {
+  await startAgent(await make({ h: "pi", how: { build: { model: "a/deep", effort: "low" }, review: { model: "b/other", effort: null } } }));
+  expect(ran.find(([name]) => name === "space.new")[1].argv).toEqual(["pi", "--model", "a/deep", "--thinking", "low"]);
+});
