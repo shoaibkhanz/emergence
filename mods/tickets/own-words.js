@@ -4,7 +4,7 @@
 import { svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 
-const about = (x) => `${x.id} ${x.asking?.at ?? x.head}`;
+const about = (x) => `${x.id} ${x.asking?.at ?? `${x.head} ${x.round}`}`; // read again, its findings are others
 
 export const ownWords = {
   picksOf(x) { return this.picks[about(x)] ?? { off: [], words: {} }; },

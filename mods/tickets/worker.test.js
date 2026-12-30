@@ -20,7 +20,7 @@ beforeEach(() => {
   mkdirSync(repo); git(repo, "init", "-q", "-b", "main"); git(repo, "commit", "-q", "--allow-empty", "-m", "a");
   ran = []; sent = []; typed = []; panes = []; code = 0; values = {};
   // Never this Mac's own agents: a review is read by a stand-in that says what the file `answer` says.
-  mkdirSync(join(root, "bin")); for (const h of ["claude", "codex", "pi", "omp"]) writeFileSync(join(root, "bin", h), `#!/bin/sh\necho "${h} $*" >> ${root}/agents; cp review.md ${root}/asked.md; cat ${root}/answer 2>/dev/null || echo '{"problems": []}'\n`, { mode: 0o755 });
+  mkdirSync(join(root, "bin")); for (const h of ["claude", "codex", "pi", "omp"]) writeFileSync(join(root, "bin", h), `#!/bin/sh\necho "${h} $*" >> ${root}/agents; cp review.md ${root}/asked.md; (cat ${root}/answer 2>/dev/null || echo '{"problems": []}') | sed "s/{\\"problems\\"/{\\"seen\\": \\"$(tail -1 change.diff | sed 's/.* //; s/[.]//')\\", \\"problems\\"/; s/{\\"answers\\"/{\\"seen\\": \\"$(tail -1 change.diff | sed 's/.* //; s/[.]//')\\", \\"answers\\"/"\n`, { mode: 0o755 });
   mkdirSync(join(root, "app/mods/tickets"), { recursive: true }); for (const f of ["job.py", "run_check.py", "run_review.py"]) copyFileSync(join(import.meta.dir, f), join(root, "app/mods/tickets", f));
   const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : null);
   stand.herdr = { appHome: () => join(root, "app"), home: () => root, settings: () => ({}), checking: () => false, panes: () => panes, shared: (k) => values[k], setShared: (k, v) => { values[k] = v; }, readTextFile: async (p) => read(p),

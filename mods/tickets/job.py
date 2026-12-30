@@ -69,27 +69,28 @@ def is_stopped(ticket):
         return False
 
 
-def run(argv, cwd, env, limit, ticket, note, keep):
+def run(argv, cwd, env, limit, ticket, note, keep, apart=False):
     """Runs it to its end, or to its time limit, or until its ticket (that file) is stopped: its exit code (None: it was
-    stopped), and the end of what it printed."""
-    with tempfile.TemporaryFile() as out:
+    stopped), and the end of what it printed. apart: (what it answered, what else it said), as two."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as aside:
         began, stopped = time.monotonic(), None
         # A group of its own: what it starts there (a server) ends with it.
-        child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+        child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=aside if apart else out, start_new_session=True)
         note(child.pid)
         looked = began
         while child.poll() is None and not stopped:
             time.sleep(0.05)
             if time.monotonic() - began > limit:
                 stopped = "Stopped: it was still running after its time limit."
-            elif os.fstat(out.fileno()).st_size > PRINTED_MAX:
+            elif max(os.fstat(f.fileno()).st_size for f in (out, aside)) > PRINTED_MAX:
                 stopped = "Stopped: it printed too much."
             elif time.monotonic() - looked > 1:
                 looked = time.monotonic()
                 stopped = "Stopped, with its ticket." if is_stopped(ticket) else None
         end(child.pid)
         child.wait()
-        return None if stopped else child.returncode, "\n\n".join(filter(None, [tail(out, keep), stopped]))
+        code, more = None if stopped else child.returncode, "\n\n".join(filter(None, [tail(aside if apart else out, keep), stopped]))
+        return code, (tail(out, keep), more) if apart else more
 
 
 def born(pid):

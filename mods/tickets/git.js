@@ -2,10 +2,13 @@
 import { exec } from "herdr";
 import { READ } from "./git-read.js";
 
+// Its last line says what went wrong, unless that's only that it stopped: then it's all of it.
+const lastWords = (s) => { const lines = s.trim().split("\n"); return lines.at(-1) === "Aborting" ? lines.slice(0, -1).map((l) => l.trim()).join(" ") : lines.at(-1); };
+
 /** What it printed. Throws Git's own last words when it fails. options: READ, or SAFE before one that writes. */
 export async function git(cwd, args, options = READ, limits) {
   const r = await exec("git", [...options, "-C", cwd, ...args], limits);
-  if (r.code !== 0) throw new Error((r.stderr || "").trim().split("\n").at(-1) || `git ${args[0]} failed`);
+  if (r.code !== 0) throw new Error(lastWords(r.stderr || "") || `git ${args[0]} failed`);
   return r.stdout;
 }
 /** Is `old` in `now`'s history? */

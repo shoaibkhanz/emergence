@@ -5,15 +5,19 @@ run_review.py <data folder> <name> <{"ticket", "n", "on", "as", "repo", "ranges"
 The agent starts in a new folder with review.md (what to do), change.diff (what changed, of each [from, to] in ranges) and
 code/, the repository's files at that commit. It's a copy, so nothing it does reaches the work, and nothing of the
 repository's own (settings, hooks) is where an agent looks for them. It ends with one JSON object: as "read", with the
-"problems" it found; as "doubt", with "answers" about what another agent found."""
+"problems" it found; as "doubt", with "answers" about what another agent found. change.diff ends with a code it has to give back: without
+that, "nothing to fix" could mean it never read it."""
 import json
 import os
+import re
+import secrets
 import subprocess
 import sys
 import tempfile
 
 import job
 
+CODEX_OFF = ("plugins", "apps", "browser_use", "computer_use")
 KEEP = 60_000  # characters of what it printed: the end, with its answer
 EMPTY = "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # Git's empty tree: .gitattributes in the change can't call a file binary to hide it
 WORDS = 300  # characters of an agent's words when it gave no answer
@@ -35,7 +39,7 @@ def answer(printed, key):
 
 
 def words(x):
-    return x.strip() if isinstance(x, str) and x.strip() else None
+    return job.HIDDEN.sub("", x).strip() or None if isinstance(x, str) else None
 
 
 def told(xs, key):
@@ -64,31 +68,53 @@ def diff(repo, env, start, stop, out):
     out.seek(0, os.SEEK_END)
 
 
+def alone(argv, env, desk):
+    """Its command with none of the person's connected tools, which could send what it reads elsewhere. The others have a flag
+    for that (programs.js); Codex has to be told each one's name, and none of its settings may change what it runs on."""
+    if argv[0] != "codex":
+        return argv
+    off = [x for feature in CODEX_OFF for x in ("--disable", feature)]
+    listed = subprocess.run(["codex", *off, "mcp", "list", "--json"], cwd=desk, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    names = [server["name"] for server in json.loads(listed.stdout)]
+    if not all(re.fullmatch(r"[\w-]+", name) for name in names):
+        raise ValueError("a name that can't be written there")
+    return [*argv[:2], *off, "-c", 'web_search="disabled"', *(x for name in names for x in ("-c", f"mcp_servers.{name}.enabled=false")), *argv[2:]]
+
+
 def unread(why):
     return {"why": why}
 
 
 def run(review, ticket, note):
-    env = job.clean_env()
+    env, seen = job.clean_env(), secrets.token_hex(4)
     with tempfile.TemporaryDirectory(prefix="review-") as desk:
         code, index = os.path.join(desk, "code"), {**env, "GIT_INDEX_FILE": os.path.join(desk, "index")}
         os.mkdir(code)
         try:
             job.git(review["repo"], index, "read-tree", review["on"])
-            job.git(review["repo"], index, "checkout-index", "--all", f"--prefix={code}/", limit=600)
+            # A link in it could lead out of the copy: it's left as the text it is.
+            job.git(review["repo"], index, "-c", "core.symlinks=false", "checkout-index", "--all", f"--prefix={code}/", limit=600)
             os.remove(index["GIT_INDEX_FILE"])
             with open(os.path.join(desk, "change.diff"), "w") as out:
                 for start, stop in review["ranges"]:
                     diff(review["repo"], env, start, stop, out)
+                out.write(f"\nThis is the end of change.diff. Its code is {seen}.\n")
         except (OSError, subprocess.SubprocessError):
             return unread("Git couldn't give it a copy of the commit.")
         with open(os.path.join(desk, "review.md"), "w") as file:
-            file.write(review["ask"])
-        exit_code, printed = job.run(review["argv"], desk, env, review["limit"], ticket, note, KEEP)
-    found = answer(printed, KEY[review["as"]])
+            file.write(f'{review["ask"]}\n\nRead change.diff to its very end: its last line has a code. Put that in your JSON as "seen", or your answer isn\'t used.\n')
+        try:
+            argv = alone(review["argv"], env, desk)
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+            return unread("Codex's connected tools couldn't be turned off, so it wasn't asked.")
+        exit_code, (printed, aside) = job.run(argv, desk, env, review["limit"], ticket, note, KEEP, apart=True)
+    # Only what it answered, and only when it finished: on the way it prints what it reads, and that could look like an answer.
+    found = answer(printed, KEY[review["as"]]) if exit_code == 0 else None
+    if found and found.get("seen") != seen:
+        return unread("It answered without reading the change to its end.")
     if found:
         return tidy(found) if review["as"] == "read" else {"answers": judged(found)}
-    last = (printed.strip().splitlines() or ["It said nothing."])[-1][:WORDS]
+    last = ((aside if exit_code != 0 and aside else printed).strip().splitlines() or ["It said nothing."])[-1][:WORDS]
     return unread(f"It ended with no answer: {last}" if exit_code == 0 else f"It couldn't finish: {last}")
 
 

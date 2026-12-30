@@ -8,7 +8,7 @@ import { aim } from "./aim.js";
 import { STATUS, git, holds } from "./git.js";
 import { parseStatus, parseWorktrees, READ, SAFE } from "./git-read.js";
 import { HARNESS, argvOf, readerOf } from "./programs.js";
-import { agentFor, isOver, isReview, refuses, toRead, toTry } from "./lib.js";
+import { agentFor, isOver, isReview, oneLine, refuses, toRead, toTry } from "./lib.js";
 import { askOfPull, askOfStep, askToDoubt } from "./review.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
@@ -73,7 +73,7 @@ const told = async (t) => readTextFile(toldPath(t));
 async function hand(t, path, text) {
   const r = await exec("sh", ["-c", '[ ! -L "$1" ] && rm -f "$1/${2##*/}" && set -C && printf "%s\n" "$3" > "$1/${2##*/}"', "tickets", `${path}/.ticket`, NEXT, text]);
   if (r.code !== 0) throw new Error("Couldn't write in its .ticket folder.");
-  return `${t.id}: ${t.title}. Read ${NEXT} and do what it says.`;
+  return oneLine(`${t.id}: ${t.title}. Read ${NEXT} and do what it says.`);
 }
 
 /** Starts the ticket's agent, in a worktree of its own, in a space you can watch. Only ever from something you pressed. */

@@ -65,3 +65,4 @@ test("a file that can't be read is shown as that, isn't written over, and hides 
   expect(readFileSync(file("T1"), "utf8")).toBe("{ broken");
   expect((await createTicket(fields)).id).toBe("T6");
 });
+test("a title is one line with no keys in it, since it's typed into a terminal", async () => { expect((await createTicket({ title: "Wrong\u001b\u0003\n!rm x", repo: "/r", asked: "x", h: "pi", rev: "omp" })).title).toBe("Wrong !rm x"); });

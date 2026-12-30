@@ -48,6 +48,8 @@ export function toTry(t) {
 
 const NAME_MAX = 120, READ_MAX = 300; // characters: a name's, and a linked ticket's title's
 // A name is drawn on the board, so one line of it, with nothing hidden.
+/** For a title, or a line typed into a terminal: one line, with nothing in it that's a key there. */
+export const oneLine = (s) => s.replace(/[\p{Cc}\s]+/gu, " ").trim();
 const badName = (name, most = NAME_MAX) => name.length > most || HIDDEN.test(name);
 const NAME = `has to be one line, ${NAME_MAX} characters at most, with no hidden characters.`;
 

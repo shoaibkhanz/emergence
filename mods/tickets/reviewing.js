@@ -40,7 +40,7 @@ export const HAPPENS = {
   unread: (t, e) => ({ ...t, stage: "approve", since: e.at, from: t.stage, why: e.why }),
   again: (t, e) => (t.from === "verify" ? at("verify", e)(t) : at("review", e, { head: null, finds: [], says: [], about: null, read: null, posting: null, round: t.from ? t.round : t.round + 1 })(t)),
   // posting: written down before anything is posted, so it can't be posted twice (send.js).
-  posting: (t, e) => ({ ...t, posting: { at: e.at, how: e.how } }),
+  posting: (t, e) => ({ ...t, posting: { at: e.at, how: e.how, finds: e.finds ?? [] } }),
   sent: (t, e) => at(e.how === "changes" ? "fixes" : t.stage, e, { posting: null, sent: e.finds, ended: e.how === "changes" ? null : { at: e.at, says: SAYS[e.how] } })(t),
   unsent: (t) => ({ ...t, posting: null }),
   became: (t, e) => ({ ...t, ended: { at: e.at, says: `It became ${e.id}` } }),

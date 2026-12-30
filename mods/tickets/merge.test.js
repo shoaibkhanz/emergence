@@ -41,7 +41,7 @@ test("it goes in as one commit with exactly the tree that was checked, and its b
 test("main moved: it's brought in and checked again before it can go in", async () => {
   const t = await approved(); commit(repo, "c.txt", "theirs\n"); expect(await says(t)).toMatchObject({ act: "update", why: "main has moved since the checks ran" }); await expect(mergeIn(t)).rejects.toThrow("main has moved");
   const next = await bringIn(t); expect([next.stage, next.approved !== null, existsSync(join(place, "c.txt"))]).toEqual(["verify", true, true]); expect((await says(next)).why).toBe("Checking again with the latest main");
-  await expect(mergeIn(next)).rejects.toThrow("Checking again");
+  await expect(mergeIn(next)).rejects.toThrow("hasn't been approved");
   const bad = await addEvent("T1", { type: "tried", n: null, cmd: APP, on: next.head, got: "failed" }); expect([bad.stage, bad.stuck, bad.round]).toEqual(["merge", false, 1]); expect(await says(bad)).toEqual({ why: "1 check failed" }); await expect(mergeIn(bad)).rejects.toThrow("1 check failed");
 });
 test("checked again with it, it goes in", async () => {
@@ -65,3 +65,19 @@ test("you merged it by hand: it says so. With a remote, it doesn't go in behind 
   const t = await approved(); git(repo, "remote", "add", "origin", "https://example.com/x/y.git"); expect(await says(t)).toMatchObject({ why: "This repository has a remote, so it goes in through a pull request" }); await expect(mergeIn(t)).rejects.toThrow("remote");
   git(repo, "merge", "-q", "--no-edit", "ticket/t1"); expect((await standing(t)).there).toBe(true); expect((await readTicket("T1")).merged).toBe(null);
 });
+
+test("your ignored file in main's folder isn't overwritten, and a file in the way is named", async () => {
+  commit(repo, ".gitignore", ".env\n"); const t = await approved("b.txt"); writeFileSync(join(place, ".env"), "THEIRS"); git(place, "add", "-f", ".env"); git(place, "commit", "-q", "-m", "env"); const head = git(place, "rev-parse", "HEAD");
+  await addEvent("T1", { type: "back", n: null, text: "x" }); await addEvent("T1", { type: "handin", n: 2, head }); await addEvent("T1", { type: "reviewed", n: 2, head, problems: [] }); await addEvent("T1", { type: "tried", n: null, cmd: APP, on: head, got: "passed" }); const again = await addEvent("T1", { type: "approved", n: null, head });
+  await expect(mergeIn(t)).rejects.toThrow("changed since you looked"); // drawn before you sent it back
+  writeFileSync(join(repo, ".env"), "MINE"); const was = git(repo, "rev-parse", "main"); await expect(mergeIn(again)).rejects.toThrow(".env"); expect([readFileSync(join(repo, ".env"), "utf8"), git(repo, "rev-parse", "main")]).toEqual(["MINE", was]);
+  rmSync(join(repo, ".env")); writeFileSync(join(repo, "b.txt"), "mine"); await expect(mergeIn(again)).rejects.toThrow("b.txt");
+});
+test("a ticket you sent back in another window doesn't go in", async () => {
+  const t = await approved(), was = git(repo, "rev-parse", "main"); await addEvent("T1", { type: "back", n: null, text: "Not yet" }); await expect(mergeIn(t)).rejects.toThrow("hasn't been approved"); expect(git(repo, "rev-parse", "main")).toBe(was);
+});
+test("main isn't moved while it's being rebased", async () => {
+  git(repo, "branch", "onto"); commit(repo, "a.txt", "main\n"); const t = await approved(); git(repo, "checkout", "-q", "onto"); commit(repo, "a.txt", "onto\n"); git(repo, "checkout", "-q", "main"); expect(() => git(repo, "rebase", "onto")).toThrow();
+  const was = git(repo, "rev-parse", "main"); expect(await says(t)).toMatchObject({ act: "see" }); await expect(mergeIn(t)).rejects.toThrow("being rebased"); expect(git(repo, "rev-parse", "main")).toBe(was);
+});
+test("Git settings that only allow a fast merge don't stop the latest main from coming in", async () => { git(repo, "config", "merge.ff", "only"); const t = await approved(); commit(repo, "c.txt", "theirs\n"); expect((await bringIn(t)).stage).toBe("verify"); });

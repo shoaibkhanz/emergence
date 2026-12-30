@@ -59,7 +59,7 @@ export class NewTicket {
     this.saving = false;
     this.text = TextareaState.new({ placeholder: "Describe it, or paste a link to it: Jira, Linear, GitHub, GitLab", value: draft.text, rows: 5 });
     this.done = InputState.new({ placeholder: "Optional. One line is enough", value: draft.done });
-    this.text.on("change", (_e, cx) => { draft = { ...draft, text: this.text.value() }; this.error = null; cx.notify(); });
+    this.text.on("change", (_e, cx) => { draft = { ...draft, text: this.text.value() }; this.error = null; this.whereItIs(); cx.notify(); });
     this.done.on("change", () => { draft = { ...draft, done: this.done.value() }; });
     this.not = InputState.new({ placeholder: "Optional. What it must not touch", value: draft.not });
     this.not.on("change", () => { draft = { ...draft, not: this.not.value() }; });
@@ -112,6 +112,11 @@ export class NewTicket {
   // The next one starts empty, with the same agents and their defaults.
   cleared() { draft = { ...draft, text: "", done: "", not: "", branch: "", skills: [], build: { ...nobody, h: draft.build.h }, review: { ...nobody, h: draft.review.h } }; }
 
+  // A pull request's own repository, when it's open here: any other would be refused.
+  whereItIs() {
+    const pull = draft.kind === "review" && this.pull(), name = pull && pullIn(pull).at.split("/").at(-1);
+    if (name && this.place?.name !== name) this.place = this.places?.find((p) => p.name === name) ?? this.place;
+  }
   pull() { return linksIn(this.text.value()).find(pullIn) ?? null; }
   // One that reviews has no branch and no terminal: the worker has it read.
   createReview(cx) {
@@ -143,7 +148,7 @@ export class NewTicket {
     return v_flex().id("new-ticket").size_full().min_h(0).p(DIALOG.pad).gap(10).rounded(DIALOG.radius).bg(t.popover).text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.keystroke === "escape") { if (!this.shut()) this.dialog.dismiss(); cx.stop_propagation(); } else if (e.keystroke === "cmd-enter") { this.create(cx); cx.stop_propagation(); } })
       .child(h_flex().h(DIALOG.title).flex_none().items_center().child(div().flex_1().text_size(15).font_semibold().child("New ticket")).child(this.dialog.escChip(t)))
-      .child(h_flex().flex_none().child(segments(t, "nt-kind", [["build", "Build something"], ["review", "Review something"]], draft.kind, (kind) => { draft = { ...draft, kind }; this.error = null; this.shut(); })))
+      .child(h_flex().flex_none().child(segments(t, "nt-kind", [["build", "Build something"], ["review", "Review something"]], draft.kind, (kind) => { draft = { ...draft, kind }; this.error = null; this.shut(); this.whereItIs(); })))
       .child(v_flex().id("nt-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .child(boxed(div()).flex_none().px(10).py(8).on_mouse_down("left", () => this.text.focus()).child(Textarea.new(this.text).id("nt-text").h(100).w_full().text_size(13)))
         .when(Boolean(link), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(review ? `${link.name} can't be opened by an agent that only reads. Paste what it says here.` : `${link.name}: ${nameOf(draft.build.h, "the agent")} opens it with its own connection. If it has none, it says so and waits for you.`)))

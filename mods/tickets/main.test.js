@@ -337,6 +337,8 @@ test("what you chose of a review becomes a ticket that builds", async () => {
 test("New ticket makes one that reviews, and asks nothing about a branch", async () => {
   stand.herdr.props = () => ({}); const view = await board(), form = view.form; view.render(cx); form.text.set_value("Is the cart safe?"); draw(view);
   const kinds = stand.said; expect(kinds).toContain("Build something"); expect(kinds).toContain("Done when");
+  form.places = [{ repo: "/w/web", name: "web", branch: "main" }, { repo: "/w/api", name: "api", branch: "main" }]; form.place = form.places[0]; stand.clicks["nt-kind-review"]({}, cx); expect(form.place.name).toBe("web");
+  form.text.set_value("https://github.com/a/api/pull/4"); form.whereItIs(); expect(form.place.name).toBe("api"); form.text.set_value("https://github.com/a/gone/pull/4"); form.whereItIs(); expect(form.place.name).toBe("api"); stand.clicks["nt-kind-build"]({}, cx);
 });
 test("an agent's questions are answered on its ticket, by pressing one or in your words, and stay there after", async () => {
   const asked = [T1[0], { type: "asked", questions: [{ ask: "Which clients?", options: ["All", "Free ones"] }, { ask: "How many a minute?" }] }]; files = { T1: asked };
@@ -361,4 +363,12 @@ test("asking for changes comes first when it doesn't do what it was meant to; wi
   const of = (ok) => [{ type: "created", id: "T3", kind: "review", title: "Look", repo: "/w/api", from: "main", asked: "x", h: "claude", rev: "pi", pull: "https://github.com/a/api/pull/4" }, { type: "aimed", head: "h1", base: "b1" }, { type: "found", head: "h1", problems: [{ what: "Never used", tag: "Minor" }], says: [{ what: "Round once", ok }] }, { type: "judged", head: "h1", answers: [{ n: 1, agree: true }] }];
   const shown = async (ok, off = []) => { files = { T3: of(ok) }; const view = await board(), [x] = view.tickets; view.setPicks(x, () => ({ off })); view.press = (_t, _id, label, main) => `${label}${main ? "!" : ""}`; return view.verdicts({}, x, view.chosen(x)); };
   expect(await shown(false)).toEqual(["Ask for 1 change!", "Approve with 1 comment", "Only comment"]); expect(await shown(true)).toEqual(["Approve with 1 comment!", "Ask for 1 change", "Only comment"]); expect(await shown(false, [1])).toEqual(["Approve!"]);
+});
+test("your words for a finding are gone when it's read again; what may have been sent asks you; a second agent that failed doesn't hold the rest back", async () => {
+  const made = { type: "created", id: "T3", kind: "review", title: "Look\n\u001bthere", repo: "/w/api", from: "main", asked: "x", h: "claude", rev: "pi", pull: "https://github.com/a/api/pull/4" }, aimed = { type: "aimed", head: "h1", base: "b1" }, found = { type: "found", head: "h1", problems: [{ what: "Slow", tag: "Major" }] }, judged = { type: "judged", head: "h1", answers: [{ n: 1, agree: true }] };
+  const open = async (events) => { files = { T3: events }; const view = await board(); view.pick("T3", cx); return [view, view.tickets[0]]; }; let [view, x] = await open([made, aimed, found, judged]); view.setPicks(x, () => ({ words: { 1: "Mine" } })); expect(view.chosen(x)[0].what).toBe("Mine");
+  [view, x] = await open([made, aimed, found, judged, { type: "again" }, aimed, { ...found, problems: [{ what: "Password is logged", tag: "Major" }] }, judged]); expect(view.chosen(x)[0].what).toBe("Password is logged");
+  [view, x] = await open([made, aimed, found, { type: "unread", why: "Out of tokens." }]); expect(draw(view)).toContain("Ask for 1 change");
+  [view, x] = await open([made, aimed, found, judged, { type: "posting", how: "changes", head: "h1", finds: [{ what: "Slow" }] }]); const said = draw(view); expect(said).toContain("It's there"); expect(said).not.toContain("Ask for 1 change"); expect(said).not.toContain("Nothing has been sent. Choose what to send, and change the words if you like.");
+  stand.clicks["tk-there"]({}, cx); await settle(); expect(files.T3.at(-1)).toMatchObject({ type: "sent", how: "changes", finds: [{ what: "Slow" }] });
 });

@@ -2,7 +2,7 @@
 // writes them; an agent hands in with a note in its own folder. Several windows may write at once, so every write is
 // compare-and-swap: when the file changed meanwhile it's read again, and what was to happen is asked about again.
 import { appHome, checking, exec, readTextFile, writeTextFile } from "herdr";
-import { refuses, replay } from "./lib.js";
+import { oneLine, refuses, replay } from "./lib.js";
 
 const VERSION = 1, TRIES = 4;
 const ID = /^T([1-9]\d{0,6})$/;
@@ -45,7 +45,7 @@ export async function createTicket({ title, repo, from = null, branch = null, as
   for (const [name, value] of Object.entries({ title, repo, asked, h, rev })) if (typeof value !== "string" || !value.trim()) throw new Error(`A ticket needs a ${name}.`);
   await makeFolder();
   for (let tries = 1; ; tries++) {
-    const id = `T${Math.max(0, ...(await numbers())) + 1}`, events = [{ type: "created", at: Date.now(), id, title: title.trim(), repo, from, asked: asked.trim(), h, rev, ...(branch ? { branch } : {}), ...(kind ? { kind } : {}), ...(skills?.length ? { skills } : {}), ...(pull ? { pull } : {}), ...(how ? { how } : {}), ...(named ? {} : { named: false }) }];
+    const id = `T${Math.max(0, ...(await numbers())) + 1}`, events = [{ type: "created", at: Date.now(), id, title: oneLine(title), repo, from, asked: asked.trim(), h, rev, ...(branch ? { branch } : {}), ...(kind ? { kind } : {}), ...(skills?.length ? { skills } : {}), ...(pull ? { pull } : {}), ...(how ? { how } : {}), ...(named ? {} : { named: false }) }];
     try { await save(id, events, null); return replay(events); } catch (e) { if (tries >= TRIES) throw e; } // another window took the number
   }
 }

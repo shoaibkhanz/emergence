@@ -61,9 +61,10 @@ const REVIEW_LINE = { aimed: (t, e) => `Looking at ${short(e.head)}${e.by ? `, b
 /** Where a ticket that reviews stands, and what comes next. */
 export function reviewGate(t) {
   const h = who(t.h), rev = who(t.rev), what = !t.ranges.length ? "this part of the code" : "the change and the code around it";
-  if (t.stopped != null) return ["Stopped", "Nothing more happens on it. Nothing was sent."];
+  if (t.stopped != null) return ["Stopped", `Nothing more happens on it. ${t.sent.length ? "What you sent is still on the pull request." : t.posting ? "What you were sending may be on the pull request." : "Nothing was sent."}`];
   if (t.ended) return ["Done", `${t.ended.says}. What it found is still here.`];
-  if (t.from) return ["Approve", `It's yours because ${who(t.from === "verify" ? t.rev : t.h)} gave no answer. ${t.why}`];
+  if (t.posting) return ["Approve", "Sending it. If no answer comes, look at the pull request, and say below whether it's there."];
+  if (t.from) return ["Approve", `It's yours because ${who(t.from === "verify" ? t.rev : t.h)} gave no answer. ${t.why}${t.from === "verify" && t.finds.length ? " What was found is below, not tried by a second agent." : ""}`];
   return { review: ["Review", `${h} reads ${t.head ? what : "it"}. It can only read, in a copy, and none of the code is run.`], verify: ["Verify", `${rev} tries to prove each finding wrong before you see it. It goes by reading.`],
     approve: ["Approve", !standingFinds(t).length ? "Nothing to fix was found." : t.pull ? "Nothing has been sent. Choose what to send, and change the words if you like." : "Choose what you want fixed, and change the words if you like."],
     fixes: ["Fixes", `${t.by ?? "Its author"} has ${many(t.sent.length, "change")} to make. Read it again once there are new commits.`] }[t.stage];

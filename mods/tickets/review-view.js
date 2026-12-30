@@ -24,6 +24,7 @@ const PLACE = /^(.+?):(\d+)(?:-\d+)?$/;
 const APART = /(?<=[^\w\s])(?=[^\w\s])/; // the font joins symbols ("===") into one shape that covers what's beside it
 const OK = { true: ["check", "done", "Yes"], false: ["x", "blocked", "No"], null: [null, "muted", "Can't tell"] };
 
+const SENDING = 60_000; // ms it's given to answer, as in github.js
 export const reviewView = {
   // The code each finding of the open one is about, as it is at that commit: { "file:line": [[number, text]] }.
   async readCode() {
@@ -75,8 +76,8 @@ export const reviewView = {
 
   reviewFoot(t, x, says) {
     if (isOver(x) || !["approve", "fixes"].includes(x.stage) || this.writing) return says ? div().flex_none().p(12).child(says) : null;
-    const send = x.stage === "approve" && !x.from ? this.chosen(x) : [], n = send.length, act = (event) => (cx) => this.decide(x.id, event, cx);
-    const verdicts = this.verdicts(t, x, send), note = verdicts.length > 0 && div().text_size(12).text_color(t.muted).child(`What you press is posted to pull request ${pullIn(x.pull).n} as you.`);
+    const send = x.stage === "approve" && x.from !== "review" && !x.posting ? this.chosen(x) : [], n = send.length, act = (event) => (cx) => this.decide(x.id, event, cx);
+    const verdicts = this.verdicts(t, x, send), note = !x.posting && verdicts.length > 0 && div().text_size(12).text_color(t.muted).child(`What you press is posted to pull request ${pullIn(x.pull).n} as you.`);
     return v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).children([says, note].filter(Boolean)).child(h_flex().gap(8).flex_wrap().items_center().children([
       ...verdicts,
       !x.pull && n > 0 && this.press(t, "tk-fix", `Make a ticket to fix ${n > 1 ? `these ${n}` : "it"}`, true, (cx) => this.doing(() => this.makeFix(x, send), cx)),
@@ -85,10 +86,17 @@ export const reviewView = {
   // On a pull request, as you. Asking for changes stands out with something major chosen, or when it doesn't do what it was
   // meant to; otherwise approving does.
   verdicts(t, x, send) {
-    if (!x.pull || x.stage !== "approve" || x.from) return [];
+    if (!x.pull || x.stage !== "approve" || x.from === "review") return [];
+    if (x.posting) return this.deciding || (!this.trouble && Date.now() - x.posting.at < SENDING) ? [] : this.wasItSent(t, x);
     const n = send.length, major = n > 0 && (send.some((f) => f.tag === "Major") || x.says.some((s) => s.ok === false)), post = (how) => (cx) => this.doing(() => sendReview(x, how, send), cx);
     const ask = n > 0 && this.press(t, "tk-ask", `Ask for ${many(n, "change")}`, major, post("changes")), yes = this.press(t, "tk-approve", n ? `Approve with ${many(n, "comment")}` : "Approve", !major, post("approved"));
     return [...(major ? [ask, yes] : [yes, ask]), n > 0 && this.press(t, "tk-comment", "Only comment", false, post("comment"))].filter(Boolean);
+  },
+
+  // No answer came when it was sent, so only you can see whether it's there.
+  wasItSent(t, x) {
+    const say = (event) => (cx) => this.decide(x.id, event, cx);
+    return [this.press(t, "tk-there", "It's there", false, say({ type: "sent", how: x.posting.how, head: x.head, finds: x.posting.finds ?? [] })), this.press(t, "tk-not-there", "It isn't there", false, say({ type: "unsent", why: "You looked, and it isn't there." }))];
   },
 
   // What you chose becomes a ticket that builds, from the same branch, and its agent starts on a plan.

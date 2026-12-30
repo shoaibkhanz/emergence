@@ -8,7 +8,7 @@ import { githubChecks } from "./health.js";
 
 async function run(id, args, timeout) {
   const r = await exec("gh", args, { cwd: id.repo, on: id.machine, timeout });
-  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || `gh exited ${r.code}`);
+  if (r.code !== 0) throw Object.assign(new Error((r.stderr || r.stdout).trim().split("\n").pop() || `gh exited ${r.code}`), { said: r.stdout });
   return r.stdout;
 }
 // The host and repository a lookup loaded, for a command. It throws unless the address is exactly
@@ -93,13 +93,17 @@ export const createComment = (id, info, number, { anchor, old_path, ...payload }
 // A whole review at once, about commit `head`: how is "changes" | "approved" | "comment", comments [{ path, line, body }] on
 // lines the change shows. Throws with `refused` when GitHub turned it down, so nothing was posted.
 const EVENT = { changes: "REQUEST_CHANGES", approved: "APPROVE", comment: "COMMENT" };
-const refused = (e) => Object.assign(e, { refused: /HTTP 4\d\d/.test(e.message) });
+// GitHub's own reasons are in what it answered; gh's last line only has the number.
+function refused(e) {
+  let why = [];
+  try { why = [JSON.parse(e.said).errors ?? []].flat().map((x) => x?.message ?? x).filter((x) => typeof x === "string"); } catch { /* it gave none */ }
+  const no = /HTTP 4\d\d/.test(e.message);
+  return Object.assign(no && why.length ? new Error(`GitHub turned it down: ${why.join(". ")}`) : e, { refused: no });
+}
 export async function submitReview(id, info, number, { head, how, body, comments }) {
   const words = body || (how === "approved" ? "" : "See the comments on the lines."); // GitHub wants some for these
   const lines = comments.flatMap((c) => ["-f", `comments[][path]=${c.path}`, "-F", `comments[][line]=${c.line}`, "-f", "comments[][side]=RIGHT", "-f", `comments[][body]=${c.body}`]);
-  try { return JSON.parse(await api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls/${number}/reviews`, ...fields({ commit_id: head, event: EVENT[how], ...(words && { body: words }) }), ...lines], 60000)); } catch (e) {
-    throw refused(/HTTP 422/.test(e.message) ? new Error(`GitHub turned it down (HTTP 422). It does that for your own pull request: you can only comment on that.`) : e);
-  }
+  try { return JSON.parse(await api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls/${number}/reviews`, ...fields({ commit_id: head, event: EVENT[how], ...(words && { body: words }) }), ...lines], 60000)); } catch (e) { throw refused(e); }
 }
 export const reply = (id, info, number, commentId, body) =>
   json(api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls/${number}/comments/${commentId}/replies`, ...fields({ body })]));
