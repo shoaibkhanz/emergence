@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stand } from "../stand-ins.js";
 const { addEvent, createTicket, readTickets } = await import("./store.js");
-const { agentOf, asksYou, startAgent, Worker } = await import("./worker.js");
+const { agentOf, asksYou, idleNow, startAgent, Worker } = await import("./worker.js");
 
 const T = "bun test", APP = "sh app.sh";
 const PLAN = { step: "plan", what: "Each client is limited.", parts: [{ name: "Count", asked: "Count", want: [{ what: "Tests pass", cmd: T }] }, { name: "Tidy", asked: "Tidy" }], want: [{ what: "In the app", cmd: APP, app: true }] };
@@ -34,6 +34,9 @@ const looks = async (w, n = 2) => { for (let i = 0; i < n; i++) await w.look(); 
 const note = (t, said) => writeFileSync(join(t.place.path, ".ticket/ready.json"), typeof said === "string" ? said : JSON.stringify(said));
 const idle = () => { panes = panes.map((p) => ({ ...p, status: "idle" })); };
 const commit = (t, file, text = "x\n") => { mkdirSync(join(t.place.path, file, ".."), { recursive: true }); writeFileSync(join(t.place.path, file), text); git(t.place.path, "add", "."); git(t.place.path, "commit", "-q", "-m", file); return git(t.place.path, "rev-parse", "HEAD"); };
+// As if its agent was opened `ms` ago.
+const earlier = (ms = 60_000, id = "T1") => { const file = join(root, `app/data/tickets/${id}.json`), doc = JSON.parse(readFileSync(file, "utf8")); writeFileSync(file, JSON.stringify({ ...doc, events: doc.events.map((e) => (e.type === "opened" ? { ...e, at: e.at - ms } : e)) })); };
+const rootsOf = (argv) => JSON.parse(argv.at(-1).split("=").slice(1).join("="));
 const started = async () => { await startAgent(await make()); const w = worker(); note(await now(), PLAN); const t = await looks(w); idle(); await addEvent("T1", { type: "started", plan: t.hold }); await w.look(); return { w, t: await now() }; };
 
 test("starting gives it a branch and worktree of its own, a space you can watch, and its first task", async () => {
@@ -42,11 +45,10 @@ test("starting gives it a branch and worktree of its own, a space you can watch,
   expect(t.place).toEqual({ path: join(root, ".herdr/worktrees/api/ticket/t1-add-limits"), branch: "ticket/t1-add-limits", base: git(repo, "rev-parse", "main") });
   expect([name, args.name, args.folder, args.focus, args.machine]).toEqual(["space.new", "Add limits", t.place.path, false, ""]);
   expect(args.task).toContain("write the spec and the plan");
-  expect(JSON.parse(args.argv.at(-1).split("=")[1])[0]).toBe(join(repo, ".git/worktrees/t1-add-limits"));
   expect(git(t.place.path, "status", "--porcelain")).toBe(""); // the note's folder isn't work
   await startAgent(t); // one is running
   expect(ran.length).toBe(1);
-  panes = []; await startAgent(t); // it stopped: the same worktree
+  panes = []; earlier(); await startAgent(t); // it stopped: the same worktree
   expect([ran.length, ran[1][1].folder, (await now()).odd.length]).toEqual([2, t.place.path, 0]);
 });
 
@@ -79,7 +81,7 @@ test("an agent showing its first dialog is running and asks for you, though it r
   panes = [pane("codex")]; expect([agentOf(t)?.terminal, asksYou(t)]).toEqual(["t9", false]); // just starting
   records["startup/trust"] = { app: "codex", state: "blocked" }; expect(asksYou(t)).toBe(true);
   await worker().look(); expect(values["tickets.yours"]).toBe(1);
-  const { branch, path } = (await now()).place; expect(values["tickets.on"]).toEqual({ [branch]: "T1", [path]: "T1" });
+  expect(values["tickets.on"]).toEqual({ [t.place.path]: "T1" });
   panes = [pane("codex", { status: "working" })]; expect(asksYou(t)).toBe(false); // the answered dialog's record may stay
   panes = [pane("pi", { status: "blocked" })]; expect(asksYou(t)).toBe(true);
   panes = [pane("shell")]; expect([agentOf(t), asksYou(t)]).toEqual([null, false]);
@@ -90,8 +92,7 @@ test("the button counts what waits for you, and an agent that stopped before it 
   const w = worker(), counted = async () => { await w.look(); return values["tickets.yours"]; };
   expect(await counted()).toBe(0);
   panes = []; expect(await counted()).toBe(0); // it may still be opening
-  const file = join(root, "app/data/tickets/T1.json"), doc = JSON.parse(readFileSync(file, "utf8"));
-  writeFileSync(file, JSON.stringify({ ...doc, events: doc.events.map((e) => ({ ...e, at: e.at - 60_000 })) }));
+  earlier();
   expect(await counted()).toBe(1);
 });
 
@@ -108,11 +109,12 @@ test("while a message waits for you to finish typing to one agent, the other tic
   const first = (await readTickets()).find((t) => t.id === "T1"), second = (await readTickets()).find((t) => t.id === "T2"), w = worker();
   panes = [first, second].map((t, i) => ({ pane: `p${i}`, terminal: `t${i}`, status: "idle", cwd: t.place.path }));
   commit(first, "a.js"); note(first, { step: "built", n: 1 });
-  stand.herdr.hc = () => new Promise(() => {}); // you're typing to it
-  w.look(); await Bun.sleep(700); w.look(); await Bun.sleep(700);
+  let typing; const asked = new Promise((r) => { typing = r; }); stand.herdr.hc = () => { typing(); return new Promise(() => {}); }; // you're typing to it
+  const until = async (met) => { while (!await met()) { w.look(); await Bun.sleep(50); } };
+  let waits = false; asked.then(() => { waits = true; });
+  await until(() => waits);
   note(second, PLAN);
-  w.look(); await Bun.sleep(700); w.look(); await Bun.sleep(700);
-  expect((await readTickets()).find((t) => t.id === "T2").stage).toBe("plan");
+  await until(async () => (await readTickets()).find((t) => t.id === "T2").stage === "plan"); // else the test runs out of time
 });
 
 test("what it couldn't be told is said later", async () => {
@@ -166,6 +168,93 @@ test("a .ticket that is a link is left alone, and an agent elsewhere isn't this 
   panes = [{ pane: "p1", terminal: "t9", status: "idle", cwd: `${t.place.path}-2` }];
   expect(agentOf(t)).toBe(null);
   rmSync(join(t.place.path, ".ticket"), { recursive: true }); mkdirSync(join(root, "mine")); symlinkSync(join(root, "mine"), join(t.place.path, ".ticket"));
-  await expect(startAgent(t)).rejects.toThrow(/\.ticket folder/);
+  earlier(); await expect(startAgent(t)).rejects.toThrow(/\.ticket folder/);
   expect(existsSync(join(root, "mine/.gitignore"))).toBe(false);
+});
+
+test("Codex may write what a commit needs, and nothing that tells Git where to look or what to run", async () => {
+  const { t } = await started(), own = join(repo, ".git/worktrees/t1-add-limits"), roots = rootsOf(ran[0][1].argv);
+  expect(roots).not.toContain(own);
+  const box = (script) => Bun.spawnSync(["sandbox-exec", "-p", `(version 1)(allow default)(deny file-write*)(allow file-write* (subpath "/dev") ${[t.place.path, ...roots].map((r) => `(subpath ${JSON.stringify(r)})`).join(" ")})`, "sh", "-c", script], { cwd: t.place.path, env }).exitCode;
+  if (process.platform === "darwin") {
+    const g = "git -c user.name=t -c user.email=t@t";
+    expect(box(`echo x > n.js && git add . && ${g} commit -q -m x && ${g} commit -q --amend -m y`)).toBe(0);
+    expect(git(t.place.path, "log", "-1", "--format=%s")).toBe("y");
+    for (const f of [`${own}/commondir`, `${own}/config.worktree`, `${own}/gitdir`, `${repo}/.git/config`, `${repo}/.git/hooks/post-commit`, `${repo}/.git/refs/heads/other`]) expect([f, box(`echo x >> "${f}"`) === 0]).toEqual([f, false]);
+  }
+  const fake = join(t.place.path, "fake"); // whoever changed commondir, the next start doesn't follow it
+  for (const d of ["refs/heads", "objects"]) mkdirSync(join(fake, d), { recursive: true });
+  writeFileSync(join(fake, "config"), "[core]\n\trepositoryformatversion = 0\n"); writeFileSync(join(own, "commondir"), fake);
+  expect(git(t.place.path, "rev-parse", "--git-common-dir")).toBe(fake);
+  panes = []; earlier(); await startAgent(await now());
+  expect(ran.map(([, args]) => rootsOf(args.argv))).toEqual([roots, roots]);
+});
+
+test("links an agent leaves in .ticket reach nothing of yours", async () => {
+  const { w, t } = await started(), mine = join(root, "zshrc"), other = join(root, "other"), at = (f) => join(t.place.path, ".ticket", f);
+  writeFileSync(mine, "my settings"); mkdirSync(other); writeFileSync(join(other, "ready.json"), "yours");
+  rmSync(at(".gitignore")); symlinkSync(mine, at(".gitignore")); rmSync(at("ready.json.taken"), { force: true }); symlinkSync(other, at("ready.json.taken"));
+  note(t, { step: "more", by: 1, parts: [{ name: "Docs", asked: "Docs" }] }); expect((await looks(w)).parts.length).toBe(3);
+  panes = []; earlier(); await startAgent(await now());
+  expect([readFileSync(mine, "utf8"), readFileSync(join(other, "ready.json"), "utf8")]).toEqual(["my settings", "yours"]);
+});
+
+test("an agent that hands in more work hears to go on with its step, once", async () => {
+  const { w, t } = await started();
+  note(t, { step: "more", by: 1, parts: [{ name: "Docs", asked: "Docs" }] }); await looks(w, 5);
+  expect(sent.map((s) => /step \d/.exec(s[2])[0])).toEqual(["step 1", "step 1"]);
+  await looks(worker(), 3); expect(sent.length).toBe(2); // Herdr was restarted
+});
+
+test("a window that read the tickets a moment earlier doesn't send the agent back to the last step", async () => {
+  const { t } = await started(), said = { step: "built", n: 1 }, [a, b] = [worker(), worker()];
+  commit(t, "a.js"); note(t, said); a.seen = b.seen = { T1: JSON.stringify(said) };
+  const exec = stand.herdr.exec; let go, moves = 0; const wait = new Promise((r) => { go = r; });
+  stand.herdr.exec = async (cmd, args) => { if (JSON.stringify([cmd, args]).includes("ready.json") && ++moves === 2) await wait; return exec(cmd, args); };
+  const [one, two] = [a.look(), b.look()]; await one; go(); await two;
+  expect(sent.map((s) => /step \d/.exec(s[2])[0])).toEqual(["step 1", "step 2"]);
+});
+
+test("Start starts one agent: not another while it's opening, nor from a second press or window", async () => {
+  stand.herdr.run = (...a) => { ran.push(a); }; // its terminal isn't there yet
+  const t = await make(); await Promise.all([startAgent(t), startAgent(t)]);
+  expect([ran.length, idleNow(await now())]).toEqual([1, false]);
+  await startAgent(t); expect(ran.length).toBe(1);
+  earlier(); expect(idleNow(await now())).toBe(true); // it never came
+});
+
+test("a hook that fails after the worktree is made doesn't stop the ticket for good; someone's branch does", async () => {
+  writeFileSync(join(repo, ".git/hooks/post-checkout"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await startAgent(await make());
+  expect([ran.length, (await now()).place.base]).toEqual([1, git(repo, "rev-parse", "main")]);
+});
+
+test("nothing in a plan is typed as a key into the agent's terminal", async () => {
+  await startAgent(await make()); const w = worker();
+  note(await now(), { ...PLAN, parts: [{ ...PLAN.parts[0], asked: "Count\x1b[201~\x1b[Z\r\x9b" }] }); await addEvent("T1", { type: "started", plan: (await looks(w)).hold }); idle(); await w.look();
+  expect(sent[0][2]).toContain("Count"); expect(sent[0][2]).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+});
+
+test("removed tests come to you, whatever .gitattributes says", async () => {
+  git(repo, "checkout", "-q", "main"); writeFileSync(join(repo, "a.test.js"), "1\n2\n3\n"); git(repo, "add", "."); git(repo, "commit", "-q", "-m", "tests");
+  const { w, t } = await started();
+  writeFileSync(join(t.place.path, ".gitattributes"), "*.test.js binary\n"); commit(t, "a.test.js", "1\n"); note(t, { step: "built", n: 1 });
+  expect((await looks(w)).parts[0]).toMatchObject({ stage: "verify", risk: "it removes tests" });
+});
+
+test("an agent that stopped with its turn unfinished waits for you: it asked in plain words", async () => {
+  const clock = Date.now; let at = clock(); Date.now = () => at;
+  try {
+    await startAgent(await make()); const w = worker(); idle(); await looks(w);
+    expect(values["tickets.yours"]).toBe(0); // it may be about to go on
+    at += 20_000; await looks(w); expect([values["tickets.yours"], asksYou(await now())]).toEqual([1, true]);
+    panes = panes.map((p) => ({ ...p, status: "working" })); await looks(w); expect([values["tickets.yours"], asksYou(await now())]).toEqual([0, false]);
+  } finally { Date.now = clock; }
+});
+
+test("a note too big to read is answered", async () => {
+  const { w, t } = await started(), read = stand.herdr.readTextFile;
+  stand.herdr.readTextFile = async (p) => { const text = await read(p); if (text?.length > 1e6) throw new Error("too large"); return text; };
+  note(t, "x".repeat(1_100_000)); await looks(w, 3);
+  expect(sent.at(-1)[2]).toContain("too long");
 });

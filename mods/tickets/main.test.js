@@ -150,11 +150,11 @@ test("what you're writing keeps its box and its ticket, and gives the keyboard b
 test("its agent: one that stopped is said and started again, a running one is gone to, and stopping a ticket asks first", async () => {
   const ran = [], place = { type: "opened", path: "/w/t1", branch: "ticket/t1", base: "a0" };
   files = { T1: [T1[0], place, ...T1.slice(1), { type: "started", plan: 3 }] };
-  stand.herdr = { ...stand.herdr, run: (name, args) => ran.push([name, args]), exec: async (cmd, args) => ({ code: 0, stderr: "", stdout: cmd === "git" ? "/w/api/.git\n/w/api/.git/worktrees/t1\n" : "T1.json" }), writeTextFile: async (p, text) => { if (p.endsWith(".json")) files = { T1: JSON.parse(text).events }; } };
+  stand.herdr = { ...stand.herdr, run: (name, args) => ran.push([name, args]), exec: async (cmd, args) => ({ code: 0, stderr: "", stdout: cmd !== "git" ? "T1.json" : args.includes("--git-dir") ? "/w/api/.git/worktrees/t1\n" : "/w/api/.git\n" }), writeTextFile: async (p, text) => { if (p.endsWith(".json")) files = { T1: JSON.parse(text).events }; } };
   const view = await board();
   expect(draw(view)).toContain("Its agent stopped");
   view.pick("T1", cx); expect(draw(view)).toContain("Start Codex again");
-  stand.clicks["tk-start"]({}, cx); await settle(); await settle();
+  stand.clicks["tk-start"]({}, cx); for (let i = 0; i < 20 && !ran.length; i++) await settle();
   expect([ran[0][0], ran[0][1].folder, files.T1.at(-1).type]).toEqual(["space.new", "/w/t1", "opened"]);
 
   stand.herdr.panes = () => [{ terminal: "t9", status: "working", cwd: "/w/t1" }];

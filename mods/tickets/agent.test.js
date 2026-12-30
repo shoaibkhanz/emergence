@@ -19,7 +19,7 @@ test("each harness starts as it usually does, and Codex can commit on ticket bra
   for (const h of ["claude", "pi", "omp"]) expect(argvOf(h, place)).toEqual([h]);
   const codex = argvOf("codex", place);
   expect(codex.slice(0, 3)).toEqual(["codex", "--no-daemon", "-c"]);
-  expect(JSON.parse(codex[3].split("=")[1])).toEqual(["/w/a b/.git/worktrees/t7", "/w/a b/.git/objects", "/w/a b/.git/refs/heads/ticket", "/w/a b/.git/logs/refs/heads/ticket"]);
+  expect(JSON.parse(codex[3].split("=")[1])).toEqual([...["index", "index.lock", "HEAD", "HEAD.lock", "ORIG_HEAD", "ORIG_HEAD.lock", "AUTO_MERGE", "AUTO_MERGE.lock", "COMMIT_EDITMSG", "logs"].map((f) => `${place.own}/${f}`), "/w/a b/.git/objects", "/w/a b/.git/refs/heads/ticket", "/w/a b/.git/logs/refs/heads/ticket"]);
   expect(argvOf("other", place)).toBe(null);
 });
 

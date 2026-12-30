@@ -1,12 +1,12 @@
 // A ticket's number beside its branch, wherever a mod draws one (Spaces, Git, Agents): a press opens the ticket. The
-// Tickets worker keeps them (shared "tickets.on": { branch or worktree folder: id }); a ticket's branch holds its number,
-// so no two are the same. Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI. Don't edit a copy.
+// Tickets worker keeps them by worktree folder (shared "tickets.on": { folder: id }), as another repository may have a
+// branch of the same name. Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI. Don't edit a copy.
 import { div } from "gpui-kit";
 import { setShared, shared } from "herdr";
 import { showPanel } from "./panel.js";
 
-/** The ticket a branch or worktree on this computer is for ("T7"), or null. machine: where that is, null here. */
-export const ticketOn = (place, machine = null) => (machine || !place || shared("panels.off")?.tickets ? null : shared("tickets.on")?.[place] ?? null);
+/** The ticket a worktree's folder is for ("T7"), or null. machine: where that is, null here. */
+export const ticketOn = (folder, machine = null) => (machine || !folder || shared("panels.off")?.tickets ? null : shared("tickets.on")?.[folder] ?? null);
 
 /** Shows that ticket's page in the Tickets panel, opening the panel when it isn't showing. */
 export function openTicket(id) {

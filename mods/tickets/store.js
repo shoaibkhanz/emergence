@@ -35,6 +35,9 @@ export async function readTickets() {
   return all.filter(Boolean);
 }
 
+/** The ticket as it is now, or null. Throws when its file can't be read. */
+export async function readTicket(id) { const raw = await readTextFile(path(id)); return raw === null ? null : parse(raw, id); }
+
 const save = (id, events, was) => writeTextFile(path(id), `${JSON.stringify({ v: VERSION, events }, null, 1)}\n`, was);
 
 /** Writes down a new ticket: { title, repo (its main checkout), from (the branch it starts from), asked, h, rev, named (false: its title is only a link's) }. Gives the ticket. */

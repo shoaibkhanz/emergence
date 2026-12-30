@@ -13,9 +13,11 @@ export function branchOf(t) {
   return `ticket/${[t.id.toLowerCase(), words].filter(Boolean).join("-")}`;
 }
 
-// Codex may write only in its folder, and a worktree's commits are kept in the main checkout's .git. These four parts are
-// what a commit on a ticket's branch needs. Hooks, config and every other branch stay closed.
-const codexMay = ({ common, own }) => `sandbox_workspace_write.writable_roots=${JSON.stringify([own, `${common}/objects`, `${common}/refs/heads/ticket`, `${common}/logs/refs/heads/ticket`])}`;
+// Codex may write only in its folder, and a worktree's commits are kept in the main checkout's .git. This is what a commit
+// on a ticket's branch writes. Hooks, config and every other branch stay closed, and so does the rest of the worktree's own
+// part: its commondir says where Git finds the config, so a changed one would have our next `git status` run a program.
+const OWN = ["index", "HEAD", "ORIG_HEAD", "AUTO_MERGE"].flatMap((f) => [f, `${f}.lock`]).concat("COMMIT_EDITMSG", "logs");
+const codexMay = ({ common, own }) => `sandbox_workspace_write.writable_roots=${JSON.stringify([...OWN.map((f) => `${own}/${f}`), `${common}/objects`, `${common}/refs/heads/ticket`, `${common}/logs/refs/heads/ticket`])}`;
 /** The command that starts harness h, with its usual permission prompts. place: { common: the repository's .git, own: the worktree's part of it }. */
 export const argvOf = (h, place) => ({ claude: ["claude"], codex: ["codex", "--no-daemon", "-c", codexMay(place)], pi: ["pi"], omp: ["omp"] })[h] ?? null;
 
@@ -53,20 +55,22 @@ function building(t, p) {
 const fixing = (t) => [`## Now: the finished ticket failed, on commit ${t.head?.slice(0, 7)}`, "", ...t.want.filter((c) => c.got === "failed" && c.on === t.head).map((c) => `- ${c.what}: \`${c.cmd}\`${c.out ? `\n\n\`\`\`\n${c.out}\n\`\`\`\n` : ""}`), "",
   "Find out why, and change nothing yet. Then hand in a step that fixes it.", "", ...handIn({ step: "more", by: "whole", parts: [EXAMPLE.parts[0]] })];
 
+// It's typed into a terminal, where a control character is a key: only new lines and tabs stay.
+const typed = (text) => text.replace(/(?![\n\t])\p{Cc}/gu, "");
 /** What to tell the agent to do now, or null while it's someone else's turn. why: its last note couldn't be used. */
 export function nextFor(t, why = null) {
   if (t.stopped != null || t.merged || t.hold != null || t.stuck || t.approved != null) return null;
   const p = t.parts.find((x) => x.stage === "build"), whole = t.started && t.stage === "build" && t.parts.every((x) => x.stage === "done");
   const now = !t.started ? planning(t) : p ? building(t, p) : whole ? fixing(t) : null;
-  return now && [`# ${t.id}: ${t.title}`, "", ...(why ? [`**Your last note couldn't be used.** ${why}`, ""] : []), "What the person asked for:", "", `> ${t.asked.replaceAll("\n", "\n> ")}`, "", ...now, ""].join("\n");
+  return now && typed([`# ${t.id}: ${t.title}`, "", ...(why ? [`**Your last note couldn't be used.** ${why}`, ""] : []), "What the person asked for:", "", `> ${t.asked.replaceAll("\n", "\n> ")}`, "", ...now, ""].join("\n"));
 }
 
 // Only what a note may say is taken from it.
 const part = (p) => ({ name: p?.name, asked: p?.asked, want: p?.want ?? [], after: p?.after ?? [], risk: p?.risk ?? null });
 const list = (x) => (Array.isArray(x) ? x.map(part) : x);
-/** What ready.json asks for: { events } to add as they are, { built: n, said } to check against Git, or { why } it can't be used. */
+/** What ready.json (null: it can't be read) asks for: { events } to add as they are, { built: n, said } to check against Git, or { why } it can't be used. */
 export function readNote(raw) {
-  if (raw.length > NOTE_MAX) return { why: "It's too long." };
+  if (raw == null || raw.length > NOTE_MAX) return { why: "It's too long." };
   let note = null;
   try { note = JSON.parse(raw); } catch { return { why: `\`${READY}\` isn't JSON.` }; }
   if (note?.step === "plan") return { events: [{ type: "spec", what: note.what, out: note.out ?? [], ...(note.title != null && { title: note.title }) }, { type: "plan", parts: list(note.parts), want: note.want }] };

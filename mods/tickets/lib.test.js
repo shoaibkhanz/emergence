@@ -195,3 +195,13 @@ test("a ticket that was only a link takes its name from what the agent read; one
   expect(replay([{ at: 0, ...start, title: "Jira PAY-214", named: false }, { at: 1, ...named }]).title).toBe("Limit each client");
   expect(typeof refuses(go(), { ...spec, title: {} })).toBe("string");
 });
+
+test("a name the agent gives is one short line, as it's drawn on the board", () => {
+  const born = { type: "created", at: 1, id: "T1", title: "PAY-1", repo: "/r", from: null, asked: "x", h: "pi", rev: "omp", named: false };
+  const at = (events) => replay([born, ...events]), spec = { type: "spec", what: "w", out: [] }, plan = (name) => ({ type: "plan", parts: [{ name, asked: "a" }], want: [{ what: "w", cmd: "c", app: true }] });
+  for (const bad of ["x".repeat(121), "a\nb", "a\u202eb"]) {
+    expect(refuses(at([]), { ...spec, title: bad })).toContain("one line");
+    expect(refuses(at([{ ...spec, at: 2 }]), plan(bad))).toContain("one line");
+  }
+  expect([refuses(at([]), { ...spec, title: "Limité 制限" }), refuses(at([{ ...spec, at: 2 }]), plan("x".repeat(120)))]).toEqual([null, null]);
+});

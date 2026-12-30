@@ -34,12 +34,18 @@ export function toTry(t) {
   return c ? { n: x.n ?? null, cmd: c.cmd, on: x.head } : null;
 }
 
+const NAME_MAX = 120; // characters
+// A name is drawn on the board, so one line of it, with nothing hidden.
+const badName = (name) => name.length > NAME_MAX || HIDDEN.test(name);
+const NAME = `has to be one line, ${NAME_MAX} characters at most, with no hidden characters.`;
+
 // Why these steps can't be added after the `had` there are, or null.
 function badParts(parts, had) {
   if (!Array.isArray(parts) || !parts.length) return "There are no steps.";
   for (const [i, p] of parts.entries()) {
     const n = had + i + 1;
     if (!text(p?.name) || !text(p.asked)) return `Step ${n} needs a name and what to do.`;
+    if (badName(p.name)) return `Step ${n}: its name ${NAME}`;
     if (!maybe(p.risk)) return `Step ${n}: its risk has to be in words.`;
     if (badWant(p.want ?? [])) return `Step ${n}: ${badWant(p.want)}`;
     if (!Array.isArray(p.after ?? []) || !(p.after ?? []).every((a) => Number.isInteger(a) && a >= 1 && a < n)) return `Step ${n} can only wait for one before it.`;
@@ -61,7 +67,7 @@ const RULES = {
   created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev"].every((k) => text(e[k])) && maybe(e.from) ? null : "This isn't a whole ticket."),
   // Emergence made its worktree and started an agent there; again, when that one stopped.
   opened: (t, e) => (!["path", "branch", "base"].every((k) => text(e[k])) || !e.path.startsWith("/") ? "That isn't a worktree." : t.place && ["path", "branch", "base"].some((k) => t.place[k] !== e[k]) ? "It has a worktree already." : null),
-  spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) || !maybe(e.title) ? "The spec has to say what is wanted." : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
+  spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) || !maybe(e.title) ? "The spec has to say what is wanted." : e.title != null && badName(e.title) ? `The title ${NAME}` : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
   plan: (t, e) => (t.stage !== "plan" || t.hold != null ? "A plan is handed in once, after the spec." : badParts(e.parts, 0) ?? badWant(e.want)
     ?? (e.want.some((c) => c.app && c.cmd) ? null : "One of the ticket's checks has to use the real app.")),
   started: (t, e) => (t.hold == null ? "There's no plan to start." : samePlan(t, e)),

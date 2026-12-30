@@ -716,7 +716,7 @@ export default class PrReview extends View {
   header(t) {
     const btn = (...a) => this.iconBtn(...a), entry = this.tabEntry(this.tab), label = TABS.find(([tab]) => tab === this.tab)?.[1];
     const { name = label, branch, machine, busy, ownBack, back } = entry.head?.() ?? {};
-    const at = entry.worktree ? this.changesPane.cur?.id : null, ticket = at ? ticketOn(at.repo, at.machine) : ticketOn(branch, machine);
+    const at = (entry.worktree ? this.changesPane : this).cur?.id, ticket = ticketOn(at?.repo, at?.machine);
     const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => entry.refresh?.(cx), Boolean(busy));
     const start = (el, size) => el.child(this.repoLine(t, size, name, branch, machine, ticket)).when(!ownBack, (el) => el.child(this.tabBar(t)));
     if (this.panel) {

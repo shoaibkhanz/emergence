@@ -244,7 +244,7 @@ export function node(t, n, x, y, z) {
       .child(h_flex().gap(8 * z).items_center()
         .child(svg(ICON(git ? "branch" : "folder")).size(14 * z).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().text_size(13 * z).text_color(t.foreground).child(git ? d.branch ?? "detached" : d.name))
-        .children([git && ticketOn(d.branch, d.machine)].filter(Boolean).map((id) => ticketChip(t, id, z)))
+        .children([git && ticketOn(d.top, d.machine)].filter(Boolean).map((id) => ticketChip(t, id, z)))
         .when(!!ab, (el) => el.child(div().flex_none().text_size(11 * z).text_color(t.dim).child(ab))))
       .child(h_flex().gap(8 * z).items_center()
         .child(this.workedBy(t, d, path, 11 * z))

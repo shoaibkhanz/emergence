@@ -558,7 +558,7 @@ export default class Spaces extends View {
   // space. It starts from NAME_FROM, whatever the name's length, so a long name doesn't hide the count. The note wraps
   // out of sight unless it has NOTE_MIN beside the whole name: never a few stray dots of it.
   nameAndNote({ w, g, tree }, t) {
-    const ticket = g ? ticketOn(g.branch, w.machine ?? null) : null, note = g && !(ticket && g.branch.startsWith("ticket/")) ? branchNote({ name: w.name, repo: g.name, branch: g.branch, tree }) : "", repo = g && !g.linked && !tree;
+    const ticket = g ? ticketOn(g.top, w.machine ?? null) : null, note = g && !(ticket && g.branch.startsWith("ticket/")) ? branchNote({ name: w.name, repo: g.name, branch: g.branch, tree }) : "", repo = g && !g.linked && !tree;
     return firstLine(h_flex()).flex_grow(1).flex_shrink(1).flex_basis(NAME_FROM).min_w(0).items_center()
       .child(oneLine(div()).flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).when(Boolean(repo), (el) => el.font_medium()).child(w.name))
       .when(Boolean(note), (el) => el.child(oneLine(h_flex()).flex_1().min_w(NOTE_MIN).justify_end().items_center().text_size(12).text_color(t.dim)
