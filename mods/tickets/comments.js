@@ -23,7 +23,7 @@ export const inWords = (t, notes) => planLines(t).filter((l) => notes[l.key]).ma
 /** "Send 2 comments", and starting anyway. */
 export const noteWords = (n) => ({ send: `Send ${many(n, "comment")}`, start: `Start without ${n > 1 ? "them" : "it"}` });
 
-const written = (t, text) => v_flex().ml(2).pl(10).border_l(2).border_color(t.accent).children(text.split("\n").map((s) => div().child(s || " ")));
+const written = (t, text) => v_flex().ml(2).pl(10).border_l(2).border_color(t.dim).children(text.split("\n").map((s) => div().child(s || " ")));
 
 export const comments = {
   // This ticket's: { line: text }, with the one you're writing as it is now.

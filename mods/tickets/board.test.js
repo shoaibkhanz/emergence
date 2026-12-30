@@ -1,7 +1,7 @@
 // What the board says about a ticket and its sub-tickets.
 import { expect, test } from "bun:test";
 import { replay } from "./lib.js";
-import { cardSays, columns, folded, isOpen, kidsOn, lanes, redOf, stepNow, stepSays, stops, track, yours } from "./board.js";
+import { cardSays, columns, folded, isOpen, kidsOn, lanes, redOf, stepNow, partTone, stepSays, stops, ticketTone, track, yours } from "./board.js";
 
 const MIN = 60000, T = "bun test", APP = "sh app.sh";
 const part = (name, more) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: T }], ...more });
@@ -100,4 +100,18 @@ test("a ticket's sub-tickets and its agent's sub-agents are cards that move from
   expect(of([early, one, { ...two, running: false, finishedAt: 10 * MIN }])[1]).toEqual(["now", [2], [], 1]); // it moved
   expect(of([kid("a", null, true)], at(base))).toEqual([["todo", [], [], 0], ["now", [], [["a", null]], 1], ["done", [], [], 0]]); // before there's a plan
   const lots = Array.from({ length: 9 }, (_, i) => kid(`k${i}`, 4 * MIN + i, false)); expect([lanes(t, lots)[2].rest, lanes(t, lots)[2].n]).toEqual([5, 10]);
+});
+
+test("whether it's moving or waits for you: a ticket moves while any sub-ticket does", () => {
+  const tones = (t, held) => [ticketTone(t, held), ...t.parts.map((p) => partTone(t, p, held))], two = [part("A"), part("B")];
+  const asksToo = go([part("A")], { type: "added", by: 1, parts: [part("B", { want: [{ what: "One", cmd: "new cmd" }] })] });
+  const stuck = go([part("A")], ...["a1", "a2", "a3"].flatMap((c) => [h(1, c), tried(1, c, "failed")]));
+  expect(tones(at([...base, plan(two)]))).toEqual(["you", "next", "next"]);
+  expect(tones(go(two))).toEqual(["now", "now", "next"]);
+  expect(tones(go(two), true)).toEqual(["you", "you", "next"]); // its agent asks something in its terminal
+  expect(tones(asksToo)).toEqual(["now", "now", "you"]);
+  expect(tones(stuck)).toEqual(["you", "you"]);
+  expect(tones(go([part("A")], ...okd))).toEqual(["wait", "done"]);
+  expect(tones(go([part("A")], ...okd, { type: "merged", commit: "m1" }))).toEqual(["done", "done"]);
+  expect(tones(go(two, { type: "stopped" }))).toEqual(["done", "next", "next"]);
 });

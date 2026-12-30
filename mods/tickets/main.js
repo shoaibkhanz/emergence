@@ -17,7 +17,7 @@ import { readKids, readSent } from "./kids.js";
 import { isOver } from "./lib.js";
 import { menu } from "./menu.js";
 import { nameOf } from "./programs.js";
-import { folderName, mark, segments, stageInk } from "./marks.js";
+import { folderName, mark, segments, toneInk } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { lastLook } from "./last-look.js";
 import { ownWords } from "./own-words.js";
@@ -233,7 +233,7 @@ export default class Tickets extends View {
   }
 
   heading(t, { id, label, tickets }) {
-    return h_flex().h(32).flex_none().px(10).gap(7).items_center().text_size(12).text_color(tickets.length && id !== "todo" ? stageInk(t, id === "done" ? "merge" : id) : t.muted).child(label).child(div().text_color(t.dim).child(String(tickets.length)));
+    return h_flex().h(32).flex_none().px(10).gap(7).items_center().text_size(12).font_medium().child(label).child(div().text_color(t.dim).child(String(tickets.length)));
   }
 
   // The columns side by side, each scrolling on its own.
@@ -251,6 +251,9 @@ export default class Tickets extends View {
     return h_flex().id(`tk-${x.id}`).h(42).flex_none().px(14).gap(10).items_center().text_color(t.muted).child(svg("mods/pr-review/triangle-alert.svg").size(14).text_color(t.blocked)).child(x.id).child(x.unreadable);
   }
 
+  // Its agent can't go on without you: it stopped, or it asks you something in its terminal.
+  held(x) { return Boolean(lostAgent(x) || asksYou(x)); }
+
   // What waits for you on it, in red.
   asks(x, now) { return [...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : asksYou(x) ? [`${nameOf(x.h, "Its agent")} asks you`] : [])]; }
 
@@ -264,14 +267,14 @@ export default class Tickets extends View {
   card(t, x, now) {
     const shut = folded(x, this.folds), on = this.on?.split(".")[0] === x.id, step = stepNow(x), kids = this.kids[x.id] ?? [], red = this.asks(x, now);
     const far = cardSays(x) ?? this.soFar(x), small = () => div().text_size(12).text_color(t.muted);
-    return v_flex().id(`tk-${x.id}`).flex_none().w_full().min_w(0).px(10).py(9).gap(5).rounded(7).cursor_pointer().border_1().border_color(on ? t.accent : t.raised).bg(on ? t.selected : t.raised).hover((s) => s.bg(t.selected))
+    return v_flex().id(`tk-${x.id}`).flex_none().w_full().min_w(0).px(10).py(9).gap(5).rounded(7).cursor_pointer().border_1().border_color(on ? t.dim : t.raised).bg(on ? t.selected : t.raised).hover((s) => s.bg(t.selected))
       .on_click((_e, cx) => { this.pick(x.id, cx); cx.notify(); })
       .child(h_flex().gap(7).items_start().child(div().mt(1).flex_none().child(mark(t, x.h, 15))).child(div().flex_1().min_w(0).font_medium().child(x.title)).child(div().flex_none().text_size(12).text_color(t.dim).child(x.id))
         .when(Boolean(step) || kids.length > 0, (el) => el.child(h_flex().id(`tk-fold-${x.id}`).size(18).flex_none().items_center().justify_center().rounded(5).text_color(t.dim).hover((s) => s.bg(t.hover)).role("button")
           .accessibility_label(`${shut ? "Show" : "Hide"} what's being done on ${x.title}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(x, !shut); cx.notify(); }).child(svg(`mods/pr-review/chevron-${shut ? "right" : "down"}.svg`).size(12)))))
-      .child(v_flex().child(h_flex().gap(8).items_center().when(!isOver(x), (el) => el.child(small().flex_none().text_color(stageInk(t, x.stage)).child(NAME[x.stage]))).child(small().flex_1().min_w(0).truncate().child(folderName(x.repo))).when(!red.length, (el) => el.child(small().flex_none().text_color(t.dim).child(ago(x.since, now)))))
+      .child(v_flex().child(h_flex().gap(8).items_center().when(!isOver(x), (el) => el.child(small().flex_none().child(NAME[x.stage]))).child(small().flex_1().min_w(0).truncate().child(folderName(x.repo))).when(!red.length, (el) => el.child(small().flex_none().text_color(t.dim).child(ago(x.since, now)))))
         .when(Boolean(far), (el) => el.child(small().child(far))))
-      .when(!shut && Boolean(step), (el) => el.child(v_flex().child(div().child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small().text_color(["verify", "review"].includes(step.stage) ? stageInk(t, step.stage) : t.muted).child(step.says)))))
+      .when(!shut && Boolean(step), (el) => el.child(v_flex().child(div().child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small().text_color(t.muted).child(step.says)))))
       .when(!shut && kids.length > 0, (el) => el.child(this.kidsList(t, x, kids)))
       .when(red.length > 0, (el) => el.child(h_flex().gap_x(10).flex_wrap().text_size(12).text_color(t.blocked).children(red.map((s) => div().child(s)))));
   }
@@ -280,7 +283,7 @@ export default class Tickets extends View {
   kidsList(t, x, kids) {
     const { show, rest, open } = kidsOn(kids, this.more[x.id]);
     return v_flex().gap(3).pt(2).children(show.map((k) => h_flex().id(`tk-kid-${x.id}-${k.id}`).gap(7).items_center().text_size(12).text_color(k.running ? t.foreground : t.muted).tooltip(`${k.title}\n${k.running ? k.action || "Working" : "Finished"}`)
-      .child(h_flex().w(12).flex_none().justify_center().child(k.running ? div().size(6).rounded_full().bg(t.working) : svg("mods/pr-review/check.svg").size(11).text_color(t.dim))).child(div().flex_1().min_w(0).truncate().child(k.title))))
+      .child(h_flex().w(12).flex_none().justify_center().child(k.running ? div().size(6).rounded_full().bg(t.done) : svg("mods/pr-review/check.svg").size(11).text_color(t.dim))).child(div().flex_1().min_w(0).truncate().child(k.title))))
       .when(rest > 0, (el) => el.child(div().id(`tk-more-${x.id}`).pl(19).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); this.more = { ...this.more, [x.id]: !open }; this.keep(); cx.notify(); }).child(open ? "Show fewer" : `${rest} more`)));
   }

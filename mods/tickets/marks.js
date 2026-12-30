@@ -2,12 +2,9 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { HARNESS } from "./programs.js";
-import { onDark } from "./on-dark.js";
 
-// Each stage's colour, on dark and on light, wherever its name is: the board's columns, a card, the ticket's page. Approve
-// is the colour of what's yours to do, and Merge that of what's done.
-const INK = { spec: ["#b9a5f0", "#6b4bb8"], plan: ["#8fb1ff", "#2b5bc7"], build: ["#6fc6de", "#0b6b80"], verify: ["#c3cf6e", "#55690a"], review: ["#e59bc6", "#a8296f"] };
-export const stageInk = (t, stage) => (stage === "approve" ? t.accent : stage === "merge" ? t.done : INK[stage]?.[onDark(t) ? 0 : 1] ?? t.muted);
+// Colour says what's happening now, and nothing else: green is being worked on, red waits for you (board.js partTone, ticketTone).
+export const toneInk = (t, tone) => ({ now: t.done, you: t.blocked, done: t.foreground })[tone] ?? t.muted;
 
 export const folderName = (path) => path.split("/").filter(Boolean).at(-1) ?? path;
 

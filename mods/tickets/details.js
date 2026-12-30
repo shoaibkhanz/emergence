@@ -4,12 +4,12 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
 import { focused, run, setShared, shared, spaces } from "herdr";
-import { stagesOf, track } from "./board.js";
+import { partTone, stagesOf, ticketTone, track } from "./board.js";
 import { inWords, noteWords } from "./comments.js";
 import { linkIn } from "./link.js";
 import { agentFor, isOver, isReview } from "./lib.js";
 import { nameOf, pickedWords } from "./programs.js";
-import { MONO, folderName, said, stageInk } from "./marks.js";
+import { MONO, folderName, said, toneInk } from "./marks.js";
 import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
 import { agentOf, idleNow, startAgent } from "./worker.js";
@@ -112,23 +112,23 @@ export const details = {
       .on_click((e, cx) => { if (e?.click_count > 1) return; onClick(cx); cx.notify(); }).child(label); // a double-click's second press would be about what came next, unread
   },
 
-  // The seven stages, each named, in its colour once it's reached.
+  // The stages, each named: white once passed, a ring until it's reached. Only the one it's at has a colour, by what happens there.
   stages(t, x) {
-    const { i } = track(x), all = stagesOf(x), wide = all.length > 4;
+    const { i } = track(x), all = stagesOf(x), wide = all.length > 4, tone = ticketTone(x, this.held(x)), ink = tone === "wait" ? t.foreground : toneInk(t, tone);
     return h_flex().flex_none().max_w(READ_W).px(16).pb(10).map((el) => (wide ? el.justify_between() : el.gap(40))).children(all.map(([, label], k) => v_flex().gap(6)
-      .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : el.bg(stageInk(t, all[k][0])))))
-      .child(div().text_size(12).text_color(k === i ? stageInk(t, all[k][0]) : k > i ? t.dim : t.muted).when(k === i, (el) => el.font_medium()).child(label))));
+      .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : k === i && tone === "wait" ? el.border_1().border_color(ink) : el.bg(k === i ? ink : t.foreground))))
+      .child(div().text_size(12).text_color(k === i ? ink : k > i ? t.dim : t.foreground).when(k === i, (el) => el.font_medium()).child(label))));
   },
 
-  gate(t, [name, says]) { return v_flex().child(div().font_semibold().child(name)).child(div().text_color(t.muted).child(says)); },
+  gate(t, [name, says], tone) { return v_flex().child(div().font_semibold().text_color(tone === "you" ? t.blocked : t.foreground).child(name)).child(div().text_color(t.muted).child(says)); },
 
   checks(t, x, of) {
     return of.want.map((c, i) => {
       const { word, tone, says, out } = checkRow(x, of, c);
       return v_flex().id(`tk-check-${i}`).gap(4)
-        .child(h_flex().gap(8).items_start().child(tone ? svg(`mods/pr-review/${tone === "done" ? "check" : "x"}.svg`).size(13).mt(3).flex_none().text_color(t[tone]) : div().size(9).mx(2).mt(5).flex_none().rounded_full().border_1().border_color(t.dim))
+        .child(h_flex().gap(8).items_start().child(tone ? svg(`mods/pr-review/${tone === "done" ? "check" : "x"}.svg`).size(13).mt(3).flex_none().text_color(tone === "done" ? t.foreground : t.blocked) : div().size(9).mx(2).mt(5).flex_none().rounded_full().border_1().border_color(t.dim))
           .child(v_flex().flex_1().min_w(0).gap(3).items_start().child(said(`${c.what}${c.app ? " (real app)" : ""}`)).child(div().text_size(12).text_color(t.muted).child(says)).when(Boolean(c.cmd), (el) => el.child(command(t, c.cmd))))
-          .child(div().flex_none().text_size(12).text_color(tone ? t[tone] : t.muted).child(word)))
+          .child(div().flex_none().text_size(12).text_color(tone === "blocked" ? t.blocked : t.muted).child(word)))
         .when(Boolean(out), (el) => el.child(div().ml(21).p(8).rounded(6).bg(t.raised).font_family(MONO).text_size(12).line_height("18px").children(out.split("\n").slice(-30).map((l) => div().child(l || " ")))));
     });
   },
@@ -142,7 +142,7 @@ export const details = {
   // The exact command that isn't in the plan you approved, and what it's for.
   newCommand(t, x, of) {
     const c = waitsFor(x, of);
-    return c && x.started ? v_flex().p(12).gap(8).rounded(8).border_1().border_color(t.accent).child(div().font_semibold().child("New command")).child(command(t, c.cmd)).child(fact(t, "What for", `To check this: ${c.what}`)) : null;
+    return c && x.started ? v_flex().p(12).gap(8).rounded(8).border_1().border_color(t.blocked).child(div().font_semibold().child("New command")).child(command(t, c.cmd)).child(fact(t, "What for", `To check this: ${c.what}`)) : null;
   },
 
   happened(t, x, n) {
@@ -155,12 +155,12 @@ export const details = {
     const item = (icon, ink, words, at) => h_flex().gap(8).items_start().child(svg(icon).size(13).mt(3).flex_none().text_color(ink)).child(v_flex().flex_1().min_w(0).gap(3).items_start().child(said(words)).when(Boolean(at), (el) => el.child(code(t, at))));
     const says = p.problems?.length ? null : p.problems ? "Nothing to fix." : p.stage === "review" ? `${nameOf(x.rev)} is reading it now.` : p.from === "review" ? p.why : "Not started. It starts once every check has passed.";
     return section(t, "Review", div().text_size(12).text_color(t.muted).child(`Read by ${nameOf(x.rev)}, in a copy it can't change. It isn't told what the builder says about it.`), says && div().child(says),
-      ...(p.problems ?? []).map((q) => item("mods/pr-review/triangle-alert.svg", t.working, q.what, q.at)), ...(p.notes ?? []).map((n) => item("mods/pr-review/message.svg", t.dim, n, null)),
+      ...(p.problems ?? []).map((q) => item("mods/pr-review/triangle-alert.svg", t.foreground, q.what, q.at)), ...(p.notes ?? []).map((n) => item("mods/pr-review/message.svg", t.dim, n, null)),
       p.read && div().text_size(12).text_color(t.muted).child(p.read));
   },
 
   partBody(t, x, p) {
-    return [this.gate(t, partGate(x, p)), p.head && x.place && h_flex().child(this.press(t, "tk-commit", `Changes in ${short(p.head)}`, false, () => this.showGit(x, p.head))), this.newCommand(t, x, p), section(t, "What was asked for", said(p.asked), p.words && fact(t, "You added", p.words)),
+    return [this.gate(t, partGate(x, p), partTone(x, p, this.held(x))), p.head && x.place && h_flex().child(this.press(t, "tk-commit", `Changes in ${short(p.head)}`, false, () => this.showGit(x, p.head))), this.newCommand(t, x, p), section(t, "What was asked for", said(p.asked), p.words && fact(t, "You added", p.words)),
       p.said && section(t, "What it says it did", said(p.said)), this.verify(t, x, p),
 p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   },
@@ -168,7 +168,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   // The ticket it came from, when a link was pasted, and whether its agent says it read it: Emergence can't open it.
   source(t, x) {
     const link = linkIn(x.asked), h = nameOf(x.h, "Its agent");
-    return link && fact(t, "Ticket", [div().id("tk-link").cursor_pointer().tooltip(link.url).role("link").hover((s) => s.text_color(t.accent)).on_click((_e, cx) => cx.open_url(link.url)).child(link.name),
+    return link && fact(t, "Ticket", [div().id("tk-link").cursor_pointer().tooltip(link.url).role("link").hover((s) => s.text_color(t.muted)).on_click((_e, cx) => cx.open_url(link.url)).child(link.name),
       div().text_size(12).text_color(t.muted).child(x.spec?.read ? `${h} says it read it: ${x.spec.read}` : x.spec ? `${h} didn't say it read it` : `${h} opens it first`)]);
   },
 
@@ -177,13 +177,13 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
     const spec = section(t, "Spec", this.source(t, x), x.spec && fact(t, "What", x.spec.what, on("what")), own.length > 0 && fact(t, "Done when", own, on("done")), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out, on("out")), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked),
       x.skills.length > 0 && fact(t, "Skills", x.skills.map((s) => `${s.name}${x.used[s.name] ? `: ${x.used[s.name]}` : x.spec ? ": it hasn't said what it was for" : ""}`)),
       ...[["Builder", "build"], ["Reviewer", "review"]].map(([name, part]) => { const a = agentFor(x, part), more = pickedWords(a); return fact(t, name, `${nameOf(a.h)}${more ? `, ${more}` : ""}`); }));
-    const planned = (key) => (c, i) => on(key)(v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
+    const planned = (key) => (c, i) => on(key)(v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).font_medium().child("New command"))))
       .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”.")), i);
     const plan = x.hold != null && section(t, "Plan", ...x.parts.map((p) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n)))
-      .child(v_flex().flex_1().min_w(0).gap(8).child(this.line(t, x, String(p.n), v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(said(p.asked))).when(Boolean(p.risk), (el) => el.child(div().text_size(12).text_color(t.accent).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`))))).children(p.want.map(planned(p.n))))),
+      .child(v_flex().flex_1().min_w(0).gap(8).child(this.line(t, x, String(p.n), v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(said(p.asked))).when(Boolean(p.risk), (el) => el.child(div().text_size(12).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`))))).children(p.want.map(planned(p.n))))),
       div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned("want")));
     const looks = this.atLastLook(x) ? [this.verify(t, x, x), this.lookedAt(t, x)] : [];
-    return [this.gate(t, ticketGate(x)), this.pullLinks(t, x), this.pullDraft(t, x), this.questions(t, x), this.newCommand(t, x, x), ...looks, this.work(t, x), spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
+    return [this.gate(t, ticketGate(x), ticketTone(x, this.held(x))), this.pullLinks(t, x), this.pullDraft(t, x), this.questions(t, x), this.newCommand(t, x, x), ...looks, this.work(t, x), spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
   },
 
   // Commands you already approved on another ticket in this repository: a plan marks the rest as new.

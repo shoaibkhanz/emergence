@@ -62,8 +62,8 @@ export const approvedFoot = {
       const pull = m.act === "open", ends = pull ? `It sends the branch ${x.place.branch} to ${f.server.remote}, as you. You merge it there.` : `It stays on this Mac, and so do the branch ${x.place.branch} and its folder.`;
       return box.child(div().font_semibold().child(pull ? `Open a pull request into ${f.server.base}?` : `Merge into ${main}?`))
         .child(note(`${many(steps.length, "sub-ticket")}, ${many(new Set(steps.flatMap((p) => p.paths)).size, "file")}, +${sum(0)} −${sum(1)}. ${ends}`))
-        .when(f.extra > 0, (el) => el.child(div().text_size(12).text_color(t.accent).child(`${main} has ${many(f.extra, "commit")} that ${f.extra > 1 ? "aren't" : "isn't"} on ${f.server?.remote} yet. ${f.extra > 1 ? "They go" : "It goes"} along in this pull request.`)))
-        .children(open.map((c) => div().text_size(12).text_color(t.accent).child(`Not checked: ${c.what}`)))
+        .when(f.extra > 0, (el) => el.child(div().text_size(12).child(`${main} has ${many(f.extra, "commit")} that ${f.extra > 1 ? "aren't" : "isn't"} on ${f.server?.remote} yet. ${f.extra > 1 ? "They go" : "It goes"} along in this pull request.`)))
+        .children(open.map((c) => div().text_size(12).child(`Not checked: ${c.what}`)))
         .child(row(!this.writing && this.press(t, "tk-merge-yes", pull ? "Open pull request" : `Merge into ${main}`, true, after(pull ? () => openPull(x, f, this.pullText(x)) : mergeIn)), this.press(t, "tk-merge-no", "Cancel", false, () => { this.merging = null; if (this.writing) this.stopWords(); })));
     }
     // Your last look goes by where the server's branch is now.

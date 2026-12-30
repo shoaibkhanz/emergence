@@ -31,6 +31,24 @@ export function openIn(x) {
 const verifying = (x) => `Verify, ${Math.min(x.want.filter((c) => resultOf(x, c)).length + 1, x.want.length)} of ${x.want.length}`;
 const asks = (t, p) => p.stage === "todo" && p.want.some((c) => t.waiting.includes(c.cmd));
 
+/** Whether it's moving: "now" (being worked on), "you" (it waits for you), "done", "next" (still to come), or, for a ticket,
+ *  "wait" (for somebody else, or for its agent to start). held: its agent can't go on without you. */
+export function partTone(t, p, held = false) {
+  if (p.stage === "done") return "done";
+  if (isOver(t)) return "next"; // stopped before it was done
+  if (p.stage === "approve" || asks(t, p) || (p.stage === "build" && (held || t.asking))) return "you";
+  return p.stage === "todo" ? "next" : "now";
+}
+export function ticketTone(t, held = false) {
+  if (isOver(t)) return "done";
+  if (t.hold != null || t.asking || t.stage === "approve") return "you";
+  if (t.stage === "merge" || t.stage === "fixes") return "wait";
+  const parts = t.parts.map((p) => partTone(t, p, held));
+  if (parts.includes("now")) return "now";
+  if (held || parts.includes("you")) return "you";
+  return !t.started && !t.place && !isReview(t) ? "wait" : "now";
+}
+
 // Who a sub-ticket in To do is behind: those it comes after, else the one being built.
 function behind(t, p) {
   const left = p.after.filter((n) => t.parts[n - 1].stage !== "done"), now = t.parts.find(unproven);

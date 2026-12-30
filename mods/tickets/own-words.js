@@ -17,7 +17,7 @@ export const ownWords = {
 
   pickBox(t, id, on, toggle) {
     return h_flex().id(id).size(16).mt(2).flex_none().items_center().justify_center().rounded(4).border_1().cursor_pointer().role("check_box").accessibility_label(on ? "Leave this one out" : "Include this one")
-      .map((el) => (on ? el.bg(t.accent).border_color(t.accent) : el.border_color(t.dim))).on_click((_e, cx) => { toggle(); cx.notify(); }).when(on, (el) => el.child(svg("mods/pr-review/check.svg").size(11).text_color(t.background)));
+      .map((el) => (on ? el.bg(t.foreground).border_color(t.foreground) : el.border_color(t.dim))).on_click((_e, cx) => { toggle(); cx.notify(); }).when(on, (el) => el.child(svg("mods/pr-review/check.svg").size(11).text_color(t.background)));
   },
 
   // The box for your own words: about `key` until it's kept or dropped. was: what it starts with.

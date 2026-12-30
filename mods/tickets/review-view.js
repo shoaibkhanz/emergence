@@ -3,7 +3,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { MONO, said } from "./marks.js";
 import { sendReview } from "./send.js";
-import { many } from "./board.js";
+import { many, ticketTone } from "./board.js";
 import { codeParts, inks } from "./code-colors.js";
 import { code, fact, section } from "./details.js";
 import { git } from "./git.js";
@@ -19,7 +19,7 @@ const AROUND = 2; // lines of code above and below the one a finding is about
 const LINES = 400; // characters of a line that are drawn
 const PLACE = /^(.+?):(\d+)(?:-\d+)?$/;
 const APART = /(?<=[^\w\s])(?=[^\w\s])/; // the font joins symbols ("===") into one shape that covers what's beside it
-const OK = { true: ["check", "done", "Yes"], false: ["x", "blocked", "No"], null: [null, "muted", "Can't tell"] };
+const OK = { true: ["check", "foreground", "Yes"], false: ["x", "blocked", "No"], null: [null, "muted", "Can't tell"] };
 
 const SENDING = 60_000; // ms it's given to answer, as in github.js
 export const reviewView = {
@@ -46,7 +46,7 @@ export const reviewView = {
 
   finding(t, x, f) {
     const mine = x.stage === "approve" && !isOver(x) && f.how !== "no", { off, words } = this.picksOf(x), on = !off.includes(f.n), edit = mine && this.isWriting(x, f.n);
-    const tone = { Major: t.blocked, Minor: t.accent }[f.tag] ?? t.muted, small = () => div().text_size(12).text_color(t.muted), by = nameOf(x.rev);
+    const tone = { Major: t.blocked, Minor: t.foreground }[f.tag] ?? t.muted, small = () => div().text_size(12).text_color(t.muted), by = nameOf(x.rev);
     const box = mine && this.pickBox(t, `tk-pick-${f.n}`, on, () => this.setPicks(x, () => ({ off: on ? [...off, f.n] : off.filter((n) => n !== f.n) })));
     const says = v_flex().flex_1().min_w(0).gap(6).when(mine && !on, (el) => el.opacity(0.55))
       .child(edit ? this.wordsBox(t)
@@ -59,7 +59,7 @@ export const reviewView = {
   reviewBody(t, x) {
     const stand = standingFinds(x), out = x.finds.filter((f) => f.how === "no"), link = linkIn(x.asked, x.pull), small = (words) => div().text_size(12).text_color(t.muted).child(words), done = x.finds.length > 0 || x.about || x.read;
     const who = (name, part) => { const a = agentFor(x, part), more = pickedWords(a); return fact(t, name, `${nameOf(a.h)}${more ? `, ${more}` : ""}`); };
-    return [this.gate(t, reviewGate(x)),
+    return [this.gate(t, reviewGate(x), ticketTone(x, this.held(x))),
       this.pullLinks(t, x),
       x.about && section(t, x.ranges.length ? "What this change does" : "What this code does", said(x.about)),
       done && section(t, "What it found", ...(stand.length ? stand.map((f) => this.finding(t, x, f)) : [div().child("Nothing to fix.")])),

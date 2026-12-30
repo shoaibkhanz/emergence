@@ -3,10 +3,10 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { openOverlay } from "herdr";
-import { NAME, ago, lanes, many, stepSays } from "./board.js";
+import { NAME, ago, lanes, many, partTone, stepSays } from "./board.js";
 import { section } from "./details.js";
 import { oneLine } from "./lib.js";
-import { mark, stageInk } from "./marks.js";
+import { mark, toneInk } from "./marks.js";
 import { nameOf } from "./programs.js";
 import { fitWindow } from "./window-fit.js";
 
@@ -33,9 +33,9 @@ export const work = {
 
   // A press opens the sub-ticket.
   stepCard(t, x, p) {
-    const now = Date.now(), c = stepSays(x, p, now), ink = c.red ? t.blocked : p.stage === "todo" || p.stage === "done" ? t.muted : stageInk(t, p.stage), says = c.says || (p.stage === "build" || p.stage === "approve" ? NAME[p.stage] : "");
+    const now = Date.now(), c = stepSays(x, p, now), tone = partTone(x, p, this.held(x)), ink = tone === "done" ? t.muted : toneInk(t, tone), says = c.says || (p.stage === "build" || p.stage === "approve" ? NAME[p.stage] : "");
     return card(t, `tk-${x.id}.${p.n}`, `Sub-ticket ${p.n}, ${p.name}`, () => { this.on = `${x.id}.${p.n}`; this.open = true; this.back = null; })
-      .child(h_flex().gap(7).items_start().when(p.stage === "done", (el) => el.child(svg("mods/pr-review/check.svg").size(13).mt(3).flex_none().text_color(c.ok ? t.done : t.muted))).child(div().flex_1().min_w(0).child(`${p.n}. ${p.name}`)))
+      .child(h_flex().gap(7).items_start().when(p.stage === "done", (el) => el.child(svg("mods/pr-review/check.svg").size(13).mt(3).flex_none().text_color(c.ok ? t.foreground : t.dim))).child(div().flex_1().min_w(0).child(`${p.n}. ${p.name}`)))
       .when(Boolean(says) || c.added != null || c.when != null, (el) => el.child(h_flex().gap(8).items_start().child(small(t, says).flex_1().text_color(ink)).child(when(t, c.added != null ? `+${c.added} −${c.deleted}` : c.when ?? ""))));
   },
 
@@ -46,7 +46,7 @@ export const work = {
     return card(t, `tk-sub-${k.key}`, `Sub-agent, ${k.title}`, () => this.openKid(x, k, kids))
       .child(h_flex().gap(7).items_start().child(div().mt(2).flex_none().child(mark(t, k.ask.harness, 13))).child(div().flex_1().min_w(0).child(k.title)))
       .when(Boolean(sent) && sent.trim() !== k.title, (el) => el.child(small(t, start(sent ?? ""))))
-      .child(h_flex().gap(8).items_start().child(small(t, says).flex_1().text_color(k.running ? t.working : t.muted)).when(at != null, (el) => el.child(when(t, ago(at, Date.now())))))
+      .child(h_flex().gap(8).items_start().child(small(t, says).flex_1().text_color(k.running ? t.done : t.muted)).when(at != null, (el) => el.child(when(t, ago(at, Date.now())))))
       .when(k.n != null, (el) => el.child(small(t, `For sub-ticket ${k.n}`)));
   },
 

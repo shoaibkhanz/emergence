@@ -15,8 +15,8 @@ export const askView = {
   // One question: its answers to press, or your own words.
   question(t, x, q, i) {
     const answer = this.answersTo(x)[i], own = Boolean(answer) && !q.options.includes(answer), writing = this.isWriting(x, i);
-    const choice = (id, on, label, pick) => h_flex().id(id).px(10).py(7).gap(10).items_start().rounded(8).border_1().cursor_pointer().role("button").border_color(on ? t.accent : t.border).when(on, (el) => el.bg(t.raised)).hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { pick(); cx.notify(); }).child(div().size(9).mt(5).flex_none().rounded_full().map((el) => (on ? el.bg(t.accent) : el.border_1().border_color(t.dim)))).child(div().flex_1().min_w(0).child(said(label)));
+    const choice = (id, on, label, pick) => h_flex().id(id).px(10).py(7).gap(10).items_start().rounded(8).border_1().cursor_pointer().role("button").border_color(on ? t.foreground : t.border).when(on, (el) => el.bg(t.raised)).hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { pick(); cx.notify(); }).child(div().size(9).mt(5).flex_none().rounded_full().map((el) => (on ? el.bg(t.foreground) : el.border_1().border_color(t.dim)))).child(div().flex_1().min_w(0).child(said(label)));
     return v_flex().gap(6).child(div().font_medium().child(said(`${i + 1}. ${q.ask}`))).children(q.options.map((o, k) => choice(`tk-a-${i}-${k}`, answer === o, o, () => { this.writing = null; this.setWords(x, i, o); })))
       .child(writing ? this.wordsBox(t) : choice(`tk-a-${i}-own`, own, own ? answer : q.options.length ? "Something else…" : "Write your answer…", () => this.write(x, i, own ? answer : "")));
   },
