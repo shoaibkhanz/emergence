@@ -111,7 +111,9 @@ test("whether it's moving or waits for you: a ticket moves while any sub-ticket 
   expect(tones(go(two), true)).toEqual(["you", "you", "next"]); // its agent asks something in its terminal
   expect(tones(asksToo)).toEqual(["now", "now", "you"]);
   expect(tones(stuck)).toEqual(["you", "you"]);
-  expect(tones(go([part("A")], ...okd))).toEqual(["wait", "done"]);
+  const okay = go([part("A")], ...okd), sent = go([part("A")], ...okd, { type: "proposed", head: "a1", url: "https://github.example/a/api/pull/7" });
+  expect([okay, sent].map((t) => tones(t))).toEqual([["you", "done"], ["wait", "done"]]);
+  expect([forYou(okay), forYou(okay, null, true), forYou(sent)].map((l) => l.map((m) => m.says))).toEqual([["Merge it"], ["Open its pull request"], []]);
   expect(tones(go([part("A")], ...okd, { type: "merged", commit: "m1" }))).toEqual(["done", "done"]);
   expect(tones(go(two, { type: "stopped" }))).toEqual(["done", "next", "next"]);
 });

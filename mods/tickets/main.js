@@ -253,7 +253,7 @@ export default class Tickets extends View {
 
   // Its agent can't go on without you: it stopped, or it asks you something in its terminal.
   held(x) { return heldBy(x); }
-  mine(x) { return forYou(x, this.held(x)); }
+  mine(x) { return forYou(x, this.held(x), Boolean(this.stands[x.id]?.server)); }
 
   // Before there's a plan: what its agent is doing.
   soFar(x) {

@@ -33,6 +33,9 @@ const verifying = (x) => `Checking, ${Math.min(x.want.filter((c) => resultOf(x, 
 const reading = (t) => `${nameOf(t.rev)} is reading the change`;
 const asks = (t, p) => p.stage === "todo" && p.want.some((c) => t.waiting.includes(c.cmd));
 
+// Approved, and only you can take it further. Once its pull request is open, it waits there.
+const toMergeNow = (t) => t.stage === "merge" && !t.pull;
+
 /** Whether it's moving: "now" (being worked on), "you" (it waits for you), "done", "next" (still to come), or, for a ticket,
  *  "wait" (for somebody else, or for its agent to start). held: its agent can't go on without you. */
 export function partTone(t, p, held = false) {
@@ -43,7 +46,7 @@ export function partTone(t, p, held = false) {
 }
 export function ticketTone(t, held = false) {
   if (isOver(t)) return "done";
-  if (t.hold != null || t.asking || t.stage === "approve") return "you";
+  if (t.hold != null || t.asking || t.stage === "approve" || toMergeNow(t)) return "you";
   if (t.stage === "merge" || t.stage === "fixes") return held ? "you" : "wait";
   const parts = t.parts.map((p) => partTone(t, p, held));
   if (parts.includes("now")) return "now";
@@ -73,11 +76,12 @@ export function stepSays(t, p, now) {
 const reviewNext = (t) => (t.posting ? "See whether it was sent" : t.from === "review" ? "Ask for the review again" : !standingFinds(t).length ? (t.pull ? "Send your verdict" : "Close the review") : t.pull ? "Choose what to send" : "Choose what to fix");
 const decide = (x, name, unsure) => `${x.stuck || unsure || failures(x) ? "Decide on" : "Approve"} ${name}`;
 /** What only you can do on it, the first to do first: [{ says, at (since when it waits, null when that isn't known), n (its sub-ticket, or null), agent }]. agent: its
- *  agent stopped ("lost"), or asks something in its terminal ("asks"). */
-export function forYou(t, agent = null) {
+ *  agent stopped ("lost"), or asks something in its terminal ("asks"). server: it goes in by a pull request. */
+export function forYou(t, agent = null, server = false) {
   if (t.unreadable || isOver(t)) return [];
   const h = nameOf(t.h, "its agent"), item = (says, at, n = null) => ({ says, at, n, agent: null });
-  const whole = t.hold != null ? item("Start the plan", t.hold) : t.asking ? item(`Answer ${h}`, t.asking.at) : t.stage === "approve" ? item(isReview(t) ? reviewNext(t) : decide(t, "the ticket"), t.since) : null;
+  const whole = t.hold != null ? item("Start the plan", t.hold) : t.asking ? item(`Answer ${h}`, t.asking.at) : t.stage === "approve" ? item(isReview(t) ? reviewNext(t) : decide(t, "the ticket"), t.since)
+    : toMergeNow(t) ? item(server ? "Open its pull request" : "Merge it", t.since) : null;
   return [whole, agent && { ...item(agent === "lost" ? `Start ${h} again` : `Answer ${h} in its terminal`, null), agent },
     ...t.parts.filter((p) => p.stage === "approve").map((p) => item(decide(p, `sub-ticket ${p.n}`, p.from), p.since, p.n)),
     ...t.parts.filter((p) => asks(t, p)).map((p) => item(`Allow a command in sub-ticket ${p.n}`, p.since, p.n))].filter(Boolean);
