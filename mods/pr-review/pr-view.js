@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, panes } from "herdr";
-import { parseDiff, ago, anchorThreads, logRef, branchesHere } from "./lib.js";
+import { parseDiff, ago, anchorThreads, commentCount, logRef, branchesHere } from "./lib.js";
 import { fileOrder, fileTree, listShown } from "./file-list.js";
 import { icon, field, git, shown } from "./ui.js";
 import { SAFE_DIFF, agentsIn, whoHere } from "./changes-lib.js";
@@ -151,7 +151,7 @@ export const prView = {
   },
 
   // A PR: its number and title as text, up to three lines; then its state, checks, conflicts, author, branches, size and
-  // who's working on it here; then the next open comment, its conversation, its commits, and where else it can be seen.
+  // who's working on it here; then the next open comment, its comments, its commits, and where else it can be seen.
   prTop(t, s, { d, pr, title, sub }) {
     const name = h_flex().flex_1().min_w(0).gap(8).items_start().text_size(16).line_height("24px")
       .child(div().flex_none().text_color(t.dim).child(`#${s.entry}`))
@@ -194,13 +194,18 @@ export const prView = {
 
   nextOpenBtn(t, s, d) {
     const n = this.openThreads(d).length;
-    return n > 0 && this.button(t, "next-open", n === 1 ? "Go to the open comment" : `Next of ${n} open comments`, (cx) => this.nextOpen(s, d, cx));
+    return n > 0 && this.button(t, "next-open", n === 1 ? "Go to the unresolved comment" : `Next of ${n} unresolved`, (cx) => this.nextOpen(s, d, cx));
   },
 
-  // The open comment after the last one gone to: its file, with its card a third down.
+  // The open comment after the last one gone to.
   nextOpen(s, d, cx) {
     const all = this.openThreads(d), to = all[(all.findIndex((x) => x.id === this.atThread) + 1) % all.length];
-    if (!to || d.loading) return;
+    if (to) this.goToThread(s, d, to, cx);
+  },
+
+  // A thread's file, with its card a third down.
+  goToThread(s, d, to, cx) {
+    if (d.loading) return;
     if (d.commit) this.pickCommit(s, d, null, cx); // a commit's lines aren't the PR's
     d.pane = null;
     this.pickFile(s, d, to.fi);
@@ -249,13 +254,13 @@ export const prView = {
       .child(icon("check").size(13).text_color(n.viewed === n.of ? t.done : t.dim)).child(`${n.viewed} of ${n.of} file${n.of === 1 ? "" : "s"} viewed`);
   },
 
-  // The header's Conversation and Commits buttons: each swaps the changes for its list, and back.
+  // The header's Comments and Commits buttons: each swaps the changes for its list, and back.
   paneToggle(t, d, pane) {
-    const talk = pane === "talk", n = talk ? d.talk.length - 1 : d.commits.length, on = d.pane === pane;
-    const tip = on ? "Back to the changes" : talk ? "The conversation: the description, comments on the PR and reviews" : "Commit history: review one commit at a time";
-    return this.headBtn(t, `${pane}-toggle`, talk ? `Conversation${n ? ` ${n}` : ""}` : `${n} commit${n === 1 ? "" : "s"}`, tip, () => {
+    const talk = pane === "talk", n = talk ? commentCount(d.talk) : d.commits.length, on = d.pane === pane;
+    const tip = on ? "Back to the changes" : talk ? "Every comment: on the pull request, on its files, and its reviews" : "Commit history: review one commit at a time";
+    return this.headBtn(t, `${pane}-toggle`, talk && !n ? "Comments" : `${n} com${talk ? "ment" : "mit"}${n === 1 ? "" : "s"}`, tip, () => {
       d.pane = on ? null : pane;
-      if (!on && talk) this.talkScroll.scroll_to_item(d.talk.length - 1);
+      if (!on && talk) this.toTalk(d, d.talk.length - 1);
       else if (!on) this.commitScroll.scroll_to_item(0); // opened, it starts at the top
     }).on_mouse_down("left", field).when(on, (x) => x.bg(t.selected)).when(on || (!talk && Boolean(d.commit)), (x) => x.text_color(t.foreground));
   },

@@ -135,7 +135,8 @@ export default class PrReview extends View {
     d.polling = true;
     cx.spawn(async (cx) => {
       try {
-        if (entry !== "local") await this.fetchThreads(s, entry);
+        // One read at a time, so one after a reply or resolve is never overtaken. One of n pages waits n polls: the same cost an hour.
+        if (entry !== "local" && !d.reading) { if (d.skip > 0) d.skip--; else await this.fetchThreads(s, entry); }
         if ((entry === "local" || (d.at && d.headOid !== d.at)) && !d.commit && !s.sel && !this.draft) {
           const pair = entry === "local" && this.compareTitle(s), got = {}; // a side picked meanwhile reloads on its own: drop this one
           const text = await this.diffText(s, entry, got);

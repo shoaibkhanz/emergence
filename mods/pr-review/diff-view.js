@@ -3,7 +3,7 @@
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, VirtualListScrollHandle } from "gpui-base";
 import { exec, shared, setShared, appHome } from "herdr";
-import { selectRange, anchorThreads, firstVisible, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows, wrapped } from "./lib.js";
+import { selectRange, anchorThreads, firstVisible, shown, findAll, findTalk, gapBefore, hiddenRows, pairRows, wrapped, commentsIn, latest } from "./lib.js";
 import { codeParts, inks } from "./code-colors.js";
 import { fileTree, fileList, showFiles } from "./file-list.js";
 import { MONO, icon, tint, H, GUTTER, CH, WRAP_LINES, field, holds, git, SAFE, shown as named } from "./ui.js"; // named: a name written out; lib.js's shown only widens tabs
@@ -104,7 +104,11 @@ export const diffView = {
     const s = this.cur, d = s?.info ? this.findable(s) : null, hs = d ? this.hits(d) : [], n = hs.length;
     if (!n) return void (this.findHit = null);
     const i = hs.indexOf(this.findHit);
-    if (d.pane === "talk") { this.findHit = hs[i < 0 ? (by < 0 ? n - 1 : 0) : (i + by + n) % n]; return this.talkScroll.scroll_to_item(this.findHit.ti); }
+    if (d.pane === "talk") {
+      this.findHit = hs[i < 0 ? (by < 0 ? n - 1 : 0) : (i + by + n) % n];
+      this.expanded.add(this.findHit.id); // one that's folded opens to show it
+      return this.toTalk(d, this.findHit.ti);
+    }
     const rank = new Map(d.order.map((fi, k) => [fi, k])), p = rank.get(d.fi);
     const j = Math.max(0, hs.findIndex((x) => rank.get(x.fi) >= p));
     const h = (this.findHit = hs[by && i >= 0 && hs[i].fi === d.fi ? (i + by + n) % n : by < 0 ? (j - 1 + n) % n : j]);
@@ -176,7 +180,7 @@ export const diffView = {
     const key = this.viewedKeyOf(s, d), all = key && this.viewedAll(), seen = this.viewedOf(s, d);
     return fileList(t, { files: d.files, on: d.fi, scroll: this.treeScroll, place, name: named, note: seen ? `, ${seen.viewed}${seen.of < d.files.length ? ` of ${seen.of}` : ""} viewed` : "", away: this.keysAway,
       pick: (fi) => this.pickFile(s, d, fi), look: (f, fi) => {
-        const n = d.commit ? 0 : (d.threads ?? []).filter((x) => x.path === f.path).length;
+        const n = d.commit ? 0 : commentsIn(latest(d).filter((x) => x.path === f.path));
         return { ink: { added: t.done, deleted: t.blocked }[f.status], faint: f.status === "deleted", done: Boolean(key) && isViewed(all, key, f.path, f.mark),
           opacity: fc && !fc.has(fi) ? 0.4 : null, tail: [
             n > 0 && h_flex().gap(4).items_center().flex_none().text_size(11).text_color(t.muted).child(icon("message").size(12)).child(String(n)),
@@ -380,7 +384,7 @@ export const diffView = {
     if (it.k === "pair") return this.pair(t, s, d, it);
     if (it.k === "pics") return this.picsRow(t, s, d, it);
     if (it.k === "note") return h_flex().h(it.h).pl(this.narrow ? 16 : GUTTER).pr(16).items_center().text_size(12).text_color(t.muted).child(div().min_w(0).truncate().child(it.text));
-    return this.measured(it, this.thread(t, s, it.th, it.loose));
+    return this.measured(it, this.thread(t, s, it.th, it.loose && it.th.isOutdated));
   },
 
   // The shown file's header above its diff, with previous / next file. Under HEAD_ROOM the name has a line to itself, and

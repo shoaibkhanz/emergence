@@ -512,7 +512,7 @@ const USES = {
   "res-a7-T1": [() => {}, () => asked(0, WRITES), [WRITE.resolve.sent]],
   "reply-a7-T1": [() => {}, () => told(view.draft), "reply a7-T1, no tag: "],
   "edit-101": [() => {}, () => told(view.draft), "edit a7-T1, no tag: comment 101"],
-  "del-101": [() => {}, () => view.confirm, 101],
+  "del-101": [() => {}, () => view.confirm, "a7-T1/101"],
   "del-yes-101": [asking, () => [view.confirm, asked(0, WRITES)], [null, [WRITE.delete.sent]]],
   "del-no-101": [asking, () => view.confirm, null],
 };

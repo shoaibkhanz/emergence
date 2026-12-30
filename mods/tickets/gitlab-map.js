@@ -38,12 +38,13 @@ export function mapThreads(discussions, mr, me) {
     // "was line N"), which would hang it on whatever code has them now. No commit to carry it from: it shows apart.
     const out = p && p.head_sha !== head, st = p && rangeStart(p.line_range);
     // One side for both ends (the label and the row it hangs on): the old one for a removed line, or a range begun on one.
-    const left = p && (p.new_line == null || (p.old_line != null && st?.old != null && st.new == null));
+    const file = p && p.new_line == null && p.old_line == null; // on the whole file
+    const left = p && !file && (p.new_line == null || (p.old_line != null && st?.old != null && st.new == null));
     const line = p && (left ? p.old_line : p.new_line), start = !st ? null : left ? st.old ?? st.new : st.new ?? st.old;
     if (p) threads.push({
       id: d.id, isResolved: Boolean(notes[0].resolved), isOutdated: out, path: p.new_path ?? p.old_path,
       line: out ? null : line, startLine: out ? null : start, originalLine: line, originalStartLine: start,
-      diffSide: left ? "LEFT" : "RIGHT", comments: notes.map((n) => comment(n, me)),
+      diffSide: left ? "LEFT" : "RIGHT", subjectType: file ? "FILE" : "LINE", comments: notes.map((n) => comment(n, me)),
     });
     else for (const n of notes) talk.push({ ...comment(n, me), kind: "comment", author: n.author?.username, at: n.created_at });
   }

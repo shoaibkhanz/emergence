@@ -395,13 +395,15 @@ its card together.
     chip: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#pr-threads-and-live-updates).
   - Reply, edit, delete and resolve threads. Esc steps out. Comment authors are in accent; @mentions (users,
     org/teams, not in code) render as profile links (`mentions` in lib.js).
-  - Conversation: "N comments" in the header swaps the changes for the description, comments on the PR itself and
-    reviews with a verdict (chip: Approved, Changes requested, Dismissed) or a note, oldest first, tag chips, and
-    a box that posts a PR comment (`POST repos/<nwo>/issues/<n>/comments`, ⌘↵); a badge shows as its chip. Your
-    comments have Edit (tag chips add, change or drop the badge) and Delete, as on a thread
-    (`PATCH`/`DELETE repos/<nwo>/issues/comments/<id>`). ⌘F searches it (author or text; the card tinted, ↵ scrolls to it). It comes with the review threads in one
-    GraphQL query. Commits and Conversation share the header's slot (`d.pane`); Esc closes either.
-  - Live: threads, conversation and diff every 5 s while it shows, the PR list every 30 s (the same notes).
+  - Comments: "N comments" in the header (GitHub's total: with replies and hidden ones, without unsubmitted ones or a
+    verdict with no note) swaps the changes for all of them, oldest first: the description, comments on the PR, reviews
+    with a verdict (chip: Approved, Changes requested, Dismissed) or a note, and each file's threads with their file
+    (goes to it in the diff), line and code; resolved and hidden ones fold to a line; a box posts a PR
+    comment (`POST repos/<nwo>/issues/<n>/comments`, ⌘↵). Your comments have Edit (its tag
+    too) and Delete, as on a thread (`PATCH`/`DELETE repos/<nwo>/issues/comments/<id>`). ⌘F searches it (author or
+    text; ↵ scrolls to it). One GraphQL query, 100 at a time. Commits and Comments share the header's slot (`d.pane`);
+    Esc closes either.
+  - Live: threads, comments and diff every 5 s while it shows, the PR list every 30 s (the same notes).
   - Checks (GitHub, `health.js`): the open PR's `gh pr view` every 30 s (Refresh: now), by the state chip at the
     diff's head: check, x or spinner, and "Conflicts with <base>". Viewed (`viewed.js`): a file box and tree tick,
     kept on this computer in shared `pr-review.viewed` (50 PRs) until the file's diff changes; "1 of 3 files viewed"

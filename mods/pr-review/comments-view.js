@@ -1,9 +1,9 @@
-// Comments: the threads on a diff's lines, the Conversation, and writing, editing and deleting them. They're methods of
+// Comments: the threads on a diff's lines, the list of every comment, and writing, editing and deleting them. They're methods of
 // PrReview, which main.js adds.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextView } from "gpui-base";
 import { notify } from "herdr";
-import { selectRange, commentPayload, ago, TAGS, tagBody, splitTag, shown, mentions, carryThreads, toCarry, settle, threadLines, hunkTail } from "./lib.js";
+import { selectRange, commentPayload, ago, TAGS, tagBody, splitTag, shown, mentions, carryThreads, toCarry, settle, threadLines, hunkTail, everything, latest, talkPage, TALK_PAGE } from "./lib.js";
 import { codeParts } from "./code-colors.js";
 import { MONO, icon, tint, H, field, TALK, reason, shown as oneLine } from "./ui.js";
 
@@ -12,6 +12,7 @@ export const commentsView = {
     const d = s.diffs.get(n);
     if (!d) return;
     const seq = (d.tseq = (d.tseq ?? 0) + 1);
+    d.reading = (d.reading ?? 0) + 1;
     try {
       const r = await s.api.threads(s.id, s.info, n);
       if (seq !== d.tseq) return; // a later fetch (after a reply or resolve) got there first
@@ -21,10 +22,11 @@ export const commentsView = {
       const cmp = d.compares, oids = [...new Set(r.threads.map(toCarry).filter((o) => o && !cmp.has(o)))];
       await Promise.all(oids.map(async (o) => cmp.set(o, await s.api.compare(s.id, s.info, o, r.headOid).catch(() => null))));
       if (seq !== d.tseq) return;
-      // The comments wait for a diff taken at their head before they go on it (settle); the conversation needn't.
-      Object.assign(d, { headOid: r.headOid, talk: r.talk, threadsError: null, next: { at: r.headOid, threads: carryThreads(r.threads, (o) => cmp.get(o)) } });
+      // The threads wait for a diff taken at their head before they go on it (settle); the list of every comment needn't.
+      const threads = carryThreads(r.threads, (o) => cmp.get(o));
+      Object.assign(d, { skip: (r.pages ?? 1) - 1, headOid: r.headOid, talk: everything(r.talk, threads), threadsError: null, next: { at: r.headOid, threads } });
       Object.assign(d, settle(d));
-    } catch (e) { d.threadsError = e.message; }
+    } catch (e) { d.threadsError = e.message; } finally { d.reading--; }
   },
 
   loadThreads(s, n, cx) { cx.spawn(async (cx) => { await this.fetchThreads(s, n); cx.notify(); }); },
@@ -119,7 +121,7 @@ export const commentsView = {
     const dr = this.draft, s = this.cur;
     const text = dr?.state.value().trim();
     const body = text && tagBody(dr.tag, text);
-    const th = body && (dr.thread === TALK.id ? TALK : s.diffs.get(s.entry)?.threads?.find((x) => x.id === dr.thread));
+    const th = body && (dr.thread === TALK.id ? TALK : latest(s.diffs.get(s.entry) ?? {}).find((x) => x.id === dr.thread));
     if (!th) return;
     this.act(dr.kind === "reply" ? "Reply" : "Edit", th,
       (api, info, n) => (dr.kind === "reply" ? api.reply(s.id, info, n, th.comments[0].databaseId, body, th.id) : api.editComment(s.id, info, dr.comment, body, th.where, n)), cx,
@@ -137,16 +139,28 @@ export const commentsView = {
     s.parked = { ...s.parked, draft: null };
   },
 
-  // The conversation, oldest first (the description, comments on the PR, reviews with a verdict or a note), then a
-  // box to comment on the PR. It refreshes with the comments, every 5 s.
+  // Scrolls that list to an item, on the page that has it.
+  toTalk(d, ti) {
+    const n = d.talk.length, now = talkPage(n, d.until);
+    if (ti < now.from || ti >= now.end) d.until = ti + TALK_PAGE / 2 < n ? ti + TALK_PAGE / 2 : null;
+    const { from } = talkPage(n, d.until);
+    this.talkScroll.scroll_to_item(ti - from + (from ? 1 : 0)); // past Earlier comments
+  },
+
+  // Every comment, oldest first (the description, the ones on the PR, reviews with a verdict or a note, and the threads
+  // on its files), then a box to comment on the PR. It refreshes every 5 s.
   talkView(t, s, d) {
     const VERDICT = { APPROVED: ["Approved", t.done], CHANGES_REQUESTED: ["Changes requested", t.blocked], DISMISSED: ["Dismissed", t.idle], COMMENTED: ["Reviewed", t.idle] };
-    const hits = new Set(this.hits(d).map((h) => h.ti)), dr = this.draft?.thread === TALK.id ? this.draft : null;
+    const found = this.hits(d), hits = new Set(found.map((h) => h.ti)), dr = this.draft?.thread === TALK.id ? this.draft : null;
+    this.marks = new Map(found.filter((h) => h.th).map((h) => [`${h.th}/${h.ci}`, [h]])); // as the diff's
     const card = (c, ti) => {
+      if (c.th) return this.talkThread(t, s, d, c.th);
+      if (c.isMinimized && !this.expanded.has(c.id)) return this.hiddenLine(t, c, c.author).px(16).border_b(1).border_color(t.border);
       const editing = dr?.kind === "edit" && dr.comment === c.databaseId, { tag, text } = splitTag(c.body);
       return v_flex().flex_none().gap(6).px(16).py(12).border_b(1).border_color(t.border)
         .when(hits.has(ti), (el) => el.bg(tint(t.accent, this.findHit?.ti === ti ? "33" : "14")))
         .child(this.commentActs(t, h_flex().gap(8).items_center()
+          .when(Boolean(c.isMinimized), (el) => el.child(this.foldBtn(c.id).child(icon("chevron-down").size(13).text_color(t.dim))))
           .child(div().text_size(13).font_semibold().text_color(t.accent).child(oneLine(c.author ?? "ghost")))
           .when(c.kind === "body", (el) => el.child(div().text_size(12).text_color(t.muted).child("opened this")))
           .when(c.kind === "review", (el) => el.child(this.chip(t, ...(VERDICT[c.state] ?? [c.state, t.idle]))))
@@ -157,15 +171,32 @@ export const commentsView = {
           : text.trim() ? TextView.markdown(`talk-${c.id}`, mentions(text)).selectable(true).scrollable(false).w_full().text_size(13).text_color(t.foreground)
           : div().text_size(12).text_color(t.dim).child(c.kind === "body" ? "No description." : "No note."));
     };
+    const n = d.talk.length, { from, end } = talkPage(n, d.until);
+    const turn = (id, label, until, ti) => h_flex().flex_none().justify_center().py(12).border_b(1).border_color(t.border)
+      .child(this.button(t, id, label, () => { d.until = until; this.toTalk(d, ti); }));
     const err = this.talkError ?? (this.actError?.thread === TALK.id ? this.actError.msg : null);
     return v_flex().flex_1().min_h(0)
       .when(Boolean(this.finding), (el) => el.child(this.findBar(t, d)))
-      .child(v_flex().id("talk").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.talkScroll).children(d.talk.map(card)))
+      .child(v_flex().id("talk").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.talkScroll)
+        .when(from > 0, (el) => el.child(turn("talk-earlier", "Earlier comments", from, from - 1)))
+        .children(d.talk.slice(from, end).map((c, i) => card(c, from + i)))
+        .when(end < n, (el) => el.child(turn("talk-later", "Later comments", end + TALK_PAGE < n ? end + TALK_PAGE : null, end))))
       .child(v_flex().flex_none().p(12).gap(8).border_t(1).border_color(t.border)
         .child(this.tagRow(t, "talk", this.talkTag, (k) => (this.talkTag = k)))
         .child(div().rounded(6).bg(t.background).border_1().border_color(t.input).px(8).py(6).on_mouse_down("left", field).child(Textarea.new(this.talkBox).id("talk-box").h(56).w_full().text_size(13)))
         .when(Boolean(err), (el) => el.child(div().text_size(12).text_color(t.blocked).child(err)))
         .child(h_flex().justify_end().child(this.button(t, "talk-post", this.talkPosting ? "Posting…" : "Comment  ⌘↵", (cx) => this.postTalk(cx), true, this.talkPosting))));
+  },
+
+  // A thread in that list: its file, which goes to it in the diff (if the diff still has that file), over its card with its code.
+  talkThread(t, s, d, th) {
+    const fi = (d.full?.files ?? d.files ?? []).findIndex((f) => f.path === th.path);
+    const name = h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(t.muted)
+      .child(icon("file").size(13).flex_none()).child(div().min_w(0).truncate().child(oneLine(th.path)));
+    return v_flex().flex_none().gap(8).px(16).py(12).border_b(1).border_color(t.border)
+      .child(h_flex().min_w(0).child(fi < 0 ? name : name.id(`goto-${th.id}`).cursor_pointer().hover((x) => x.text_color(t.foreground)).tooltip("Show it in the changes")
+        .on_mouse_down("left", field).on_click((_e, cx) => { this.expanded.add(th.id); this.goToThread(s, d, { id: th.id, fi }, cx); cx.notify(); })))
+      .child(this.thread(t, s, th, true));
   },
 
   postTalk(cx) {
@@ -182,7 +213,7 @@ export const commentsView = {
         this.clearPosted(s, n, text, tag, this.talkBox, "talk", "talkTag");
         await this.fetchThreads(s, n);
         const talk = s.diffs.get(n)?.talk;
-        if (talk && this.shows(s, n)) this.talkScroll.scroll_to_item(talk.length - 1);
+        if (talk && this.shows(s, n)) this.toTalk(s.diffs.get(n), talk.length - 1);
       } catch (e) {
         if (sent) throw e;
         this.failed(s, n, "Comment", "talkError", reason(e));
@@ -222,29 +253,41 @@ export const commentsView = {
         .child(this.button(t, "compose-post", this.posting ? "Posting…" : "Comment", (cx) => this.post(cx), true, this.posting || d.loading || !d.headOid)));
   },
 
-  thread(t, s, th, loose) {
+  // What opens or folds a resolved thread, or a comment that's hidden on GitHub.
+  foldBtn(id) {
+    return h_flex().id(`thr-${id}`).cursor_pointer().on_click((_e, cx) => {
+      this.expanded.has(id) ? this.expanded.delete(id) : this.expanded.add(id);
+      cx.notify();
+    });
+  },
+
+  // One line for what's folded: its chips, who, and the first line of what they wrote.
+  foldedLine(t, id, chips, who, body) {
+    return this.foldBtn(id).h(30).gap(8).items_center().hover((x) => x.bg(t.hover))
+      .child(icon("chevron-right").size(13).flex_none().text_color(t.dim)).children(chips)
+      .child(div().flex_none().text_size(12).font_semibold().text_color(t.accent).child(oneLine(who)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(splitTag(body).text.split("\n")[0]));
+  },
+
+  hiddenLine(t, c, who) {
+    return this.foldedLine(t, c.id, [this.chip(t, c.minimizedReason ? `Hidden, ${c.minimizedReason}` : "Hidden", t.idle)], who ?? "ghost", c.body);
+  },
+
+  // A thread's card. code: with the lines it was written on, where the diff around it doesn't show them.
+  thread(t, s, th, code) {
     const busy = this.busy === th.id;
     const err = this.actError?.thread === th.id ? this.actError.msg : null;
     const first = th.comments[0];
-    const toggle = h_flex().id(`thr-${th.id}`).cursor_pointer().on_click((_e, cx) => {
-      this.expanded.has(th.id) ? this.expanded.delete(th.id) : this.expanded.add(th.id);
-      cx.notify();
-    });
     const card = v_flex().rounded(10).bg(t.surface).border_1().border_color(this.atThread === th.id ? t.accent : t.border).overflow_hidden();
-    if (th.isResolved && !this.expanded.has(th.id)) return card.child(toggle.h(30).px(12).gap(8).items_center().hover((x) => x.bg(t.hover))
-      .child(icon("chevron-right").size(13).flex_none().text_color(t.dim))
-      .child(this.chip(t, "Resolved", t.done))
-      .when(th.isOutdated, (el) => el.child(this.chip(t, "Outdated", t.idle)))
-      .child(div().flex_none().text_size(12).font_semibold().text_color(t.accent).child(oneLine(first?.author?.login)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(splitTag(first?.body).text.split("\n")[0]))
+    if (th.isResolved && !this.expanded.has(th.id)) return card.child(this.foldedLine(t, th.id,
+      [this.chip(t, "Resolved", t.done), th.isOutdated && this.chip(t, "Outdated", t.idle)].filter(Boolean), first?.author?.login, first?.body).px(12)
       .child(div().flex_none().text_size(11).text_color(t.dim).child(`${th.comments.length} comment${th.comments.length === 1 ? "" : "s"}`)));
     const { at, was } = threadLines(th), side = th.diffSide === "LEFT" ? "old · " : "";
-    // Outdated with no line here: the code it was written on (the last lines of its hunk then), as the diff draws lines.
-    const code = loose && th.isOutdated ? hunkTail(first?.diffHunk) : [];
+    const lines = code ? hunkTail(first?.diffHunk) : []; // the last ones of its hunk then, as the diff draws lines
     const dr = this.draft?.thread === th.id ? this.draft : null;
     return card
       .child(h_flex().h(36).px(12).gap(8).items_center().border_b(1).border_color(t.border)
-        .when(th.isResolved, (el) => el.child(toggle.child(icon("chevron-down").size(13).text_color(t.dim))))
+        .when(th.isResolved, (el) => el.child(this.foldBtn(th.id).child(icon("chevron-down").size(13).text_color(t.dim))))
         .when(Boolean(at), (el) => el.child(div().text_size(11).text_color(t.dim).child(`${side}${at}`)))
         .when(th.isOutdated, (el) => el.child(this.chip(t, was ? `Outdated · ${side}${was}` : "Outdated", t.idle)))
         .when(th.isResolved, (el) => el.child(this.chip(t, "Resolved", t.done)))
@@ -252,8 +295,8 @@ export const commentsView = {
         .when(busy, (el) => el.child(icon("spinner").size(13).text_color(t.dim).spin(900)))
         .when(!busy, (el) => el.child(this.link(t, `res-${th.id}`, th.isResolved ? "Unresolve" : "Resolve",
           (cx) => this.act(th.isResolved ? "Unresolve" : "Resolve", th, (api, info, n) => (th.isResolved ? api.unresolveThread : api.resolveThread)(s.id, th.id, info, n), cx)))))
-      .when(code.length > 0, (el) => el.child(v_flex().py(4).bg(t.background).border_b(1).border_color(t.border)
-        .children(code.map((l, i) => h_flex().id(`hunk-${th.id}-${i}`).h(H.row).px(12).gap(8).items_center().font_family(MONO).text_size(12)
+      .when(lines.length > 0, (el) => el.child(v_flex().py(4).bg(t.background).border_b(1).border_color(t.border)
+        .children(lines.map((l, i) => h_flex().id(`hunk-${th.id}-${i}`).h(H.row).px(12).gap(8).items_center().font_family(MONO).text_size(12)
           .when(l.kind === "add", (x) => x.bg(tint(t.done, "1a"))).when(l.kind === "del", (x) => x.bg(tint(t.blocked, "1a")))
           .child(div().w(10).flex_none().text_color(l.kind === "add" ? t.done : l.kind === "del" ? t.blocked : t.dim).child({ add: "+", del: "−" }[l.kind] ?? ""))
           .child(div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().child(this.coded(t, shown(l.text), codeParts(shown(l.text), th.path ?? ""))))))))
@@ -273,10 +316,13 @@ export const commentsView = {
   comment(t, s, th, c, ci, dr) {
     const editing = dr?.kind === "edit" && dr.comment === c.databaseId;
     const { tag, text } = splitTag(c.body), hit = this.marks?.get(`${th.id}/${ci}`)?.[0];
+    if (c.isMinimized && !hit && !editing && !this.expanded.has(c.id)) return this.hiddenLine(t, c, c.author?.login).px(12).when(ci > 0, (el) => el.border_t(1).border_color(t.border));
     return v_flex().px(12).py(10).gap(4).when(ci > 0, (el) => el.border_t(1).border_color(t.border))
       .when(Boolean(hit), (el) => el.bg(tint(t.accent, hit === this.findHit ? "33" : "14")))
       .child(this.commentActs(t, h_flex().gap(8).items_center()
+        .when(Boolean(c.isMinimized), (el) => el.child(this.foldBtn(c.id).child(icon("chevron-down").size(13).text_color(t.dim))))
         .child(div().text_size(13).font_semibold().text_color(t.accent).child(oneLine(c.author?.login ?? "ghost")))
+        .when(c.state === "PENDING", (el) => el.child(this.chip(t, "Not submitted", t.idle)))
         .when(Boolean(tag) && !editing, (el) => { const [, label, , ink] = TAGS.find(([k]) => k === tag); return el.child(this.chip(t, label, t[ink])); })
         .child(div().text_size(11).text_color(t.dim).child(ago(c.createdAt)))
         .child(div().flex_1()), s, th, c, editing))
@@ -285,14 +331,14 @@ export const commentsView = {
 
   // A comment's Edit and Delete (Delete asks first), at the end of its header row; th is its thread, or TALK.
   commentActs(t, row, s, th, c, editing) {
-    const id = c.databaseId, confirming = id != null && this.confirm === id, idle = !confirming && !editing && this.busy !== th.id;
+    const id = c.databaseId, ask = `${th.id}/${id}`, confirming = this.confirm === ask, idle = !confirming && !editing && this.busy !== th.id;
     return row
       .when(confirming, (el) => el
         .child(div().text_size(12).text_color(t.muted).child("Delete this comment?"))
         .child(this.link(t, `del-yes-${id}`, "Delete", (cx) => { this.confirm = null; this.act("Delete", th, (api, info, n) => api.deleteComment(s.id, info, id, th.where, n), cx); }, t.blocked))
         .child(this.link(t, `del-no-${id}`, "Keep", () => (this.confirm = null))))
       .when(idle && c.viewerCanUpdate, (el) => el.child(this.link(t, `edit-${id}`, "Edit", () => this.startDraft("edit", th, c))))
-      .when(idle && c.viewerCanDelete, (el) => el.child(this.link(t, `del-${id}`, "Delete", () => (this.confirm = id))));
+      .when(idle && c.viewerCanDelete, (el) => el.child(this.link(t, `del-${id}`, "Delete", () => (this.confirm = ask))));
   },
 
   editBox(t, dr) {

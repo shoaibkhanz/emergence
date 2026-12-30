@@ -757,12 +757,12 @@ file opens or it closes).
   "Outdated · was line N" chip (never on whatever code now has the old number). One with nowhere to go stacks above
   the file's first row and shows the last 4 lines of the hunk it was written on (`diffHunk`), drawn as diff lines. A
   resolved outdated thread folds to one row with both chips, like any resolved one.
-- Live: every 5 s while it shows, the threads and conversation refetch; the diff follows when the PR's head has moved
+- Live: every 5 s while it shows, the comments refetch (100 at a time; a read of n pages waits n polls, so the cost stays the same); the diff follows when the PR's head has moved
   past the one shown (this branch: every 5 s, from the working tree), unless a commit, a selection or a draft is open
   (it catches up after). The diff's head (`d.at`, the `commit_id` a new comment is posted at) is read with `viewPR`
   (`headRefOid`; GitLab's MR `sha`) just before the diff, so a push in between only makes the diff newer and the next poll refetches it.
   Threads fetched at a head wait (`d.next`) until the diff shown is that head's (`lib.js` `settle`), so a newer
-  head's line numbers never land on an older diff's rows; the conversation shows at once. The PR list refreshes every 30 s, each load with two local reads (Show in Git log, below). A hidden panel doesn't poll, nor does the panel while the
+  head's line numbers never land on an older diff's rows; the list of every comment shows them at once. That list draws 50 at a time (`talkPage`): some 500 passed Herdr's 100 ms a draw, and its lazy lists allow no buttons in a row. The PR list refreshes every 30 s, each load with two local reads (Show in Git log, below). A hidden panel doesn't poll, nor does the panel while the
   window is open (one set of GitHub calls: about 840 GraphQL points an hour of the 5,000).
 - Find (⌘F, or the search button on the file's header): a bar over the diff, All files (the default) or This file,
   smart case (an upper-case letter makes it exact); ⌘F again selects the query. It matches diff lines (each hit

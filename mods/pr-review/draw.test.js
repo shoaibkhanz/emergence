@@ -180,7 +180,7 @@ const NARROW = { width: 340 }, SPLIT = { "pr-review.split": true };
 const LIST = ["[Changes on feat/7 against main]", "Compare branches", "feat/7 → main", "Pull requests", "Open", "Closed", "All"];
 const FACTS = ["#7", "[Fix the tax]", "Fix the tax", "Open", "ann, 7h ago", "[feat/7 into main]", "feat/7 into main"], PR = ["[Hide pull requests  ⌘\\]", ...FACTS];
 const ELSEWHERE = ["[Open feat/7 against main in Compare branches, to swap them or pick another base]", "Compare branches", "[Show feat/7 in the Git log, at the PR's head commit]", "Show in Git log"];
-const PANES = ["[The conversation: the description, comments on the PR and reviews]", "Conversation 2", "[Commit history: review one commit at a time]", "2 commits"];
+const PANES = ["[Every comment: on the pull request, on its files, and its reviews]", "1 comment", "[Commit history: review one commit at a time]", "2 commits"];
 const TREE = ["api/v1", "[api/v1/tax.js]", "tax.js", "+3", "−1", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", "−1", "web",
   "[web/new.js]", "new.js", "+1", "[logo.png]", "logo.png", "[rows.json]", "rows.json"];
 // A PR's own file that can be ticked has a Viewed box; 3 of the PR's 6 files can (not the binary, too large or renamed one).
@@ -339,7 +339,7 @@ const STATES = {
       ...NEW_LINES, "Selected line 1. This branch is read-only here: comments need a pull request."],
     ids: "file-head files-show file-name find-open wrap split diff r-0-0 r-0-1" },
   "the Conversation": { go: () => press(...OPEN, "talk-toggle"),
-    says: [...PR, "+4", "−2", "[Back to the changes]", "Conversation 2", "[Commit history: review one commit at a time]", "2 commits", ...ELSEWHERE, "ann",
+    says: [...PR, "+4", "−2", "[Back to the changes]", "1 comment", "[Commit history: review one commit at a time]", "2 commits", ...ELSEWHERE, "ann",
       "opened this", "2d", "Rounds it.", "bob", "Question", "5h", "Edit", "Delete", "Which rate?", "cy", "Approved", "1h", "No note.", ...LABELS,
       "Comment  ⌘↵"],
     ids: "pr-head rail-toggle pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log talk talk-body edit-5 del-5 talk-c5 talk-tag-statement " +
@@ -351,7 +351,7 @@ const STATES = {
     ids: "talk talk-body edit-5-tag-statement edit-5-tag-question edit-5-tag-nit edit-5-tag-minor edit-5-tag-major edit-box-5 edit-cancel-5 edit-save-5 " +
       "talk-tag-statement talk-tag-question talk-tag-nit talk-tag-minor talk-tag-major talk-box talk-post" },
   "the Commits list": { go: () => press(...OPEN, "commits-toggle"),
-    says: [...PR, "+4", "−2", "[The conversation: the description, comments on the PR and reviews]", "Conversation 2", "[Back to the changes]", "2 commits",
+    says: [...PR, "+4", "−2", "[Every comment: on the pull request, on its files, and its reviews]", "1 comment", "[Back to the changes]", "2 commits",
       ...ELSEWHERE, "All changes", "2 commits, with comments", "1", "Round it", "ann, 1d ago", "1111111", "2", "Add b", "bob, 3h ago", "2222222"],
     ids: "pr-head rail-toggle pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log commits commit-all commit-1111111aaa commit-2222222bbb" },
   "one commit": { go: () => press(...OPEN, "commits-toggle", "commit-1111111aaa"),
@@ -384,7 +384,7 @@ const STATES = {
       "[Side by side]", "[Previous file  ↑]", "[Next file  ↓]", "Renamed without changes."],
     ids: "file-head files-show file-name find-open wrap split file--1 file-1 diff" },
   "find, on its second match": { of: under, answers: WITH_THREADS, go: async () => { await press(...OPEN, "find-open"); view.findQ.type("round"); await press("find-next"); },
-    says: [...FILES, "api/v1", "[api/v1/tax.js]", "tax.js", "3", "+3", "−1", "2", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", 
+    says: [...FILES, "api/v1", "[api/v1/tax.js]", "tax.js", "4", "+3", "−1", "2", "docs", "[docs/guide.md]", "guide.md", "[docs/old.md]", "old.md", 
       "−1", "web", "[web/new.js]", "new.js", "+1", "[logo.png]", "logo.png", "[rows.json]", "rows.json", ...TAX_HEAD, "2 of 2", "All files",
       "This file", ...FIND, "Outdated · was lines 40–41", "Resolve", "let", " x;", "−", "let", " y;", "+", "let", " z;", "cy", "4h", "Drop this", "Reply…",
       "[Show 2 unchanged lines]", "@@ -3,4 +3,5 @@ import round", "2 lines", "3", "3", "const", " RATE = ", "0.2", ";", "4", "−", "const",
@@ -452,7 +452,7 @@ const STATES = {
     ids: "pr-head pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log files-list files tree-0 tree-1 tree-2 tree-3 tree-4 tree-5 tree-6 " +
       "tree-7 tree-8" },
   "narrow: the Commits list": { ...NARROW, go: () => press(...OPEN, "commits-toggle"),
-    says: [...FACTS, "+4", "−2", "[The conversation: the description, comments on the PR and reviews]", "Conversation 2", "[Back to the changes]", "2 commits",
+    says: [...FACTS, "+4", "−2", "[Every comment: on the pull request, on its files, and its reviews]", "1 comment", "[Back to the changes]", "2 commits",
       ...ELSEWHERE, "All changes", "2 commits, with comments", "1", "Round it", "ann, 1d ago", "1111111", "2", "Add b", "bob, 3h ago", "2222222"],
     ids: "pr-head pr-title pr-branches talk-toggle commits-toggle pr-compare pr-log commits commit-all commit-1111111aaa commit-2222222bbb" },
   "narrow: a file": { ...NARROW, go: () => press(...OPEN, "tree-6"),
@@ -519,7 +519,7 @@ test.each([["a panel of 1400", { width: 1400 }], ["a panel of 700", { width: 700
   if (!size.width) view.W = 640;
   await press(...OPEN);
   const head = byId(view.render(cx), "pr-head"), { says } = drawn(head), [title, facts, actions] = inside(head);
-  expect(["Fix the tax", "Open", "ann, 7h ago", "feat/7 into main", "Conversation 2", "2 commits", "Compare branches", "Show in Git log"].filter((w) => !says.includes(w))).toEqual([]);
+  expect(["Fix the tax", "Open", "ann, 7h ago", "feat/7 into main", "1 comment", "2 commits", "Compare branches", "Show in Git log"].filter((w) => !says.includes(w))).toEqual([]);
   expect([calls(byId(title, "pr-title"), "truncate").length, calls(facts, "flex_wrap").length, calls(actions, "flex_wrap").length]).toEqual([0, 1, 1]);
 });
 
