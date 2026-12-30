@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { stand } from "../stand-ins.js";
 const { addEvent, createTicket, readTickets } = await import("./store.js");
 
-const fields = { title: "Rate limits", repo: "/w/api", asked: "Add rate limits.", h: "codex", rev: "claude", you: "whole" };
+const fields = { title: "Rate limits", repo: "/w/api", asked: "Add rate limits.", h: "codex", rev: "claude" };
 const spec = { type: "spec", what: "One client can't slow the rest down." };
 let home, before;
 beforeEach(() => {

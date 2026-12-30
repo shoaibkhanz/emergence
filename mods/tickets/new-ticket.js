@@ -1,19 +1,13 @@
-// The New ticket window: what you want done, where, who builds it, who reviews it, and when you want to be asked.
+// The New ticket window: what you want done, where, who builds it and who reviews it.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
 import { exec, focused, knownAgents, notify, panes, spaces } from "herdr";
 import { DIALOG, dialogButton, holdKeyboard } from "./dialog.js";
 import { READ } from "./git-read.js";
+import { linkIn, onlyLink, titleOf } from "./link.js";
 import { HARNESS, mark, segments } from "./marks.js";
 import { createTicket } from "./store.js";
 import { startAgent } from "./worker.js";
-
-const TITLE_CAP = 60;
-/** A ticket's name: its first line or sentence, cut at a word. */
-export function titleOf(text) {
-  const line = text.trim().split(/\n|(?<=[.?!])\s/)[0].replace(/[.]$/, "");
-  return line.length > TITLE_CAP ? `${line.slice(0, TITLE_CAP).replace(/\s\S*$/, "")}…` : line;
-}
 
 /** The branches open in Herdr on this Mac, the one you're on first: [{ repo (its main checkout), name, branch }]. */
 export async function places() {
@@ -27,7 +21,7 @@ export async function places() {
   return found.filter((p, i) => p && found.findIndex((q) => q?.repo === p.repo && q.branch === p.branch) === i);
 }
 
-let draft = { text: "", done: "", h: null, rev: null, you: "each" }; // what you typed is still there if the window closes by mistake
+let draft = { text: "", done: "", h: null, rev: null }; // what you typed is still there if the window closes by mistake
 
 export class NewTicket {
   constructor(cx) {
@@ -37,7 +31,7 @@ export class NewTicket {
     this.choosing = false;
     this.error = null;
     this.saving = false;
-    this.text = TextareaState.new({ placeholder: "What do you want done? Say what happens now, and what should happen instead.", value: draft.text, rows: 5 });
+    this.text = TextareaState.new({ placeholder: "Describe it, or paste a link to it: Jira, Linear, GitHub, GitLab", value: draft.text, rows: 5 });
     this.done = InputState.new({ placeholder: "Optional. One line is enough", value: draft.done });
     this.text.on("change", (_e, cx) => { draft = { ...draft, text: this.text.value() }; this.error = null; cx.notify(); });
     this.done.on("change", () => { draft = { ...draft, done: this.done.value() }; });
@@ -63,7 +57,7 @@ export class NewTicket {
     const text = this.text.value().trim(), done = this.done.value().trim(), { repo, branch } = this.place;
     cx.spawn(async (cx) => {
       try {
-        const t = await createTicket({ title: titleOf(text), repo, from: branch, asked: done ? `${text}\n\nDone when: ${done}` : text, h: draft.h, rev: draft.rev, you: draft.you });
+        const t = await createTicket({ title: titleOf(text), repo, from: branch, asked: done ? `${text}\n\nDone when: ${done}` : text, h: draft.h, rev: draft.rev, named: !onlyLink(text) });
         draft = { ...draft, text: "", done: "" };
         await startAgent(t).catch((e) => notify({ title: `${t.id} is saved, but its agent couldn't start`, body: e.message })); // its Start button is on the board
         this.dialog.dismiss();
@@ -74,9 +68,9 @@ export class NewTicket {
   closed() { this.dialog.closed(); }
 
   render(t) {
-    const here = this.place, boxed = (el) => el.rounded(8).border_1().border_color(t.input).bg(t.surface);
+    const here = this.place, link = linkIn(this.text.value()), boxed = (el) => el.rounded(8).border_1().border_color(t.input).bg(t.surface);
     const row = (label, says, control) => h_flex().min_h(48).flex_none().py(6).gap(12).items_center().border_t(1).border_color(t.border)
-      .child(v_flex().flex_1().min_w(0).child(div().font_medium().child(label)).when(Boolean(says), (el) => el.child(div().text_size(12).text_color(t.muted).child(says)))).child(control);
+      .child(v_flex().flex_1().min_w(0).child(div().font_medium().child(label)).when(Boolean(says), (el) => el.child(div().text_size(12).text_color(t.muted).child(says)))).children([control].filter(Boolean));
     const agents = (id, value, pick) => !this.installed ? div().text_size(12).text_color(t.muted).child("Looking for agents…")
       : segments(t, id, this.installed.map((h) => [h, h_flex().gap(6).items_center().child(mark(t, h, 14)).child(HARNESS[h].name)]), value, pick);
     return v_flex().id("new-ticket").size_full().min_h(0).p(DIALOG.pad).gap(10).rounded(DIALOG.radius).bg(t.popover).text_size(13).text_color(t.foreground)
@@ -84,6 +78,7 @@ export class NewTicket {
       .child(h_flex().h(DIALOG.title).flex_none().items_center().child(div().flex_1().text_size(15).font_semibold().child("New ticket")).child(this.dialog.escChip(t)))
       .child(v_flex().id("nt-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .child(boxed(div()).flex_none().px(10).py(8).on_mouse_down("left", () => this.text.focus()).child(Textarea.new(this.text).id("nt-text").h(100).w_full().text_size(13)))
+        .when(Boolean(link), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(`${link.name}: ${HARNESS[draft.h]?.name ?? "the agent"} opens it with its own connection. If it has none, it says so and waits for you.`)))
         .child(boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().flex_none().text_color(t.muted).child("Done when")).child(Input.new(this.done).id("nt-done").flex_1().text_size(13)))
         .child(row("Branch", here ? `It gets a branch of its own, from ${here.branch}` : this.places ? "Open a repository in Herdr first" : "Looking at what's open…",
           here ? h_flex().id("nt-place").h(28).max_w(280).px(10).gap(6).flex_none().items_center().rounded(7).bg(t.raised).border_1().border_color(t.input).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
@@ -94,7 +89,7 @@ export class NewTicket {
             .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(p === here ? "✓" : "")).child(div().flex_none().child(p.name)).child(div().min_w(0).truncate().text_color(t.muted).child(p.branch))))))
         .child(row("Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : "It starts now, in a terminal you can watch, and shows you a plan first", agents("nt-h", draft.h, (h) => { draft = { ...draft, h, rev: draft.rev === h ? this.other(h) : draft.rev }; })))
         .child(row("Reviewed by", draft.h && draft.h === draft.rev ? "It only reads. The same kind of agent may miss the same things" : "Never the agent that builds it. It only reads", agents("nt-rev", draft.rev, (rev) => { draft = { ...draft, rev }; })))
-        .child(row("You approve", draft.you === "each" ? "Every sub-ticket, then the finished ticket" : "The finished ticket, and anything risky", segments(t, "nt-you", [["each", "Every sub-ticket"], ["whole", "Only the end"]], draft.you, (you) => { draft = { ...draft, you }; }))))
+        .child(row("You're asked twice", "To start its plan, and to approve the finished ticket. In between, only for a new command or something risky", null)))
       .when(Boolean(this.error), (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child(this.error)))
       .child(h_flex().h(DIALOG.button).flex_none().gap(8).items_center().justify_end()
         .child(dialogButton(t, "nt-cancel", "Cancel", false, false, () => this.dialog.dismiss()))

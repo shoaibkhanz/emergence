@@ -68,7 +68,7 @@ export const details = {
     const pane = agentOf(x), h = HARNESS[x.h]?.name ?? "An agent", row = (...el) => h_flex().flex_none().px(16).pb(12).gap(8).flex_wrap().items_center().children(el.filter(Boolean));
     if (this.stopping === x.id) return row(div().flex_1().min_w(200).text_size(12).text_color(t.muted).child(`Stop ${x.id}? ${x.place ? `Its branch and everything done so far stay${pane ? `, and so does ${h}'s terminal` : ""}.` : "It leaves the board."}`),
       this.press(t, "tk-stop-yes", "Stop ticket", true, (cx) => { this.stopping = null; this.decide(x.id, { type: "stopped" }, cx); }), this.press(t, "tk-stop-no", "Keep it", false, () => { this.stopping = null; }));
-    return row(pane && this.press(t, "tk-go", "Go to agent", false, () => run("agent.focus", { terminal: pane.terminal })),
+    return row(pane && this.press(t, "tk-go", "Go to agent", false, () => { run("agent.focus", { terminal: pane.terminal }); if (this.full) this.dialog.dismiss(true); }),
       idleNow(x) && this.press(t, "tk-start", `Start ${h}${x.place ? " again" : ""}`, true, (cx) => this.doing(() => startAgent(x), cx)), this.press(t, "tk-stop", "Stop ticket…", false, () => { this.stopping = x.id; }));
   },
 

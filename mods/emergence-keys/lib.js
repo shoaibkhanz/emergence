@@ -46,7 +46,7 @@ export const GROUPS = [
     [{ keys: "↑ ↓ · ← → · ↵ · / or ⌘F", mod: "pr-review" }, "Git log: move · parent / child · into the commit's files (an uncommitted row: Changes) · search", ["Up", "Down", "Parent", "Child", "Files", "Search", "Search"]],
   ]],
   ["Tickets", [
-    [{ keys: "N · A · C" }, "New ticket · active or all · collapse or expand every ticket", ["New", "All", "Collapse"]],
+    [{ keys: "N · A · C · F" }, "New ticket · active or all · collapse or expand every ticket · full screen", ["New", "All", "Collapse", "Full"]],
     [{ keys: "← →" }, "On a ticket: fold · unfold it", ["Fold", "Unfold"]],
     [{ keys: "↵ · ⌘↵" }, "Open or close the one you're on · send back what you wrote", ["Open", "Send"]],
   ]],

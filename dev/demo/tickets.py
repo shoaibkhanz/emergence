@@ -36,9 +36,9 @@ def fine(n, head):
 START = {"type": "started"}
 
 
-def ticket(number, title, repo, branch, h, rev, you, ago, *events):
+def ticket(number, title, repo, branch, h, rev, ago, *events):
     """ago: how many minutes ago the last thing happened; the rest are four minutes apart before it."""
-    born = {"type": "created", "id": f"T{number}", "title": title, "repo": os.path.join(CODE, repo), "from": branch, "asked": f"{title}.", "h": h, "rev": rev, "you": you}
+    born = {"type": "created", "id": f"T{number}", "title": title, "repo": os.path.join(CODE, repo), "from": branch, "asked": f"{title}.", "h": h, "rev": rev}
     now, all_ = time.time() * 1000, [born, *events]
     dated = [{**e, "at": int(now - (ago + 4 * (len(all_) - 1 - i)) * 60000)} for i, e in enumerate(all_)]
     read = next((e["at"] for e in dated if e["type"] == "plan"), None)
@@ -48,10 +48,10 @@ def ticket(number, title, repo, branch, h, rev, you, ago, *events):
 
 
 os.makedirs(OUT, exist_ok=True)
-ticket(1, "Email the receipt again", "acme-shop", "main", "codex", "claude", "whole", 6, {"type": "spec", "what": "A shopper can have their receipt sent again.", "out": ["Changing the email address"]},
+ticket(1, "Email the receipt again", "acme-shop", "main", "codex", "claude", 6, {"type": "spec", "what": "A shopper can have their receipt sent again.", "out": ["Changing the email address"]},
        plan(part("Add “Send it again” to the order page", "One button, with a limit of three an hour.")), START,
        built(1, "c41d9e2", [31, 4, 3], ["src/receipt.ts"]), tried(1, "c41d9e2"), fine(1, "c41d9e2"), tried(None, "c41d9e2", cmd=APP, out="1 passed"), tried(None, "c41d9e2"))
-ticket(2, "Add rate limits", "payments-api", "main", "claude", "codex", "whole", 3, {"type": "spec", "what": "One client can't slow the API down for everyone else.", "out": ["Limits for each plan"]},
+ticket(2, "Add rate limits", "payments-api", "main", "claude", "codex", 3, {"type": "spec", "what": "One client can't slow the API down for everyone else.", "out": ["Limits for each plan"]},
        plan(part("Count requests for each client", "A counter that forgets after a minute."), part("Return 429 with Retry-After", "Say how long to wait.", after=[1]),
             part("Decide what card network webhooks get", "They can't be asked to wait.", after=[1]), part("Write down the limits", "In the API's reference.", after=[2]),
             part("Take one payment when a request is sent again", "A retry never charges twice.", risk="It changes how people pay")), START,
@@ -59,11 +59,11 @@ ticket(2, "Add rate limits", "payments-api", "main", "claude", "codex", "whole",
        built(3, "c93a1b4", [9, 2, 1], ["src/webhooks.ts"]), built(2, "d07c5e9", [18, 1, 2], ["src/limit.ts"]), tried(2, "d07c5e9"), fine(2, "d07c5e9"), tried(3, "c93a1b4"),
        built(5, "e5b2f60", [27, 6, 2], ["src/pay.ts"]), tried(5, "e5b2f60"), fine(5, "e5b2f60"),
        {"type": "added", "by": 3, "parts": [part("Check a webhook's signature first", "An unsigned one is refused before it's counted.", [{"what": "An unsigned webhook is refused", "cmd": "bun test webhooks --rerun-each 3"}])]})
-ticket(3, "Product search", "acme-shop", "main", "pi", "claude", "each", 15, {"type": "spec", "what": "A shopper finds a product by typing part of its name.", "out": ["Search in other languages"]},
+ticket(3, "Product search", "acme-shop", "main", "pi", "claude", 15, {"type": "spec", "what": "A shopper finds a product by typing part of its name.", "out": ["Search in other languages"]},
        plan(part("An index of products", "Rebuilt when a product changes."), part("A search box that suggests as you type", "Five suggestions at most.", after=[1]), part("A results page with filters", "By price and by size.", after=[2])))
-ticket(4, "Save for later", "acme-shop", "main", "omp", "claude", "whole", 4, {"type": "spec", "what": "A shopper can keep an item without buying it now."},
+ticket(4, "Save for later", "acme-shop", "main", "omp", "claude", 4, {"type": "spec", "what": "A shopper can keep an item without buying it now."},
        plan(part("Keep saved items apart from the basket", "They aren't counted in its total."), part("Add “Save for later” to the basket", "Beside Remove.", after=[1])), START,
        built(1, "f1a77c3", [52, 8, 4], ["src/saved.ts"]), tried(1, "f1a77c3", "failed", out="11 pass\n2 fail"))
-ticket(5, "Fix the refund email", "payments-api", "main", "claude", "codex", "whole", 2, {"type": "spec", "what": "The email says when the money arrives."},
+ticket(5, "Fix the refund email", "payments-api", "main", "claude", "codex", 2, {"type": "spec", "what": "The email says when the money arrives."},
        plan(part("Change the sentence in the email", "Say “within 5 working days”.")))
-ticket(6, "Export refunds", "payments-api", "main", "codex", "claude", "whole", 1)
+ticket(6, "Export refunds", "payments-api", "main", "codex", "claude", 1)

@@ -3,7 +3,7 @@ import { argvOf, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js
 import { after, refuses, replay } from "./lib.js";
 
 const T = "bun test", APP = "sh app.sh";
-const start = { type: "created", id: "T7", title: "Add rate limits!", repo: "/w/api", from: "main", asked: "Limit each client.\nTell them when.", h: "codex", rev: "claude", you: "whole" };
+const start = { type: "created", id: "T7", title: "Add rate limits!", repo: "/w/api", from: "main", asked: "Limit each client.\nTell them when.", h: "codex", rev: "claude" };
 const plan = { step: "plan", what: "Each client is limited.", out: ["Billing"], parts: [{ name: "Count", asked: "Count each client's requests", want: [{ what: "Tests pass", cmd: T }] }, { name: "Refuse", asked: "Refuse past the limit", after: [1] }], want: [{ what: "In the app", cmd: APP, app: true }] };
 const grow = (t, events) => events.reduce((t, e) => { const at = t.events.length, all = { at, ...e }; expect(refuses(t, all)).toBe(null); return after(t, all); }, t);
 const ticket = () => replay([{ at: 0, ...start }]), planned = () => grow(ticket(), readNote(JSON.stringify(plan)).events), begun = () => { const t = planned(); return grow(t, [{ type: "started", plan: t.hold }]); };
@@ -43,7 +43,7 @@ test("it's told what to do when it's its turn, and nothing while it's yours", ()
 test("your words reach it: about the plan, and about a sub-ticket", () => {
   const t = planned();
   expect(nextFor(grow(t, [{ type: "back", n: null, plan: t.hold, text: "Leave webhooks out." }]))).toContain("> Leave webhooks out.");
-  const each = grow(replay([{ at: 0, ...start, you: "each" }]), readNote(JSON.stringify(plan)).events);
+  const each = grow(ticket(), readNote(JSON.stringify({ ...plan, parts: [{ ...plan.parts[0], risk: "It can lock people out" }] })).events);
   const mine = grow(each, [{ type: "started", plan: each.hold }, { type: "handin", n: 1, head: "a1" }, { type: "tried", n: 1, cmd: T, on: "a1", got: "passed" }, { type: "reviewed", n: 1, head: "a1", problems: [] }, { type: "back", n: 1, text: "Per hour." }]);
   expect(nextFor(mine)).toContain("The person sent it back, on commit a1.\n\n> Per hour.");
 });
@@ -75,4 +75,12 @@ test("what needs your eyes comes from the files that changed, not from the agent
   expect([risk("src/a.test.js", 2, 9), risk("tests/a.py", 0, 4), risk("src/a.test.js", 9, 2)]).toEqual(["it removes tests", "it removes tests", null]);
   expect(["src/author.js", "docs/latest.md", "src/sessionless.js", "contest/a.js"].map((p) => risk(p, 0, 5))).toEqual([null, null, null, null]);
   expect(filesOf("3\t1\ta b.js\0-\t-\tx.png\0")).toEqual([[3, 1, "a b.js"], [0, 0, "x.png"]]);
+});
+
+test("a link is the agent's to open, and it never guesses what it says", () => {
+  const from = (asked, more) => nextFor(replay([{ at: 0, ...start, asked, ...more }])), url = "https://acme.atlassian.net/browse/PAY-214";
+  expect(from(url)).toContain("It links to Jira PAY-214: open that first"); expect(from(url)).toContain("Don't guess");
+  expect(from("Add limits")).not.toContain("links to");
+  expect([from(url, { named: false }).includes('"title"'), from(url).includes('"title"')]).toEqual([true, false]);
+  expect(readNote(JSON.stringify({ ...plan, title: "Limits" })).events[0].title).toBe("Limits");
 });

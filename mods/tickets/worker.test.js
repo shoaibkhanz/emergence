@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const make = (more) => createTicket({ title: "Add limits", repo, from: "main", asked: "Limit each client.", h: "codex", rev: "claude", you: "whole", ...more });
+const make = (more) => createTicket({ title: "Add limits", repo, from: "main", asked: "Limit each client.", h: "codex", rev: "claude", ...more });
 const now = async () => (await readTickets()).at(-1);
 const worker = () => new Worker({ spawn() {} });
 const looks = async (w, n = 2) => { for (let i = 0; i < n; i++) await w.look(); return now(); };

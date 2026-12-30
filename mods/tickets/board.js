@@ -74,3 +74,10 @@ export const columns = (tickets) => COLUMNS.map(([id, label]) => ({ id, label, n
 
 /** What the arrows walk, in drawn order: a ticket ("T1"), then its cards ("T1.2") column by column. */
 export const stops = (tickets, folds, more) => tickets.flatMap((t) => [t.id, ...(folded(t, folds) ? [] : COLUMNS.flatMap(([c]) => cell(t, c, more).show.map((p) => `${t.id}.${p.n}`)))]);
+
+/** Where the whole ticket is, in words on its line; null where what it needs from you, in red, says it already. */
+export function stageSays(t, now) {
+  if (t.stopped != null) return "Stopped";
+  if (t.hold != null || (t.stage === "approve" && redOf(t, now).length)) return null;
+  return t.stage === "build" ? `Build, ${t.parts.filter((p) => p.stage === "done").length} of ${t.parts.length} done` : track(t).name;
+}

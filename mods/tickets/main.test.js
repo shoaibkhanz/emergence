@@ -3,10 +3,9 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { colors, initCx, stand, textBox } from "../stand-ins.js";
 const { InputState, TextareaState } = await import("gpui-base");
 const { default: Tickets } = await import("./main.js");
-const { titleOf } = await import("./new-ticket.js");
 
 const part = (name) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: "bun test" }] });
-const T1 = [{ type: "created", id: "T1", title: "Limits", repo: "/w/api", asked: "x", h: "codex", rev: "claude", you: "each" }, { type: "spec", what: "w" }, { type: "plan", want: [{ what: "In the app", cmd: "sh app.sh", app: true }], parts: [part("Count"), part("Refuse")] }];
+const T1 = [{ type: "created", id: "T1", title: "Limits", repo: "/w/api", asked: "x", h: "codex", rev: "claude" }, { type: "spec", what: "w" }, { type: "plan", want: [{ what: "In the app", cmd: "sh app.sh", app: true }], parts: [part("Count"), part("Refuse")] }];
 const T2 = [{ ...T1[0], id: "T2", title: "Search", repo: "/w/shop" }];
 let files, values, opened, saved, cx, boxes;
 const real = { input: InputState.new, area: TextareaState.new }, store = globalThis.localStorage;
@@ -32,7 +31,7 @@ const press = (view, k) => view.key({ keystroke: k }, { ...cx, stop_propagation(
 
 test("every ticket is a line with what needs you", async () => {
   const said = draw(await board());
-  for (const words of ["Limits", "Search", "Count", "Plan", "Verify and review", "0 of 2 done"]) expect(said).toContain(words);
+  for (const words of ["Limits", "Search", "Count", "Verify and review", "shop · Spec"]) expect(said).toContain(words);
   expect(said.some((s) => s.startsWith("Plan ready"))).toBe(true);
   const narrow = draw(await board(500));
   expect(narrow).toContain("To do");
@@ -72,7 +71,7 @@ test("a new ticket is saved with the branch you're on, and a reviewer of another
   view.form.create(cx); view.form.create(cx); // pressed twice
   await settle();
   expect(Object.keys(files)).toEqual(["T1"]);
-  expect(files.T1[0]).toMatchObject({ title: "Add rate limits", repo: "/w/api", from: "feat/x", h: "claude", rev: "pi", you: "each", asked: "Add rate limits. Every plan has its own.\n\nDone when: A client over it is refused" });
+  expect(files.T1[0]).toMatchObject({ title: "Add rate limits", repo: "/w/api", from: "feat/x", h: "claude", rev: "pi", asked: "Add rate limits. Every plan has its own.\n\nDone when: A client over it is refused" });
   expect(opened).toEqual(["closed"]);
 });
 
@@ -87,11 +86,6 @@ test("a ticket that couldn't be saved says so and keeps your words", async () =>
   await settle();
   expect(draw(view)).toContain("Couldn't save the ticket: disk full");
   expect([opened, view.form.text.value()]).toEqual([[], "Fix it"]);
-});
-
-test("a ticket's name is its first sentence, cut at a word", () => {
-  expect(titleOf("Add limits. Then more.")).toBe("Add limits");
-  expect(titleOf(`${"word ".repeat(20)}`)).toBe(`${"word ".repeat(12).trim()}…`);
 });
 
 test("the plan is read and started from its details, and sent back in your words", async () => {
@@ -182,4 +176,15 @@ test("a press's own context ends with the press, as Herdr's does: what comes aft
   process.off("unhandledRejection", seen);
   expect([files.T1.at(-1).type, view.deciding, rejected]).toEqual(["started", false, []]);
   expect(draw(view)).not.toContain("Start");
+});
+
+test("F shows the board over the whole window, with everything the panel has; F and Esc close it", async () => {
+  const panel = await board(); press(panel, "f");
+  expect(opened).toMatchObject([{ mod: "tickets", kind: "window", props: { full: true } }]);
+  stand.herdr.props = () => ({ full: true, overlay: "o" });
+  const full = await board(1800);
+  expect(draw(full)).toEqual(expect.arrayContaining(["Limits", "Search", "Count", "New ticket"]));
+  press(full, "down"); press(full, "escape"); expect(opened.length).toBe(1); // first what you're on
+  press(full, "escape"); expect(opened.at(-1)).toBe("closed");
+  press(full, "f"); expect(opened.length).toBe(3);
 });

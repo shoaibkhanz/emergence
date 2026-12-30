@@ -20,8 +20,8 @@ export function partGate(t, p) {
     : now ? `${p.why ? `${backFor(p)}. It's next` : "It starts"} after ${now.n}, because only one sub-ticket changes files at a time.` : "It starts next.";
   return { todo: ["To do", next], build: ["Build", p.why ? `${backFor(p)}. Once a fix is committed, it goes through Verify and Review again.` : "It goes to Verify once it's committed."],
     verify: ["Verify", "It goes to Review when every check has run and none failed. If one fails, it goes back to Build and no reviewer starts."],
-    review: ["Review", `A problem sends it back to Build. With nothing left to fix, ${t.you === "each" || p.risk ? "it comes to you" : "it's done"}.`],
-    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : p.risk ? `It's yours because of its risk: ${p.risk}.` : "You approve every sub-ticket on this ticket."],
+    review: ["Review", `A problem sends it back to Build. With nothing left to fix, ${p.risk ? "it comes to you, because of its risk" : "it's done"}.`],
+    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : `It's yours because of its risk: ${p.risk}.`],
     done: ["Done", p.head ? `It's committed as ${short(p.head)}.` : "It changed no files."] }[p.stage];
 }
 

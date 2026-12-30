@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { refuses, replay, toTry } from "./lib.js";
 
 const T = "bun test", APP = "sh tests/app.sh";
-const start = { type: "created", id: "T1", title: "Rate limits", repo: "/w/api", asked: "Add rate limits.", h: "codex", rev: "claude", you: "whole" };
+const start = { type: "created", id: "T1", title: "Rate limits", repo: "/w/api", asked: "Add rate limits.", h: "codex", rev: "claude" };
 const spec = { type: "spec", what: "One client can't slow the rest down.", out: ["Limits per plan"] };
 const plan = (parts, want = [{ what: "A real client is refused", cmd: APP, app: true }]) => ({ type: "plan", want, parts });
 const part = (name, more) => ({ name, asked: `${name}.`, want: [{ what: "Every test passes", cmd: T }], ...more });
@@ -93,9 +93,8 @@ test("a sub-ticket that changed no files is done at once, but not one that has c
   expect(refuses(go(...begun()), handin(1, null))).toBeTruthy();
 });
 
-test("you see each one when you asked to, or when it's risky", () => {
-  const each = replay(dated([{ ...start, you: "each" }, ...begun(), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")]));
-  expect(stages(each)).toEqual(["approve", "todo"]);
+test("you see one before the end only when it's risky", () => {
+  expect(stages(go(...begun(), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")))[0]).toBe("done");
   expect(stages(go(...begun([part("Charge", { risk: "It changes how people pay" }), part("Docs", { after: [1] })]), handin(1, "a1"), passed(1, "a1"), fine(1, "a1")))).toEqual(["approve", "todo"]);
 });
 
@@ -188,4 +187,11 @@ test("what can't have happened changes nothing, and is kept to be shown", () => 
   expect(t.stage).toBe("plan");
   expect(t.odd.length).toBe(2);
   expect(() => replay([])).toThrow();
+});
+
+test("a ticket that was only a link takes its name from what the agent read; one you named keeps yours", () => {
+  const named = { ...spec, title: "Limit each client" };
+  expect(go(named).title).toBe(start.title);
+  expect(replay([{ at: 0, ...start, title: "Jira PAY-214", named: false }, { at: 1, ...named }]).title).toBe("Limit each client");
+  expect(typeof refuses(go(), { ...spec, title: {} })).toBe("string");
 });

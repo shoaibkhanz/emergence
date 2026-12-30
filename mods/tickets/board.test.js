@@ -1,11 +1,11 @@
 // What the board says about a ticket and its sub-tickets.
 import { expect, test } from "bun:test";
 import { replay } from "./lib.js";
-import { cardSays, cell, columns, folded, redOf, stops, track, yours } from "./board.js";
+import { cardSays, cell, columns, folded, redOf, stageSays, stops, track, yours } from "./board.js";
 
 const MIN = 60000, T = "bun test", APP = "sh app.sh";
 const part = (name, more) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: T }], ...more });
-const base = [{ type: "created", id: "T1", title: "Limits", repo: "/w/api", asked: "x", h: "codex", rev: "claude", you: "whole" }, { type: "spec", what: "w" }];
+const base = [{ type: "created", id: "T1", title: "Limits", repo: "/w/api", asked: "x", h: "codex", rev: "claude" }, { type: "spec", what: "w" }];
 const plan = (parts) => ({ type: "plan", want: [{ what: "In the app", cmd: APP, app: true }], parts });
 const at = (events) => replay(events.map((e, i) => ({ at: i * MIN, ...(e.type === "started" && { plan: 2 * MIN }), ...e })));
 const go = (parts, ...more) => at([...base, plan(parts), { type: "started" }, ...more]);
@@ -64,4 +64,11 @@ test("a long column folds, and the arrows walk what is drawn", () => {
   expect(cell(t, "todo", { "T1-todo": true })).toMatchObject({ rest: 2, open: true });
   expect(stops([t], {}, {})).toEqual(["T1", "T1.2", "T1.3", "T1.1"]);
   expect(stops([t], { T1: true }, {})).toEqual(["T1"]);
+});
+
+test("a ticket's line says in words where all of it is, unless the red says so already", () => {
+  const t = at([...base, plan([part("A"), part("B")]), { type: "started" }]);
+  expect(stageSays(t, 60 * MIN)).toBe("Build, 0 of 2 done");
+  expect(stageSays(at([...base, plan([part("A")])]), 60 * MIN)).toBe(null); // "Plan ready"
+  expect([stageSays(at(base.slice(0, 1)), 0), stageSays(at([...base, { type: "stopped" }]), 0)]).toEqual(["Spec", "Stopped"]);
 });
