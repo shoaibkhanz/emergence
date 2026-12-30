@@ -387,7 +387,8 @@ const ID = { repo: "/w/forge", machine: null };
 const LINE = { body: "b", commit_id: "head0-7", path: "x.js", line: 3, side: "RIGHT", start_line: 2, start_side: "RIGHT", old_path: "x.js", anchor: { start: { old: null, new: 2, pos: [2, 2] }, end: { old: null, new: 3, pos: [2, 3] } } };
 // Every export but the lookup, with what main.js passes it after the folder and the lookup's answer.
 const USES = { listPRs: ["closed", "fix it"], viewPR: [7], prHealth: [7], prDiff: [7], prCommits: [7], commitDiff: ["c1"], compare: ["old1", "head0-7"], fileAt: ["src/a b.js", "to/pic"], threads: [7],
-  postComment: [7, "hello"], createComment: [7, LINE], reply: [7, 701, "hello", "d7-T1"], editComment: [701, "hello", "issues", 7], deleteComment: [701, "pulls", 7], mergedPRs: [] };
+  postComment: [7, "hello"], createComment: [7, LINE], reply: [7, 701, "hello", "d7-T1"], editComment: [701, "hello", "issues", 7], deleteComment: [701, "pulls", 7], mergedPRs: [],
+  submitReview: [7, { head: "head0-7", how: "approved", body: "hello", comments: [{ path: "x.js", line: 3, body: "b" }] }] };
 // Calls one, for the folder `id`. A thread's id is its own project's (tag) on GitHub.
 const use = (forge, name, info, tag = "00", id = ID) => (name.endsWith("Thread") ? FORGE[forge][name](id, forge === "github" ? `T${tag}-7-1` : "d7-T1", info, 7) : FORGE[forge][name](id, info, ...USES[name]));
 // commitUrl starts nothing (find-forge.test.js), and nor do GitLab's mergedPRs, which is always empty, and prHealth, which asks for nothing.
@@ -487,6 +488,7 @@ const RUNS = {
     threads: [[...api, "graphql", "-f", expect.stringMatching(/^query=query\(\$owner/), "-f", "owner=own", "-f", "name=it", "-F", "number=7"]],
     postComment: [[...api, "-X", "POST", `${P}/issues/7/comments`, ...body]],
     createComment: [[...api, "-X", "POST", `${P}/pulls/7/comments`, "-f", "body=b", "-f", "commit_id=head0-7", "-f", "path=x.js", "-F", "line=3", "-f", "side=RIGHT", "-F", "start_line=2", "-f", "start_side=RIGHT"]],
+    submitReview: [[...api, "-X", "POST", `${P}/pulls/7/reviews`, "-f", "commit_id=head0-7", "-f", "event=APPROVE", ...body, "-f", "comments[][path]=x.js", "-F", "comments[][line]=3", "-f", "comments[][side]=RIGHT", "-f", "comments[][body]=b"]],
     reply: [[...api, "-X", "POST", `${P}/pulls/7/comments/701/replies`, ...body]],
     editComment: [[...api, "-X", "PATCH", `${P}/issues/comments/701`, ...body]],
     deleteComment: [[...api, "-X", "DELETE", `${P}/pulls/comments/701`]],
@@ -503,6 +505,7 @@ const RUNS = {
     threads: [[...api, ...pages, `${MR}/discussions`], [...api, ...pages, MR], [...api, ...pages, "user"]],
     postComment: [[...api, "-X", "POST", ...body, `${MR}/notes`]],
     createComment: [[...api, ...pages, `${MR}/versions`], [...api, "-X", "POST", "-f", "body=b", "-F", `position=${POSITION}`, `${MR}/discussions`]],
+    submitReview: [[...api, "-X", "POST", "-f", "body=- `x.js:3`: b\nhello", `${MR}/notes`], [...api, "-X", "POST", "-f", "sha=head0-7", `${MR}/approve`]],
     reply: [[...api, "-X", "POST", ...body, `${MR}/discussions/d7-T1/notes`]],
     editComment: [[...api, "-X", "PUT", ...body, `${MR}/notes/701`]],
     deleteComment: [[...api, "-X", "DELETE", `${MR}/notes/701`]],
