@@ -1,7 +1,8 @@
 // What a ticket's details say: where it stands and what comes next, what each check showed, what happened, what you can decide.
-import { ROUNDS, unproven } from "./lib.js";
+import { isOver, isReview, ROUNDS, unproven } from "./lib.js";
+import { standingFinds } from "./reviewing.js";
 import { backFor, many, openIn, resultOf } from "./board.js";
-import { nameOf } from "./harness.js";
+import { nameOf } from "./programs.js";
 
 const two = (n) => String(n).padStart(2, "0");
 export const clock = (ms) => { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
@@ -53,16 +54,30 @@ const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} star
   tried: (t, e) => `${e.cmd} ${e.got === "untried" ? "couldn't be tried" : e.got}`, reviewed: (t, e) => `${who(t.rev)} found ${e.problems.length ? many(e.problems.length, "problem") : "nothing to fix"}`,
   unread: (t, e) => `${who(t.rev)} gave no review. ${e.why}`, again: () => "You asked for the review again", allowed: (t, e) => `You allowed ${e.cmd}`, refused: (t, e) => `You said not to run ${e.cmd}`, approved: () => "You approved it", back: (t, e) => `You sent it back: ${e.text}`,
   updated: (t, e) => `You brought in the latest ${t.start}, as ${short(e.head)}`, merged: (t, e) => `You merged it, as ${short(e.commit)}`, stopped: () => "You stopped it" };
+const REVIEW_LINE = { aimed: (t, e) => `Looking at ${short(e.head)}${e.by ? `, by ${e.by}` : ""}`, found: (t, e) => `${who(t.h)} read it and found ${e.problems.length ? many(e.problems.length, "thing") : "nothing to fix"}`,
+  judged: (t, e) => { const out = e.answers.filter((a) => !a.agree).length; return `${who(t.rev)} tried to prove each one wrong${out ? `, and left ${out} out` : ", and agrees"}`; }, unread: (t, e) => `No answer. ${e.why}`, again: () => "You asked to read it again",
+  sent: (t, e) => (e.how === "changes" ? `You asked for ${many(e.finds.length, "change")}` : `You ${e.how === "approved" ? "approved it" : "commented"}${e.finds.length ? `, with ${many(e.finds.length, "comment")}` : ""}`), became: (t, e) => `You made ${e.id} to fix it`, closed: () => "You closed it" };
+/** Where a ticket that reviews stands, and what comes next. */
+export function reviewGate(t) {
+  const h = who(t.h), rev = who(t.rev), what = !t.ranges.length ? "this part of the code" : "the change and the code around it";
+  if (t.stopped != null) return ["Stopped", "Nothing more happens on it. Nothing was sent."];
+  if (t.ended) return ["Done", `${t.ended.says}. What it found is still here.`];
+  if (t.from) return ["Approve", `It's yours because ${who(t.from === "verify" ? t.rev : t.h)} gave no answer. ${t.why}`];
+  return { review: ["Review", `${h} reads ${t.head ? what : "it"}. It can only read, in a copy, and none of the code is run.`], verify: ["Verify", `${rev} tries to prove each finding wrong before you see it. It goes by reading.`],
+    approve: ["Approve", !standingFinds(t).length ? "Nothing to fix was found." : t.pull ? "Nothing has been sent. Choose what to send, and change the words if you like." : "Choose what you want fixed, and change the words if you like."],
+    fixes: ["Fixes", `${t.by ?? "Its author"} has ${many(t.sent.length, "change")} to make. Read it again once there are new commits.`] }[t.stage];
+}
+
 /** What happened to a ticket, or to its step n, the newest first: [[time, words]]. What was refused never happened. */
 export function history(t, n = null) {
-  return t.events.filter((e) => !t.odd.includes(e) && (n === null || e.n === n)).map((e) => [clock(e.at), `${LINE[e.type](t, e)}${n === null && Number.isInteger(e.n) ? ` (${e.n})` : ""}`]).toReversed();
+  return t.events.filter((e) => !t.odd.includes(e) && (n === null || e.n === n)).map((e) => [clock(e.at), `${((isReview(t) && REVIEW_LINE[e.type]) || LINE[e.type])(t, e)}${n === null && Number.isInteger(e.n) ? ` (${e.n})` : ""}`]).toReversed();
 }
 
 /** What you can decide on it now: { yes: [words, event], no: [words, event | null (asks what should change)], ask,
  *  back (the event your words go with), backFirst }, or null. */
 export function decision(t, p) {
   const x = p ?? t, n = p?.n ?? null, cmd = waitsFor(t, x)?.cmd, open = openIn(x);
-  if (t.merged || t.stopped != null) return null;
+  if (isOver(t) || isReview(t)) return null;
   if (!p && t.hold != null) return { yes: ["Start", { type: "started", plan: t.hold }], no: ["Comment on the whole plan", null], back: { type: "back", n, plan: t.hold } };
   if (cmd) return { yes: ["Allow this command", { type: "allowed", cmd }], no: ["Don't run it", { type: "refused", cmd }] };
   if (x.stage === "approve") return { yes: [p && !p.stuck && p.from ? "Go on without it" : open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: p && !p.stuck && p.from === "review" ? ["Review again", { type: "again", n }] : ["Send back…", null], back: { type: "back", n }, ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };

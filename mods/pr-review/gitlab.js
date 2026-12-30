@@ -1,7 +1,8 @@
 // GitLab through `glab` (REST v4 via `glab api`): the same functions and shapes as github.js, so the panel has one
 // code path. All but repoInfo take what repoInfo gave (info), and put its host and its project's number in their
 // command, so glab takes neither from the folder; extra trailing args some calls take here (the thread id for a
-// reply, the MR number for edits, deletes and resolves) are ignored by github.js.
+// reply, the MR number for edits, deletes and resolves) are ignored by github.js. Source of truth: shared/; copies are made by
+// scripts/sync-shared.sh and checked in CI. Don't edit a copy.
 import { exec } from "herdr";
 import { mapMR, glStates, mapThreads, commitDiffText, position, versionFor } from "./gitlab-map.js";
 import { webHost, webUrl, commitPath } from "./web-url.js";

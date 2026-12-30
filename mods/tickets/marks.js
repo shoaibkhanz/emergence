@@ -1,7 +1,7 @@
 // The small signs the board and the New ticket window draw alike.
 import { svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { HARNESS } from "./harness.js";
+import { HARNESS } from "./programs.js";
 import { onDark } from "./on-dark.js";
 
 // Each stage's colour, on dark and on light, wherever its name is: the board's columns, a card, the ticket's page. Approve

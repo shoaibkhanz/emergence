@@ -1,6 +1,7 @@
 // GitHub through `gh`. Every function takes the repo identity { repo, machine } (repo: the git toplevel, where gh runs)
 // and throws Error(gh's message) on failure. All but repoInfo also take what repoInfo gave (info), and put its host
-// and repository in their command, so gh takes neither from the folder. gitlab.js exports the same functions.
+// and repository in their command, so gh takes neither from the folder. gitlab.js exports the same functions. Source of truth: shared/; copies are made by
+// scripts/sync-shared.sh and checked in CI. Don't edit a copy.
 import { exec } from "herdr";
 import { webHost, webUrl, commitPath } from "./web-url.js";
 import { githubChecks } from "./health.js";

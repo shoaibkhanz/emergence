@@ -13,12 +13,14 @@ import { COLUMNS, NAME, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, s
 import { comments } from "./comments.js";
 import { details } from "./details.js";
 import { readKids } from "./kids.js";
+import { isOver } from "./lib.js";
 import { menu } from "./menu.js";
-import { nameOf } from "./harness.js";
+import { nameOf } from "./programs.js";
 import { folderName, mark, segments, stageInk } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { Page } from "./page.js";
 import { panelShows } from "./panel.js";
+import { reviewView } from "./review-view.js";
 import { dir, makeFolder, readTickets } from "./store.js";
 import { agentOf, asksYou, lostAgent, Worker } from "./worker.js";
 
@@ -51,6 +53,8 @@ export default class Tickets extends View {
     this.noting = null; // the line of a plan you're commenting on: { id, plan, line } (comments.js)
     this.note = TextareaState.new({ placeholder: "What should change here", rows: 2 });
     this.note.on("change", (_e, cx) => cx.notify());
+    this.rewording = null; // the finding you're putting in your own words: { id, n } (review-view.js)
+    this.picks = kept("picks");
     this.trouble = null; // why the last decision wasn't kept
     this.deciding = false;
     this.all = false;
@@ -91,13 +95,14 @@ export default class Tickets extends View {
       try {
         const kids = await readKids(this.tickets ?? []);
         if (kids && JSON.stringify(kids) !== JSON.stringify(this.kids)) { this.kids = kids; cx.notify(); }
+        if (await this.readCode()) cx.notify();
         const stands = await this.stand();
         if (JSON.stringify(stands) !== JSON.stringify(this.stands)) { this.stands = stands; cx.notify(); }
       } catch (e) { console.error("tickets: looking around:", e); } finally { this.looking = false; }
     });
   }
 
-  create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 660 }, { width: 0.92, height: 0.9 }) }); }
+  create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 720 }, { width: 0.92, height: 0.9 }) }); }
 
   // The whole of Herdr's window, or back to the panel.
   resize() { this.keepNote(); if (this.full) this.dialog.dismiss(); else openOverlay({ mod: "tickets", kind: "window", key: "tickets-full", props: { full: true, on: this.open ? this.on : null }, ...fitWindow({ width: Infinity, height: Infinity }, { width: 0.97, height: 0.95 }) }); }
@@ -120,8 +125,8 @@ export default class Tickets extends View {
       cx.stop_propagation();
       return cx.notify();
     }
-    if (this.writingNote()) {
-      if (k === "escape") this.stopNote(); else if (k === "cmd-enter") { this.keepNote(); this.handle.focus(); } else return;
+    if (this.writingNote() || this.rewording) {
+      if (k === "escape") { this.rewording = null; this.stopNote(); } else if (k === "cmd-enter") { if (this.rewording) this.keepWords(); else { this.keepNote(); this.handle.focus(); } } else return;
       cx.stop_propagation();
       return cx.notify();
     }
@@ -147,7 +152,8 @@ export default class Tickets extends View {
 
   // A press on a ticket or a card opens it; again, closes it.
   pick(key, cx) {
-    this.open = !(this.open && this.on === key); this.on = key; this.back = null; this.trouble = null; this.merging = null;
+    this.open = !(this.open && this.on === key); this.on = key; this.back = null; this.trouble = null; this.merging = null; this.rewording = null;
+    this.look(cx);
     cx.timer.after(50, (cx) => { this.reveal(); cx.notify(); }); // once the details have taken their room
   }
 
@@ -255,7 +261,7 @@ export default class Tickets extends View {
       .child(h_flex().gap(7).items_start().child(div().mt(1).flex_none().child(mark(t, x.h, 15))).child(div().flex_1().min_w(0).font_medium().child(x.title)).child(div().flex_none().text_size(12).text_color(t.dim).child(x.id))
         .when(Boolean(step) || kids.length > 0, (el) => el.child(h_flex().id(`tk-fold-${x.id}`).size(18).flex_none().items_center().justify_center().rounded(5).text_color(t.dim).hover((s) => s.bg(t.hover)).role("button")
           .accessibility_label(`${shut ? "Show" : "Hide"} what's being done on ${x.title}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(x, !shut); cx.notify(); }).child(svg(`mods/pr-review/chevron-${shut ? "right" : "down"}.svg`).size(12)))))
-      .child(v_flex().child(h_flex().gap(8).items_center().when(!x.merged && x.stopped == null, (el) => el.child(small().flex_none().text_color(stageInk(t, x.stage)).child(NAME[x.stage]))).child(small().flex_1().min_w(0).truncate().child(folderName(x.repo))).when(!red.length, (el) => el.child(small().flex_none().text_color(t.dim).child(ago(x.since, now)))))
+      .child(v_flex().child(h_flex().gap(8).items_center().when(!isOver(x), (el) => el.child(small().flex_none().text_color(stageInk(t, x.stage)).child(NAME[x.stage]))).child(small().flex_1().min_w(0).truncate().child(folderName(x.repo))).when(!red.length, (el) => el.child(small().flex_none().text_color(t.dim).child(ago(x.since, now)))))
         .when(Boolean(far), (el) => el.child(small().child(far))))
       .when(!shut && Boolean(step), (el) => el.child(v_flex().child(div().child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small().text_color(["verify", "review"].includes(step.stage) ? stageInk(t, step.stage) : t.muted).child(step.says)))))
       .when(!shut && kids.length > 0, (el) => el.child(this.kidsList(t, x, kids)))
@@ -273,4 +279,4 @@ export default class Tickets extends View {
 
   async close() { this.form?.closed(); this.dialog?.closed(); }
 }
-Object.assign(Tickets.prototype, details, comments, approvedFoot);
+Object.assign(Tickets.prototype, details, comments, approvedFoot, reviewView);

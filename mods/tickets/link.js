@@ -6,9 +6,13 @@ const KINDS = [
   [/^https:\/\/github\.com\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)/, "GitHub"], [/^https:\/\/[^/]+\/.+\/-\/(?:issues|work_items|merge_requests)\/(\d+)/, "GitLab"],
 ];
 
-/** The first web link in these words: { url, name: "Jira PAY-214" (its site, when it's none of the kinds known) }, or null. */
-export function linkIn(text) {
-  const url = /https:\/\/[^\s<>"')\]]+/.exec(text)?.[0].replace(/[.,;:!?]+$/, "");
+const LINK = /https:\/\/[^\s<>"')\]]+/g;
+/** Every web link in these words. */
+export const linksIn = (text) => (text.match(LINK) ?? []).map((url) => url.replace(/[.,;:!?]+$/, ""));
+
+/** The first web link in these words, but for `not`: { url, name: "Jira PAY-214" (its site, when it's none of the kinds known) }, or null. */
+export function linkIn(text, not = null) {
+  const url = linksIn(text).find((u) => u !== not);
   if (!url) return null;
   const kind = KINDS.find(([re]) => re.test(url)), id = kind?.[0].exec(url)[1];
   return { url, name: kind ? `${kind[1]} ${/^\d/.test(id) ? "#" : ""}${id.toUpperCase()}` : url.split("/")[2] };

@@ -2,6 +2,7 @@
 // It works in a worktree of its own. Emergence tells it what to do in a message; it answers with .ticket/ready.json there,
 // and stops. The note is only a claim: what was committed is read from Git (worker.js), and the ticket's rules (lib.js)
 // decide what may happen.
+import { isOver, isReview } from "./lib.js";
 import { linkIn } from "./link.js";
 
 export const READY = ".ticket/ready.json";
@@ -54,7 +55,7 @@ const fixing = (t) => [`## Now: the finished ticket failed, on commit ${t.head?.
 const typed = (text) => text.replace(/(?![\n\t])\p{Cc}/gu, "");
 /** What to tell the agent to do now, or null while it's someone else's turn. why: its last note couldn't be used. */
 export function nextFor(t, why = null) {
-  if (t.stopped != null || t.merged || t.hold != null || t.stuck || t.approved != null) return null;
+  if (isReview(t) || isOver(t) || t.hold != null || t.stuck || t.approved != null) return null;
   const p = t.parts.find((x) => x.stage === "build"), whole = t.started && t.stage === "build" && t.parts.every((x) => x.stage === "done");
   const now = !t.started ? planning(t) : p ? building(t, p) : whole ? fixing(t) : null;
   return now && typed([`# ${t.id}: ${t.title}`, "", ...(why ? [`**Your last note couldn't be used.** ${why}`, ""] : []), "What the person asked for:", "", `> ${t.asked.replaceAll("\n", "\n> ")}`, "", ...now, ""].join("\n"));

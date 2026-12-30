@@ -41,11 +41,11 @@ export async function readTicket(id) { const raw = await readTextFile(path(id));
 const save = (id, events, was) => writeTextFile(path(id), `${JSON.stringify({ v: VERSION, events }, null, 1)}\n`, was);
 
 /** Writes down a new ticket: { title, repo (its main checkout), from (the branch it starts from), branch (its own, if you named it), asked, h, rev, how (the model and effort picked for each: lib.js), named (false: its title is only a link's) }. Gives the ticket. */
-export async function createTicket({ title, repo, from = null, branch = null, asked, h, rev, how = null, named = true }) {
+export async function createTicket({ title, repo, from = null, branch = null, asked, h, rev, how = null, named = true, kind = null, pull = null }) {
   for (const [name, value] of Object.entries({ title, repo, asked, h, rev })) if (typeof value !== "string" || !value.trim()) throw new Error(`A ticket needs a ${name}.`);
   await makeFolder();
   for (let tries = 1; ; tries++) {
-    const id = `T${Math.max(0, ...(await numbers())) + 1}`, events = [{ type: "created", at: Date.now(), id, title: title.trim(), repo, from, asked: asked.trim(), h, rev, ...(branch ? { branch } : {}), ...(how ? { how } : {}), ...(named ? {} : { named: false }) }];
+    const id = `T${Math.max(0, ...(await numbers())) + 1}`, events = [{ type: "created", at: Date.now(), id, title: title.trim(), repo, from, asked: asked.trim(), h, rev, ...(branch ? { branch } : {}), ...(kind ? { kind } : {}), ...(pull ? { pull } : {}), ...(how ? { how } : {}), ...(named ? {} : { named: false }) }];
     try { await save(id, events, null); return replay(events); } catch (e) { if (tries >= TRIES) throw e; } // another window took the number
   }
 }

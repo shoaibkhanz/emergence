@@ -4,8 +4,10 @@ import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui
 import { exec, focused, knownAgents, notify, panes, shared, spaces } from "herdr";
 import { DIALOG, dialogButton, holdKeyboard } from "./dialog.js";
 import { READ, defaultBase } from "./git-read.js";
-import { linkIn, onlyLink, titleOf } from "./link.js";
-import { HARNESS, nameOf } from "./harness.js";
+import { forgeOf, pullIn } from "./aim.js";
+import { linkIn, linksIn, onlyLink, titleOf } from "./link.js";
+import { segments } from "./marks.js";
+import { HARNESS, nameOf } from "./programs.js";
 import { menu } from "./menu.js";
 import { Who } from "./who.js";
 import { createTicket } from "./store.js";
@@ -41,8 +43,9 @@ async function badBranch(repo, name) {
 }
 
 const nobody = { h: null, model: null, effort: null };
-let draft = { text: "", done: "", not: "", branch: "", build: nobody, review: nobody }; // what you typed is still there if the window closes by mistake
+let draft = { kind: "build", text: "", done: "", not: "", branch: "", build: nobody, review: nobody }; // what you typed is still there if the window closes by mistake
 
+const REVIEW_HINT = "A link to a pull request, or what to look at and what for. Add what it was meant to do, such as the text of its Jira or Linear ticket.";
 const picked = ({ model, effort }) => ({ model, effort });
 
 export class NewTicket {
@@ -89,16 +92,34 @@ export class NewTicket {
     if (!this.ready()) return;
     this.saving = true;
     cx.notify();
+    if (draft.kind === "review") return this.createReview(cx);
     const text = this.text.value().trim(), done = this.done.value().trim(), not = this.not.value().trim(), branch = this.branch.value().trim(), { repo, branch: from } = this.place;
     cx.spawn(async (cx) => {
       try {
         const bad = branch && await badBranch(repo, branch);
         if (bad) { this.saving = false; this.error = bad; return cx.notify(); }
         const t = await createTicket({ title: titleOf(text), repo, from, branch, asked: [text, done && `Done when: ${done}`, not && `Leave alone: ${not}`].filter(Boolean).join("\n\n"), h: draft.build.h, rev: draft.review.h, how: { build: picked(draft.build), review: picked(draft.review) }, named: !onlyLink(text) });
-        draft = { text: "", done: "", not: "", branch: "", build: { ...nobody, h: draft.build.h }, review: { ...nobody, h: draft.review.h } }; // the next one starts with their defaults
+        this.cleared();
         await startAgent(t).catch((e) => notify({ title: `${t.id} is saved, but its agent couldn't start`, body: e.message })); // its Start button is on the board
         this.dialog.dismiss();
       } catch (e) { this.saving = false; this.error = `Couldn't save the ticket: ${e.message}`; cx.notify(); }
+    });
+  }
+
+  // The next one starts empty, with the same agents and their defaults.
+  cleared() { draft = { ...draft, text: "", done: "", not: "", branch: "", build: { ...nobody, h: draft.build.h }, review: { ...nobody, h: draft.review.h } }; }
+
+  pull() { return linksIn(this.text.value()).find(pullIn) ?? null; }
+  // One that reviews has no branch and no terminal: the worker has it read.
+  createReview(cx) {
+    const text = this.text.value().trim(), pull = this.pull(), { repo, branch: from } = this.place;
+    cx.spawn(async (cx) => {
+      try {
+        if (pull) await forgeOf({ repo, pull }); // it's this repository's, and it can be asked about
+        await createTicket({ kind: "review", pull, title: titleOf(text), repo, from, asked: text, h: draft.build.h, rev: draft.review.h, how: { build: picked(draft.build), review: picked(draft.review) }, named: !(pull && titleOf(text) === linkIn(pull).name) });
+        this.cleared();
+        this.dialog.dismiss();
+      } catch (e) { this.saving = false; this.error = e.message; cx.notify(); }
     });
   }
 
@@ -112,23 +133,25 @@ export class NewTicket {
   }
 
   render(t) {
-    const here = this.place, link = linkIn(this.text.value()), boxed = (el) => el.rounded(8).border_1().border_color(t.input).bg(t.surface);
+    const here = this.place, review = draft.kind === "review", pull = review ? this.pull() : null, link = linkIn(this.text.value(), pull), boxed = (el) => el.rounded(8).border_1().border_color(t.input).bg(t.surface);
     const row = (label, says, control) => h_flex().min_h(48).flex_none().py(6).gap(12).items_center().border_t(1).border_color(t.border)
       .child(v_flex().flex_1().min_w(0).child(div().font_medium().child(label)).when(Boolean(says), (el) => el.child(div().text_size(12).text_color(t.muted).child(says)))).children([control].filter(Boolean));
     const agents = (who) => !this.installed ? div().text_size(12).text_color(t.muted).child("Looking for agents…") : this.installed.length ? who.render(t, this.installed) : null;
     return v_flex().id("new-ticket").size_full().min_h(0).p(DIALOG.pad).gap(10).rounded(DIALOG.radius).bg(t.popover).text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.keystroke === "escape") { if (!this.shut()) this.dialog.dismiss(); cx.stop_propagation(); } else if (e.keystroke === "cmd-enter") { this.create(cx); cx.stop_propagation(); } })
       .child(h_flex().h(DIALOG.title).flex_none().items_center().child(div().flex_1().text_size(15).font_semibold().child("New ticket")).child(this.dialog.escChip(t)))
+      .child(h_flex().flex_none().child(segments(t, "nt-kind", [["build", "Build something"], ["review", "Review something"]], draft.kind, (kind) => { draft = { ...draft, kind }; this.error = null; this.shut(); })))
       .child(v_flex().id("nt-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .child(boxed(div()).flex_none().px(10).py(8).on_mouse_down("left", () => this.text.focus()).child(Textarea.new(this.text).id("nt-text").h(100).w_full().text_size(13)))
-        .when(Boolean(link), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(`${link.name}: ${nameOf(draft.build.h, "the agent")} opens it with its own connection. If it has none, it says so and waits for you.`)))
-        .children([["Done when", this.done, "nt-done"], ["Leave alone", this.not, "nt-not"], ["New branch", this.branch, "nt-branch"]].map(([label, box, id]) => boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().w(72).flex_none().text_color(t.muted).child(label)).child(Input.new(box).id(id).flex_1().text_size(13))))
-        .child(row("Starts from", here ? "The new branch is made from this one" : this.places ? "Open a repository in Herdr first" : "Looking at what's open…",
+        .when(Boolean(link), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(review ? `${link.name} can't be opened by an agent that only reads. Paste what it says here.` : `${link.name}: ${nameOf(draft.build.h, "the agent")} opens it with its own connection. If it has none, it says so and waits for you.`)))
+        .when(review && !this.text.value(), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(REVIEW_HINT)))
+        .children((review ? [] : [["Done when", this.done, "nt-done"], ["Leave alone", this.not, "nt-not"], ["New branch", this.branch, "nt-branch"]]).map(([label, box, id]) => boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().w(72).flex_none().text_color(t.muted).child(label)).child(Input.new(box).id(id).flex_1().text_size(13))))
+        .child(row(review ? "Where" : "Starts from", here ? (!review ? "The new branch is made from this one" : pull ? "The repository the pull request is in" : "What this branch changed. On the main one, the code as it is") : this.places ? "Open a repository in Herdr first" : "Looking at what's open…",
           here ? menu(t, { id: "nt-place", tip: "Start from another branch", label: `${here.name}, ${here.branch}`, boxed: true, anchor: "top_right", open: this.choosing, onOpen: (on) => { this.choosing = on; },
             choices: this.places.map((p) => [p.branch, p.name]), chosen: this.places.indexOf(here), pick: (i) => { this.place = this.places[i]; } }) : div()))
-        .child(row("Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : "It starts now, in a terminal you can watch, and shows you a plan first", agents(this.build)))
-        .child(row("Reviewed by", draft.build.h && draft.build.h === draft.review.h ? "It only reads. The same kind of agent may miss the same things" : "Never the agent that builds it. It only reads", agents(this.review)))
-        .child(row("You're asked twice", "To start its plan, and to approve the finished ticket. In between, only for a new command or something risky", null)))
+        .child(row(review ? "Read by" : "Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : review ? "It reads the change and the code around it, and can't edit anything" : "It starts now, in a terminal you can watch, and shows you a plan first", agents(this.build)))
+        .child(row(review ? "Second look by" : "Reviewed by", draft.build.h && draft.build.h === draft.review.h ? "It only reads. The same kind of agent may miss the same things" : review ? "It tries to prove each finding wrong before you see it" : "Never the agent that builds it. It only reads", agents(this.review)))
+        .child(row(review ? "You're asked once" : "You're asked twice", review ? "To choose what to send. Nothing is posted before that" : "To start its plan, and to approve the finished ticket. In between, only for a new command or something risky", null)))
       .when(Boolean(this.error), (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child(this.error)))
       .child(h_flex().h(DIALOG.button).flex_none().gap(8).items_center().justify_end()
         .child(dialogButton(t, "nt-cancel", "Cancel", false, false, () => this.dialog.dismiss()))

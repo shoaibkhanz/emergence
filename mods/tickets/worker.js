@@ -4,11 +4,12 @@
 import { appHome, exec, hc, home, panes, readTextFile, run, setShared, settings, shared, terminals, writeTextFile } from "herdr";
 import { READY, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
 import { yours } from "./board.js";
+import { aim } from "./aim.js";
 import { STATUS, git, holds } from "./git.js";
 import { parseStatus, parseWorktrees, READ, SAFE } from "./git-read.js";
-import { HARNESS, argvOf, readerOf } from "./harness.js";
-import { agentFor, refuses, toRead, toTry } from "./lib.js";
-import { askOfStep } from "./review.js";
+import { HARNESS, argvOf, readerOf } from "./programs.js";
+import { agentFor, isOver, isReview, refuses, toRead, toTry } from "./lib.js";
+import { askOfPull, askOfStep, askToDoubt } from "./review.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
 const EVERY = 3000; // ms between looks for a note
@@ -137,8 +138,11 @@ async function take(t) {
 const JOBS = {
   check: { suffix: "", script: "run_check.py", next: toTry, input: (t) => ({ cwd: t.place.path }), event: (r) => ({ ...r, type: "tried" }), failed: (why) => ({ got: "untried", why }) },
   review: { suffix: "-review", script: "run_review.py", next: toRead,
-    input: (t, { n }) => { const p = t.parts[n - 1]; return { repo: t.repo, ranges: p.ranges, ask: askOfStep(t, p), argv: readerOf(agentFor(t, "review")) }; },
-    event: ({ on, why, ...r }) => (why ? { type: "unread", n: r.n, head: on, why } : { ...r, type: "reviewed", head: on }), failed: (why) => ({ why }) },
+    input: (t, { n, as }) => {
+      const p = n && t.parts[n - 1], ask = p ? askOfStep(t, p) : as === "read" ? askOfPull(t) : askToDoubt(t);
+      return { repo: t.repo, ranges: (p || t).ranges, ask, argv: readerOf(agentFor(t, p || as === "doubt" ? "review" : "build")) };
+    },
+    event: ({ on, as, why, ...r }) => (why ? { type: "unread", n: r.n, head: on, why } : { ...r, type: r.n ? "reviewed" : as === "read" ? "found" : "judged", head: on }), failed: (why) => ({ why }) },
 };
 
 export class Worker {
@@ -156,7 +160,7 @@ export class Worker {
     if (shared("tickets.yours") !== n) setShared("tickets.yours", n); // on the panel's button (tabs-plus)
     const on = Object.fromEntries(all.filter((t) => t.place && !t.unreadable).map((t) => [t.place.path, t.id])); // for shared/ticket-chip.js
     if (JSON.stringify(shared("tickets.on") ?? {}) !== JSON.stringify(on)) setShared("tickets.on", on);
-    await Promise.all(all.filter((t) => t.place && !t.unreadable && !t.merged && t.stopped == null && !this.busy.has(t.id)).map(async (t) => {
+    await Promise.all(all.filter((t) => !t.unreadable && (t.place || isReview(t)) && !isOver(t) && !this.busy.has(t.id)).map(async (t) => {
       this.busy.add(t.id);
       try { await this.one(t); } catch (e) { console.error(`tickets: ${t.id}:`, e); } finally { this.busy.delete(t.id); }
     }));
@@ -187,7 +191,14 @@ export class Worker {
     return addEvent(id, event({ ...what, ...failed(`It couldn't be started. ${(r.stderr ?? "").trim().split("\n").at(-1)}`.trim()) }));
   }
 
+  // One that reviews: which commits it's about, then what the two agents say. Neither is in a terminal, and nothing is posted.
+  async read(t) {
+    if (t.stage === "review" && !t.head) await addEvent(t.id, await aim(t).catch((e) => ({ type: "unread", why: e.message })));
+    await this.job(t, "review");
+  }
+
   async one(old) {
+    if (isReview(old)) return this.read(old);
     const t = await this.job(await this.job(old, "check"), "review");
     const raw = await noteAt(`${t.place.path}/${READY}`), whole = raw !== null && this.seen[t.id] === raw;
     this.seen = { ...this.seen, [t.id]: raw };

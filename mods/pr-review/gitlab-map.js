@@ -1,4 +1,5 @@
 // GitLab REST (glab api) JSON → the shapes github.js returns, so the panel has one code path. Pure: no herdr import.
+// Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI. Don't edit a copy.
 
 const STATE = { opened: "OPEN", merged: "MERGED", closed: "CLOSED", locked: "CLOSED" };
 // GitLab's list carries no line counts: null, and the panel shows none. From a fork: its source project isn't its target,

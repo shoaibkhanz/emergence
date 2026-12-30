@@ -1,5 +1,6 @@
 // Checks and conflicts on the open PR: what GitHub's checks add up to, what the PR header shows of them, and asking the
-// forge for them. Nothing of Herdr's or GPUI's: github.js uses it too.
+// forge for them. Nothing of Herdr's or GPUI's: github.js uses it too. Source of truth: shared/; copies are made by
+// scripts/sync-shared.sh and checked in CI. Don't edit a copy.
 
 const HEALTH_MS = 30000; // the open PR's checks are asked for at most this often (askHealth)
 // GitHub gives at most 100 to a page, and gh's manual doesn't say whether `pr view` reads the pages after the first.

@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { exec } from "herdr";
-import { HARNESS, effortName } from "./harness.js";
+import { HARNESS, effortName } from "./programs.js";
 import { mark, segments } from "./marks.js";
 import { matching, menu } from "./menu.js";
 

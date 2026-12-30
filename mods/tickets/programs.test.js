@@ -1,6 +1,6 @@
 // What each agent program is started with, and how its own list of models is read.
 import { expect, test } from "bun:test";
-import { HARNESS, argvOf, effortName, pickedWords } from "./harness.js";
+import { HARNESS, argvOf, effortName, pickedWords } from "./programs.js";
 
 const place = { common: "/r/.git", own: "/r/.git/worktrees/x", branch: "ticket/t1-x" }, picks = (h) => argvOf({ h, model: "m/x", effort: "xhigh" }, place).slice(argvOf({ h }, place).length);
 test("what you picked is given to each program its own way; what you didn't isn't mentioned", () => {

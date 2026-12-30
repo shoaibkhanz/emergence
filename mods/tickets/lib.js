@@ -4,6 +4,8 @@
 // A ticket goes through Spec, Plan, Build, Verify, Review, Approve and Merge. Its steps go Build, Verify, Review (and
 // Approve, when it's risky) on their own while the ticket is in Build.
 
+import * as reviewing from "./reviewing.js";
+
 export const ROUNDS = 3; // a step that is still wrong after this many comes to the person
 const GOT = ["passed", "failed", "untried"];
 const maybe = (s) => s == null || text(s);
@@ -12,6 +14,9 @@ const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // A check is settled once it was tried on the commit it's about. One with no command, or whose command you refused, can't
 // be tried: it stays "not checked" and holds nothing up.
+export const isReview = (t) => t.kind === "review";
+/** Nothing more happens on it. */
+export const isOver = (t) => Boolean(t.merged || t.ended) || t.stopped != null;
 const settled = (t, x) => (c) => !c.cmd || t.no.includes(c.cmd) || Boolean(c.got && c.on === x.head);
 export const failures = (x) => x.want.filter((c) => c.got === "failed" && c.on === x.head).length;
 const isNew = (t, cmd) => Boolean(cmd) && !t.okd.includes(cmd) && !t.no.includes(cmd);
@@ -27,8 +32,12 @@ function stageOf(t) {
   return failures(t) ? "build" : "approve"; // failed as a whole: it needs a step that fixes it
 }
 
-/** The next step a reviewer should read: { n, on }, or null. */
-export const toRead = (t) => { const p = t.parts.find((p) => p.stage === "review"); return p ? { n: p.n, on: p.head } : null; };
+/** What an agent should read next: { n (a step, or null: the ticket's own change), on, as: "read" | "doubt" (what another one found) }, or null. */
+export function toRead(t) {
+  if (isReview(t)) return t.head && ["review", "verify"].includes(t.stage) ? { n: null, on: t.head, as: t.stage === "review" ? "read" : "doubt" } : null;
+  const p = t.parts.find((p) => p.stage === "review");
+  return p ? { n: p.n, on: p.head, as: "read" } : null;
+}
 
 /** The next check to run, of those whose command you approved: { n (null: the whole ticket), cmd, on }, or null. */
 export function toTry(t) {
@@ -72,7 +81,7 @@ export const agentFor = (t, part) => ({ h: t[PARTS[part]], model: t.how[part]?.m
 const samePlan = (t, e) => (e.plan === t.hold ? null : "The plan has changed since you read it.");
 
 const RULES = {
-  created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev"].every((k) => text(e[k])) && maybe(e.from) && maybe(e.branch) && !badHow(e.how) ? null : "This isn't a whole ticket."),
+  created: (t, e) => (t ? "This ticket exists already." : ["id", "title", "repo", "asked", "h", "rev"].every((k) => text(e[k])) && maybe(e.from) && maybe(e.branch) && maybe(e.pull) && [undefined, "review"].includes(e.kind) && !badHow(e.how) ? null : "This isn't a whole ticket."),
   // Emergence made its worktree and started an agent there; again, when that one stopped.
   opened: (t, e) => (!["path", "branch", "base"].every((k) => text(e[k])) || !e.path.startsWith("/") ? "That isn't a worktree." : t.place && ["path", "branch", "base"].some((k) => t.place[k] !== e[k]) ? "It has a worktree already." : null),
   spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) || !maybe(e.title) ? "The spec has to say what is wanted." : e.title != null && badName(e.title) ? `The title ${NAME}` : e.read != null && (!text(e.read) || badName(e.read, READ_MAX)) ? "`read` has to be the linked ticket's title, on one line." : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
@@ -110,11 +119,12 @@ const RULES = {
 
 /** Why `e` can't happen to this ticket now, in words, or null when it can. */
 export function refuses(t, e) {
-  const rule = Object.hasOwn(RULES, e?.type) ? RULES[e.type] : null;
+  const rules = t && isReview(t) ? reviewing.RULES : RULES, rule = Object.hasOwn(rules, e?.type) ? rules[e.type] : null;
   if (!rule) return "That isn't something that happens to a ticket.";
   if (!t && e.type !== "created") return "There's no such ticket.";
   if (t?.stopped != null) return "The ticket was stopped.";
   if (t?.merged) return "The ticket is merged.";
+  if (t?.ended) return "The review is finished.";
   return rule(t, e, t?.parts.find((p) => p.n === e.n));
 }
 
@@ -185,14 +195,15 @@ function settle(t, at) {
   return { ...next, stage, since: stage === t.stage ? t.since : at, waiting: next.started ? [...new Set(open.flatMap((x) => newIn(next, x)))] : [] };
 }
 
-const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, start: e.from ?? null /* the branch it starts from, and goes into */, branch: e.branch ?? null, how: e.how ?? {}, asked: e.asked, h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
-  want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, stopped: null, ...right });
+const born = (e) => ({ id: e.id, kind: e.kind ?? "build", at: e.at, title: e.title, repo: e.repo, start: e.from ?? null /* the branch it starts from, and goes into */, branch: e.branch ?? null, how: e.how ?? {}, asked: e.asked, h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
+  want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, ended: null, stopped: null, ...right, ...(e.kind === "review" ? reviewing.born(e) : {}) });
 
 /** A ticket after one more event. The caller asks refuses() first: what can't happen is kept in `odd` and changes nothing. */
 export function after(t, e) {
   const events = [...(t?.events ?? []), e];
   if (refuses(t, e)) return { ...t, events, odd: [...t.odd, e] };
-  return { ...settle(e.type === "created" ? born(e) : HAPPENS[e.type](t, e), e.at), events };
+  if (e.type === "created") return { ...(e.kind === "review" ? born(e) : settle(born(e), e.at)), events };
+  return { ...(isReview(t) ? reviewing.HAPPENS[e.type](t, e) : settle(HAPPENS[e.type](t, e), e.at)), events };
 }
 
 /** The ticket its events make. Throws when they don't start with one being created. */

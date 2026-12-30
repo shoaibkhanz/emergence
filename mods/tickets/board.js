@@ -1,12 +1,16 @@
 // What the board shows of the tickets (lib.js): its columns, what each card and each ticket's line says, and what needs you.
-import { failures, ROUNDS, unproven } from "./lib.js";
+import { failures, isOver, isReview, ROUNDS, unproven } from "./lib.js";
+import { standingFinds, TAGS } from "./reviewing.js";
 
 export const SEVEN = [["spec", "Spec"], ["plan", "Plan"], ["build", "Build"], ["verify", "Verify"], ["review", "Review"], ["approve", "Approve"], ["merge", "Merge"]];
-export const NAME = Object.fromEntries(SEVEN);
+// One that reviews goes the other way round, and ends with your verdict. A pull request's author may have fixes to make.
+const REVIEWING = [["review", "Review"], ["verify", "Verify"], ["approve", "Approve"]], FIXES = ["fixes", "Fixes"];
+export const stagesOf = (t) => (!isReview(t) ? SEVEN : t.pull ? [...REVIEWING, FIXES] : REVIEWING);
+export const NAME = Object.fromEntries([...SEVEN, FIXES]);
 // The columns tickets move through. One in Spec or Plan hasn't changed anything yet; one you approved waits for its merge.
 export const COLUMNS = [["todo", "To do"], ["build", "Build"], ["verify", "Verify"], ["approve", "Approve"], ["done", "Done"]];
-const COLUMN = { spec: "todo", plan: "todo", merge: "approve" };
-const columnOf = (t) => (t.merged || t.stopped != null ? "done" : COLUMN[t.stage] ?? t.stage);
+const COLUMN = { spec: "todo", plan: "todo", merge: "approve", review: "verify", fixes: "approve" };
+const columnOf = (t) => (isOver(t) ? "done" : COLUMN[t.stage] ?? t.stage);
 const DAY = 86_400_000, KIDS = 4; // how long a merged ticket stays with the active ones; the sub-agents a card shows
 
 export const ago = (at, now) => { const m = Math.floor((now - at) / 60000); return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
@@ -47,7 +51,7 @@ export function stepSays(t, p, now) {
 
 /** What a ticket's line says in red: what it waits for you with, each with since when. */
 export function redOf(t, now) {
-  if (t.stopped != null) return [];
+  if (isOver(t)) return [];
   const mine = t.parts.filter((p) => p.stage === "approve"), asking = t.parts.filter((p) => asks(t, p));
   const whole = t.stage === "approve" ? [t] : [], bad = [...whole, ...mine].filter(failures), rest = [...[...whole, ...mine].filter((x) => !failures(x)), ...asking];
   const since = (xs) => ago(Math.min(...xs.map((x) => x.since)), now);
@@ -55,26 +59,31 @@ export function redOf(t, now) {
     rest.length && `Needs you ${since(rest)}`].filter(Boolean);
 }
 /** How many things on a ticket stand still until you do something. */
-export const yours = (t) => (t.unreadable || t.merged || t.stopped != null ? 0
+export const yours = (t) => (t.unreadable || isOver(t) ? 0
   : Number(t.hold != null || t.stage === "approve") + t.parts.filter((p) => p.stage === "approve" || asks(t, p)).length);
 
-/** Where a ticket is in the seven stages: { i, name }; i past the last once it's merged. */
-export const track = (t) => (t.merged ? { i: SEVEN.length, name: "Merged" } : { i: SEVEN.findIndex(([s]) => s === t.stage), name: t.stage === "verify" ? verifying(t) : `${NAME[t.stage]}${t.stage === "build" ? roundOf(t) : ""}` });
+/** Where a ticket is in its stages: { i, name }; i past the last once it's merged or finished. */
+export const track = (t) => (t.merged || t.ended ? { i: stagesOf(t).length, name: t.merged ? "Merged" : "Done" } : { i: stagesOf(t).findIndex(([s]) => s === t.stage), name: t.stage === "verify" && !isReview(t) ? verifying(t) : `${NAME[t.stage]}${t.stage === "build" ? roundOf(t) : ""}` });
 
 // Down to its name and how far it is: as you left it, else once nothing is being done on it.
-export const folded = (t, folds) => folds[t.id] ?? (Boolean(t.merged) || t.stage === "approve" || t.stage === "merge" || t.stopped != null);
-/** Active: still going, or merged today. All has the rest too. */
-export const isOpen = (t, now) => t.stopped == null && (!t.merged || now - t.merged.at < DAY);
+export const folded = (t, folds) => folds[t.id] ?? (isOver(t) || t.stage === "approve" || t.stage === "merge");
+/** Active: still going, or finished today. All has the rest too. */
+export const isOpen = (t, now) => t.stopped == null && (!isOver(t) || now - (t.merged ?? t.ended).at < DAY);
 
 /** The tickets of each column, the ones that need you first, then as they came. */
 export const columns = (tickets) => COLUMNS.map(([id, label]) => ({ id, label, tickets: tickets.filter((t) => !t.unreadable && columnOf(t) === id).toSorted((a, b) => Number(yours(b) > 0) - Number(yours(a) > 0)) }));
 /** What the arrows walk, in drawn order: the tickets ("T1"), and under the one whose page is open its steps ("T1.2"). */
 export const stops = (tickets, open) => columns(tickets).flatMap((c) => c.tickets.flatMap((t) => [t.id, ...(t.id === open ? t.parts.map((p) => `${t.id}.${p.n}`) : [])]));
 
+/** "2 major, 1 minor": what stands of what a review found. */
+export const tally = (finds) => TAGS.map((tag) => [finds.filter((f) => f.tag === tag).length, tag.toLowerCase()]).filter(([n]) => n).map(([n, tag]) => `${n} ${tag}`).join(", ");
+const reviewSays = (t) => t.ended?.says ?? { review: `Reading ${t.ranges.length ? "the change" : "the code"}${roundOf(t)}`, verify: `Checking ${many(t.finds.length, "finding")}`, approve: t.from ? "No answer yet" : tally(standingFinds(t)) || "Nothing to fix", fixes: `Waiting for ${t.by ?? "its author"}` }[t.stage];
+
 /** How far a ticket is, in words on its card; null where there's nothing to count yet or the red says it. */
 export function cardSays(t) {
   if (t.stopped != null) return "Stopped";
   if (t.merged) return "Merged";
+  if (isReview(t)) return reviewSays(t);
   if (t.stage === "merge") return "Approved, not merged";
   if (t.stage === "verify") return verifying(t);
   return t.stage === "build" ? `${t.parts.filter((p) => p.stage === "done").length} of ${t.parts.length} done` : null;

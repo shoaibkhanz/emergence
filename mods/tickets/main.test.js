@@ -318,3 +318,23 @@ test("what's picked for each agent is saved with the ticket and said on its page
   expect([view.form.build.get(), view.form.review.get()].map((w) => [w.model, w.effort])).toEqual([[null, null], [null, null]]);
   stand.herdr.props = () => ({ panel: true }); const seen = await board(); seen.pick("T1", cx); expect(draw(seen)).toEqual(expect.arrayContaining(["Builder", "Claude Code, opus, high effort", "Reviewer", "pi"]));
 });
+
+test("a ticket that reviews: its page has what was found, what was left out, and nothing about a plan", async () => {
+  const review = [{ type: "created", id: "T3", kind: "review", title: "Round tax once", repo: "/w/api", from: "main", asked: "https://github.com/a/api/pull/4 for https://linear.app/a/issue/AB-1", h: "claude", rev: "pi", pull: "https://github.com/a/api/pull/4" },
+    { type: "aimed", head: "h1", base: "b1", by: "sam", ci: "failed" }, { type: "found", head: "h1", about: "It rounds the basket.", problems: [{ what: "Rounds twice", at: "a.js:3", tag: "Major" }, { what: "A name" }], says: [{ what: "One rounding", ok: false }], read: "Both files" },
+    { type: "judged", head: "h1", answers: [{ n: 1, agree: true, why: "Seen in b.js" }, { n: 2, agree: false, why: "It is the usual one" }] }];
+  files = { T3: review }; const view = await board(); view.pick("T3", cx); await settle(); const said = draw(view);
+  for (const words of ["Fixes", "It rounds the basket.", "Rounds twice", "Major", "a.js:3", "pi agrees. Seen in b.js", "Left out, because pi doesn't agree", "One rounding", "CI failed on this commit.", "Linear AB-1 can't be opened by an agent that only reads. It goes by what's written here.", "Read it again", "Pull request 4 in Git", "Close it"]) expect(said).toContain(words);
+  for (const words of ["Plan", "Merge", "Steps", "Terminal"]) expect(said).not.toContain(words);
+  expect(view.chosen(view.tickets[0]).map((f) => f.what)).toEqual(["Rounds twice"]);
+  view.setPicks(view.tickets[0], () => ({ words: { 1: "It rounds two times" } })); expect(draw(view)).toContain("It rounds two times"); view.setPicks(view.tickets[0], () => ({ off: [1] })); expect(view.chosen(view.tickets[0])).toEqual([]);
+});
+test("what you chose of a review becomes a ticket that builds", async () => {
+  files = { T3: [{ type: "created", id: "T3", kind: "review", title: "Look", repo: "/w/api", from: "main", asked: "x", h: "claude", rev: "pi" }, { type: "aimed", head: "h1" }, { type: "found", head: "h1", problems: [{ what: "Rounds twice. Badly", at: "a.js:3" }] }, { type: "judged", head: "h1", answers: [{ n: 1, agree: true }] }] };
+  const view = await board(), x = view.tickets[0]; await view.makeFix(x, view.chosen(x)).catch(() => null); // its agent can't start here
+  expect(files.T4[0]).toMatchObject({ title: "Rounds twice.", from: "main", h: "claude", rev: "pi", asked: "Fix what a review (T3) found:\n\n- a.js:3: Rounds twice. Badly" }); expect(files.T4[0].kind).toBe(undefined); expect(files.T3.at(-1)).toMatchObject({ type: "became", id: "T4" });
+});
+test("New ticket makes one that reviews, and asks nothing about a branch", async () => {
+  stand.herdr.props = () => ({}); const view = await board(), form = view.form; view.render(cx); form.text.set_value("Is the cart safe?"); draw(view);
+  const kinds = stand.said; expect(kinds).toContain("Build something"); expect(kinds).toContain("Done when");
+});

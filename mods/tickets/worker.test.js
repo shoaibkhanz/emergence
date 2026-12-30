@@ -314,3 +314,13 @@ test("it starts from the branch you chose, whatever the repository's own folder 
   const main = sh(repo, "git", "rev-parse", "main"); git(repo, "checkout", "-q", "-b", "elsewhere"); git(repo, "commit", "-q", "--allow-empty", "-m", "not this");
   await startAgent(await make()); expect((await now()).place.base).toBe(main);
 });
+test("a ticket that reviews: read by one agent, doubted by the other, then yours; no worktree, no terminal", async () => {
+  git(repo, "checkout", "-q", "-b", "feat/x"); writeFileSync(join(repo, "a.js"), "1\n"); git(repo, "add", "."); git(repo, "commit", "-q", "-m", "x");
+  writeFileSync(join(root, "answer"), '{"problems": [{"what": "Off by one", "at": "a.js:1", "tag": "Major"}], "about": "Adds a.js", "answers": [{"n": 1, "agree": false, "why": "It is meant to be 1"}]}');
+  await createTicket({ title: "Look at x", repo, from: "feat/x", asked: "Is it right?", h: "pi", rev: "omp", kind: "review" }); const w = worker(), t = await checked(w, (x) => x.stage === "approve");
+  expect(t).toMatchObject({ about: "Adds a.js", finds: [{ what: "Off by one", how: "no", because: "It is meant to be 1" }], place: null, odd: [] }); expect(ran).toEqual([]); expect(sent).toEqual([]);
+  expect(readFileSync(join(root, "agents"), "utf8").split("\n").map((l) => l.split(" ")[0])).toEqual(["pi", "omp", ""]); expect(readFileSync(join(root, "asked.md"), "utf8")).toContain("1. (Major) a.js:1: Off by one");
+});
+test("a review that can't begin comes to you, saying why", async () => {
+  await createTicket({ title: "x", repo, from: "gone", asked: "x", h: "pi", rev: "omp", kind: "review" }); const t = await looks(worker(), 1); expect([t.stage, t.from]).toEqual(["approve", "review"]); expect(t.why).toBeTruthy();
+});

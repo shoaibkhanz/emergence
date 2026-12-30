@@ -4,11 +4,11 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
 import { focused, run, setShared, shared, spaces } from "herdr";
-import { SEVEN, many, stepSays, track } from "./board.js";
+import { many, stagesOf, stepSays, track } from "./board.js";
 import { inWords, noteWords } from "./comments.js";
 import { linkIn } from "./link.js";
-import { agentFor } from "./lib.js";
-import { nameOf, pickedWords } from "./harness.js";
+import { agentFor, isOver, isReview } from "./lib.js";
+import { nameOf, pickedWords } from "./programs.js";
 import { folderName, stageInk } from "./marks.js";
 import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
@@ -18,15 +18,15 @@ import { checkRow, decision, history, partGate, short, ticketGate, waitsFor } fr
 const READ_W = 820; // px a page's lines are at most, however wide it is
 const MONO = "Geist Mono";
 
-const section = (t, title, ...rows) => v_flex().gap(8).child(div().text_size(13).font_semibold().child(title)).children(rows.filter(Boolean));
+export const section = (t, title, ...rows) => v_flex().gap(8).child(div().text_size(13).font_semibold().child(title)).children(rows.filter(Boolean));
 // Geist Mono joins symbols into one shape ("--", "!=="), which hides what they are. A command is drawn a word at a
 // time with its symbols apart, and each space as wide as it is: what you read is exactly what runs.
 const CHAR = 7.2; // px, one character at 12 px
 const command = (t, cmd) => h_flex().flex_wrap().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted)
   .children(cmd.split(/(?<= )(?! )/).map((word) => h_flex().flex_wrap().max_w_full().pr((word.length - word.trimEnd().length) * CHAR).children(word.trimEnd().split(/(?<=[^\w])(?=[^\w])/).map((s) => div().child(s)))));
-const code = (t, text) => div().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted).child(text);
+export const code = (t, text) => div().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted).child(text);
 // line(el, i): what each line of the value is drawn in.
-const fact = (t, name, value, line = (el) => el) => h_flex().gap(12).items_start().child(div().w(76).flex_none().text_color(t.muted).child(name))
+export const fact = (t, name, value, line = (el) => el) => h_flex().gap(12).items_start().child(div().w(76).flex_none().text_color(t.muted).child(name))
   .child(v_flex().flex_1().min_w(0).gap(4).children([value].flat().map((words, i) => line(div().child(words), i))));
 
 export const details = {
@@ -69,9 +69,9 @@ export const details = {
           .child(div().text_size(12).text_color(t.muted).child(p ? `Step ${p.n} of ${x.title}${p.by > 0 ? `. Found by step ${p.by} while it worked` : ""}` : `${x.id} in ${folderName(x.repo)}`)))
         .child(this.button(t, "tk-fill", "", `mods/pr-review/chevrons-${all ? "right" : "left"}.svg`, all ? "Beside the board (E)" : "The whole panel (E)", () => this.page.fill()))
         .child(this.button(t, "tk-close", "", "mods/pr-review/x.svg", "Close (Esc)", () => { this.open = false; this.back = null; })))
-      .when(!p && !x.merged && x.stopped == null, (el) => el.child(this.tools(t, x)))
+      .when(!p && !isOver(x), (el) => el.child(this.tools(t, x)))
       .when(!p, (el) => el.child(this.stages(t, x)))
-      .child(v_flex().id(`tk-read-${x.id}.${p?.n ?? ""}`).flex_1().min_h(0).px(16).pt(6).pb(20).overflow_y_scrollbar().child(v_flex().w_full().max_w(READ_W).gap(20).children((p ? this.partBody(t, x, p) : this.ticketBody(t, x)).filter(Boolean))))
+      .child(v_flex().id(`tk-read-${x.id}.${p?.n ?? ""}`).flex_1().min_h(0).px(16).pt(6).pb(20).overflow_y_scrollbar().child(v_flex().w_full().max_w(READ_W).gap(20).children((p ? this.partBody(t, x, p) : isReview(x) ? this.reviewBody(t, x) : this.ticketBody(t, x)).filter(Boolean))))
       .children([this.foot(t, x, p)].filter(Boolean)).map((el) => this.page.place(t, el));
   },
 
@@ -112,10 +112,10 @@ export const details = {
 
   // The seven stages, each named, in its colour once it's reached.
   stages(t, x) {
-    const { i } = track(x);
-    return h_flex().flex_none().max_w(READ_W).px(16).pb(10).justify_between().children(SEVEN.map(([, label], k) => v_flex().gap(6)
-      .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : el.bg(stageInk(t, SEVEN[k][0])))))
-      .child(div().text_size(12).text_color(k === i ? stageInk(t, SEVEN[k][0]) : k > i ? t.dim : t.muted).when(k === i, (el) => el.font_medium()).child(label))));
+    const { i } = track(x), all = stagesOf(x), wide = all.length > 4;
+    return h_flex().flex_none().max_w(READ_W).px(16).pb(10).map((el) => (wide ? el.justify_between() : el.gap(40))).children(all.map(([, label], k) => v_flex().gap(6)
+      .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : el.bg(stageInk(t, all[k][0])))))
+      .child(div().text_size(12).text_color(k === i ? stageInk(t, all[k][0]) : k > i ? t.dim : t.muted).when(k === i, (el) => el.font_medium()).child(label))));
   },
 
   gate(t, [name, says]) { return v_flex().child(div().font_semibold().child(name)).child(div().text_color(t.muted).child(says)); },
@@ -200,6 +200,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   // Your decision stays at the foot. Where something failed, sending it back is the one that stands out.
   foot(t, x, p) {
     const d = decision(x, p), says = this.trouble && div().text_size(12).text_color(t.blocked).child(this.trouble);
+    if (isReview(x)) return this.reviewFoot(t, x, says);
     const merge = !p && !this.back && this.approvedFoot(t, x, says);
     if (merge) return merge;
     if (!d) return says ? div().flex_none().p(12).child(says) : null;

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
-import { argvOf } from "./harness.js";
+import { argvOf } from "./programs.js";
 import { after, refuses, replay } from "./lib.js";
 
 const T = "bun test", APP = "sh app.sh";
