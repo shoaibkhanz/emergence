@@ -48,7 +48,7 @@ export const GROUPS = [
   ["Tickets", [
     [{ keys: "N · A · C · F" }, "New ticket · active or all · collapse or expand every card · full screen", ["New", "All", "Collapse", "Full"]],
     [{ keys: "← →" }, "On a ticket: hide · show what's being done on it", ["Fold", "Unfold"]],
-    [{ keys: "↵ · E · ⌘↵" }, "Open or close the one you're on · give its page the whole panel · send back what you wrote", ["Open", "Whole panel", "Send"]],
+    [{ keys: "↵ · E · ⌘↵" }, "Open or close the one you're on · give its page the whole panel · keep a comment, or send what you wrote", ["Open", "Whole panel", "Send"]],
   ]],
   ["Jump and worktrees", [
     [{ action: "mod.open:jump" }, "Jump: every session and worktree; s: sessions only, c: the repo's commits, d: drawings", "Jump"],

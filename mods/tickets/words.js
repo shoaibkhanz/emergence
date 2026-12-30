@@ -30,7 +30,7 @@ export function ticketGate(t) {
   const h = who(t.h), done = t.parts.filter((p) => p.stage === "done").length, asks = t.parts.filter((p) => waitsFor(t, p)).map((p) => p.n);
   if (t.stopped != null) return ["Stopped", "Nothing more happens on it. Its branch stays."];
   if (t.merged) return ["Merged", `It's in as ${short(t.merged.commit)}.`];
-  if (t.hold != null) return ["Plan ready", "Nothing has started. Read the spec and the plan, and change either in your own words. Only the commands listed here are run."];
+  if (t.hold != null) return ["Plan ready", "Nothing has started. Press any line of the spec or the plan to comment on it. Only the commands listed here are run."];
   const [name, says] = { spec: ["Spec", `${h} writes down what is wanted, and asks you only if something isn't clear.`], plan: ["Plan", `${h} splits the work into steps. Nothing starts until you press Start.`],
     build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a step that fixes it, then every check runs again.` : `${done} of ${t.parts.length} steps are done. After the last one, the whole ticket is checked, and then it comes to you.`],
     verify: ["Verify", "Every step is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],

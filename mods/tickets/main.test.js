@@ -237,3 +237,38 @@ test("a ticket's page is beside the board, or all of the panel with E, and the f
   const full = await board(1800); expect([full.on, full.open]).toEqual(["T1", true]);
   press(full, "e"); expect(draw(full)).toContain("Search");
 });
+
+test("you comment on lines of a plan, and send them together", async () => {
+  const view = await board(), click = async (id, e = {}) => { draw(view); stand.clicks[id](e, cx); await settle(); await settle(); }, write = (text) => boxes[1].set_value(text);
+  view.pick("T1", cx);
+  await click("tk-line-1"); expect(draw(view)).toContain("Save ⌘↵");
+  write("Per hour."); press(view, "n"); expect(opened).toEqual([]); // typed into the box, not a command
+  expect(draw(view)).toEqual(expect.arrayContaining(["Send 1 comment", "Start without it"])); // even one you're still writing is never dropped unsaid
+  press(view, "cmd-enter"); expect(draw(view)).toContain("Per hour."); expect(draw(view)).not.toContain("Save ⌘↵");
+  await click("tk-line-what"); write("Say who."); await click("tk-line-2"); // another line: what you wrote stays
+  press(view, "escape"); expect(view.open).toBe(true); // the box, not the page
+  expect(draw(view)).toEqual(expect.arrayContaining(["Per hour.", "Say who.", "Send 2 comments", "Start without them"]));
+  const other = await board(); other.pick("T1", cx); expect(draw(other)).toContain("Send 2 comments"); // the full window has them too
+  await click("tk-line-what"); expect(boxes[1].value()).toBe("Say who."); await click("tk-note-drop"); expect(draw(view)).toContain("Send 1 comment");
+  await click("tk-send-notes");
+  expect(files.T1.at(-1)).toMatchObject({ type: "back", n: null, text: 'On step 1, "Count":\nPer hour.' });
+  expect([view.tickets.find((t) => t.id === "T1").stage, draw(view).some((s) => s.startsWith("Send "))]).toEqual(["spec", false]);
+});
+
+test("comments go with what you write about all of it; ones on a plan that has changed aren't on the new one", async () => {
+  const view = await board(), click = async (id) => { draw(view); stand.clicks[id]({}, cx); await settle(); await settle(); };
+  view.pick("T1", cx); await click("tk-line-1"); boxes[1].set_value("Per hour.");
+  await click("tk-no"); expect(draw(view)).toContain("Your comment goes with it."); boxes[0].type("Smaller."); 
+  const was = files; await click("tk-send"); expect(files.T1.at(-1).text).toBe('On step 1, "Count":\nPer hour.\n\nSmaller.');
+  files = was; await view.load(cx); await click("tk-line-1"); boxes[1].set_value("Per day.");
+  files = { ...was, T1: [...was.T1, { type: "back", n: null, plan: 2, text: "x" }, { type: "spec", what: "w" }, { type: "plan", want: was.T1[2].want, parts: was.T1[2].parts }] };
+  await view.load(cx); expect(view.tickets.find((t) => t.id === "T1").hold).toBe(5);
+  const said = draw(view); expect(said).toContain("The plan changed while you were writing, so your comment wasn't sent."); expect(said).toContain("Start"); expect(said.some((s) => s.startsWith("Send "))).toBe(false);
+  press(view, "f"); expect(opened.length).toBe(1); // the keys are the board's again
+});
+
+test("a plan you've started has no lines to comment on", async () => {
+  files = { ...files, T1: [...T1, { type: "started", plan: 2 }] };
+  const view = await board(); view.pick("T1", cx); stand.clicks = {}; draw(view);
+  expect(Object.keys(stand.clicks).filter((id) => id.startsWith("tk-line"))).toEqual([]);
+});

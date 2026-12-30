@@ -9,6 +9,7 @@ import { holdKeyboard } from "./dialog.js";
 import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
 import { COLUMNS, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
+import { comments } from "./comments.js";
 import { details } from "./details.js";
 import { readKids } from "./kids.js";
 import { folderName, HARNESS, mark, segments } from "./marks.js";
@@ -42,6 +43,9 @@ export default class Tickets extends View {
     this.words = TextareaState.new({ placeholder: "Say it in your own words", rows: 2 });
     this.words.on("change", (_e, cx) => cx.notify());
     this.words.on("submit", (e, cx) => { if (e.secondary) this.sendBack(cx); });
+    this.noting = null; // the line of a plan you're commenting on: { id, plan, line } (comments.js)
+    this.note = TextareaState.new({ placeholder: "What should change here", rows: 2 });
+    this.note.on("change", (_e, cx) => cx.notify());
     this.trouble = null; // why the last decision wasn't kept
     this.deciding = false;
     this.all = false;
@@ -89,7 +93,7 @@ export default class Tickets extends View {
   create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 600 }, { width: 0.92, height: 0.9 }) }); }
 
   // The whole of Herdr's window, or back to the panel.
-  resize() { if (this.full) this.dialog.dismiss(); else openOverlay({ mod: "tickets", kind: "window", key: "tickets-full", props: { full: true, on: this.open ? this.on : null }, ...fitWindow({ width: Infinity, height: Infinity }, { width: 0.97, height: 0.95 }) }); }
+  resize() { this.keepNote(); if (this.full) this.dialog.dismiss(); else openOverlay({ mod: "tickets", kind: "window", key: "tickets-full", props: { full: true, on: this.open ? this.on : null }, ...fitWindow({ width: Infinity, height: Infinity }, { width: 0.97, height: 0.95 }) }); }
 
   list() { return (this.tickets ?? []).filter((t) => (this.all || isOpen(t, Date.now())) && (!this.repo || t.repo === this.repo)); }
   keep() { localStorage.setItem("folds", JSON.stringify(this.folds)); localStorage.setItem("more", JSON.stringify(this.more)); }
@@ -106,6 +110,11 @@ export default class Tickets extends View {
     const k = e.keystroke;
     if (this.back) { // the letters are the text box's
       if (k === "escape") this.stopWriting(); else if (k === "cmd-enter") this.sendBack(cx); else return;
+      cx.stop_propagation();
+      return cx.notify();
+    }
+    if (this.writingNote()) {
+      if (k === "escape") this.stopNote(); else if (k === "cmd-enter") { this.keepNote(); this.handle.focus(); } else return;
       cx.stop_propagation();
       return cx.notify();
     }
@@ -259,4 +268,4 @@ export default class Tickets extends View {
 
   async close() { this.form?.closed(); this.dialog?.closed(); }
 }
-Object.assign(Tickets.prototype, details);
+Object.assign(Tickets.prototype, details, comments);

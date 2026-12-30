@@ -5,6 +5,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
 import { focused, run, setShared, shared, spaces } from "herdr";
 import { SEVEN, many, stepSays, track } from "./board.js";
+import { inWords, noteWords } from "./comments.js";
 import { folderName, HARNESS } from "./marks.js";
 import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
@@ -21,8 +22,9 @@ const CHAR = 7.2; // px, one character at 12 px
 const command = (t, cmd) => h_flex().flex_wrap().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted)
   .children(cmd.split(/(?<= )(?! )/).map((word) => h_flex().max_w_full().pr((word.length - word.trimEnd().length) * CHAR).children(word.trimEnd().split(/(?<=-)(?=-)/).map((s) => div().child(s)))));
 const code = (t, text) => div().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted).child(text);
-const fact = (t, name, value) => h_flex().gap(12).items_start().child(div().w(76).flex_none().text_color(t.muted).child(name))
-  .child(v_flex().flex_1().min_w(0).gap(4).children([value].flat().map((line) => div().child(line))));
+// line(el, i): what each line of the value is drawn in.
+const fact = (t, name, value, line = (el) => el) => h_flex().gap(12).items_start().child(div().w(76).flex_none().text_color(t.muted).child(name))
+  .child(v_flex().flex_1().min_w(0).gap(4).children([value].flat().map((words, i) => line(div().child(words), i))));
 
 export const details = {
   // The open one, or the one you're writing about: { t, p (null: the ticket itself) }, or null.
@@ -33,7 +35,13 @@ export const details = {
   },
 
   // What you decided. The store asks again whether it can happen, as the ticket may have moved on since this was drawn.
-  decide(id, event, cx) { return this.doing(async () => { await addEvent(id, event); if (this.back) { this.words.set_value(""); this.stopWriting(); } }, cx); },
+  decide(id, event, cx) { return this.doing(async () => { await addEvent(id, event); this.decided(id, event); if (this.back) { this.words.set_value(""); this.stopWriting(); } }, cx); },
+  // Comments you sent are the agent's now; ones a start left out aren't about anything any more.
+  decided(id, event) {
+    if (event.n != null || !["back", "started"].includes(event.type)) return;
+    if (this.noting?.id === id) this.stopNote();
+    this.saveNotes({ id }, {});
+  },
   // In a task of its own: a press's cx ends with the press, at the first wait.
   doing(f, cx) {
     if (this.deciding) return;
@@ -147,13 +155,13 @@ export const details = {
   },
 
   ticketBody(t, x) {
-    const own = x.want.map((c) => c.what), kids = this.kids[x.id] ?? [];
-    const spec = section(t, "Spec", x.spec && fact(t, "What", x.spec.what), own.length > 0 && fact(t, "Done when", own), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked));
-    const planned = (c) => v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
-      .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”."));
+    const own = x.want.map((c) => c.what), kids = this.kids[x.id] ?? [], on = (key) => (el, i) => this.line(t, x, key === "what" ? key : `${key}.${i}`, el); // comments.js
+    const spec = section(t, "Spec", x.spec && fact(t, "What", x.spec.what, on("what")), own.length > 0 && fact(t, "Done when", own, on("done")), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out, on("out")), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked));
+    const planned = (key) => (c, i) => on(key)(v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
+      .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”.")), i);
     const plan = x.hold != null && section(t, "Plan", ...x.parts.map((p) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n)))
-      .child(v_flex().flex_1().min_w(0).gap(8).child(v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(p.asked)).when(Boolean(p.risk), (el) => el.child(div().text_size(12).text_color(t.accent).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`)))).children(p.want.map(planned)))),
-      div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned));
+      .child(v_flex().flex_1().min_w(0).gap(8).child(this.line(t, x, String(p.n), v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(p.asked)).when(Boolean(p.risk), (el) => el.child(div().text_size(12).text_color(t.accent).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`))))).children(p.want.map(planned(p.n))))),
+      div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned("want")));
     const steps = x.started && section(t, "Steps", v_flex().children(x.parts.map((p) => this.step(t, x, p))));
     const working = kids.filter((k) => k.running).length;
     const started = kids.length > 0 && section(t, "Sub-agents", div().text_size(12).text_color(t.muted).child(`${HARNESS[x.h]?.name ?? "Its agent"} started ${many(kids.length, "sub-agent")}. ${working ? `${working} still working.` : "All finished."}`), this.kidsList(t, x, kids));
@@ -178,17 +186,24 @@ export const details = {
     if (!d) return says ? div().flex_none().p(12).child(says) : null;
     const press = (...of) => this.press(t, ...of);
     const box = v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).when(Boolean(says), (el) => el.child(says));
-    if (this.back) return box.child(div().text_size(12).text_color(t.muted).child(d.ask))
-      .child(div().px(10).py(6).rounded(8).bg(t.background).border_1().border_color(t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.words.focus(); }).child(Textarea.new(this.words).id("tk-words").h(56).w_full().text_size(13)))
+    const n = p ? 0 : Object.keys(this.notes(x)).length, words = noteWords(n);
+    if (this.back) return box.child(div().text_size(12).text_color(t.muted).child(d.ask)).when(n > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(words.along)))
+      .child(this.textBox(t, "tk-words", this.words))
       .child(h_flex().gap(8).child(press("tk-send", "Send ⌘↵", true, (cx) => this.sendBack(cx))).child(press("tk-keep", "Cancel", false, () => this.stopWriting())));
-    const yes = d.yes && press("tk-yes", d.yes[0], !d.backFirst, (cx) => this.decide(x.id, d.yes[1], cx));
+    const send = n > 0 && press("tk-send-notes", words.send, true, (cx) => this.sendBack(cx));
+    const yes = d.yes && press("tk-yes", n ? words.start : d.yes[0], !d.backFirst && !n, (cx) => this.decide(x.id, d.yes[1], cx));
     const no = press("tk-no", d.no[0], d.backFirst === true, (cx) => (d.no[1] ? this.decide(x.id, d.no[1], cx) : this.askWhy(p ? `${x.id}.${p.n}` : x.id)));
-    return box.child(h_flex().gap(8).flex_wrap().children((d.backFirst ? [no, yes] : [yes, no]).filter(Boolean)));
+    return box.child(h_flex().gap(8).flex_wrap().children((n ? [send, no, yes] : d.backFirst ? [no, yes] : [yes, no]).filter(Boolean)));
+  },
+
+  textBox(t, id, state) {
+    return div().px(10).py(6).rounded(8).bg(t.background).border_1().border_color(t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); state.focus(); }).child(Textarea.new(state).id(id).h(56).w_full().text_size(13));
   },
 
   // You write what should change: about `key` until it's sent or dropped, whatever you select meanwhile. Words you didn't
   // send are still there if you come back to the same one.
   askWhy(key) {
+    this.keepNote();
     if (this.wroteOn !== key) this.words.set_value("");
     this.back = this.wroteOn = key;
     this.trouble = null;
@@ -196,12 +211,14 @@ export const details = {
   },
   stopWriting() { this.back = null; this.handle.focus(); },
   sendBack(cx) {
-    const { t, p } = this.opened() ?? {}, text = this.words.value().trim(), back = t && decision(t, p)?.back;
+    const { t, p } = this.opened() ?? {}, words = this.back ? this.words.value().trim() : "", text = t && !p && t.hold != null ? inWords(t, this.notes(t), words) : words, back = t && decision(t, p)?.back;
     if (back && text) return this.decide(t.id, { ...back, text }, cx);
   },
   // The tickets were read again: what you're writing about may have moved on, so there's nothing left to send it back to.
   stillWriting() {
-    if (!this.back || this.deciding) return;
+    if (this.deciding) return;
+    if (this.noting && this.tickets.find((x) => x.id === this.noting.id)?.hold !== this.noting.plan) { this.stopNote(); this.trouble = "The plan changed while you were writing, so your comment wasn't sent."; }
+    if (!this.back) return;
     const now = this.opened();
     if (!now || !decision(now.t, now.p)?.back) { this.stopWriting(); this.trouble = "It moved on while you were writing, so nothing was sent."; }
   },
