@@ -1,7 +1,7 @@
 // What the board says about a ticket and its sub-tickets.
 import { expect, test } from "bun:test";
 import { replay } from "./lib.js";
-import { cardSays, columns, folded, isOpen, kidsOn, lanes, redOf, stepNow, partTone, stepSays, stops, ticketTone, track, yours } from "./board.js";
+import { cardSays, columns, folded, forYou, isOpen, kidsFor, kidsOn, lanes, partTone, stageAside, stepNow, stepSays, stops, ticketTone, track, yours } from "./board.js";
 
 const MIN = 60000, T = "bun test", APP = "sh app.sh";
 const part = (name, more) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: T }], ...more });
@@ -20,35 +20,36 @@ test("a sub-ticket says why it stands where it does", () => {
   expect(says(t, 3).says).toBe("After 1"); // one at a time, so it's behind the one being built
   const back = go([part("A")], h(1, "a1"), tried(1, "a1", "failed"));
   expect(says(back, 1)).toMatchObject({ says: "Round 2. 1 check failed in Verify", when: "55m" });
-  expect(says(go([part("A")], h(1, "a1")), 1).says).toBe("Verify, 1 of 1");
-  expect(says(go([part("A")], h(1, "a1"), tried(1, "a1", "passed")), 1).says).toBe("Review, reading the change");
+  expect(says(go([part("A")], h(1, "a1")), 1).says).toBe("Checking, 1 of 1");
+  expect(says(go([part("A")], h(1, "a1"), tried(1, "a1", "passed")), 1).says).toBe("Claude Code is reading the change");
 });
 
 test("done says how much changed, and never that a check passed when it wasn't tried", () => {
   const ends = (got) => go([part("A"), part("B")], h(1, "a1"), tried(1, "a1", got), ...(got === "untried" ? [{ type: "approved", n: 1, head: "a1" }] : []), { type: "reviewed", n: 1, head: "a1", problems: [] });
-  expect(says(ends("passed"), 1)).toMatchObject({ added: 12, deleted: 3, ok: true });
+  expect(says(ends("passed"), 1)).toMatchObject({ says: "1 check passed", added: 12, deleted: 3, ok: true });
   expect(says(ends("untried"), 1)).toMatchObject({ says: "1 check not tried", ok: false });
 });
 
 test("what needs you is said in red and counted, a new command too", () => {
   const planned = at([...base, plan([part("A")])]);
-  expect(redOf(planned, 60 * MIN)).toEqual(["Plan ready 58m"]);
+  expect(forYou(planned)).toMatchObject([{ says: "Start the plan", at: 2 * MIN, n: null }]);
   expect(yours(planned)).toBe(1);
-  expect(redOf(at([...base, plan([part("A")]), { type: "stopped" }]), 60 * MIN)).toEqual([]);
+  expect(forYou(at([...base, plan([part("A")]), { type: "stopped" }]))).toEqual([]);
   const t = go([part("A")], { type: "added", by: 1, parts: [part("B", { want: [{ what: "One", cmd: "new cmd" }] })] });
   expect(says(t, 2)).toMatchObject({ says: "New command to approve", red: true });
-  expect(redOf(t, 60 * MIN)).toEqual(["Needs you 56m"]);
+  expect(forYou(t)).toMatchObject([{ says: "Allow a command in sub-ticket 2", n: 2 }]);
+  expect(forYou(t, "asks").map((m) => m.says)).toEqual(["Answer Codex", "Allow a command in sub-ticket 2"]); // its agent first: nothing else moves
   expect(yours(t)).toBe(1);
   const stuck = go([part("A")], ...["a1", "a2", "a3"].flatMap((c) => [h(1, c), tried(1, c, "failed")]));
   expect(says(stuck, 1).says).toBe("Still not right after 3 rounds");
-  expect(redOf(stuck, 60 * MIN)[0]).toMatch(/^1 check failed/);
+  expect(forYou(stuck).map((m) => m.says)).toEqual(["Decide on sub-ticket 1"]);
   expect(yours(go([part("A")]))).toBe(0);
 });
 
 test("its place in the seven stages: before, now, and still to come", () => {
   expect(track(go([part("A")]))).toMatchObject({ i: 2, name: "Build" });
   const done = go([part("A")], h(1, "a1"), tried(1, "a1", "passed"), { type: "reviewed", n: 1, head: "a1", problems: [] });
-  expect(track(done)).toMatchObject({ i: 3, name: "Verify, 1 of 1" });
+  expect(track(done)).toMatchObject({ i: 3, name: "Checking, 1 of 1" });
   expect(folded(done, {})).toBe(false);
   expect(folded(done, { T1: true })).toBe(true);
   const ready = at([...done.events.map(({ at: _at, ...e }) => e), tried(null, "a1", "passed", APP)]);
@@ -62,12 +63,13 @@ test("a ticket is one card, and it moves as a whole", () => {
   const one = (...more) => go([part("A")], ...more);
   expect([at(base.slice(0, 1)), at([...base, plan([part("A")])]), one(), one(...whole.slice(0, 1)), one(...whole), one(...whole, tried(null, "a1", "passed", APP)), one(...okd), one(...okd, { type: "merged", commit: "m1" }), one({ type: "stopped" })].map(where))
     .toEqual(["todo", "todo", "build", "build", "verify", "approve", "approve", "done", "done"]);
-  expect([cardSays(one()), cardSays(one(...whole)), cardSays(one(...okd)), cardSays(at([...base, plan([part("A")])]))]).toEqual(["0 of 1 done", "Verify, 1 of 1", "Approved, not merged", null]);
+  expect([cardSays(one()), cardSays(one(...whole)), cardSays(one(...okd)), cardSays(at([...base, plan([part("A")])]))]).toEqual(["0 of 1 done", "Checking, 1 of 1", "Approved, not merged", null]);
+  expect([at(base), one(), one(...okd)].map(stageAside)).toEqual(["Plan", null, null]); // Build's column says Build
 });
 
 test("its card names the sub-ticket being worked on, and why it's there again", () => {
   expect(stepNow(go([part("A"), part("B")]))).toEqual({ n: 1, name: "A", stage: "build", says: null });
-  expect(stepNow(go([part("A")], h(1, "a1"))).says).toBe("Verify, 1 of 1");
+  expect(stepNow(go([part("A")], h(1, "a1"))).says).toBe("Checking, 1 of 1");
   expect(stepNow(go([part("A")], h(1, "a1"), tried(1, "a1", "failed"))).says).toBe("Round 2. 1 check failed in Verify");
   expect([stepNow(go([part("A")], ...whole)), stepNow(at(base)), stepNow(go([part("A")], { type: "stopped" }))]).toEqual([null, null, null]);
 });
@@ -91,15 +93,13 @@ test("a card lists the sub-agents still running first, then the newest that fini
   expect([kidsOn(many, false).show.length, kidsOn(many, false).rest, kidsOn(many, true).show.length]).toEqual([4, 2, 6]);
 });
 
-test("a ticket's sub-tickets and its agent's sub-agents are cards that move from To do to Done", () => {
+test("a ticket's sub-tickets move from To do to Done, each with the sub-agents started for it", () => {
   const t = go([part("A"), part("B", { after: [1] })], h(1, "a1"), tried(1, "a1", "passed"), { type: "reviewed", n: 1, head: "a1", problems: [] }); // started at 3m, 1 handed in at 4m
   const kid = (id, startedAt, running) => ({ id, title: id, running, startedAt, finishedAt: running ? null : startedAt + 1 });
-  const of = (kids, x = t) => lanes(x, kids).map((l) => [l.id, l.steps.map((p) => p.n), l.kids.map((k) => [k.id, k.n]), l.n]);
+  const of = (kids, x = t) => [lanes(x).map((l) => [l.id, l.steps.map((p) => p.n)]), Object.fromEntries([null, 1, 2].map((n) => [n, kidsFor(x, kids, n).map((k) => k.id)]))];
   const early = kid("early", MIN, false), one = kid("one", 3.5 * MIN, false), two = kid("two", 9 * MIN, true);
-  expect(of([early, one, two])).toEqual([["todo", [], [], 0], ["now", [2], [["two", 2]], 2], ["done", [1], [["one", 1], ["early", null]], 3]]);
-  expect(of([early, one, { ...two, running: false, finishedAt: 10 * MIN }])[1]).toEqual(["now", [2], [], 1]); // it moved
-  expect(of([kid("a", null, true)], at(base))).toEqual([["todo", [], [], 0], ["now", [], [["a", null]], 1], ["done", [], [], 0]]); // before there's a plan
-  const lots = Array.from({ length: 9 }, (_, i) => kid(`k${i}`, 4 * MIN + i, false)); expect([lanes(t, lots)[2].rest, lanes(t, lots)[2].n]).toEqual([5, 10]);
+  expect(of([early, one, two])).toEqual([[["todo", []], ["now", [2]], ["done", [1]]], { null: ["early"], 1: ["one"], 2: ["two"] }]);
+  expect(of([kid("a", null, true)], at(base))).toEqual([[["todo", []], ["now", []], ["done", []]], { null: ["a"], 1: [], 2: [] }]); // before there's a plan
 });
 
 test("whether it's moving or waits for you: a ticket moves while any sub-ticket does", () => {

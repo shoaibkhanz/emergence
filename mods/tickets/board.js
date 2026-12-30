@@ -1,6 +1,7 @@
 // What the board shows of the tickets (lib.js): its columns, what each card and each ticket's line says, and what needs you.
 import { failures, isOver, isReview, ROUNDS, unproven } from "./lib.js";
 import { pullIn } from "./link.js";
+import { nameOf } from "./programs.js";
 import { standingFinds, TAGS } from "./reviewing.js";
 
 export const SEVEN = [["spec", "Spec"], ["plan", "Plan"], ["build", "Build"], ["verify", "Verify"], ["review", "Review"], ["approve", "Approve"], ["merge", "Merge"]];
@@ -28,7 +29,8 @@ export function openIn(x) {
   const bad = failures(x), rest = x.want.filter((c) => !["passed", "failed"].includes(resultOf(x, c))).length;
   return [bad && `${many(bad, "check")} failed`, rest && `${many(rest, "check")} not tried`].filter(Boolean).join(", ") || null;
 }
-const verifying = (x) => `Verify, ${Math.min(x.want.filter((c) => resultOf(x, c)).length + 1, x.want.length)} of ${x.want.length}`;
+const verifying = (x) => `Checking, ${Math.min(x.want.filter((c) => resultOf(x, c)).length + 1, x.want.length)} of ${x.want.length}`;
+const reading = (t) => `${nameOf(t.rev)} is reading the change`;
 const asks = (t, p) => p.stage === "todo" && p.want.some((c) => t.waiting.includes(c.cmd));
 
 /** Whether it's moving: "now" (being worked on), "you" (it waits for you), "done", "next" (still to come), or, for a ticket,
@@ -60,26 +62,28 @@ export function stepSays(t, p, now) {
   const when = ago(p.since, now), size = p.diff ? { added: p.diff[0], deleted: p.diff[1] } : {};
   if (asks(t, p)) return { says: "New command to approve", red: true, when };
   if (p.stage === "todo") return { says: p.why ? backFor(p) : !t.started ? "In the plan" : p.by > 0 && !p.after.length ? `Found by ${p.by}` : behind(t, p) };
-  if (p.stage === "build") return { says: p.why ? backFor(p) : "", when };
+  if (p.stage === "build") return { says: p.why ? backFor(p) : "Building", when };
   if (p.stage === "verify") return { says: `${verifying(p)}${roundOf(p)}`, when };
-  if (p.stage === "review") return { says: `Review, reading the change${roundOf(p)}`, when };
+  if (p.stage === "review") return { says: `${reading(t)}${roundOf(p)}`, when };
   const open = openIn(p);
-  if (p.stage === "approve") return { says: p.stuck ? `Still not right after ${ROUNDS} rounds` : p.from === "review" ? "No review yet" : p.risk && !p.from ? `Yours: ${p.risk}` : open ?? "", ...(p.stuck || p.risk || open ? {} : size), red: true, when };
-  return { says: open ?? (p.notes?.length ? `${many(p.notes.length, "note")} from its review` : p.diff ? "" : p.want.length ? "Checked" : "Changed nothing"), ...(open ? {} : size), ok: !open && p.want.length > 0, when };
+  if (p.stage === "approve") return { says: p.stuck ? `Still not right after ${ROUNDS} rounds` : p.from === "review" ? "No review yet" : p.risk && !p.from ? `Approve: ${p.risk}` : open ?? "Approve", ...(p.stuck || p.risk || open ? {} : size), red: true, when };
+  return { says: open ?? (p.notes?.length ? `${many(p.notes.length, "note")} from its review` : p.want.length ? `${many(p.want.length, "check")} passed` : p.diff ? "" : "Changed nothing"), ...(open ? {} : size), ok: !open && p.want.length > 0, when };
 }
 
-/** What a ticket's line says in red: what it waits for you with, each with since when. */
-export function redOf(t, now) {
-  if (isOver(t)) return [];
-  const mine = t.parts.filter((p) => p.stage === "approve"), asking = t.parts.filter((p) => asks(t, p));
-  const whole = t.stage === "approve" ? [t] : [], bad = [...whole, ...mine].filter(failures), rest = [...[...whole, ...mine].filter((x) => !failures(x)), ...asking];
-  const since = (xs) => ago(Math.min(...xs.map((x) => x.since)), now);
-  return [t.asking && `${many(t.asking.questions.length, "question")} for you ${ago(t.asking.at, now)}`, t.hold != null && `Plan ready ${ago(t.hold, now)}`, bad.length && `${many(bad.reduce((n, x) => n + failures(x), 0), "check")} failed ${since(bad)}`,
-    rest.length && `Needs you ${since(rest)}`].filter(Boolean);
+const reviewNext = (t) => (t.posting ? "See whether it was sent" : t.from === "review" ? "Ask for the review again" : !standingFinds(t).length ? (t.pull ? "Send your verdict" : "Close the review") : t.pull ? "Choose what to send" : "Choose what to fix");
+const decide = (x, name) => `${x.stuck || failures(x) ? "Decide on" : "Approve"} ${name}`;
+/** What only you can do on it, the first to do first: [{ says, at (since when it waits), n (its sub-ticket, or null), agent }]. agent: its
+ *  agent stopped ("lost"), or asks something in its terminal ("asks"). */
+export function forYou(t, agent = null) {
+  if (t.unreadable || isOver(t)) return [];
+  const h = nameOf(t.h, "its agent"), item = (says, at, n = null) => ({ says, at, n, agent: null });
+  const whole = t.hold != null ? item("Start the plan", t.hold) : t.asking ? item(`Answer ${h}`, t.asking.at) : t.stage === "approve" ? item(isReview(t) ? reviewNext(t) : decide(t, "the ticket"), t.since) : null;
+  return [whole ?? (agent && { ...item(agent === "lost" ? `Start ${h} again` : `Answer ${h}`, t.since), agent }),
+    ...t.parts.filter((p) => p.stage === "approve").map((p) => item(decide(p, `sub-ticket ${p.n}`), p.since, p.n)),
+    ...t.parts.filter((p) => asks(t, p)).map((p) => item(`Allow a command in sub-ticket ${p.n}`, p.since, p.n))].filter(Boolean);
 }
 /** How many things on a ticket stand still until you do something. */
-export const yours = (t) => (t.unreadable || isOver(t) ? 0
-  : Number(t.hold != null || t.asking != null || t.stage === "approve") + t.parts.filter((p) => p.stage === "approve" || asks(t, p)).length);
+export const yours = (t) => forYou(t).length;
 
 /** Where a ticket is in its stages: { i, name }; i past the last once it's merged or finished. */
 export const track = (t) => (t.merged || t.ended ? { i: stagesOf(t).length, name: t.merged ? "Merged" : "Done" } : { i: stagesOf(t).findIndex(([s]) => s === t.stage), name: t.stage === "verify" && !isReview(t) ? verifying(t) : `${NAME[t.stage]}${t.stage === "build" ? roundOf(t) : ""}` });
@@ -101,20 +105,23 @@ export const nameOfPull = (t) => `Pull request ${pullIn(t.pull)?.n ?? ""}`.trim(
 export const tally = (finds) => TAGS.map((tag) => [finds.filter((f) => f.tag === tag).length, tag.toLowerCase()]).filter(([n]) => n).map(([n, tag]) => `${n} ${tag}`).join(", ");
 const reviewSays = (t) => t.ended?.says ?? { review: `Reading ${t.ranges.length ? "the change" : "the code"}${roundOf(t)}`, verify: `Checking ${many(t.finds.length, "finding")}`, approve: t.from ? "No answer yet" : tally(standingFinds(t)) || "Nothing to fix", fixes: `Waiting for ${t.by ?? "its author"}` }[t.stage];
 
+/** Its stage, when the column it's in doesn't say it already. */
+export const stageAside = (t) => (!isOver(t) && COLUMN[t.stage] && t.stage !== "merge" ? NAME[t.stage] : null);
 /** How far a ticket is, in words on its card; null where there's nothing to count yet or the red says it. */
 export function cardSays(t) {
   if (t.stopped != null) return "Stopped";
   if (t.merged) return "Merged";
   if (isReview(t)) return reviewSays(t);
   if (t.asking) return null;
-  if (t.stage === "merge") return t.pull ? nameOfPull(t) : "Approved, not merged";
+  if (t.stage === "approve") return openIn(t) ?? `${many(t.parts.length, "sub-ticket")} done`;
+  if (t.stage === "merge") return t.pull ? `${nameOfPull(t)} is open` : "Approved, not merged";
   if (t.stage === "verify") return verifying(t);
   return t.stage === "build" ? `${t.parts.filter((p) => p.stage === "done").length} of ${t.parts.length} done` : null;
 }
 /** The sub-ticket being worked on: { n, name, says (null: it's being built) }, or null. */
 export function stepNow(t) {
   const p = ["build", "review", "verify"].map((s) => t.parts.find((x) => x.stage === s)).find(Boolean);
-  return p && t.stopped == null ? { n: p.n, name: p.name, stage: p.stage, says: p.stage === "build" ? (p.why ? backFor(p) : null) : `${p.stage === "review" ? "Review" : verifying(p)}${roundOf(p)}` } : null;
+  return p && t.stopped == null ? { n: p.n, name: p.name, stage: p.stage, says: p.stage === "build" ? (p.why ? backFor(p) : null) : `${p.stage === "review" ? reading(t) : verifying(p)}${roundOf(p)}` } : null;
 }
 
 const LANES = [["todo", "To do"], ["now", "In progress"], ["done", "Done"]];
@@ -126,16 +133,12 @@ function stepFor(t, k) {
   const next = t.events.find((e) => e.type === "handin" && e.at >= k.startedAt);
   return next ? next.n : t.parts.find((p) => p.stage === "build")?.n ?? null;
 }
-/** What's being done on a ticket, as the cards of its page: [{ id, label, steps, kids: [{ …, n (the sub-ticket it's for, or null) }], rest (finished sub-agents not shown), n }]. */
-export function lanes(t, kids, open) {
-  const { show, rest } = kidsOn(kids.filter((k) => !k.running), open), working = kidsOn(kids.filter((k) => k.running), true).show, steps = t.started ? t.parts : [];
-  return LANES.map(([id, label]) => {
-    const mine = steps.filter((p) => laneOf(p) === id), theirs = { todo: [], now: working, done: show }[id], more = id === "done" ? rest : 0;
-    return { id, label, steps: mine, kids: theirs.map((k) => ({ ...k, n: stepFor(t, k) })), rest: more, n: mine.length + theirs.length + (open ? 0 : more) };
-  });
-}
+/** Its sub-tickets, as the cards of its page: [{ id, label, steps }], what waits for you first. */
+export const lanes = (t) => LANES.map(([id, label]) => ({ id, label, steps: (t.started ? t.parts : []).filter((p) => laneOf(p) === id).toSorted((a, b) => Number(partTone(t, b) === "you") - Number(partTone(t, a) === "you")) }));
+/** The sub-agents started for sub-ticket n, or (null) for the ticket itself, as those before there's a plan. */
+export const kidsFor = (t, kids, n) => kids.filter((k) => stepFor(t, k) === n);
 
-/** Its agent's sub-agents on the card: { show, rest (how many more), open }. The running ones come first, the longest at the top. */
+/** Of some sub-agents, those a card has room for: { show, rest (how many more), open }. The running ones come first, the longest at the top. */
 export function kidsOn(kids, open) {
   const at = (k) => k.finishedAt ?? k.updatedAt ?? 0;
   const all = kids.toSorted((a, b) => Number(b.running) - Number(a.running) || (a.running ? (a.startedAt ?? 0) - (b.startedAt ?? 0) : at(b) - at(a)));

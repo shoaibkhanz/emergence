@@ -10,14 +10,14 @@ import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
 import { askView } from "./ask-view.js";
 import { approvedFoot } from "./approved.js";
-import { COLUMNS, NAME, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
+import { COLUMNS, ago, cardSays, columns, folded, forYou, isOpen, kidsOn, many, partTone, stageAside, stepNow, stops, ticketTone } from "./board.js";
 import { comments } from "./comments.js";
 import { details } from "./details.js";
 import { readKids, readSent } from "./kids.js";
 import { isOver } from "./lib.js";
 import { menu } from "./menu.js";
 import { nameOf } from "./programs.js";
-import { folderName, mark, segments, toneInk } from "./marks.js";
+import { bar, dotted, folderName, mark, segments } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { lastLook } from "./last-look.js";
 import { ownWords } from "./own-words.js";
@@ -122,7 +122,7 @@ export default class Tickets extends View {
   foldAll() {
     const list = this.list(), shut = list.some((t) => !folded(t, this.folds));
     this.folds = { ...this.folds, ...Object.fromEntries(list.map((t) => [t.id, shut])) };
-    this.more = { ...this.more, ...Object.fromEntries(list.map((t) => [t.id, !shut])) };
+    this.more = { ...this.more, ...Object.fromEntries(list.flatMap((t) => [t.id, ...t.parts.map((p) => `${t.id}.${p.n}`)]).map((key) => [key, !shut])) };
     this.keep();
   }
 
@@ -252,40 +252,38 @@ export default class Tickets extends View {
   }
 
   // Its agent can't go on without you: it stopped, or it asks you something in its terminal.
-  held(x) { return Boolean(lostAgent(x) || asksYou(x)); }
-
-  // What waits for you on it, in red.
-  asks(x, now) { return [...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : asksYou(x) ? [`${nameOf(x.h, "Its agent")} asks you`] : [])]; }
+  held(x) { return lostAgent(x) ? "lost" : asksYou(x) ? "asks" : null; }
+  mine(x) { return forYou(x, this.held(x)); }
 
   // Before there's a plan: what its agent is doing.
   soFar(x) {
     if (x.started || x.hold != null || x.asking || x.stopped != null || lostAgent(x) || asksYou(x)) return null;
-    return agentOf(x) ? "Reading the code, to write a plan" : x.place ? "Its agent is starting" : "No agent has started";
+    return agentOf(x) ? `${nameOf(x.h, "Its agent")} is writing the ${x.stage}` : x.place ? "Its agent is starting" : "No agent has started";
   }
 
-  // A ticket: its name, how far it is, the sub-ticket it's on, what its agent has started, and what it needs from you.
+  // A ticket: its name, where it is, how far, what's being done now, and one line in red: what it needs from you.
   card(t, x, now) {
-    const shut = folded(x, this.folds), on = this.on?.split(".")[0] === x.id, step = stepNow(x), kids = this.kids[x.id] ?? [], red = this.asks(x, now);
-    const far = cardSays(x) ?? this.soFar(x), small = () => div().text_size(12).text_color(t.muted);
-    return v_flex().id(`tk-${x.id}`).flex_none().w_full().min_w(0).px(10).py(9).gap(5).rounded(7).cursor_pointer().border_1().border_color(on ? t.dim : t.raised).bg(on ? t.selected : t.raised).hover((s) => s.bg(t.selected))
+    const shut = folded(x, this.folds), on = this.on?.split(".")[0] === x.id, step = stepNow(x), kids = this.kids[x.id] ?? [], [first, ...more] = this.mine(x), held = this.held(x), tone = ticketTone(x, held);
+    const far = cardSays(x) ?? this.soFar(x), aside = stageAside(x), small = (words) => div().text_size(12).text_color(t.muted).child(words);
+    return v_flex().id(`tk-${x.id}`).flex_none().w_full().min_w(0).px(11).py(10).gap(8).rounded(8).cursor_pointer().border_1().border_color(on ? t.dim : t.raised).bg(on ? t.selected : t.raised).hover((s) => s.bg(t.selected))
       .on_click((_e, cx) => { this.pick(x.id, cx); cx.notify(); })
-      .child(h_flex().gap(7).items_start().child(div().mt(1).flex_none().child(mark(t, x.h, 15))).child(div().flex_1().min_w(0).font_medium().child(x.title)).child(div().flex_none().text_size(12).text_color(t.dim).child(x.id))
+      .child(v_flex().gap(3).child(h_flex().gap(8).items_start().child(div().flex_1().min_w(0).font_medium().child(x.title)).child(small(x.id).flex_none().text_color(t.dim))
         .when(Boolean(step) || kids.length > 0, (el) => el.child(h_flex().id(`tk-fold-${x.id}`).size(18).flex_none().items_center().justify_center().rounded(5).text_color(t.dim).hover((s) => s.bg(t.hover)).role("button")
           .accessibility_label(`${shut ? "Show" : "Hide"} what's being done on ${x.title}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(x, !shut); cx.notify(); }).child(svg(`mods/pr-review/chevron-${shut ? "right" : "down"}.svg`).size(12)))))
-      .child(v_flex().child(h_flex().gap(8).items_center().when(!isOver(x), (el) => el.child(small().flex_none().child(NAME[x.stage]))).child(small().flex_1().min_w(0).truncate().child(folderName(x.repo))).when(!red.length, (el) => el.child(small().flex_none().text_color(t.dim).child(ago(x.since, now)))))
-        .when(Boolean(far), (el) => el.child(small().child(far))))
-      .when(!shut && Boolean(step), (el) => el.child(v_flex().child(div().child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small().text_color(t.muted).child(step.says)))))
-      .when(!shut && kids.length > 0, (el) => el.child(this.kidsList(t, x, kids)))
-      .when(red.length > 0, (el) => el.child(h_flex().gap_x(10).flex_wrap().text_size(12).text_color(t.blocked).children(red.map((s) => div().child(s)))));
+        .child(h_flex().gap(7).items_center().child(mark(t, x.h, 13)).child(small(folderName(x.repo)).min_w(0).truncate()).when(Boolean(aside), (el) => el.child(small(aside).flex_none().text_color(t.foreground)))
+          .child(div().flex_1()).child(small(ago(first?.at ?? x.since, now)).flex_none().text_color(t.dim))))
+      .when(Boolean(x.started) && !isOver(x) && x.parts.length > 0, (el) => el.child(bar(t, x.parts.map((p) => partTone(x, p, held)))))
+      .when(Boolean(far), (el) => el.child(x.merged ? h_flex().gap(6).items_center().child(svg("mods/pr-review/check.svg").size(12).flex_none().text_color(t.foreground)).child(small(far)) : tone === "now" && !step ? dotted(t, tone, small(far)) : small(far)))
+      .when(!shut && Boolean(step), (el) => el.child(dotted(t, partTone(x, x.parts[step.n - 1], held), v_flex().child(div().text_size(12).child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small(step.says))))))
+      .when(!shut && kids.length > 0, (el) => el.child(this.kidsList(t, kids)))
+      .when(Boolean(first), (el) => el.child(small(`${first?.says}${more.length ? `, and ${more.length} more` : ""}`).text_color(t.blocked)));
   }
 
-  // Sub-agents have no stage: each is working or finished.
-  kidsList(t, x, kids) {
-    const { show, rest, open } = kidsOn(kids, this.more[x.id]);
-    return v_flex().gap(3).pt(2).children(show.map((k) => h_flex().id(`tk-kid-${x.id}-${k.id}`).gap(7).items_center().text_size(12).text_color(k.running ? t.foreground : t.muted).tooltip(`${k.title}\n${k.running ? k.action || "Working" : "Finished"}`)
-      .child(h_flex().w(12).flex_none().justify_center().child(k.running ? div().size(6).rounded_full().bg(t.done) : svg("mods/pr-review/check.svg").size(11).text_color(t.dim))).child(div().flex_1().min_w(0).truncate().child(k.title))))
-      .when(rest > 0, (el) => el.child(div().id(`tk-more-${x.id}`).pl(19).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.more = { ...this.more, [x.id]: !open }; this.keep(); cx.notify(); }).child(open ? "Show fewer" : `${rest} more`)));
+  // Its sub-agents working now, by name. The rest are a count: what each did is on the ticket's page.
+  kidsList(t, kids) {
+    const { show, rest } = kidsOn(kids.filter((k) => k.running), false), done = kids.filter((k) => !k.running).length, note = (words) => div().text_size(12).text_color(t.muted).child(words);
+    return v_flex().gap(3).pl(14).children(show.map((k) => dotted(t, "now", div().id(`tk-kid-${k.key}`).truncate().text_size(12).tooltip(`${k.title}\n${k.action || "Working"}`).child(k.title))))
+      .when(rest > 0, (el) => el.child(note(`${rest} more working`))).when(done > 0, (el) => el.child(note(`${many(done, "sub-agent")} finished`)));
   }
 
   async close() { this.form?.closed(); this.dialog?.closed(); }

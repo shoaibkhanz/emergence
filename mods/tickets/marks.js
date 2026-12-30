@@ -6,6 +6,12 @@ import { HARNESS } from "./programs.js";
 // Colour says what's happening now, and nothing else: green is being worked on, red waits for you (board.js partTone, ticketTone).
 export const toneInk = (t, tone) => ({ now: t.done, you: t.blocked, done: t.foreground })[tone] ?? t.muted;
 
+export const dot = (t, tone) => div().size(6).flex_none().rounded_full().bg(toneInk(t, tone));
+/** Something with its dot before it, level with its first line. */
+export const dotted = (t, tone, el) => h_flex().gap(8).items_start().child(dot(t, tone).mt(6)).child(div().flex_1().min_w(0).child(el));
+/** How far a ticket is: a piece for each sub-ticket, by its tone. What's yours is thicker, so it's found without its colour too. */
+export const bar = (t, tones) => h_flex().h(5).gap(3).items_center().children(tones.map((tone) => div().flex_1().min_w(2).max_w(28).h(tone === "you" ? 5 : 3).rounded(3).bg(tone === "next" ? t.input : toneInk(t, tone))));
+
 export const folderName = (path) => path.split("/").filter(Boolean).at(-1) ?? path;
 
 export function mark(t, h, size) {

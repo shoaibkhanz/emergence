@@ -3,7 +3,7 @@
 import { appHome, exec, shared, terminals } from "herdr";
 import { agentOf } from "./worker.js";
 
-const WAIT = 20_000, SENT_AT_ONCE = 6; // ms; sub-agents whose instruction is read in one look
+const WAIT = 20_000, SENT_AT_ONCE = 6, ANSWERS_IN = 60_000; // ms; sub-agents whose instruction is read in one look; ms after its end in which its answer is written
 const ask = async (flag, what) => JSON.parse((await exec("python3", ["-B", `${appHome()}/mods/agent-graph/subagents.py`, flag, JSON.stringify(what)], { timeout: WAIT })).stdout);
 
 /** { T7: [{ key, from (its agent's terminal, "ended:…" once that's gone), ask (what reads all of it), id, title, running, action, edited, startedAt, updatedAt, finishedAt }] },
@@ -27,9 +27,10 @@ export async function readKids(tickets) {
   return Object.fromEntries(tickets.map((t) => [t.id, kids.filter(([id]) => id === t.id).flatMap(([, k]) => k)]));
 }
 
-/** What each was told, by its key: those that aren't in `sent` yet, a few at a time. It never changes, so it's read once. */
+/** What each was told and, once it's finished, what came back, by its key: { task, result, over }. A few at a time, those not read since they finished. */
 export async function readSent(kids, sent) {
-  const next = kids.filter((k) => sent[k.key] == null).slice(0, SENT_AT_ONCE);
-  const found = await Promise.all(next.map((k) => ask("--detail", k.ask).then((r) => [k.key, r.detail?.task], () => [k.key, null])));
-  return Object.fromEntries(found.filter(([, task]) => task));
+  const ended = (k, result) => !k.running && (Boolean(result) || Date.now() - (k.finishedAt ?? k.updatedAt ?? 0) > ANSWERS_IN);
+  const next = kids.filter((k) => !sent[k.key] || (!k.running && !sent[k.key].over)).slice(0, SENT_AT_ONCE);
+  const found = await Promise.all(next.map((k) => ask("--detail", k.ask).then((r) => [k.key, r.detail?.task && { task: r.detail.task, result: k.running ? null : r.detail.result ?? null, over: ended(k, r.detail.result) }], () => [k.key, null])));
+  return Object.fromEntries(found.filter(([, told]) => told));
 }

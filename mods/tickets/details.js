@@ -13,7 +13,7 @@ import { MONO, folderName, said, toneInk } from "./marks.js";
 import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
 import { agentOf, idleNow, startAgent } from "./worker.js";
-import { checkRow, decision, history, partGate, short, ticketGate, waitsFor } from "./words.js";
+import { checkRow, decision, history, partGate, short, ticketGate, waitsFor, yourGate } from "./words.js";
 
 const READ_W = 820; // px a page's lines are at most, however wide it is
 
@@ -65,13 +65,12 @@ export const details = {
     if (!now) return null;
     const { t: x, p } = now, { all } = this.page;
     return v_flex().id("tk-details").min_h(0).bg(t.surface).border_color(t.border)
-      .child(h_flex().flex_none().px(16).pt(14).pb(8).gap(10).items_start()
+      .child(h_flex().flex_none().px(16).pt(14).pb(p ? 8 : 16).gap(10).items_start()
         .when(Boolean(p), (el) => el.child(this.button(t, "tk-back", "", "mods/pr-review/chevron-left.svg", `Back to ${x.title}`, () => { this.on = x.id; this.back = null; })))
         .child(v_flex().flex_1().min_w(0).child(div().text_size(15).font_semibold().child(p?.name ?? x.title))
           .child(div().text_size(12).text_color(t.muted).child(p ? `Sub-ticket ${p.n} of ${x.title}${p.by > 0 ? `. Found by sub-ticket ${p.by} while it worked` : ""}` : `${x.id} in ${folderName(x.repo)}`)))
         .child(this.button(t, "tk-fill", "", `mods/pr-review/chevrons-${all ? "right" : "left"}.svg`, all ? "Beside the board (E)" : "The whole panel (E)", () => this.page.fill()))
         .child(this.button(t, "tk-close", "", "mods/pr-review/x.svg", "Close (Esc)", () => { this.open = false; this.back = null; })))
-      .when(!p && !isOver(x), (el) => el.child(this.tools(t, x)))
       .when(!p, (el) => el.child(this.stages(t, x)))
       .child(v_flex().id(`tk-read-${x.id}.${p?.n ?? ""}`).flex_1().min_h(0).px(16).pt(6).pb(20).overflow_y_scrollbar().child(v_flex().w_full().max_w(READ_W).gap(20).children((p ? this.partBody(t, x, p) : isReview(x) ? this.reviewBody(t, x) : this.ticketBody(t, x)).filter(Boolean))))
       .children([this.foot(t, x, p)].filter(Boolean)).map((el) => this.page.place(t, el));
@@ -79,12 +78,14 @@ export const details = {
 
   // Its agent, and stopping it. A ticket that's stopped leaves its branch and its agent's terminal as they are.
   tools(t, x) {
-    const pane = agentOf(x), h = nameOf(x.h, "An agent"), row = (...el) => h_flex().flex_none().px(16).pb(12).gap(8).flex_wrap().items_center().children(el.filter(Boolean));
+    if (isOver(x)) return null;
+    const pane = agentOf(x), h = nameOf(x.h, "An agent"), row = (...el) => h_flex().flex_none().gap(8).flex_wrap().items_center().children(el.filter(Boolean));
     if (this.stopping === x.id) return row(div().flex_1().min_w(200).text_size(12).text_color(t.muted).child(`Stop ${x.id}? ${x.place ? `Its branch and everything done so far stay${pane ? `, and so does ${h}'s terminal` : ""}.` : "It leaves the board."}`),
       this.press(t, "tk-stop-yes", "Stop ticket", true, (cx) => { this.stopping = null; this.decide(x.id, { type: "stopped" }, cx); }), this.press(t, "tk-stop-no", "Keep it", false, () => { this.stopping = null; }));
-    return row(pane && this.press(t, "tk-go", "Terminal", false, () => this.leave(() => run("agent.focus", { terminal: pane.terminal }))),
+    return row(pane && this.press(t, "tk-go", "Terminal", this.held(x) === "asks", () => this.leave(() => run("agent.focus", { terminal: pane.terminal }))),
       x.place && this.press(t, "tk-git", "Changes", false, () => this.showGit(x, x.head)), pane && this.press(t, "tk-graph", "Agents", false, () => this.showAgents(pane)),
-      idleNow(x) && this.press(t, "tk-start", `Start ${h}${x.place ? " again" : ""}`, true, (cx) => this.doing(() => startAgent(x), cx)), this.press(t, "tk-stop", "Stop ticket…", false, () => { this.stopping = x.id; }));
+      idleNow(x) && this.press(t, "tk-start", `Start ${h}${x.place ? " again" : ""}`, true, (cx) => this.doing(() => startAgent(x), cx)), div().flex_1(),
+      div().id("tk-stop").text_size(12).text_color(t.muted).cursor_pointer().role("button").hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.stopping = x.id; cx.notify(); }).child("Stop ticket…"));
   },
 
   // Somewhere else in Herdr: the board's own window goes first.
@@ -115,12 +116,21 @@ export const details = {
   // The stages, each named: white once passed, a ring until it's reached. Only the one it's at has a colour, by what happens there.
   stages(t, x) {
     const { i } = track(x), all = stagesOf(x), wide = all.length > 4, tone = ticketTone(x, this.held(x)), ink = tone === "wait" ? t.foreground : toneInk(t, tone);
-    return h_flex().flex_none().max_w(READ_W).px(16).pb(10).map((el) => (wide ? el.justify_between() : el.gap(40))).children(all.map(([, label], k) => v_flex().gap(6)
+    return h_flex().flex_none().max_w(READ_W).px(16).pb(14).map((el) => (wide ? el.justify_between() : el.gap(40))).children(all.map(([, label], k) => v_flex().gap(6)
       .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : k === i && tone === "wait" ? el.border_1().border_color(ink) : el.bg(k === i ? ink : t.foreground))))
       .child(div().text_size(12).text_color(k === i ? ink : k > i ? t.dim : t.foreground).when(k === i, (el) => el.font_medium()).child(label))));
   },
 
   gate(t, [name, says], tone) { return v_flex().child(div().font_semibold().text_color(tone === "you" ? t.blocked : t.foreground).child(name)).child(div().text_color(t.muted).child(says)); },
+
+  // Where the ticket stands: what it needs from you first, if that's in one sub-ticket or its agent's terminal.
+  standing(t, x) {
+    const mine = this.mine(x), parts = mine.filter((m) => m.n !== null), gate = yourGate(x, mine[0]);
+    return v_flex().gap(12).child(gate ? this.gate(t, gate, "you") : this.gate(t, ticketGate(x), ticketTone(x)))
+      .when(parts.length > 0, (el) => el.child(h_flex().gap(8).flex_wrap().children(parts.map((m) => this.press(t, `tk-next-${m.n}`, `Open sub-ticket ${m.n}`, m === mine[0], () => this.openStep(x, m.n))))))
+      .children([this.tools(t, x)].filter(Boolean));
+  },
+  openStep(x, n) { this.on = `${x.id}.${n}`; this.open = true; this.back = null; },
 
   checks(t, x, of) {
     return of.want.map((c, i) => {
@@ -183,7 +193,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
       .child(v_flex().flex_1().min_w(0).gap(8).child(this.line(t, x, String(p.n), v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(said(p.asked))).when(Boolean(p.risk), (el) => el.child(div().text_size(12).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`))))).children(p.want.map(planned(p.n))))),
       div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned("want")));
     const looks = this.atLastLook(x) ? [this.verify(t, x, x), this.lookedAt(t, x)] : [];
-    return [this.gate(t, ticketGate(x), ticketTone(x, this.held(x))), this.pullLinks(t, x), this.pullDraft(t, x), this.questions(t, x), this.newCommand(t, x, x), ...looks, this.work(t, x), spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
+    return [this.standing(t, x), this.pullLinks(t, x), this.pullDraft(t, x), this.questions(t, x), this.newCommand(t, x, x), ...looks, this.work(t, x), spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
   },
 
   // Commands you already approved on another ticket in this repository: a plan marks the rest as new.

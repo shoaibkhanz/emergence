@@ -59,7 +59,7 @@ export const reviewView = {
   reviewBody(t, x) {
     const stand = standingFinds(x), out = x.finds.filter((f) => f.how === "no"), link = linkIn(x.asked, x.pull), small = (words) => div().text_size(12).text_color(t.muted).child(words), done = x.finds.length > 0 || x.about || x.read;
     const who = (name, part) => { const a = agentFor(x, part), more = pickedWords(a); return fact(t, name, `${nameOf(a.h)}${more ? `, ${more}` : ""}`); };
-    return [this.gate(t, reviewGate(x), ticketTone(x, this.held(x))),
+    return [this.gate(t, reviewGate(x), ticketTone(x, this.held(x))), this.tools(t, x),
       this.pullLinks(t, x),
       x.about && section(t, x.ranges.length ? "What this change does" : "What this code does", said(x.about)),
       done && section(t, "What it found", ...(stand.length ? stand.map((f) => this.finding(t, x, f)) : [div().child("Nothing to fix.")])),

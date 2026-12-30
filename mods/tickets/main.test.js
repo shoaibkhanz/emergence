@@ -32,7 +32,7 @@ const press = (view, k) => view.key({ keystroke: k }, { ...cx, stop_propagation(
 test("every ticket is a card with what needs you", async () => {
   const said = draw(await board());
   for (const words of ["Limits", "Search", "Verify", "Done", "No agent has started"]) expect(said).toContain(words);
-  expect(said.some((s) => s.startsWith("Plan ready"))).toBe(true);
+  expect(said.includes("Start the plan")).toBe(true);
   const narrow = draw(await board(500));
   expect(narrow).toContain("To do");
   expect(narrow).not.toContain("Build"); // an empty column says nothing in a narrow panel
@@ -174,14 +174,14 @@ test("its agent: one that stopped is said and started again, a running one is go
   files = { T1: [T1[0], place, ...T1.slice(1), { type: "started", plan: 3 }] };
   stand.herdr = { ...stand.herdr, run: (name, args) => ran.push([name, args]), exec: async (cmd, args) => ({ code: 0, stderr: "", stdout: cmd !== "git" ? "T1.json" : args.includes("--git-dir") ? "/w/api/.git/worktrees/t1\n" : "/w/api/.git\n" }), writeTextFile: async (p, text) => { if (p.endsWith(".json")) files = { T1: JSON.parse(text).events }; } };
   const view = await board();
-  expect(draw(view)).toContain("Its agent stopped");
+  expect(draw(view)).toContain("Start Codex again");
   view.pick("T1", cx); expect(draw(view)).toContain("Start Codex again");
   stand.clicks["tk-start"]({}, cx); for (let i = 0; i < 20 && !ran.length; i++) await settle();
   expect([ran[0][0], ran[0][1].folder, files.T1.at(-1).type]).toEqual(["space.new", "/w/t1", "opened"]);
 
   stand.herdr.panes = () => [{ terminal: "t9", status: "working", cwd: "/w/t1" }];
   const said = draw(view);
-  expect(said).not.toContain("Its agent stopped"); expect(said).toContain("Terminal");
+  expect(said).not.toContain("Start Codex again"); expect(said).toContain("Terminal");
   stand.clicks["tk-go"]({}, cx); expect(ran.at(-1)).toEqual(["agent.focus", { terminal: "t9" }]);
   stand.clicks["tk-stop"]({}, cx);
   expect(draw(view)).toContain("Stop T1? Its branch and everything done so far stay, and so does Codex's terminal.");
@@ -222,13 +222,14 @@ const running = (more) => { // T1's agent at work, with the panel showing Ticket
 
 test("the sub-agents its agent started are under its card, as working or finished, and a failed look keeps them", async () => {
   let kids = [{ id: "a", title: "Write the tests", running: true, startedAt: 1 }, { id: "b", title: "Read the code", running: false, updatedAt: 2 }], asked;
-  running({ exec: (cmd, args) => (cmd === "python3" ? args.includes("--detail") ? { code: 0, stdout: JSON.stringify({ detail: { task: `Complete assignment thoroughly:\n\n# Target\nTold ${JSON.parse(args.at(-1)).id}\nin full` } }) } : (asked = JSON.parse(args.at(-1)), { code: 0, stdout: JSON.stringify(kids ? { agents: { t9: { subagents: kids } } } : { error: {} }) }) : null) });
+  running({ exec: (cmd, args) => (cmd === "python3" ? args.includes("--detail") ? { code: 0, stdout: JSON.stringify({ detail: { result: "**It** `works`", task: `Complete assignment thoroughly:\n\n# Target\nTold ${JSON.parse(args.at(-1)).id}\nin full` } }) } : (asked = JSON.parse(args.at(-1)), { code: 0, stdout: JSON.stringify(kids ? { agents: { t9: { subagents: kids } } } : { error: {} }) }) : null) });
   const view = await board(); await settle();
   expect(asked).toMatchObject([{ address: "t9", pid: 7, harness: "codex", top: "/w/t1" }]);
-  expect(draw(view)).toEqual(expect.arrayContaining(["Write the tests", "Read the code"]));
-  view.pick("T1", cx); expect(draw(view)).toEqual(expect.arrayContaining(["Codex started 2 sub-agents. 1 still working.", "In progress", "Finished"]));
-  view.look(cx); await settle(); await settle(); await settle(); expect(draw(view)).toEqual(expect.arrayContaining(["Target: Told a in full", "Target: Told b in full"]));
-  stand.clicks["tk-sub-t9.b"]({}, cx); expect(opened.at(-1)).toMatchObject({ mod: "agent-graph", key: "agent-details", props: { detail: { pid: 7, harness: "codex", top: "/w/t1", id: "b" }, owner: "t9", name: "Read the code", at: 1, near: [{ name: "Write the tests" }, {}] } });
+  expect(draw(view)).toEqual(expect.arrayContaining(["Write the tests", "1 sub-agent finished"]));
+  view.pick("T1", cx); expect(draw(view)).toEqual(expect.arrayContaining(["0 of 2 done. Codex started 2 sub-agents, 1 still working.", "For the whole ticket", "Finished"]));
+  view.look(cx); await settle(); await settle(); await settle(); expect(draw(view)).toEqual(expect.arrayContaining(["Sent: Target: Told a in full", "Sent: Target: Told b in full"]));
+  expect(draw(view).filter((s) => s === "Came back: It works").length).toBe(1); // a is still working
+  stand.clicks["tk-sub-t9.b"]({}, { ...cx, stop_propagation() {} }); expect(opened.at(-1)).toMatchObject({ mod: "agent-graph", key: "agent-details", props: { detail: { pid: 7, harness: "codex", top: "/w/t1", id: "b" }, owner: "t9", name: "Read the code", at: 1, near: [{ name: "Write the tests" }, {}] } });
   kids = null; view.look(cx); await settle(); await settle();
   expect(draw(view)).toContain("Write the tests");
 });
@@ -380,4 +381,13 @@ test("once its agent has ended, its sub-agents are read by the session the Agent
   const e = (session, top) => ({ session, top, harness: "codex", address: "t2", endedAt: 5 }); values["agent-graph.ended"] = { s1: e("s1", "/w/t1"), s2: e("s2", "/w/else") };
   const view = await board(); await settle(); await settle(); delete values["agent-graph.ended"];
   expect(view.kids.T1).toMatchObject([{ title: "s1", from: "ended:s1", ask: { session: "s1", harness: "codex", top: "/w/t1", id: "a" } }]);
+});
+
+test("what came back is asked for again when a sub-agent had only just finished, and then left alone", async () => {
+  const { readSent } = await import("./kids.js"); let result = null;
+  stand.herdr.exec = async () => ({ code: 0, stdout: JSON.stringify({ detail: { task: "Look", result } }) });
+  const kid = { key: "k", running: false, finishedAt: Date.now(), ask: {} }, first = await readSent([kid], {});
+  expect(first.k).toEqual({ task: "Look", result: null, over: false });
+  result = "Seen"; const then = await readSent([kid], first);
+  expect(then.k).toEqual({ task: "Look", result: "Seen", over: true }); expect(await readSent([kid], then)).toEqual({});
 });

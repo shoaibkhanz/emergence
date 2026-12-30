@@ -30,17 +30,23 @@ export function partGate(t, p) {
 
 /** The same for the whole ticket. */
 export function ticketGate(t) {
-  const h = who(t.h), done = t.parts.filter((p) => p.stage === "done").length, asks = t.parts.filter((p) => waitsFor(t, p)).map((p) => p.n);
+  const h = who(t.h);
   if (t.stopped != null) return ["Stopped", "Nothing more happens on it. Its branch stays."];
   if (t.merged) return ["Merged", t.merged.there ? `${nameOfPull(t)} was merged.` : `It's in as ${short(t.merged.commit)}.`];
   if (t.asking) return ["Questions for you", `${h} waits for your answers${t.asking.n ? `, in sub-ticket ${t.asking.n}` : " before it plans"}.`];
   if (t.hold != null) return ["Plan ready", "Nothing has started. Press any line of the spec or the plan to comment on it, or comment on all of it below. Only the commands listed here are run."];
   const [name, says] = { spec: ["Spec", `${h} writes down what is wanted, and asks you only if something isn't clear.`], plan: ["Plan", `${h} splits the work into sub-tickets. Nothing starts until you press Start.`],
-    build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a sub-ticket that fixes it, then every check runs again.` : `${done} of ${t.parts.length} sub-tickets are done. After the last one, the whole ticket is checked, and then it comes to you.`],
+    build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a sub-ticket that fixes it, then every check runs again.` : `After the last sub-ticket, the whole ticket is checked, and then it comes to you.`],
     verify: ["Verify", t.approved != null ? `You approved it. Its checks run again, with the latest ${t.start}.` : "Every sub-ticket is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
     approve: ["Approve", t.stuck ? `Each sub-ticket passed, but the finished ticket still failed after ${ROUNDS} rounds, so it came to you.` : "Every sub-ticket is done, and the finished ticket was checked as a whole."],
     merge: t.pull ? [nameOfPull(t), "You merge it there. This ticket is done once it sees that."] : ["Approved", "It isn't merged. Nothing goes into the main branch until you press the button."] }[t.stage];
-  return [name, asks.length ? `${says} ${list(asks)} ${asks.length > 1 ? "have" : "has"} a new command for you to approve.` : says];
+  return [name, says];
+}
+
+/** What it needs from you first (board.js forYou), and why, when that's about one sub-ticket or its agent; or null. */
+export function yourGate(t, first) {
+  if (!first || (first.n === null && !first.agent)) return null;
+  return [first.says, first.agent === "lost" ? "Its agent stopped before this was finished. What it has done is still there." : first.agent ? `${who(t.h)} asks you something in its terminal, and goes on once you've answered.` : partGate(t, t.parts[first.n - 1])[1]];
 }
 
 /** One check's row: { word, tone: "done" | "blocked" | null, says, out }. Only a command Emergence ran can pass one. */
