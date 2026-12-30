@@ -39,7 +39,7 @@ export function ticketGate(t) {
     build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a step that fixes it, then every check runs again.` : `${done} of ${t.parts.length} steps are done. After the last one, the whole ticket is checked, and then it comes to you.`],
     verify: ["Verify", t.approved != null ? `You approved it. Its checks run again, with the latest ${t.start}.` : "Every step is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
     approve: ["Approve", t.stuck ? `Each part passed, but the finished ticket still failed after ${ROUNDS} rounds, so it came to you.` : "Every step is done, and the finished ticket was checked as a whole."],
-    merge: t.pull ? [`${nameOfPull(t)} is open`, "You merge it there. This ticket is done once it sees that."] : ["Approved", "It isn't merged. Nothing goes into the main branch until you press the button."] }[t.stage];
+    merge: t.pull ? [nameOfPull(t), "You merge it there. This ticket is done once it sees that."] : ["Approved", "It isn't merged. Nothing goes into the main branch until you press the button."] }[t.stage];
   return [name, asks.length ? `${says} ${list(asks)} ${asks.length > 1 ? "have" : "has"} a new command for you to approve.` : says];
 }
 

@@ -8,7 +8,7 @@ import { pullIn } from "./link.js";
 import { bringIn, mergeIn, sendBackToFix, standing, toMerge } from "./merge.js";
 import { said } from "./marks.js";
 import { showPanel } from "./panel.js";
-import { askPull, fetchBase, openPull, pullWords, toPull } from "./pull.js";
+import { askPull, fetchBase, openPull, pullWords, toPull, wentIn } from "./pull.js";
 import { addEvent } from "./store.js";
 
 const ASK_EVERY = 60_000; // ms between asking a server about a pull request
@@ -21,9 +21,8 @@ export const approvedFoot = {
       try {
         const f = await standing(x);
         if (f.there && x.stage === "merge") await addEvent(x.id, { type: "merged", commit: f.tip });
-        const there = x.pull && await this.askNow(x);
-        // Only when it had the newest work: one you sent back since still has some to go in.
-        if (there?.state === "MERGED" && x.stage === "merge" && x.pushed === x.head) await addEvent(x.id, { type: "merged", commit: x.head, there: true });
+        const there = x.pull && f.server && await this.askNow(x, f);
+        if (wentIn(there, f) && x.stage === "merge") await addEvent(x.id, { type: "merged", commit: x.head, there: true });
         return [x.id, { ...f, pull: there || null }];
       } catch (e) { return [x.id, { error: e.message }]; }
     }));
@@ -31,10 +30,10 @@ export const approvedFoot = {
   },
 
   // How its pull request is now, asked for once a minute, or at once when something new was sent. One that can't be asked says why.
-  async askNow(x) {
-    const key = `${x.pull} ${x.pushed}`, last = this.asked[x.id];
+  async askNow(x, f) {
+    const key = `${x.pull} ${x.pushed} ${x.head}`, last = this.asked[x.id];
     if (last?.key === key && Math.abs(Date.now() - last.at) < ASK_EVERY) return last.said;
-    const now = await askPull(x).catch((e) => ({ error: e.message }));
+    const now = await askPull(x, f).catch((e) => ({ error: e.message }));
     this.asked[x.id] = { key, at: Date.now(), said: now };
     return now;
   },
@@ -70,7 +69,7 @@ export const approvedFoot = {
     // Your last look goes by where the server's branch is now.
     const look = (cx) => this.doing(async () => { await fetchBase(x, f.server); this.stands = { ...this.stands, [x.id]: { ...await standing(x), pull: f.pull } }; this.merging = x.id; }, cx);
     const fix = f?.server ? async () => { await fetchBase(x, f.server); await sendBackToFix(x, f.server.ref.replace("refs/remotes/", "")); } : () => sendBackToFix(x);
-    const act = { update: bringIn, fix, send: () => openPull(x, f, this.pullText(x)) }[m.act];
+    const act = { update: bringIn, fix, send: () => { this.asked = { ...this.asked, [x.id]: null }; return openPull(x, f, null); } }[m.act];
     return box.child(note(m.why)).child(row(
       m.act === "open" ? this.press(t, "tk-open", m.label, true, look) : m.ready && !m.act && this.press(t, "tk-merge", `Merge into ${main}…`, true, () => { this.merging = x.id; }),
       act && this.press(t, "tk-merge-act", m.label, true, after(act)),

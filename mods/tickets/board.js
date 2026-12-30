@@ -89,7 +89,7 @@ export function cardSays(t) {
   if (t.merged) return "Merged";
   if (isReview(t)) return reviewSays(t);
   if (t.asking) return null;
-  if (t.stage === "merge") return t.pull ? `${nameOfPull(t)} open` : "Approved, not merged";
+  if (t.stage === "merge") return t.pull ? nameOfPull(t) : "Approved, not merged";
   if (t.stage === "verify") return verifying(t);
   return t.stage === "build" ? `${t.parts.filter((p) => p.stage === "done").length} of ${t.parts.length} done` : null;
 }

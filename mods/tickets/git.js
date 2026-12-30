@@ -2,13 +2,14 @@
 import { exec } from "herdr";
 import { READ } from "./git-read.js";
 
-// What went wrong is in its last line, unless that only says it stopped: then it's in the lines before. For a push, that's the
-// branch that was turned down, or its hook's last words.
+// What went wrong is in its last line, unless that only says it stopped, or gives advice: then it's in the lines before. For
+// a push, it's the branch that was turned down, with what the server said about it, or its hook's last words.
+const ADVICE = /^(Please make sure you have the correct access rights|and the repository exists\.)$/, STOPPED = /^(error: failed to push some refs|fatal: Could not read from remote repository)/, SERVER_MAX = 400;
 function lastWords(said) {
-  const lines = said.trim().split("\n").map((l) => l.trim()), last = lines.at(-1), before = lines.slice(0, -1);
+  const lines = said.split("\n").map((l) => l.trim()).filter((l) => l && !ADVICE.test(l)), last = lines.at(-1) ?? "", before = lines.slice(0, -1);
   if (last === "Aborting") return before.join(" ");
-  const down = lines.find((l) => /^! \[/.test(l));
-  return down ?? (/^error: failed to push some refs/.test(last) ? before.at(-1) ?? last : last);
+  const down = lines.find((l) => /^! \[/.test(l)), server = lines.filter((l) => l.startsWith("remote:")).map((l) => l.slice(7).trim()).filter(Boolean).join(" ").slice(0, SERVER_MAX);
+  return down ? [server, down].filter(Boolean).join(" ") : STOPPED.test(last) ? before.at(-1) ?? last : last;
 }
 
 /** What it printed. Throws Git's own last words when it fails. options: READ, or SAFE before one that writes. */

@@ -18,20 +18,21 @@ const field = (args, k) => args.find((a) => a.startsWith(`${k}=`))?.slice(k.leng
 function gh(args) {
   const ok = (x) => ({ code: 0, stdout: JSON.stringify(x), stderr: "" });
   if (args[0] === "repo") return ok({ nameWithOwner: "acme/api", url: "https://github.example/acme/api", defaultBranchRef: { name: "main" } });
-  if (args[0] === "pr") { const p = prs.find((x) => x.number === Number(args[4])); return ok({ ...p, headRefOid: there(p.head.ref), mergeable: p.clash ? "CONFLICTING" : "MERGEABLE", statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "FAILURE" }] }); }
+  if (args[0] === "pr") { const p = prs.find((x) => x.number === Number(args[4])); return ok({ ...p, baseRefName: p.base ?? "main", headRefOid: p.oid ?? there(p.head.ref), mergeable: p.clash ? "CONFLICTING" : "MERGEABLE", statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "FAILURE" }] }); }
   if (args.includes("GET")) return ok(prs.filter((p) => p.state === "OPEN"));
   posts.push(args); if (fail === "refused") return { code: 1, stdout: JSON.stringify({ errors: [{ message: "No commits between main and x" }] }), stderr: "gh: Validation Failed (HTTP 422)" };
   prs.push({ number: 40 + prs.length + 1, state: "OPEN", head: { ref: field(args, "head") } });
   return fail === "lost" ? { code: 1, stdout: "", stderr: "timed out" } : ok(prs.at(-1));
 }
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "pull-"))); repo = join(root, "api"); place = join(root, "wt"); server = join(root, "server.git"); mkdirSync(repo); prs = []; posts = []; fail = null;
+  root = realpathSync(mkdtempSync(join(tmpdir(), "pull-"))); repo = join(root, "api"); place = join(root, "wt"); server = join(root, "hosts/github.example/acme/api.git"); mkdirSync(repo); mkdirSync(server, { recursive: true }); prs = []; posts = []; fail = null;
   env = { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" }; // never the hook's GIT_DIR
-  writeFileSync(join(root, ".gitconfig"), "[user]\n\tname = t\n\temail = t@t\n[push]\n\tfollowTags = true\n"); git(root, "init", "-q", "--bare", "-b", "main", server); git(repo, "init", "-q", "-b", "main"); commit(repo, "a.txt", "one\n");
-  git(repo, "remote", "add", "origin", server); git(repo, "push", "-q", "-u", "origin", "main");
+  writeFileSync(join(root, "ssh"), `#!/bin/sh\nh=${"$"}{1#*@}; [ "$h" = down.example ] && { echo "Permission denied (publickey)." >&2; exit 255; }\n[ "$h" = work ] && h=github.example\ncd "${root}/hosts/$h" && eval "$2"\n`, { mode: 0o755 });
+  writeFileSync(join(root, ".gitconfig"), `[user]\n\tname = t\n\temail = t@t\n[push]\n\tfollowTags = true\n[core]\n\tsshCommand = ${root}/ssh\n[ssh]\n\tvariant = simple\n`); git(root, "init", "-q", "--bare", "-b", "main", server); git(repo, "init", "-q", "-b", "main"); commit(repo, "a.txt", "one\n");
+  git(repo, "remote", "add", "origin", "git@github.example:acme/api.git"); git(repo, "push", "-q", "-u", "origin", "main");
   const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : null);
   stand.herdr = { appHome: () => join(root, "app"), checking: () => false, readTextFile: async (p) => read(p), writeTextFile: async (p, text, was) => { if (read(p) !== was) throw new Error("changed"); writeFileSync(p, text); },
-    exec: async (cmd, args) => { if (cmd === "gh") return gh(args); if (cmd === "glab") return { code: 1, stdout: "", stderr: "no known GitLab host" }; const r = Bun.spawnSync([cmd, ...args], { env }); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }; } };
+    exec: async (cmd, args) => { if (cmd === "gh") return gh(args); if (cmd === "ssh") return { code: 0, stdout: `user git\nhostname ${args[1] === "work" ? "github.example" : args[1]}\n`, stderr: "" }; if (cmd === "glab") return { code: 1, stdout: "", stderr: "no known GitLab host" }; const r = Bun.spawnSync([cmd, ...args], { env }); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }; } };
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -68,7 +69,7 @@ test("turned down, or no answer: it says why, and pressing again finds the one t
   fail = null; expect((await open(t)).pull).toContain("/pull/41"); expect(prs).toHaveLength(1);
 });
 test("sent back in another window, a fork, or a main that isn't there yet: nothing is sent", async () => {
-  const t = await approved(); git(repo, "remote", "set-url", "--push", "origin", "https://github.example/me/api.git"); await expect(open(t)).rejects.toThrow("fork"); git(repo, "remote", "set-url", "--push", "origin", server);
+  const t = await approved(); git(repo, "remote", "set-url", "--push", "origin", "https://github.example/me/api.git"); await expect(open(t)).rejects.toThrow("fork"); git(repo, "remote", "set-url", "--push", "origin", "git@work:acme/api.git"); // an ssh name of yours for the same place
   await add({ type: "back", n: null, text: "Not yet" }); await expect(open(t)).rejects.toThrow("hasn't been approved"); expect(there("ticket/t1")).toBe(null);
   git(repo, "update-ref", "-d", "refs/remotes/origin/main"); expect((await says(t)).why).toContain("isn't on origin yet"); expect((await says(t)).ready).toBe(undefined);
 });
@@ -76,14 +77,33 @@ test("commits of yours that aren't there yet would go along, so they're counted"
   commit(repo, "mine.txt", "x"); const t = await approved(); expect((await standing(t)).extra).toBe(1); git(repo, "push", "-q", "origin", "main"); expect((await standing(t)).extra).toBe(0);
 });
 test("open: its checks there are told; a conflict goes back to the agent with the server's main; new work is sent to the same one", async () => {
-  let t = await open(await approved()); expect(await says(t, await askPull(t))).toEqual({ why: "Pull request 41 is open. Its checks failed there" }); prs[0].clash = true; expect(await says(t, await askPull(t))).toMatchObject({ act: "fix", why: "Pull request 41 conflicts with main" }); prs[0].clash = false;
+  let t = await open(await approved()); expect(await says(t, await askPull(t, await standing(t)))).toEqual({ why: "Pull request 41 is open. Its checks failed there" }); prs[0].clash = true; expect(await says(t, await askPull(t, await standing(t)))).toMatchObject({ act: "fix", why: "Pull request 41 conflicts with main" }); prs[0].clash = false;
   git(repo, "worktree", "add", "-q", "--detach", join(root, "o"), "main"); const newer = commit(join(root, "o"), "theirs.txt", "x"); git(join(root, "o"), "push", "-q", server, "HEAD:main");
   const f = await standing(t); await fetchBase(t, f.server); expect((await standing(t)).tip).toBe(newer); await sendBackToFix(t, "origin/main"); expect((await readTicket("T1")).parts[1].asked).toContain("`git merge origin/main`");
-  t = await pass(2, commit(place, "b.txt", "newer\n")); expect(await says(t, await askPull(t))).toMatchObject({ act: "send" }); t = await open(t); expect([there("ticket/t1"), t.pull, posts.length]).toEqual([t.head, "https://github.example/acme/api/pull/41", 1]);
+  t = await pass(2, commit(place, "b.txt", "newer\n")); expect(await says(t, await askPull(t, await standing(t)))).toMatchObject({ act: "send" }); t = await open(t); expect([there("ticket/t1"), t.pull, posts.length]).toEqual([t.head, "https://github.example/acme/api/pull/41", 1]);
 });
 test("merged there, the ticket is done by itself; not when newer work hadn't been sent. Closed there, you can open another", async () => {
   let t = await open(await approved()); const look = async () => { const view = { ...approvedFoot, asked: {}, tickets: [await readTicket("T1")] }; return (await view.stand()).T1; };
   prs[0].state = "CLOSED"; expect(await says(t, (await look()).pull)).toMatchObject({ act: "open", label: "Open another…" }); prs[0].state = "MERGED";
-  await add({ type: "back", n: null, text: "One more" }); t = await pass(2, commit(place, "b.txt", "newer\n")); expect(await says(t, (await look()).pull)).toMatchObject({ act: "open" }); expect((await readTicket("T1")).merged).toBe(null);
+  await add({ type: "back", n: null, text: "One more" }); t = await pass(2, commit(place, "b.txt", "newer\n")); prs[0].oid = git(place, "rev-parse", "HEAD^"); git(server, "update-ref", "refs/pull/41/head", prs[0].oid); expect(await says(t, (await look()).pull)).toMatchObject({ act: "open", why: "Pull request 41 was merged without the newest work" }); expect((await readTicket("T1")).merged).toBe(null);
   t = await open(t); expect(t.pull).toContain("/pull/42"); prs[1].state = "MERGED"; await look(); expect((await readTicket("T1")).merged).toMatchObject({ there: true });
+});
+test("new work goes only to the one that's open: with another base there, or merged meanwhile, no second one is made", async () => {
+  await open(await approved()); await add({ type: "back", n: null, text: "More" }); const t = await pass(2, commit(place, "b.txt", "newer\n")); prs[0].base = "develop"; await openPull(t, await standing(t), null); expect([posts.length, there("ticket/t1")]).toEqual([1, t.head]);
+  prs[0].state = "MERGED"; await expect(openPull(t, await standing(t), null)).rejects.toThrow("merged meanwhile"); const look = await askPull(t, await standing(t)); expect(await says(t, look)).toMatchObject({ act: "open", why: "Pull request 41 was merged into develop, not main" }); expect(posts).toHaveLength(1);
+});
+test("a branch there that isn't the ticket's isn't moved, not even forward, nor the one it goes into", async () => {
+  git(repo, "push", "-q", "origin", "main:ticket/t1"); const was = there("ticket/t1"); commit(repo, "c.txt", "c"); git(repo, "push", "-q", "origin", "main"); const t = await approved(); await expect(open(t)).rejects.toThrow("aren't this ticket's"); expect(there("ticket/t1")).toBe(was);
+  const f = await standing(t); await expect(openPull(t, { ...f, server: { ...f.server, base: "ticket/t1" } }, "x")).rejects.toThrow("Rename it"); expect(posts).toEqual([]);
+});
+test("a place that isn't where its pull requests go: nothing is sent, on another host with the same name, or one that can't be told", async () => {
+  const t = await approved(); for (const url of ["git@gitlab.example:acme/api.git", "http://me:s3cret@github.example/acme/api.git", server, "git@github.example:acme/other.git"]) { git(repo, "remote", "set-url", "--push", "origin", url); await expect(open(t)).rejects.toThrow(/^Nothing was sent\.(?!.*s3cret)/); } expect(there("ticket/t1")).toBe(null);
+});
+test("merged there with a commit its server added on top: it's done", async () => {
+  await open(await approved()); git(repo, "fetch", "-q", "origin", "ticket/t1"); git(repo, "worktree", "add", "-q", "--detach", join(root, "o"), "FETCH_HEAD"); commit(join(root, "o"), "main.txt", "x"); git(join(root, "o"), "push", "-q", "origin", "HEAD:refs/pull/41/head"); prs[0].oid = git(join(root, "o"), "rev-parse", "HEAD"); prs[0].state = "MERGED";
+  const view = { ...approvedFoot, asked: {}, tickets: [await readTicket("T1")] }; await view.stand(); expect((await readTicket("T1")).merged).toMatchObject({ there: true });
+});
+test("what went wrong is said: ssh turned you down, or the server did", async () => {
+  const t = await approved(), f = await standing(t); writeFileSync(join(server, "hooks/pre-receive"), "#!/bin/sh\necho 'Push cannot contain secrets: b.txt:1' >&2\nexit 1\n", { mode: 0o755 }); await expect(open(t)).rejects.toThrow("secrets: b.txt:1");
+  git(repo, "remote", "set-url", "origin", "git@down.example:acme/api.git"); await expect(fetchBase(t, f.server)).rejects.toThrow("Permission denied");
 });
