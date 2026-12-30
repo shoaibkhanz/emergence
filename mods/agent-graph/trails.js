@@ -14,6 +14,7 @@ import { toneOf, kidStateEl, kidCost, kidName } from "./kid.js";
 import { alpha, ring, tick, hollow, needsYou } from "./marks.js";
 import { clock } from "./detail-head.js";
 import { ESTIMATE } from "./facts.js";
+import { ticketChip, ticketOn } from "./ticket-chip.js";
 
 const HOUR = 3_600_000;
 const SIGN = 20; // a fold's or a script's sign before its name: a row without one starts where their names do
@@ -125,6 +126,7 @@ export function laneHead(t, lane, top, axis) {
     .child(div().id(`rp-${a.id}`).flex_shrink(1).min_w(0).truncate().when(r.kind !== "none", (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).tooltip(`Every worktree of ${r.name}`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.worktrees(r); })).child(`${r.kind === "none" ? w.name : r.name}${r.machine ? ` on ${r.machine}` : ""}${git ? "," : ""}`))
     .when(git, (el) => el.child(div().id(`br-of-${a.id}`).flex_1().min_w(0).truncate().tooltip(this.placeTip(w)).child(w.branch ?? "detached")))
+    .children([git && ticketOn(w.branch, r.machine)].filter(Boolean).map((id) => ticketChip(t, id)))
     .when(!!a.folded, (el) => el.child(div().id(`in-${a.id}`).flex_none().text_color(t.dim).tooltip(summary(a.below)).child(`${a.inside.reduce((n, k) => n + (k.group ? k.inside.length : 1), 0)} inside`)));
   const name = h_flex().w_full().h(22).gap(7).items_center().child(this.chevron(t, a, 1)).when(!!mark, (el) => el.child(mark))
     .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(a.name));

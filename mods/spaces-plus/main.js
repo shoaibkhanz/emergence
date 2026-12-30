@@ -19,6 +19,7 @@ import { closeKey } from "./close-key.js";
 import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, removes, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf, closeTarget } from "./lib.js";
 import { zoom } from "./window-fit.js";
 import { back } from "./back.js";
+import { ticketChip, ticketOn } from "./ticket-chip.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -557,11 +558,12 @@ export default class Spaces extends View {
   // space. It starts from NAME_FROM, whatever the name's length, so a long name doesn't hide the count. The note wraps
   // out of sight unless it has NOTE_MIN beside the whole name: never a few stray dots of it.
   nameAndNote({ w, g, tree }, t) {
-    const note = g ? branchNote({ name: w.name, repo: g.name, branch: g.branch, tree }) : "", repo = g && !g.linked && !tree;
+    const ticket = g ? ticketOn(g.branch, w.machine ?? null) : null, note = g && !(ticket && g.branch.startsWith("ticket/")) ? branchNote({ name: w.name, repo: g.name, branch: g.branch, tree }) : "", repo = g && !g.linked && !tree;
     return firstLine(h_flex()).flex_grow(1).flex_shrink(1).flex_basis(NAME_FROM).min_w(0).items_center()
       .child(oneLine(div()).flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).when(Boolean(repo), (el) => el.font_medium()).child(w.name))
       .when(Boolean(note), (el) => el.child(oneLine(h_flex()).flex_1().min_w(NOTE_MIN).justify_end().items_center().text_size(12).text_color(t.dim)
-        .child(div().min_w(0).truncate().child(note))));
+        .child(div().min_w(0).truncate().child(note))))
+      .children(ticket ? [...(note ? [] : [div().flex_1()]), ticketChip(t, ticket)] : []); // on a branch Tickets made, the name is the ticket's, so its number is all there is to add
   }
 
   // What's between a row's icon and its status. With a count (a folded repo's worktrees, else 0) it's all in one part,

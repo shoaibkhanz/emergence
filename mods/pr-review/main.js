@@ -25,6 +25,7 @@ import { logView } from "./log-view.js";
 import { askHealth } from "./health.js";
 import { markFiles } from "./viewed.js";
 import { fitWindow, centerAt, zoom } from "./window-fit.js";
+import { ticketChip, ticketOn } from "./ticket-chip.js";
 
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
 const CLEAR_MS = 1000; // how long after the panel takes a git.tab it's cleared: shared() can be a few draws behind (takeRequests)
@@ -715,8 +716,9 @@ export default class PrReview extends View {
   header(t) {
     const btn = (...a) => this.iconBtn(...a), entry = this.tabEntry(this.tab), label = TABS.find(([tab]) => tab === this.tab)?.[1];
     const { name = label, branch, machine, busy, ownBack, back } = entry.head?.() ?? {};
+    const at = entry.worktree ? this.changesPane.cur?.id : null, ticket = at ? ticketOn(at.repo, at.machine) : ticketOn(branch, machine);
     const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => entry.refresh?.(cx), Boolean(busy));
-    const start = (el, size) => el.child(this.repoLine(t, size, name, branch, machine)).when(!ownBack, (el) => el.child(this.tabBar(t)));
+    const start = (el, size) => el.child(this.repoLine(t, size, name, branch, machine, ticket)).when(!ownBack, (el) => el.child(this.tabBar(t)));
     if (this.panel) {
       const wide = Boolean(shared("tabs-plus.wide")); // full size is tabs-plus' (its wide)
       return h_flex().h(42).flex_none().pl(back ? 8 : 14).pr(8).gap(8).items_center().border_b(1).border_color(t.border)
@@ -736,11 +738,12 @@ export default class PrReview extends View {
 
   // The header's names take the room the tabs and buttons leave. The branch shortens first, then the machine, then the
   // repo (by how much each shrinks), and the tabs only once there's no room for any.
-  repoLine(t, size, name, branch, machine) {
+  repoLine(t, size, name, branch, machine, ticket) {
     const part = (text, shrink) => div().min_w(0).truncate().flex_shrink(shrink).child(text);
     return h_flex().flex_1().min_w(0).gap(8).items_center()
       .child(part(name, 1).text_size(size).font_semibold())
       .when(Boolean(branch), (el) => el.child(part(branch, 10000).text_size(12).text_color(t.muted)))
+      .children([ticket].filter(Boolean).map((id) => ticketChip(t, id)))
       .when(Boolean(machine), (el) => el.child(part(`on ${machine}`, 100).text_size(11).text_color(t.dim)));
   }
 

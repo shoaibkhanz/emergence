@@ -8,6 +8,7 @@ import { mix, dotsAlpha, grainOpacity, backdrop, summary } from "./lib.js";
 import { kidStateEl, kidCost, kidName } from "./kid.js";
 import { ICON, ESTIMATE } from "./facts.js";
 import { alpha } from "./marks.js";
+import { ticketChip, ticketOn } from "./ticket-chip.js";
 
 const ZMIN = 0.3, ZMAX = 2, ZFIT = 1, PAD = 48;
 // A panel fits the graph to its width, but never smaller than its words can be read: then it runs off the right and the
@@ -243,6 +244,7 @@ export function node(t, n, x, y, z) {
       .child(h_flex().gap(8 * z).items_center()
         .child(svg(ICON(git ? "branch" : "folder")).size(14 * z).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().text_size(13 * z).text_color(t.foreground).child(git ? d.branch ?? "detached" : d.name))
+        .children([git && ticketOn(d.branch, d.machine)].filter(Boolean).map((id) => ticketChip(t, id, z)))
         .when(!!ab, (el) => el.child(div().flex_none().text_size(11 * z).text_color(t.dim).child(ab))))
       .child(h_flex().gap(8 * z).items_center()
         .child(this.workedBy(t, d, path, 11 * z))
