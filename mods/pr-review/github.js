@@ -38,10 +38,11 @@ export function listPRs(id, info, state, search, timeout) {
   return json(pulls(id, info, "list", ["--state", state, "--limit", "100", ...(search ? ["--search", search] : []), "--json", PR_FIELDS], timeout));
 }
 export const viewPR = (id, info, number) => json(pulls(id, info, "view", [String(number), "--json", PR_FIELDS]));
-// { oid: the head they're for, checks (health githubChecks), conflicts: whether GitHub says it conflicts with its base }.
+// { oid: the head they're for, checks (health githubChecks), conflicts: whether GitHub says it conflicts with its base; null
+// while it doesn't know: after its base moved, the first question only makes it work that out }.
 export async function prHealth(id, info, number) {
   const r = await json(pulls(id, info, "view", [String(number), "--json", "headRefOid,mergeable,statusCheckRollup"], 30000));
-  return { oid: r.headRefOid ?? null, checks: githubChecks(r.statusCheckRollup), conflicts: r.mergeable === "CONFLICTING" };
+  return { oid: r.headRefOid ?? null, checks: githubChecks(r.statusCheckRollup), conflicts: r.mergeable === "UNKNOWN" ? null : r.mergeable === "CONFLICTING" };
 }
 // The 100 last merged, each as { number, oid: the commit it was merged as, title }. One without that commit is left out.
 export const mergedPRs = async (id, info) => (await json(pulls(id, info, "list", ["--state", "merged", "--limit", "100", "--json", "number,title,mergeCommit"], 30000)))

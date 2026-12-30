@@ -18,7 +18,7 @@ const field = (args, k) => args.find((a) => a.startsWith(`${k}=`))?.slice(k.leng
 function gh(args) {
   const ok = (x) => ({ code: 0, stdout: JSON.stringify(x), stderr: "" });
   if (args[0] === "repo") return ok({ nameWithOwner: "acme/api", url: "https://github.example/acme/api", defaultBranchRef: { name: "main" } });
-  if (args[0] === "pr") { const p = prs.find((x) => x.number === Number(args[4])); return ok({ ...p, baseRefName: p.base ?? "main", headRefOid: p.oid ?? there(p.head.ref), mergeable: p.clash ? "CONFLICTING" : "MERGEABLE", statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "FAILURE" }] }); }
+  if (args[0] === "pr") { const p = prs.find((x) => x.number === Number(args[4])); return ok({ ...p, baseRefName: p.base ?? "main", headRefOid: p.oid ?? there(p.head.ref), mergeable: p.unsure ? "UNKNOWN" : p.clash ? "CONFLICTING" : "MERGEABLE", statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "FAILURE" }] }); }
   if (args.includes("GET")) return ok(prs.filter((p) => p.state === "OPEN"));
   posts.push(args); if (fail === "refused") return { code: 1, stdout: JSON.stringify({ errors: [{ message: "No commits between main and x" }] }), stderr: "gh: Validation Failed (HTTP 422)" };
   prs.push({ number: 40 + prs.length + 1, state: "OPEN", head: { ref: field(args, "head") } });
@@ -118,5 +118,16 @@ test("a pull request whose checks failed there waits for you, with the board clo
   const { whereNow } = await import("./pull.js"), before = asks; await whereNow(t); expect(asks).toBe(before);
   down = true; at(61_000); expect((await whereNow(t)).pull.error).toBeTruthy(); expect(asks).toBeGreaterThan(before); expect(says()).toEqual(["Fix its pull request: its checks failed"]);
   expect(pullSaid({ ...t, pushed: "new", head: "new" })).toBe(null); // what was said is about the commits it had then
+  stand.herdr = was;
+});
+
+test("a server that doesn't know yet whether it conflicts is asked again soon, and the last answer holds until then", async () => {
+  const { pullSaid, whereNow } = await import("./pull.js"), was = stand.herdr, kept = {}, wait = (ms) => { kept["tickets.pulls"].T1.at -= ms; };
+  stand.herdr = { ...was, shared: (k) => kept[k], setShared: (k, v) => { kept[k] = v; } };
+  const t = await open(await approved()), ask = async (now, ms = 61_000) => { Object.assign(prs[0], now); if (kept["tickets.pulls"]) wait(ms); await whereNow(t); return pullSaid(t).conflicts; };
+  expect(await ask({ clash: true, unsure: true })).toBe(false);
+  expect([await ask({ unsure: false }, 9_000), await ask({}, 2_000)]).toEqual([false, true]);
+  expect([await ask({ unsure: true, clash: false }), await ask({ unsure: false }, 11_000)]).toEqual([true, false]);
+  await ask({ state: "CLOSED", unsure: true }); wait(11_000); const { at } = kept["tickets.pulls"].T1; await whereNow(t); expect(kept["tickets.pulls"].T1.at).toBe(at); // one that's closed never knows: not asked again and again
   stand.herdr = was;
 });

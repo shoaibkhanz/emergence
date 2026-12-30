@@ -15,6 +15,7 @@ import { exec, setShared, shared } from "herdr";
 
 const LONG = 600_000; // ms: Herdr's most. The repository's own pre-push hook runs, tests and all.
 export const ASK_EVERY = 60_000; // ms between asking a server about a pull request
+const ASK_AGAIN = 10_000; // ms, when it didn't know yet whether it conflicts
 const CI = { passed: "Its checks passed there", failed: "Its checks failed there", running: "Its checks are still running there" };
 
 /** What it says until you change it: what was wanted, the ticket it came from, and what Emergence tried. No commands and no
@@ -101,8 +102,9 @@ export const forgetPull = (t) => setShared(KEPT, { ...shared(KEPT), [t.id]: null
 async function askNow(t, f) {
   const last = lastOf(t);
   if (last && Math.abs(Date.now() - last.at) < ASK_EVERY) return last.said;
-  const said = await askPull(t, f).then((r) => ({ ...r, conflicts: Boolean(r.conflicts || f.clash) }), (e) => ({ error: e.message }));
-  setShared(KEPT, { ...shared(KEPT), [t.id]: { key: keyOf(t), at: Date.now(), said, known: said.error ? last?.known ?? null : said } });
+  const r = await askPull(t, f).catch((e) => ({ error: e.message })), unsure = r.state === "OPEN" && r.conflicts === null; // until it knows, the last answer holds
+  const said = r.error ? r : { ...r, conflicts: Boolean(f.clash || (unsure ? last?.known?.conflicts : r.conflicts)) };
+  setShared(KEPT, { ...shared(KEPT), [t.id]: { key: keyOf(t), at: Date.now() - (unsure ? ASK_EVERY - ASK_AGAIN : 0), said, known: said.error ? last?.known ?? null : said } });
   return said;
 }
 /** Where an approved ticket stands: merge.js's standing(), with how its pull request is. One that's in already, there or
