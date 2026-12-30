@@ -115,7 +115,7 @@ export const details = {
 
   // The stages, each named: white once passed, a ring until it's reached. Only the one it's at has a colour, by what happens there.
   stages(t, x) {
-    const { i } = track(x), all = stagesOf(x), wide = all.length > 4, tone = ticketTone(x, this.held(x)), ink = tone === "wait" ? t.foreground : toneInk(t, tone);
+    const { i } = track(x), all = stagesOf(x), wide = all.length > 4, tone = ticketTone(x, this.mine(x)), ink = tone === "wait" ? t.foreground : toneInk(t, tone);
     return h_flex().flex_none().max_w(READ_W).px(16).pb(14).map((el) => (wide ? el.justify_between() : el.gap(40))).children(all.map(([, label], k) => v_flex().gap(6)
       .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : k === i && tone === "wait" ? el.border_1().border_color(ink) : el.bg(k === i ? ink : t.foreground))))
       .child(div().text_size(12).text_color(k === i ? ink : k > i ? t.dim : t.foreground).when(k === i, (el) => el.font_medium()).child(label))));
@@ -126,7 +126,7 @@ export const details = {
   // Where the ticket stands: what it needs from you first, if that's in one sub-ticket or its agent's terminal.
   standing(t, x) {
     const mine = this.mine(x), parts = mine.filter((m) => m.n !== null), gate = yourGate(x, mine[0]);
-    return v_flex().gap(12).child(gate ? this.gate(t, gate, "you") : this.gate(t, ticketGate(x), ticketTone(x)))
+    return v_flex().gap(12).child(gate ? this.gate(t, gate, "you") : this.gate(t, ticketGate(x), ticketTone(x, mine)))
       .when(parts.length > 0, (el) => el.child(h_flex().gap(8).flex_wrap().children(parts.map((m) => this.press(t, `tk-next-${m.n}`, `Open sub-ticket ${m.n}`, m === mine[0], () => this.openStep(x, m.n))))))
       .children([this.tools(t, x)].filter(Boolean));
   },

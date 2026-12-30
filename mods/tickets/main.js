@@ -10,7 +10,7 @@ import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
 import { askView } from "./ask-view.js";
 import { approvedFoot } from "./approved.js";
-import { COLUMNS, ago, cardSays, columns, folded, forYou, isOpen, kidsOn, many, partTone, stageAside, stepNow, stops, ticketTone } from "./board.js";
+import { COLUMNS, ago, cardSays, columns, folded, isOpen, kidsOn, many, partTone, stageAside, stepNow, stops, ticketTone } from "./board.js";
 import { comments } from "./comments.js";
 import { details } from "./details.js";
 import { readKids, readSent } from "./kids.js";
@@ -26,7 +26,8 @@ import { panelShows } from "./panel.js";
 import { reviewView } from "./review-view.js";
 import { dir, makeFolder, readTickets } from "./store.js";
 import { work } from "./work.js";
-import { Worker, agentOf, heldBy } from "./worker.js";
+import { pullSaid } from "./pull.js";
+import { Worker, agentOf, heldBy, yoursNow } from "./worker.js";
 
 const WIDE = 800; // px of panel the five columns need; narrower, they're under each other
 const ASK_MS = 10_000; // a press on a ticket's number older than this was for a board that never showed
@@ -46,7 +47,6 @@ export default class Tickets extends View {
     this.kids = {}; // ticket -> its agent's sub-agents
     this.sent = {}; // sub-agent -> what it was told (kids.js), once its ticket has been open
     this.stands = {}; // approved ticket -> where the branch it goes into stands (approved.js)
-    this.asked = {}; // ticket -> how its pull request was when last asked (approved.js)
     this.merging = null; // the ticket you're having the last look at before it goes in
     this.tickets = null; // not read yet
     this.error = null;
@@ -140,7 +140,7 @@ export default class Tickets extends View {
     }
     const list = this.list(), at = list.findIndex((t) => t.id === this.on?.split(".")[0]), t = list[at];
     if (k === "down" || k === "up") {
-      const all = stops(list, this.open ? t?.id : null), i = all.indexOf(this.on);
+      const all = stops(list, this.open ? t?.id : null, (x) => this.mine(x).length), i = all.indexOf(this.on);
       this.on = all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (k === "down" ? 1 : -1)))] ?? null;
       this.trouble = null;
       this.reveal();
@@ -176,7 +176,7 @@ export default class Tickets extends View {
 
   // Scrolls to the ticket you're on, in its column, or in the one list of a narrow panel (each column's name is a row there).
   reveal() {
-    const id = this.on?.split(".")[0], cols = columns(this.list()).filter((c) => c.tickets.length), at = cols.findIndex((c) => c.tickets.some((x) => x.id === id));
+    const id = this.on?.split(".")[0], cols = this.columns(this.list()).filter((c) => c.tickets.length), at = cols.findIndex((c) => c.tickets.some((x) => x.id === id));
     if (at < 0) return;
     const row = cols[at].tickets.findIndex((x) => x.id === id);
     this.scrolls[cols[at].id].scroll_to_item(row);
@@ -238,13 +238,13 @@ export default class Tickets extends View {
 
   // The columns side by side, each scrolling on its own.
   wide(t, list, now) {
-    return h_flex().flex_1().min_h(0).px(14).pt(4).pb(14).gap(8).items_stretch().children(columns(list).map((c) => v_flex().flex_1().flex_basis(0).min_w(0).min_h(0).child(this.heading(t, c))
+    return h_flex().flex_1().min_h(0).px(14).pt(4).pb(14).gap(8).items_stretch().children(this.columns(list).map((c) => v_flex().flex_1().flex_basis(0).min_w(0).min_h(0).child(this.heading(t, c))
       .child(v_flex().id(`tk-col-${c.id}`).flex_1().min_h(0).p(5).gap(6).rounded(10).bg(t.popover).overflow_y_scrollbar().track_scroll(this.scrolls[c.id]).children(c.tickets.map((x) => this.card(t, x, now))))));
   }
   // Too narrow for that: under each other, without the empty ones.
   narrow(t, list, now) {
     return v_flex().id("tk-list").flex_1().min_h(0).px(14).pb(24).gap(6).overflow_y_scrollbar().track_scroll(this.scrolls.list)
-      .children(columns(list).filter((c) => c.tickets.length).flatMap((c) => [this.heading(t, c), ...c.tickets.map((x) => this.card(t, x, now))]));
+      .children(this.columns(list).filter((c) => c.tickets.length).flatMap((c) => [this.heading(t, c), ...c.tickets.map((x) => this.card(t, x, now))]));
   }
 
   unread(t, x) {
@@ -253,7 +253,8 @@ export default class Tickets extends View {
 
   // Its agent can't go on without you: it stopped, or it asks you something in its terminal.
   held(x) { return heldBy(x); }
-  mine(x) { return forYou(x, this.held(x), Boolean(this.stands[x.id]?.server)); }
+  mine(x) { return yoursNow(x, Boolean(this.stands[x.id]?.server)); }
+  columns(list) { return columns(list, (x) => this.mine(x).length); }
 
   // Before there's a plan: what its agent is doing.
   soFar(x) {
@@ -263,8 +264,8 @@ export default class Tickets extends View {
 
   // A ticket: its name, where it is, how far, what's being done now, and one line in red: what it needs from you.
   card(t, x, now) {
-    const shut = folded(x, this.folds), on = this.on?.split(".")[0] === x.id, step = stepNow(x), kids = this.kids[x.id] ?? [], [first, ...more] = this.mine(x), held = this.held(x), tone = ticketTone(x, held);
-    const far = cardSays(x) ?? this.soFar(x), aside = stageAside(x), small = (words) => div().text_size(12).text_color(t.muted).child(words);
+    const shut = folded(x, this.folds), on = this.on?.split(".")[0] === x.id, step = stepNow(x), kids = this.kids[x.id] ?? [], mine = this.mine(x), [first, ...more] = mine, held = this.held(x), tone = ticketTone(x, mine);
+    const far = cardSays(x, pullSaid(x)) ?? this.soFar(x), aside = stageAside(x), small = (words) => div().text_size(12).text_color(t.muted).child(words);
     return v_flex().id(`tk-${x.id}`).flex_none().w_full().min_w(0).px(11).py(10).gap(8).rounded(8).cursor_pointer().border_1().border_color(on ? t.dim : t.raised).bg(on ? t.selected : t.raised).hover((s) => s.bg(t.selected))
       .on_click((_e, cx) => { this.pick(x.id, cx); cx.notify(); })
       .child(v_flex().gap(3).child(h_flex().gap(8).items_start().child(div().flex_1().min_w(0).font_medium().child(x.title)).child(small(x.id).flex_none().text_color(t.dim))

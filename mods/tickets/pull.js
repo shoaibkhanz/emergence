@@ -7,13 +7,14 @@ import { git, holds } from "./git.js";
 import { SAFE } from "./git-read.js";
 import { linkIn, pullIn } from "./link.js";
 import { forgeOf } from "./aim.js";
-import { approvedNow, toMerge } from "./merge.js";
+import { approvedNow, standing, toMerge } from "./merge.js";
 import { quiet } from "./send.js";
 import { addEvent } from "./store.js";
 import { remoteWeb } from "./web-url.js";
-import { exec } from "herdr";
+import { exec, setShared, shared } from "herdr";
 
 const LONG = 600_000; // ms: Herdr's most. The repository's own pre-push hook runs, tests and all.
+export const ASK_EVERY = 60_000; // ms between asking a server about a pull request
 const CI = { passed: "Its checks passed there", failed: "Its checks failed there", running: "Its checks are still running there" };
 
 /** What it says until you change it: what was wanted, the ticket it came from, and what Emergence tried. No commands and no
@@ -89,3 +90,27 @@ export async function askPull(t, f) {
 }
 /** It went in there, all of it, into the branch it was for. */
 export const wentIn = (there, f) => there?.state === "MERGED" && there.all && there.into === f.server.base;
+
+const keyOf = (t) => `${t.pull} ${t.pushed} ${t.head}`, KEPT = "tickets.pulls"; // shared: ticket -> { key, at, said, known (the last answer that wasn't an error) }
+const lastOf = (t) => { const last = shared(KEPT)?.[t.id]; return last?.key === keyOf(t) ? last : null; };
+/** How its pull request was when last asked, or null: what the board and the panel's button go by. */
+export const pullSaid = (t) => (t.pull ? lastOf(t)?.known ?? null : null);
+/** Asked again at the next look, however short ago it was. */
+export const forgetPull = (t) => setShared(KEPT, { ...shared(KEPT), [t.id]: null });
+// Asked for once a minute, for the board and the worker together, or at once when something new was sent. One that can't be asked says why.
+async function askNow(t, f) {
+  const last = lastOf(t);
+  if (last && Math.abs(Date.now() - last.at) < ASK_EVERY) return last.said;
+  const said = await askPull(t, f).then((r) => ({ ...r, conflicts: Boolean(r.conflicts || f.clash) }), (e) => ({ error: e.message }));
+  setShared(KEPT, { ...shared(KEPT), [t.id]: { key: keyOf(t), at: Date.now(), said, known: said.error ? last?.known ?? null : said } });
+  return said;
+}
+/** Where an approved ticket stands: merge.js's standing(), with how its pull request is. One that's in already, there or
+ *  merged by hand, is written down as merged. */
+export async function whereNow(t) {
+  const f = await standing(t);
+  if (f.there && t.stage === "merge") { await addEvent(t.id, { type: "merged", commit: f.tip }); return { ...f, pull: null }; }
+  const there = t.pull && f.server ? await askNow(t, f) : null;
+  if (wentIn(there, f) && t.stage === "merge") await addEvent(t.id, { type: "merged", commit: t.head, there: true });
+  return { ...f, pull: there };
+}

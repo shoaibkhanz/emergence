@@ -1,7 +1,7 @@
 // What the board says about a ticket and its sub-tickets.
 import { expect, test } from "bun:test";
 import { replay } from "./lib.js";
-import { cardSays, columns, folded, forYou, isOpen, kidsFor, kidsOn, lanes, partTone, stageAside, stepNow, stepSays, stops, ticketTone, track, yours } from "./board.js";
+import { cardSays, columns, folded, forYou, isOpen, kidsFor, kidsOn, lanes, partTone, stageAside, stepNow, stepSays, stops, ticketTone, track } from "./board.js";
 
 const MIN = 60000, T = "bun test", APP = "sh app.sh";
 const part = (name, more) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: T }], ...more });
@@ -33,17 +33,17 @@ test("done says how much changed, and never that a check passed when it wasn't t
 test("what needs you is said in red and counted, a new command too", () => {
   const planned = at([...base, plan([part("A")])]);
   expect(forYou(planned)).toMatchObject([{ says: "Start the plan", at: 2 * MIN, n: null }]);
-  expect(yours(planned)).toBe(1);
+  expect(forYou(planned).length).toBe(1);
   expect(forYou(at([...base, plan([part("A")]), { type: "stopped" }]))).toEqual([]);
   const t = go([part("A")], { type: "added", by: 1, parts: [part("B", { want: [{ what: "One", cmd: "new cmd" }] })] });
   expect(says(t, 2)).toMatchObject({ says: "New command to approve" });
   expect(forYou(t)).toMatchObject([{ says: "Allow a command in sub-ticket 2", n: 2 }]);
-  expect(forYou(t, "asks").map((m) => m.says)).toEqual(["Answer Codex in its terminal", "Allow a command in sub-ticket 2"]); // its agent first: nothing else moves
-  expect(yours(t)).toBe(1);
+  expect(forYou(t, { agent: "asks" }).map((m) => m.says)).toEqual(["Answer Codex in its terminal", "Allow a command in sub-ticket 2"]); // its agent first: nothing else moves
+  expect(forYou(t).length).toBe(1);
   const stuck = go([part("A")], ...["a1", "a2", "a3"].flatMap((c) => [h(1, c), tried(1, c, "failed")]));
   expect(says(stuck, 1).says).toBe("Still not right after 3 rounds");
   expect(forYou(stuck).map((m) => m.says)).toEqual(["Decide on sub-ticket 1"]);
-  expect(yours(go([part("A")]))).toBe(0);
+  expect(forYou(go([part("A")])).length).toBe(0);
 });
 
 test("its place in the seven stages: before, now, and still to come", () => {
@@ -103,7 +103,7 @@ test("a ticket's sub-tickets move from To do to Done, each with the sub-agents s
 });
 
 test("whether it's moving or waits for you: a ticket moves while any sub-ticket does", () => {
-  const tones = (t, held) => [ticketTone(t, held), ...t.parts.map((p) => partTone(t, p, held))], two = [part("A"), part("B")];
+  const tones = (t, held) => [ticketTone(t, forYou(t, { agent: held ? "asks" : null })), ...t.parts.map((p) => partTone(t, p, held))], two = [part("A"), part("B")];
   const asksToo = go([part("A")], { type: "added", by: 1, parts: [part("B", { want: [{ what: "One", cmd: "new cmd" }] })] });
   const stuck = go([part("A")], ...["a1", "a2", "a3"].flatMap((c) => [h(1, c), tried(1, c, "failed")]));
   expect(tones(at([...base, plan(two)]))).toEqual(["you", "next", "next"]);
@@ -113,7 +113,18 @@ test("whether it's moving or waits for you: a ticket moves while any sub-ticket 
   expect(tones(stuck)).toEqual(["you", "you"]);
   const okay = go([part("A")], ...okd), sent = go([part("A")], ...okd, { type: "proposed", head: "a1", url: "https://github.example/a/api/pull/7" });
   expect([okay, sent].map((t) => tones(t))).toEqual([["you", "done"], ["wait", "done"]]);
-  expect([forYou(okay), forYou(okay, null, true), forYou(sent)].map((l) => l.map((m) => m.says))).toEqual([["Merge it"], ["Open its pull request"], []]);
+  expect([forYou(okay), forYou(okay, { server: true }), forYou(sent)].map((l) => l.map((m) => m.says))).toEqual([["Merge it"], ["Open its pull request"], []]);
   expect(tones(go([part("A")], ...okd, { type: "merged", commit: "m1" }))).toEqual(["done", "done"]);
   expect(tones(go(two, { type: "stopped" }))).toEqual(["done", "next", "next"]);
+});
+
+test("a pull request that failed, conflicts, was closed or lacks the newest work waits for you; one that's well doesn't", () => {
+  const url = "https://github.example/a/api/pull/7", t = go([part("A")], ...okd, { type: "proposed", head: "a1", url }), open = { state: "OPEN", checks: "passed", conflicts: false };
+  const says = (there, x = t) => forYou(x, { there })[0]?.says ?? null;
+  expect([null, open, { ...open, checks: "running" }, { ...open, checks: null }].map((there) => says(there))).toEqual([null, null, null, null]);
+  expect([{ ...open, checks: "failed" }, { ...open, conflicts: true }, { ...open, state: "CLOSED" }].map((there) => says(there))).toEqual(["Fix its pull request: its checks failed", "Fix its pull request: it conflicts with null", "Open another pull request"]);
+  expect(says(open, { ...t, pushed: "a0" })).toBe("Send its new commits");
+  expect([cardSays(t), cardSays(t, open), cardSays(t, { ...open, state: "CLOSED" })]).toEqual(["Pull request 7 is open", "Pull request 7 is open", "Pull request 7 was closed"]);
+  const well = { ...go([part("A")], ...okd, { type: "proposed", head: "a1", url }), id: "T8" };
+  expect(stops([well, t], null, (x) => (x.id === "T1" ? 1 : 0))).toEqual(["T1", "T8"]); // what needs you is first
 });

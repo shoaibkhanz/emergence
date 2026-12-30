@@ -107,3 +107,16 @@ test("what went wrong is said: ssh turned you down, or the server did", async ()
   const t = await approved(), f = await standing(t); writeFileSync(join(server, "hooks/pre-receive"), "#!/bin/sh\necho 'Push cannot contain secrets: b.txt:1' >&2\nexit 1\n", { mode: 0o755 }); await expect(open(t)).rejects.toThrow("secrets: b.txt:1");
   git(repo, "remote", "set-url", "origin", "git@down.example:acme/api.git"); await expect(fetchBase(t, f.server)).rejects.toThrow("Permission denied");
 });
+
+test("a pull request whose checks failed there waits for you, with the board closed too: asked once a minute, and still known when the server can't be reached", async () => {
+  const { pullSaid } = await import("./pull.js"), { Worker, yoursNow } = await import("./worker.js"), was = stand.herdr, kept = {}; let asks = 0, down = false;
+  const t = await open(await approved()), says = () => yoursNow(t).map((m) => m.says), at = (ms) => { kept["tickets.pulls"].T1.at -= ms; };
+  stand.herdr = { ...was, shared: (k) => kept[k], setShared: (k, v) => { kept[k] = v; }, panes: () => [], terminals: () => [], exec: async (cmd, args, o) => { if (args[0] === "pr") { asks++; if (down) return { code: 1, stdout: "", stderr: "no network" }; } return was.exec(cmd, args, o); } };
+  const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(10); }, worker = Object.assign(Object.create(Worker.prototype), { asked: {}, busy: new Set(["T1"]), quiet: {} });
+  expect(says()).toEqual([]); await worker.look(); await until(() => pullSaid(t)); await worker.look();
+  expect([says(), kept["tickets.yours"]]).toEqual([["Fix its pull request: its checks failed"], 1]);
+  const { whereNow } = await import("./pull.js"), before = asks; await whereNow(t); expect(asks).toBe(before);
+  down = true; at(61_000); expect((await whereNow(t)).pull.error).toBeTruthy(); expect(asks).toBeGreaterThan(before); expect(says()).toEqual(["Fix its pull request: its checks failed"]);
+  expect(pullSaid({ ...t, pushed: "new", head: "new" })).toBe(null); // what was said is about the commits it had then
+  stand.herdr = was;
+});

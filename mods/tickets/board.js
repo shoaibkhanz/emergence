@@ -33,21 +33,19 @@ const verifying = (x) => `Checking, ${Math.min(x.want.filter((c) => resultOf(x, 
 const reading = (t) => `${nameOf(t.rev)} is reading the change`;
 const asks = (t, p) => p.stage === "todo" && p.want.some((c) => t.waiting.includes(c.cmd));
 
-// Approved, and only you can take it further. Once its pull request is open, it waits there.
-const toMergeNow = (t) => t.stage === "merge" && !t.pull;
-
 /** Whether it's moving: "now" (being worked on), "you" (it waits for you), "done", "next" (still to come), or, for a ticket,
- *  "wait" (for somebody else, or for its agent to start). held: its agent can't go on without you. */
+ *  "wait" (for somebody else, or for its agent to start). held: its agent can't go on without you. mine: forYou's. */
 export function partTone(t, p, held = false) {
   if (p.stage === "done") return "done";
   if (isOver(t)) return "next"; // stopped before it was done
   if (p.stage === "approve" || asks(t, p) || (p.stage === "build" && (held || t.asking))) return "you";
   return p.stage === "todo" ? "next" : "now";
 }
-export function ticketTone(t, held = false) {
+export function ticketTone(t, mine = []) {
   if (isOver(t)) return "done";
-  if (t.hold != null || t.asking || t.stage === "approve" || toMergeNow(t)) return "you";
-  if (t.stage === "merge" || t.stage === "fixes") return held ? "you" : "wait";
+  if (t.hold != null || t.asking || t.stage === "approve") return "you";
+  if (t.stage === "merge" || t.stage === "fixes") return mine.length ? "you" : "wait";
+  const held = mine.some((m) => m.agent);
   const parts = t.parts.map((p) => partTone(t, p, held));
   if (parts.includes("now")) return "now";
   if (held || parts.includes("you")) return "you";
@@ -75,19 +73,25 @@ export function stepSays(t, p, now) {
 
 const reviewNext = (t) => (t.posting ? "See whether it was sent" : t.from === "review" ? "Ask for the review again" : !standingFinds(t).length ? (t.pull ? "Send your verdict" : "Close the review") : t.pull ? "Choose what to send" : "Choose what to fix");
 const decide = (x, name, unsure) => `${x.stuck || unsure || failures(x) ? "Decide on" : "Approve"} ${name}`;
+// What only you can do to an approved ticket so that it goes in; null while its pull request is open and well.
+function toGoIn(t, server, there) {
+  if (failures(t)) return "Decide on the ticket";
+  if (!t.pull) return server ? "Open its pull request" : "Merge it";
+  if (there && there.state !== "OPEN") return "Open another pull request";
+  if (t.pushed !== t.head) return "Send its new commits";
+  return there?.conflicts ? `Fix its pull request: it conflicts with ${t.start}` : there?.checks === "failed" ? "Fix its pull request: its checks failed" : null;
+}
 /** What only you can do on it, the first to do first: [{ says, at (since when it waits, null when that isn't known), n (its sub-ticket, or null), agent }]. agent: its
- *  agent stopped ("lost"), or asks something in its terminal ("asks"). server: it goes in by a pull request. */
-export function forYou(t, agent = null, server = false) {
+ *  agent stopped ("lost"), or asks something in its terminal ("asks"). server: it goes in by a pull request. there: how that is (pull.js pullSaid). */
+export function forYou(t, { agent = null, server = false, there = null } = {}) {
   if (t.unreadable || isOver(t)) return [];
   const h = nameOf(t.h, "its agent"), item = (says, at, n = null) => ({ says, at, n, agent: null });
-  const whole = t.hold != null ? item("Start the plan", t.hold) : t.asking ? item(`Answer ${h}`, t.asking.at) : t.stage === "approve" ? item(isReview(t) ? reviewNext(t) : decide(t, "the ticket"), t.since)
-    : toMergeNow(t) ? item(server ? "Open its pull request" : "Merge it", t.since) : null;
+  const next = t.stage === "merge" && toGoIn(t, server, there), whole = t.hold != null ? item("Start the plan", t.hold) : t.asking ? item(`Answer ${h}`, t.asking.at) : t.stage === "approve" ? item(isReview(t) ? reviewNext(t) : decide(t, "the ticket"), t.since)
+    : next ? item(next, t.since) : null;
   return [whole, agent && { ...item(agent === "lost" ? `Start ${h} again` : `Answer ${h} in its terminal`, null), agent },
     ...t.parts.filter((p) => p.stage === "approve").map((p) => item(decide(p, `sub-ticket ${p.n}`, p.from), p.since, p.n)),
     ...t.parts.filter((p) => asks(t, p)).map((p) => item(`Allow a command in sub-ticket ${p.n}`, p.since, p.n))].filter(Boolean);
 }
-/** How many things on a ticket stand still until you do something. */
-export const yours = (t) => forYou(t).length;
 
 /** Where a ticket is in its stages: { i, name }; i past the last once it's merged or finished. */
 export const track = (t) => (t.merged || t.ended ? { i: stagesOf(t).length, name: t.merged ? "Merged" : "Done" } : { i: stagesOf(t).findIndex(([s]) => s === t.stage), name: t.stage === "verify" && !isReview(t) ? verifying(t) : `${NAME[t.stage]}${t.stage === "build" ? roundOf(t) : ""}` });
@@ -98,9 +102,9 @@ export const folded = (t, folds) => folds[t.id] ?? (isOver(t) || t.stage === "ap
 export const isOpen = (t, now) => t.stopped == null && (!isOver(t) || now - (t.merged ?? t.ended).at < DAY);
 
 /** The tickets of each column, the ones that need you first, then as they came. */
-export const columns = (tickets) => COLUMNS.map(([id, label]) => ({ id, label, tickets: tickets.filter((t) => !t.unreadable && columnOf(t) === id).toSorted((a, b) => Number(yours(b) > 0) - Number(yours(a) > 0)) }));
+export const columns = (tickets, waits = (t) => forYou(t).length) => COLUMNS.map(([id, label]) => ({ id, label, tickets: tickets.filter((t) => !t.unreadable && columnOf(t) === id).toSorted((a, b) => Number(waits(b) > 0) - Number(waits(a) > 0)) }));
 /** What the arrows walk, in drawn order: the tickets ("T1"), and under the one whose page is open its sub-tickets ("T1.2"). */
-export const stops = (tickets, open) => columns(tickets).flatMap((c) => c.tickets.flatMap((t) => [t.id, ...(t.id === open ? t.parts.map((p) => `${t.id}.${p.n}`) : [])]));
+export const stops = (tickets, open, waits) => columns(tickets, waits).flatMap((c) => c.tickets.flatMap((t) => [t.id, ...(t.id === open ? t.parts.map((p) => `${t.id}.${p.n}`) : [])]));
 
 /** "Pull request 43": what its server knows it as. */
 export const nameOfPull = (t) => `Pull request ${pullIn(t.pull)?.n ?? ""}`.trim();
@@ -112,13 +116,13 @@ const reviewSays = (t) => t.ended?.says ?? { review: `Reading ${t.ranges.length 
 /** Its stage, when the column it's in doesn't say it already. */
 export const stageAside = (t) => (!isOver(t) && COLUMN[t.stage] && t.stage !== "merge" ? NAME[t.stage] : null);
 /** How far a ticket is, in words on its card; null where there's nothing to count yet or the red says it. */
-export function cardSays(t) {
+export function cardSays(t, there = null) {
   if (t.stopped != null) return "Stopped";
   if (t.merged) return "Merged";
   if (isReview(t)) return reviewSays(t);
   if (t.asking) return null;
   if (t.stage === "approve") return openIn(t) ?? `${many(t.parts.length, "sub-ticket")} done`;
-  if (t.stage === "merge") return t.pull ? `${nameOfPull(t)} is open` : "Approved, not merged";
+  if (t.stage === "merge") return t.pull ? `${nameOfPull(t)} ${there && there.state !== "OPEN" ? `was ${there.state.toLowerCase()}` : "is open"}` : "Approved, not merged";
   if (t.stage === "verify") return verifying(t);
   return t.stage === "build" ? `${t.parts.filter((p) => p.stage === "done").length} of ${t.parts.length} done` : null;
 }

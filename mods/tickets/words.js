@@ -47,7 +47,8 @@ export function ticketGate(t) {
 export const heldGate = (t, agent) => (agent === "lost" ? [`Start ${who(t.h)} again`, "It stopped before this was finished. What it has done is still there."]
   : agent ? [`Answer ${who(t.h)} in its terminal`, "It asks you something there, and goes on once you've answered."] : [`Answer ${who(t.h)}`, "Its questions are on the ticket's page."]);
 /** What it needs from you first (board.js forYou), and why, when that's about one sub-ticket or its agent; or null. */
-export const yourGate = (t, first) => (first?.agent ? heldGate(t, first.agent) : first?.n != null ? [first.says, partGate(t, t.parts[first.n - 1])[1]] : null);
+export const yourGate = (t, first) => (first?.agent ? heldGate(t, first.agent) : first?.n != null ? [first.says, partGate(t, t.parts[first.n - 1])[1]]
+  : first && t.stage === "merge" && t.pull ? [first.says, "How it is, and what you can do, is at the bottom."] : null);
 
 /** One check's row: { word, tone: "done" | "blocked" | null, says, out }. Only a command Emergence ran can pass one. */
 export function checkRow(t, x, c) {

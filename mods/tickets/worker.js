@@ -9,6 +9,7 @@ import { STATUS, git, holds } from "./git.js";
 import { parseStatus, parseWorktrees, READ, SAFE } from "./git-read.js";
 import { HARNESS, argvOf, readerOf } from "./programs.js";
 import { agentFor, isOver, isReview, oneLine, refuses, toRead, toTry } from "./lib.js";
+import { ASK_EVERY, pullSaid, whereNow } from "./pull.js";
 import { askOfPull, askOfStep, askToDoubt } from "./review.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
@@ -39,6 +40,8 @@ export const idleNow = (t) => !t.unreadable && !agentOf(t) && !opening(t) && Boo
 export const lostAgent = (t) => Boolean(t.place) && idleNow(t);
 /** Why its agent can't go on without you: "lost" (it stopped), "asks" (something in its terminal), or null. */
 export const heldBy = (t) => (t.unreadable ? null : lostAgent(t) ? "lost" : asksYou(t) ? "asks" : null);
+/** What waits for you on it now (board.js forYou): the board draws these, and the panel's button counts them. */
+export const yoursNow = (t, server) => forYou(t, { agent: heldBy(t), server, there: pullSaid(t) });
 
 async function makePlace(t) {
   const set = settings()?.worktrees?.directory, root = typeof set === "string" && set.trim() ? set.replace(/^~(?=\/|$)/, home()) : `${home()}/.herdr/worktrees`;
@@ -161,12 +164,13 @@ export class Worker {
     this.owed = {}; // ticket -> why its last note couldn't be used, until the agent was told
     this.quiet = {}; // ticket -> since when its agent has been idle on its turn
     this.tries = {}; // a job's name -> the job that was asked for last: { key, at }
+    this.asked = {}; // ticket -> when its pull request was last looked at
     this.busy = new Set(); // tickets being looked at: a message that waits for one agent holds up no other
     cx.spawn(async (cx) => { for (;;) { this.look().catch((e) => console.error("tickets:", e)); await cx.sleep(EVERY); } });
   }
 
   async look() {
-    const all = await readTickets(), n = all.reduce((sum, t) => sum + forYou(t, heldBy(t)).length, 0);
+    const all = await readTickets(), n = all.reduce((sum, t) => sum + yoursNow(t).length, 0);
     if (shared("tickets.yours") !== n) setShared("tickets.yours", n); // on the panel's button (tabs-plus)
     const on = Object.fromEntries(all.filter((t) => t.place && !t.unreadable).map((t) => [t.place.path, t.id])); // for shared/ticket-chip.js
     if (JSON.stringify(shared("tickets.on") ?? {}) !== JSON.stringify(on)) setShared("tickets.on", on);
@@ -174,6 +178,11 @@ export class Worker {
       this.busy.add(t.id);
       try { await this.one(t); } catch (e) { console.error(`tickets: ${t.id}:`, e); } finally { this.busy.delete(t.id); }
     }));
+    // Its server can be slow, so nothing waits for it.
+    for (const t of all.filter((t) => t.pull && !isReview(t) && t.stage === "merge" && !isOver(t) && Date.now() - (this.asked[t.id] ?? 0) >= ASK_EVERY)) {
+      this.asked[t.id] = Date.now();
+      whereNow(t).catch((e) => console.error(`tickets: ${t.id}'s pull request:`, e));
+    }
     const quiet = all.map((t) => t.id).filter((id) => Date.now() - (this.quiet[id] ?? Infinity) > QUIET);
     if (JSON.stringify(shared("tickets.quiet") ?? []) !== JSON.stringify(quiet)) setShared("tickets.quiet", quiet); // for asksYou
   }

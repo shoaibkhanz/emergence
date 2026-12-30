@@ -399,8 +399,8 @@ test("C works with a ticket that can't be read", async () => {
 });
 
 test("an agent that asks in its terminal is counted beside a plan that's ready, not on a stopped ticket, and only the first thing to do has the main button", async () => {
-  const { forYou } = await import("./board.js"), { heldBy } = await import("./worker.js"); running({ panes: () => [{ ...pane, status: "blocked" }] });
-  files = { T1: [T1[0], place, ...T1.slice(1)] }; const view = await board(), says = (t) => forYou(t, heldBy(t)).map((m) => m.says), main = [], was = view.press;
+  const { yoursNow } = await import("./worker.js"); running({ panes: () => [{ ...pane, status: "blocked" }] });
+  files = { T1: [T1[0], place, ...T1.slice(1)] }; const view = await board(), says = (t) => yoursNow(t).map((m) => m.says), main = [], was = view.press;
   view.pick("T1", cx); view.press = function (t, id, label, on, f) { if (on) main.push(label); return was.call(this, t, id, label, on, f); }; draw(view);
   expect([says(view.tickets[0]), main]).toEqual([["Start the plan", "Answer Codex in its terminal"], ["Start"]]);
   files = { T1: [...files.T1, { type: "stopped" }] }; await view.load(cx); expect(says(view.tickets[0])).toEqual([]);
