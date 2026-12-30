@@ -32,6 +32,6 @@ export const askView = {
   },
   // What was settled between you, for as long as the ticket is there.
   talked(t, x) {
-    return x.talk.length > 0 && section(t, `What ${nameOf(x.h, "it")} asked you`, ...x.talk.map((q) => v_flex().gap(2).child(div().text_color(t.muted).child(said(`${q.ask}${q.n ? ` (step ${q.n})` : ""}`))).child(said(q.answer))));
+    return x.talk.length > 0 && section(t, `What ${nameOf(x.h, "it")} asked you`, ...x.talk.map((q) => v_flex().gap(2).child(div().text_color(t.muted).child(said(`${q.ask}${q.n ? ` (sub-ticket ${q.n})` : ""}`))).child(said(q.answer))));
   },
 };

@@ -1,4 +1,4 @@
-// What the board says about a ticket and its steps.
+// What the board says about a ticket and its sub-tickets.
 import { expect, test } from "bun:test";
 import { replay } from "./lib.js";
 import { cardSays, columns, folded, isOpen, kidsOn, lanes, redOf, stepNow, stepSays, stops, track, yours } from "./board.js";
@@ -12,7 +12,7 @@ const go = (parts, ...more) => at([...base, plan(parts), { type: "started" }, ..
 const h = (n, head) => ({ type: "handin", n, head, diff: [12, 3, 1] }), tried = (n, on, got, cmd = T) => ({ type: "tried", n, on, got, cmd });
 const says = (t, n, now = 60 * MIN) => stepSays(t, t.parts[n - 1], now);
 
-test("a step says why it stands where it does", () => {
+test("a sub-ticket says why it stands where it does", () => {
   const planned = at([...base, plan([part("A"), part("B", { after: [1] })])]);
   expect(says(planned, 1)).toMatchObject({ says: "In the plan" });
   const t = go([part("A"), part("B", { after: [1] }), part("C")]);
@@ -65,14 +65,14 @@ test("a ticket is one card, and it moves as a whole", () => {
   expect([cardSays(one()), cardSays(one(...whole)), cardSays(one(...okd)), cardSays(at([...base, plan([part("A")])]))]).toEqual(["0 of 1 done", "Verify, 1 of 1", "Approved, not merged", null]);
 });
 
-test("its card names the step being worked on, and why it's there again", () => {
+test("its card names the sub-ticket being worked on, and why it's there again", () => {
   expect(stepNow(go([part("A"), part("B")]))).toEqual({ n: 1, name: "A", stage: "build", says: null });
   expect(stepNow(go([part("A")], h(1, "a1"))).says).toBe("Verify, 1 of 1");
   expect(stepNow(go([part("A")], h(1, "a1"), tried(1, "a1", "failed"))).says).toBe("Round 2. 1 check failed in Verify");
   expect([stepNow(go([part("A")], ...whole)), stepNow(at(base)), stepNow(go([part("A")], { type: "stopped" }))]).toEqual([null, null, null]);
 });
 
-test("what needs you is first in its column, and the arrows walk the cards, then the open one's steps", () => {
+test("what needs you is first in its column, and the arrows walk the cards, then the open one's sub-tickets", () => {
   const a = go([part("A"), part("B")]), b = { ...go([part("A")], { type: "added", by: 1, parts: [part("C", { want: [{ what: "One", cmd: "new cmd" }] })] }), id: "T2" }, c = { ...at(base), id: "T3" };
   expect(stops([a, b, c, { id: "T4", unreadable: "x" }], null)).toEqual(["T3", "T2", "T1"]);
   expect(stops([a, b, c], "T1")).toEqual(["T3", "T2", "T1", "T1.1", "T1.2"]);
@@ -91,7 +91,7 @@ test("a card lists the sub-agents still running first, then the newest that fini
   expect([kidsOn(many, false).show.length, kidsOn(many, false).rest, kidsOn(many, true).show.length]).toEqual([4, 2, 6]);
 });
 
-test("a ticket's steps and its agent's sub-agents are cards that move from To do to Done", () => {
+test("a ticket's sub-tickets and its agent's sub-agents are cards that move from To do to Done", () => {
   const t = go([part("A"), part("B", { after: [1] })], h(1, "a1"), tried(1, "a1", "passed"), { type: "reviewed", n: 1, head: "a1", problems: [] }); // started at 3m, 1 handed in at 4m
   const kid = (id, startedAt, running) => ({ id, title: id, running, startedAt, finishedAt: running ? null : startedAt + 1 });
   const of = (kids, x = t) => lanes(x, kids).map((l) => [l.id, l.steps.map((p) => p.n), l.kids.map((k) => [k.id, k.n]), l.n]);

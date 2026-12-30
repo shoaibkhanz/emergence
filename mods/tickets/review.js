@@ -18,9 +18,9 @@ const task = (about) => ["# Review a change", "",
   "- Smaller things go in `notes`, a handful at most.", "",
   "End with this JSON and nothing after it. With nothing to fix, `problems` is empty.", "", "```json", JSON.stringify(ANSWER, null, 2), "```", ""].join("\n");
 
-/** For step p of ticket t. */
+/** For sub-ticket p of ticket t. */
 export const askOfStep = (t, p) => task(["## What was asked for", "", quote(t.asked), "", ...(t.spec ? [`Agreed: ${t.spec.what}`, ...t.spec.out.map((o) => `Left out on purpose: ${o}`), ""] : []),
-  `The change is one step of that, "${p.name}":`, "", quote(p.asked), ...(p.words ? ["", "The person added:", "", quote(p.words)] : []), "",
+  `The change is one sub-ticket of that, "${p.name}":`, "", quote(p.asked), ...(p.words ? ["", "The person added:", "", quote(p.words)] : []), "",
   ...(t.parts.length > 1 ? ["The others, which aren't part of this change:", "", ...t.parts.filter((q) => q.n !== p.n).map((q) => `- ${q.name} (${q.stage === "done" ? "done" : "not done yet"})`), ""] : []),
   ...(p.want.length ? ["## Its checks, run by Emergence on this commit", "", ...ran(p)] : ["It has no checks."])]);
 

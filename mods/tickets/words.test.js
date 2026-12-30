@@ -43,13 +43,13 @@ test("something failed: sending it back stands out", () => {
   expect(decision(t, t.parts[0])).toMatchObject({ yes: ["Approve with 1 check failed", {}], backFirst: true });
 });
 
-test("history is what happened, the newest first, for the ticket or one step, and never what was refused", () => {
+test("history is what happened, the newest first, for the ticket or one sub-ticket, and never what was refused", () => {
   const t = go({ type: "approved", n: null, head: "x" }, start, h("abcdef123456"), tried("abcdef123456", "passed"));
-  expect(history(t).map(([, w]) => w)).toEqual(["bun test passed (1)", "Committed abcdef1 (1)", "You started the plan", "Codex planned 1 step", "Codex wrote the spec", "You created it"]);
+  expect(history(t).map(([, w]) => w)).toEqual(["bun test passed (1)", "Committed abcdef1 (1)", "You started the plan", "Codex planned 1 sub-ticket", "Codex wrote the spec", "You created it"]);
   expect(history(t, 1).map(([, w]) => w)).toEqual(["bun test passed", "Committed abcdef1"]);
 });
 
-test("a step behind one that didn't pass its checks says it waits for you, not that it's next", () => {
+test("a sub-ticket behind one that didn't pass its checks says it waits for you, not that it's next", () => {
   const t = go({ ...start }, h("a1"), tried("a1", "untried", 1, T, { why: "No bun." })), more = { ...t, parts: [...t.parts, { ...t.parts[0], n: 2, stage: "todo", why: null, from: null, after: [] }] };
   expect(partGate(more, more.parts[1])[1]).toContain("It waits for 1, which didn't pass its checks");
   expect(partGate(t, t.parts[0])[1]).toContain("1 check couldn't be tried");

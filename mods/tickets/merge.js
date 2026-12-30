@@ -67,8 +67,8 @@ export async function bringIn(t) {
   return addEvent(t.id, { type: "updated", head: (await git(path, ["rev-parse", "HEAD"])).trim(), main: f.tip });
 }
 
-/** Has its agent settle the conflict, as a step that's checked and read like any other. from: what it conflicts with. */
-// shortcut: the reviewer of that step is also shown what came in from main; leave that out if it gets in the way.
+/** Has its agent settle the conflict, as a sub-ticket that's checked and read like any other. from: what it conflicts with. */
+// shortcut: the reviewer of that sub-ticket is also shown what came in from main; leave that out if it gets in the way.
 export const sendBackToFix = (t, from = t.start) => addEvent(t.id, { type: "back", n: null, text: `It conflicts with ${t.start}. Bring that in with \`git merge ${from}\`, and keep what both sides meant to do.` });
 
 /** Throws when it isn't approved any more, as you saw it: you may have sent it back since, in another window. */

@@ -1,4 +1,4 @@
-// The open ticket or step: what was asked, its plan, what each check showed, what happened, and what you can decide.
+// The open ticket or sub-ticket: what was asked, its plan, what each check showed, what happened, and what you can decide.
 // Where it is and how big: page.js. Methods of Tickets (main.js installs them);
 // the words are words.js'.
 import { div, svg } from "gpui-kit";
@@ -68,7 +68,7 @@ export const details = {
       .child(h_flex().flex_none().px(16).pt(14).pb(8).gap(10).items_start()
         .when(Boolean(p), (el) => el.child(this.button(t, "tk-back", "", "mods/pr-review/chevron-left.svg", `Back to ${x.title}`, () => { this.on = x.id; this.back = null; })))
         .child(v_flex().flex_1().min_w(0).child(div().text_size(15).font_semibold().child(p?.name ?? x.title))
-          .child(div().text_size(12).text_color(t.muted).child(p ? `Step ${p.n} of ${x.title}${p.by > 0 ? `. Found by step ${p.by} while it worked` : ""}` : `${x.id} in ${folderName(x.repo)}`)))
+          .child(div().text_size(12).text_color(t.muted).child(p ? `Sub-ticket ${p.n} of ${x.title}${p.by > 0 ? `. Found by sub-ticket ${p.by} while it worked` : ""}` : `${x.id} in ${folderName(x.repo)}`)))
         .child(this.button(t, "tk-fill", "", `mods/pr-review/chevrons-${all ? "right" : "left"}.svg`, all ? "Beside the board (E)" : "The whole panel (E)", () => this.page.fill()))
         .child(this.button(t, "tk-close", "", "mods/pr-review/x.svg", "Close (Esc)", () => { this.open = false; this.back = null; })))
       .when(!p && !isOver(x), (el) => el.child(this.tools(t, x)))
@@ -136,7 +136,7 @@ export const details = {
   verify(t, x, of) {
     if (!of.want.length) return null;
     const tried = of.want.some((c) => c.got);
-    return section(t, "Verify", div().text_size(12).text_color(t.muted).child(tried ? "Run by Emergence, not by an agent." : `Emergence runs these ${of === x ? "when every step is done" : "once this is committed"}. No agent decides a result.`), ...this.checks(t, x, of));
+    return section(t, "Verify", div().text_size(12).text_color(t.muted).child(tried ? "Run by Emergence, not by an agent." : `Emergence runs these ${of === x ? "when every sub-ticket is done" : "once this is committed"}. No agent decides a result.`), ...this.checks(t, x, of));
   },
 
   // The exact command that isn't in the plan you approved, and what it's for.

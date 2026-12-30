@@ -1,4 +1,4 @@
-// What's being done on the open ticket, as cards that move from To do to Done: its steps, and the sub-agents its agent
+// What's being done on the open ticket, as cards that move from To do to Done: its sub-tickets, and the sub-agents its agent
 // starts, each there as soon as it's started. Methods of Tickets (main.js installs them).
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -26,15 +26,15 @@ export const work = {
     const lane = (l) => v_flex().gap(6).min_w(0).when(beside, (el) => el.flex_1().flex_basis(0)).child(h_flex().gap(6).text_size(12).text_color(t.muted).child(l.label).child(div().text_color(t.dim).child(String(l.n))))
       .children([...l.steps.map((p) => this.stepCard(t, x, p)), ...l.kids.map((k) => this.kidCard(t, x, k, kids))])
       .when(l.rest > 0, (el) => el.child(div().id("tk-more-kids").text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.more = { ...this.more, [x.id]: !open }; this.keep(); cx.notify(); }).child(open ? "Show fewer" : `${l.rest} more`)));
-    return section(t, !x.started ? "Sub-agents" : kids.length ? "Steps and sub-agents" : "Steps",
+    return section(t, !x.started ? "Sub-agents" : kids.length ? "Sub-tickets and sub-agents" : "Sub-tickets",
       kids.length > 0 && small(t, `${nameOf(x.h, "Its agent")} started ${many(kids.length, "sub-agent")}. ${working ? `${working} still working.` : "All finished."}`),
       (beside ? h_flex().items_start().gap(10) : v_flex().gap(14)).children(all.filter((l) => beside || l.n > 0).map(lane)));
   },
 
-  // A press opens the step.
+  // A press opens the sub-ticket.
   stepCard(t, x, p) {
     const now = Date.now(), c = stepSays(x, p, now), ink = c.red ? t.blocked : p.stage === "todo" || p.stage === "done" ? t.muted : stageInk(t, p.stage), says = c.says || (p.stage === "build" || p.stage === "approve" ? NAME[p.stage] : "");
-    return card(t, `tk-${x.id}.${p.n}`, `Step ${p.n}, ${p.name}`, () => { this.on = `${x.id}.${p.n}`; this.open = true; this.back = null; })
+    return card(t, `tk-${x.id}.${p.n}`, `Sub-ticket ${p.n}, ${p.name}`, () => { this.on = `${x.id}.${p.n}`; this.open = true; this.back = null; })
       .child(h_flex().gap(7).items_start().when(p.stage === "done", (el) => el.child(svg("mods/pr-review/check.svg").size(13).mt(3).flex_none().text_color(c.ok ? t.done : t.muted))).child(div().flex_1().min_w(0).child(`${p.n}. ${p.name}`)))
       .when(Boolean(says) || c.added != null || c.when != null, (el) => el.child(h_flex().gap(8).items_start().child(small(t, says).flex_1().text_color(ink)).child(when(t, c.added != null ? `+${c.added} −${c.deleted}` : c.when ?? ""))));
   },
@@ -47,7 +47,7 @@ export const work = {
       .child(h_flex().gap(7).items_start().child(div().mt(2).flex_none().child(mark(t, k.ask.harness, 13))).child(div().flex_1().min_w(0).child(k.title)))
       .when(Boolean(sent) && sent.trim() !== k.title, (el) => el.child(small(t, start(sent ?? ""))))
       .child(h_flex().gap(8).items_start().child(small(t, says).flex_1().text_color(k.running ? t.working : t.muted)).when(at != null, (el) => el.child(when(t, ago(at, Date.now())))))
-      .when(k.n != null, (el) => el.child(small(t, `For step ${k.n}`)));
+      .when(k.n != null, (el) => el.child(small(t, `For sub-ticket ${k.n}`)));
   },
 
   // What it was told, what came back and every step between. The arrows there go through the ticket's others.

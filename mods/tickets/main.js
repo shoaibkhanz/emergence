@@ -50,9 +50,9 @@ export default class Tickets extends View {
     this.merging = null; // the ticket you're having the last look at before it goes in
     this.tickets = null; // not read yet
     this.error = null;
-    this.on = props()?.on ?? null; // the ticket ("T1") or its step ("T1.2") you're on
+    this.on = props()?.on ?? null; // the ticket ("T1") or its sub-ticket ("T1.2") you're on
     this.open = Boolean(this.on); // its page shows (details.js)
-    this.back = null; // you're writing what should change: the ticket or step it's about
+    this.back = null; // you're writing what should change: the ticket or sub-ticket it's about
     this.words = TextareaState.new({ placeholder: "Say it in your own words", rows: 2 });
     this.words.on("change", (_e, cx) => cx.notify());
     this.words.on("submit", (e, cx) => { if (e.secondary) this.sendBack(cx); });
@@ -260,7 +260,7 @@ export default class Tickets extends View {
     return agentOf(x) ? "Reading the code, to write a plan" : x.place ? "Its agent is starting" : "No agent has started";
   }
 
-  // A ticket: its name, how far it is, the step it's on, what its agent has started, and what it needs from you.
+  // A ticket: its name, how far it is, the sub-ticket it's on, what its agent has started, and what it needs from you.
   card(t, x, now) {
     const shut = folded(x, this.folds), on = this.on?.split(".")[0] === x.id, step = stepNow(x), kids = this.kids[x.id] ?? [], red = this.asks(x, now);
     const far = cardSays(x) ?? this.soFar(x), small = () => div().text_size(12).text_color(t.muted);

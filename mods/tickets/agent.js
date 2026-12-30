@@ -19,7 +19,7 @@ const checkLine = (c) => `- ${c.what}${c.cmd ? `: \`${c.cmd}\`` : " (no command 
 const handIn = (json) => ["When it's ready, write this to `" + READY + "` and stop. Don't wait or start anything else: you'll be told here what's next.", "", "```json", JSON.stringify(json, null, 2), "```"];
 const EXAMPLE = {
   step: "plan", what: "What will be true when this is done, in one or two sentences", out: ["What you leave out on purpose"],
-  parts: [{ name: "A short name", asked: "What this step does", want: [{ what: "What a pass shows", cmd: "the exact command" }], after: [] }, { name: "The next one", asked: "What it does", want: [], after: [1], risk: "Only if it's risky: why" }],
+  parts: [{ name: "A short name", asked: "What this sub-ticket does", want: [{ what: "What a pass shows", cmd: "the exact command" }], after: [] }, { name: "The next one", asked: "What it does", want: [], after: [1], risk: "Only if it's risky: why" }],
   want: [{ what: "It works in the app, from start to finish", cmd: "the exact command", app: true }],
 };
 
@@ -37,7 +37,7 @@ const usedSkills = (t) => t.skills.length > 0 && { skills: t.skills.map((s) => (
 const planning = (t) => ["## Now: write the spec and the plan", "",
   ...(t.said.length ? ["The person read your last plan and wants this changed:", "", ...t.said.map((s) => `> ${s.replaceAll("\n", "\n> ")}`), ""] : []),
   ...linked(t), "Read the code first, and change nothing yet.", "", ...asking("**If something isn't clear, or there's more than one sensible way to do it, ask before you plan.**"), "With nothing left to ask:", "",
-  "- Split the work into small steps, each one commit. `after` lists the numbers it has to wait for.",
+  "- Split the work into small sub-tickets, each one commit. `after` lists the numbers it has to wait for.",
   "- Give each check the exact command that tries it, on one line, run from this folder. The person approves these, and Emergence runs them, not you.",
   "- `want` at the end is for the finished ticket. At least one of those uses the real app, with `app: true`: let it print what a person would see, so they can judge it.", "",
   ...handIn({ step: "plan", ...(!t.named && { title: "The ticket's name, from what the link says" }), ...(linkIn(t.asked) && { read: "The linked ticket's own title" }), ...usedSkills(t), ...EXAMPLE })];
@@ -48,15 +48,15 @@ function building(t, p) {
   const failed = p.want.filter((c) => c.got === "failed" && c.on === p.head);
   const wrong = p.from === "verify" ? failed.map((c) => `- \`${c.cmd}\` failed.${c.out ? block(c.out) : ""}`)
     : p.from === "review" ? (p.problems ?? []).map((x) => `- ${x.at ? `${x.at}: ` : ""}${x.what}`) : p.why && p.words ? [`> ${p.words.replaceAll("\n", "\n> ")}`] : [];
-  return [`## Now: step ${p.n}, ${p.name}`, "", p.asked, "",
+  return [`## Now: sub-ticket ${p.n}, ${p.name}`, "", p.asked, "",
     ...(wrong.length ? [`${p.from ? `It came back: ${p.why}` : "The person sent it back"}, on commit ${p.head?.slice(0, 7)}.`, "", ...wrong, ""] : []), // the commit: said twice, it's still news
     ...(p.want.length ? ["Emergence will run these on your commit:", "", ...p.want.map(checkLine), ""] : []),
-    "Do only this step, with its tests. How is up to you: use sub-agents, or worktrees of your own, if they help. What counts is what's committed on this branch in this folder, with nothing left uncommitted. Don't push or merge into another branch.", "",
+    "Do only this sub-ticket, with its tests. How is up to you: use sub-agents, or worktrees of your own, if they help. What counts is what's committed on this branch in this folder, with nothing left uncommitted. Don't push or merge into another branch.", "",
     ...handIn({ step: "built", n: p.n, said: "One sentence on what you changed", ...usedSkills(t) }), "",
     `If you find other work this ticket needs, leave it and hand it in with \`{ "step": "more", "by": ${p.n}, "parts": [...] }\`, its parts written as in the plan.`, "", ...asking("If you can't go on without the person, ask.")];
 }
 const fixing = (t) => [`## Now: the finished ticket failed, on commit ${t.head?.slice(0, 7)}`, "", ...t.want.filter((c) => c.got === "failed" && c.on === t.head).map((c) => `- ${c.what}: \`${c.cmd}\`${c.out ? block(c.out) : ""}`), "",
-  "Find out why, and change nothing yet. Then hand in a step that fixes it.", "", ...handIn({ step: "more", by: "whole", parts: [EXAMPLE.parts[0]] })];
+  "Find out why, and change nothing yet. Then hand in a sub-ticket that fixes it.", "", ...handIn({ step: "more", by: "whole", parts: [EXAMPLE.parts[0]] })];
 
 // It's typed into a terminal, where a control character is a key: only new lines and tabs stay.
 const typed = (text) => text.replace(/(?![\n\t])\p{Cc}/gu, "");
@@ -79,7 +79,7 @@ export function readNote(raw) {
   if (note?.step === "plan") return { events: [{ type: "spec", what: note.what, out: note.out ?? [], ...(note.title != null && { title: note.title }), ...(note.read != null && { read: note.read }), ...(note.skills != null && { skills: note.skills }) }, { type: "plan", parts: list(note.parts), want: note.want }] };
   if (note?.step === "ask") return { events: [{ type: "asked", questions: Array.isArray(note.questions) ? note.questions.map((q) => (typeof q === "string" ? { ask: q } : { ask: q?.ask, options: q?.options ?? [] })) : note.questions }] };
   if (note?.step === "more") return { events: [{ type: "added", by: note.by ?? null, parts: list(note.parts) }] };
-  if (note?.step === "built") return Number.isInteger(note.n) && (note.said == null || typeof note.said === "string") ? { built: note.n, said: note.said?.trim() || null, skills: note.skills } : { why: "`n` has to be the step's number, and `said` words." };
+  if (note?.step === "built") return Number.isInteger(note.n) && (note.said == null || typeof note.said === "string") ? { built: note.n, said: note.said?.trim() || null, skills: note.skills } : { why: "`n` has to be the sub-ticket's number, and `said` words." };
   return { why: '`step` has to be "ask", "plan", "built" or "more".' };
 }
 

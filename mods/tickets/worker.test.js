@@ -41,7 +41,7 @@ const commit = (t, file, text = "x\n") => { mkdirSync(join(t.place.path, file, "
 // As if its agent was opened `ms` ago.
 const earlier = (ms = 60_000, id = "T1") => { const file = join(root, `app/data/tickets/${id}.json`), doc = JSON.parse(readFileSync(file, "utf8")); writeFileSync(file, JSON.stringify({ ...doc, events: doc.events.map((e) => (e.type === "opened" ? { ...e, at: e.at - ms } : e)) })); };
 const rootsOf = (argv) => JSON.parse(argv.at(-1).split("=").slice(1).join("="));
-const FREE = { ...PLAN, parts: [{ name: "Count", asked: "Count" }, PLAN.parts[1]] }; // its first step has no checks to wait for
+const FREE = { ...PLAN, parts: [{ name: "Count", asked: "Count" }, PLAN.parts[1]] }; // its first sub-ticket has no checks to wait for
 const started = async (plan = PLAN) => { await startAgent(await make()); const w = worker(); note(await now(), plan); const t = await looks(w); idle(); await addEvent("T1", { type: "started", plan: t.hold }); await w.look(); return { w, t: await now() }; };
 
 test("starting gives it a branch and worktree of its own, a space you can watch, and its first task", async () => {
@@ -75,7 +75,7 @@ test("the plan it hands in waits for you, and it hears what's next only once it'
   idle(); await looks(w, 3);
   expect(sent.length).toBe(1);
   expect(typed.at(-1)).toEqual(["send", "t9", "T1: Add limits. Read .ticket/next.md and do what it says."]); // never --force: hc itself refuses one that shows a prompt
-  expect(sent[0][2]).toContain("step 1, Count");
+  expect(sent[0][2]).toContain("sub-ticket 1, Count");
   await looks(worker()); expect(sent.length).toBe(1); // Herdr was restarted: it isn't told again
 });
 
@@ -164,7 +164,7 @@ test("of two windows, one takes the note and one says what's next", async () => 
   await Promise.all([a.look(), b.look()]); await Promise.all([a.look(), b.look()]);
   const got = await now();
   expect([["review", "done"].includes(got.parts[0].stage), got.odd.length]).toEqual([true, 0]);
-  expect(sent.map((s) => /step \d/.exec(s[2])[0])).toEqual(["step 1", "step 2"]); // each once
+  expect(sent.map((s) => /sub-ticket \d/.exec(s[2])[0])).toEqual(["sub-ticket 1", "sub-ticket 2"]); // each once
 });
 
 test("a .ticket that is a link is left alone, and an agent elsewhere isn't this ticket's", async () => {
@@ -204,20 +204,20 @@ test("links an agent leaves in .ticket reach nothing of yours", async () => {
   expect([readFileSync(mine, "utf8"), readFileSync(join(other, "ready.json"), "utf8")]).toEqual(["my settings", "yours"]);
 });
 
-test("an agent that hands in more work hears to go on with its step, once", async () => {
+test("an agent that hands in more work hears to go on with its sub-ticket, once", async () => {
   const { w, t } = await started();
   note(t, { step: "more", by: 1, parts: [{ name: "Docs", asked: "Docs" }] }); await looks(w, 5);
-  expect(sent.map((s) => /step \d/.exec(s[2])[0])).toEqual(["step 1", "step 1"]);
+  expect(sent.map((s) => /sub-ticket \d/.exec(s[2])[0])).toEqual(["sub-ticket 1", "sub-ticket 1"]);
   await looks(worker(), 3); expect(sent.length).toBe(2); // Herdr was restarted
 });
 
-test("a window that read the tickets a moment earlier doesn't send the agent back to the last step", async () => {
+test("a window that read the tickets a moment earlier doesn't send the agent back to the last sub-ticket", async () => {
   const { t } = await started(FREE), said = { step: "built", n: 1 }, [a, b] = [worker(), worker()];
   commit(t, "a.js"); note(t, said); a.seen = b.seen = { T1: JSON.stringify(said) };
   const exec = stand.herdr.exec; let go, moves = 0; const wait = new Promise((r) => { go = r; });
   stand.herdr.exec = async (cmd, args) => { if (JSON.stringify([cmd, args]).includes("ready.json") && ++moves === 2) await wait; return exec(cmd, args); };
   const [one, two] = [a.look(), b.look()]; await one; go(); await two;
-  expect(sent.map((s) => /step \d/.exec(s[2])[0])).toEqual(["step 1", "step 2"]);
+  expect(sent.map((s) => /sub-ticket \d/.exec(s[2])[0])).toEqual(["sub-ticket 1", "sub-ticket 2"]);
 });
 
 test("Start starts one agent: not another while it's opening, nor from a second press or window", async () => {
@@ -265,7 +265,7 @@ test("a note too big to read is answered", async () => {
 });
 
 const checked = async (w, met) => { for (let i = 0; i < 100; i++) { const t = await looks(w, 1); if (met(t)) return t; await Bun.sleep(30); } throw new Error("it never came"); };
-test("the checks you approved run on the commit that was handed in, and the next step waits for them", async () => {
+test("the checks you approved run on the commit that was handed in, and the next sub-ticket waits for them", async () => {
   const { w, t } = await started(); commit(t, "a.test.js", 'import { test } from "bun:test"; test("a", () => {});\n'); note(t, { step: "built", n: 1 });
   const at = await checked(w, (x) => x.parts[0].stage !== "build"); expect([at.parts[0].stage, at.parts[1].stage, sent.length]).toEqual(["verify", "todo", 1]);
   const after = await checked(w, (x) => x.parts[0].stage !== "verify"); expect(after.parts[0]).toMatchObject({ want: [{ cmd: T, got: "passed", on: t.head ?? after.head }] });
@@ -277,7 +277,7 @@ test("a check that fails goes back to the agent with what it printed", async () 
   await looks(w); expect(sent.at(-1)[2]).toContain("`bun test` failed."); expect(sent.at(-1)[2]).toContain("no limit");
 });
 
-test("a runner that can't start brings the step to you", async () => {
+test("a runner that can't start brings the sub-ticket to you", async () => {
   const runner = join(root, "app/mods/tickets/run_check.py"), { w, t } = await started();
   writeFileSync(runner, "import sys\nsys.exit('No room left')"); commit(t, "a.test.js", "x"); note(t, { step: "built", n: 1 });
   const at = await checked(w, (x) => x.parts[0].stage === "approve"); expect(at.parts[0].want[0]).toMatchObject({ got: "untried", why: "It couldn't be started. No room left" });
@@ -327,5 +327,5 @@ test("a review that can't begin comes to you, saying why", async () => {
 });
 test("what it's told is never written through a link its agent left there", async () => {
   await startAgent(await make()); const { path } = (await now()).place, mine = join(root, "mine"); writeFileSync(mine, "keep"); rmSync(join(path, ".ticket/next.md")); symlinkSync(mine, join(path, ".ticket/next.md"));
-  const w = worker(); note(await now(), PLAN); await looks(w); idle(); await addEvent("T1", { type: "started", plan: (await now()).hold }); await looks(w); expect(sent.at(-1)[2]).toContain("step 1, Count"); expect(readFileSync(mine, "utf8")).toBe("keep");
+  const w = worker(); note(await now(), PLAN); await looks(w); idle(); await addEvent("T1", { type: "started", plan: (await now()).hold }); await looks(w); expect(sent.at(-1)[2]).toContain("sub-ticket 1, Count"); expect(readFileSync(mine, "utf8")).toBe("keep");
 });

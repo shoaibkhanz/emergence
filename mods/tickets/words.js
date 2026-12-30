@@ -11,20 +11,20 @@ export const short = (head) => (head ?? "").slice(0, 7);
 const who = (h) => nameOf(h);
 const list = (ns) => (ns.length > 1 ? `${ns.slice(0, -1).join(", ")} and ${ns.at(-1)}` : `${ns[0]}`);
 
-/** The first command on x (a ticket or one of its steps) that waits for you, with the check it's for; or null. */
+/** The first command on x (a ticket or one of its sub-tickets) that waits for you, with the check it's for; or null. */
 export const waitsFor = (t, x) => x.want.find((c) => t.waiting.includes(c.cmd)) ?? null;
 
-/** Where a step stands: [its state, what has to happen next]. */
+/** Where a sub-ticket stands: [its state, what has to happen next]. */
 export function partGate(t, p) {
   if (waitsFor(t, p)) return ["New command to approve", "It isn't in the plan you approved, so it can't run until you allow it. This waits in To do, and the rest of the ticket carries on."];
   const left = p.after.filter((n) => t.parts[n - 1].stage !== "done"), now = t.parts.find(unproven);
   const next = !t.started ? "It starts when you start the plan." : left.length ? `It starts when ${list(left)} ${left.length > 1 ? "are" : "is"} done.`
     : now?.stage === "approve" ? `It waits for ${now.n}, which didn't pass its checks. Say there whether to go on.`
-    : now ? `${p.why ? `${backFor(p)}. It's next` : "It starts"} after ${now.n} is built and its checks have passed, because only one step changes files at a time.` : "It starts next.";
+    : now ? `${p.why ? `${backFor(p)}. It's next` : "It starts"} after ${now.n} is built and its checks have passed, because only one sub-ticket changes files at a time.` : "It starts next.";
   return { todo: ["To do", next], build: ["Build", p.why ? `${backFor(p)}. Once a fix is committed, it goes through Verify and Review again.` : "It goes to Verify once it's committed."],
-    verify: ["Verify", "It goes to Review, and the next step starts, once every check has passed. If one fails, it goes back to Build and no reviewer starts."],
+    verify: ["Verify", "It goes to Review, and the next sub-ticket starts, once every check has passed. If one fails, it goes back to Build and no reviewer starts."],
     review: ["Review", `A problem sends it back to Build. With nothing left to fix, ${p.risk ? "it comes to you, because of its risk" : "it's done"}.`],
-    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : p.from === "verify" ? `It's yours because ${p.why}. If you go on without it, a reviewer still reads the step.` : p.from ? `It's yours because its reviewer gave no answer. ${p.why}` : `It's yours because of its risk: ${p.risk}.`],
+    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : p.from === "verify" ? `It's yours because ${p.why}. If you go on without it, a reviewer still reads the sub-ticket.` : p.from ? `It's yours because its reviewer gave no answer. ${p.why}` : `It's yours because of its risk: ${p.risk}.`],
     done: ["Done", p.head ? `It's committed as ${short(p.head)}.` : "It changed no files."] }[p.stage];
 }
 
@@ -33,12 +33,12 @@ export function ticketGate(t) {
   const h = who(t.h), done = t.parts.filter((p) => p.stage === "done").length, asks = t.parts.filter((p) => waitsFor(t, p)).map((p) => p.n);
   if (t.stopped != null) return ["Stopped", "Nothing more happens on it. Its branch stays."];
   if (t.merged) return ["Merged", t.merged.there ? `${nameOfPull(t)} was merged.` : `It's in as ${short(t.merged.commit)}.`];
-  if (t.asking) return ["Questions for you", `${h} waits for your answers${t.asking.n ? `, in step ${t.asking.n}` : " before it plans"}.`];
+  if (t.asking) return ["Questions for you", `${h} waits for your answers${t.asking.n ? `, in sub-ticket ${t.asking.n}` : " before it plans"}.`];
   if (t.hold != null) return ["Plan ready", "Nothing has started. Press any line of the spec or the plan to comment on it, or comment on all of it below. Only the commands listed here are run."];
-  const [name, says] = { spec: ["Spec", `${h} writes down what is wanted, and asks you only if something isn't clear.`], plan: ["Plan", `${h} splits the work into steps. Nothing starts until you press Start.`],
-    build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a step that fixes it, then every check runs again.` : `${done} of ${t.parts.length} steps are done. After the last one, the whole ticket is checked, and then it comes to you.`],
-    verify: ["Verify", t.approved != null ? `You approved it. Its checks run again, with the latest ${t.start}.` : "Every step is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
-    approve: ["Approve", t.stuck ? `Each part passed, but the finished ticket still failed after ${ROUNDS} rounds, so it came to you.` : "Every step is done, and the finished ticket was checked as a whole."],
+  const [name, says] = { spec: ["Spec", `${h} writes down what is wanted, and asks you only if something isn't clear.`], plan: ["Plan", `${h} splits the work into sub-tickets. Nothing starts until you press Start.`],
+    build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a sub-ticket that fixes it, then every check runs again.` : `${done} of ${t.parts.length} sub-tickets are done. After the last one, the whole ticket is checked, and then it comes to you.`],
+    verify: ["Verify", t.approved != null ? `You approved it. Its checks run again, with the latest ${t.start}.` : "Every sub-ticket is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
+    approve: ["Approve", t.stuck ? `Each sub-ticket passed, but the finished ticket still failed after ${ROUNDS} rounds, so it came to you.` : "Every sub-ticket is done, and the finished ticket was checked as a whole."],
     merge: t.pull ? [nameOfPull(t), "You merge it there. This ticket is done once it sees that."] : ["Approved", "It isn't merged. Nothing goes into the main branch until you press the button."] }[t.stage];
   return [name, asks.length ? `${says} ${list(asks)} ${asks.length > 1 ? "have" : "has"} a new command for you to approve.` : says];
 }
@@ -51,8 +51,8 @@ export function checkRow(t, x, c) {
   return { word: got === "passed" ? "Passed" : got === "failed" ? "Failed" : "Not checked", tone: got === "passed" ? "done" : got === "failed" ? "blocked" : null, says, out: got === "failed" || (got === "passed" && x === t && c.app) ? c.out : null }; // what the finished thing printed is what you got
 }
 
-const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} started in a worktree of its own`, spec: (t) => `${who(t.h)} wrote the spec`, plan: (t, e) => `${who(t.h)} planned ${many(e.parts.length, "step")}`, started: () => "You started the plan", asked: (t, e) => `${who(t.h)} asked you ${many(e.questions.length, "question")}`, answered: () => "You answered",
-  added: (t, e) => `${many(e.parts.length, "step")} added${e.by > 0 ? `, found by ${e.by}` : ""}`, handin: (t, e) => `${e.head ? `Committed ${short(e.head)}` : "Finished, with no files changed"}`,
+const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} started in a worktree of its own`, spec: (t) => `${who(t.h)} wrote the spec`, plan: (t, e) => `${who(t.h)} planned ${many(e.parts.length, "sub-ticket")}`, started: () => "You started the plan", asked: (t, e) => `${who(t.h)} asked you ${many(e.questions.length, "question")}`, answered: () => "You answered",
+  added: (t, e) => `${many(e.parts.length, "sub-ticket")} added${e.by > 0 ? `, found by ${e.by}` : ""}`, handin: (t, e) => `${e.head ? `Committed ${short(e.head)}` : "Finished, with no files changed"}`,
   tried: (t, e) => `${e.cmd} ${e.got === "untried" ? "couldn't be tried" : e.got}`, reviewed: (t, e) => `${who(t.rev)} found ${e.problems.length ? many(e.problems.length, "problem") : "nothing to fix"}`,
   unread: (t, e) => `${who(t.rev)} gave no review. ${e.why}`, again: () => "You asked for the review again", allowed: (t, e) => `You allowed ${e.cmd}`, refused: (t, e) => `You said not to run ${e.cmd}`, approved: () => "You approved it", back: (t, e) => `You sent it back: ${e.text}`,
   updated: (t, e) => `You brought in the latest ${t.start}, as ${short(e.head)}`, proposed: (t, e) => `You sent ${short(e.head)} to pull request ${pullIn(e.url)?.n}`, merged: (t, e) => (e.there ? "Its pull request was merged" : `You merged it, as ${short(e.commit)}`), stopped: () => "You stopped it" };
@@ -71,7 +71,7 @@ export function reviewGate(t) {
     fixes: ["Fixes", `${t.by ?? "Its author"} has ${many(t.sent.length, "change")} to make. Read it again once there are new commits.`] }[t.stage];
 }
 
-/** What happened to a ticket, or to its step n, the newest first: [[time, words]]. What was refused never happened. */
+/** What happened to a ticket, or to its sub-ticket n, the newest first: [[time, words]]. What was refused never happened. */
 export function history(t, n = null) {
   return t.events.filter((e) => !t.odd.includes(e) && (n === null || e.n === n)).map((e) => [clock(e.at), `${((isReview(t) && REVIEW_LINE[e.type]) || LINE[e.type])(t, e)}${n === null && Number.isInteger(e.n) ? ` (${e.n})` : ""}`]).toReversed();
 }

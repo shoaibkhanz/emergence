@@ -49,7 +49,7 @@ test("checked again with it, it goes in", async () => {
   commit(repo, "c.txt", "theirs\n"); const next = await bringIn(t), ok = await addEvent("T1", { type: "tried", n: null, cmd: APP, on: next.head, got: "passed" });
   await mergeIn(ok); expect([existsSync(join(repo, "b.txt")), existsSync(join(repo, "c.txt"))]).toEqual([true, true]);
 });
-test("a conflict goes back to its agent as a step, and touches nothing", async () => {
+test("a conflict goes back to its agent as a sub-ticket, and touches nothing", async () => {
   const t = await approved("a.txt", "mine\n"); commit(repo, "a.txt", "theirs\n"); const f = await standing(t); expect(toMerge(t, f)).toMatchObject({ act: "fix", why: "It conflicts with main in 1 file" });
   await expect(bringIn(t)).rejects.toThrow("conflicts with main"); expect(git(place, "status", "--porcelain")).toBe(""); expect(git(place, "rev-parse", "HEAD")).toBe(t.head);
   const back = await sendBackToFix(t); expect([back.stage, back.approved, back.parts[1].stage]).toEqual(["build", null, "build"]); expect(back.parts[1].asked).toContain("`git merge main`");

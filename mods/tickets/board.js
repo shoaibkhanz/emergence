@@ -31,13 +31,13 @@ export function openIn(x) {
 const verifying = (x) => `Verify, ${Math.min(x.want.filter((c) => resultOf(x, c)).length + 1, x.want.length)} of ${x.want.length}`;
 const asks = (t, p) => p.stage === "todo" && p.want.some((c) => t.waiting.includes(c.cmd));
 
-// Who a step in To do is behind: those it comes after, else the one being built.
+// Who a sub-ticket in To do is behind: those it comes after, else the one being built.
 function behind(t, p) {
   const left = p.after.filter((n) => t.parts[n - 1].stage !== "done"), now = t.parts.find(unproven);
   return left.length ? `After ${list(left)}` : now ? `After ${now.n}` : "Next";
 }
 
-/** What a step says beside its name: { says, red, when, added, deleted, ok (every check passed) }. */
+/** What a sub-ticket says beside its name: { says, red, when, added, deleted, ok (every check passed) }. */
 export function stepSays(t, p, now) {
   const when = ago(p.since, now), size = p.diff ? { added: p.diff[0], deleted: p.diff[1] } : {};
   if (asks(t, p)) return { says: "New command to approve", red: true, when };
@@ -73,7 +73,7 @@ export const isOpen = (t, now) => t.stopped == null && (!isOver(t) || now - (t.m
 
 /** The tickets of each column, the ones that need you first, then as they came. */
 export const columns = (tickets) => COLUMNS.map(([id, label]) => ({ id, label, tickets: tickets.filter((t) => !t.unreadable && columnOf(t) === id).toSorted((a, b) => Number(yours(b) > 0) - Number(yours(a) > 0)) }));
-/** What the arrows walk, in drawn order: the tickets ("T1"), and under the one whose page is open its steps ("T1.2"). */
+/** What the arrows walk, in drawn order: the tickets ("T1"), and under the one whose page is open its sub-tickets ("T1.2"). */
 export const stops = (tickets, open) => columns(tickets).flatMap((c) => c.tickets.flatMap((t) => [t.id, ...(t.id === open ? t.parts.map((p) => `${t.id}.${p.n}`) : [])]));
 
 /** "Pull request 43": what its server knows it as. */
@@ -93,7 +93,7 @@ export function cardSays(t) {
   if (t.stage === "verify") return verifying(t);
   return t.stage === "build" ? `${t.parts.filter((p) => p.stage === "done").length} of ${t.parts.length} done` : null;
 }
-/** The step being worked on: { n, name, says (null: it's being built) }, or null. */
+/** The sub-ticket being worked on: { n, name, says (null: it's being built) }, or null. */
 export function stepNow(t) {
   const p = ["build", "review", "verify"].map((s) => t.parts.find((x) => x.stage === s)).find(Boolean);
   return p && t.stopped == null ? { n: p.n, name: p.name, stage: p.stage, says: p.stage === "build" ? (p.why ? backFor(p) : null) : `${p.stage === "review" ? "Review" : verifying(p)}${roundOf(p)}` } : null;
@@ -101,14 +101,14 @@ export function stepNow(t) {
 
 const LANES = [["todo", "To do"], ["now", "In progress"], ["done", "Done"]];
 const laneOf = (p) => (p.stage === "todo" || p.stage === "done" ? p.stage : "now");
-// The step a sub-agent was started for. No agent says, but one step is built at a time: it's the next one handed in, or the one being built.
+// The sub-ticket a sub-agent was started for. No agent says, but one sub-ticket is built at a time: it's the next one handed in, or the one being built.
 function stepFor(t, k) {
   const from = t.events.find((e) => e.type === "started")?.at;
   if (from == null || !(k.startedAt >= from)) return null;
   const next = t.events.find((e) => e.type === "handin" && e.at >= k.startedAt);
   return next ? next.n : t.parts.find((p) => p.stage === "build")?.n ?? null;
 }
-/** What's being done on a ticket, as the cards of its page: [{ id, label, steps, kids: [{ …, n (the step it's for, or null) }], rest (finished sub-agents not shown), n }]. */
+/** What's being done on a ticket, as the cards of its page: [{ id, label, steps, kids: [{ …, n (the sub-ticket it's for, or null) }], rest (finished sub-agents not shown), n }]. */
 export function lanes(t, kids, open) {
   const { show, rest } = kidsOn(kids.filter((k) => !k.running), open), working = kidsOn(kids.filter((k) => k.running), true).show, steps = t.started ? t.parts : [];
   return LANES.map(([id, label]) => {

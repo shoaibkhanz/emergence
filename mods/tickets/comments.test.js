@@ -13,7 +13,7 @@ test("every line of the spec and the plan can be commented on, in the order it's
 });
 test("the agent reads what you wrote about all of it, then each comment with the line it's about, in the plan's order", () => {
   expect(inWords(T, { 2: "Send Retry-After too.\nIn seconds.", "out.0": "Include them.", gone: "x", all: "Keep it small." })).toBe(
-    'On the whole plan:\nKeep it small.\n\nOn what is left out, "Plans":\nInclude them.\n\nOn step 2, "Refuse":\nSend Retry-After too.\nIn seconds.');
+    'On the whole plan:\nKeep it small.\n\nOn what is left out, "Plans":\nInclude them.\n\nOn sub-ticket 2, "Refuse":\nSend Retry-After too.\nIn seconds.');
   expect(inWords(T, {})).toBe("");
-  expect(inWords(T, { "1.0": "Use -t" })).toBe('On a check of step 1, "Tests pass: bun test":\nUse -t');
+  expect(inWords(T, { "1.0": "Use -t" })).toBe('On a check of sub-ticket 1, "Tests pass: bun test":\nUse -t');
 });

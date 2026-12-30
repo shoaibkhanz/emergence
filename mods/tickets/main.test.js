@@ -38,7 +38,7 @@ test("every ticket is a card with what needs you", async () => {
   expect(narrow).not.toContain("Build"); // an empty column says nothing in a narrow panel
 });
 
-test("the arrows walk the tickets, and the open one's steps; C shows or hides what's being done; it's kept", async () => {
+test("the arrows walk the tickets, and the open one's sub-tickets; C shows or hides what's being done; it's kept", async () => {
   files = { T1: [...T1, { type: "started", plan: 2 }], T2 };
   const view = await board();
   for (const [key, on] of [["down", "T2"], ["down", "T1"], ["down", "T1"], ["enter", "T1"], ["down", "T1.1"], ["down", "T1.2"], ["left", "T1"], ["down", "T1.1"], ["escape", "T1"]]) { press(view, key); expect([key, view.on]).toEqual([key, on]); }
@@ -128,7 +128,7 @@ test("the plan is read and started from its details, and sent back in your words
   expect(view.tickets[0].parts[0].stage).toBe("build");
   press(view, "escape"); expect([view.open, view.on]).toEqual([false, "T1"]);
   press(view, "enter"); press(view, "down"); press(view, "down");
-  expect(draw(view)).toEqual(expect.arrayContaining(["What was asked for", "It starts after 1 is built and its checks have passed, because only one step changes files at a time."]));
+  expect(draw(view)).toEqual(expect.arrayContaining(["What was asked for", "It starts after 1 is built and its checks have passed, because only one sub-ticket changes files at a time."]));
 });
 
 test("a decision that came too late isn't kept, and says why", async () => {
@@ -275,7 +275,7 @@ test("you comment on lines of a plan, and send them together", async () => {
   const other = await board(); other.pick("T1", cx); expect(draw(other)).toContain("Send 2 comments"); // the full window has them too
   await click("tk-line-what"); expect(boxes[1].value()).toBe("Say who."); await click("tk-note-drop"); expect(draw(view)).toContain("Send 1 comment");
   await click("tk-send-notes");
-  expect(files.T1.at(-1)).toMatchObject({ type: "back", n: null, text: 'On step 1, "Count":\nPer hour.' });
+  expect(files.T1.at(-1)).toMatchObject({ type: "back", n: null, text: 'On sub-ticket 1, "Count":\nPer hour.' });
   expect([view.tickets.find((t) => t.id === "T1").stage, draw(view).some((s) => s.startsWith("Send "))]).toEqual(["spec", false]);
 });
 
@@ -283,7 +283,7 @@ test("comments go with what you write about all of it; ones on a plan that has c
   const view = await board(), click = async (id) => { draw(view); stand.clicks[id]({}, cx); await settle(); await settle(); };
   view.pick("T1", cx); await click("tk-line-1"); boxes[1].set_value("Per hour.");
   await click("tk-no"); boxes[1].type("Smaller."); expect(draw(view)).toContain("Send 2 comments");
-  const was = files; await click("tk-send-notes"); expect(files.T1.at(-1).text).toBe('On the whole plan:\nSmaller.\n\nOn step 1, "Count":\nPer hour.');
+  const was = files; await click("tk-send-notes"); expect(files.T1.at(-1).text).toBe('On the whole plan:\nSmaller.\n\nOn sub-ticket 1, "Count":\nPer hour.');
   files = was; await view.load(cx); await click("tk-line-1"); boxes[1].set_value("Per day.");
   files = { ...was, T1: [...was.T1, { type: "back", n: null, plan: 2, text: "x" }, { type: "spec", what: "w" }, { type: "plan", want: was.T1[2].want, parts: was.T1[2].parts }] };
   await view.load(cx); expect(view.tickets.find((t) => t.id === "T1").hold).toBe(5);
@@ -327,7 +327,7 @@ test("a ticket that reviews: its page has what was found, what was left out, and
     { type: "judged", head: "h1", answers: [{ n: 1, agree: true, why: "Seen in b.js" }, { n: 2, agree: false, why: "It is the usual one" }] }];
   files = { T3: review }; const view = await board(); view.pick("T3", cx); await settle(); const said = draw(view);
   for (const words of ["Fixes", "It rounds the basket.", "Rounds twice", "Major", "a.js:3", "pi agrees. Seen in b.js", "Left out, because pi doesn't agree", "One rounding", "CI failed on this commit.", "Linear AB-1 can't be opened by an agent that only reads. It goes by what's written here.", "Read it again", "Pull request 4 in Git", "Close it"]) expect(said).toContain(words);
-  for (const words of ["Plan", "Merge", "Steps", "Terminal"]) expect(said).not.toContain(words);
+  for (const words of ["Plan", "Merge", "Sub-tickets", "Terminal"]) expect(said).not.toContain(words);
   expect(view.chosen(view.tickets[0]).map((f) => f.what)).toEqual(["Rounds twice"]);
   view.setPicks(view.tickets[0], () => ({ words: { 1: "It rounds two times" } })); expect(draw(view)).toContain("It rounds two times"); view.setPicks(view.tickets[0], () => ({ off: [1] })); expect(view.chosen(view.tickets[0])).toEqual([]);
 });

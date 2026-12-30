@@ -14,7 +14,7 @@ const checksOf = (want, key, where) => want.map((c, i) => ({ key: `${key}.${i}`,
 /** A plan's lines, in the order they're read: [{ key, where (what it is, in words), quote }]. */
 export const planLines = (t) => [{ key: "all", where: "the whole plan" }, { key: "what", where: "what is wanted", quote: t.spec.what },
   ...t.want.map((c, i) => ({ key: `done.${i}`, where: "when it's done", quote: c.what })), ...t.spec.out.map((o, i) => ({ key: `out.${i}`, where: "what is left out", quote: o })),
-  ...t.parts.flatMap((p) => [{ key: String(p.n), where: `step ${p.n}`, quote: p.name }, ...checksOf(p.want, p.n, `a check of step ${p.n}`)]), ...checksOf(t.want, "want", "a check of the finished ticket")];
+  ...t.parts.flatMap((p) => [{ key: String(p.n), where: `sub-ticket ${p.n}`, quote: p.name }, ...checksOf(p.want, p.n, `a check of sub-ticket ${p.n}`)]), ...checksOf(t.want, "want", "a check of the finished ticket")];
 
 const quoted = (words) => `, "${words.length > QUOTE ? `${words.slice(0, QUOTE)}…` : words}"`;
 /** Comments ({ line: text }) as the agent reads them. */
