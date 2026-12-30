@@ -22,3 +22,10 @@ test("not ready: no Merge, why, and the one thing that helps; the last look goes
     [{ ...fine, busy: true }, "main has uncommitted work in its folder", ["tk-merge-see", "tk-no"]], [{ error: "gone" }, "Git couldn't read main: gone", ["tk-no"]]]) expect(drawn(view(f, { merging: "T1" }))).toEqual({ said: [says], can });
   expect(drawn(view(fine), { ...t, approved: null })).toBe(null); expect(drawn(view(fine), { ...t, merged: { commit: "b" } })).toBe(null);
 });
+test("a repository with a server: the last look says where it goes and as whom, with the words you can change", () => {
+  const server = { remote: "origin", base: "trunk", ref: "refs/remotes/origin/trunk", tip: "0" }, f = { ...fine, server, extra: 0, pull: null }, on = { stands: { T1: f }, merging: "T1", isWriting: () => false, picksOf: () => ({ words: {} }) };
+  expect(drawn(view(f)).can).toEqual(["tk-open", "tk-no"]); const last = drawn(view({ ...f, extra: 2 }, { merging: "T1" }));
+  expect(last).toEqual({ said: ["Open a pull request into trunk?", "1 step, 1 file, +4 −1. It sends the branch ticket/t1 to origin, as you. You merge it there.", "main has 2 commits that aren't on origin yet. They go along in this pull request.", "Not checked: It reads well"], can: ["tk-merge-yes", "tk-merge-no"] });
+  const v = view(f, on); stand.said.length = 0; v.pullDraft(colors, t); expect(stand.said.join("\n")).toContain("- It reads well: not checked"); expect(v.presses).toEqual(["tk-pull-words"]); expect(view(fine, { merging: "T1" }).pullDraft(colors, t)).toBe(null);
+  const open = { ...t, pull: "https://github.example/a/api/pull/7", pushed: "a1" }; expect(drawn(view({ ...f, pull: { state: "OPEN", checks: "running", conflicts: false } }), open)).toEqual({ said: ["Pull request 7 is open. Its checks are still running there"], can: ["tk-no"] });
+});

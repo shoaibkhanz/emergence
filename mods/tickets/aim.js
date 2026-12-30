@@ -5,17 +5,11 @@ import * as github from "./github.js";
 import * as gitlab from "./gitlab.js";
 import { git, holds } from "./git.js";
 import { READ, SAFE, defaultBase } from "./git-read.js";
+import { pullIn } from "./link.js";
 import { remoteWeb } from "./web-url.js";
 
 const FORGES = { github: { api: github, ref: (n) => `refs/pull/${n}/head` }, gitlab: { api: gitlab, ref: (n) => `refs/merge-requests/${n}/head` } };
 const FETCH = 300_000; // ms
-const PULL = [[/^https:\/\/([^/]+)\/([^/]+\/[^/]+)\/pull\/(\d+)/, "github"], [/^https:\/\/([^/]+)\/(.+?)\/-\/merge_requests\/(\d+)/, "gitlab"]];
-
-/** The pull request a link is to: { forge, at: "host/owner/name", n }, or null. */
-export function pullIn(url) {
-  const [re, forge] = PULL.find(([re]) => re.test(url ?? "")) ?? [], m = re?.exec(url);
-  return m ? { forge, at: `${m[1]}/${m[2]}`, n: Number(m[3]) } : null;
-}
 /** How to ask about a ticket's pull request, and to post to it: { api (github.js or gitlab.js), id, info, n }. Throws when it isn't this repository's. */
 export async function forgeOf(t) {
   const { forge, at, n } = pullIn(t.pull), { api } = FORGES[forge], id = { repo: t.repo, machine: null }, info = await api.repoInfo(id), here = info.url.replace(/^https?:\/\//, "").replace(/\/$/, "");

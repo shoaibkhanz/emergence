@@ -3,7 +3,7 @@
 // and repository in their command, so gh takes neither from the folder. gitlab.js exports the same functions. Source of truth: shared/; copies are made by
 // scripts/sync-shared.sh and checked in CI. Don't edit a copy.
 import { exec } from "herdr";
-import { webHost, webUrl, commitPath } from "./web-url.js";
+import { webHost, webUrl, commitPath, pullPath } from "./web-url.js";
 import { githubChecks } from "./health.js";
 
 async function run(id, args, timeout) {
@@ -48,6 +48,8 @@ export const mergedPRs = async (id, info) => (await json(pulls(id, info, "list",
   .flatMap((p) => (p.mergeCommit?.oid ? [{ number: p.number, oid: p.mergeCommit.oid, title: p.title }] : []));
 // A commit's page, or null (web-url.js webUrl). Nothing is run.
 export const commitUrl = (info, oid) => webUrl(info, commitPath("github", oid));
+
+export const prUrl = (info, number) => webUrl(info, pullPath("github", number));
 
 export const prDiff = (id, info, number) => pulls(id, info, "diff", [String(number)], 120000);
 // Oldest first: [{ oid, headline, author, at }].
@@ -104,6 +106,11 @@ export async function submitReview(id, info, number, { head, how, body, comments
   const words = body || (how === "approved" ? "" : "See the comments on the lines."); // GitHub wants some for these
   const lines = comments.flatMap((c) => ["-f", `comments[][path]=${c.path}`, "-F", `comments[][line]=${c.line}`, "-f", "comments[][side]=RIGHT", "-f", `comments[][body]=${c.body}`]);
   try { return JSON.parse(await api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls/${number}/reviews`, ...fields({ commit_id: head, event: EVENT[how], ...(words && { body: words }) }), ...lines], 60000)); } catch (e) { throw refused(e); }
+}
+// The open pull request that takes `branch` into `base`, both in this repository: its number. It's made when there's none.
+export async function openPR(id, info, { branch, base, title, body }) {
+  const all = await json(api(id, info, (p) => ["-X", "GET", `${p.repo}/pulls`, ...fields({ head: `${p.owner}:${branch}`, base, state: "open" })], 60000)), there = all.find((p) => p.head?.ref === branch);
+  try { return (there ?? await json(api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls`, ...fields({ head: branch, base, title, body })], 60000))).number; } catch (e) { throw refused(e); }
 }
 export const reply = (id, info, number, commentId, body) =>
   json(api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls/${number}/comments/${commentId}/replies`, ...fields({ body })]));

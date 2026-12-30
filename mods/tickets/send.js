@@ -25,7 +25,7 @@ export function shownLines(diff) {
 }
 
 // A line that starts with a slash is a command to GitLab, and to bots on GitHub, run as you. Escaped, it reads the same.
-const quiet = (s) => s.replace(/^(\s*)\//gm, "$1\\/");
+export const quiet = (s) => s.replace(/^(\s*)\//gm, "$1\\/");
 
 /** What's posted: { body, comments: [{ path, line, body }] }. What isn't on a line of the change goes in the body, with its place. */
 export function asReview(finds, lines) {

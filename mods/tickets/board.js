@@ -1,5 +1,6 @@
 // What the board shows of the tickets (lib.js): its columns, what each card and each ticket's line says, and what needs you.
 import { failures, isOver, isReview, ROUNDS, unproven } from "./lib.js";
+import { pullIn } from "./link.js";
 import { standingFinds, TAGS } from "./reviewing.js";
 
 export const SEVEN = [["spec", "Spec"], ["plan", "Plan"], ["build", "Build"], ["verify", "Verify"], ["review", "Review"], ["approve", "Approve"], ["merge", "Merge"]];
@@ -75,6 +76,9 @@ export const columns = (tickets) => COLUMNS.map(([id, label]) => ({ id, label, t
 /** What the arrows walk, in drawn order: the tickets ("T1"), and under the one whose page is open its steps ("T1.2"). */
 export const stops = (tickets, open) => columns(tickets).flatMap((c) => c.tickets.flatMap((t) => [t.id, ...(t.id === open ? t.parts.map((p) => `${t.id}.${p.n}`) : [])]));
 
+/** "Pull request 43": what its server knows it as. */
+export const nameOfPull = (t) => `Pull request ${pullIn(t.pull)?.n ?? ""}`.trim();
+
 /** "2 major, 1 minor": what stands of what a review found. */
 export const tally = (finds) => TAGS.map((tag) => [finds.filter((f) => f.tag === tag).length, tag.toLowerCase()]).filter(([n]) => n).map(([n, tag]) => `${n} ${tag}`).join(", ");
 const reviewSays = (t) => t.ended?.says ?? { review: `Reading ${t.ranges.length ? "the change" : "the code"}${roundOf(t)}`, verify: `Checking ${many(t.finds.length, "finding")}`, approve: t.from ? "No answer yet" : tally(standingFinds(t)) || "Nothing to fix", fixes: `Waiting for ${t.by ?? "its author"}` }[t.stage];
@@ -85,7 +89,7 @@ export function cardSays(t) {
   if (t.merged) return "Merged";
   if (isReview(t)) return reviewSays(t);
   if (t.asking) return null;
-  if (t.stage === "merge") return "Approved, not merged";
+  if (t.stage === "merge") return t.pull ? `${nameOfPull(t)} open` : "Approved, not merged";
   if (t.stage === "verify") return verifying(t);
   return t.stage === "build" ? `${t.parts.filter((p) => p.stage === "done").length} of ${t.parts.length} done` : null;
 }

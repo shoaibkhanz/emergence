@@ -26,3 +26,10 @@ export function titleOf(text) {
 }
 /** Nothing was written but a link, so the ticket's real name isn't known until the agent has read it. */
 export const onlyLink = (text) => { const link = linkIn(text); return Boolean(link) && text.trim() === link.url; };
+
+const PULL = [[/^https:\/\/([^/]+)\/([^/]+\/[^/]+)\/pull\/(\d+)/, "github"], [/^https:\/\/([^/]+)\/(.+?)\/-\/merge_requests\/(\d+)/, "gitlab"]];
+/** The pull request a link is to: { forge, at: "host/owner/name", n }, or null. */
+export function pullIn(url) {
+  const [re, forge] = PULL.find(([re]) => re.test(url ?? "")) ?? [], m = re?.exec(url);
+  return m ? { forge, at: `${m[1]}/${m[2]}`, n: Number(m[3]) } : null;
+}

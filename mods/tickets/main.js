@@ -44,6 +44,7 @@ export default class Tickets extends View {
     this.scrolls = Object.fromEntries(["list", ...COLUMNS.map(([c]) => c)].map((c) => [c, ScrollHandle.new()]));
     this.kids = {}; // ticket -> its agent's sub-agents
     this.stands = {}; // approved ticket -> where the branch it goes into stands (approved.js)
+    this.asked = {}; // ticket -> how its pull request was when last asked (approved.js)
     this.merging = null; // the ticket you're having the last look at before it goes in
     this.tickets = null; // not read yet
     this.error = null;

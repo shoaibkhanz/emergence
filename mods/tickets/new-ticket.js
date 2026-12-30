@@ -4,8 +4,8 @@ import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui
 import { exec, focused, knownAgents, notify, panes, shared, spaces } from "herdr";
 import { DIALOG, dialogButton, holdKeyboard } from "./dialog.js";
 import { READ, defaultBase } from "./git-read.js";
-import { forgeOf, pullIn } from "./aim.js";
-import { linkIn, linksIn, onlyLink, titleOf } from "./link.js";
+import { forgeOf } from "./aim.js";
+import { linkIn, linksIn, onlyLink, pullIn, titleOf } from "./link.js";
 import { segments } from "./marks.js";
 import { HARNESS, nameOf } from "./programs.js";
 import { menu } from "./menu.js";

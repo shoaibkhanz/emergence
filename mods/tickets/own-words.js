@@ -29,7 +29,7 @@ export const ownWords = {
     this.stopWords();
   },
   stopWords() { this.writing = null; this.handle.focus(); },
-  wordsBox(t) {
-    return v_flex().gap(8).child(this.textBox(t, "tk-own", this.note)).child(h_flex().gap(8).child(this.press(t, "tk-own-keep", "Save ⌘↵", true, () => this.keepWords())).child(this.press(t, "tk-own-stop", "Cancel", false, () => this.stopWords())));
+  wordsBox(t, height) {
+    return v_flex().gap(8).child(this.textBox(t, "tk-own", this.note, height)).child(h_flex().gap(8).child(this.press(t, "tk-own-keep", "Save ⌘↵", true, () => this.keepWords())).child(this.press(t, "tk-own-stop", "Cancel", false, () => this.stopWords())));
   },
 };

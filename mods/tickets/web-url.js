@@ -27,6 +27,9 @@ export function webUrl(info, more) {
 // A commit's page under a project, as `more` for webUrl.
 export const commitPath = (forge, oid) => (forge === "github" ? ["commit", oid] : ["-", "commit", oid]);
 
+// The same for a pull request's page (GitLab's merge request).
+export const pullPath = (forge, n) => (forge === "github" ? ["pull", n] : ["-", "merge_requests", n]);
+
 // A remote's address (git remote get-url) as { url: "https://host/path", nwo: path }, or null: https://, ssh:// or
 // [user@]host:path, with its sign-in, an ssh port, ".git" and a last "/" dropped. webUrl still checks what comes out.
 // A host with no dot (an ssh alias, localhost, "c:" or "javascript:") has no web page: null, so ⌘O says so.

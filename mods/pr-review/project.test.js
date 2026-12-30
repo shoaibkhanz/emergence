@@ -64,7 +64,7 @@ function gh(args, here) {
   }
   const [, given, rest] = /^repos\/([^/]+\/[^/]+)\/(.*)$/.exec(end) ?? [null, `${field("owner")}/${field("name")}`, "threads"];
   const path = given === "{owner}/{repo}" ? here?.path : given, s = on("github", host, (x) => x.path === path);
-  const answer = s && (write ? {} : rest === "threads" ? ghThreads(s, Number(field("number"))) : rest.startsWith("commits/") ? diffOf(s, "c1")
+  const answer = s && (args.includes("GET") ? [] : write ? {} : rest === "threads" ? ghThreads(s, Number(field("number"))) : rest.startsWith("commits/") ? diffOf(s, "c1")
     : rest.startsWith("compare/") ? { status: "ahead", files: [] } : fileOf(s));
   return { host, path, named: [Boolean(named), given !== "{owner}/{repo}"], write, answer };
 }
@@ -388,11 +388,11 @@ const LINE = { body: "b", commit_id: "head0-7", path: "x.js", line: 3, side: "RI
 // Every export but the lookup, with what main.js passes it after the folder and the lookup's answer.
 const USES = { listPRs: ["closed", "fix it"], viewPR: [7], prHealth: [7], prDiff: [7], prCommits: [7], commitDiff: ["c1"], compare: ["old1", "head0-7"], fileAt: ["src/a b.js", "to/pic"], threads: [7],
   postComment: [7, "hello"], createComment: [7, LINE], reply: [7, 701, "hello", "d7-T1"], editComment: [701, "hello", "issues", 7], deleteComment: [701, "pulls", 7], mergedPRs: [],
-  submitReview: [7, { head: "head0-7", how: "approved", body: "hello", comments: [{ path: "x.js", line: 3, body: "b" }] }] };
+  submitReview: [7, { head: "head0-7", how: "approved", body: "hello", comments: [{ path: "x.js", line: 3, body: "b" }] }], openPR: [{ branch: "feat/a b", base: "main", title: "T", body: "hello" }] };
 // Calls one, for the folder `id`. A thread's id is its own project's (tag) on GitHub.
 const use = (forge, name, info, tag = "00", id = ID) => (name.endsWith("Thread") ? FORGE[forge][name](id, forge === "github" ? `T${tag}-7-1` : "d7-T1", info, 7) : FORGE[forge][name](id, info, ...USES[name]));
-// commitUrl starts nothing (find-forge.test.js), and nor do GitLab's mergedPRs, which is always empty, and prHealth, which asks for nothing.
-const exportsOf = (forge) => Object.keys(FORGE[forge]).filter((name) => !["repoInfo", "commitUrl"].includes(name) && !(forge === "gitlab" && ["compare", "mergedPRs", "prHealth"].includes(name)));
+// commitUrl and prUrl start nothing (find-forge.test.js), and nor do GitLab's mergedPRs, which is always empty, and prHealth, which asks for nothing.
+const exportsOf = (forge) => Object.keys(FORGE[forge]).filter((name) => !["repoInfo", "commitUrl", "prUrl"].includes(name) && !(forge === "gitlab" && ["compare", "mergedPRs", "prHealth"].includes(name)));
 const tried = async (run) => { try { await run(); return "ran"; } catch (e) { return e?.message; } };
 
 for (const forge of Object.keys(SITES)) {
@@ -489,6 +489,7 @@ const RUNS = {
     postComment: [[...api, "-X", "POST", `${P}/issues/7/comments`, ...body]],
     createComment: [[...api, "-X", "POST", `${P}/pulls/7/comments`, "-f", "body=b", "-f", "commit_id=head0-7", "-f", "path=x.js", "-F", "line=3", "-f", "side=RIGHT", "-F", "start_line=2", "-f", "start_side=RIGHT"]],
     submitReview: [[...api, "-X", "POST", `${P}/pulls/7/reviews`, "-f", "commit_id=head0-7", "-f", "event=APPROVE", ...body, "-f", "comments[][path]=x.js", "-F", "comments[][line]=3", "-f", "comments[][side]=RIGHT", "-f", "comments[][body]=b"]],
+    openPR: [[...api, "-X", "GET", `${P}/pulls`, "-f", "head=own:feat/a b", "-f", "base=main", "-f", "state=open"], [...api, "-X", "POST", `${P}/pulls`, "-f", "head=feat/a b", "-f", "base=main", "-f", "title=T", ...body]],
     reply: [[...api, "-X", "POST", `${P}/pulls/7/comments/701/replies`, ...body]],
     editComment: [[...api, "-X", "PATCH", `${P}/issues/comments/701`, ...body]],
     deleteComment: [[...api, "-X", "DELETE", `${P}/pulls/comments/701`]],
@@ -506,6 +507,7 @@ const RUNS = {
     postComment: [[...api, "-X", "POST", ...body, `${MR}/notes`]],
     createComment: [[...api, ...pages, `${MR}/versions`], [...api, "-X", "POST", "-f", "body=b", "-F", `position=${POSITION}`, `${MR}/discussions`]],
     submitReview: [[...api, "-X", "POST", "-f", "body=- `x.js:3`: b\nhello", `${MR}/notes`], [...api, "-X", "POST", "-f", "sha=head0-7", `${MR}/approve`]],
+    openPR: [[...api, `${P}/merge_requests?state=opened&source_branch=feat%2Fa%20b&target_branch=main`], [...api, "-X", "POST", "-f", "source_branch=feat/a b", "-f", "target_branch=main", "-f", "title=T", "-f", "description=hello", `${P}/merge_requests`]],
     reply: [[...api, "-X", "POST", ...body, `${MR}/discussions/d7-T1/notes`]],
     editComment: [[...api, "-X", "PUT", ...body, `${MR}/notes/701`]],
     deleteComment: [[...api, "-X", "DELETE", `${MR}/notes/701`]],

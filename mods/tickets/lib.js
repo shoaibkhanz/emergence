@@ -123,6 +123,8 @@ const RULES = {
   back: (t, e, p) => (!text(e.text) ? "Say what to change." : e.n == null && t.hold != null ? samePlan(t, e) : (e.n == null ? t.stage === "approve" || t.stage === "merge" : p?.stage === "approve") ? null : "It isn't waiting for you."),
   // Emergence brought in the latest of the branch it goes into: what was checked isn't what would go in any more.
   updated: (t, e) => (t.stage !== "merge" ? "It hasn't been approved." : !text(e.head) || !text(e.main) || e.head === t.head ? "That isn't a new commit." : null),
+  // Its branch was sent to the repository's server, where this pull request takes it on.
+  proposed: (t, e) => (t.stage !== "merge" ? "It hasn't been approved." : e.head !== t.head ? "It has changed since you looked." : text(e.url) ? null : "That isn't a pull request."),
   merged: (t, e) => (t.stage !== "merge" ? "It hasn't been approved." : text(e.commit) ? null : "That isn't a commit."),
   stopped: () => null,
 };
@@ -189,7 +191,8 @@ const HAPPENS = {
     return addParts({ ...t, approved: null, stuck: false, round: 1, ...why }, [{ name: "Make the change you asked for", asked: e.text }], "you", e.at);
   },
   updated: (t, e) => ({ ...t, head: e.head, ...right }),
-  merged: (t, e) => ({ ...t, merged: { at: e.at, commit: e.commit } }),
+  proposed: (t, e) => ({ ...t, pull: e.url, pushed: e.head }),
+  merged: (t, e) => ({ ...t, merged: { at: e.at, commit: e.commit, there: e.there === true } }), // there: on the server, by its pull request
   stopped: (t, e) => ({ ...t, stopped: e.at }),
 };
 
@@ -212,7 +215,7 @@ function settle(t, at) {
 }
 
 const born = (e) => ({ id: e.id, kind: e.kind ?? "build", at: e.at, title: e.title, repo: e.repo, start: e.from ?? null /* the branch it starts from, and goes into */, branch: e.branch ?? null, how: e.how ?? {}, asked: e.asked, skills: e.skills ?? [], used: {}, asking: null, talk: [], h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
-  want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, ended: null, stopped: null, ...right, ...(e.kind === "review" ? reviewing.born(e) : {}) });
+  want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, pull: null, pushed: null, merged: null, ended: null, stopped: null, ...right, ...(e.kind === "review" ? reviewing.born(e) : {}) });
 
 /** A ticket after one more event. The caller asks refuses() first: what can't happen is kept in `odd` and changes nothing. */
 export function after(t, e) {

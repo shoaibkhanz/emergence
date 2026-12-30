@@ -1,7 +1,8 @@
 // What a ticket's details say: where it stands and what comes next, what each check showed, what happened, what you can decide.
 import { isOver, isReview, ROUNDS, unproven } from "./lib.js";
 import { standingFinds } from "./reviewing.js";
-import { backFor, many, openIn, resultOf } from "./board.js";
+import { backFor, many, nameOfPull, openIn, resultOf } from "./board.js";
+import { pullIn } from "./link.js";
 import { nameOf } from "./programs.js";
 
 const two = (n) => String(n).padStart(2, "0");
@@ -31,14 +32,14 @@ export function partGate(t, p) {
 export function ticketGate(t) {
   const h = who(t.h), done = t.parts.filter((p) => p.stage === "done").length, asks = t.parts.filter((p) => waitsFor(t, p)).map((p) => p.n);
   if (t.stopped != null) return ["Stopped", "Nothing more happens on it. Its branch stays."];
-  if (t.merged) return ["Merged", `It's in as ${short(t.merged.commit)}.`];
+  if (t.merged) return ["Merged", t.merged.there ? `${nameOfPull(t)} was merged.` : `It's in as ${short(t.merged.commit)}.`];
   if (t.asking) return ["Questions for you", `${h} waits for your answers${t.asking.n ? `, in step ${t.asking.n}` : " before it plans"}.`];
   if (t.hold != null) return ["Plan ready", "Nothing has started. Press any line of the spec or the plan to comment on it, or comment on all of it below. Only the commands listed here are run."];
   const [name, says] = { spec: ["Spec", `${h} writes down what is wanted, and asks you only if something isn't clear.`], plan: ["Plan", `${h} splits the work into steps. Nothing starts until you press Start.`],
     build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a step that fixes it, then every check runs again.` : `${done} of ${t.parts.length} steps are done. After the last one, the whole ticket is checked, and then it comes to you.`],
     verify: ["Verify", t.approved != null ? `You approved it. Its checks run again, with the latest ${t.start}.` : "Every step is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
     approve: ["Approve", t.stuck ? `Each part passed, but the finished ticket still failed after ${ROUNDS} rounds, so it came to you.` : "Every step is done, and the finished ticket was checked as a whole."],
-    merge: ["Approved", "It isn't merged. Nothing goes into the main branch until you press the button."] }[t.stage];
+    merge: t.pull ? [`${nameOfPull(t)} is open`, "You merge it there. This ticket is done once it sees that."] : ["Approved", "It isn't merged. Nothing goes into the main branch until you press the button."] }[t.stage];
   return [name, asks.length ? `${says} ${list(asks)} ${asks.length > 1 ? "have" : "has"} a new command for you to approve.` : says];
 }
 
@@ -54,7 +55,7 @@ const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} star
   added: (t, e) => `${many(e.parts.length, "step")} added${e.by > 0 ? `, found by ${e.by}` : ""}`, handin: (t, e) => `${e.head ? `Committed ${short(e.head)}` : "Finished, with no files changed"}`,
   tried: (t, e) => `${e.cmd} ${e.got === "untried" ? "couldn't be tried" : e.got}`, reviewed: (t, e) => `${who(t.rev)} found ${e.problems.length ? many(e.problems.length, "problem") : "nothing to fix"}`,
   unread: (t, e) => `${who(t.rev)} gave no review. ${e.why}`, again: () => "You asked for the review again", allowed: (t, e) => `You allowed ${e.cmd}`, refused: (t, e) => `You said not to run ${e.cmd}`, approved: () => "You approved it", back: (t, e) => `You sent it back: ${e.text}`,
-  updated: (t, e) => `You brought in the latest ${t.start}, as ${short(e.head)}`, merged: (t, e) => `You merged it, as ${short(e.commit)}`, stopped: () => "You stopped it" };
+  updated: (t, e) => `You brought in the latest ${t.start}, as ${short(e.head)}`, proposed: (t, e) => `You sent ${short(e.head)} to pull request ${pullIn(e.url)?.n}`, merged: (t, e) => (e.there ? "Its pull request was merged" : `You merged it, as ${short(e.commit)}`), stopped: () => "You stopped it" };
 const REVIEW_LINE = { aimed: (t, e) => `Looking at ${short(e.head)}${e.by ? `, by ${e.by}` : ""}`, found: (t, e) => `${who(t.h)} read it and found ${e.problems.length ? many(e.problems.length, "thing") : "nothing to fix"}`,
   judged: (t, e) => { const out = e.answers.filter((a) => !a.agree).length; return `${who(t.rev)} tried to prove each one wrong${out ? `, and left ${out} out` : ", and agrees"}`; }, unread: (t, e) => `No answer. ${e.why}`, again: () => "You asked to read it again",
   posting: () => "Sending it", unsent: (t, e) => `It wasn't sent. ${e.why}`, sent: (t, e) => (e.how === "changes" ? `You asked for ${many(e.finds.length, "change")}` : `You ${e.how === "approved" ? "approved it" : "commented"}${e.finds.length ? `, with ${many(e.finds.length, "comment")}` : ""}`), became: (t, e) => `You made ${e.id} to fix it`, closed: () => "You closed it" };

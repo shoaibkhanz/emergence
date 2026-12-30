@@ -5,7 +5,7 @@
 // scripts/sync-shared.sh and checked in CI. Don't edit a copy.
 import { exec } from "herdr";
 import { mapMR, glStates, mapThreads, commitDiffText, position, versionFor } from "./gitlab-map.js";
-import { webHost, webUrl, commitPath } from "./web-url.js";
+import { webHost, webUrl, commitPath, pullPath } from "./web-url.js";
 
 async function run(id, args, timeout) {
   const r = await exec("glab", args, { cwd: id.repo, on: id.machine, timeout });
@@ -50,6 +50,7 @@ export const prHealth = async () => ({ oid: null, checks: null, conflicts: false
 // None: no GitLab project has been tried with it yet, so nothing is asked.
 export const mergedPRs = async () => [];
 export const commitUrl = (info, oid) => webUrl(info, commitPath("gitlab", oid));
+export const prUrl = (info, number) => webUrl(info, pullPath("gitlab", number));
 
 // The endpoint `glab mr diff --raw` reads (glab 1.132's source; its help doesn't name it), by the project's number like every other call.
 export const prDiff = (id, info, number) => call(id, info, mr(number, "/raw_diffs"), [], 120000);
@@ -91,6 +92,12 @@ export async function submitReview(id, info, number, { head, how, body, comments
     if (all) await postComment(id, info, number, how === "changes" ? `Changes to make:\n\n${all}` : all);
     if (how === "approved") await call(id, info, mr(number, "/approve"), ["-X", "POST", "-f", `sha=${head}`]);
   } catch (e) { throw Object.assign(e, { refused: !all && /HTTP 4\d\d/.test(e.message) }); } // with a comment, that may be there
+}
+// As github.js's: the open merge request of `branch`, made when there's none.
+export async function openPR(id, info, { branch, base, title, body }) {
+  const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"), all = JSON.parse(await call(id, info, (p) => `${p}/merge_requests?${q({ state: "opened", source_branch: branch, target_branch: base })}`, [], 60000));
+  const there = all.find((m) => m.source_branch === branch && m.source_project_id === info.id); // not a fork's
+  return (there ?? JSON.parse(await call(id, info, (p) => `${p}/merge_requests`, ["-X", "POST", ...Object.entries({ source_branch: branch, target_branch: base, title, description: body }).flatMap(([k, v]) => ["-f", `${k}=${v}`])], 60000))).iid;
 }
 export const reply = (id, info, number, _commentId, body, threadId) =>
   send(id, info, "POST", mr(number, `/discussions/${threadId}/notes`), body);

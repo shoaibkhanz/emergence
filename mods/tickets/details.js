@@ -186,7 +186,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
     const looks = this.atLastLook(x) ? [this.verify(t, x, x), this.lookedAt(t, x)] : [];
     const working = kids.filter((k) => k.running).length;
     const started = kids.length > 0 && section(t, "Sub-agents", div().text_size(12).text_color(t.muted).child(`${nameOf(x.h, "Its agent")} started ${many(kids.length, "sub-agent")}. ${working ? `${working} still working.` : "All finished."}`), this.kidsList(t, x, kids));
-    return [this.gate(t, ticketGate(x)), this.questions(t, x), this.newCommand(t, x, x), ...looks, steps, started, spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
+    return [this.gate(t, ticketGate(x)), this.pullLinks(t, x), this.pullDraft(t, x), this.questions(t, x), this.newCommand(t, x, x), ...looks, steps, started, spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
   },
 
   // One line of the plan's checklist. A press opens the step.
@@ -221,8 +221,8 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
     return box.when(Boolean(whole), (el) => el.child(whole)).child(h_flex().gap(8).flex_wrap().children((n ? [send, no, yes] : d.backFirst ? [no, yes] : [yes, no]).filter(Boolean)));
   },
 
-  textBox(t, id, state) {
-    return div().px(10).py(6).rounded(8).bg(t.background).border_1().border_color(t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); state.focus(); }).child(Textarea.new(state).id(id).h(56).w_full().text_size(13));
+  textBox(t, id, state, height = 56) {
+    return div().px(10).py(6).rounded(8).bg(t.background).border_1().border_color(t.input).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); state.focus(); }).child(Textarea.new(state).id(id).h(height).w_full().text_size(13));
   },
 
   // You write what should change: about `key` until it's sent or dropped, whatever you select meanwhile. Words you didn't

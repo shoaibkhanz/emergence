@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stand } from "../stand-ins.js";
-const { aim, forgeOf, pullIn } = await import("./aim.js");
+const { aim, forgeOf } = await import("./aim.js"), { pullIn } = await import("./link.js");
 
 let root, repo, origin, env, main, theirs, nwo;
 const sh = (cwd, ...args) => { const r = Bun.spawnSync(args, { cwd, env }); if (r.exitCode) throw new Error(r.stderr.toString()); return r.stdout.toString().trim(); };
