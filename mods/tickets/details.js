@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
 import { focused, run, setShared, shared, spaces } from "herdr";
-import { many, stagesOf, stepSays, track } from "./board.js";
+import { stagesOf, track } from "./board.js";
 import { inWords, noteWords } from "./comments.js";
 import { linkIn } from "./link.js";
 import { agentFor, isOver, isReview } from "./lib.js";
@@ -173,7 +173,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   },
 
   ticketBody(t, x) {
-    const own = x.want.map((c) => c.what), kids = this.kids[x.id] ?? [], on = (key) => (el, i) => this.line(t, x, key === "what" ? key : `${key}.${i}`, el); // comments.js
+    const own = x.want.map((c) => c.what), on = (key) => (el, i) => this.line(t, x, key === "what" ? key : `${key}.${i}`, el); // comments.js
     const spec = section(t, "Spec", this.source(t, x), x.spec && fact(t, "What", x.spec.what, on("what")), own.length > 0 && fact(t, "Done when", own, on("done")), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out, on("out")), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked),
       x.skills.length > 0 && fact(t, "Skills", x.skills.map((s) => `${s.name}${x.used[s.name] ? `: ${x.used[s.name]}` : x.spec ? ": it hasn't said what it was for" : ""}`)),
       ...[["Builder", "build"], ["Reviewer", "review"]].map(([name, part]) => { const a = agentFor(x, part), more = pickedWords(a); return fact(t, name, `${nameOf(a.h)}${more ? `, ${more}` : ""}`); }));
@@ -182,20 +182,8 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
     const plan = x.hold != null && section(t, "Plan", ...x.parts.map((p) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n)))
       .child(v_flex().flex_1().min_w(0).gap(8).child(this.line(t, x, String(p.n), v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(said(p.asked))).when(Boolean(p.risk), (el) => el.child(div().text_size(12).text_color(t.accent).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`))))).children(p.want.map(planned(p.n))))),
       div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned("want")));
-    const steps = x.started && section(t, "Steps", v_flex().children(x.parts.map((p) => this.step(t, x, p))));
     const looks = this.atLastLook(x) ? [this.verify(t, x, x), this.lookedAt(t, x)] : [];
-    const working = kids.filter((k) => k.running).length;
-    const started = kids.length > 0 && section(t, "Sub-agents", div().text_size(12).text_color(t.muted).child(`${nameOf(x.h, "Its agent")} started ${many(kids.length, "sub-agent")}. ${working ? `${working} still working.` : "All finished."}`), this.kidsList(t, x, kids));
-    return [this.gate(t, ticketGate(x)), this.pullLinks(t, x), this.pullDraft(t, x), this.questions(t, x), this.newCommand(t, x, x), ...looks, steps, started, spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
-  },
-
-  // One line of the plan's checklist. A press opens the step.
-  step(t, x, p) {
-    const c = stepSays(x, p, Date.now()), now = ["build", "verify", "review"].includes(p.stage), key = `${x.id}.${p.n}`;
-    return h_flex().id(`tk-${key}`).mx(-6).px(6).py(5).gap(8).items_start().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.on = key; this.open = true; this.back = null; cx.notify(); })
-      .child(p.stage === "done" ? svg("mods/pr-review/check.svg").size(13).mt(3).flex_none().text_color(c.ok ? t.done : t.muted) : div().size(9).mx(2).mt(5).flex_none().rounded_full().map((el) => (now ? el.bg(stageInk(t, p.stage)) : el.border_1().border_color(t.dim))))
-      .child(v_flex().flex_1().min_w(0).child(div().child(`${p.n}. ${p.name}`)).when(Boolean(c.says), (el) => el.child(div().text_size(12).text_color(c.red ? t.blocked : now ? stageInk(t, p.stage) : t.muted).child(c.says))))
-      .when(c.added != null, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`+${c.added} −${c.deleted}`)));
+    return [this.gate(t, ticketGate(x)), this.pullLinks(t, x), this.pullDraft(t, x), this.questions(t, x), this.newCommand(t, x, x), ...looks, this.work(t, x), spec, plan, this.talked(t, x), x.started && !looks.length && this.verify(t, x, x), this.happened(t, x, null)];
   },
 
   // Commands you already approved on another ticket in this repository: a plan marks the rest as new.

@@ -1,21 +1,35 @@
 // The sub-agents each ticket's agent started, read the way the Agents panel does (agent-graph's subagents.py), while the
-// board shows. Only while that agent runs: it's read through its terminal.
+// board shows: through its agent's terminal, and once that agent has ended by its session, which the Agents panel keeps.
 import { appHome, exec, shared, terminals } from "herdr";
 import { agentOf } from "./worker.js";
 
-const WAIT = 20_000; // ms
+const WAIT = 20_000, SENT_AT_ONCE = 6; // ms; sub-agents whose instruction is read in one look
+const ask = async (flag, what) => JSON.parse((await exec("python3", ["-B", `${appHome()}/mods/agent-graph/subagents.py`, flag, JSON.stringify(what)], { timeout: WAIT })).stdout);
 
-/** { T7: [{ id, title, running, action, startedAt, updatedAt, finishedAt }] }, or null when it couldn't be read (keep the last). */
+/** { T7: [{ key, from (its agent's terminal, "ended:…" once that's gone), ask (what reads all of it), id, title, running, action, edited, startedAt, updatedAt, finishedAt }] },
+ *  or null when it couldn't be read (keep the last). */
 export async function readKids(tickets) {
-  const live = tickets.filter((t) => !t.unreadable && t.place).map((t) => ({ t, address: agentOf(t)?.terminal })).filter((x) => x.address);
   const all = terminals() ?? [], known = Object.values(shared("agent-graph.ended") ?? {});
-  const asked = live.map(({ t, address }) => {
-    const x = all.find((y) => y.address === address);
-    return { address, pid: x?.foreground?.pid ?? x?.pid ?? null, harness: t.h, top: t.place.path, cwd: t.place.path,
-      ...(t.h === "pi" && { taken: known.filter((e) => e.harness === "pi" && e.address !== address).map((e) => e.session) }) }; // a pi's session is found by its folder
-  }).filter((x) => x.pid);
+  const asked = tickets.filter((t) => !t.unreadable && t.place).flatMap((t) => {
+    const address = agentOf(t)?.terminal, x = all.find((y) => y.address === address), pid = x?.foreground?.pid ?? x?.pid ?? null, top = t.place.path;
+    const over = known.filter((e) => e.endedAt != null && e.top === top).map((e) => ({ id: t.id, address: `ended:${e.session}`, session: e.session, harness: e.harness, top, kind: e.kind ?? null }));
+    return [...over, ...(address && pid ? [{ id: t.id, address, pid, harness: t.h, top, cwd: top,
+      ...(t.h === "pi" && { taken: known.filter((e) => e.harness === "pi" && e.address !== address).map((e) => e.session) }) }] : [])]; // a pi's session is found by its folder
+  });
   if (!asked.length) return {};
-  const r = await exec("python3", ["-B", `${appHome()}/mods/agent-graph/subagents.py`, "--json", JSON.stringify(asked)], { timeout: WAIT });
-  const { agents } = JSON.parse(r.stdout);
-  return agents ? Object.fromEntries(live.map(({ t, address }) => [t.id, agents[address]?.subagents ?? []])) : null;
+  const { agents } = await ask("--json", asked.map(({ id, ...a }) => a));
+  if (!agents) return null;
+  const kids = asked.map(({ id, address, pid, harness, top, cwd }) => {
+    const { session, subagents = [] } = agents[address] ?? {};
+    const by = pid ? { pid, harness, top, cwd, ...(harness === "pi" && session && { session }) } : { session: address.slice(6), harness, top };
+    return [id, subagents.map((k) => ({ ...k, key: `${address}.${k.id}`, from: address, ask: { ...by, id: k.id } }))];
+  });
+  return Object.fromEntries(tickets.map((t) => [t.id, kids.filter(([id]) => id === t.id).flatMap(([, k]) => k)]));
+}
+
+/** What each was told, by its key: those that aren't in `sent` yet, a few at a time. It never changes, so it's read once. */
+export async function readSent(kids, sent) {
+  const next = kids.filter((k) => sent[k.key] == null).slice(0, SENT_AT_ONCE);
+  const found = await Promise.all(next.map((k) => ask("--detail", k.ask).then((r) => [k.key, r.detail?.task], () => [k.key, null])));
+  return Object.fromEntries(found.filter(([, task]) => task));
 }

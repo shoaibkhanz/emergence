@@ -1,7 +1,7 @@
 // What the board says about a ticket and its steps.
 import { expect, test } from "bun:test";
 import { replay } from "./lib.js";
-import { cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stepSays, stops, track, yours } from "./board.js";
+import { cardSays, columns, folded, isOpen, kidsOn, lanes, redOf, stepNow, stepSays, stops, track, yours } from "./board.js";
 
 const MIN = 60000, T = "bun test", APP = "sh app.sh";
 const part = (name, more) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: T }], ...more });
@@ -89,4 +89,15 @@ test("a card lists the sub-agents still running first, then the newest that fini
   expect(kidsOn(all, false).show.map((k) => k.id)).toEqual(["d", "b", "c", "a"]);
   const many = [...all, kid("e", false, 3), kid("f", false, 4)];
   expect([kidsOn(many, false).show.length, kidsOn(many, false).rest, kidsOn(many, true).show.length]).toEqual([4, 2, 6]);
+});
+
+test("a ticket's steps and its agent's sub-agents are cards that move from To do to Done", () => {
+  const t = go([part("A"), part("B", { after: [1] })], h(1, "a1"), tried(1, "a1", "passed"), { type: "reviewed", n: 1, head: "a1", problems: [] }); // started at 3m, 1 handed in at 4m
+  const kid = (id, startedAt, running) => ({ id, title: id, running, startedAt, finishedAt: running ? null : startedAt + 1 });
+  const of = (kids, x = t) => lanes(x, kids).map((l) => [l.id, l.steps.map((p) => p.n), l.kids.map((k) => [k.id, k.n]), l.n]);
+  const early = kid("early", MIN, false), one = kid("one", 3.5 * MIN, false), two = kid("two", 9 * MIN, true);
+  expect(of([early, one, two])).toEqual([["todo", [], [], 0], ["now", [2], [["two", 2]], 2], ["done", [1], [["one", 1], ["early", null]], 3]]);
+  expect(of([early, one, { ...two, running: false, finishedAt: 10 * MIN }])[1]).toEqual(["now", [2], [], 1]); // it moved
+  expect(of([kid("a", null, true)], at(base))).toEqual([["todo", [], [], 0], ["now", [], [["a", null]], 1], ["done", [], [], 0]]); // before there's a plan
+  const lots = Array.from({ length: 9 }, (_, i) => kid(`k${i}`, 4 * MIN + i, false)); expect([lanes(t, lots)[2].rest, lanes(t, lots)[2].n]).toEqual([5, 10]);
 });

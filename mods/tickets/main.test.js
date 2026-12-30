@@ -222,11 +222,13 @@ const running = (more) => { // T1's agent at work, with the panel showing Ticket
 
 test("the sub-agents its agent started are under its card, as working or finished, and a failed look keeps them", async () => {
   let kids = [{ id: "a", title: "Write the tests", running: true, startedAt: 1 }, { id: "b", title: "Read the code", running: false, updatedAt: 2 }], asked;
-  running({ exec: (cmd, args) => (cmd === "python3" ? (asked = JSON.parse(args.at(-1)), { code: 0, stdout: JSON.stringify(kids ? { agents: { t9: { subagents: kids } } } : { error: {} }) }) : null) });
+  running({ exec: (cmd, args) => (cmd === "python3" ? args.includes("--detail") ? { code: 0, stdout: JSON.stringify({ detail: { task: `Complete assignment thoroughly:\n\n# Target\nTold ${JSON.parse(args.at(-1)).id}\nin full` } }) } : (asked = JSON.parse(args.at(-1)), { code: 0, stdout: JSON.stringify(kids ? { agents: { t9: { subagents: kids } } } : { error: {} }) }) : null) });
   const view = await board(); await settle();
   expect(asked).toMatchObject([{ address: "t9", pid: 7, harness: "codex", top: "/w/t1" }]);
   expect(draw(view)).toEqual(expect.arrayContaining(["Write the tests", "Read the code"]));
-  view.pick("T1", cx); expect(draw(view)).toContain("Codex started 2 sub-agents. 1 still working.");
+  view.pick("T1", cx); expect(draw(view)).toEqual(expect.arrayContaining(["Codex started 2 sub-agents. 1 still working.", "In progress", "Finished"]));
+  view.look(cx); await settle(); await settle(); await settle(); expect(draw(view)).toEqual(expect.arrayContaining(["Target: Told a in full", "Target: Told b in full"]));
+  stand.clicks["tk-sub-t9.b"]({}, cx); expect(opened.at(-1)).toMatchObject({ mod: "agent-graph", key: "agent-details", props: { detail: { pid: 7, harness: "codex", top: "/w/t1", id: "b" }, owner: "t9", name: "Read the code", at: 1, near: [{ name: "Write the tests" }, {}] } });
   kids = null; view.look(cx); await settle(); await settle();
   expect(draw(view)).toContain("Write the tests");
 });
@@ -371,4 +373,11 @@ test("your words for a finding are gone when it's read again; what may have been
   [view, x] = await open([made, aimed, found, { type: "unread", why: "Out of tokens." }]); expect(draw(view)).toContain("Ask for 1 change");
   [view, x] = await open([made, aimed, found, judged, { type: "posting", how: "changes", head: "h1", finds: [{ what: "Slow" }] }]); const said = draw(view); expect(said).toContain("It's there"); expect(said).not.toContain("Ask for 1 change"); expect(said).not.toContain("Nothing has been sent. Choose what to send, and change the words if you like.");
   stand.clicks["tk-there"]({}, cx); await settle(); expect(files.T3.at(-1)).toMatchObject({ type: "sent", how: "changes", finds: [{ what: "Slow" }] });
+});
+
+test("once its agent has ended, its sub-agents are read by the session the Agents panel kept, only for the ticket's own folder", async () => {
+  running({ panes: () => [], exec: (cmd, args) => (cmd === "python3" ? { code: 0, stdout: JSON.stringify({ agents: Object.fromEntries(JSON.parse(args.at(-1)).map((a) => [a.address, { subagents: [{ id: "a", title: a.session, running: false }] }])) }) } : null) });
+  const e = (session, top) => ({ session, top, harness: "codex", address: "t2", endedAt: 5 }); values["agent-graph.ended"] = { s1: e("s1", "/w/t1"), s2: e("s2", "/w/else") };
+  const view = await board(); await settle(); await settle(); delete values["agent-graph.ended"];
+  expect(view.kids.T1).toMatchObject([{ title: "s1", from: "ended:s1", ask: { session: "s1", harness: "codex", top: "/w/t1", id: "a" } }]);
 });

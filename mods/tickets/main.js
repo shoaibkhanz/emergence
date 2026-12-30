@@ -13,7 +13,7 @@ import { approvedFoot } from "./approved.js";
 import { COLUMNS, NAME, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
 import { comments } from "./comments.js";
 import { details } from "./details.js";
-import { readKids } from "./kids.js";
+import { readKids, readSent } from "./kids.js";
 import { isOver } from "./lib.js";
 import { menu } from "./menu.js";
 import { nameOf } from "./programs.js";
@@ -25,6 +25,7 @@ import { Page } from "./page.js";
 import { panelShows } from "./panel.js";
 import { reviewView } from "./review-view.js";
 import { dir, makeFolder, readTickets } from "./store.js";
+import { work } from "./work.js";
 import { agentOf, asksYou, lostAgent, Worker } from "./worker.js";
 
 const WIDE = 800; // px of panel the five columns need; narrower, they're under each other
@@ -43,6 +44,7 @@ export default class Tickets extends View {
     if (this.full) this.dialog = holdKeyboard(cx, () => this.handle.focus());
     this.scrolls = Object.fromEntries(["list", ...COLUMNS.map(([c]) => c)].map((c) => [c, ScrollHandle.new()]));
     this.kids = {}; // ticket -> its agent's sub-agents
+    this.sent = {}; // sub-agent -> what it was told (kids.js), once its ticket has been open
     this.stands = {}; // approved ticket -> where the branch it goes into stands (approved.js)
     this.asked = {}; // ticket -> how its pull request was when last asked (approved.js)
     this.merging = null; // the ticket you're having the last look at before it goes in
@@ -99,6 +101,8 @@ export default class Tickets extends View {
       try {
         const kids = await readKids(this.tickets ?? []);
         if (kids && JSON.stringify(kids) !== JSON.stringify(this.kids)) { this.kids = kids; cx.notify(); }
+        const told = this.open ? await readSent(this.kids[this.on?.split(".")[0]] ?? [], this.sent) : {};
+        if (Object.keys(told).length) { this.sent = { ...this.sent, ...told }; cx.notify(); }
         if (await this.readCode()) cx.notify();
         const stands = await this.stand();
         if (JSON.stringify(stands) !== JSON.stringify(this.stands)) { this.stands = stands; cx.notify(); }
@@ -283,4 +287,4 @@ export default class Tickets extends View {
 
   async close() { this.form?.closed(); this.dialog?.closed(); }
 }
-Object.assign(Tickets.prototype, details, comments, approvedFoot, ownWords, lastLook, askView, reviewView);
+Object.assign(Tickets.prototype, details, work, comments, approvedFoot, ownWords, lastLook, askView, reviewView);

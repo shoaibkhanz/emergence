@@ -99,6 +99,24 @@ export function stepNow(t) {
   return p && t.stopped == null ? { n: p.n, name: p.name, stage: p.stage, says: p.stage === "build" ? (p.why ? backFor(p) : null) : `${p.stage === "review" ? "Review" : verifying(p)}${roundOf(p)}` } : null;
 }
 
+const LANES = [["todo", "To do"], ["now", "In progress"], ["done", "Done"]];
+const laneOf = (p) => (p.stage === "todo" || p.stage === "done" ? p.stage : "now");
+// The step a sub-agent was started for. No agent says, but one step is built at a time: it's the next one handed in, or the one being built.
+function stepFor(t, k) {
+  const from = t.events.find((e) => e.type === "started")?.at;
+  if (from == null || !(k.startedAt >= from)) return null;
+  const next = t.events.find((e) => e.type === "handin" && e.at >= k.startedAt);
+  return next ? next.n : t.parts.find((p) => p.stage === "build")?.n ?? null;
+}
+/** What's being done on a ticket, as the cards of its page: [{ id, label, steps, kids: [{ …, n (the step it's for, or null) }], rest (finished sub-agents not shown), n }]. */
+export function lanes(t, kids, open) {
+  const { show, rest } = kidsOn(kids.filter((k) => !k.running), open), working = kidsOn(kids.filter((k) => k.running), true).show, steps = t.started ? t.parts : [];
+  return LANES.map(([id, label]) => {
+    const mine = steps.filter((p) => laneOf(p) === id), theirs = { todo: [], now: working, done: show }[id], more = id === "done" ? rest : 0;
+    return { id, label, steps: mine, kids: theirs.map((k) => ({ ...k, n: stepFor(t, k) })), rest: more, n: mine.length + theirs.length + (open ? 0 : more) };
+  });
+}
+
 /** Its agent's sub-agents on the card: { show, rest (how many more), open }. The running ones come first, the longest at the top. */
 export function kidsOn(kids, open) {
   const at = (k) => k.finishedAt ?? k.updatedAt ?? 0;
