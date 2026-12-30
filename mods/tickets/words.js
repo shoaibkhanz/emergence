@@ -22,7 +22,7 @@ export function partGate(t, p) {
   return { todo: ["To do", next], build: ["Build", p.why ? `${backFor(p)}. Once a fix is committed, it goes through Verify and Review again.` : "It goes to Verify once it's committed."],
     verify: ["Verify", "It goes to Review, and the next step starts, once every check has passed. If one fails, it goes back to Build and no reviewer starts."],
     review: ["Review", `A problem sends it back to Build. With nothing left to fix, ${p.risk ? "it comes to you, because of its risk" : "it's done"}.`],
-    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : p.from === "verify" ? `It's yours because ${p.why}. If you go on without it, a reviewer still reads the step.` : `It's yours because of its risk: ${p.risk}.`],
+    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : p.from === "verify" ? `It's yours because ${p.why}. If you go on without it, a reviewer still reads the step.` : p.from ? `It's yours because its reviewer gave no answer. ${p.why}` : `It's yours because of its risk: ${p.risk}.`],
     done: ["Done", p.head ? `It's committed as ${short(p.head)}.` : "It changed no files."] }[p.stage];
 }
 
@@ -51,7 +51,7 @@ export function checkRow(t, x, c) {
 const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} started in a worktree of its own`, spec: (t) => `${who(t.h)} wrote the spec`, plan: (t, e) => `${who(t.h)} planned ${many(e.parts.length, "step")}`, started: () => "You started the plan",
   added: (t, e) => `${many(e.parts.length, "step")} added${e.by > 0 ? `, found by ${e.by}` : ""}`, handin: (t, e) => `${e.head ? `Committed ${short(e.head)}` : "Finished, with no files changed"}`,
   tried: (t, e) => `${e.cmd} ${e.got === "untried" ? "couldn't be tried" : e.got}`, reviewed: (t, e) => `${who(t.rev)} found ${e.problems.length ? many(e.problems.length, "problem") : "nothing to fix"}`,
-  allowed: (t, e) => `You allowed ${e.cmd}`, refused: (t, e) => `You said not to run ${e.cmd}`, approved: () => "You approved it", back: (t, e) => `You sent it back: ${e.text}`,
+  unread: (t, e) => `${who(t.rev)} gave no review. ${e.why}`, again: () => "You asked for the review again", allowed: (t, e) => `You allowed ${e.cmd}`, refused: (t, e) => `You said not to run ${e.cmd}`, approved: () => "You approved it", back: (t, e) => `You sent it back: ${e.text}`,
   merged: (t, e) => `You merged it, as ${short(e.commit)}`, stopped: () => "You stopped it" };
 /** What happened to a ticket, or to its step n, the newest first: [[time, words]]. What was refused never happened. */
 export function history(t, n = null) {
@@ -65,6 +65,6 @@ export function decision(t, p) {
   if (t.merged || t.stopped != null) return null;
   if (!p && t.hold != null) return { yes: ["Start", { type: "started", plan: t.hold }], no: ["Comment on the whole plan", null], back: { type: "back", n, plan: t.hold } };
   if (cmd) return { yes: ["Allow this command", { type: "allowed", cmd }], no: ["Don't run it", { type: "refused", cmd }] };
-  if (x.stage === "approve") return { yes: [p && !p.stuck && p.from === "verify" ? "Go on without it" : open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };
+  if (x.stage === "approve") return { yes: [p && !p.stuck && p.from ? "Go on without it" : open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: p && !p.stuck && p.from === "review" ? ["Review again", { type: "again", n }] : ["Send back…", null], back: { type: "back", n }, ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };
   return !p && t.stage === "merge" ? { no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?" } : null;
 }

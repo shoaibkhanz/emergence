@@ -1,20 +1,21 @@
 // Runs the agents that build tickets: makes a ticket's worktree and starts its agent there when you say so, tells it
-// what's next, takes the notes it leaves, and has the checks you approved run on what it committed. One copy runs all the
+// what's next, takes the notes it leaves, has the checks you approved run on what it committed, and has another agent read it. One copy runs all the
 // time (the layout's 0px "tickets-work" block), whether or not the board is open. It never answers an agent's question or permission prompt: those are yours, in its terminal.
 import { appHome, exec, hc, home, panes, readTextFile, run, setShared, settings, shared, terminals, writeTextFile } from "herdr";
 import { READY, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
 import { yours } from "./board.js";
 import { parseStatus, parseWorktrees, READ, SAFE } from "./git-read.js";
-import { HARNESS, argvOf } from "./harness.js";
-import { agentFor, refuses, toTry } from "./lib.js";
+import { HARNESS, argvOf, readerOf } from "./harness.js";
+import { agentFor, refuses, toRead, toTry } from "./lib.js";
+import { askOfStep } from "./review.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
 const EVERY = 3000; // ms between looks for a note
 const OPENING = 30_000; // ms an agent may take to show up
 const QUIET = 15_000; // ms an agent may be idle on its turn before it waits for you
 const CHECKOUT = 300_000; // ms: a big repository's files, and its hook's work
-const LIMIT = 1800; // seconds a check may run
-const AGAIN = 30_000; // ms until a check with no result is asked for again: the runner does nothing (BUSY) while it's still at it
+const LIMIT = 1800; // seconds a check or a review may take
+const AGAIN = 30_000; // ms until a job with no result is asked for again: its script does nothing (BUSY) while it's still at it
 const BUSY = 3; // its exit code then
 const OURS = ":(exclude).ticket"; // the note's folder is never part of the work
 
@@ -137,12 +138,21 @@ async function take(t) {
   } catch (e) { return { t: next, why: e.message }; }
 }
 
+// What's done beside the agent: next(t): what to do now, or null; input: what else its script needs; event: a result as what
+// happened to the ticket; failed: the result when it couldn't be done.
+const JOBS = {
+  check: { suffix: "", script: "run_check.py", next: toTry, input: (t) => ({ cwd: t.place.path }), event: (r) => ({ ...r, type: "tried" }), failed: (why) => ({ got: "untried", why }) },
+  review: { suffix: "-review", script: "run_review.py", next: toRead,
+    input: (t, { n }) => { const p = t.parts[n - 1]; return { repo: t.repo, ranges: p.ranges, ask: askOfStep(t, p), argv: readerOf(agentFor(t, "review")) }; },
+    event: ({ on, why, ...r }) => (why ? { type: "unread", n: r.n, head: on, why } : { ...r, type: "reviewed", head: on }), failed: (why) => ({ why }) },
+};
+
 export class Worker {
   constructor(cx) {
     this.seen = {}; // ticket -> its note as it was a look ago: one still being written isn't taken
     this.owed = {}; // ticket -> why its last note couldn't be used, until the agent was told
     this.quiet = {}; // ticket -> since when its agent has been idle on its turn
-    this.tries = {}; // ticket -> the check that was asked for last: { key, at }
+    this.tries = {}; // a job's name -> the job that was asked for last: { key, at }
     this.busy = new Set(); // tickets being looked at: a message that waits for one agent holds up no other
     cx.spawn(async (cx) => { for (;;) { this.look().catch((e) => console.error("tickets:", e)); await cx.sleep(EVERY); } });
   }
@@ -160,27 +170,31 @@ export class Worker {
     if (JSON.stringify(shared("tickets.quiet") ?? []) !== JSON.stringify(quiet)) setShared("tickets.quiet", quiet); // for asksYou
   }
 
-  // Has the ticket's next check run (run_check.py), and writes down how the last one went. Gives the ticket as it is then.
-  // The result stays until it's written down, and the ticket is read after looking for one: so no window starts it again.
-  async check({ id }) {
-    const ran = `${appHome()}/data/tickets/${id}.ran`, raw = await readTextFile(ran), t = await readTicket(id);
+  // Has a job of the ticket's done by one of our scripts (job.py), and writes down how the last one went. Gives the ticket as
+  // it is then. The result stays until it's written down, and the ticket is read after looking for one: so no window starts it again.
+  async job({ id }, kind) {
+    const { suffix, script, next, input, event, failed } = JOBS[kind], name = `${id}${suffix}`, ran = `${appHome()}/data/tickets/${name}.ran`;
+    const raw = await readTextFile(ran), t = await readTicket(id);
     if (raw !== null) {
-      let e = {};
-      try { e = { ...JSON.parse(raw), type: "tried" }; } catch (error) { console.error(`tickets: ${id}: its check's result can't be read:`, error); }
-      if (!refuses(t, e)) await addEvent(id, e); // else it's about something that has moved on
+      const now = next(t);
+      let got = {};
+      try { got = JSON.parse(raw); } catch (error) { console.error(`tickets: ${name}: its result can't be read:`, error); }
+      // One about something that has moved on is dropped. One that's still wanted is written down, or it would be done for ever.
+      if (now && Object.keys(now).every((k) => now[k] === got?.[k])) await addEvent(id, refuses(t, event(got)) ? event({ ...now, ...failed("Its result couldn't be used.") }) : event(got));
       if (await readTextFile(ran) === raw) await exec("rm", ["-f", ran]);
-      return this.check(t);
+      this.tries = { ...this.tries, [name]: null };
+      return this.job(t, kind);
     }
-    const next = toTry(t), key = JSON.stringify(next), last = this.tries[id];
-    if (!next || (last?.key === key && Date.now() - last.at < AGAIN)) return t;
-    this.tries = { ...this.tries, [id]: { key, at: Date.now() } };
-    const r = await exec("python3", ["-B", `${appHome()}/mods/tickets/run_check.py`, `${appHome()}/data/tickets`, id, JSON.stringify({ ...next, cwd: t.place.path, limit: LIMIT })]).catch((e) => ({ code: 1, stderr: e.message }));
+    const what = next(t), key = JSON.stringify(what), last = this.tries[name];
+    if (!what || (last?.key === key && Date.now() - last.at < AGAIN)) return t;
+    this.tries = { ...this.tries, [name]: { key, at: Date.now() } };
+    const r = await exec("python3", ["-B", `${appHome()}/mods/tickets/${script}`, `${appHome()}/data/tickets`, name, JSON.stringify({ ticket: id, ...what, ...input(t, what), limit: LIMIT })]).catch((e) => ({ code: 1, stderr: e.message }));
     if (r.code === 0 || r.code === BUSY) return t;
-    return addEvent(id, { type: "tried", ...next, got: "untried", why: `The check couldn't be started. ${(r.stderr ?? "").trim().split("\n").at(-1)}`.trim() });
+    return addEvent(id, event({ ...what, ...failed(`It couldn't be started. ${(r.stderr ?? "").trim().split("\n").at(-1)}`.trim()) }));
   }
 
   async one(old) {
-    const t = await this.check(old);
+    const t = await this.job(await this.job(old, "check"), "review");
     const raw = await noteAt(`${t.place.path}/${READY}`), whole = raw !== null && this.seen[t.id] === raw;
     this.seen = { ...this.seen, [t.id]: raw };
     const taken = whole ? await take(t) : null;

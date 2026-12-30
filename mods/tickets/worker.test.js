@@ -15,10 +15,12 @@ const sh = (cwd, ...args) => { const r = Bun.spawnSync(args, { cwd, env }); if (
 const git = (cwd, ...args) => sh(cwd, "git", "-c", "user.name=t", "-c", "user.email=t@t", ...args);
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "worker-"))); repo = join(root, "api");
-  env = { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" }; // never the hook's GIT_DIR
+  env = { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: root, GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" }; // never the hook's GIT_DIR
   mkdirSync(repo); git(repo, "init", "-q", "-b", "main"); git(repo, "commit", "-q", "--allow-empty", "-m", "a");
   ran = []; sent = []; panes = []; code = 0; values = {};
-  mkdirSync(join(root, "app/mods/tickets"), { recursive: true }); copyFileSync(join(import.meta.dir, "run_check.py"), join(root, "app/mods/tickets/run_check.py"));
+  // Never this Mac's own agents: a review is read by a stand-in that says what the file `answer` says.
+  mkdirSync(join(root, "bin")); for (const h of ["claude", "codex", "pi", "omp"]) writeFileSync(join(root, "bin", h), `#!/bin/sh\necho "${h} $*" >> ${root}/agents; cp review.md ${root}/asked.md; cat ${root}/answer 2>/dev/null || echo '{"problems": []}'\n`, { mode: 0o755 });
+  mkdirSync(join(root, "app/mods/tickets"), { recursive: true }); for (const f of ["job.py", "run_check.py", "run_review.py"]) copyFileSync(join(import.meta.dir, f), join(root, "app/mods/tickets", f));
   const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : null);
   stand.herdr = { appHome: () => join(root, "app"), home: () => root, settings: () => ({}), checking: () => false, panes: () => panes, shared: (k) => values[k], setShared: (k, v) => { values[k] = v; }, readTextFile: async (p) => read(p),
     writeTextFile: async (p, text, expected) => { if (read(p) !== expected) throw new Error("The file changed outside Herdr."); writeFileSync(p, text); },
@@ -160,7 +162,7 @@ test("of two windows, one takes the note and one says what's next", async () => 
   commit(t, "a.js"); note(t, { step: "built", n: 1 });
   await Promise.all([a.look(), b.look()]); await Promise.all([a.look(), b.look()]);
   const got = await now();
-  expect([got.parts[0].stage, got.odd.length]).toEqual(["review", 0]);
+  expect([["review", "done"].includes(got.parts[0].stage), got.odd.length]).toEqual([true, 0]);
   expect(sent.map((s) => /step \d/.exec(s[2])[0])).toEqual(["step 1", "step 2"]); // each once
 });
 
@@ -265,7 +267,7 @@ const checked = async (w, met) => { for (let i = 0; i < 100; i++) { const t = aw
 test("the checks you approved run on the commit that was handed in, and the next step waits for them", async () => {
   const { w, t } = await started(); commit(t, "a.test.js", 'import { test } from "bun:test"; test("a", () => {});\n'); note(t, { step: "built", n: 1 });
   const at = await checked(w, (x) => x.parts[0].stage !== "build"); expect([at.parts[0].stage, at.parts[1].stage, sent.length]).toEqual(["verify", "todo", 1]);
-  const after = await checked(w, (x) => x.parts[0].stage !== "verify"); expect(after.parts[0]).toMatchObject({ stage: "review", want: [{ cmd: T, got: "passed", on: t.head ?? after.head }] });
+  const after = await checked(w, (x) => x.parts[0].stage !== "verify"); expect(after.parts[0]).toMatchObject({ want: [{ cmd: T, got: "passed", on: t.head ?? after.head }] });
   expect(after.events.filter((e) => e.type === "tried").length).toBe(1);
 });
 test("a check that fails goes back to the agent with what it printed", async () => {
@@ -277,16 +279,33 @@ test("a check that fails goes back to the agent with what it printed", async () 
 test("a runner that can't start brings the step to you", async () => {
   const runner = join(root, "app/mods/tickets/run_check.py"), { w, t } = await started();
   writeFileSync(runner, "import sys\nsys.exit('No room left')"); commit(t, "a.test.js", "x"); note(t, { step: "built", n: 1 });
-  const at = await checked(w, (x) => x.parts[0].stage === "approve"); expect(at.parts[0].want[0]).toMatchObject({ got: "untried", why: "The check couldn't be started. No room left" });
+  const at = await checked(w, (x) => x.parts[0].stage === "approve"); expect(at.parts[0].want[0]).toMatchObject({ got: "untried", why: "It couldn't be started. No room left" });
 });
 test("a result is kept until it's written down, and one window's old copy of the ticket starts nothing again", async () => {
   const { w, t } = await started(), ran = join(root, "app/data/tickets/T1.ran"); commit(t, "a.test.js", "x"); note(t, { step: "built", n: 1 });
-  const old = await checked(w, (x) => x.parts[0].stage === "verify"); await w.check(old); for (let i = 0; i < 100 && !existsSync(ran); i++) await Bun.sleep(30);
-  await worker().check(old); expect((await now()).parts[0].want[0].got).toBe("failed"); expect(existsSync(ran)).toBe(false); // a broken test file
-  await worker().check(old); await Bun.sleep(400); expect(existsSync(ran)).toBe(false); expect((await now()).events.filter((e) => e.type === "tried").length).toBe(1);
+  const old = await checked(w, (x) => x.parts[0].stage === "verify"); await w.job(old, "check"); for (let i = 0; i < 100 && !existsSync(ran); i++) await Bun.sleep(30);
+  await worker().job(old, "check"); expect((await now()).parts[0].want[0].got).toBe("failed"); expect(existsSync(ran)).toBe(false); // a broken test file
+  await worker().job(old, "check"); await Bun.sleep(400); expect(existsSync(ran)).toBe(false); expect((await now()).events.filter((e) => e.type === "tried").length).toBe(1);
 });
 
 test("its agent is started with the model and effort picked for building", async () => {
   await startAgent(await make({ h: "pi", how: { build: { model: "a/deep", effort: "low" }, review: { model: "b/other", effort: null } } }));
   expect(ran.find(([name]) => name === "space.new")[1].argv).toEqual(["pi", "--model", "a/deep", "--thinking", "low"]);
+});
+
+const OK = 'import { test } from "bun:test"; test("a", () => {});\n';
+test("what passed is read by the other agent, which is told what was asked for and not what the builder says of it", async () => {
+  const { w, t } = await started(); commit(t, "a.test.js", OK); note(t, { step: "built", n: 1, said: "I was brilliant" });
+  const after = await checked(w, (x) => x.parts[0].stage === "done"); expect(after.parts[0]).toMatchObject({ problems: [], ranges: [[t.place.base, after.parts[0].head]] });
+  expect(readFileSync(join(root, "agents"), "utf8")).toMatch(/^claude -p --tools Read,Grep,Glob .*review\.md/); const asked = readFileSync(join(root, "asked.md"), "utf8");
+  expect(asked).toContain("> Limit each client."); expect(asked).toContain("passed (`bun test`)"); expect(asked).not.toContain("brilliant");
+});
+test("a problem it finds goes back to the builder; no answer comes to you, and you can ask for it again", async () => {
+  const { w, t } = await started({ ...PLAN, parts: [PLAN.parts[0]] }); writeFileSync(join(root, "answer"), '{"problems": [{"at": "a.js:3", "what": "Off by one"}], "notes": ["A long name"]}');
+  commit(t, "a.test.js", OK); note(t, { step: "built", n: 1 }); const back = await checked(w, (x) => x.parts[0].problems?.length);
+  expect(back.parts[0]).toMatchObject({ round: 2, from: "review", notes: ["A long name"] });
+  await checked(w, (x) => x.parts[0].stage === "build"); await looks(w); expect(sent.at(-1)[2]).toContain("- a.js:3: Off by one");
+  writeFileSync(join(root, "answer"), "Out of tokens."); commit(t, "c.js", "3"); note(t, { step: "built", n: 1 });
+  const lost = await checked(w, (x) => x.parts[0].stage === "approve"); expect(lost.parts[0]).toMatchObject({ from: "review", why: "It ended with no answer: Out of tokens." });
+  writeFileSync(join(root, "answer"), '{"problems": []}'); await addEvent("T1", { type: "again", n: 1 }); expect((await checked(w, (x) => x.parts[0].stage === "done")).parts[0].problems).toEqual([]);
 });

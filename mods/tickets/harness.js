@@ -23,21 +23,28 @@ const ompModels = (out) => JSON.parse(out).models.map((m) => ({ id: m.selector, 
 const piModels = (out) => out.trim().split("\n").slice(1).map((l) => l.trim().split(/\s+/)).filter((c) => c.length === 6)
   .map(([from, id, , , thinks]) => ({ id: `${from}/${id}`, name: id, from, efforts: thinks === "yes" ? ["off", "minimal", ...LEVELS] : [] }));
 
+// Reads and answers, with nothing that writes, runs a program of its own accord or stops to ask. It reads what's in a folder.
+const READS = "Read this folder's review.md, and do what it says.";
+
 /** name; icon, tint (a one-colour icon, inked like the text); start(place): its command, with its usual permission prompts;
+ *  read: its command to read and answer once, without a terminal;
  *  picked(who): the flags for what you picked; efforts: those of its default model; models: a list, or { ask: its command, read }. */
 export const HARNESS = {
-  claude: { name: "Claude Code", icon: "icons/claude.svg", start: () => ["claude"], picked: flags("--model", "--effort"), efforts: LEVELS,
+  claude: { name: "Claude Code", icon: "icons/claude.svg", start: () => ["claude"], read: ["claude", "-p", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--no-session-persistence"], picked: flags("--model", "--effort"), efforts: LEVELS,
     // It has no command that lists them. These names always mean the newest of each.
     models: ["fable", "opus", "sonnet", "haiku"].map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1), from: "the newest", efforts: LEVELS })) },
-  codex: { name: "Codex", icon: "icons/codex.svg", start: (place) => ["codex", "--no-daemon", "-c", codexMay(place)], efforts: LEVELS,
+  codex: { name: "Codex", icon: "icons/codex.svg", start: (place) => ["codex", "--no-daemon", "-c", codexMay(place)], read: ["codex", "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only"], efforts: LEVELS,
     picked: ({ model, effort }) => [...(model ? ["-m", model] : []), ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : [])], models: { ask: ["codex", "debug", "models"], read: codexModels } },
-  pi: { name: "pi", icon: "icons/pi.svg", tint: true, start: () => ["pi"], picked: flags("--model", "--thinking"), efforts: ["off", "minimal", ...LEVELS], models: { ask: ["pi", "--list-models"], read: piModels } },
-  omp: { name: "omp", icon: "mods/inbox/omp.svg", start: () => ["omp"], picked: flags("--model", "--thinking"), efforts: ["off", "minimal", ...LEVELS], models: { ask: ["omp", "models", "--json"], read: ompModels } },
+  pi: { name: "pi", icon: "icons/pi.svg", tint: true, start: () => ["pi"], read: ["pi", "-p", "--no-session", "--no-extensions", "--no-mcp", "--tools", "read,grep,find,ls"], picked: flags("--model", "--thinking"), efforts: ["off", "minimal", ...LEVELS], models: { ask: ["pi", "--list-models"], read: piModels } },
+  omp: { name: "omp", icon: "mods/inbox/omp.svg", start: () => ["omp"], read: ["omp", "-p", "--no-session", "--no-tools", "--tools=read,grep,glob"], picked: flags("--model", "--thinking"), efforts: ["off", "minimal", ...LEVELS], models: { ask: ["omp", "models", "--json"], read: ompModels } },
 };
 export const nameOf = (h, otherwise = h) => HARNESS[h]?.name ?? otherwise;
 
 /** The command that starts who, or null. place: { common: the repository's .git, own: the worktree's part of it, branch }. */
 export const argvOf = (who, place) => { const h = HARNESS[who.h]; return h ? [...h.start(place), ...h.picked(who)] : null; };
+
+/** The command that has who read a change (run_review.py), or null. */
+export const readerOf = (who) => { const h = HARNESS[who.h]; return h ? [...h.read, ...h.picked(who), READS] : null; };
 
 const EFFORT = { xhigh: "Extra high" };
 export const effortName = (e) => EFFORT[e] ?? e[0].toUpperCase() + e.slice(1);

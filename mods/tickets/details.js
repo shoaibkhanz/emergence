@@ -148,13 +148,19 @@ export const details = {
     return rows.length ? section(t, "History", ...rows.map(([at, words]) => h_flex().gap(12).items_start().text_size(12).child(div().w(36).flex_none().text_color(t.dim).child(at)).child(div().flex_1().min_w(0).text_color(t.muted).child(words)))) : null;
   },
 
+  // What another agent found in the change. What has to be fixed first, then what's only worth a look.
+  review(t, x, p) {
+    const item = (icon, ink, words, at) => h_flex().gap(8).items_start().child(svg(icon).size(13).mt(3).flex_none().text_color(ink)).child(v_flex().flex_1().min_w(0).gap(3).items_start().child(words).when(Boolean(at), (el) => el.child(code(t, at))));
+    const says = p.problems?.length ? null : p.problems ? "Nothing to fix." : p.stage === "review" ? `${nameOf(x.rev)} is reading it now.` : p.from === "review" ? p.why : "Not started. It starts once every check has passed.";
+    return section(t, "Review", div().text_size(12).text_color(t.muted).child(`Read by ${nameOf(x.rev)}, in a copy it can't change. It isn't told what the builder says about it.`), says && div().child(says),
+      ...(p.problems ?? []).map((q) => item("mods/pr-review/triangle-alert.svg", t.working, q.what, q.at)), ...(p.notes ?? []).map((n) => item("mods/pr-review/message.svg", t.dim, n, null)),
+      p.read && div().text_size(12).text_color(t.muted).child(p.read));
+  },
+
   partBody(t, x, p) {
-    const h = nameOf(x.rev);
     return [this.gate(t, partGate(x, p)), p.head && x.place && h_flex().child(this.press(t, "tk-commit", `Changes in ${short(p.head)}`, false, () => this.showGit(x, p.head))), this.newCommand(t, x, p), section(t, "What was asked for", div().child(p.asked), p.words && fact(t, "You added", p.words)),
       p.said && section(t, "What it says it did", div().child(p.said)), this.verify(t, x, p),
-      p.head && section(t, "Review", div().text_size(12).text_color(t.muted).child(`${h} reads this. It didn't write it, and can only read.`),
-        ...(p.problems?.length ? p.problems.map((q) => h_flex().gap(8).items_start().child(svg("mods/pr-review/triangle-alert.svg").size(13).mt(3).flex_none().text_color(t.working)).child(v_flex().flex_1().min_w(0).gap(3).items_start().child(q.what).when(Boolean(q.at), (el) => el.child(code(t, q.at)))))
-          : [div().child(p.problems ? "Nothing to fix." : p.stage === "review" ? "Not started." : "Not started. It starts once every check has passed.")])), this.happened(t, x, p.n)];
+p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   },
 
   // The ticket it came from, when a link was pasted, and whether its agent says it read it: Emergence can't open it.

@@ -27,6 +27,9 @@ function stageOf(t) {
   return failures(t) ? "build" : "approve"; // failed as a whole: it needs a step that fixes it
 }
 
+/** The next step a reviewer should read: { n, on }, or null. */
+export const toRead = (t) => { const p = t.parts.find((p) => p.stage === "review"); return p ? { n: p.n, on: p.head } : null; };
+
 /** The next check to run, of those whose command you approved: { n (null: the whole ticket), cmd, on }, or null. */
 export function toTry(t) {
   const x = t.parts.find((p) => p.stage === "verify") ?? (t.stage === "verify" ? t : null);
@@ -88,7 +91,10 @@ const RULES = {
       : !t.okd.includes(e.cmd) ? "You haven't approved that command." : e.on !== x.head ? "That result is from another commit." : x.want.some((c) => c.cmd === e.cmd && settled(t, x)(c)) ? "It has a result on that commit already." : GOT.includes(e.got) ? null : "That isn't a result.";
   },
   reviewed: (t, e, p) => (p?.stage !== "review" ? "This step isn't being reviewed." : e.head !== p.head ? "That review is of another commit."
-    : Array.isArray(e.problems) && e.problems.every((x) => text(x?.what) && maybe(x.at)) ? null : "A review has to list its problems, or say there are none."),
+    : Array.isArray(e.problems) && e.problems.every((x) => text(x?.what) && maybe(x.at)) && maybe(e.read) && (e.notes == null || (Array.isArray(e.notes) && e.notes.every(text))) ? null : "A review has to list its problems, or say there are none."),
+  // Its reviewer couldn't read it, or gave no answer; and your word to try once more.
+  unread: (t, e, p) => (p?.stage !== "review" ? "This step isn't being reviewed." : e.head !== p.head ? "That review is of another commit." : text(e.why) ? null : "It has to say why."),
+  again: (t, e, p) => (p?.stage === "approve" && p.from === "review" && !p.stuck ? null : "It has no review to do again."),
   allowed: (t, e) => (t.started && (t.waiting.includes(e.cmd) || t.no.includes(e.cmd)) ? null : "That command isn't waiting for you."),
   refused: (t, e) => (t.waiting.includes(e.cmd) ? null : "That command isn't waiting for you."),
   approved: (t, e, p) => {
@@ -113,7 +119,7 @@ export function refuses(t, e) {
 const setPart = (t, n, f) => ({ ...t, parts: t.parts.map((p) => (p.n === n ? { ...p, ...f(p) } : p)) });
 // A check as it was planned, and nothing else: only Emergence says how one went.
 const checks = (want) => (want ?? []).map(({ what, cmd, app }) => ({ what, cmd: cmd ?? null, app: app === true }));
-const newPart = (n, by, at) => (p) => ({ n, by, name: p.name, asked: p.asked, after: p.after ?? [], want: checks(p.want), risk: p.risk ?? null, stage: "todo", since: at, round: 1, head: null, diff: null, paths: [], problems: null });
+const newPart = (n, by, at) => (p) => ({ n, by, name: p.name, asked: p.asked, after: p.after ?? [], want: checks(p.want), risk: p.risk ?? null, stage: "todo", since: at, round: 1, head: null, diff: null, paths: [], problems: null, notes: [], ranges: [] });
 const addParts = (t, parts, by, at) => ({ ...t, parts: [...t.parts, ...parts.map((p, i) => newPart(t.parts.length + i + 1, by, at)(p))] });
 // Wrong again: another round, or, after the last, the person's.
 const wrong = (x, from, why) => (x.round >= ROUNDS ? { stage: "approve", stuck: true, from, why } : { stage: "todo", round: x.round + 1, from, why });
@@ -134,7 +140,7 @@ const HAPPENS = {
   plan: (t, e) => addParts({ ...t, hold: e.at, want: checks(e.want), parts: [] }, e.parts, null, e.at),
   started: (t) => ({ ...t, hold: null, started: true, okd: [...new Set([t, ...t.parts].flatMap((x) => x.want.map((c) => c.cmd)).filter(Boolean))] }),
   added: (t, e) => addParts(t, e.parts, e.by ?? null, e.at),
-  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, diff: e.diff ?? null, paths: e.paths ?? [], risk: p.risk ?? e.risk ?? null, problems: null, since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
+  handin: (t, e) => ({ ...setPart(t, e.n, (p) => ({ head: e.head ?? null, said: e.out ?? null, diff: e.diff ?? null, paths: e.paths ?? [], ranges: e.head == null ? p.ranges : [...p.ranges, [t.head ?? t.place?.base, e.head]], risk: p.risk ?? e.risk ?? null, problems: null, since: e.at, ...(e.head == null ? { stage: "done", ...right } : { stage: "verify" }) })), head: e.head ?? t.head }),
   tried: (t, e) => {
     if (e.n != null) return setPart(t, e.n, (p) => withResult(p, e));
     const next = { ...t, ...withResult(t, e) };
@@ -142,7 +148,9 @@ const HAPPENS = {
     const bad = failures(next);
     return bad ? { ...next, why: `${many(bad, "check")} failed`, from: "verify", ...(t.round >= ROUNDS ? { stuck: true } : { round: t.round + 1 }) } : { ...next, ...right };
   },
-  reviewed: (t, e) => setPart(t, e.n, (p) => ({ since: e.at, problems: e.problems, ...(e.problems.length ? wrong(p, "review", `${many(e.problems.length, "problem")} found`) : { stage: p.risk ? "approve" : "done", ...right }) })),
+  reviewed: (t, e) => setPart(t, e.n, (p) => ({ since: e.at, problems: e.problems, notes: e.notes ?? [], read: e.read ?? null, ...(e.problems.length ? wrong(p, "review", `${many(e.problems.length, "problem")} found`) : { stage: p.risk ? "approve" : "done", ...right }) })),
+  unread: (t, e) => setPart(t, e.n, () => ({ stage: "approve", since: e.at, from: "review", why: e.why })),
+  again: (t, e) => setPart(t, e.n, () => ({ stage: "review", since: e.at, ...right })),
   allowed: (t, e) => ({ ...t, okd: [...t.okd, e.cmd], no: t.no.filter((c) => c !== e.cmd) }),
   refused: (t, e) => ({ ...t, no: [...t.no, e.cmd] }),
   approved: (t, e) => (e.n == null ? { ...t, approved: e.at, stuck: false } : setPart(t, e.n, (p) => ({ stage: p.from === "verify" && !p.stuck ? "review" : "done", since: e.at, stuck: false, ...right }))), // without the check that couldn't be tried, it's still read

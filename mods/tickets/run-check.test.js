@@ -12,7 +12,7 @@ beforeEach(() => {
   Bun.spawnSync(["mkdir", "-p", repo, data]); sh("git", "init", "-q", "-b", "main"); writeFileSync(join(repo, "a.txt"), "a\n"); sh("git", "add", "."); sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a"); head = sh("git", "rev-parse", "HEAD");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
-const start = (cmd, more) => Bun.spawnSync(["python3", "-B", RUNNER, data, "T1", JSON.stringify({ n: 1, cmd, on: head, cwd: repo, limit: 30, ...more })], { env });
+const start = (cmd, more) => Bun.spawnSync(["python3", "-B", RUNNER, data, "T1", JSON.stringify({ ticket: "T1", n: 1, cmd, on: head, cwd: repo, limit: 30, ...more })], { env });
 const until = async (f) => { for (let i = 0; i < 200; i++) { if (f()) return; await Bun.sleep(25); } throw new Error("it never came"); };
 const ran = () => join(data, "T1.ran"), result = async (...of) => { expect(start(...of).exitCode).toBe(0); await until(() => existsSync(ran())); const r = JSON.parse(readFileSync(ran(), "utf8")); rmSync(ran()); return r; };
 
