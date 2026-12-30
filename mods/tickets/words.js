@@ -34,7 +34,7 @@ export function ticketGate(t) {
   if (t.hold != null) return ["Plan ready", "Nothing has started. Press any line of the spec or the plan to comment on it, or comment on all of it below. Only the commands listed here are run."];
   const [name, says] = { spec: ["Spec", `${h} writes down what is wanted, and asks you only if something isn't clear.`], plan: ["Plan", `${h} splits the work into steps. Nothing starts until you press Start.`],
     build: ["Build", t.want.length && t.parts.every((p) => p.stage === "done") ? `${backFor(t)}. ${h} adds a step that fixes it, then every check runs again.` : `${done} of ${t.parts.length} steps are done. After the last one, the whole ticket is checked, and then it comes to you.`],
-    verify: ["Verify", "Every step is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
+    verify: ["Verify", t.approved != null ? `You approved it. Its checks run again, with the latest ${t.start}.` : "Every step is done. Now the finished ticket is checked as a whole. If a check fails, it goes back to Build."],
     approve: ["Approve", t.stuck ? `Each part passed, but the finished ticket still failed after ${ROUNDS} rounds, so it came to you.` : "Every step is done, and the finished ticket was checked as a whole."],
     merge: ["Approved", "It isn't merged. Nothing goes into the main branch until you press the button."] }[t.stage];
   return [name, asks.length ? `${says} ${list(asks)} ${asks.length > 1 ? "have" : "has"} a new command for you to approve.` : says];
@@ -52,7 +52,7 @@ const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} star
   added: (t, e) => `${many(e.parts.length, "step")} added${e.by > 0 ? `, found by ${e.by}` : ""}`, handin: (t, e) => `${e.head ? `Committed ${short(e.head)}` : "Finished, with no files changed"}`,
   tried: (t, e) => `${e.cmd} ${e.got === "untried" ? "couldn't be tried" : e.got}`, reviewed: (t, e) => `${who(t.rev)} found ${e.problems.length ? many(e.problems.length, "problem") : "nothing to fix"}`,
   unread: (t, e) => `${who(t.rev)} gave no review. ${e.why}`, again: () => "You asked for the review again", allowed: (t, e) => `You allowed ${e.cmd}`, refused: (t, e) => `You said not to run ${e.cmd}`, approved: () => "You approved it", back: (t, e) => `You sent it back: ${e.text}`,
-  merged: (t, e) => `You merged it, as ${short(e.commit)}`, stopped: () => "You stopped it" };
+  updated: (t, e) => `You brought in the latest ${t.start}, as ${short(e.head)}`, merged: (t, e) => `You merged it, as ${short(e.commit)}`, stopped: () => "You stopped it" };
 /** What happened to a ticket, or to its step n, the newest first: [[time, words]]. What was refused never happened. */
 export function history(t, n = null) {
   return t.events.filter((e) => !t.odd.includes(e) && (n === null || e.n === n)).map((e) => [clock(e.at), `${LINE[e.type](t, e)}${n === null && Number.isInteger(e.n) ? ` (${e.n})` : ""}`]).toReversed();

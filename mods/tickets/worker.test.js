@@ -309,3 +309,8 @@ test("a problem it finds goes back to the builder; no answer comes to you, and y
   const lost = await checked(w, (x) => x.parts[0].stage === "approve"); expect(lost.parts[0]).toMatchObject({ from: "review", why: "It ended with no answer: Out of tokens." });
   writeFileSync(join(root, "answer"), '{"problems": []}'); await addEvent("T1", { type: "again", n: 1 }); expect((await checked(w, (x) => x.parts[0].stage === "done")).parts[0].problems).toEqual([]);
 });
+
+test("it starts from the branch you chose, whatever the repository's own folder is on", async () => {
+  const main = sh(repo, "git", "rev-parse", "main"); git(repo, "checkout", "-q", "-b", "elsewhere"); git(repo, "commit", "-q", "--allow-empty", "-m", "not this");
+  await startAgent(await make()); expect((await now()).place.base).toBe(main);
+});

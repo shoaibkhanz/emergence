@@ -8,6 +8,7 @@ import { checking, nextCommand, openOverlay, props, run, shared, theme, watchFol
 import { holdKeyboard } from "./dialog.js";
 import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
+import { approvedFoot } from "./approved.js";
 import { COLUMNS, NAME, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
 import { comments } from "./comments.js";
 import { details } from "./details.js";
@@ -37,6 +38,8 @@ export default class Tickets extends View {
     if (this.full) this.dialog = holdKeyboard(cx, () => this.handle.focus());
     this.scrolls = Object.fromEntries(["list", ...COLUMNS.map(([c]) => c)].map((c) => [c, ScrollHandle.new()]));
     this.kids = {}; // ticket -> its agent's sub-agents
+    this.stands = {}; // approved ticket -> where the branch it goes into stands (approved.js)
+    this.merging = null; // the ticket you're having the last look at before it goes in
     this.tickets = null; // not read yet
     this.error = null;
     this.on = props()?.on ?? null; // the ticket ("T1") or its step ("T1.2") you're on
@@ -80,7 +83,7 @@ export default class Tickets extends View {
     this.look(cx);
   }
 
-  // What the agents have started. One look at a time; one that fails keeps what the last one found.
+  // What the agents have started, and whether approved work can go in. One look at a time; one that fails keeps what the last one found.
   look(cx) {
     if (this.looking) return;
     this.looking = true;
@@ -88,7 +91,9 @@ export default class Tickets extends View {
       try {
         const kids = await readKids(this.tickets ?? []);
         if (kids && JSON.stringify(kids) !== JSON.stringify(this.kids)) { this.kids = kids; cx.notify(); }
-      } catch (e) { console.error("tickets: sub-agents:", e); } finally { this.looking = false; }
+        const stands = await this.stand();
+        if (JSON.stringify(stands) !== JSON.stringify(this.stands)) { this.stands = stands; cx.notify(); }
+      } catch (e) { console.error("tickets: looking around:", e); } finally { this.looking = false; }
     });
   }
 
@@ -142,7 +147,7 @@ export default class Tickets extends View {
 
   // A press on a ticket or a card opens it; again, closes it.
   pick(key, cx) {
-    this.open = !(this.open && this.on === key); this.on = key; this.back = null; this.trouble = null;
+    this.open = !(this.open && this.on === key); this.on = key; this.back = null; this.trouble = null; this.merging = null;
     cx.timer.after(50, (cx) => { this.reveal(); cx.notify(); }); // once the details have taken their room
   }
 
@@ -268,4 +273,4 @@ export default class Tickets extends View {
 
   async close() { this.form?.closed(); this.dialog?.closed(); }
 }
-Object.assign(Tickets.prototype, details, comments);
+Object.assign(Tickets.prototype, details, comments, approvedFoot);

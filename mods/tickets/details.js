@@ -200,6 +200,8 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   // Your decision stays at the foot. Where something failed, sending it back is the one that stands out.
   foot(t, x, p) {
     const d = decision(x, p), says = this.trouble && div().text_size(12).text_color(t.blocked).child(this.trouble);
+    const merge = !p && !this.back && this.approvedFoot(t, x, says);
+    if (merge) return merge;
     if (!d) return says ? div().flex_none().p(12).child(says) : null;
     const press = (...of) => this.press(t, ...of);
     const box = v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).when(Boolean(says), (el) => el.child(says));

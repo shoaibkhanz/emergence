@@ -20,7 +20,7 @@ const done = (t, n) => t.parts.find((p) => p.n === n)?.stage === "done";
 const allDone = (t) => t.parts.length > 0 && t.parts.every((p) => p.stage === "done");
 
 function stageOf(t) {
-  if (t.approved != null) return "merge";
+  if (t.approved != null) return t.want.every(settled(t, t)) ? "merge" : "verify"; // checked again, with the latest of the branch it goes into
   if (t.stuck) return "approve";
   if (!t.started) return t.specAt == null ? "spec" : "plan";
   if (!allDone(t) || !t.want.every(settled(t, t))) return allDone(t) ? "verify" : "build";
@@ -102,6 +102,8 @@ const RULES = {
     return x?.stage !== "approve" ? "It isn't ready to approve." : e.head !== x.head ? "It has changed since you looked." : null;
   },
   back: (t, e, p) => (!text(e.text) ? "Say what to change." : e.n == null && t.hold != null ? samePlan(t, e) : (e.n == null ? t.stage === "approve" || t.stage === "merge" : p?.stage === "approve") ? null : "It isn't waiting for you."),
+  // Emergence brought in the latest of the branch it goes into: what was checked isn't what would go in any more.
+  updated: (t, e) => (t.stage !== "merge" ? "It hasn't been approved." : !text(e.head) || !text(e.main) || e.head === t.head ? "That isn't a new commit." : null),
   merged: (t, e) => (t.stage !== "merge" ? "It hasn't been approved." : text(e.commit) ? null : "That isn't a commit."),
   stopped: () => null,
 };
@@ -146,7 +148,7 @@ const HAPPENS = {
     const next = { ...t, ...withResult(t, e) };
     if (!next.want.every(settled(next, next))) return next;
     const bad = failures(next);
-    return bad ? { ...next, why: `${many(bad, "check")} failed`, from: "verify", ...(t.round >= ROUNDS ? { stuck: true } : { round: t.round + 1 }) } : { ...next, ...right };
+    return bad ? { ...next, why: `${many(bad, "check")} failed`, from: "verify", ...(t.approved != null ? {} : t.round >= ROUNDS ? { stuck: true } : { round: t.round + 1 }) } : { ...next, ...right };
   },
   reviewed: (t, e) => setPart(t, e.n, (p) => ({ since: e.at, problems: e.problems, notes: e.notes ?? [], read: e.read ?? null, ...(e.problems.length ? wrong(p, "review", `${many(e.problems.length, "problem")} found`) : { stage: p.risk ? "approve" : "done", ...right }) })),
   unread: (t, e) => setPart(t, e.n, () => ({ stage: "approve", since: e.at, from: "review", why: e.why })),
@@ -160,6 +162,7 @@ const HAPPENS = {
     if (t.hold != null) return { ...t, hold: null, specAt: null, said: [...t.said, e.text] };
     return addParts({ ...t, approved: null, stuck: false, round: 1, ...why }, [{ name: "Make the change you asked for", asked: e.text }], "you", e.at);
   },
+  updated: (t, e) => ({ ...t, head: e.head, ...right }),
   merged: (t, e) => ({ ...t, merged: { at: e.at, commit: e.commit } }),
   stopped: (t, e) => ({ ...t, stopped: e.at }),
 };
@@ -182,7 +185,7 @@ function settle(t, at) {
   return { ...next, stage, since: stage === t.stage ? t.since : at, waiting: next.started ? [...new Set(open.flatMap((x) => newIn(next, x)))] : [] };
 }
 
-const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, from: e.from ?? null, branch: e.branch ?? null, how: e.how ?? {}, asked: e.asked, h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
+const born = (e) => ({ id: e.id, at: e.at, title: e.title, repo: e.repo, start: e.from ?? null /* the branch it starts from, and goes into */, branch: e.branch ?? null, how: e.how ?? {}, asked: e.asked, h: e.h, rev: e.rev, named: e.named !== false, events: [], odd: [], place: null, spec: null, specAt: null, said: [], hold: null, started: false,
   want: [], parts: [], okd: [], no: [], waiting: [], head: null, round: 1, stuck: false, approved: null, merged: null, stopped: null, ...right });
 
 /** A ticket after one more event. The caller asks refuses() first: what can't happen is kept in `odd` and changes nothing. */
