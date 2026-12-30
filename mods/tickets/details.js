@@ -17,11 +17,11 @@ const READ_W = 820; // px a page's lines are at most, however wide it is
 const MONO = "Geist Mono";
 
 const section = (t, title, ...rows) => v_flex().gap(8).child(div().text_size(13).font_semibold().child(title)).children(rows.filter(Boolean));
-// Geist Mono draws "--" as one shape, a character too narrow, so the space before it is lost. A command is drawn a word at a
-// time with its hyphens apart, and each space as wide as it is: what you read is exactly what runs.
+// Geist Mono joins symbols into one shape ("--", "!=="), which hides what they are. A command is drawn a word at a
+// time with its symbols apart, and each space as wide as it is: what you read is exactly what runs.
 const CHAR = 7.2; // px, one character at 12 px
 const command = (t, cmd) => h_flex().flex_wrap().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted)
-  .children(cmd.split(/(?<= )(?! )/).map((word) => h_flex().max_w_full().pr((word.length - word.trimEnd().length) * CHAR).children(word.trimEnd().split(/(?<=-)(?=-)/).map((s) => div().child(s)))));
+  .children(cmd.split(/(?<= )(?! )/).map((word) => h_flex().flex_wrap().max_w_full().pr((word.length - word.trimEnd().length) * CHAR).children(word.trimEnd().split(/(?<=[^\w])(?=[^\w])/).map((s) => div().child(s)))));
 const code = (t, text) => div().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted).child(text);
 // line(el, i): what each line of the value is drawn in.
 const fact = (t, name, value, line = (el) => el) => h_flex().gap(12).items_start().child(div().w(76).flex_none().text_color(t.muted).child(name))
@@ -152,7 +152,7 @@ export const details = {
       p.said && section(t, "What it says it did", div().child(p.said)), this.verify(t, x, p),
       p.head && section(t, "Review", div().text_size(12).text_color(t.muted).child(`${h} reads this. It didn't write it, and can only read.`),
         ...(p.problems?.length ? p.problems.map((q) => h_flex().gap(8).items_start().child(svg("mods/pr-review/triangle-alert.svg").size(13).mt(3).flex_none().text_color(t.working)).child(v_flex().flex_1().min_w(0).gap(3).items_start().child(q.what).when(Boolean(q.at), (el) => el.child(code(t, q.at)))))
-          : [div().child(p.problems ? "Nothing to fix." : "Not started. It starts when every check has run and none failed.")])), this.happened(t, x, p.n)];
+          : [div().child(p.problems ? "Nothing to fix." : p.stage === "review" ? "Not started." : "Not started. It starts once every check has passed.")])), this.happened(t, x, p.n)];
   },
 
   // The ticket it came from, when a link was pasted, and whether its agent says it read it: Emergence can't open it.

@@ -25,7 +25,7 @@ test("a step says why it stands where it does", () => {
 });
 
 test("done says how much changed, and never that a check passed when it wasn't tried", () => {
-  const ends = (got) => go([part("A"), part("B")], h(1, "a1"), tried(1, "a1", got), { type: "reviewed", n: 1, head: "a1", problems: [] });
+  const ends = (got) => go([part("A"), part("B")], h(1, "a1"), tried(1, "a1", got), ...(got === "untried" ? [{ type: "approved", n: 1, head: "a1" }] : []), { type: "reviewed", n: 1, head: "a1", problems: [] });
   expect(says(ends("passed"), 1)).toMatchObject({ added: 12, deleted: 3, ok: true });
   expect(says(ends("untried"), 1)).toMatchObject({ says: "1 check not tried", ok: false });
 });

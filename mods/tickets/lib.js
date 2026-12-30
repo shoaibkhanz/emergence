@@ -27,10 +27,10 @@ function stageOf(t) {
   return failures(t) ? "build" : "approve"; // failed as a whole: it needs a step that fixes it
 }
 
-/** The next check to run: { n (null: the whole ticket), cmd, on }, or null. */
+/** The next check to run, of those whose command you approved: { n (null: the whole ticket), cmd, on }, or null. */
 export function toTry(t) {
   const x = t.parts.find((p) => p.stage === "verify") ?? (t.stage === "verify" ? t : null);
-  const c = x?.want.find((c) => !settled(t, x)(c));
+  const c = x?.want.find((c) => !settled(t, x)(c) && t.okd.includes(c.cmd));
   return c ? { n: x.n ?? null, cmd: c.cmd, on: x.head } : null;
 }
 
@@ -113,11 +113,12 @@ const addParts = (t, parts, by, at) => ({ ...t, parts: [...t.parts, ...parts.map
 const wrong = (x, from, why) => (x.round >= ROUNDS ? { stage: "approve", stuck: true, from, why } : { stage: "todo", round: x.round + 1, from, why });
 const right = { from: null, why: null };
 
-// Once every check of a step was tried: what failed goes back, the rest is read.
+// Once every check of a step was tried: what failed goes back, one that couldn't be tried comes to you, the rest is read.
 function judged(t, p, at) {
   if (p.stage !== "verify" || !p.want.every(settled(t, p))) return p;
-  const bad = failures(p);
-  return { ...p, since: at, ...(bad ? wrong(p, "verify", `${many(bad, "check")} failed`) : { stage: "review", ...right }) };
+  const bad = failures(p), untried = p.want.filter((c) => c.got === "untried").length;
+  return { ...p, since: at, ...(bad ? wrong(p, "verify", `${many(bad, "check")} failed`)
+    : untried ? { stage: "approve", from: "verify", why: `${many(untried, "check")} couldn't be tried` } : { stage: "review", ...right }) };
 }
 const withResult = (x, e) => ({ want: x.want.map((c) => (c.cmd === e.cmd ? { ...c, got: e.got, on: e.on, at: e.at, out: e.out ?? null, why: e.why ?? null } : c)) });
 
@@ -138,7 +139,7 @@ const HAPPENS = {
   reviewed: (t, e) => setPart(t, e.n, (p) => ({ since: e.at, problems: e.problems, ...(e.problems.length ? wrong(p, "review", `${many(e.problems.length, "problem")} found`) : { stage: p.risk ? "approve" : "done", ...right }) })),
   allowed: (t, e) => ({ ...t, okd: [...t.okd, e.cmd], no: t.no.filter((c) => c !== e.cmd) }),
   refused: (t, e) => ({ ...t, no: [...t.no, e.cmd] }),
-  approved: (t, e) => (e.n == null ? { ...t, approved: e.at, stuck: false } : setPart(t, e.n, () => ({ stage: "done", since: e.at, stuck: false }))),
+  approved: (t, e) => (e.n == null ? { ...t, approved: e.at, stuck: false } : setPart(t, e.n, (p) => ({ stage: p.from === "verify" && !p.stuck ? "review" : "done", since: e.at, stuck: false, ...right }))), // without the check that couldn't be tried, it's still read
   back: (t, e) => {
     const why = { from: null, why: "You sent it back" };
     if (e.n != null) return setPart(t, e.n, () => ({ stage: "todo", round: 1, stuck: false, since: e.at, words: e.text, ...why }));
@@ -149,11 +150,14 @@ const HAPPENS = {
   stopped: (t, e) => ({ ...t, stopped: e.at }),
 };
 
-// One agent makes the changes, so one step is built at a time: what was sent back first, then in order. One waits
-// for those it comes after, and while a command of its checks waits for the person.
+// One agent makes the changes, in one folder, so one step is built at a time, and only once the last one's checks have
+// passed, or you said to go on. What failed its checks is first, then what else was sent back, then they go in order. One
+// waits for those it comes after, and while a command of its checks waits for the person.
+export const unproven = (p) => ["build", "verify"].includes(p.stage) || (p.stage === "approve" && p.from === "verify");
+const urgent = (p) => (p.why ? (p.from === "verify" ? 2 : 1) : 0);
 function turn(t, at) {
-  if (!t.started || t.parts.some((p) => p.stage === "build")) return t;
-  const next = t.parts.filter((p) => p.stage === "todo" && p.after.every((n) => done(t, n)) && !newIn(t, p).length).sort((a, b) => Boolean(b.why) - Boolean(a.why) || a.n - b.n)[0];
+  if (!t.started || t.parts.some(unproven)) return t;
+  const next = t.parts.filter((p) => p.stage === "todo" && p.after.every((n) => done(t, n)) && !newIn(t, p).length).sort((a, b) => urgent(b) - urgent(a) || a.n - b.n)[0];
   return next ? setPart(t, next.n, () => ({ stage: "build", since: at })) : t;
 }
 

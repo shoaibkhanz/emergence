@@ -1,7 +1,7 @@
 // Starting an agent and taking its notes, over real Git in the test's own repository. Herdr is a stand-in: `ran` is what
 // it was asked to open, `sent` what an agent was told.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stand } from "../stand-ins.js";
@@ -18,6 +18,7 @@ beforeEach(() => {
   env = { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" }; // never the hook's GIT_DIR
   mkdirSync(repo); git(repo, "init", "-q", "-b", "main"); git(repo, "commit", "-q", "--allow-empty", "-m", "a");
   ran = []; sent = []; panes = []; code = 0; values = {};
+  mkdirSync(join(root, "app/mods/tickets"), { recursive: true }); copyFileSync(join(import.meta.dir, "run_check.py"), join(root, "app/mods/tickets/run_check.py"));
   const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : null);
   stand.herdr = { appHome: () => join(root, "app"), home: () => root, settings: () => ({}), checking: () => false, panes: () => panes, shared: (k) => values[k], setShared: (k, v) => { values[k] = v; }, readTextFile: async (p) => read(p),
     writeTextFile: async (p, text, expected) => { if (read(p) !== expected) throw new Error("The file changed outside Herdr."); writeFileSync(p, text); },
@@ -37,7 +38,8 @@ const commit = (t, file, text = "x\n") => { mkdirSync(join(t.place.path, file, "
 // As if its agent was opened `ms` ago.
 const earlier = (ms = 60_000, id = "T1") => { const file = join(root, `app/data/tickets/${id}.json`), doc = JSON.parse(readFileSync(file, "utf8")); writeFileSync(file, JSON.stringify({ ...doc, events: doc.events.map((e) => (e.type === "opened" ? { ...e, at: e.at - ms } : e)) })); };
 const rootsOf = (argv) => JSON.parse(argv.at(-1).split("=").slice(1).join("="));
-const started = async () => { await startAgent(await make()); const w = worker(); note(await now(), PLAN); const t = await looks(w); idle(); await addEvent("T1", { type: "started", plan: t.hold }); await w.look(); return { w, t: await now() }; };
+const FREE = { ...PLAN, parts: [{ name: "Count", asked: "Count" }, PLAN.parts[1]] }; // its first step has no checks to wait for
+const started = async (plan = PLAN) => { await startAgent(await make()); const w = worker(); note(await now(), plan); const t = await looks(w); idle(); await addEvent("T1", { type: "started", plan: t.hold }); await w.look(); return { w, t: await now() }; };
 
 test("starting gives it a branch and worktree of its own, a space you can watch, and its first task", async () => {
   await startAgent(await make());
@@ -154,11 +156,11 @@ test("a commit that was checked can't be rewritten away", async () => {
 });
 
 test("of two windows, one takes the note and one says what's next", async () => {
-  const { t } = await started(), [a, b] = [worker(), worker()];
+  const { t } = await started(FREE), [a, b] = [worker(), worker()];
   commit(t, "a.js"); note(t, { step: "built", n: 1 });
   await Promise.all([a.look(), b.look()]); await Promise.all([a.look(), b.look()]);
   const got = await now();
-  expect([got.parts[0].stage, got.odd.length]).toEqual(["verify", 0]);
+  expect([got.parts[0].stage, got.odd.length]).toEqual(["review", 0]);
   expect(sent.map((s) => /step \d/.exec(s[2])[0])).toEqual(["step 1", "step 2"]); // each once
 });
 
@@ -207,7 +209,7 @@ test("an agent that hands in more work hears to go on with its step, once", asyn
 });
 
 test("a window that read the tickets a moment earlier doesn't send the agent back to the last step", async () => {
-  const { t } = await started(), said = { step: "built", n: 1 }, [a, b] = [worker(), worker()];
+  const { t } = await started(FREE), said = { step: "built", n: 1 }, [a, b] = [worker(), worker()];
   commit(t, "a.js"); note(t, said); a.seen = b.seen = { T1: JSON.stringify(said) };
   const exec = stand.herdr.exec; let go, moves = 0; const wait = new Promise((r) => { go = r; });
   stand.herdr.exec = async (cmd, args) => { if (JSON.stringify([cmd, args]).includes("ready.json") && ++moves === 2) await wait; return exec(cmd, args); };
@@ -257,4 +259,17 @@ test("a note too big to read is answered", async () => {
   stand.herdr.readTextFile = async (p) => { const text = await read(p); if (text?.length > 1e6) throw new Error("too large"); return text; };
   note(t, "x".repeat(1_100_000)); await looks(w, 3);
   expect(sent.at(-1)[2]).toContain("too long");
+});
+
+const checked = async (w, met) => { for (let i = 0; i < 100; i++) { const t = await looks(w, 1); if (met(t)) return t; await Bun.sleep(30); } throw new Error("it never came"); };
+test("the checks you approved run on the commit that was handed in, and the next step waits for them", async () => {
+  const { w, t } = await started(); commit(t, "a.test.js", 'import { test } from "bun:test"; test("a", () => {});\n'); note(t, { step: "built", n: 1 });
+  const at = await checked(w, (x) => x.parts[0].stage !== "build"); expect([at.parts[0].stage, at.parts[1].stage, sent.length]).toEqual(["verify", "todo", 1]);
+  const after = await checked(w, (x) => x.parts[0].stage !== "verify"); expect(after.parts[0]).toMatchObject({ stage: "review", want: [{ cmd: T, got: "passed", on: t.head ?? after.head }] });
+  expect(after.events.filter((e) => e.type === "tried").length).toBe(1);
+});
+test("a check that fails goes back to the agent with what it printed", async () => {
+  const { w, t } = await started(); commit(t, "a.test.js", 'import { test } from "bun:test"; test("limits", () => { throw new Error("no limit"); });\n'); note(t, { step: "built", n: 1 });
+  const after = await checked(w, (x) => x.parts[0].round === 2); expect(after.parts[0]).toMatchObject({ stage: "build", why: "1 check failed" });
+  await looks(w); expect(sent.at(-1)[2]).toContain("`bun test` failed."); expect(sent.at(-1)[2]).toContain("no limit");
 });

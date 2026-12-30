@@ -1,5 +1,5 @@
 // What a ticket's details say: where it stands and what comes next, what each check showed, what happened, what you can decide.
-import { ROUNDS } from "./lib.js";
+import { ROUNDS, unproven } from "./lib.js";
 import { backFor, many, openIn, resultOf } from "./board.js";
 import { HARNESS } from "./marks.js";
 
@@ -15,13 +15,14 @@ export const waitsFor = (t, x) => x.want.find((c) => t.waiting.includes(c.cmd)) 
 /** Where a step stands: [its state, what has to happen next]. */
 export function partGate(t, p) {
   if (waitsFor(t, p)) return ["New command to approve", "It isn't in the plan you approved, so it can't run until you allow it. This waits in To do, and the rest of the ticket carries on."];
-  const left = p.after.filter((n) => t.parts[n - 1].stage !== "done"), now = t.parts.find((q) => q.stage === "build");
+  const left = p.after.filter((n) => t.parts[n - 1].stage !== "done"), now = t.parts.find(unproven);
   const next = !t.started ? "It starts when you start the plan." : left.length ? `It starts when ${list(left)} ${left.length > 1 ? "are" : "is"} done.`
-    : now ? `${p.why ? `${backFor(p)}. It's next` : "It starts"} after ${now.n}, because only one step changes files at a time.` : "It starts next.";
+    : now?.stage === "approve" ? `It waits for ${now.n}, which didn't pass its checks. Say there whether to go on.`
+    : now ? `${p.why ? `${backFor(p)}. It's next` : "It starts"} after ${now.n} is built and its checks have passed, because only one step changes files at a time.` : "It starts next.";
   return { todo: ["To do", next], build: ["Build", p.why ? `${backFor(p)}. Once a fix is committed, it goes through Verify and Review again.` : "It goes to Verify once it's committed."],
-    verify: ["Verify", "It goes to Review when every check has run and none failed. If one fails, it goes back to Build and no reviewer starts."],
+    verify: ["Verify", "It goes to Review, and the next step starts, once every check has passed. If one fails, it goes back to Build and no reviewer starts."],
     review: ["Review", `A problem sends it back to Build. With nothing left to fix, ${p.risk ? "it comes to you, because of its risk" : "it's done"}.`],
-    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : `It's yours because of its risk: ${p.risk}.`],
+    approve: ["Approve", p.stuck ? `It's yours because it still isn't right after ${ROUNDS} rounds.` : p.from === "verify" ? `It's yours because ${p.why}. If you go on without it, a reviewer still reads the step.` : `It's yours because of its risk: ${p.risk}.`],
     done: ["Done", p.head ? `It's committed as ${short(p.head)}.` : "It changed no files."] }[p.stage];
 }
 
@@ -64,6 +65,6 @@ export function decision(t, p) {
   if (t.merged || t.stopped != null) return null;
   if (!p && t.hold != null) return { yes: ["Start", { type: "started", plan: t.hold }], no: ["Comment on the whole plan", null], back: { type: "back", n, plan: t.hold } };
   if (cmd) return { yes: ["Allow this command", { type: "allowed", cmd }], no: ["Don't run it", { type: "refused", cmd }] };
-  if (x.stage === "approve") return { yes: [open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };
+  if (x.stage === "approve") return { yes: [p && !p.stuck && p.from === "verify" ? "Go on without it" : open ? `Approve with ${open}` : "Approve", { type: "approved", n, head: x.head }], no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?", backFirst: Boolean(open?.includes("failed")) };
   return !p && t.stage === "merge" ? { no: ["Send back…", null], back: { type: "back", n }, ask: "What should change?" } : null;
 }

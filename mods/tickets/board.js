@@ -1,5 +1,5 @@
 // What the board shows of the tickets (lib.js): its columns, what each card and each ticket's line says, and what needs you.
-import { failures, ROUNDS } from "./lib.js";
+import { failures, ROUNDS, unproven } from "./lib.js";
 
 export const SEVEN = [["spec", "Spec"], ["plan", "Plan"], ["build", "Build"], ["verify", "Verify"], ["review", "Review"], ["approve", "Approve"], ["merge", "Merge"]];
 export const NAME = Object.fromEntries(SEVEN);
@@ -28,7 +28,7 @@ const asks = (t, p) => p.stage === "todo" && p.want.some((c) => t.waiting.includ
 
 // Who a step in To do is behind: those it comes after, else the one being built.
 function behind(t, p) {
-  const left = p.after.filter((n) => t.parts[n - 1].stage !== "done"), now = t.parts.find((q) => q.stage === "build");
+  const left = p.after.filter((n) => t.parts[n - 1].stage !== "done"), now = t.parts.find(unproven);
   return left.length ? `After ${list(left)}` : now ? `After ${now.n}` : "Next";
 }
 
@@ -41,7 +41,7 @@ export function stepSays(t, p, now) {
   if (p.stage === "verify") return { says: `${verifying(p)}${roundOf(p)}`, when };
   if (p.stage === "review") return { says: `Review, reading the change${roundOf(p)}`, when };
   const open = openIn(p);
-  if (p.stage === "approve") return { says: p.stuck ? `Still not right after ${ROUNDS} rounds` : p.risk ? `Yours: ${p.risk}` : open ?? "", ...(p.stuck || p.risk || open ? {} : size), red: true, when };
+  if (p.stage === "approve") return { says: p.stuck ? `Still not right after ${ROUNDS} rounds` : p.risk && p.from !== "verify" ? `Yours: ${p.risk}` : open ?? "", ...(p.stuck || p.risk || open ? {} : size), red: true, when };
   return { says: open ?? (p.diff ? "" : p.want.length ? "Checked" : "Changed nothing"), ...(open ? {} : size), ok: !open && p.want.length > 0, when };
 }
 

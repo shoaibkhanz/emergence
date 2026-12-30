@@ -128,7 +128,7 @@ test("the plan is read and started from its details, and sent back in your words
   expect(view.tickets[0].parts[0].stage).toBe("build");
   press(view, "escape"); expect([view.open, view.on]).toEqual([false, "T1"]);
   press(view, "enter"); press(view, "down"); press(view, "down");
-  expect(draw(view)).toEqual(expect.arrayContaining(["What was asked for", "It starts after 1, because only one step changes files at a time."]));
+  expect(draw(view)).toEqual(expect.arrayContaining(["What was asked for", "It starts after 1 is built and its checks have passed, because only one step changes files at a time."]));
 });
 
 test("a decision that came too late isn't kept, and says why", async () => {
@@ -302,4 +302,10 @@ test("the spec names the ticket it came from, and whether the agent says it read
   expect(await says([made, T1[1]])).toContain("pi didn't say it read it");
   const view = await board(); view.pick("T1", cx); draw(view); let went; stand.clicks["tk-link"]({}, { ...cx, open_url: (u) => { went = u; } }); expect(went).toBe(url);
   expect(await says(T1)).not.toContain("Ticket");
+});
+
+test("a command is drawn so that no two of its symbols can join into one shape", async () => {
+  const cmd = `bun -e 'if (r !== "a") f(() => x --y)'`; files = { T1: [T1[0], T1[1], { ...T1[2], parts: [{ name: "Count", asked: "Count", want: [{ what: "One", cmd }] }] }] };
+  const view = await board(); view.pick("T1", cx); const said = draw(view), at = said.indexOf("bun"), drawn = said.slice(at, said.indexOf("'", said.indexOf("-y)")) + 1);
+  expect(drawn.join("")).toBe(cmd.replaceAll(" ", "")); expect(drawn.filter((s) => /[^\w\s]{2}/.test(s))).toEqual([]);
 });

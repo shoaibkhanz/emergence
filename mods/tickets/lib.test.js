@@ -32,10 +32,10 @@ test("your words about a plan send it back to Spec, and it has to be handed in a
   expect(refuses(t, { type: "started" })).toBeTruthy();
 });
 
-test("a hand-in is checked before anyone reads it, then reviewed, and the next one starts meanwhile", () => {
+test("a hand-in is checked before anyone reads it, then reviewed, and the next one starts once it has passed", () => {
   const two = begun([part("Count"), part("Docs")]);
   const t = go(...two, handin(1, "aaa1111"));
-  expect(stages(t)).toEqual(["verify", "build"]);
+  expect(stages(t)).toEqual(["verify", "todo"]);
   expect(toTry(t)).toEqual({ n: 1, cmd: T, on: "aaa1111" });
   expect(refuses(t, fine(1, "aaa1111"))).toBeTruthy(); // nobody reviews what hasn't passed
   expect(stages(go(...two, handin(1, "aaa1111"), passed(1, "aaa1111")))).toEqual(["review", "build"]);
@@ -51,9 +51,10 @@ test("a failed check or a problem found goes back to Build and through both agai
 
 test("what was sent back waits its turn when another step is changing files, then goes first", () => {
   const three = begun([part("Count"), part("Docs"), part("Help")]);
-  const t = go(...three, handin(1, "aaa1111"), failed(1, "aaa1111"));
-  expect(stages(t)).toEqual(["todo", "build", "todo"]);
-  expect(stages(go(...three, handin(1, "aaa1111"), failed(1, "aaa1111"), handin(2, "bbb2222")))).toEqual(["build", "verify", "todo"]);
+  const found = [...three, handin(1, "a1"), passed(1, "a1"), { type: "reviewed", n: 1, head: "a1", problems: [{ what: "Off by one" }] }];
+  expect(stages(go(...found))).toEqual(["todo", "build", "todo"]);
+  expect(stages(go(...found, handin(2, "b2"), passed(2, "b2")))).toEqual(["build", "review", "todo"]);
+  expect(stages(go(...found, handin(2, "b2"), failed(2, "b2")))).toEqual(["todo", "build", "todo"]); // else the first would fail on what the second broke
 });
 
 test("still wrong after three rounds comes to you", () => {
@@ -82,9 +83,12 @@ test("a new command waits for you: allowed it runs, refused its check stays not 
   expect(no.parts[1].want[0].got).toBeUndefined();
 });
 
-test("a check that couldn't be tried isn't a failure, and never a pass", () => {
+test("a check that couldn't be tried isn't a failure, and never a pass: you say whether to go on", () => {
   const t = go(...begun(), handin(1, "a1"), { type: "tried", n: 1, cmd: T, on: "a1", got: "untried", why: "No bun here." });
-  expect(t.parts[0]).toMatchObject({ stage: "review", want: [{ got: "untried", why: "No bun here." }] });
+  expect(t.parts[0]).toMatchObject({ stage: "approve", round: 1, why: "1 check couldn't be tried", want: [{ got: "untried", why: "No bun here." }] });
+  const on = go(...begun([part("Count"), part("Docs")]), handin(1, "a1"), { type: "tried", n: 1, cmd: T, on: "a1", got: "untried" });
+  expect(stages(on)).toEqual(["approve", "todo"]);
+  expect(stages(replay([...on.events, { type: "approved", n: 1, head: "a1", at: 99 }]))).toEqual(["review", "build"]); // still read by the reviewer
 });
 
 test("a step that changed no files is done at once, but not one that has checks", () => {
@@ -204,4 +208,15 @@ test("a name the agent gives is one short line, as it's drawn on the board", () 
     expect(refuses(at([{ ...spec, at: 2 }]), plan(bad))).toContain("one line");
   }
   expect([refuses(at([]), { ...spec, title: "Limité 制限" }), refuses(at([{ ...spec, at: 2 }]), plan("x".repeat(120)))]).toEqual([null, null]);
+});
+
+test("the next step waits until the last one's checks have passed, and a command you haven't approved is never next to run", () => {
+  const two = begun([part("Count"), part("Tidy")]);
+  expect(stages(go(...two, handin(1, "a1")))).toEqual(["verify", "todo"]);
+  expect(stages(go(...two, handin(1, "a1"), passed(1, "a1")))).toEqual(["review", "build"]);
+  expect(stages(go(...two, handin(1, "a1"), failed(1, "a1")))).toEqual(["build", "todo"]);
+  const t = go(...two, handin(1, "a1")); expect([toTry(t).cmd, toTry({ ...t, okd: [] })]).toEqual([T, null]);
+  const stuck = ["a1", "a2", "a3"].flatMap((h) => [handin(1, h), failed(1, h)]);
+  expect(stages(go(...two, ...stuck))).toEqual(["approve", "todo"]); // it comes to you, and nothing is built on it meanwhile
+  expect(stages(go(...two, ...stuck, { type: "approved", n: 1, head: "a3" }))).toEqual(["done", "build"]);
 });
