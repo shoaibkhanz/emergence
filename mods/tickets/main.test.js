@@ -92,7 +92,7 @@ test("a ticket that couldn't be saved says so and keeps your words", async () =>
 test("the plan is read and started from its details, and sent back in your words", async () => {
   const view = await board(), click = async (id) => { draw(view); stand.clicks[id]({}, cx); await settle(); await settle(); };
   await click("tk-T1");
-  expect(draw(view)).toEqual(expect.arrayContaining(["Plan ready.", "bun", "test", "New command", "Start"]));
+  expect(draw(view)).toEqual(expect.arrayContaining(["Plan ready", "bun", "test", "New command", "Start"]));
   await click("tk-no");
   expect(draw(view)).toContain("What should change in the spec or the plan?");
   press(view, "n"); // typed into the box, not a command
@@ -225,4 +225,15 @@ test("a ticket's number pressed elsewhere opens its page here, once", async () =
   values["tickets.open"] = { id: "T2", at: Date.now() }; draw(view);
   expect([view.on, view.open, view.repo]).toEqual(["T2", true, null]);
   view.open = false; draw(view); expect(view.open).toBe(false);
+});
+
+test("a ticket's page is beside the board, or all of the panel with E, and the full window opens on the same one", async () => {
+  const view = await board(1000); press(view, "e"); expect(view.page.all).toBe(false); // no page open: nothing to fill
+  view.pick("T1", cx); expect(draw(view)).toEqual(expect.arrayContaining(["Search", "Plan ready"])); // the board and the page
+  press(view, "e"); expect(values["tickets.page"]).toEqual({ all: true });
+  const all = draw(view); expect(all).toContain("Plan ready"); expect(all).not.toContain("Search");
+  press(view, "f"); expect(opened.at(-1).props).toEqual({ full: true, on: "T1" });
+  stand.herdr.props = () => ({ full: true, overlay: "o", on: "T1" });
+  const full = await board(1800); expect([full.on, full.open]).toEqual(["T1", true]);
+  press(full, "e"); expect(draw(full)).toContain("Search");
 });

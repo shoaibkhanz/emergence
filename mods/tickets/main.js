@@ -4,22 +4,23 @@
 // props().full: the same board in a window over all of Herdr's. Otherwise the New ticket window (new-ticket.js).
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, TextareaState } from "gpui-base";
-import { checking, layout, nextCommand, openOverlay, props, run, shared, theme, watchFolder } from "herdr";
+import { checking, nextCommand, openOverlay, props, run, shared, theme, watchFolder } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
 import { COLUMNS, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
-import { besideBoard, details } from "./details.js";
+import { details } from "./details.js";
 import { readKids } from "./kids.js";
 import { folderName, HARNESS, mark, segments } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
+import { Page } from "./page.js";
+import { panelShows } from "./panel.js";
 import { dir, makeFolder, readTickets } from "./store.js";
 import { agentOf, asksYou, lostAgent, Worker } from "./worker.js";
 
 const WIDE = 800; // px of panel the five columns need; narrower, they're under each other
 const ASK_MS = 10_000; // a press on a ticket's number older than this was for a board that never showed
 const KIDS_EVERY = 5000; // ms between looks at what the agents started
-const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 const kept = (key) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } };
 
 export default class Tickets extends View {
@@ -35,8 +36,8 @@ export default class Tickets extends View {
     this.kids = {}; // ticket -> its agent's sub-agents
     this.tickets = null; // not read yet
     this.error = null;
-    this.on = null; // the ticket ("T1") or its step ("T1.2") you're on
-    this.open = false; // its details show (details.js)
+    this.on = props()?.on ?? null; // the ticket ("T1") or its step ("T1.2") you're on
+    this.open = Boolean(this.on); // its page shows (details.js)
     this.back = null; // you're writing what should change: the ticket or step it's about
     this.words = TextareaState.new({ placeholder: "Say it in your own words", rows: 2 });
     this.words.on("change", (_e, cx) => cx.notify());
@@ -49,12 +50,13 @@ export default class Tickets extends View {
     this.folds = kept("folds");
     this.more = kept("more");
     this.width = 760;
+    this.page = new Page(() => ({ width: this.width, height: this.height ?? 800 }), () => this.handle.focus());
     cx.timer.every(30000, (cx) => { if (this.shown()) cx.notify(); }); // how long ago things were
     cx.timer.every(KIDS_EVERY, (cx) => { if (this.shown()) this.look(cx); });
     cx.spawn((cx) => this.follow(cx));
   }
 
-  shown() { if (this.full) return true; const root = layout(); return !find(root, "panel")?.hidden && find(root, "panel-body")?.active === "tickets"; }
+  shown() { return this.full || panelShows("tickets"); }
 
   // Reads the tickets whenever their folder changes. Watching starts before the read, so nothing falls between the two.
   async follow(cx) {
@@ -87,7 +89,7 @@ export default class Tickets extends View {
   create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 600 }, { width: 0.92, height: 0.9 }) }); }
 
   // The whole of Herdr's window, or back to the panel.
-  resize() { if (this.full) this.dialog.dismiss(); else openOverlay({ mod: "tickets", kind: "window", key: "tickets-full", props: { full: true }, ...fitWindow({ width: Infinity, height: Infinity }, { width: 0.97, height: 0.95 }) }); }
+  resize() { if (this.full) this.dialog.dismiss(); else openOverlay({ mod: "tickets", kind: "window", key: "tickets-full", props: { full: true, on: this.open ? this.on : null }, ...fitWindow({ width: Infinity, height: Infinity }, { width: 0.97, height: 0.95 }) }); }
 
   list() { return (this.tickets ?? []).filter((t) => (this.all || isOpen(t, Date.now())) && (!this.repo || t.repo === this.repo)); }
   keep() { localStorage.setItem("folds", JSON.stringify(this.folds)); localStorage.setItem("more", JSON.stringify(this.more)); }
@@ -120,6 +122,7 @@ export default class Tickets extends View {
     else if (k === "a") this.all = !this.all;
     else if (k === "c") this.foldAll();
     else if (k === "f") this.resize();
+    else if (k === "e" && this.open) this.page.fill();
     else if (k === "escape") { if (this.choosing) this.choosing = false; else if (this.open && this.on?.includes(".")) this.on = this.on.split(".")[0]; else if (this.open) this.open = false; else if (this.on) this.on = null; else if (this.full) this.dialog.dismiss(); else run("tabs-plus.back"); }
     else return;
     cx.stop_propagation();
@@ -155,8 +158,9 @@ export default class Tickets extends View {
     if (this.form) return this.form.render(theme());
     this.kb.tick(cx);
     this.takeOpen(cx);
-    const t = theme(), list = this.list(), more = this.details(t), beside = more && besideBoard(this.width), wide = this.width - (beside ? 400 : 0) >= WIDE, now = Date.now(), open = list.some((x) => !folded(x, this.folds));
-    const board = this.error ? this.quiet(t, "Couldn't read the tickets", this.error) : !this.tickets ? null : !list.length
+    const t = theme(), list = this.list(), more = this.details(t), beside = more && this.page.beside, wide = this.width - (more ? this.page.width : 0) >= WIDE, now = Date.now(), open = list.some((x) => !folded(x, this.folds));
+    const filled = more && this.page.all; // the page has the whole panel
+    const board = filled ? null : this.error ? this.quiet(t, "Couldn't read the tickets", this.error) : !this.tickets ? null : !list.length
       ? this.quiet(t, this.repo ? `No tickets in ${folderName(this.repo)}` : "No tickets yet", "Write what you want done. An agent writes a spec and a plan, and starts when you say so.") : wide ? this.wide(t, list, now) : this.narrow(t, list, now);
     return v_flex().id("tickets").track_focus(this.handle).size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
       .text_color(t.foreground).text_size(13).on_key_down((e, cx) => this.key(e, cx)).on_mouse_down("left", () => this.handle.focus())
@@ -164,7 +168,7 @@ export default class Tickets extends View {
       .child(this.header(t, list, open))
       .when(this.choosing, (el) => el.child(this.repos(t)))
       .child((beside ? h_flex().items_stretch() : v_flex()).flex_1().min_h(0)
-        .child(v_flex().flex_1().min_w(0).min_h(0).children(list.filter((x) => x.unreadable).map((x) => this.unread(t, x))).children([board].filter(Boolean)))
+        .when(!filled, (el) => el.child(v_flex().flex_1().min_w(0).min_h(0).children(list.filter((x) => x.unreadable).map((x) => this.unread(t, x))).children([board].filter(Boolean))))
         .when(Boolean(more), (el) => el.child(more)));
   }
 

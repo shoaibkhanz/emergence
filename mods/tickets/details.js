@@ -1,18 +1,18 @@
 // The open ticket or step: what was asked, its plan, what each check showed, what happened, and what you can decide.
-// Along the panel's bottom, or beside the board when the panel is very wide. Methods of Tickets (main.js installs them);
+// Where it is and how big: page.js. Methods of Tickets (main.js installs them);
 // the words are words.js'.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
-import { focused, layout, run, setShared, shared, spaces } from "herdr";
+import { focused, run, setShared, shared, spaces } from "herdr";
 import { SEVEN, many, stepSays, track } from "./board.js";
 import { folderName, HARNESS } from "./marks.js";
+import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
 import { agentOf, idleNow, startAgent } from "./worker.js";
 import { checkRow, decision, history, partGate, short, ticketGate, waitsFor } from "./words.js";
 
-const SIDE_FROM = 1140, SIDE_W = 400, SHARE = 0.5; // beside the board from this width, this wide; else this much of the height
+const READ_W = 820; // px a page's lines are at most, however wide it is
 const MONO = "Geist Mono";
-export const besideBoard = (width) => width >= SIDE_FROM;
 
 const section = (t, title, ...rows) => v_flex().gap(8).child(div().text_size(13).font_semibold().child(title)).children(rows.filter(Boolean));
 // Geist Mono draws "--" as one shape, a character too narrow, so the space before it is lost. A command is drawn a word at a
@@ -23,10 +23,6 @@ const command = (t, cmd) => h_flex().flex_wrap().max_w_full().px(6).py(2).rounde
 const code = (t, text) => div().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted).child(text);
 const fact = (t, name, value) => h_flex().gap(12).items_start().child(div().w(76).flex_none().text_color(t.muted).child(name))
   .child(v_flex().flex_1().min_w(0).gap(4).children([value].flat().map((line) => div().child(line))));
-
-const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
-// Shows a panel (tabs-plus's command opens it, or closes the one showing).
-const show = (id) => { const root = layout(); if (find(root, "panel")?.hidden || find(root, "panel-body")?.active !== id) run(`tabs-plus.${id}`); };
 
 export const details = {
   // The open one, or the one you're writing about: { t, p (null: the ticket itself) }, or null.
@@ -54,18 +50,18 @@ export const details = {
   details(t) {
     const now = this.opened();
     if (!now) return null;
-    const { t: x, p } = now, beside = besideBoard(this.width);
-    return v_flex().id("tk-details").flex_none().min_h(0).bg(t.surface).border_color(t.border)
-      .map((el) => (beside ? el.w(SIDE_W).h_full().border_l(1) : el.w_full().h(Math.round((this.height ?? 800) * SHARE)).border_t(1)))
+    const { t: x, p } = now, { all } = this.page;
+    return v_flex().id("tk-details").min_h(0).bg(t.surface).border_color(t.border)
       .child(h_flex().flex_none().px(16).pt(14).pb(8).gap(10).items_start()
         .when(Boolean(p), (el) => el.child(this.button(t, "tk-back", "", "mods/pr-review/chevron-left.svg", `Back to ${x.title}`, () => { this.on = x.id; this.back = null; })))
         .child(v_flex().flex_1().min_w(0).child(div().text_size(15).font_semibold().child(p?.name ?? x.title))
           .child(div().text_size(12).text_color(t.muted).child(p ? `Step ${p.n} of ${x.title}${p.by > 0 ? `. Found by step ${p.by} while it worked` : ""}` : `${x.id} in ${folderName(x.repo)}`)))
+        .child(this.button(t, "tk-fill", "", `mods/pr-review/chevrons-${all ? "right" : "left"}.svg`, all ? "Beside the board (E)" : "The whole panel (E)", () => this.page.fill()))
         .child(this.button(t, "tk-close", "", "mods/pr-review/x.svg", "Close (Esc)", () => { this.open = false; this.back = null; })))
       .when(!p && !x.merged && x.stopped == null, (el) => el.child(this.tools(t, x)))
       .when(!p, (el) => el.child(this.stages(t, x)))
-      .child(v_flex().id(`tk-read-${x.id}.${p?.n ?? ""}`).flex_1().min_h(0).px(16).pt(6).pb(20).gap(20).overflow_y_scrollbar().children((p ? this.partBody(t, x, p) : this.ticketBody(t, x)).filter(Boolean)))
-      .children([this.foot(t, x, p)].filter(Boolean));
+      .child(v_flex().id(`tk-read-${x.id}.${p?.n ?? ""}`).flex_1().min_h(0).px(16).pt(6).pb(20).overflow_y_scrollbar().child(v_flex().w_full().max_w(READ_W).gap(20).children((p ? this.partBody(t, x, p) : this.ticketBody(t, x)).filter(Boolean))))
+      .children([this.foot(t, x, p)].filter(Boolean)).map((el) => this.page.place(t, el));
   },
 
   // Its agent, and stopping it. A ticket that's stopped leaves its branch and its agent's terminal as they are.
@@ -84,7 +80,7 @@ export const details = {
   showGit(x, oid) {
     this.leave(() => {
       setShared(...(oid ? ["git.goto", { repo: x.place.path, machine: null, oid, at: Date.now() }] : ["git.tab", { tab: "changes", root: x.place.path, machine: null, at: Date.now() }]));
-      if (!oid || !shared("pr-review.window")) show("prs"); // an open Git window takes a commit itself
+      if (!oid || !shared("pr-review.window")) showPanel("prs"); // an open Git window takes a commit itself
     });
   },
   // The Agents map with its agent as the one you're on, so its sub-agents are in view.
@@ -93,7 +89,7 @@ export const details = {
       const there = spaces().find((s) => s.tabs.some((tab) => tab.id === pane.tab))?.id === focused()?.space;
       if (!there) setShared("panel.carry", { id: "graph", at: Date.now() }); // the panel comes along to its space (tabs-plus)
       run("agent.focus", { terminal: pane.terminal });
-      if (there) show("graph");
+      if (there) showPanel("graph");
     });
   },
 
@@ -106,12 +102,12 @@ export const details = {
   // The seven stages, each named.
   stages(t, x) {
     const { i } = track(x);
-    return h_flex().flex_none().px(16).pb(10).justify_between().children(SEVEN.map(([, label], k) => v_flex().gap(6)
+    return h_flex().flex_none().max_w(READ_W).px(16).pb(10).justify_between().children(SEVEN.map(([, label], k) => v_flex().gap(6)
       .child(div().h(6).w(k === i ? 14 : 6).rounded(3).map((el) => (k > i ? el.border_1().border_color(t.dim) : el.bg(k === i ? t.foreground : t.dim))))
       .child(div().text_size(12).text_color(k === i ? t.foreground : k > i ? t.dim : t.muted).child(label))));
   },
 
-  gate(t, [name, says]) { return div().text_color(t.muted).child(h_flex().flex_wrap().gap_x(6).child(div().font_semibold().text_color(t.foreground).child(`${name}.`)).child(says)); },
+  gate(t, [name, says]) { return v_flex().child(div().font_semibold().child(name)).child(div().text_color(t.muted).child(says)); },
 
   checks(t, x, of) {
     return of.want.map((c, i) => {

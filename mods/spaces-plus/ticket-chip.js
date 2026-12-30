@@ -2,17 +2,16 @@
 // Tickets worker keeps them (shared "tickets.on": { branch or worktree folder: id }); a ticket's branch holds its number,
 // so no two are the same. Source of truth: shared/; copies are made by scripts/sync-shared.sh and checked in CI. Don't edit a copy.
 import { div } from "gpui-kit";
-import { layout, run, setShared, shared } from "herdr";
+import { setShared, shared } from "herdr";
+import { showPanel } from "./panel.js";
 
 /** The ticket a branch or worktree on this computer is for ("T7"), or null. machine: where that is, null here. */
 export const ticketOn = (place, machine = null) => (machine || !place || shared("panels.off")?.tickets ? null : shared("tickets.on")?.[place] ?? null);
 
-const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 /** Shows that ticket's page in the Tickets panel, opening the panel when it isn't showing. */
 export function openTicket(id) {
   setShared("tickets.open", { id, at: Date.now() });
-  const root = layout();
-  if (find(root, "panel")?.hidden || find(root, "panel-body")?.active !== "tickets") run("tabs-plus.tickets");
+  showPanel("tickets");
 }
 
 /** The number itself, to put after the branch's name. z: how much the view is zoomed. */

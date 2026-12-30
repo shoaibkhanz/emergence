@@ -22,6 +22,7 @@ import { findFzf, buildIndex, searchOlder, findById } from "./older.js";
 import { READ, SAFE } from "./git-read.js";
 import { commitWebUrl } from "./web-url.js";
 import { DIR as drawingsDir, WANT, wantRecord } from "./handoff.js";
+import { find, showPanel } from "./panel.js";
 import { fitWindow } from "./window-fit.js";
 import { parseIndex, prepDrawings, matchDrawings, pngOf, pngSize, pictureFit, toRead, drawingOf, withFolder } from "./drawings.js";
 import { LIST, listed, eachAtMost } from "./drawing-files.js";
@@ -64,8 +65,6 @@ const copyOf = (r) => {
 const GO = { tab: "Go to agent", wt: "Open", commit: "Show in Git log", drawing: "Open drawing", new: "Start worktree", more: "Show them" };
 const goLabel = (r) => (r.kind === "space" ? (r.tab ? goLabel(r.tab) : "Go to space") : r.kind === "tab" && !r.who ? "Go to session" : GO[r.kind]);
 
-const find = (node, id) => (node?.id === id ? node : node?.children?.map((c) => find(c, id)).find(Boolean) ?? null);
-const panelShows = (block) => { const p = find(layout(), "panel"); return !!p && !p.hidden && find(p, "panel-body")?.active === block; };
 // A subject as runs of [text, lit], lit: the letters c: matched (commits.js matchCommits).
 function runsOf(full, fullLit) {
   const { text: subject, lit } = windowed(full, fullLit), on = new Set(lit), runs = [];
@@ -469,7 +468,7 @@ export default class Jump extends View {
       setShared("git.goto", { repo: r.top, machine: r.machine, oid: r.oid, at: Date.now(), ...(r.older ? { start: true } : {}) }); // older: the log starts at it
       // An open Git window takes git.goto itself: opening one again would replace it, and what's being written in it.
       if (window || !find(layout(), "prs")) { if (!shared("pr-review.window")) run("mod.open", { name: "pr-review" }); }
-      else if (!panelShows("prs")) run("tabs-plus.prs");
+      else showPanel("prs");
       return;
     }
     if (r.kind === "tab" || r.tab) run("tab.select", { id: (r.tab ?? r).tb.id });

@@ -19,21 +19,12 @@ import { header } from "./header.js";
 import * as map from "./map.js";
 import * as said from "./facts.js";
 import * as dock from "./dock.js";
+import { find, panelShows, showPanel } from "./panel.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const GIT_TTL = 30000, PR_TTL = 60000, SUB_FAST = 5000;
 const { key } = said;
 const noTerminal = (d) => !!d.group || !!d.ended || Array.isArray(d.agents); // a row that folds others, an ended agent, a worktree: Enter / a click folds it
-
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-const panelShows = (block) => { const p = find(layout(), "panel"); return !!p && !p.hidden && find(p, "panel-body")?.active === block; };
 
 // A folder gone from disk (a worktree deleted outside the sidebar, its terminal still there): GONE, so it draws no card.
 async function facts(on, cwd) {
@@ -274,7 +265,7 @@ export default class AgentGraph extends View {
   openPr(w) {
     setShared("pr-review.open", { repo: w.top, machine: w.machine, number: w.pr.number, at: Date.now() });
     if (!find(layout(), "prs")) run("mod.open", { name: "pr-review" }); // it re-opens itself centred, replacing any open one
-    else if (!panelShows("prs")) run("tabs-plus.prs");
+    else showPanel("prs");
     this.dismiss();
   }
 
