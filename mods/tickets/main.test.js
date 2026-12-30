@@ -338,3 +338,10 @@ test("New ticket makes one that reviews, and asks nothing about a branch", async
   stand.herdr.props = () => ({}); const view = await board(), form = view.form; view.render(cx); form.text.set_value("Is the cart safe?"); draw(view);
   const kinds = stand.said; expect(kinds).toContain("Build something"); expect(kinds).toContain("Done when");
 });
+test("an agent's questions are answered on its ticket, by pressing one or in your words, and stay there after", async () => {
+  const asked = [T1[0], { type: "asked", questions: [{ ask: "Which clients?", options: ["All", "Free ones"] }, { ask: "How many a minute?" }] }]; files = { T1: asked };
+  const view = await board(); view.pick("T1", cx); let said = draw(view); for (const w of ["Questions for you", "2 questions", "1. Which clients?", "Free ones", "Something else…", "Write your answer…", "2 questions to answer. The first answer is the one it would pick."]) expect(said).toContain(w);
+  stand.clicks["tk-its"]({}, cx); expect(view.picksOf(view.tickets[0]).words).toEqual({ 0: "All" }); stand.clicks["tk-a-0-1"]({}, cx); expect(draw(view).join(" ")).toContain("1 question to answer."); stand.clicks["tk-a-1-own"]({}, cx); view.note.set_value("60\nper key"); draw(view); view.keepWords(); draw(view);
+  stand.clicks["tk-answer"]({}, cx); await settle(); expect(files.T1.at(-1)).toMatchObject({ type: "answered", answers: ["Free ones", "60\nper key"] });
+  files = { ...files }; const seen = await board(); seen.pick("T1", cx); said = draw(seen); for (const w of ["Which clients?", "Free ones", "per key"]) expect(said).toContain(w); expect(said).not.toContain("Send the answers");
+});

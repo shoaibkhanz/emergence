@@ -63,7 +63,7 @@ async function gitFolders(repo, path) {
 // What an agent was told last, kept beside the tickets so a restart of Herdr doesn't say it twice. Of two windows that
 // want to say the same thing, only the one whose write goes through does. It starts with how much had happened, as the same
 // words can be news again: it handed in other work it found, and goes on with its step.
-const HEARD = ["opened", "spec", "plan", "added", "handin"];
+const HEARD = ["opened", "spec", "plan", "added", "handin", "answered"];
 const saying = (t, text, more = 0) => `${t.events.filter((e) => HEARD.includes(e.type)).length + more}\n${text}`;
 const toldPath = (t) => `${appHome()}/data/tickets/${t.id}.told`;
 const told = async (t) => readTextFile(toldPath(t));
@@ -106,15 +106,15 @@ async function changed(path, from, to) {
 }
 
 // What was really committed since the ticket's last commit, for the step the agent says is built.
-async function committed(t, n, said) {
+async function committed(t, { built: n, said, skills }) {
   const { path, branch, base } = t.place, now = parseStatus(await git(path, STATUS));
   const left = now.changed + now.fresh + now.conflicts, was = t.head ?? base;
   if (now.branch !== branch) throw new Error(`This folder has to be on the branch ${branch}.`);
   if (left) throw new Error(`${left} file${left === 1 ? " isn't" : "s aren't"} committed. Commit what belongs to this step and undo the rest.`);
-  if (now.oid === was) return { type: "handin", n, head: t.parts[n - 1]?.head ? now.oid : null, out: said };
+  if (now.oid === was) return { type: "handin", n, head: t.parts[n - 1]?.head ? now.oid : null, out: said, ...(skills && { skills }) };
   if (!await holds(path, was, now.oid)) throw new Error(`Commit ${was.slice(0, 7)} isn't in the branch any more. Put it back, and commit on top of it.`);
   const files = await changed(path, was, now.oid);
-  return { type: "handin", n, head: now.oid, out: said, diff: [files.reduce((s, f) => s + f[0], 0), files.reduce((s, f) => s + f[1], 0), files.length], paths: files.map((f) => f[2]), risk: riskOf(files) };
+  return { type: "handin", n, head: now.oid, out: said, ...(skills && { skills }), diff: [files.reduce((s, f) => s + f[0], 0), files.reduce((s, f) => s + f[1], 0), files.length], paths: files.map((f) => f[2]), risk: riskOf(files) };
 }
 
 // The note's text; null: there's none; false: there is, but it can't be read (over 1 MB).
@@ -128,7 +128,7 @@ async function take(t) {
   let next = t;
   try {
     if (note.why) throw new Error(note.why);
-    for (const e of note.events ?? [await committed(t, note.built, note.said)]) next = await addEvent(t.id, e);
+    for (const e of note.events ?? [await committed(t, note)]) next = await addEvent(t.id, e);
     return { t: next, why: null };
   } catch (e) { return { t: next, why: e.message }; }
 }

@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { parseFrontMatter, mergeSkills, rankSkills, sortFiles, parseListing, resolveLink, pickPlugins, fileKind, groupSkills, byWho } from "./lib.js";
+import { mergeSkills, parseFrontMatter, pickPlugins } from "./skill-text.js";
+import { rankSkills, sortFiles, parseListing, resolveLink, fileKind, groupSkills, byWho } from "./lib.js";
 
 test("plugins: the user install wins, missing folders are skipped", () => {
   const installed = {

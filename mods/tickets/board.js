@@ -55,12 +55,12 @@ export function redOf(t, now) {
   const mine = t.parts.filter((p) => p.stage === "approve"), asking = t.parts.filter((p) => asks(t, p));
   const whole = t.stage === "approve" ? [t] : [], bad = [...whole, ...mine].filter(failures), rest = [...[...whole, ...mine].filter((x) => !failures(x)), ...asking];
   const since = (xs) => ago(Math.min(...xs.map((x) => x.since)), now);
-  return [t.hold != null && `Plan ready ${ago(t.hold, now)}`, bad.length && `${many(bad.reduce((n, x) => n + failures(x), 0), "check")} failed ${since(bad)}`,
+  return [t.asking && `${many(t.asking.questions.length, "question")} for you ${ago(t.asking.at, now)}`, t.hold != null && `Plan ready ${ago(t.hold, now)}`, bad.length && `${many(bad.reduce((n, x) => n + failures(x), 0), "check")} failed ${since(bad)}`,
     rest.length && `Needs you ${since(rest)}`].filter(Boolean);
 }
 /** How many things on a ticket stand still until you do something. */
 export const yours = (t) => (t.unreadable || isOver(t) ? 0
-  : Number(t.hold != null || t.stage === "approve") + t.parts.filter((p) => p.stage === "approve" || asks(t, p)).length);
+  : Number(t.hold != null || t.asking != null || t.stage === "approve") + t.parts.filter((p) => p.stage === "approve" || asks(t, p)).length);
 
 /** Where a ticket is in its stages: { i, name }; i past the last once it's merged or finished. */
 export const track = (t) => (t.merged || t.ended ? { i: stagesOf(t).length, name: t.merged ? "Merged" : "Done" } : { i: stagesOf(t).findIndex(([s]) => s === t.stage), name: t.stage === "verify" && !isReview(t) ? verifying(t) : `${NAME[t.stage]}${t.stage === "build" ? roundOf(t) : ""}` });
@@ -84,6 +84,7 @@ export function cardSays(t) {
   if (t.stopped != null) return "Stopped";
   if (t.merged) return "Merged";
   if (isReview(t)) return reviewSays(t);
+  if (t.asking) return null;
   if (t.stage === "merge") return "Approved, not merged";
   if (t.stage === "verify") return verifying(t);
   return t.stage === "build" ? `${t.parts.filter((p) => p.stage === "done").length} of ${t.parts.length} done` : null;

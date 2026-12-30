@@ -1,6 +1,6 @@
 // A ticket's rules: its stage follows from what happened, and what can't have happened is refused.
 import { expect, test } from "bun:test";
-import { agentFor, refuses, replay, toTry } from "./lib.js";
+import { after, agentFor, refuses, replay, toTry } from "./lib.js";
 
 const T = "bun test", APP = "sh tests/app.sh";
 const start = { type: "created", id: "T1", title: "Rate limits", repo: "/w/api", asked: "Add rate limits.", h: "codex", rev: "claude" };
@@ -241,4 +241,12 @@ test("the model and effort picked for each part are kept, and nothing but a plai
   expect(agentFor(go(), "build")).toEqual({ h: "codex", model: null, effort: null }); // a ticket from before
   for (const bad of ["--yolo", "a b", "a\nb", "", 3, "$(x)"]) expect(refuses(null, { ...start, how: { build: { model: bad } } })).toBeTruthy();
   expect(refuses(null, { ...start, how: { other: {} } })).toBeTruthy();
+});
+test("an agent's questions wait for you, one answer each, and what it hands in meanwhile is refused", () => {
+  const born = { type: "created", id: "T1", title: "x", repo: "/r", asked: "x", h: "pi", rev: "omp", skills: [{ name: "tdd", path: "/s/tdd" }] }, asked = { type: "asked", questions: [{ ask: "Which one?", options: ["A", "B"] }, { ask: "How many?" }] };
+  const t = replay([{ ...born, at: 1 }, { ...asked, at: 2 }]); expect([t.asking.questions.length, t.stage, t.odd]).toEqual([2, "spec", []]);
+  for (const e of [asked, { type: "spec", what: "w" }, { type: "answered", of: 2, answers: ["A"] }, { type: "answered", of: 2, answers: ["A", " "] }, { type: "answered", of: 1, answers: ["A", "2"] }]) expect(refuses(t, e)).not.toBe(null);
+  const on = after(t, { type: "answered", of: 2, answers: ["A", "2"], at: 3 }); expect([on.asking, on.talk]).toEqual([null, [{ n: null, ask: "Which one?", answer: "A" }, { n: null, ask: "How many?", answer: "2" }]]);
+  const spec = after(on, { type: "spec", what: "w", skills: [{ name: "tdd", used: "Tests first" }], at: 4 }); expect(spec.used).toEqual({ tdd: "Tests first" });
+  expect(refuses(spec, { ...asked, questions: Array(7).fill({ ask: "x" }) })).toContain("1 to 6"); expect(refuses(on, { type: "spec", what: "w", skills: "tdd" })).toContain("skills"); expect(refuses(null, { ...born, skills: [{ name: "x", path: "../y" }] })).not.toBe(null);
 });

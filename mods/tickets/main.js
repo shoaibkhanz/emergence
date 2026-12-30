@@ -8,6 +8,7 @@ import { checking, nextCommand, openOverlay, props, run, shared, theme, watchFol
 import { holdKeyboard } from "./dialog.js";
 import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
+import { askView } from "./ask-view.js";
 import { approvedFoot } from "./approved.js";
 import { COLUMNS, NAME, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
 import { comments } from "./comments.js";
@@ -18,6 +19,7 @@ import { menu } from "./menu.js";
 import { nameOf } from "./programs.js";
 import { folderName, mark, segments, stageInk } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
+import { ownWords } from "./own-words.js";
 import { Page } from "./page.js";
 import { panelShows } from "./panel.js";
 import { reviewView } from "./review-view.js";
@@ -53,7 +55,7 @@ export default class Tickets extends View {
     this.noting = null; // the line of a plan you're commenting on: { id, plan, line } (comments.js)
     this.note = TextareaState.new({ placeholder: "What should change here", rows: 2 });
     this.note.on("change", (_e, cx) => cx.notify());
-    this.rewording = null; // the finding you're putting in your own words: { id, n } (review-view.js)
+    this.writing = null; // what you're putting in your own words (own-words.js)
     this.picks = kept("picks");
     this.trouble = null; // why the last decision wasn't kept
     this.deciding = false;
@@ -102,7 +104,7 @@ export default class Tickets extends View {
     });
   }
 
-  create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 720 }, { width: 0.92, height: 0.9 }) }); }
+  create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 800 }, { width: 0.92, height: 0.9 }) }); }
 
   // The whole of Herdr's window, or back to the panel.
   resize() { this.keepNote(); if (this.full) this.dialog.dismiss(); else openOverlay({ mod: "tickets", kind: "window", key: "tickets-full", props: { full: true, on: this.open ? this.on : null }, ...fitWindow({ width: Infinity, height: Infinity }, { width: 0.97, height: 0.95 }) }); }
@@ -125,8 +127,8 @@ export default class Tickets extends View {
       cx.stop_propagation();
       return cx.notify();
     }
-    if (this.writingNote() || this.rewording) {
-      if (k === "escape") { this.rewording = null; this.stopNote(); } else if (k === "cmd-enter") { if (this.rewording) this.keepWords(); else { this.keepNote(); this.handle.focus(); } } else return;
+    if (this.writingNote() || this.writing) {
+      if (k === "escape") { if (this.writing) this.stopWords(); else this.stopNote(); } else if (k === "cmd-enter") { if (this.writing) this.keepWords(); else { this.keepNote(); this.handle.focus(); } } else return;
       cx.stop_propagation();
       return cx.notify();
     }
@@ -152,7 +154,7 @@ export default class Tickets extends View {
 
   // A press on a ticket or a card opens it; again, closes it.
   pick(key, cx) {
-    this.open = !(this.open && this.on === key); this.on = key; this.back = null; this.trouble = null; this.merging = null; this.rewording = null;
+    this.open = !(this.open && this.on === key); this.on = key; this.back = null; this.trouble = null; this.merging = null; this.writing = null;
     this.look(cx);
     cx.timer.after(50, (cx) => { this.reveal(); cx.notify(); }); // once the details have taken their room
   }
@@ -248,7 +250,7 @@ export default class Tickets extends View {
 
   // Before there's a plan: what its agent is doing.
   soFar(x) {
-    if (x.started || x.hold != null || x.stopped != null || lostAgent(x) || asksYou(x)) return null;
+    if (x.started || x.hold != null || x.asking || x.stopped != null || lostAgent(x) || asksYou(x)) return null;
     return agentOf(x) ? "Reading the code, to write a plan" : x.place ? "Its agent is starting" : "No agent has started";
   }
 
@@ -279,4 +281,4 @@ export default class Tickets extends View {
 
   async close() { this.form?.closed(); this.dialog?.closed(); }
 }
-Object.assign(Tickets.prototype, details, comments, approvedFoot, reviewView);
+Object.assign(Tickets.prototype, details, comments, approvedFoot, ownWords, askView, reviewView);

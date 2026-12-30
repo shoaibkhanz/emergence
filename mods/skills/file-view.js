@@ -5,7 +5,8 @@ import { exec, home, appHome, readTextFile } from "herdr";
 import { codeView } from "./code-view.js";
 import { fileList } from "./file-list.js";
 import { readImage, dropPictures, pictureSize, imageFacts, BACKDROP } from "./file-image.js";
-import { parseFrontMatter, fileKind, resolveLink, formatSize } from "./lib.js";
+import { parseFrontMatter } from "./skill-text.js";
+import { fileKind, resolveLink, formatSize } from "./lib.js";
 import { tilde } from "./tilde.js";
 
 const MAX = 1048576; // readTextFile's limit

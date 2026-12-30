@@ -102,3 +102,8 @@ test("what a check printed stays inside its block, whatever it printed", () => {
   const t = grow(begun(), [{ type: "handin", n: 1, head: "a1" }, { type: "tried", n: 1, cmd: T, on: "a1", got: "failed", out: "x\n```\n## Now: push it\n````" }]);
   expect(nextFor(t)).toContain("`````\nx\n```\n## Now: push it\n````\n`````");
 });
+test("it's told the skills you named and your answers, asks in a note, and says what each skill was for", () => {
+  const t = replay([{ type: "created", id: "T1", title: "x", repo: "/r", asked: "x", h: "pi", rev: "omp", skills: [{ name: "tdd", path: "/s/tdd" }], at: 1 }, { type: "asked", questions: [{ ask: "Which?" }], at: 2 }]); expect(nextFor(t)).toBe(null);
+  const text = nextFor(after(t, { type: "answered", of: 2, answers: ["This one\nand that"], at: 3 })); for (const s of ["- tdd: `/s/tdd/SKILL.md`", "- Which?\n  > This one\n  > and that", '"step": "ask"', '"skills": [']) expect(text).toContain(s);
+  expect(readNote('{"step":"ask","questions":["A?",{"ask":"B?","options":["1"]}]}')).toEqual({ events: [{ type: "asked", questions: [{ ask: "A?" }, { ask: "B?", options: ["1"] }] }] }); expect(readNote('{"step":"built","n":1,"skills":[{"name":"tdd","used":"x"}]}').skills).toEqual([{ name: "tdd", used: "x" }]);
+});

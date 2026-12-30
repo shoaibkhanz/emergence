@@ -5,70 +5,24 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
 import { fileTree, fileOrder, listShown, showFiles, LIST as FILE_LIST } from "./file-list.js";
 import { imageFacts } from "./file-image.js";
-import { exec, home, focused, spaces, theme, props, layout, run, openOverlay, closeOverlay, readTextFile, nextCommand, shared, setShared } from "herdr";
+import { exec, home, focused, spaces, theme, props, layout, run, openOverlay, closeOverlay, nextCommand, shared, setShared } from "herdr";
 import { holder } from "./keyboard.js";
-import { parseFrontMatter, mergeSkills, pickPlugins, rankSkills, groupSkills, byWho, fileKind, parseListing, formatSize } from "./lib.js";
+import { ORDER, scan, scanPlugins } from "./skill-scan.js";
+import { rankSkills, groupSkills, byWho, fileKind, parseListing, formatSize } from "./lib.js";
 import { windowSize, centerAt, zoom } from "./window-fit.js";
 import { tilde } from "./tilde.js";
 import { FileView, quiet } from "./file-view.js";
 
-const ORDER = ["Agents", "Claude", "OpenCode", "Codex", "Project"];
 const icon = (name) => svg(`mods/skills/${name}.svg`);
 const stop = (_e, cx) => cx.stop_propagation();
 const WHO = [["all", "All"], ["claude", "Claude Code"], ["others", "Codex and others"]];
 
-// One line per SKILL.md found under each source: label, folder as found, real folder.
-const SCAN = 'while [ $# -gt 1 ]; do l=$1; s=$2; shift 2; find -L "$s" -maxdepth 4 -name SKILL.md -type f 2>/dev/null | while IFS= read -r f; do d=${f%/SKILL.md}; printf "%s\\t%s\\t%s\\n" "$l" "$d" "$(cd -P "$d" 2>/dev/null && pwd -P)"; done; done';
 // ponytail: first 500 files of a skill, hidden files and node_modules skipped.
 const LIST = 'cd "$1" && find -L . -type f ! -path "*/.*" ! -path "*/node_modules/*" 2>/dev/null | head -500 | tr "\\n" "\\0" | xargs -0 wc -c';
-const EXISTS = 'for d in "$@"; do [ -d "$d" ] && printf "%s\\n" "$d"; done';
 
 // Shared by every copy and kept after the palette closes, so reopening is instant (⌘R rescans).
 let cache = null;
 const listings = new Map();
-
-const rows = (stdout) => stdout.split("\n").filter(Boolean).map((l) => { const [source, dir, real] = l.split("\t"); return { source, dir, real }; });
-
-// SKILL.md front matter names and describes each skill; its body is the preview.
-async function describe(skills) {
-  await Promise.all(skills.map(async (s) => {
-    let text = null;
-    try { text = await readTextFile(`${s.real}/SKILL.md`); } catch {}
-    const { meta, body } = parseFrontMatter(text ?? "");
-    s.name = meta.name || s.real.split("/").pop();
-    s.description = meta.description ?? "";
-    s.body = text === null ? null : body;
-  }));
-  return skills;
-}
-
-async function scan(repo) {
-  const h = home();
-  const src = [["Agents", `${h}/.agents/skills`], ["Claude", `${h}/.claude/skills`], ["OpenCode", `${h}/.config/opencode/skills`], ["Codex", `${h}/.codex/skills`]];
-  if (repo && repo !== h) src.push(["Project", `${repo}/.agents/skills`], ["Project", `${repo}/.claude/skills`]);
-  const r = await exec("sh", ["-c", SCAN, "skills", ...src.flat()], { timeout: 20000 });
-  return describe(mergeSkills(rows(r.stdout), ORDER));
-}
-
-// Installed Claude Code plugins, each with the skills it ships (many add only hooks, MCP or language servers).
-async function scanPlugins() {
-  let installed;
-  try { installed = JSON.parse(await readTextFile(`${home()}/.claude/plugins/installed_plugins.json`)).plugins; } catch { return []; }
-  const paths = Object.values(installed ?? {}).flat().map((e) => e?.installPath).filter(Boolean);
-  const found = new Set((await exec("sh", ["-c", EXISTS, "skills", ...paths])).stdout.split("\n"));
-  const plugins = pickPlugins(installed, (p) => found.has(p));
-  const r = await exec("sh", ["-c", SCAN, "skills", ...plugins.flatMap((p) => [p.id, `${p.real}/skills`])], { timeout: 20000 });
-  const skills = await describe(mergeSkills(rows(r.stdout), plugins.map((p) => p.id)));
-  await Promise.all(plugins.map(async (p) => {
-    let meta = {};
-    try { meta = JSON.parse(await readTextFile(`${p.real}/.claude-plugin/plugin.json`)) ?? {}; } catch {} // a missing file reads as null
-    p.description = meta.description ?? "";
-    p.version = meta.version || p.version;
-    p.sources = [p.marketplace].filter(Boolean); // the skill window's chips when it opens the plugin's own folder
-    p.skills = skills.filter((s) => s.sources[0] === p.id).map((s) => ({ ...s, sources: [p.name] }));
-  }));
-  return plugins;
-}
 
 // Resolved listings only: a window never awaits work the (closing) palette started; a window refetches its own.
 async function listing(dir) {

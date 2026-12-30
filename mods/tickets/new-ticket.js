@@ -9,6 +9,7 @@ import { linkIn, linksIn, onlyLink, titleOf } from "./link.js";
 import { segments } from "./marks.js";
 import { HARNESS, nameOf } from "./programs.js";
 import { menu } from "./menu.js";
+import { SkillPick } from "./skill-pick.js";
 import { Who } from "./who.js";
 import { createTicket } from "./store.js";
 import { startAgent } from "./worker.js";
@@ -43,7 +44,7 @@ async function badBranch(repo, name) {
 }
 
 const nobody = { h: null, model: null, effort: null };
-let draft = { kind: "build", text: "", done: "", not: "", branch: "", build: nobody, review: nobody }; // what you typed is still there if the window closes by mistake
+let draft = { kind: "build", text: "", done: "", not: "", branch: "", skills: [], build: nobody, review: nobody }; // what you typed is still there if the window closes by mistake
 
 const REVIEW_HINT = "A link to a pull request, or what to look at and what for. Add what it was meant to do, such as the text of its Jira or Linear ticket.";
 const picked = ({ model, effort }) => ({ model, effort });
@@ -67,6 +68,7 @@ export class NewTicket {
     for (const box of [this.text, this.done, this.not, this.branch]) box.on("submit", (e, cx) => { if (e.secondary) this.create(cx); });
     this.build = new Who({ id: "nt-h", get: () => draft.build, set: (build) => { draft = { ...draft, build, review: draft.review.h === build.h ? this.other(build.h) : draft.review }; } });
     this.review = new Who({ id: "nt-rev", get: () => draft.review, set: (review) => { draft = { ...draft, review }; } });
+    this.skills = new SkillPick({ get: () => draft.skills, set: (skills) => { draft = { ...draft, skills }; }, text: () => this.text.value() });
     this.dialog = holdKeyboard(cx, () => this.text.focus());
     cx.spawn(async (cx) => {
       this.places = await places();
@@ -74,6 +76,7 @@ export class NewTicket {
       this.place = (here?.ticket && this.places.findLast((p) => p.repo === here.repo && !p.ticket)) || here || null; // from another ticket's branch only if you say so
       const far = (p) => (p === this.place ? 0 : p.ticket ? 3 : p.repo === this.place.repo ? 1 : 2);
       this.places = this.places.toSorted((a, b) => far(a) - far(b)); // the chosen one at the top, other tickets' last
+      this.skills.look(this.place?.repo ?? null, cx);
       cx.notify();
     });
     cx.spawn(async (cx) => {
@@ -98,7 +101,7 @@ export class NewTicket {
       try {
         const bad = branch && await badBranch(repo, branch);
         if (bad) { this.saving = false; this.error = bad; return cx.notify(); }
-        const t = await createTicket({ title: titleOf(text), repo, from, branch, asked: [text, done && `Done when: ${done}`, not && `Leave alone: ${not}`].filter(Boolean).join("\n\n"), h: draft.build.h, rev: draft.review.h, how: { build: picked(draft.build), review: picked(draft.review) }, named: !onlyLink(text) });
+        const t = await createTicket({ title: titleOf(text), skills: this.skills.chosen(), repo, from, branch, asked: [text, done && `Done when: ${done}`, not && `Leave alone: ${not}`].filter(Boolean).join("\n\n"), h: draft.build.h, rev: draft.review.h, how: { build: picked(draft.build), review: picked(draft.review) }, named: !onlyLink(text) });
         this.cleared();
         await startAgent(t).catch((e) => notify({ title: `${t.id} is saved, but its agent couldn't start`, body: e.message })); // its Start button is on the board
         this.dialog.dismiss();
@@ -107,7 +110,7 @@ export class NewTicket {
   }
 
   // The next one starts empty, with the same agents and their defaults.
-  cleared() { draft = { ...draft, text: "", done: "", not: "", branch: "", build: { ...nobody, h: draft.build.h }, review: { ...nobody, h: draft.review.h } }; }
+  cleared() { draft = { ...draft, text: "", done: "", not: "", branch: "", skills: [], build: { ...nobody, h: draft.build.h }, review: { ...nobody, h: draft.review.h } }; }
 
   pull() { return linksIn(this.text.value()).find(pullIn) ?? null; }
   // One that reviews has no branch and no terminal: the worker has it read.
@@ -127,8 +130,8 @@ export class NewTicket {
 
   // Closes an open menu; true when there was one.
   shut() {
-    const was = this.choosing || this.build.open || this.review.open;
-    this.choosing = false; this.build.open = null; this.review.open = null;
+    const was = this.choosing || this.skills.open || this.build.open || this.review.open;
+    this.choosing = false; this.skills.open = false; this.build.open = null; this.review.open = null;
     return Boolean(was);
   }
 
@@ -148,10 +151,11 @@ export class NewTicket {
         .children((review ? [] : [["Done when", this.done, "nt-done"], ["Leave alone", this.not, "nt-not"], ["New branch", this.branch, "nt-branch"]]).map(([label, box, id]) => boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().w(72).flex_none().text_color(t.muted).child(label)).child(Input.new(box).id(id).flex_1().text_size(13))))
         .child(row(review ? "Where" : "Starts from", here ? (!review ? "The new branch is made from this one" : pull ? "The repository the pull request is in" : "What this branch changed. On the main one, the code as it is") : this.places ? "Open a repository in Herdr first" : "Looking at what's open…",
           here ? menu(t, { id: "nt-place", tip: "Start from another branch", label: `${here.name}, ${here.branch}`, boxed: true, anchor: "top_right", open: this.choosing, onOpen: (on) => { this.choosing = on; },
-            choices: this.places.map((p) => [p.branch, p.name]), chosen: this.places.indexOf(here), pick: (i) => { this.place = this.places[i]; } }) : div()))
+            choices: this.places.map((p) => [p.branch, p.name]), chosen: this.places.indexOf(here), pick: (i, cx) => { this.place = this.places[i]; this.skills.look(this.place.repo, cx); } }) : div()))
+        .when(!review, (el) => el.child(row("Skills", "It reads these first. Or write /name above", this.skills.render(t))))
         .child(row(review ? "Read by" : "Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : review ? "It reads the change and the code around it, and can't edit anything" : "It starts now, in a terminal you can watch, and shows you a plan first", agents(this.build)))
         .child(row(review ? "Second look by" : "Reviewed by", draft.build.h && draft.build.h === draft.review.h ? "It only reads. The same kind of agent may miss the same things" : review ? "It tries to prove each finding wrong before you see it" : "Never the agent that builds it. It only reads", agents(this.review)))
-        .child(row(review ? "You're asked once" : "You're asked twice", review ? "To choose what to send. Nothing is posted before that" : "To start its plan, and to approve the finished ticket. In between, only for a new command or something risky", null)))
+        .child(row(review ? "You're asked once" : "You're asked twice", review ? "To choose what to send. Nothing is posted before that" : "To start its plan, and to approve the finished ticket. In between, only if it has a question, or for a new command or something risky", null)))
       .when(Boolean(this.error), (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child(this.error)))
       .child(h_flex().h(DIALOG.button).flex_none().gap(8).items_center().justify_end()
         .child(dialogButton(t, "nt-cancel", "Cancel", false, false, () => this.dialog.dismiss()))

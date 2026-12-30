@@ -36,19 +36,7 @@ export const reviewView = {
     return true;
   },
 
-  // Which findings go, and in what words: yours until you decide.
-  picksOf(x) { return this.picks[`${x.id} ${x.head}`] ?? { off: [], words: {} }; },
-  setPicks(x, f) { this.picks = { ...this.picks, [`${x.id} ${x.head}`]: { ...this.picksOf(x), ...f(this.picksOf(x)) } }; localStorage.setItem("picks", JSON.stringify(this.picks)); },
   chosen(x) { const { off, words } = this.picksOf(x); return standingFinds(x).filter((f) => !off.includes(f.n)).map((f) => ({ what: words[f.n] ?? f.what, at: f.at, tag: f.tag })); },
-  // Writing in your own words: about finding n of x until it's kept or dropped.
-  reword(x, f) { this.rewording = { id: x.id, n: f.n }; this.note.set_value(this.picksOf(x).words[f.n] ?? f.what); this.note.focus(); },
-  keepWords() {
-    const x = this.rewording && this.tickets?.find((t) => t.id === this.rewording.id), text = this.note.value().trim(), n = this.rewording?.n;
-    if (x && text) this.setPicks(x, ({ words }) => ({ words: { ...words, [n]: text } }));
-    this.rewording = null;
-    this.handle.focus();
-  },
-
   snippet(t, at) {
     const lines = this.codes?.at[at] ?? [], path = PLACE.exec(at ?? "")?.[1] ?? "", here = Number(PLACE.exec(at ?? "")?.[2]), ink = inks(t);
     const parts = (text) => { let i = 0; const out = []; for (const p of codeParts(text, path)) { if (p.start > i) out.push([text.slice(i, p.start), null]); out.push([text.slice(p.start, p.end), ink[p.kind]]); i = p.end; } return [...out, [text.slice(i), null]].flatMap(([s, color]) => s.split(APART).map((x) => [x, color])).filter(([s]) => s); };
@@ -58,13 +46,13 @@ export const reviewView = {
   },
 
   finding(t, x, f) {
-    const mine = x.stage === "approve" && !isOver(x) && f.how !== "no", { off, words } = this.picksOf(x), on = !off.includes(f.n), edit = mine && this.rewording?.id === x.id && this.rewording.n === f.n;
+    const mine = x.stage === "approve" && !isOver(x) && f.how !== "no", { off, words } = this.picksOf(x), on = !off.includes(f.n), edit = mine && this.isWriting(x, f.n);
     const tone = { Major: t.blocked, Minor: t.accent }[f.tag] ?? t.muted, small = () => div().text_size(12).text_color(t.muted), by = nameOf(x.rev);
     const box = mine && h_flex().id(`tk-pick-${f.n}`).size(16).mt(2).flex_none().items_center().justify_center().rounded(4).border_1().cursor_pointer().role("check_box").accessibility_label(on ? "Leave this one out" : "Include this one")
       .map((el) => (on ? el.bg(t.accent).border_color(t.accent) : el.border_color(t.dim))).on_click((_e, cx) => { this.setPicks(x, () => ({ off: on ? [...off, f.n] : off.filter((n) => n !== f.n) })); cx.notify(); }).when(on, (el) => el.child(svg("mods/pr-review/check.svg").size(11).text_color(t.background)));
     const says = v_flex().flex_1().min_w(0).gap(6).when(mine && !on, (el) => el.opacity(0.55))
-      .child(edit ? v_flex().gap(8).child(this.textBox(t, "tk-reword", this.note)).child(h_flex().gap(8).child(this.press(t, "tk-reword-keep", "Save ⌘↵", true, () => this.keepWords())).child(this.press(t, "tk-reword-stop", "Cancel", false, () => { this.rewording = null; this.handle.focus(); })))
-        : h_flex().gap(8).items_start().child(div().flex_1().min_w(0).child(words[f.n] ?? f.what)).when(mine, (el) => el.child(this.button(t, `tk-words-${f.n}`, "Reword", "mods/pr-review/message.svg", "Say it in your own words", () => this.reword(x, f)))))
+      .child(edit ? this.wordsBox(t)
+        : h_flex().gap(8).items_start().child(div().flex_1().min_w(0).child(words[f.n] ?? f.what)).when(mine, (el) => el.child(this.button(t, `tk-words-${f.n}`, "Reword", "mods/pr-review/message.svg", "Say it in your own words", () => this.write(x, f.n, f.what)))))
       .child(h_flex().gap(8).items_center().flex_wrap().child(div().text_size(12).font_medium().text_color(tone).child(f.tag)).when(Boolean(f.at), (el) => el.child(code(t, f.at)))).children([this.snippet(t, f.at)].filter(Boolean))
       .child(small().child(f.how === "agreed" ? `${by} agrees. ${f.because ?? ""}` : f.how === "no" ? `${by} doesn't agree. ${f.because ?? ""}` : x.stage === "verify" ? `${by} is trying to prove it wrong.` : `${by} gave no answer about it.`));
     return h_flex().gap(10).items_start().children([box, says].filter(Boolean));
@@ -86,7 +74,7 @@ export const reviewView = {
   },
 
   reviewFoot(t, x, says) {
-    if (isOver(x) || !["approve", "fixes"].includes(x.stage) || this.rewording) return says ? div().flex_none().p(12).child(says) : null;
+    if (isOver(x) || !["approve", "fixes"].includes(x.stage) || this.writing) return says ? div().flex_none().p(12).child(says) : null;
     const send = x.stage === "approve" && !x.from ? this.chosen(x) : [], n = send.length, act = (event) => (cx) => this.decide(x.id, event, cx);
     return v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).when(Boolean(says), (el) => el.child(says)).child(h_flex().gap(8).flex_wrap().items_center().children([
       ...this.verdicts(t, x, send),

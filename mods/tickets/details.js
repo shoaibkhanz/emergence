@@ -173,6 +173,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   ticketBody(t, x) {
     const own = x.want.map((c) => c.what), kids = this.kids[x.id] ?? [], on = (key) => (el, i) => this.line(t, x, key === "what" ? key : `${key}.${i}`, el); // comments.js
     const spec = section(t, "Spec", this.source(t, x), x.spec && fact(t, "What", x.spec.what, on("what")), own.length > 0 && fact(t, "Done when", own, on("done")), x.spec?.out.length > 0 && fact(t, "Left out", x.spec.out, on("out")), x.said.length > 0 && fact(t, "You added", x.said), fact(t, "You asked", x.asked),
+      x.skills.length > 0 && fact(t, "Skills", x.skills.map((s) => `${s.name}${x.used[s.name] ? `: ${x.used[s.name]}` : x.spec ? ": it hasn't said what it was for" : ""}`)),
       ...[["Builder", "build"], ["Reviewer", "review"]].map(([name, part]) => { const a = agentFor(x, part), more = pickedWords(a); return fact(t, name, `${nameOf(a.h)}${more ? `, ${more}` : ""}`); }));
     const planned = (key) => (c, i) => on(key)(v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
       .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”.")), i);
@@ -182,7 +183,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
     const steps = x.started && section(t, "Steps", v_flex().children(x.parts.map((p) => this.step(t, x, p))));
     const working = kids.filter((k) => k.running).length;
     const started = kids.length > 0 && section(t, "Sub-agents", div().text_size(12).text_color(t.muted).child(`${nameOf(x.h, "Its agent")} started ${many(kids.length, "sub-agent")}. ${working ? `${working} still working.` : "All finished."}`), this.kidsList(t, x, kids));
-    return [this.gate(t, ticketGate(x)), this.newCommand(t, x, x), steps, started, spec, plan, x.started && this.verify(t, x, x), this.happened(t, x, null)];
+    return [this.gate(t, ticketGate(x)), this.questions(t, x), this.newCommand(t, x, x), steps, started, spec, plan, this.talked(t, x), x.started && this.verify(t, x, x), this.happened(t, x, null)];
   },
 
   // One line of the plan's checklist. A press opens the step.
@@ -201,6 +202,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   foot(t, x, p) {
     const d = decision(x, p), says = this.trouble && div().text_size(12).text_color(t.blocked).child(this.trouble);
     if (isReview(x)) return this.reviewFoot(t, x, says);
+    if (!p && x.asking) return this.answersFoot(t, x, says);
     const merge = !p && !this.back && this.approvedFoot(t, x, says);
     if (merge) return merge;
     if (!d) return says ? div().flex_none().p(12).child(says) : null;
