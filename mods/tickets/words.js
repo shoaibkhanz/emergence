@@ -56,7 +56,7 @@ const LINE = { created: () => "You created it", opened: (t) => `${who(t.h)} star
   updated: (t, e) => `You brought in the latest ${t.start}, as ${short(e.head)}`, merged: (t, e) => `You merged it, as ${short(e.commit)}`, stopped: () => "You stopped it" };
 const REVIEW_LINE = { aimed: (t, e) => `Looking at ${short(e.head)}${e.by ? `, by ${e.by}` : ""}`, found: (t, e) => `${who(t.h)} read it and found ${e.problems.length ? many(e.problems.length, "thing") : "nothing to fix"}`,
   judged: (t, e) => { const out = e.answers.filter((a) => !a.agree).length; return `${who(t.rev)} tried to prove each one wrong${out ? `, and left ${out} out` : ", and agrees"}`; }, unread: (t, e) => `No answer. ${e.why}`, again: () => "You asked to read it again",
-  sent: (t, e) => (e.how === "changes" ? `You asked for ${many(e.finds.length, "change")}` : `You ${e.how === "approved" ? "approved it" : "commented"}${e.finds.length ? `, with ${many(e.finds.length, "comment")}` : ""}`), became: (t, e) => `You made ${e.id} to fix it`, closed: () => "You closed it" };
+  posting: () => "Sending it", unsent: (t, e) => `It wasn't sent. ${e.why}`, sent: (t, e) => (e.how === "changes" ? `You asked for ${many(e.finds.length, "change")}` : `You ${e.how === "approved" ? "approved it" : "commented"}${e.finds.length ? `, with ${many(e.finds.length, "comment")}` : ""}`), became: (t, e) => `You made ${e.id} to fix it`, closed: () => "You closed it" };
 /** Where a ticket that reviews stands, and what comes next. */
 export function reviewGate(t) {
   const h = who(t.h), rev = who(t.rev), what = !t.ranges.length ? "this part of the code" : "the change and the code around it";

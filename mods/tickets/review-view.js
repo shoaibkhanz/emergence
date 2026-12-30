@@ -3,6 +3,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
 import { pullIn } from "./aim.js";
+import { sendReview } from "./send.js";
 import { many } from "./board.js";
 import { codeParts, inks } from "./code-colors.js";
 import { code, fact, section } from "./details.js";
@@ -19,6 +20,7 @@ import { startAgent } from "./worker.js";
 const AROUND = 2; // lines of code above and below the one a finding is about
 const LINES = 400; // characters of a line that are drawn
 const PLACE = /^(.+?):(\d+)(?:-\d+)?$/;
+const APART = /(?<=[^\w\s])(?=[^\w\s])/; // the font joins symbols ("===") into one shape that covers what's beside it
 const OK = { true: ["check", "done", "Yes"], false: ["x", "blocked", "No"], null: [null, "muted", "Can't tell"] };
 
 export const reviewView = {
@@ -28,7 +30,7 @@ export const reviewView = {
     if (!x?.finds?.length || this.codes?.of === `${x.id} ${x.head}`) return false;
     const got = await Promise.all(x.finds.map(async ({ at }) => {
       const [, path, line] = PLACE.exec(at ?? "") ?? [], all = path && await git(x.repo, ["show", `${x.head}:${path}`]).catch(() => null), first = Math.max(1, line - AROUND);
-      return [at, all ? all.split("\n").slice(first - 1, Number(line) + AROUND).map((text, i) => [first + i, text.slice(0, LINES)]) : []];
+      return [at, all ? all.split("\n").slice(first - 1, Number(line) + AROUND).map((text, i) => [first + i, text.replaceAll("\t", "  ").slice(0, LINES)]) : []];
     }));
     this.codes = { of: `${x.id} ${x.head}`, at: Object.fromEntries(got) };
     return true;
@@ -49,7 +51,7 @@ export const reviewView = {
 
   snippet(t, at) {
     const lines = this.codes?.at[at] ?? [], path = PLACE.exec(at ?? "")?.[1] ?? "", here = Number(PLACE.exec(at ?? "")?.[2]), ink = inks(t);
-    const parts = (text) => { let i = 0; const out = []; for (const p of codeParts(text, path)) { if (p.start > i) out.push([text.slice(i, p.start), null]); out.push([text.slice(p.start, p.end), ink[p.kind]]); i = p.end; } return [...out, [text.slice(i), null]].filter(([s]) => s); };
+    const parts = (text) => { let i = 0; const out = []; for (const p of codeParts(text, path)) { if (p.start > i) out.push([text.slice(i, p.start), null]); out.push([text.slice(p.start, p.end), ink[p.kind]]); i = p.end; } return [...out, [text.slice(i), null]].flatMap(([s, color]) => s.split(APART).map((x) => [x, color])).filter(([s]) => s); };
     return lines.length > 0 && v_flex().w_full().py(4).rounded(6).bg(t.background).border_1().border_color(t.border).font_family("Geist Mono").text_size(12).line_height("18px").overflow_hidden()
       .children(lines.map(([n, text]) => h_flex().px(8).gap(12).when(n === here, (el) => el.bg(t.selected)).child(div().w(32).flex_none().text_color(t.dim).text_right().child(String(n)))
         .child(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().children(parts(text).map(([s, color]) => div().flex_none().when(Boolean(color), (el) => el.text_color(color)).child(s))))));
@@ -58,7 +60,7 @@ export const reviewView = {
   finding(t, x, f) {
     const mine = x.stage === "approve" && !isOver(x) && f.how !== "no", { off, words } = this.picksOf(x), on = !off.includes(f.n), edit = mine && this.rewording?.id === x.id && this.rewording.n === f.n;
     const tone = { Major: t.blocked, Minor: t.accent }[f.tag] ?? t.muted, small = () => div().text_size(12).text_color(t.muted), by = nameOf(x.rev);
-    const box = mine && h_flex().id(`tk-pick-${f.n}`).size(16).mt(2).flex_none().items_center().justify_center().rounded(4).border_1().cursor_pointer().role("checkbox").accessibility_label(on ? "Leave this one out" : "Include this one")
+    const box = mine && h_flex().id(`tk-pick-${f.n}`).size(16).mt(2).flex_none().items_center().justify_center().rounded(4).border_1().cursor_pointer().role("check_box").accessibility_label(on ? "Leave this one out" : "Include this one")
       .map((el) => (on ? el.bg(t.accent).border_color(t.accent) : el.border_color(t.dim))).on_click((_e, cx) => { this.setPicks(x, () => ({ off: on ? [...off, f.n] : off.filter((n) => n !== f.n) })); cx.notify(); }).when(on, (el) => el.child(svg("mods/pr-review/check.svg").size(11).text_color(t.background)));
     const says = v_flex().flex_1().min_w(0).gap(6).when(mine && !on, (el) => el.opacity(0.55))
       .child(edit ? v_flex().gap(8).child(this.textBox(t, "tk-reword", this.note)).child(h_flex().gap(8).child(this.press(t, "tk-reword-keep", "Save ⌘↵", true, () => this.keepWords())).child(this.press(t, "tk-reword-stop", "Cancel", false, () => { this.rewording = null; this.handle.focus(); })))
@@ -91,7 +93,13 @@ export const reviewView = {
       !x.pull && n > 0 && this.press(t, "tk-fix", `Make a ticket to fix ${n > 1 ? `these ${n}` : "it"}`, true, (cx) => this.doing(() => this.makeFix(x, send), cx)),
       this.press(t, "tk-again", "Read it again", Boolean(x.from), act({ type: "again" })), this.press(t, "tk-shut", "Close it", false, act({ type: "closed" }))].filter(Boolean)));
   },
-  verdicts() { return []; }, // a pull request's: posted as you
+  // On a pull request, as you. With something major chosen, asking for changes stands out; otherwise approving does.
+  verdicts(t, x, send) {
+    if (!x.pull || x.stage !== "approve" || x.from) return [];
+    const n = send.length, major = send.some((f) => f.tag === "Major"), post = (how) => (cx) => this.doing(() => sendReview(x, how, send), cx);
+    const ask = n > 0 && this.press(t, "tk-ask", `Ask for ${many(n, "change")}`, major, post("changes")), yes = this.press(t, "tk-approve", n ? `Approve with ${many(n, "comment")}` : "Approve", !major, post("approved"));
+    return [...(major ? [ask, yes] : [yes, ask]), n > 0 && this.press(t, "tk-comment", "Only comment", false, post("comment")), div().flex_none().text_size(12).text_color(t.muted).child(`Posted to pull request ${pullIn(x.pull).n} as you`)].filter(Boolean);
+  },
 
   // What you chose becomes a ticket that builds, from the same branch, and its agent starts on a plan.
   async makeFix(x, send) {

@@ -36,7 +36,8 @@ export const askOfPull = (t) => ["# Review", "",
   t.ranges.length ? "- Read the whole change, then the code around it that it touches or that calls it." : "- Find the code this is about, and read it with what calls it.",
   "- `says` lists what it was meant to do, from the words above, each with whether it does (`true`, `false`, or `null` when you can't tell).",
   "- `problems` lists what's wrong. `Major` is a wrong result, something that worked and doesn't any more, lost data, or a way in for someone who shouldn't have one. `Minor` should be fixed but can wait. `Nit` is a detail.",
-  "- Follow each one through in the code before you name it, and leave out what you can't show. Taste and style aren't problems. Give the file and line of each.", "",
+  "- Follow each one through in the code before you name it, and leave out what you can't show. Taste and style aren't problems. Give the file and line of each.",
+  "- One problem is one thing, in one or two short sentences: what goes wrong, and when. The person sees its lines of code beside it.", "",
   "End with this JSON and nothing after it. With nothing wrong, `problems` is empty.", "", "```json", JSON.stringify(PULL_ANSWER, null, 2), "```", ""].join("\n");
 
 /** For the second agent: is what the first one found true? */

@@ -83,6 +83,15 @@ export async function createComment(id, info, number, payload) {
   }
   return send(id, info, "POST", mr(number, "/discussions"), payload.body, ["-F", `position=${JSON.stringify(position(payload, v, lineCode))}`]);
 }
+// As github.js's. GitLab has no review in one go: one comment with everything, then the approval, of that commit only.
+// shortcut: asking for changes is only that comment; use GitLab's own "request changes" once a project there has been tried.
+export async function submitReview(id, info, number, { head, how, body, comments }) {
+  const all = [...comments.map((c) => `- \`${c.path}:${c.line}\`: ${c.body}`), body].filter(Boolean).join("\n");
+  try {
+    if (all) await postComment(id, info, number, how === "changes" ? `Changes to make:\n\n${all}` : all);
+    if (how === "approved") await call(id, info, mr(number, "/approve"), ["-X", "POST", "-f", `sha=${head}`]);
+  } catch (e) { throw Object.assign(e, { refused: !all && /HTTP 4\d\d/.test(e.message) }); } // with a comment, that may be there
+}
 export const reply = (id, info, number, _commentId, body, threadId) =>
   send(id, info, "POST", mr(number, `/discussions/${threadId}/notes`), body);
 export const editComment = (id, info, commentId, body, _where, number) => send(id, info, "PUT", mr(number, `/notes/${commentId}`), body);

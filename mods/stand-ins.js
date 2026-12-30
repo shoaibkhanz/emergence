@@ -10,12 +10,14 @@ import { mock } from "bun:test";
 // pixels, which Herdr takes as a multiplier and draws the text out of sight.
 let lastId, inRows = false;
 const SIZED = /^(flex_(grow|shrink)|opacity|[wh]|size|gap(_[xy])?|[pm][xytblr]?|rounded(_[tblr]{1,2})?|text_size|(min|max)_[wh]|border(_[tblrxy])?|left|top|right|bottom|line_height)$/;
+const ROLES = ["button", "check_box", "link", "tab", "tab_list"]; // those we use, of gpui-kit.d.ts' Role; Herdr draws nothing for one it doesn't know
 const make = (...made) => {
   const calls = [made];
   const el = new Proxy(() => el, { get: (_t, k) => k === "calls" ? calls : (...a) => {
     if (inRows && /^on_/.test(k)) throw new Error(`${k}() in a virtual list's row: use on_item_click on the list`);
     if (SIZED.test(k) && a[0] == null) throw new Error(`${k}() expected a number, got nil`);
     if (k === "line_height" && a[0] > 4) throw new Error(`line_height(${a[0]}) is that many lines, not pixels: use "${a[0]}px"`);
+    if (k === "role" && !ROLES.includes(a[0])) throw new Error(`unknown accessibility role "${a[0]}"`);
     calls.push([k, ...a]);
     if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
     if (k === "tooltip") stand.tips.push(a[0]);

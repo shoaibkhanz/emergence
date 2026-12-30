@@ -90,6 +90,17 @@ export const postComment = (id, info, number, body) => json(api(id, info, (p) =>
 // payload: { body, commit_id, path, line, side, start_line?, start_side? } (anchor and old_path are GitLab's)
 export const createComment = (id, info, number, { anchor, old_path, ...payload }) =>
   json(api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls/${number}/comments`, ...fields(payload)]));
+// A whole review at once, about commit `head`: how is "changes" | "approved" | "comment", comments [{ path, line, body }] on
+// lines the change shows. Throws with `refused` when GitHub turned it down, so nothing was posted.
+const EVENT = { changes: "REQUEST_CHANGES", approved: "APPROVE", comment: "COMMENT" };
+const refused = (e) => Object.assign(e, { refused: /HTTP 4\d\d/.test(e.message) });
+export async function submitReview(id, info, number, { head, how, body, comments }) {
+  const words = body || (how === "approved" ? "" : "See the comments on the lines."); // GitHub wants some for these
+  const lines = comments.flatMap((c) => ["-f", `comments[][path]=${c.path}`, "-F", `comments[][line]=${c.line}`, "-f", "comments[][side]=RIGHT", "-f", `comments[][body]=${c.body}`]);
+  try { return JSON.parse(await api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls/${number}/reviews`, ...fields({ commit_id: head, event: EVENT[how], ...(words && { body: words }) }), ...lines], 60000)); } catch (e) {
+    throw refused(/HTTP 422/.test(e.message) ? new Error(`GitHub turned it down (HTTP 422). It does that for your own pull request: you can only comment on that.`) : e);
+  }
+}
 export const reply = (id, info, number, commentId, body) =>
   json(api(id, info, (p) => ["-X", "POST", `${p.repo}/pulls/${number}/comments/${commentId}/replies`, ...fields({ body })]));
 // where: "pulls" for a review comment (on a line), "issues" for one on the PR itself.

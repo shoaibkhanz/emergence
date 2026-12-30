@@ -28,3 +28,8 @@ test("what can't happen is refused, and a build ticket's events aren't a review'
   const mine = run(aimed, found, judged); for (const e of [{ type: "sent", how: "changes", head: "h1", finds: [] }, { type: "sent", how: "merge", head: "h1", finds: [] }, { type: "sent", how: "approved", head: "h2", finds: [] }]) expect(refuses(mine, e)).not.toBe(null);
   expect(refuses(replay([{ ...born, pull: null, at: 0 }, { ...aimed, at: 1 }, { ...found, problems: [], at: 2 }]), { type: "sent", how: "approved", head: "h1", finds: [] })).toBe("There's nobody to send it to.");
 });
+
+test("it's written down before it's posted, so it goes once; turned down, it can go again", () => {
+  const mine = run(aimed, found, judged), going = after(mine, { type: "posting", how: "changes", head: "h1", at: 9 }); expect(refuses(going, { type: "posting", how: "changes", head: "h1" })).toContain("being posted already");
+  expect(refuses(mine, { type: "posting", how: "changes", head: "h0" })).not.toBe(null); expect(refuses(after(going, { type: "unsent", why: "HTTP 422", at: 10 }), { type: "posting", how: "comment", head: "h1" })).toBe(null);
+});
