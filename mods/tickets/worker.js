@@ -13,6 +13,7 @@ import { ASK_AGAIN, askAbout, pullDue, pullSaid } from "./pull.js";
 import { askOfPull, askOfStep, askToDoubt } from "./review.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
+const STUCK = 15 * 60_000; // ms: longer than Herdr lets a command run
 const EVERY = 3000; // ms between looks for a note
 const OPENING = 30_000; // ms an agent may take to show up
 const QUIET = 15_000; // ms an agent may be idle on its turn before it waits for you
@@ -164,7 +165,7 @@ export class Worker {
     this.owed = {}; // ticket -> why its last note couldn't be used, until the agent was told
     this.quiet = {}; // ticket -> since when its agent has been idle on its turn
     this.tries = {}; // a job's name -> the job that was asked for last: { key, at }
-    this.asked = {}; // ticket -> when its server last answered, Infinity while it's asked: one that can't be asked isn't tried at every look
+    this.asked = {}; // ticket -> when its server last answered; while it's asked, when to stop waiting for that. One that can't be asked isn't tried at every look
     this.busy = new Set(); // tickets being looked at: a message that waits for one agent holds up no other
     cx.spawn(async (cx) => { for (;;) { this.look().catch((e) => console.error("tickets:", e)); await cx.sleep(EVERY); } });
   }
@@ -180,7 +181,7 @@ export class Worker {
     }));
     // Its server can be slow, so nothing waits for it.
     for (const t of all.filter((t) => t.pull && !isReview(t) && t.stage === "merge" && !isOver(t) && pullDue(t) && Date.now() - (this.asked[t.id] ?? 0) >= ASK_AGAIN)) {
-      this.asked[t.id] = Infinity;
+      this.asked[t.id] = Date.now() + STUCK;
       askAbout(t).catch((e) => console.error(`tickets: ${t.id}'s pull request:`, e)).finally(() => { this.asked[t.id] = Date.now(); });
     }
     const quiet = all.map((t) => t.id).filter((id) => Date.now() - (this.quiet[id] ?? Infinity) > QUIET);

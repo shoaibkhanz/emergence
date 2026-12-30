@@ -8,7 +8,14 @@ import { addEvent, readTicket } from "./store.js";
 import { exec, readTextFile } from "herdr";
 
 const LONG = 300_000; // ms: a big repository's files, and its hooks' work
-const pairs = new Map(); // conflicts found so far (git-read.js)
+const pairs = new Map(); // `${base} ${head}` -> what was found. Only finished answers: a look dies with the window that started it, and nobody may wait for it
+async function conflict(repo, base, head) {
+  const key = `${base} ${head}`, own = new Map();
+  if (pairs.has(key)) return pairs.get(key);
+  const found = await conflictsWith((args) => exec("git", [...READ, "-C", repo, ...args]), base, head, own);
+  if (own.size) pairs.set(key, found); // empty: Git failed, so it's asked again
+  return found;
+}
 const changes = ({ changed, conflicts }) => changed + conflicts;
 
 // The folder where that branch is being rebased, or null: Git calls it detached until then, and puts the branch back after.
@@ -36,7 +43,7 @@ export async function standing(t) {
   const { repo, start, head } = t, server = await serverOf(repo, start), tip = server?.tip ?? (await git(repo, ["rev-parse", "--verify", `refs/heads/${start}^{commit}`])).trim();
   const trees = parseWorktrees(await git(repo, ["worktree", "list", "--porcelain"])), open = trees.find((w) => w.branch === start)?.path ?? null, moving = open ? null : await rebasing(trees, `refs/heads/${start}`), at = open ?? moving;
   const [has, there, busy, extra] = await Promise.all([holds(repo, tip, head), holds(repo, head, tip), at ? git(at, STATUS).then((s) => changes(parseStatus(s)) > 0) : false, server?.tip ? git(repo, ["rev-list", "--count", `${server.tip}..${t.place?.base ?? tip}`]).then(Number) : 0]);
-  const clash = has ? null : await conflictsWith((args) => exec("git", [...READ, "-C", repo, ...args]), tip, head, pairs);
+  const clash = has ? null : await conflict(repo, tip, head);
   return { tip, has, there, busy, rebasing: moving !== null, server, extra, at, clash: clash?.files ?? 0 };
 }
 

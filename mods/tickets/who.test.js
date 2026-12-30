@@ -20,3 +20,8 @@ test("its models are asked for once, when the menu opens, and picking one keeps 
   draw(); stand.clicks["w-model-0"]({}, cx); expect(now.model).toBe(null);
   draw(); stand.clicks["w-claude"]({}, cx); expect(now).toEqual({ h: "claude", model: null, effort: null });
 });
+test("a window closed while a list was coming doesn't keep it from the next one", async () => {
+  const { exec } = stand.herdr, omp = { h: "omp", model: null, effort: null }; now = omp;
+  stand.herdr.exec = () => new Promise(() => {}); who.ask(cx);
+  stand.herdr.exec = exec; const next = new Who({ id: "w", get: () => omp, set() {} }); next.ask(cx); await settle(); expect(next.found.omp).toBeTruthy();
+});

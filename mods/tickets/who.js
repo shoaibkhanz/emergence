@@ -8,14 +8,13 @@ import { mark, segments } from "./marks.js";
 import { matching, menu } from "./menu.js";
 
 const LISTING = 60_000; // ms
-const lists = {}; // h -> its models, asked once
+const lists = {}; // h -> its models, once they've come: a window that closes takes its question with it
 // shortcut: a model added later shows after a reload of Herdr; ask again after a while if that bites.
-function ask(h) {
-  const { models } = HARNESS[h];
-  return lists[h] ??= exec(models.ask[0], models.ask.slice(1), { timeout: LISTING }).then((r) => {
-    if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").at(-1) || "It gave no list.");
-    return models.read(r.stdout);
-  }).catch((e) => { delete lists[h]; throw e; });
+async function ask(h) {
+  if (lists[h]) return lists[h];
+  const { models } = HARNESS[h], r = await exec(models.ask[0], models.ask.slice(1), { timeout: LISTING });
+  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").at(-1) || "It gave no list.");
+  return lists[h] = models.read(r.stdout);
 }
 
 export class Who {

@@ -170,3 +170,10 @@ test("the board asks no server: a window that closes takes what it started with 
   const seen = sharing(), t = await open(await approved()), view = { ...approvedFoot, tickets: [t] }, before = seen.asks;
   expect([(await view.stand()).T1.pull, seen.asks]).toEqual([null, before]); await askAbout(t); expect([(await view.stand()).T1.pull.checks, seen.asks]).toEqual(["failed", before + 1]);
 });
+test("the board closed while it looked for a conflict: the worker still asks, and so can a later board; an ask that never ends is given up", async () => {
+  const seen = sharing(), t = await open(await approved()), { exec } = stand.herdr; git(repo, "worktree", "add", "-q", "--detach", join(root, "o"), "main"); commit(join(root, "o"), "theirs.txt", root); git(join(root, "o"), "push", "-q", "origin", "HEAD:main"); git(repo, "fetch", "-q", "origin");
+  let hung = 0; const never = (what) => { stand.herdr.exec = (cmd, args, o) => (args.includes(what) ? (hung++, new Promise(() => {})) : exec(cmd, args, o)); }, stuck = async (n) => { while (hung < n) await Bun.sleep(5); stand.herdr.exec = exec; };
+  never("merge-tree"); whereNow(t); await stuck(1); await askAbout(t); expect(red(t)).toEqual(["Fix its pull request: its checks failed"]); expect((await whereNow(t)).pull.checks).toBe("failed");
+  const real = Date.now, worker = Object.assign(Object.create(Worker.prototype), { asked: {}, busy: new Set(["T1"]), quiet: {} }); seen.kept["tickets.pulls"] = {}; never("worktree"); await worker.look(); await stuck(2);
+  try { for (const [mins, asked] of [[5, false], [16, true]]) { Date.now = () => real() + mins * 60_000; const n = seen.asks; await worker.look(); await Bun.sleep(600); expect([mins, seen.asks > n]).toEqual([mins, asked]); } } finally { Date.now = real; }
+});
