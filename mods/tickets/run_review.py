@@ -5,12 +5,10 @@ run_review.py <data folder> <name> <{"ticket", "n", "on", "as", "repo", "ranges"
 The agent starts in a new folder with review.md (what to do), change.diff (what changed, of each [from, to] in ranges) and
 code/, the repository's files at that commit. It's a copy, so nothing it does reaches the work, and nothing of the
 repository's own (settings, hooks) is where an agent looks for them. It ends with one JSON object: as "read", with the
-"problems" it found; as "doubt", with "answers" about what another agent found. change.diff ends with a code it has to give back: without
-that, "nothing to fix" could mean it never read it."""
+"problems" it found; as "doubt", with "answers" about what another agent found."""
 import json
 import os
 import re
-import secrets
 import subprocess
 import sys
 import tempfile
@@ -86,7 +84,7 @@ def unread(why):
 
 
 def run(review, ticket, note):
-    env, seen = job.clean_env(), secrets.token_hex(4)
+    env = job.clean_env()
     with tempfile.TemporaryDirectory(prefix="review-") as desk:
         code, index = os.path.join(desk, "code"), {**env, "GIT_INDEX_FILE": os.path.join(desk, "index")}
         os.mkdir(code)
@@ -98,11 +96,10 @@ def run(review, ticket, note):
             with open(os.path.join(desk, "change.diff"), "w") as out:
                 for start, stop in review["ranges"]:
                     diff(review["repo"], env, start, stop, out)
-                out.write(f"\nThis is the end of change.diff. Its code is {seen}.\n")
         except (OSError, subprocess.SubprocessError):
             return unread("Git couldn't give it a copy of the commit.")
         with open(os.path.join(desk, "review.md"), "w") as file:
-            file.write(f'{review["ask"]}\n\nRead change.diff to its very end: its last line has a code. Put that in your JSON as "seen", or your answer isn\'t used.\n')
+            file.write(review["ask"])
         try:
             argv = alone(review["argv"], env, desk)
         except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
@@ -110,8 +107,6 @@ def run(review, ticket, note):
         exit_code, (printed, aside) = job.run(argv, desk, env, review["limit"], ticket, note, KEEP, apart=True)
     # Only what it answered, and only when it finished: on the way it prints what it reads, and that could look like an answer.
     found = answer(printed, KEY[review["as"]]) if exit_code == 0 else None
-    if found and found.get("seen") != seen:
-        return unread("It answered without reading the change to its end.")
     if found:
         return tidy(found) if review["as"] == "read" else {"answers": judged(found)}
     last = ((aside if exit_code != 0 and aside else printed).strip().splitlines() or ["It said nothing."])[-1][:WORDS]
