@@ -12,6 +12,7 @@ import { COLUMNS, NAME, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, s
 import { comments } from "./comments.js";
 import { details } from "./details.js";
 import { readKids } from "./kids.js";
+import { menu } from "./menu.js";
 import { folderName, HARNESS, mark, segments, stageInk } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { Page } from "./page.js";
@@ -175,7 +176,6 @@ export default class Tickets extends View {
       .text_color(t.foreground).text_size(13).on_key_down((e, cx) => this.key(e, cx)).on_mouse_down("left", () => this.handle.focus())
       .on_size_change((size, cx) => { this.width = size.width / zoom(); this.height = size.height / zoom(); cx.notify(); })
       .child(this.header(t, list, open))
-      .when(this.choosing, (el) => el.child(this.repos(t)))
       .child((beside ? h_flex().items_stretch() : v_flex()).flex_1().min_h(0)
         .when(!filled, (el) => el.child(v_flex().flex_1().min_w(0).min_h(0).children(list.filter((x) => x.unreadable).map((x) => this.unread(t, x))).children([board].filter(Boolean))))
         .when(Boolean(more), (el) => el.child(more)));
@@ -197,7 +197,7 @@ export default class Tickets extends View {
     return h_flex().h(46).flex_none().px(14).gap(10).items_center().border_b(1).border_color(t.border)
       .when(this.width >= 400, (el) => el.child(div().flex_none().text_size(14).font_semibold().child("Tickets")))
       .child(segments(t, "tk-scope", [[false, "Active", active], [true, "All", all]], this.all, (v) => { this.all = v; }))
-      .when(repos.size > 1, (el) => el.child(this.button(t, "tk-repo", words ? (this.repo ? folderName(this.repo) : "All repositories") : "", "mods/pr-review/chevron-down.svg", "Show one repository's tickets", () => { this.choosing = !this.choosing; })))
+      .when(repos.size > 1, (el) => el.child(this.repos(t, words)))
       .child(div().flex_1())
       .child(h_flex().id("tk-new").h(26).px(10).flex_none().items_center().rounded(7).bg(t.solid).text_color(t.solid_foreground).text_size(12).font_medium().cursor_pointer().tooltip("New ticket (N)")
         .hover((s) => s.opacity(0.88)).on_click(() => this.create()).child("New ticket"))
@@ -205,12 +205,11 @@ export default class Tickets extends View {
       .child(this.button(t, "tk-full", "", `mods/pr-review/${this.full ? "x" : "maximize-2"}.svg`, this.full ? "Back to the panel (F)" : "Full screen (F)", () => this.resize()));
   }
 
-  repos(t) {
-    const row = (repo, label) => h_flex().id(`tk-repo-${repo ?? "all"}`).h(28).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { this.repo = repo; this.choosing = false; cx.notify(); })
-      .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(this.repo === repo ? "✓" : "")).child(div().min_w(0).truncate().child(label));
-    return v_flex().id("tk-repos").flex_none().mx(12).mt(4).max_w(320).py(4).rounded(8).bg(t.popover).border_1().border_color(t.border)
-      .child(row(null, "All repositories")).children([...new Set(this.tickets.map((x) => x.repo).filter(Boolean))].map((r) => row(r, folderName(r))));
+  // Which repository's tickets are shown.
+  repos(t, words) {
+    const all = this.tickets.filter((x) => x.repo && (this.all || isOpen(x, Date.now()))), of = [...new Set(this.tickets.map((x) => x.repo).filter(Boolean))];
+    return menu(t, { id: "tk-repo", tip: "Show one repository's tickets", label: words ? (this.repo ? folderName(this.repo) : "All repositories") : "", open: this.choosing, onOpen: (on) => { this.choosing = on; },
+      choices: [["All repositories", String(all.length)], ...of.map((r) => [folderName(r), String(all.filter((x) => x.repo === r).length)])], chosen: of.indexOf(this.repo) + 1, pick: (i) => { this.repo = of[i - 1] ?? null; } });
   }
 
   heading(t, { id, label, tickets }) {

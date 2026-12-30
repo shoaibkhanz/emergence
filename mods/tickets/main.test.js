@@ -92,7 +92,7 @@ test("main is always there to start from, and what's offered when you're in anot
   stand.herdr.exec = async (cmd, args) => { const at = args[args.indexOf("-C") + 1], has = (w) => args.some((a) => a.includes(w)), out = (stdout) => ({ code: 0, stderr: "", stdout });
     return cmd !== "git" ? out("") : has("--git-common-dir") ? out(`/w/api/.git\n${at === "/wt/t1" ? "ticket/t1" : "feat/x"}\n${at}\n`) : has("symbolic-ref") ? out("refs/remotes/origin/main\n") : has("refs/heads/main") || has("refs/remotes/origin/main") ? out("a0\n") : { code: 1, stdout: "", stderr: "" }; };
   const view = new Tickets(); view.init({}, cx); await settle(); await settle();
-  expect(view.form.places.map((p) => p.branch)).toEqual(["ticket/t1", "feat/x", "main"]); expect(draw(view)).toContain("api, main");
+  expect(view.form.places.map((p) => p.branch)).toEqual(["main", "feat/x", "ticket/t1"]); expect(draw(view)).toContain("api, main");
 });
 
 test("a ticket that couldn't be saved says so and keeps your words", async () => {

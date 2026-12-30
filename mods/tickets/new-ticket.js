@@ -1,11 +1,12 @@
 // The New ticket window: what you want done, where, who builds it and who reviews it.
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
 import { exec, focused, knownAgents, notify, panes, shared, spaces } from "herdr";
 import { DIALOG, dialogButton, holdKeyboard } from "./dialog.js";
 import { READ, defaultBase } from "./git-read.js";
 import { linkIn, onlyLink, titleOf } from "./link.js";
 import { HARNESS, mark, segments } from "./marks.js";
+import { menu } from "./menu.js";
 import { createTicket } from "./store.js";
 import { startAgent } from "./worker.js";
 
@@ -61,6 +62,8 @@ export class NewTicket {
       this.places = await places();
       const [here] = this.places;
       this.place = (here?.ticket && this.places.findLast((p) => p.repo === here.repo && !p.ticket)) || here || null; // from another ticket's branch only if you say so
+      const far = (p) => (p === this.place ? 0 : p.ticket ? 3 : p.repo === this.place.repo ? 1 : 2);
+      this.places = this.places.toSorted((a, b) => far(a) - far(b)); // the chosen one at the top, other tickets' last
       cx.notify();
     });
     cx.spawn(async (cx) => {
@@ -108,12 +111,8 @@ export class NewTicket {
         .when(Boolean(link), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(`${link.name}: ${HARNESS[draft.h]?.name ?? "the agent"} opens it with its own connection. If it has none, it says so and waits for you.`)))
         .children([["Done when", this.done, "nt-done"], ["Leave alone", this.not, "nt-not"], ["New branch", this.branch, "nt-branch"]].map(([label, box, id]) => boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().w(72).flex_none().text_color(t.muted).child(label)).child(Input.new(box).id(id).flex_1().text_size(13))))
         .child(row("Starts from", here ? "The new branch is made from this one" : this.places ? "Open a repository in Herdr first" : "Looking at what's open…",
-          here ? h_flex().id("nt-place").h(28).max_w(280).px(10).gap(6).flex_none().items_center().rounded(7).bg(t.raised).border_1().border_color(t.input).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => { this.choosing = !this.choosing; cx.notify(); }).child(div().min_w(0).truncate().child(`${here.name}, ${here.branch}`)).child(svg("mods/pr-review/chevron-down.svg").size(12).flex_none().text_color(t.dim)) : div()))
-        .when(this.choosing, (el) => el.child(v_flex().id("nt-places").max_h(150).flex_none().py(4).rounded(8).bg(t.surface).border_1().border_color(t.border).overflow_y_scrollbar()
-          .children(this.places.map((p, i) => h_flex().id(`nt-place-${i}`).h(28).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => { this.place = p; this.choosing = false; cx.notify(); })
-            .child(div().w(12).flex_none().text_size(12).text_color(t.accent).child(p === here ? "✓" : "")).child(div().flex_none().child(p.name)).child(div().min_w(0).truncate().text_color(t.muted).child(p.branch))))))
+          here ? menu(t, { id: "nt-place", tip: "Start from another branch", label: `${here.name}, ${here.branch}`, boxed: true, anchor: "top_right", open: this.choosing, onOpen: (on) => { this.choosing = on; },
+            choices: this.places.map((p) => [p.branch, p.name]), chosen: this.places.indexOf(here), pick: (i) => { this.place = this.places[i]; } }) : div()))
         .child(row("Built by", this.installed && !this.installed.length ? "No agent it can use is installed" : "It starts now, in a terminal you can watch, and shows you a plan first", agents("nt-h", draft.h, (h) => { draft = { ...draft, h, rev: draft.rev === h ? this.other(h) : draft.rev }; })))
         .child(row("Reviewed by", draft.h && draft.h === draft.rev ? "It only reads. The same kind of agent may miss the same things" : "Never the agent that builds it. It only reads", agents("nt-rev", draft.rev, (rev) => { draft = { ...draft, rev }; })))
         .child(row("You're asked twice", "To start its plan, and to approve the finished ticket. In between, only for a new command or something risky", null)))
