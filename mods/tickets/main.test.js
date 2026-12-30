@@ -29,24 +29,25 @@ const board = async (width = 1200) => { const view = new Tickets(); view.init({}
 const draw = (view) => { stand.said.length = 0; view.render(cx); return stand.said; };
 const press = (view, k) => view.key({ keystroke: k }, { ...cx, stop_propagation() {}, notify() {} });
 
-test("every ticket is a line with what needs you", async () => {
+test("every ticket is a card with what needs you", async () => {
   const said = draw(await board());
-  for (const words of ["Limits", "Search", "Count", "Verify and review", "shop · Spec"]) expect(said).toContain(words);
+  for (const words of ["Limits", "Search", "Verify", "Done", "No agent has started"]) expect(said).toContain(words);
   expect(said.some((s) => s.startsWith("Plan ready"))).toBe(true);
   const narrow = draw(await board(500));
   expect(narrow).toContain("To do");
   expect(narrow).not.toContain("Build"); // an empty column says nothing in a narrow panel
 });
 
-test("the arrows walk the tickets and their cards, and fold them; C folds all; it's all kept", async () => {
+test("the arrows walk the tickets, and the open one's steps; C shows or hides what's being done; it's kept", async () => {
+  files = { T1: [...T1, { type: "started", plan: 2 }], T2 };
   const view = await board();
-  for (const [key, on] of [["down", "T2"], ["down", "T1"], ["down", "T1.1"], ["left", "T1"], ["left", "T1"], ["down", "T1"], ["right", "T1"], ["down", "T1.1"]]) { press(view, key); expect([key, view.on]).toEqual([key, on]); }
+  for (const [key, on] of [["down", "T2"], ["down", "T1"], ["down", "T1"], ["enter", "T1"], ["down", "T1.1"], ["down", "T1.2"], ["left", "T1"], ["down", "T1.1"], ["escape", "T1"]]) { press(view, key); expect([key, view.on]).toEqual([key, on]); }
+  expect(view.open).toBe(true); press(view, "escape"); expect(view.open).toBe(false);
+  expect(draw(view)).toContain("1. Count");
   press(view, "c");
-  expect(view.on).toBe("T1");
-  expect(draw(view)).not.toContain("Count");
+  expect(draw(view)).not.toContain("1. Count");
   expect(JSON.parse(saved.folds)).toEqual({ T1: true, T2: true });
-  press(view, "c");
-  expect(draw(view)).toContain("Count");
+  press(view, "right"); expect(draw(view)).toContain("1. Count");
   press(view, "n");
   expect(opened[0]).toMatchObject({ mod: "tickets", key: "tickets-new" });
 });
@@ -67,11 +68,11 @@ test("a new ticket is saved with the branch you're on, and a reviewer of another
   expect(draw(view)).toContain("It gets a branch of its own, from feat/x");
   view.form.create(cx);
   expect(files).toEqual({}); // nothing written, nothing to save
-  boxes[0].type("Add rate limits. Every plan has its own."); boxes[1].type("A client over it is refused");
+  boxes[0].type("Add rate limits. Every plan has its own."); boxes[1].type("A client over it is refused"); boxes[2].type("The webhooks");
   view.form.create(cx); view.form.create(cx); // pressed twice
   await settle();
   expect(Object.keys(files)).toEqual(["T1"]);
-  expect(files.T1[0]).toMatchObject({ title: "Add rate limits", repo: "/w/api", from: "feat/x", h: "claude", rev: "pi", asked: "Add rate limits. Every plan has its own.\n\nDone when: A client over it is refused" });
+  expect(files.T1[0]).toMatchObject({ title: "Add rate limits", repo: "/w/api", from: "feat/x", h: "claude", rev: "pi", asked: "Add rate limits. Every plan has its own.\n\nDone when: A client over it is refused\n\nLeave alone: The webhooks" });
   expect(opened).toEqual(["closed"]);
 });
 
@@ -106,8 +107,8 @@ test("the plan is read and started from its details, and sent back in your words
   expect(files.T1.at(-1)).toMatchObject({ type: "started", plan: 2 });
   expect(view.tickets[0].parts[0].stage).toBe("build");
   press(view, "escape"); expect([view.open, view.on]).toEqual([false, "T1"]);
-  press(view, "down"); press(view, "enter");
-  expect(draw(view)).toEqual(expect.arrayContaining(["What was asked for", "It starts after 1, because only one sub-ticket changes files at a time."]));
+  press(view, "enter"); press(view, "down"); press(view, "down");
+  expect(draw(view)).toEqual(expect.arrayContaining(["What was asked for", "It starts after 1, because only one step changes files at a time."]));
 });
 
 test("a decision that came too late isn't kept, and says why", async () => {
@@ -158,7 +159,7 @@ test("its agent: one that stopped is said and started again, a running one is go
 
   stand.herdr.panes = () => [{ terminal: "t9", status: "working", cwd: "/w/t1" }];
   const said = draw(view);
-  expect(said).not.toContain("Its agent stopped"); expect(said).toContain("Go to agent");
+  expect(said).not.toContain("Its agent stopped"); expect(said).toContain("Terminal");
   stand.clicks["tk-go"]({}, cx); expect(ran.at(-1)).toEqual(["agent.focus", { terminal: "t9" }]);
   stand.clicks["tk-stop"]({}, cx);
   expect(draw(view)).toContain("Stop T1? Its branch and everything done so far stay, and so does Codex's terminal.");
@@ -183,8 +184,45 @@ test("F shows the board over the whole window, with everything the panel has; F 
   expect(opened).toMatchObject([{ mod: "tickets", kind: "window", props: { full: true } }]);
   stand.herdr.props = () => ({ full: true, overlay: "o" });
   const full = await board(1800);
-  expect(draw(full)).toEqual(expect.arrayContaining(["Limits", "Search", "Count", "New ticket"]));
+  expect(draw(full)).toEqual(expect.arrayContaining(["Limits", "Search", "To do", "New ticket"]));
   press(full, "down"); press(full, "escape"); expect(opened.length).toBe(1); // first what you're on
   press(full, "escape"); expect(opened.at(-1)).toBe("closed");
   press(full, "f"); expect(opened.length).toBe(3);
+});
+
+const place = { type: "opened", path: "/w/t1", branch: "ticket/t1", base: "a0" }, pane = { terminal: "t9", tab: "a", status: "working", cwd: "/w/t1", program: { key: "codex" } };
+const running = (more) => { // T1's agent at work, with the panel showing Tickets; gives what was run
+  const ran = [], git = stand.herdr.exec;
+  files = { T1: [T1[0], place, ...T1.slice(1), { type: "started", plan: 3 }] };
+  stand.herdr = { ...stand.herdr, run: (...a) => ran.push(a), panes: () => [pane], terminals: () => [{ address: "t9", foreground: { pid: 7 } }], focused: () => ({ pane: "p1", space: "far" }), layout: () => ({ id: "root", children: [{ id: "panel", children: [{ id: "panel-body", active: "tickets" }] }] }), ...more, exec: async (cmd, args, o) => (more?.exec?.(cmd, args) ?? git(cmd, args, o)) };
+  return ran;
+};
+
+test("the sub-agents its agent started are under its card, as working or finished, and a failed look keeps them", async () => {
+  let kids = [{ id: "a", title: "Write the tests", running: true, startedAt: 1 }, { id: "b", title: "Read the code", running: false, updatedAt: 2 }], asked;
+  running({ exec: (cmd, args) => (cmd === "python3" ? (asked = JSON.parse(args.at(-1)), { code: 0, stdout: JSON.stringify(kids ? { agents: { t9: { subagents: kids } } } : { error: {} }) }) : null) });
+  const view = await board(); await settle();
+  expect(asked).toMatchObject([{ address: "t9", pid: 7, harness: "codex", top: "/w/t1" }]);
+  expect(draw(view)).toEqual(expect.arrayContaining(["Write the tests", "Read the code"]));
+  view.pick("T1", cx); expect(draw(view)).toContain("Codex started 2 sub-agents. 1 still working.");
+  kids = null; view.look(cx); await settle(); await settle();
+  expect(draw(view)).toContain("Write the tests");
+});
+
+test("Changes opens Git on the ticket's folder, at its newest commit once there is one; Agents brings the map along", async () => {
+  const ran = running(), view = await board(), click = (id) => { draw(view); stand.clicks[id]({}, cx); };
+  view.pick("T1", cx); click("tk-git");
+  expect([values["git.tab"], ran.at(-1)]).toMatchObject([{ tab: "changes", root: "/w/t1" }, ["tabs-plus.prs"]]);
+  files = { T1: [...files.T1, { type: "handin", n: 1, head: "abc1234" }] }; await view.load(cx);
+  click("tk-git"); expect(values["git.goto"]).toMatchObject({ repo: "/w/t1", oid: "abc1234" });
+  click("tk-graph"); expect([values["panel.carry"].id, ran.at(-1)]).toEqual(["graph", ["agent.focus", { terminal: "t9" }]]);
+  stand.herdr.focused = () => ({ pane: "p1", space: "s" }); // there already: nothing to bring along
+  click("tk-graph"); expect(ran.at(-1)).toEqual(["tabs-plus.graph"]);
+});
+
+test("a ticket's number pressed elsewhere opens its page here, once", async () => {
+  const view = await board(); view.repo = "/w/api";
+  values["tickets.open"] = { id: "T2", at: Date.now() }; draw(view);
+  expect([view.on, view.open, view.repo]).toEqual(["T2", true, null]);
+  view.open = false; draw(view); expect(view.open).toBe(false);
 });

@@ -1,10 +1,10 @@
 // What a ticket is, worked out from what happened to it. Its file (store.js) keeps only events; no stage is ever saved or
 // set, by a person or an agent. replay(events) gives the ticket; refuses(ticket, event) says why something can't happen.
 //
-// A ticket goes through Spec, Plan, Build, Verify, Review, Approve and Merge. Its sub-tickets go Build, Verify, Review (and
+// A ticket goes through Spec, Plan, Build, Verify, Review, Approve and Merge. Its steps go Build, Verify, Review (and
 // Approve, when it's risky) on their own while the ticket is in Build.
 
-export const ROUNDS = 3; // a sub-ticket that is still wrong after this many comes to the person
+export const ROUNDS = 3; // a step that is still wrong after this many comes to the person
 const GOT = ["passed", "failed", "untried"];
 const maybe = (s) => s == null || text(s);
 const text = (s) => typeof s === "string" && s.trim() !== "";
@@ -24,7 +24,7 @@ function stageOf(t) {
   if (t.stuck) return "approve";
   if (!t.started) return t.specAt == null ? "spec" : "plan";
   if (!allDone(t) || !t.want.every(settled(t, t))) return allDone(t) ? "verify" : "build";
-  return failures(t) ? "build" : "approve"; // failed as a whole: it needs a sub-ticket that fixes it
+  return failures(t) ? "build" : "approve"; // failed as a whole: it needs a step that fixes it
 }
 
 /** The next check to run: { n (null: the whole ticket), cmd, on }, or null. */
@@ -34,15 +34,15 @@ export function toTry(t) {
   return c ? { n: x.n ?? null, cmd: c.cmd, on: x.head } : null;
 }
 
-// Why these sub-tickets can't be added after the `had` there are, or null.
+// Why these steps can't be added after the `had` there are, or null.
 function badParts(parts, had) {
-  if (!Array.isArray(parts) || !parts.length) return "There are no sub-tickets.";
+  if (!Array.isArray(parts) || !parts.length) return "There are no steps.";
   for (const [i, p] of parts.entries()) {
     const n = had + i + 1;
-    if (!text(p?.name) || !text(p.asked)) return `Sub-ticket ${n} needs a name and what to do.`;
-    if (!maybe(p.risk)) return `Sub-ticket ${n}: its risk has to be in words.`;
-    if (badWant(p.want ?? [])) return `Sub-ticket ${n}: ${badWant(p.want)}`;
-    if (!Array.isArray(p.after ?? []) || !(p.after ?? []).every((a) => Number.isInteger(a) && a >= 1 && a < n)) return `Sub-ticket ${n} can only wait for one before it.`;
+    if (!text(p?.name) || !text(p.asked)) return `Step ${n} needs a name and what to do.`;
+    if (!maybe(p.risk)) return `Step ${n}: its risk has to be in words.`;
+    if (badWant(p.want ?? [])) return `Step ${n}: ${badWant(p.want)}`;
+    if (!Array.isArray(p.after ?? []) || !(p.after ?? []).every((a) => Number.isInteger(a) && a >= 1 && a < n)) return `Step ${n} can only wait for one before it.`;
   }
   return null;
 }
@@ -65,9 +65,9 @@ const RULES = {
   plan: (t, e) => (t.stage !== "plan" || t.hold != null ? "A plan is handed in once, after the spec." : badParts(e.parts, 0) ?? badWant(e.want)
     ?? (e.want.some((c) => c.app && c.cmd) ? null : "One of the ticket's checks has to use the real app.")),
   started: (t, e) => (t.hold == null ? "There's no plan to start." : samePlan(t, e)),
-  added: (t, e) => (!t.started || t.approved != null || t.stuck ? "Sub-tickets are added while the ticket is being built."
-    : e.by != null && e.by !== "whole" && !t.parts.some((p) => p.n === e.by) ? "It has to say which sub-ticket found this." : badParts(e.parts, t.parts.length)),
-  handin: (t, e, p) => (!["build", "verify", "review"].includes(p?.stage) ? "This sub-ticket isn't being built."
+  added: (t, e) => (!t.started || t.approved != null || t.stuck ? "Steps are added while the ticket is being built."
+    : e.by != null && e.by !== "whole" && !t.parts.some((p) => p.n === e.by) ? "It has to say which step found this." : badParts(e.parts, t.parts.length)),
+  handin: (t, e, p) => (!["build", "verify", "review"].includes(p?.stage) ? "This step isn't being built."
     : e.head == null && p.head ? "It has a commit already, so it can't have changed nothing." : e.head == null && p.want.length ? "It has checks, so it needs a commit to try them on."
       : !maybe(e.head) ? "That isn't a commit." : e.head && p.head === e.head ? "Nothing was committed since the last hand-in." : badHandin(e)),
   tried: (t, e, p) => {
@@ -75,7 +75,7 @@ const RULES = {
     return x?.stage !== "verify" ? "Nothing is being checked here." : !x.want.some((c) => c.cmd && c.cmd === e.cmd) ? "That isn't one of its checks."
       : !t.okd.includes(e.cmd) ? "You haven't approved that command." : e.on !== x.head ? "That result is from another commit." : GOT.includes(e.got) ? null : "That isn't a result.";
   },
-  reviewed: (t, e, p) => (p?.stage !== "review" ? "This sub-ticket isn't being reviewed." : e.head !== p.head ? "That review is of another commit."
+  reviewed: (t, e, p) => (p?.stage !== "review" ? "This step isn't being reviewed." : e.head !== p.head ? "That review is of another commit."
     : Array.isArray(e.problems) && e.problems.every((x) => text(x?.what) && maybe(x.at)) ? null : "A review has to list its problems, or say there are none."),
   allowed: (t, e) => (t.started && (t.waiting.includes(e.cmd) || t.no.includes(e.cmd)) ? null : "That command isn't waiting for you."),
   refused: (t, e) => (t.waiting.includes(e.cmd) ? null : "That command isn't waiting for you."),
@@ -107,7 +107,7 @@ const addParts = (t, parts, by, at) => ({ ...t, parts: [...t.parts, ...parts.map
 const wrong = (x, from, why) => (x.round >= ROUNDS ? { stage: "approve", stuck: true, from, why } : { stage: "todo", round: x.round + 1, from, why });
 const right = { from: null, why: null };
 
-// Once every check of a sub-ticket was tried: what failed goes back, the rest is read.
+// Once every check of a step was tried: what failed goes back, the rest is read.
 function judged(t, p, at) {
   if (p.stage !== "verify" || !p.want.every(settled(t, p))) return p;
   const bad = failures(p);
@@ -143,7 +143,7 @@ const HAPPENS = {
   stopped: (t, e) => ({ ...t, stopped: e.at }),
 };
 
-// One agent makes the changes, so one sub-ticket is built at a time: what was sent back first, then in order. One waits
+// One agent makes the changes, so one step is built at a time: what was sent back first, then in order. One waits
 // for those it comes after, and while a command of its checks waits for the person.
 function turn(t, at) {
   if (!t.started || t.parts.some((p) => p.stage === "build")) return t;

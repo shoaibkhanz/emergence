@@ -1,7 +1,7 @@
-// What the board says about a ticket and its sub-tickets.
+// What the board says about a ticket and its steps.
 import { expect, test } from "bun:test";
 import { replay } from "./lib.js";
-import { cardSays, cell, columns, folded, redOf, stageSays, stops, track, yours } from "./board.js";
+import { cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stepSays, stops, track, yours } from "./board.js";
 
 const MIN = 60000, T = "bun test", APP = "sh app.sh";
 const part = (name, more) => ({ name, asked: name, want: [{ what: "Tests pass", cmd: T }], ...more });
@@ -10,9 +10,9 @@ const plan = (parts) => ({ type: "plan", want: [{ what: "In the app", cmd: APP, 
 const at = (events) => replay(events.map((e, i) => ({ at: i * MIN, ...(e.type === "started" && { plan: 2 * MIN }), ...e })));
 const go = (parts, ...more) => at([...base, plan(parts), { type: "started" }, ...more]);
 const h = (n, head) => ({ type: "handin", n, head, diff: [12, 3, 1] }), tried = (n, on, got, cmd = T) => ({ type: "tried", n, on, got, cmd });
-const says = (t, n, now = 60 * MIN) => cardSays(t, t.parts[n - 1], now);
+const says = (t, n, now = 60 * MIN) => stepSays(t, t.parts[n - 1], now);
 
-test("a card says why it stands where it does", () => {
+test("a step says why it stands where it does", () => {
   const planned = at([...base, plan([part("A"), part("B", { after: [1] })])]);
   expect(says(planned, 1)).toMatchObject({ says: "In the plan" });
   const t = go([part("A"), part("B", { after: [1] }), part("C")]);
@@ -53,22 +53,40 @@ test("its place in the seven stages: before, now, and still to come", () => {
   expect(folded(done, { T1: true })).toBe(true);
   const ready = at([...done.events.map(({ at: _at, ...e }) => e), tried(null, "a1", "passed", APP)]);
   expect([track(ready).name, folded(ready, {})]).toEqual(["Approve", true]); // nothing left on the board to follow
-  expect(folded({ id: "T2", unreadable: "x" }, {})).toBe(true);
 });
 
-test("a long column folds, and the arrows walk what is drawn", () => {
-  const t = go([part("A"), part("B"), part("C"), part("D"), part("E")]);
-  expect(columns([t]).map((c) => c.n)).toEqual([4, 1, 0, 0, 0]);
-  expect(cell(t, "todo", {})).toMatchObject({ rest: 2 });
-  expect(cell(t, "todo", {}).show.map((p) => p.n)).toEqual([2, 3]);
-  expect(cell(t, "todo", { "T1-todo": true })).toMatchObject({ rest: 2, open: true });
-  expect(stops([t], {}, {})).toEqual(["T1", "T1.2", "T1.3", "T1.1"]);
-  expect(stops([t], { T1: true }, {})).toEqual(["T1"]);
+const reviewed = (n, head) => ({ type: "reviewed", n, head, problems: [] });
+const whole = [h(1, "a1"), tried(1, "a1", "passed"), reviewed(1, "a1")], okd = [...whole, tried(null, "a1", "passed", APP), { type: "approved", n: null, head: "a1" }];
+test("a ticket is one card, and it moves as a whole", () => {
+  const where = (t) => columns([t]).find((c) => c.tickets.length).id;
+  const one = (...more) => go([part("A")], ...more);
+  expect([at(base.slice(0, 1)), at([...base, plan([part("A")])]), one(), one(...whole.slice(0, 1)), one(...whole), one(...whole, tried(null, "a1", "passed", APP)), one(...okd), one(...okd, { type: "merged", commit: "m1" }), one({ type: "stopped" })].map(where))
+    .toEqual(["todo", "todo", "build", "build", "verify", "approve", "approve", "done", "done"]);
+  expect([cardSays(one()), cardSays(one(...whole)), cardSays(one(...okd)), cardSays(at([...base, plan([part("A")])]))]).toEqual(["0 of 1 done", "Verify, 1 of 1", "Approved, not merged", null]);
 });
 
-test("a ticket's line says in words where all of it is, unless the red says so already", () => {
-  const t = at([...base, plan([part("A"), part("B")]), { type: "started" }]);
-  expect(stageSays(t, 60 * MIN)).toBe("Build, 0 of 2 done");
-  expect(stageSays(at([...base, plan([part("A")])]), 60 * MIN)).toBe(null); // "Plan ready"
-  expect([stageSays(at(base.slice(0, 1)), 0), stageSays(at([...base, { type: "stopped" }]), 0)]).toEqual(["Spec", "Stopped"]);
+test("its card names the step being worked on, and why it's there again", () => {
+  expect(stepNow(go([part("A"), part("B")]))).toEqual({ n: 1, name: "A", says: null });
+  expect(stepNow(go([part("A")], h(1, "a1"))).says).toBe("Verify, 1 of 1");
+  expect(stepNow(go([part("A")], h(1, "a1"), tried(1, "a1", "failed"))).says).toBe("Round 2. 1 check failed in Verify");
+  expect([stepNow(go([part("A")], ...whole)), stepNow(at(base)), stepNow(go([part("A")], { type: "stopped" }))]).toEqual([null, null, null]);
+});
+
+test("what needs you is first in its column, and the arrows walk the cards, then the open one's steps", () => {
+  const a = go([part("A"), part("B")]), b = { ...go([part("A")], { type: "added", by: 1, parts: [part("C", { want: [{ what: "One", cmd: "new cmd" }] })] }), id: "T2" }, c = { ...at(base), id: "T3" };
+  expect(stops([a, b, c, { id: "T4", unreadable: "x" }], null)).toEqual(["T3", "T2", "T1"]);
+  expect(stops([a, b, c], "T1")).toEqual(["T3", "T2", "T1", "T1.1", "T1.2"]);
+});
+
+test("a merged ticket stays with the active ones for a day; a stopped one leaves at once", () => {
+  const t = go([part("A")], ...okd, { type: "merged", commit: "m1" });
+  expect([isOpen(t, t.merged.at + 60 * MIN), isOpen(t, t.merged.at + 1441 * MIN), isOpen(go([part("A")], { type: "stopped" }), 0), isOpen(at(base), 0)]).toEqual([true, false, false, true]);
+});
+
+test("a card lists the sub-agents still running first, then the newest that finished", () => {
+  const kid = (id, running, time) => ({ id, running, startedAt: time, updatedAt: time }), all = [kid("a", false, 1), kid("b", true, 5), kid("c", false, 9), kid("d", true, 2)];
+  expect(kidsOn(all, false)).toMatchObject({ rest: 0 });
+  expect(kidsOn(all, false).show.map((k) => k.id)).toEqual(["d", "b", "c", "a"]);
+  const many = [...all, kid("e", false, 3), kid("f", false, 4)];
+  expect([kidsOn(many, false).show.length, kidsOn(many, false).rest, kidsOn(many, true).show.length]).toEqual([4, 2, 6]);
 });

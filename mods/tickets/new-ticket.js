@@ -21,7 +21,7 @@ export async function places() {
   return found.filter((p, i) => p && found.findIndex((q) => q?.repo === p.repo && q.branch === p.branch) === i);
 }
 
-let draft = { text: "", done: "", h: null, rev: null }; // what you typed is still there if the window closes by mistake
+let draft = { text: "", done: "", not: "", h: null, rev: null }; // what you typed is still there if the window closes by mistake
 
 export class NewTicket {
   constructor(cx) {
@@ -35,7 +35,9 @@ export class NewTicket {
     this.done = InputState.new({ placeholder: "Optional. One line is enough", value: draft.done });
     this.text.on("change", (_e, cx) => { draft = { ...draft, text: this.text.value() }; this.error = null; cx.notify(); });
     this.done.on("change", () => { draft = { ...draft, done: this.done.value() }; });
-    for (const box of [this.text, this.done]) box.on("submit", (e, cx) => { if (e.secondary) this.create(cx); });
+    this.not = InputState.new({ placeholder: "Optional. What it must not touch", value: draft.not });
+    this.not.on("change", () => { draft = { ...draft, not: this.not.value() }; });
+    for (const box of [this.text, this.done, this.not]) box.on("submit", (e, cx) => { if (e.secondary) this.create(cx); });
     this.dialog = holdKeyboard(cx, () => this.text.focus());
     cx.spawn(async (cx) => { this.places = await places(); this.place = this.places[0] ?? null; cx.notify(); });
     cx.spawn(async (cx) => {
@@ -54,11 +56,11 @@ export class NewTicket {
     if (!this.ready()) return;
     this.saving = true;
     cx.notify();
-    const text = this.text.value().trim(), done = this.done.value().trim(), { repo, branch } = this.place;
+    const text = this.text.value().trim(), done = this.done.value().trim(), not = this.not.value().trim(), { repo, branch } = this.place;
     cx.spawn(async (cx) => {
       try {
-        const t = await createTicket({ title: titleOf(text), repo, from: branch, asked: done ? `${text}\n\nDone when: ${done}` : text, h: draft.h, rev: draft.rev, named: !onlyLink(text) });
-        draft = { ...draft, text: "", done: "" };
+        const t = await createTicket({ title: titleOf(text), repo, from: branch, asked: [text, done && `Done when: ${done}`, not && `Leave alone: ${not}`].filter(Boolean).join("\n\n"), h: draft.h, rev: draft.rev, named: !onlyLink(text) });
+        draft = { ...draft, text: "", done: "", not: "" };
         await startAgent(t).catch((e) => notify({ title: `${t.id} is saved, but its agent couldn't start`, body: e.message })); // its Start button is on the board
         this.dialog.dismiss();
       } catch (e) { this.saving = false; this.error = `Couldn't save the ticket: ${e.message}`; cx.notify(); }
@@ -79,7 +81,7 @@ export class NewTicket {
       .child(v_flex().id("nt-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .child(boxed(div()).flex_none().px(10).py(8).on_mouse_down("left", () => this.text.focus()).child(Textarea.new(this.text).id("nt-text").h(100).w_full().text_size(13)))
         .when(Boolean(link), (el) => el.child(div().flex_none().px(2).text_size(12).text_color(t.muted).child(`${link.name}: ${HARNESS[draft.h]?.name ?? "the agent"} opens it with its own connection. If it has none, it says so and waits for you.`)))
-        .child(boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().flex_none().text_color(t.muted).child("Done when")).child(Input.new(this.done).id("nt-done").flex_1().text_size(13)))
+        .children([["Done when", this.done, "nt-done"], ["Leave alone", this.not, "nt-not"]].map(([label, box, id]) => boxed(h_flex()).h(34).flex_none().px(10).gap(10).items_center().child(div().w(72).flex_none().text_color(t.muted).child(label)).child(Input.new(box).id(id).flex_1().text_size(13))))
         .child(row("Branch", here ? `It gets a branch of its own, from ${here.branch}` : this.places ? "Open a repository in Herdr first" : "Looking at what's open…",
           here ? h_flex().id("nt-place").h(28).max_w(280).px(10).gap(6).flex_none().items_center().rounded(7).bg(t.raised).border_1().border_color(t.input).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => { this.choosing = !this.choosing; cx.notify(); }).child(div().min_w(0).truncate().child(`${here.name}, ${here.branch}`)).child(svg("mods/pr-review/chevron-down.svg").size(12).flex_none().text_color(t.dim)) : div()))

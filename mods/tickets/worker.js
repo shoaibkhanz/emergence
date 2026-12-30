@@ -58,7 +58,7 @@ export async function startAgent(t) {
   if (r.code !== 0) throw new Error("Couldn't make its .ticket folder.");
   await addEvent(t.id, { type: "opened", ...place });
   await writeTextFile(toldPath(t), text, await told(t));
-  run("space.new", { name: `${t.id} ${t.title}`, folder: place.path, argv: argvOf(t.h, { common, own }), task: text, machine: "", focus: false });
+  run("space.new", { name: t.title, folder: place.path, argv: argvOf(t.h, { common, own }), task: text, machine: "", focus: false });
 }
 
 // Says what's next, once the agent has finished its turn. hc refuses to type into one that shows a prompt, so this can't
@@ -74,12 +74,12 @@ async function tell(t, why = null) {
   return ok;
 }
 
-// What was really committed since the ticket's last commit, for the sub-ticket the agent says is built.
+// What was really committed since the ticket's last commit, for the step the agent says is built.
 async function committed(t, n, said) {
   const { path, branch, base } = t.place, now = parseStatus(await git(path, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--", ".", OURS]));
   const left = now.changed + now.fresh + now.conflicts, was = t.head ?? base;
   if (now.branch !== branch) throw new Error(`This folder has to be on the branch ${branch}.`);
-  if (left) throw new Error(`${left} file${left === 1 ? " isn't" : "s aren't"} committed. Commit what belongs to this sub-ticket and undo the rest.`);
+  if (left) throw new Error(`${left} file${left === 1 ? " isn't" : "s aren't"} committed. Commit what belongs to this step and undo the rest.`);
   if (now.oid === was) return { type: "handin", n, head: t.parts[n - 1]?.head ? now.oid : null, out: said };
   if ((await exec("git", [...READ, "-C", path, "merge-base", "--is-ancestor", was, now.oid])).code !== 0) throw new Error(`Commit ${was.slice(0, 7)} isn't in the branch any more. Put it back, and commit on top of it.`);
   const files = filesOf(await git(path, ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", was, now.oid]));
@@ -111,6 +111,8 @@ export class Worker {
   async look() {
     const all = await readTickets(), n = all.reduce((sum, t) => sum + yours(t) + (lostAgent(t) || (!t.unreadable && asksYou(t)) ? 1 : 0), 0);
     if (shared("tickets.yours") !== n) setShared("tickets.yours", n); // on the panel's button (tabs-plus)
+    const on = Object.fromEntries(all.filter((t) => t.place && !t.unreadable).flatMap((t) => [[t.place.branch, t.id], [t.place.path, t.id]])); // for shared/ticket-chip.js
+    if (JSON.stringify(shared("tickets.on") ?? {}) !== JSON.stringify(on)) setShared("tickets.on", on);
     await Promise.all(all.filter((t) => t.place && !t.unreadable && !t.merged && t.stopped == null && !this.busy.has(t.id)).map(async (t) => {
       this.busy.add(t.id);
       try { await this.one(t); } catch (e) { console.error(`tickets: ${t.id}:`, e); } finally { this.busy.delete(t.id); }

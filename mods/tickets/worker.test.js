@@ -40,7 +40,7 @@ test("starting gives it a branch and worktree of its own, a space you can watch,
   await startAgent(await make());
   const t = await now(), [[name, args]] = ran;
   expect(t.place).toEqual({ path: join(root, ".herdr/worktrees/api/ticket/t1-add-limits"), branch: "ticket/t1-add-limits", base: git(repo, "rev-parse", "main") });
-  expect([name, args.name, args.folder, args.focus, args.machine]).toEqual(["space.new", "T1 Add limits", t.place.path, false, ""]);
+  expect([name, args.name, args.folder, args.focus, args.machine]).toEqual(["space.new", "Add limits", t.place.path, false, ""]);
   expect(args.task).toContain("write the spec and the plan");
   expect(JSON.parse(args.argv.at(-1).split("=")[1])[0]).toBe(join(repo, ".git/worktrees/t1-add-limits"));
   expect(git(t.place.path, "status", "--porcelain")).toBe(""); // the note's folder isn't work
@@ -68,7 +68,7 @@ test("the plan it hands in waits for you, and it hears what's next only once it'
   idle(); await looks(w, 3);
   expect(sent.length).toBe(1);
   expect(sent[0].slice(0, 2)).toEqual(["send", "t9"]); // never --force: hc itself refuses one that shows a prompt
-  expect(sent[0][2]).toContain("sub-ticket 1, Count");
+  expect(sent[0][2]).toContain("step 1, Count");
   await looks(worker()); expect(sent.length).toBe(1); // Herdr was restarted: it isn't told again
 });
 
@@ -79,6 +79,7 @@ test("an agent showing its first dialog is running and asks for you, though it r
   panes = [pane("codex")]; expect([agentOf(t)?.terminal, asksYou(t)]).toEqual(["t9", false]); // just starting
   records["startup/trust"] = { app: "codex", state: "blocked" }; expect(asksYou(t)).toBe(true);
   await worker().look(); expect(values["tickets.yours"]).toBe(1);
+  const { branch, path } = (await now()).place; expect(values["tickets.on"]).toEqual({ [branch]: "T1", [path]: "T1" });
   panes = [pane("codex", { status: "working" })]; expect(asksYou(t)).toBe(false); // the answered dialog's record may stay
   panes = [pane("pi", { status: "blocked" })]; expect(asksYou(t)).toBe(true);
   panes = [pane("shell")]; expect([agentOf(t), asksYou(t)]).toEqual([null, false]);
@@ -156,7 +157,7 @@ test("of two windows, one takes the note and one says what's next", async () => 
   await Promise.all([a.look(), b.look()]); await Promise.all([a.look(), b.look()]);
   const got = await now();
   expect([got.parts[0].stage, got.odd.length]).toEqual(["verify", 0]);
-  expect(sent.map((s) => /sub-ticket \d/.exec(s[2])[0])).toEqual(["sub-ticket 1", "sub-ticket 2"]); // each once
+  expect(sent.map((s) => /step \d/.exec(s[2])[0])).toEqual(["step 1", "step 2"]); // each once
 });
 
 test("a .ticket that is a link is left alone, and an agent elsewhere isn't this ticket's", async () => {

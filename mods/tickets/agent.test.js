@@ -28,7 +28,7 @@ test("it's told what to do when it's its turn, and nothing while it's yours", ()
   expect(nextFor(ticket())).toContain("write the spec and the plan");
   expect(nextFor(planned())).toBe(null); // you read it
   const t = begun();
-  expect(nextFor(t)).toContain("sub-ticket 1, Count");
+  expect(nextFor(t)).toContain("step 1, Count");
   expect(nextFor(t)).toContain(`- Tests pass: \`${T}\``);
   expect(nextFor(t, "Something isn't committed.")).toContain("**Your last note couldn't be used.** Something isn't committed.");
   const checked = grow(t, [{ type: "handin", n: 1, head: "a1" }]);
@@ -40,7 +40,7 @@ test("it's told what to do when it's its turn, and nothing while it's yours", ()
   expect(nextFor(grow(read, [{ type: "stopped" }]))).toBe(null);
 });
 
-test("your words reach it: about the plan, and about a sub-ticket", () => {
+test("your words reach it: about the plan, and about a step", () => {
   const t = planned();
   expect(nextFor(grow(t, [{ type: "back", n: null, plan: t.hold, text: "Leave webhooks out." }]))).toContain("> Leave webhooks out.");
   const each = grow(ticket(), readNote(JSON.stringify({ ...plan, parts: [{ ...plan.parts[0], risk: "It can lock people out" }] })).events);
@@ -48,12 +48,12 @@ test("your words reach it: about the plan, and about a sub-ticket", () => {
   expect(nextFor(mine)).toContain("The person sent it back, on commit a1.\n\n> Per hour.");
 });
 
-test("a finished ticket that failed asks for a sub-ticket that fixes it, and its note is taken", () => {
+test("a finished ticket that failed asks for a step that fixes it, and its note is taken", () => {
   const t = grow(begun(), [{ type: "handin", n: 1, head: "a1" }, { type: "tried", n: 1, cmd: T, on: "a1", got: "passed" }, { type: "reviewed", n: 1, head: "a1", problems: [] },
     { type: "handin", n: 2, head: null }, { type: "tried", n: null, cmd: APP, on: "a1", got: "failed", out: "no window" }]);
   expect(nextFor(t)).toContain("no window");
   const more = readNote(JSON.stringify({ step: "more", by: "whole", parts: [{ name: "Open it", asked: "Open the window" }] })).events;
-  expect(nextFor(grow(t, more))).toContain("sub-ticket 3, Open it");
+  expect(nextFor(grow(t, more))).toContain("step 3, Open it");
 });
 
 test("a note is only what it may say; anything else is refused in words", () => {

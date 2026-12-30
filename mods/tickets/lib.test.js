@@ -17,7 +17,7 @@ const go = (...events) => replay(dated([start, ...events]));
 const begun = (parts = [part("Count"), part("Refuse", { after: [1] })], want) => [spec, plan(parts, want), { type: "started" }];
 const stages = (t) => t.parts.map((p) => p.stage);
 
-test("spec, then a plan that waits for you, then one sub-ticket at a time", () => {
+test("spec, then a plan that waits for you, then one step at a time", () => {
   expect(go().stage).toBe("spec");
   expect(go(spec).stage).toBe("plan");
   expect(go(spec, plan([part("Count")]))).toMatchObject({ stage: "plan", hold: 2, parts: [{ n: 1, stage: "todo" }] });
@@ -49,7 +49,7 @@ test("a failed check or a problem found goes back to Build and through both agai
   expect(again.parts[0]).toMatchObject({ stage: "build", round: 3, from: "review", why: "1 problem found" });
 });
 
-test("what was sent back waits its turn when another sub-ticket is changing files, then goes first", () => {
+test("what was sent back waits its turn when another step is changing files, then goes first", () => {
   const three = begun([part("Count"), part("Docs"), part("Help")]);
   const t = go(...three, handin(1, "aaa1111"), failed(1, "aaa1111"));
   expect(stages(t)).toEqual(["todo", "build", "todo"]);
@@ -87,7 +87,7 @@ test("a check that couldn't be tried isn't a failure, and never a pass", () => {
   expect(t.parts[0]).toMatchObject({ stage: "review", want: [{ got: "untried", why: "No bun here." }] });
 });
 
-test("a sub-ticket that changed no files is done at once, but not one that has checks", () => {
+test("a step that changed no files is done at once, but not one that has checks", () => {
   const t = go(...begun([part("Look", { want: [] }), part("Count")]));
   expect(stages(replay([...t.events, { at: 9, ...handin(1, null) }]))).toEqual(["done", "build"]);
   expect(refuses(go(...begun()), handin(1, null))).toBeTruthy();
@@ -112,7 +112,7 @@ test("after the last one the whole ticket is checked, comes to you, and merges o
   expect(go(...yes, { type: "merged", commit: "m1" })).toMatchObject({ stage: "merge", merged: { commit: "m1" } });
 });
 
-test("the whole ticket failing needs a sub-ticket that fixes it, then every check again", () => {
+test("the whole ticket failing needs a step that fixes it, then every check again", () => {
   const bad = [...whole, failed(null, "a1", APP)];
   expect(go(...bad)).toMatchObject({ stage: "build", round: 2, why: "1 check failed" });
   expect(toTry(go(...bad))).toBe(null); // the same commit isn't tried twice
@@ -120,7 +120,7 @@ test("the whole ticket failing needs a sub-ticket that fixes it, then every chec
   expect(go(...fix)).toMatchObject({ stage: "verify", head: "b2" });
 });
 
-test("sending finished work back adds your words as a sub-ticket", () => {
+test("sending finished work back adds your words as a step", () => {
   const t = go(...whole, passed(null, "a1", APP), { type: "back", n: null, text: "Say it in the docs too." });
   expect(t).toMatchObject({ stage: "build", round: 1 });
   expect(t.parts[1]).toMatchObject({ n: 2, asked: "Say it in the docs too.", stage: "build" });

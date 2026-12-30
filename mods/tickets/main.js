@@ -1,22 +1,24 @@
-// Tickets: you write down what you want, an agent takes it from Spec to Merge, and each piece of it moves across the board
-// as its work, its checks, its review or you say so. Nothing is dragged. props().panel: the emergence layout's side panel
+// Tickets: you write down what you want, an agent takes it from Spec to Merge, and it moves across the board as its
+// work, its checks or you say so. Nothing is dragged. What its agent has started (sub-agents) is listed under it. props().panel: the emergence layout's side panel
 // (block "tickets"). props().resident: a 0px block that runs the agents (worker.js), whether or not the board is open.
 // props().full: the same board in a window over all of Herdr's. Otherwise the New ticket window (new-ticket.js).
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, TextareaState } from "gpui-base";
-import { checking, layout, nextCommand, openOverlay, props, run, theme, watchFolder } from "herdr";
+import { checking, layout, nextCommand, openOverlay, props, run, shared, theme, watchFolder } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
-import { COLUMNS, cardSays, cell, columns, folded, isOpen, redOf, stageSays, stops } from "./board.js";
+import { COLUMNS, ago, cardSays, columns, folded, isOpen, kidsOn, redOf, stepNow, stops } from "./board.js";
 import { besideBoard, details } from "./details.js";
+import { readKids } from "./kids.js";
 import { folderName, HARNESS, mark, segments } from "./marks.js";
 import { NewTicket } from "./new-ticket.js";
 import { dir, makeFolder, readTickets } from "./store.js";
 import { agentOf, asksYou, lostAgent, Worker } from "./worker.js";
 
-const SHORT = 24; // characters a narrow card shows beside its name
-const WIDE = 800, WHERE = 620; // px of panel the five columns, and a ticket's folder on its line, each need
+const WIDE = 800; // px of panel the five columns need; narrower, they're under each other
+const ASK_MS = 10_000; // a press on a ticket's number older than this was for a board that never showed
+const KIDS_EVERY = 5000; // ms between looks at what the agents started
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 const kept = (key) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } };
 
@@ -29,12 +31,13 @@ export default class Tickets extends View {
     this.kb = holder({ id: "tickets", panel: !this.full, handle: this.handle, shown: () => this.shown() }, cx);
     cx.spawn(async () => { for (;;) { const c = await nextCommand(); if (c === "new") this.create(); else this.kb.command(c); } });
     if (this.full) this.dialog = holdKeyboard(cx, () => this.handle.focus());
-    this.scroll = ScrollHandle.new();
+    this.scrolls = Object.fromEntries(["list", ...COLUMNS.map(([c]) => c)].map((c) => [c, ScrollHandle.new()]));
+    this.kids = {}; // ticket -> its agent's sub-agents
     this.tickets = null; // not read yet
     this.error = null;
-    this.on = null; // the ticket ("T1") or sub-ticket ("T1.2") you're on
+    this.on = null; // the ticket ("T1") or its step ("T1.2") you're on
     this.open = false; // its details show (details.js)
-    this.back = null; // you're writing what should change: the ticket or sub-ticket it's about
+    this.back = null; // you're writing what should change: the ticket or step it's about
     this.words = TextareaState.new({ placeholder: "Say it in your own words", rows: 2 });
     this.words.on("change", (_e, cx) => cx.notify());
     this.words.on("submit", (e, cx) => { if (e.secondary) this.sendBack(cx); });
@@ -47,6 +50,7 @@ export default class Tickets extends View {
     this.more = kept("more");
     this.width = 760;
     cx.timer.every(30000, (cx) => { if (this.shown()) cx.notify(); }); // how long ago things were
+    cx.timer.every(KIDS_EVERY, (cx) => { if (this.shown()) this.look(cx); });
     cx.spawn((cx) => this.follow(cx));
   }
 
@@ -65,22 +69,34 @@ export default class Tickets extends View {
   async load(cx) {
     try { this.tickets = await readTickets(); this.error = null; this.stillWriting(); } catch (e) { this.error = e.message; }
     cx.notify();
+    this.look(cx);
   }
 
-  create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 560 }, { width: 0.92, height: 0.9 }) }); }
+  // What the agents have started. One look at a time; one that fails keeps what the last one found.
+  look(cx) {
+    if (this.looking) return;
+    this.looking = true;
+    cx.spawn(async (cx) => {
+      try {
+        const kids = await readKids(this.tickets ?? []);
+        if (kids && JSON.stringify(kids) !== JSON.stringify(this.kids)) { this.kids = kids; cx.notify(); }
+      } catch (e) { console.error("tickets: sub-agents:", e); } finally { this.looking = false; }
+    });
+  }
+
+  create() { openOverlay({ mod: "tickets", kind: "window", key: "tickets-new", ...fitWindow({ width: 600, height: 600 }, { width: 0.92, height: 0.9 }) }); }
 
   // The whole of Herdr's window, or back to the panel.
   resize() { if (this.full) this.dialog.dismiss(); else openOverlay({ mod: "tickets", kind: "window", key: "tickets-full", props: { full: true }, ...fitWindow({ width: Infinity, height: Infinity }, { width: 0.97, height: 0.95 }) }); }
 
-  list() { return (this.tickets ?? []).filter((t) => (this.all || isOpen(t)) && (!this.repo || t.repo === this.repo)); }
+  list() { return (this.tickets ?? []).filter((t) => (this.all || isOpen(t, Date.now())) && (!this.repo || t.repo === this.repo)); }
   keep() { localStorage.setItem("folds", JSON.stringify(this.folds)); localStorage.setItem("more", JSON.stringify(this.more)); }
-  fold(t, shut) { this.folds = { ...this.folds, [t.id]: shut }; if (shut && this.on?.startsWith(`${t.id}.`)) this.on = t.id; this.keep(); }
-  // Every ticket down to its line, or every one open with every sub-ticket in it.
+  fold(t, shut) { this.folds = { ...this.folds, [t.id]: shut }; this.keep(); }
+  // Every card down to its name and how far it is, or every one open with every sub-agent on it.
   foldAll() {
     const list = this.list(), shut = list.some((t) => !folded(t, this.folds));
     this.folds = { ...this.folds, ...Object.fromEntries(list.map((t) => [t.id, shut])) };
-    this.more = { ...this.more, ...Object.fromEntries(list.flatMap((t) => COLUMNS.map(([c]) => [`${t.id}-${c}`, !shut]))) };
-    if (shut) this.on = this.on?.split(".")[0] ?? null;
+    this.more = { ...this.more, ...Object.fromEntries(list.map((t) => [t.id, !shut])) };
     this.keep();
   }
 
@@ -93,7 +109,7 @@ export default class Tickets extends View {
     }
     const list = this.list(), at = list.findIndex((t) => t.id === this.on?.split(".")[0]), t = list[at];
     if (k === "down" || k === "up") {
-      const all = stops(list, this.folds, this.more), i = all.indexOf(this.on);
+      const all = stops(list, this.open ? t?.id : null), i = all.indexOf(this.on);
       this.on = all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (k === "down" ? 1 : -1)))] ?? null;
       this.trouble = null;
       this.reveal();
@@ -104,7 +120,7 @@ export default class Tickets extends View {
     else if (k === "a") this.all = !this.all;
     else if (k === "c") this.foldAll();
     else if (k === "f") this.resize();
-    else if (k === "escape") { if (this.choosing) this.choosing = false; else if (this.open) this.open = false; else if (this.on) this.on = null; else if (this.full) this.dialog.dismiss(); else run("tabs-plus.back"); }
+    else if (k === "escape") { if (this.choosing) this.choosing = false; else if (this.open && this.on?.includes(".")) this.on = this.on.split(".")[0]; else if (this.open) this.open = false; else if (this.on) this.on = null; else if (this.full) this.dialog.dismiss(); else run("tabs-plus.back"); }
     else return;
     cx.stop_propagation();
     cx.notify();
@@ -116,22 +132,40 @@ export default class Tickets extends View {
     cx.timer.after(50, (cx) => { this.reveal(); cx.notify(); }); // once the details have taken their room
   }
 
-  reveal() { const lane = this.list().findIndex((x) => x.id === this.on?.split(".")[0]); if (lane >= 0) this.scroll.scroll_to_item(lane); }
+  // A ticket's number was pressed somewhere else (shared/ticket-chip.js): its page opens here.
+  takeOpen(cx) {
+    const want = shared("tickets.open");
+    if (!want || want.at === this.took || Date.now() - want.at > ASK_MS || !this.tickets?.some((x) => x.id === want.id)) return;
+    Object.assign(this, { took: want.at, on: want.id, open: true, back: null, trouble: null, repo: null });
+    if (!this.list().some((x) => x.id === want.id)) this.all = true;
+    cx.timer.after(50, (cx) => { this.reveal(); cx.notify(); });
+  }
+
+  // Scrolls to the ticket you're on, in its column, or in the one list of a narrow panel (each column's name is a row there).
+  reveal() {
+    const id = this.on?.split(".")[0], cols = columns(this.list()).filter((c) => c.tickets.length), at = cols.findIndex((c) => c.tickets.some((x) => x.id === id));
+    if (at < 0) return;
+    const row = cols[at].tickets.findIndex((x) => x.id === id);
+    this.scrolls[cols[at].id].scroll_to_item(row);
+    this.scrolls.list.scroll_to_item(cols.slice(0, at).reduce((n, c) => n + 1 + c.tickets.length, 0) + 1 + row);
+  }
 
   render(cx) {
     if (this.resident) return div();
     if (this.form) return this.form.render(theme());
     this.kb.tick(cx);
+    this.takeOpen(cx);
     const t = theme(), list = this.list(), more = this.details(t), beside = more && besideBoard(this.width), wide = this.width - (beside ? 400 : 0) >= WIDE, now = Date.now(), open = list.some((x) => !folded(x, this.folds));
+    const board = this.error ? this.quiet(t, "Couldn't read the tickets", this.error) : !this.tickets ? null : !list.length
+      ? this.quiet(t, this.repo ? `No tickets in ${folderName(this.repo)}` : "No tickets yet", "Write what you want done. An agent writes a spec and a plan, and starts when you say so.") : wide ? this.wide(t, list, now) : this.narrow(t, list, now);
     return v_flex().id("tickets").track_focus(this.handle).size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
       .text_color(t.foreground).text_size(13).on_key_down((e, cx) => this.key(e, cx)).on_mouse_down("left", () => this.handle.focus())
       .on_size_change((size, cx) => { this.width = size.width / zoom(); this.height = size.height / zoom(); cx.notify(); })
       .child(this.header(t, list, open))
       .when(this.choosing, (el) => el.child(this.repos(t)))
-      .child((beside ? h_flex().items_stretch() : v_flex()).flex_1().min_h(0).child(v_flex().flex_1().min_w(0).min_h(0).when(wide && open, (el) => el.child(this.heads(t, list)))
-      .child(v_flex().id("tk-list").flex_1().min_h(0).px(14).pb(24).overflow_y_scrollbar().track_scroll(this.scroll)
-        .children(this.error ? [this.quiet(t, "Couldn't read the tickets", this.error)] : !this.tickets ? [] : list.length ? list.map((x) => this.lane(t, x, wide, now))
-          : [this.quiet(t, this.repo ? `No tickets in ${folderName(this.repo)}` : "No tickets yet", "Write what you want done. An agent writes a spec and a plan, and starts when you say so.")]))).when(Boolean(more), (el) => el.child(more)));
+      .child((beside ? h_flex().items_stretch() : v_flex()).flex_1().min_h(0)
+        .child(v_flex().flex_1().min_w(0).min_h(0).children(list.filter((x) => x.unreadable).map((x) => this.unread(t, x))).children([board].filter(Boolean)))
+        .when(Boolean(more), (el) => el.child(more)));
   }
 
   quiet(t, title, says) {
@@ -145,7 +179,7 @@ export default class Tickets extends View {
   }
 
   header(t, list, open) {
-    const all = (this.tickets ?? []).length, active = (this.tickets ?? []).filter(isOpen).length, repos = new Set((this.tickets ?? []).map((x) => x.repo).filter(Boolean));
+    const all = (this.tickets ?? []).length, active = (this.tickets ?? []).filter((x) => isOpen(x, Date.now())).length, repos = new Set((this.tickets ?? []).map((x) => x.repo).filter(Boolean));
     const words = this.width >= 560, tip = open ? "Collapse all (C)" : "Expand all (C)";
     return h_flex().h(46).flex_none().px(14).gap(10).items_center().border_b(1).border_color(t.border)
       .when(this.width >= 400, (el) => el.child(div().flex_none().text_size(14).font_semibold().child("Tickets")))
@@ -166,55 +200,57 @@ export default class Tickets extends View {
       .child(row(null, "All repositories")).children([...new Set(this.tickets.map((x) => x.repo).filter(Boolean))].map((r) => row(r, folderName(r))));
   }
 
-  heads(t, list) {
-    return h_flex().h(32).flex_none().px(14).gap(8).items_center().text_size(12).text_color(t.muted).children(columns(list).map(({ id, label, n }) =>
-      h_flex().flex_1().flex_basis(0).pl(10).gap(7).text_color(id === "approve" && n ? t.blocked : t.muted).child(label).child(div().text_color(t.dim).child(String(n)))));
+  heading(t, { id, label, tickets }) {
+    return h_flex().h(32).flex_none().px(10).gap(7).items_center().text_size(12).text_color(id === "approve" && tickets.length ? t.blocked : t.muted).child(label).child(div().text_color(t.dim).child(String(tickets.length)));
   }
 
-  lane(t, x, wide, now) {
-    if (x.unreadable) return h_flex().id(`tk-${x.id}`).h(42).flex_none().gap(10).items_center().text_color(t.muted).child(svg("mods/pr-review/triangle-alert.svg").size(14).text_color(t.blocked)).child(x.id).child(x.unreadable);
-    const shut = folded(x, this.folds), on = this.on === x.id, stage = stageSays(x, now), full = this.width >= WHERE;
-    const name = h_flex().id(`tk-${x.id}`).h(28).min_w(0).px(8).gap(8).items_center().rounded(7).cursor_pointer().when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { this.pick(x.id, cx); cx.notify(); }).child(mark(t, x.h, 16)).child(div().min_w(0).truncate().text_size(14).font_semibold().child(x.title)).child(div().flex_none().text_size(12).text_color(t.dim).child(x.id));
-    const head = h_flex().h(42).flex_none().gap(4).items_center()
-      .child(h_flex().id(`tk-fold-${x.id}`).size(22).flex_none().items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover)).role("button")
-        .accessibility_label(`${shut ? "Show" : "Hide"} the sub-tickets of ${x.title}`).on_click((_e, cx) => { this.fold(x, !shut); cx.notify(); }).child(svg(`mods/pr-review/chevron-${shut ? "right" : "down"}.svg`).size(13)))
-      .child(name)
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child([full && folderName(x.repo), stage].filter(Boolean).join(" · ")))
-      .child(h_flex().flex_none().gap(12).pr(10).text_size(12).text_color(t.blocked).children([...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : asksYou(x) ? [`${HARNESS[x.h]?.name ?? "Its agent"} asks you`] : [])].map((s) => div().flex_none().child(s))));
-    return v_flex().flex_none().when(!shut, (el) => el.pb(18)).child(head)
-      .when(!shut, (el) => el.child(!x.parts.length ? this.soFar(t, x) : wide
-        ? h_flex().gap(8).items_stretch().children(COLUMNS.map(([c]) => this.cards(t, x, c, now, v_flex().flex_1().flex_basis(0).min_w(0).p(5).gap(5).rounded(10).bg(t.popover), wide)))
-        : v_flex().gap(8).children(COLUMNS.filter(([c]) => cell(x, c, this.more).show.length).map(([c, label]) => h_flex().gap(8).items_start()
-          .child(div().w(92).flex_none().pl(10).pt(8).text_size(12).text_color(c === "approve" ? t.blocked : t.muted).child(label)).child(this.cards(t, x, c, now, v_flex().flex_1().min_w(0).gap(4), wide))))));
+  // The columns side by side, each scrolling on its own.
+  wide(t, list, now) {
+    return h_flex().flex_1().min_h(0).px(14).pt(4).pb(14).gap(8).items_stretch().children(columns(list).map((c) => v_flex().flex_1().flex_basis(0).min_w(0).min_h(0).child(this.heading(t, c))
+      .child(v_flex().id(`tk-col-${c.id}`).flex_1().min_h(0).p(5).gap(6).rounded(10).bg(t.popover).overflow_y_scrollbar().track_scroll(this.scrolls[c.id]).children(c.tickets.map((x) => this.card(t, x, now))))));
+  }
+  // Too narrow for that: under each other, without the empty ones.
+  narrow(t, list, now) {
+    return v_flex().id("tk-list").flex_1().min_h(0).px(14).pb(24).gap(6).overflow_y_scrollbar().track_scroll(this.scrolls.list)
+      .children(columns(list).filter((c) => c.tickets.length).flatMap((c) => [this.heading(t, c), ...c.tickets.map((x) => this.card(t, x, now))]));
   }
 
-  // Before there are sub-tickets: what happens next.
-  soFar(t, x) {
-    const h = HARNESS[x.h]?.name ?? "An agent";
-    const says = x.stopped != null ? "You stopped it before it had a plan." : asksYou(x) ? `${h} has a question for you in its terminal.`
-      : agentOf(x) ? `${h} is reading the code. It writes the spec and a plan, and nothing starts until you say so.` : `${lostAgent(x) ? "Its agent stopped" : x.place ? "Its agent is starting" : "No agent has started"}. ${h} writes the spec and a plan first.`;
-    return div().px(10).py(14).rounded(10).bg(t.popover).text_color(t.muted).child(says);
+  unread(t, x) {
+    return h_flex().id(`tk-${x.id}`).h(42).flex_none().px(14).gap(10).items_center().text_color(t.muted).child(svg("mods/pr-review/triangle-alert.svg").size(14).text_color(t.blocked)).child(x.id).child(x.unreadable);
   }
 
-  cards(t, x, column, now, box, wide) {
-    const { show, rest, open } = cell(x, column, this.more), key = `${x.id}-${column}`;
-    return box.children(show.map((p) => this.card(t, x, p, now, wide)))
-      .when(rest > 0, (el) => el.child(h_flex().id(`tk-more-${key}`).h(26).px(8).gap(6).items_center().rounded(7).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { this.more = { ...this.more, [key]: !open }; this.keep(); cx.notify(); }).child(svg(`mods/pr-review/chevron-${open ? "up" : "down"}.svg`).size(13)).child(open ? "Show fewer" : `${rest} more`)));
+  // What waits for you on it, in red.
+  asks(x, now) { return [...redOf(x, now), ...(lostAgent(x) ? ["Its agent stopped"] : asksYou(x) ? [`${HARNESS[x.h]?.name ?? "Its agent"} asks you`] : [])]; }
+
+  // Before there's a plan: what its agent is doing.
+  soFar(x) {
+    if (x.started || x.hold != null || x.stopped != null || lostAgent(x) || asksYou(x)) return null;
+    return agentOf(x) ? "Reading the code, to write a plan" : x.place ? "Its agent is starting" : "No agent has started";
   }
 
-  card(t, x, p, now, wide) {
-    const key = `${x.id}.${p.n}`, on = this.on === key, c = cardSays(x, p, now), ink = c.red ? t.foreground : t.muted;
-    const tall = wide || c.says.length > SHORT; // else its words share the name's line
-    const line = h_flex().flex_none().gap(8).items_center().text_size(12).text_color(t.muted)
-      .child(div().when(tall, (el) => el.flex_1().min_w(0)).text_color(ink).child(c.says))
-      .when(c.added != null, (el) => el.child(div().text_color(t.done).child(`+${c.added}`)).when(c.deleted > 0, (el) => el.child(div().text_color(t.blocked).child(`−${c.deleted}`))))
-      .when(c.ok === true, (el) => el.child(svg("mods/pr-review/check.svg").size(12).flex_none().text_color(t.done)))
-      .when(Boolean(c.when), (el) => el.child(div().flex_none().text_color(c.red ? t.blocked : t.muted).child(c.when)));
-    return (tall ? v_flex().gap(wide ? 7 : 3) : h_flex().gap(12)).id(`tk-${key}`).flex_none().w_full().min_w(0).when(wide, (el) => el.min_h(58)).px(10).py(8).justify_between().rounded(7).cursor_pointer().border_1()
-      .border_color(on ? t.accent : t.raised).bg(on ? t.selected : t.raised).hover((s) => s.bg(t.selected)).on_click((_e, cx) => { this.pick(key, cx); cx.notify(); })
-      .child(h_flex().when(!tall, (el) => el.flex_1().min_w(0)).gap(7).items_start().child(div().flex_none().text_size(12).text_color(t.dim).child(String(p.n))).child(div().flex_1().min_w(0).child(p.name))).child(line);
+  // A ticket: its name, how far it is, the step it's on, what its agent has started, and what it needs from you.
+  card(t, x, now) {
+    const shut = folded(x, this.folds), on = this.on?.split(".")[0] === x.id, step = stepNow(x), kids = this.kids[x.id] ?? [], red = this.asks(x, now);
+    const far = cardSays(x) ?? this.soFar(x), small = () => div().text_size(12).text_color(t.muted);
+    return v_flex().id(`tk-${x.id}`).flex_none().w_full().min_w(0).px(10).py(9).gap(5).rounded(7).cursor_pointer().border_1().border_color(on ? t.accent : t.raised).bg(on ? t.selected : t.raised).hover((s) => s.bg(t.selected))
+      .on_click((_e, cx) => { this.pick(x.id, cx); cx.notify(); })
+      .child(h_flex().gap(7).items_start().child(div().mt(1).flex_none().child(mark(t, x.h, 15))).child(div().flex_1().min_w(0).font_medium().child(x.title)).child(div().flex_none().text_size(12).text_color(t.dim).child(x.id))
+        .when(Boolean(step) || kids.length > 0, (el) => el.child(h_flex().id(`tk-fold-${x.id}`).size(18).flex_none().items_center().justify_center().rounded(5).text_color(t.dim).hover((s) => s.bg(t.hover)).role("button")
+          .accessibility_label(`${shut ? "Show" : "Hide"} what's being done on ${x.title}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(x, !shut); cx.notify(); }).child(svg(`mods/pr-review/chevron-${shut ? "right" : "down"}.svg`).size(12)))))
+      .child(v_flex().child(h_flex().gap(8).items_center().child(small().flex_1().min_w(0).truncate().child(folderName(x.repo))).when(!red.length, (el) => el.child(small().flex_none().text_color(t.dim).child(ago(x.since, now)))))
+        .when(Boolean(far), (el) => el.child(small().child(far))))
+      .when(!shut && Boolean(step), (el) => el.child(v_flex().child(div().child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small().child(step.says)))))
+      .when(!shut && kids.length > 0, (el) => el.child(this.kidsList(t, x, kids)))
+      .when(red.length > 0, (el) => el.child(h_flex().gap_x(10).flex_wrap().text_size(12).text_color(t.blocked).children(red.map((s) => div().child(s)))));
+  }
+
+  // Sub-agents have no stage: each is working or finished.
+  kidsList(t, x, kids) {
+    const { show, rest, open } = kidsOn(kids, this.more[x.id]);
+    return v_flex().gap(3).pt(2).children(show.map((k) => h_flex().id(`tk-kid-${x.id}-${k.id}`).gap(7).items_center().text_size(12).text_color(k.running ? t.foreground : t.muted).tooltip(`${k.title}\n${k.running ? k.action || "Working" : "Finished"}`)
+      .child(h_flex().w(12).flex_none().justify_center().child(k.running ? div().size(6).rounded_full().bg(t.working) : svg("mods/pr-review/check.svg").size(11).text_color(t.dim))).child(div().flex_1().min_w(0).truncate().child(k.title))))
+      .when(rest > 0, (el) => el.child(div().id(`tk-more-${x.id}`).pl(19).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.more = { ...this.more, [x.id]: !open }; this.keep(); cx.notify(); }).child(open ? "Show fewer" : `${rest} more`)));
   }
 
   async close() { this.form?.closed(); this.dialog?.closed(); }
