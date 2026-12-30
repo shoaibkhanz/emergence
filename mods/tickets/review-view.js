@@ -3,6 +3,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
 import { pullIn } from "./aim.js";
+import { MONO, said } from "./marks.js";
 import { sendReview } from "./send.js";
 import { many } from "./board.js";
 import { codeParts, inks } from "./code-colors.js";
@@ -40,7 +41,7 @@ export const reviewView = {
   snippet(t, at) {
     const lines = this.codes?.at[at] ?? [], path = PLACE.exec(at ?? "")?.[1] ?? "", here = Number(PLACE.exec(at ?? "")?.[2]), ink = inks(t);
     const parts = (text) => { let i = 0; const out = []; for (const p of codeParts(text, path)) { if (p.start > i) out.push([text.slice(i, p.start), null]); out.push([text.slice(p.start, p.end), ink[p.kind]]); i = p.end; } return [...out, [text.slice(i), null]].flatMap(([s, color]) => s.split(APART).map((x) => [x, color])).filter(([s]) => s); };
-    return lines.length > 0 && v_flex().w_full().py(4).rounded(6).bg(t.background).border_1().border_color(t.border).font_family("Geist Mono").text_size(12).line_height("18px").overflow_hidden()
+    return lines.length > 0 && v_flex().w_full().py(4).rounded(6).bg(t.background).border_1().border_color(t.border).font_family(MONO).text_size(12).line_height("18px").overflow_hidden()
       .children(lines.map(([n, text]) => h_flex().px(8).gap(12).when(n === here, (el) => el.bg(t.selected)).child(div().w(32).flex_none().text_color(t.dim).text_right().child(String(n)))
         .child(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().children(parts(text).map(([s, color]) => div().flex_none().when(Boolean(color), (el) => el.text_color(color)).child(s))))));
   },
@@ -52,7 +53,7 @@ export const reviewView = {
       .map((el) => (on ? el.bg(t.accent).border_color(t.accent) : el.border_color(t.dim))).on_click((_e, cx) => { this.setPicks(x, () => ({ off: on ? [...off, f.n] : off.filter((n) => n !== f.n) })); cx.notify(); }).when(on, (el) => el.child(svg("mods/pr-review/check.svg").size(11).text_color(t.background)));
     const says = v_flex().flex_1().min_w(0).gap(6).when(mine && !on, (el) => el.opacity(0.55))
       .child(edit ? this.wordsBox(t)
-        : h_flex().gap(8).items_start().child(div().flex_1().min_w(0).child(words[f.n] ?? f.what)).when(mine, (el) => el.child(this.button(t, `tk-words-${f.n}`, "Reword", "mods/pr-review/message.svg", "Say it in your own words", () => this.write(x, f.n, f.what)))))
+        : h_flex().gap(8).items_start().child(div().flex_1().min_w(0).child(said(words[f.n] ?? f.what))).when(mine, (el) => el.child(this.button(t, `tk-words-${f.n}`, "Reword", "mods/pr-review/message.svg", "Say it in your own words", () => this.write(x, f.n, f.what)))))
       .child(h_flex().gap(8).items_center().flex_wrap().child(div().text_size(12).font_medium().text_color(tone).child(f.tag)).when(Boolean(f.at), (el) => el.child(code(t, f.at)))).children([this.snippet(t, f.at)].filter(Boolean))
       .child(small().child(f.how === "agreed" ? `${by} agrees. ${f.because ?? ""}` : f.how === "no" ? `${by} doesn't agree. ${f.because ?? ""}` : x.stage === "verify" ? `${by} is trying to prove it wrong.` : `${by} gave no answer about it.`));
     return h_flex().gap(10).items_start().children([box, says].filter(Boolean));
@@ -63,11 +64,11 @@ export const reviewView = {
     const who = (name, part) => { const a = agentFor(x, part), more = pickedWords(a); return fact(t, name, `${nameOf(a.h)}${more ? `, ${more}` : ""}`); }, n = pullIn(x.pull)?.n;
     return [this.gate(t, reviewGate(x)),
       n && h_flex().gap(8).child(this.press(t, "tk-pull", `Pull request ${n} in Git`, false, () => this.leave(() => { setShared("pr-review.open", { repo: x.repo, machine: null, number: n, at: Date.now() }); showPanel("prs"); }))).child(this.press(t, "tk-web", "On the web", false, (cx) => cx.open_url(x.pull))),
-      x.about && section(t, x.ranges.length ? "What this change does" : "What this code does", div().child(x.about)),
+      x.about && section(t, x.ranges.length ? "What this change does" : "What this code does", said(x.about)),
       done && section(t, "What it found", ...(stand.length ? stand.map((f) => this.finding(t, x, f)) : [div().child("Nothing to fix.")])),
       out.length > 0 && section(t, `Left out, because ${nameOf(x.rev)} doesn't agree`, ...out.map((f) => this.finding(t, x, f))),
       (x.says.length > 0 || x.ci) && section(t, "Does it do what it was meant to?", ...x.says.map((s) => { const [icon, tone, word] = OK[s.ok ?? null]; return h_flex().gap(8).items_start().child(icon ? svg(`mods/pr-review/${icon}.svg`).size(13).mt(3).flex_none().text_color(t[tone]) : div().size(9).mx(2).mt(5).flex_none().rounded_full().border_1().border_color(t.dim))
-        .child(v_flex().flex_1().min_w(0).child(s.what).when(Boolean(s.how), (el) => el.child(small(s.how)))).child(div().flex_none().text_size(12).text_color(t[tone]).child(word)); }), x.ci && small(`CI ${{ passed: "passed", failed: "failed", running: "is still running" }[x.ci]} on this commit.`)),
+        .child(v_flex().flex_1().min_w(0).child(said(s.what)).when(Boolean(s.how), (el) => el.child(small(s.how)))).child(div().flex_none().text_size(12).text_color(t[tone]).child(word)); }), x.ci && small(`CI ${{ passed: "passed", failed: "failed", running: "is still running" }[x.ci]} on this commit.`)),
       x.read && section(t, "What it read", div().child(x.read)),
       section(t, "What you asked", fact(t, "Asked", x.asked), link && fact(t, "Ticket", small(`${link.name} can't be opened by an agent that only reads. It goes by what's written here.`)), x.by && fact(t, "By", x.by), x.body && fact(t, "Its author says", x.body.split("\n")), who("Read by", "build"), who("Second look", "review")),
       this.happened(t, x, null)];

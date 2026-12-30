@@ -5,7 +5,7 @@
 import { isOver, isReview } from "./lib.js";
 import { linkIn } from "./link.js";
 
-export const READY = ".ticket/ready.json";
+export const READY = ".ticket/ready.json", NEXT = ".ticket/next.md"; // what it hands in, and what it's told
 const NOTE_MAX = 200_000; // characters
 
 /** The ticket's branch: the one you named, else one under ticket/. */
@@ -29,8 +29,8 @@ const linked = (t) => {
 };
 // A question goes on the ticket, where the person answers it; an answer is part of what they asked for from then on.
 const ASK = { step: "ask", questions: [{ ask: "One question, in plain words", options: ["The answer you'd pick, and why in a few words", "Another"] }] };
-const asking = (when) => [`${when} Write this to \`${READY}\` and stop, up to 6 questions at once, with \`options\` when there are a few answers, yours first. You'll be given the answers here. Ask only what the code can't tell you and what would change what you build.`, "", "```json", JSON.stringify(ASK, null, 2), "```", ""];
-const answers = (t) => (t.talk.length ? ["You asked, and the person answered:", "", ...t.talk.flatMap((q) => [`- ${q.ask}`, ...q.answer.split("\n").map((s) => `  > ${s}`)]), ""] : []);
+const asking = (when) => [`${when} Write this to \`${READY}\` and stop, up to 6 questions at once, with \`options\` when there are a few answers, yours first. You'll be given the answers here. Ask only what the code can't tell you and what would change what you build. It's taken as soon as it's there, so check it before you write it.`, "", "```json", JSON.stringify(ASK, null, 2), "```", ""];
+const answers = (t) => (t.talk.length ? ["You asked, and the person answered. Where two answers disagree, the later one counts:", "", ...t.talk.flatMap((q) => [`- ${q.ask}`, ...q.answer.split("\n").map((s) => `  > ${s}`)]), ""] : []);
 const skills = (t) => (t.skills.length ? ["The person named these skills for this work. Read each one's file first and work the way it says, where it fits:", "", ...t.skills.map((s) => `- ${s.name}: \`${s.path}/SKILL.md\``), "", "Say what each was for in your note's `skills`. If one doesn't fit, say why there.", ""] : []);
 const usedSkills = (t) => t.skills.length > 0 && { skills: t.skills.map((s) => ({ name: s.name, used: "What it changed in your work, in a few words" })) };
 

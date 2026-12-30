@@ -1,6 +1,6 @@
 // The small signs the board and the New ticket window draw alike.
-import { svg, image } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { div, svg, image } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
 import { HARNESS } from "./programs.js";
 import { onDark } from "./on-dark.js";
 
@@ -22,3 +22,16 @@ export const segments = (t, id, options, value, pick) => h_flex().id(id).h(26).p
     .text_color(v === value ? t.foreground : t.muted).when(v === value, (el) => el.bg(t.background)).hover((s) => s.text_color(t.foreground))
     .on_click((_e, cx) => { pick(v); cx.notify(); }).child(label)
     .when(n != null, (el) => el.child(h_flex().text_size(11).text_color(t.dim).child(String(n))))));
+
+export const MONO = "Geist Mono";
+/** An agent's or your words, with what's in `backticks` as code. */
+export function said(text) {
+  const piece = (s, mono) => div().when(mono, (el) => el.font_family(MONO).text_size(12)).child(s);
+  // A word at a time, so it wraps; what follows the code without a space stays with it.
+  return v_flex().children(text.split("\n").map((line) => {
+    if (!/`[^`]+`/.test(line)) return div().child(line || " ");
+    let mono = false;
+    return h_flex().flex_wrap().children(line.split(/\s+/).filter(Boolean).map((word) => h_flex().max_w_full().pr(4)
+      .children(word.split("`").flatMap((s, i) => { if (i) mono = !mono; return s ? [piece(s, mono)] : []; }))));
+  }));
+}

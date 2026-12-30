@@ -46,7 +46,7 @@ export function stepSays(t, p, now) {
   if (p.stage === "review") return { says: `Review, reading the change${roundOf(p)}`, when };
   const open = openIn(p);
   if (p.stage === "approve") return { says: p.stuck ? `Still not right after ${ROUNDS} rounds` : p.from === "review" ? "No review yet" : p.risk && !p.from ? `Yours: ${p.risk}` : open ?? "", ...(p.stuck || p.risk || open ? {} : size), red: true, when };
-  return { says: open ?? (p.diff ? "" : p.want.length ? "Checked" : "Changed nothing"), ...(open ? {} : size), ok: !open && p.want.length > 0, when };
+  return { says: open ?? (p.notes?.length ? `${many(p.notes.length, "note")} from its review` : p.diff ? "" : p.want.length ? "Checked" : "Changed nothing"), ...(open ? {} : size), ok: !open && p.want.length > 0, when };
 }
 
 /** What a ticket's line says in red: what it waits for you with, each with since when. */

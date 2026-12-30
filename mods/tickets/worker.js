@@ -2,7 +2,7 @@
 // what's next, takes the notes it leaves, has the checks you approved run on what it committed, and has another agent read it. One copy runs all the
 // time (the layout's 0px "tickets-work" block), whether or not the board is open. It never answers an agent's question or permission prompt: those are yours, in its terminal.
 import { appHome, exec, hc, home, panes, readTextFile, run, setShared, settings, shared, terminals, writeTextFile } from "herdr";
-import { READY, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
+import { NEXT, READY, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
 import { yours } from "./board.js";
 import { aim } from "./aim.js";
 import { STATUS, git, holds } from "./git.js";
@@ -68,6 +68,14 @@ const saying = (t, text, more = 0) => `${t.events.filter((e) => HEARD.includes(e
 const toldPath = (t) => `${appHome()}/data/tickets/${t.id}.told`;
 const told = async (t) => readTextFile(toldPath(t));
 
+// Leaves the whole text in its folder, and gives the one line to type: a terminal can fold a long paste (omp does over 100
+// lines) and lose the Enter after it. Made anew, so a link of the agent's in its place is never written through.
+async function hand(t, path, text) {
+  const r = await exec("sh", ["-c", '[ ! -L "$1" ] && rm -f "$1/${2##*/}" && set -C && printf "%s\n" "$3" > "$1/${2##*/}"', "tickets", `${path}/.ticket`, NEXT, text]);
+  if (r.code !== 0) throw new Error("Couldn't write in its .ticket folder.");
+  return `${t.id}: ${t.title}. Read ${NEXT} and do what it says.`;
+}
+
 /** Starts the ticket's agent, in a worktree of its own, in a space you can watch. Only ever from something you pressed. */
 export async function startAgent({ id }) {
   const was = await told({ id }), t = await readTicket(id); // in this order: a start since then makes the write below fail
@@ -78,10 +86,10 @@ export async function startAgent({ id }) {
   const folders = { ...await gitFolders(t.repo, place.path), branch: place.branch }, refs = `${folders.common}/refs/heads/${place.branch}`;
   const r = await exec("sh", ["-c", '[ ! -L "$1" ] && mkdir -p "$1" "$2" && rm -f "$1/.gitignore" && printf "*\\n" > "$1/.gitignore"', "tickets", `${place.path}/.ticket`, refs.slice(0, refs.lastIndexOf("/"))]);
   if (r.code !== 0) throw new Error("Couldn't make its .ticket folder.");
-  const say = saying(t, text, 1); // with the opening that's next
+  const task = await hand(t, place.path, text), say = saying(t, text, 1); // with the opening that's next
   try { await writeTextFile(toldPath(t), say, was); } catch (e) { if (await told(t) === say) return; throw e; } // another press or window starts it
   await addEvent(t.id, { type: "opened", ...place });
-  run("space.new", { name: t.title, folder: place.path, argv: argvOf(agentFor(t, "build"), folders), task: text, machine: "", focus: false });
+  run("space.new", { name: t.title, folder: place.path, argv: argvOf(agentFor(t, "build"), folders), task, machine: "", focus: false });
 }
 
 // Says what's next, once the agent has finished its turn. hc refuses to type into one that shows a prompt, so this can't
@@ -93,7 +101,7 @@ async function tell(old, why = null) {
   if (!text || (was === say && !why)) return true;
   if (!rests(pane)) return false;
   try { await writeTextFile(toldPath(t), say, was); } catch { return true; } // another window says it
-  const ok = await hc(["send", pane.terminal, nextFor(t, why)]).then((r) => r.code === 0, () => false);
+  const ok = await hand(t, t.place.path, nextFor(t, why)).then((line) => hc(["send", pane.terminal, line])).then((r) => r.code === 0, () => false);
   if (!ok) await writeTextFile(toldPath(t), was ?? "", say); // said later
   return ok;
 }

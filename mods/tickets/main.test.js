@@ -344,4 +344,9 @@ test("an agent's questions are answered on its ticket, by pressing one or in you
   stand.clicks["tk-its"]({}, cx); expect(view.picksOf(view.tickets[0]).words).toEqual({ 0: "All" }); stand.clicks["tk-a-0-1"]({}, cx); expect(draw(view).join(" ")).toContain("1 question to answer."); stand.clicks["tk-a-1-own"]({}, cx); view.note.set_value("60\nper key"); draw(view); view.keepWords(); draw(view);
   stand.clicks["tk-answer"]({}, cx); await settle(); expect(files.T1.at(-1)).toMatchObject({ type: "answered", answers: ["Free ones", "60\nper key"] });
   files = { ...files }; const seen = await board(); seen.pick("T1", cx); said = draw(seen); for (const w of ["Which clients?", "Free ones", "per key"]) expect(said).toContain(w); expect(said).not.toContain("Send the answers");
+  files = { T1: [...files.T1, { type: "asked", questions: [{ ask: "Which clients?", options: ["All", "None"] }, { ask: "How many a minute, then?" }] }] }; const again = await board(); again.pick("T1", cx); said = draw(again); expect(again.answersTo(again.tickets[0])).toEqual(["Free ones", undefined]); expect(said.join(" ")).toContain("1 question to answer.");
+});
+test("words in backticks are drawn as code, with what follows them, and nothing is lost", async () => {
+  const { said } = await import("./marks.js"), el = said("Run `bun a.js -x`, then\nlook. A ` alone"); expect(el).toBeTruthy();
+  files = { T1: [T1[0], { ...T1[1], what: "Run `bun a.js`, then look" }] }; const view = await board(); view.pick("T1", cx); const words = draw(view), at = words.indexOf("Run"); expect(words.slice(at, at + 6)).toEqual(["Run", "bun", "a.js", ",", "then", "look"]);
 });

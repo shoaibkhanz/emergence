@@ -10,22 +10,23 @@ const { agentOf, asksYou, idleNow, startAgent, Worker } = await import("./worker
 
 const T = "bun test", APP = "sh app.sh";
 const PLAN = { step: "plan", what: "Each client is limited.", parts: [{ name: "Count", asked: "Count", want: [{ what: "Tests pass", cmd: T }] }, { name: "Tidy", asked: "Tidy" }], want: [{ what: "In the app", cmd: APP, app: true }] };
-let root, repo, env, ran, sent, panes, code, values;
+let root, repo, env, ran, sent, typed, panes, code, values;
+const next = (path) => readFileSync(join(path, ".ticket/next.md"), "utf8"); // one short line is typed: the text is there
 const sh = (cwd, ...args) => { const r = Bun.spawnSync(args, { cwd, env }); if (r.exitCode) throw new Error(r.stderr.toString()); return r.stdout.toString().trim(); };
 const git = (cwd, ...args) => sh(cwd, "git", "-c", "user.name=t", "-c", "user.email=t@t", ...args);
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "worker-"))); repo = join(root, "api");
   env = { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: root, GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" }; // never the hook's GIT_DIR
   mkdirSync(repo); git(repo, "init", "-q", "-b", "main"); git(repo, "commit", "-q", "--allow-empty", "-m", "a");
-  ran = []; sent = []; panes = []; code = 0; values = {};
+  ran = []; sent = []; typed = []; panes = []; code = 0; values = {};
   // Never this Mac's own agents: a review is read by a stand-in that says what the file `answer` says.
   mkdirSync(join(root, "bin")); for (const h of ["claude", "codex", "pi", "omp"]) writeFileSync(join(root, "bin", h), `#!/bin/sh\necho "${h} $*" >> ${root}/agents; cp review.md ${root}/asked.md; cat ${root}/answer 2>/dev/null || echo '{"problems": []}'\n`, { mode: 0o755 });
   mkdirSync(join(root, "app/mods/tickets"), { recursive: true }); for (const f of ["job.py", "run_check.py", "run_review.py"]) copyFileSync(join(import.meta.dir, f), join(root, "app/mods/tickets", f));
   const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : null);
   stand.herdr = { appHome: () => join(root, "app"), home: () => root, settings: () => ({}), checking: () => false, panes: () => panes, shared: (k) => values[k], setShared: (k, v) => { values[k] = v; }, readTextFile: async (p) => read(p),
     writeTextFile: async (p, text, expected) => { if (read(p) !== expected) throw new Error("The file changed outside Herdr."); writeFileSync(p, text); },
-    run: (name, args) => { ran.push([name, args]); panes = [{ pane: "p1", terminal: "t9", status: "working", cwd: args.folder }]; },
-    hc: async (args) => { sent.push(args); return { code, stdout: "", stderr: "" }; },
+    run: (name, args) => { typed.push(args.task); ran.push([name, { ...args, task: next(args.folder) }]); panes = [{ pane: "p1", terminal: "t9", status: "working", cwd: args.folder }]; },
+    hc: async (args) => { typed.push(args); sent.push([...args.slice(0, 2), next(panes.find((p) => p.terminal === args[1]).cwd)]); return { code, stdout: "", stderr: "" }; },
     exec: async (cmd, args) => { const r = Bun.spawnSync([cmd, ...args], { env }); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }; } };
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -48,7 +49,7 @@ test("starting gives it a branch and worktree of its own, a space you can watch,
   const t = await now(), [[name, args]] = ran;
   expect(t.place).toEqual({ path: join(root, ".herdr/worktrees/api/ticket/t1-add-limits"), branch: "ticket/t1-add-limits", base: git(repo, "rev-parse", "main") });
   expect([name, args.name, args.folder, args.focus, args.machine]).toEqual(["space.new", "Add limits", t.place.path, false, ""]);
-  expect(args.task).toContain("write the spec and the plan");
+  expect(args.task).toContain("write the spec and the plan"); expect(typed).toEqual(["T1: Add limits. Read .ticket/next.md and do what it says."]);
   expect(git(t.place.path, "status", "--porcelain")).toBe(""); // the note's folder isn't work
   await startAgent(t); // one is running
   expect(ran.length).toBe(1);
@@ -73,7 +74,7 @@ test("the plan it hands in waits for you, and it hears what's next only once it'
   await looks(w); expect(sent.length).toBe(0); // it's still working
   idle(); await looks(w, 3);
   expect(sent.length).toBe(1);
-  expect(sent[0].slice(0, 2)).toEqual(["send", "t9"]); // never --force: hc itself refuses one that shows a prompt
+  expect(typed.at(-1)).toEqual(["send", "t9", "T1: Add limits. Read .ticket/next.md and do what it says."]); // never --force: hc itself refuses one that shows a prompt
   expect(sent[0][2]).toContain("step 1, Count");
   await looks(worker()); expect(sent.length).toBe(1); // Herdr was restarted: it isn't told again
 });
@@ -323,4 +324,8 @@ test("a ticket that reviews: read by one agent, doubted by the other, then yours
 });
 test("a review that can't begin comes to you, saying why", async () => {
   await createTicket({ title: "x", repo, from: "gone", asked: "x", h: "pi", rev: "omp", kind: "review" }); const t = await looks(worker(), 1); expect([t.stage, t.from]).toEqual(["approve", "review"]); expect(t.why).toBeTruthy();
+});
+test("what it's told is never written through a link its agent left there", async () => {
+  await startAgent(await make()); const { path } = (await now()).place, mine = join(root, "mine"); writeFileSync(mine, "keep"); rmSync(join(path, ".ticket/next.md")); symlinkSync(mine, join(path, ".ticket/next.md"));
+  const w = worker(); note(await now(), PLAN); await looks(w); idle(); await addEvent("T1", { type: "started", plan: (await now()).hold }); await looks(w); expect(sent.at(-1)[2]).toContain("step 1, Count"); expect(readFileSync(mine, "utf8")).toBe("keep");
 });

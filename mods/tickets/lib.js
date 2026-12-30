@@ -90,8 +90,9 @@ const RULES = {
   spec: (t, e) => (t.started || t.hold != null ? "The spec was handed in already." : !text(e.what) || !maybe(e.title) ? "The spec has to say what is wanted." : e.title != null && badName(e.title) ? `The title ${NAME}` : e.read != null && (!text(e.read) || badName(e.read, READ_MAX)) ? "`read` has to be the linked ticket's title, on one line." : badUsed(e.skills) ? "`skills` has to be a list, each with its `name` and what you `used` it for." : Array.isArray(e.out ?? []) && (e.out ?? []).every(text) ? null : "What is left out has to be a list."),
   plan: (t, e) => (t.stage !== "plan" || t.hold != null ? "A plan is handed in once, after the spec." : badParts(e.parts, 0) ?? badWant(e.want)
     ?? (e.want.some((c) => c.app && c.cmd) ? null : "One of the ticket's checks has to use the real app.")),
-  // Its agent has questions for you, before the plan or in a step; and your answers, one for each.
-  asked: (t, e) => (t.asking ? "Your last questions haven't been answered yet." : t.started ? !t.parts.some((p) => p.stage === "build") && "You can ask while a step is being built." : t.hold != null ? "The plan is with the person now." : null)
+  // Its agent has questions for you, before the plan or in a step: newer ones take the place of those you haven't answered.
+  // And your answers, one for each.
+  asked: (t, e) => (t.started ? !t.parts.some((p) => p.stage === "build") && "You can ask while a step is being built." : t.hold != null ? "The plan is with the person now." : null)
     || (Array.isArray(e.questions) && e.questions.length > 0 && e.questions.length <= QUESTIONS && e.questions.every((q) => text(q?.ask) && (q.options == null || (Array.isArray(q.options) && q.options.every(text)))) ? null : `Ask 1 to ${QUESTIONS} questions, each in words, with \`options\` as a list of words if it has any.`),
   answered: (t, e) => (!t.asking || e.of !== t.asking.at ? "Those questions aren't waiting any more." : Array.isArray(e.answers) && e.answers.length === t.asking.questions.length && e.answers.every(text) ? null : "Each question needs an answer."),
   started: (t, e) => (t.hold == null ? "There's no plan to start." : samePlan(t, e)),

@@ -9,14 +9,13 @@ import { inWords, noteWords } from "./comments.js";
 import { linkIn } from "./link.js";
 import { agentFor, isOver, isReview } from "./lib.js";
 import { nameOf, pickedWords } from "./programs.js";
-import { folderName, stageInk } from "./marks.js";
+import { MONO, folderName, said, stageInk } from "./marks.js";
 import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
 import { agentOf, idleNow, startAgent } from "./worker.js";
 import { checkRow, decision, history, partGate, short, ticketGate, waitsFor } from "./words.js";
 
 const READ_W = 820; // px a page's lines are at most, however wide it is
-const MONO = "Geist Mono";
 
 export const section = (t, title, ...rows) => v_flex().gap(8).child(div().text_size(13).font_semibold().child(title)).children(rows.filter(Boolean));
 // Geist Mono joins symbols into one shape ("--", "!=="), which hides what they are. A command is drawn a word at a
@@ -27,7 +26,7 @@ const command = (t, cmd) => h_flex().flex_wrap().max_w_full().px(6).py(2).rounde
 export const code = (t, text) => div().max_w_full().px(6).py(2).rounded(5).bg(t.raised).font_family(MONO).text_size(12).text_color(t.muted).child(text);
 // line(el, i): what each line of the value is drawn in.
 export const fact = (t, name, value, line = (el) => el) => h_flex().gap(12).items_start().child(div().w(76).flex_none().text_color(t.muted).child(name))
-  .child(v_flex().flex_1().min_w(0).gap(4).children([value].flat().map((words, i) => line(div().child(words), i))));
+  .child(v_flex().flex_1().min_w(0).gap(4).children([value].flat().map((words, i) => line(typeof words === "string" ? said(words) : words, i))));
 
 export const details = {
   // The open one, or the one you're writing about: { t, p (null: the ticket itself) }, or null.
@@ -125,7 +124,7 @@ export const details = {
       const { word, tone, says, out } = checkRow(x, of, c);
       return v_flex().id(`tk-check-${i}`).gap(4)
         .child(h_flex().gap(8).items_start().child(tone ? svg(`mods/pr-review/${tone === "done" ? "check" : "x"}.svg`).size(13).mt(3).flex_none().text_color(t[tone]) : div().size(9).mx(2).mt(5).flex_none().rounded_full().border_1().border_color(t.dim))
-          .child(v_flex().flex_1().min_w(0).gap(3).items_start().child(div().child(`${c.what}${c.app ? " (real app)" : ""}`)).child(div().text_size(12).text_color(t.muted).child(says)).when(Boolean(c.cmd), (el) => el.child(command(t, c.cmd))))
+          .child(v_flex().flex_1().min_w(0).gap(3).items_start().child(said(`${c.what}${c.app ? " (real app)" : ""}`)).child(div().text_size(12).text_color(t.muted).child(says)).when(Boolean(c.cmd), (el) => el.child(command(t, c.cmd))))
           .child(div().flex_none().text_size(12).text_color(tone ? t[tone] : t.muted).child(word)))
         .when(Boolean(out), (el) => el.child(div().ml(21).p(8).rounded(6).bg(t.raised).font_family(MONO).text_size(12).line_height("18px").children(out.split("\n").slice(-30).map((l) => div().child(l || " ")))));
     });
@@ -150,7 +149,7 @@ export const details = {
 
   // What another agent found in the change. What has to be fixed first, then what's only worth a look.
   review(t, x, p) {
-    const item = (icon, ink, words, at) => h_flex().gap(8).items_start().child(svg(icon).size(13).mt(3).flex_none().text_color(ink)).child(v_flex().flex_1().min_w(0).gap(3).items_start().child(words).when(Boolean(at), (el) => el.child(code(t, at))));
+    const item = (icon, ink, words, at) => h_flex().gap(8).items_start().child(svg(icon).size(13).mt(3).flex_none().text_color(ink)).child(v_flex().flex_1().min_w(0).gap(3).items_start().child(said(words)).when(Boolean(at), (el) => el.child(code(t, at))));
     const says = p.problems?.length ? null : p.problems ? "Nothing to fix." : p.stage === "review" ? `${nameOf(x.rev)} is reading it now.` : p.from === "review" ? p.why : "Not started. It starts once every check has passed.";
     return section(t, "Review", div().text_size(12).text_color(t.muted).child(`Read by ${nameOf(x.rev)}, in a copy it can't change. It isn't told what the builder says about it.`), says && div().child(says),
       ...(p.problems ?? []).map((q) => item("mods/pr-review/triangle-alert.svg", t.working, q.what, q.at)), ...(p.notes ?? []).map((n) => item("mods/pr-review/message.svg", t.dim, n, null)),
@@ -158,8 +157,8 @@ export const details = {
   },
 
   partBody(t, x, p) {
-    return [this.gate(t, partGate(x, p)), p.head && x.place && h_flex().child(this.press(t, "tk-commit", `Changes in ${short(p.head)}`, false, () => this.showGit(x, p.head))), this.newCommand(t, x, p), section(t, "What was asked for", div().child(p.asked), p.words && fact(t, "You added", p.words)),
-      p.said && section(t, "What it says it did", div().child(p.said)), this.verify(t, x, p),
+    return [this.gate(t, partGate(x, p)), p.head && x.place && h_flex().child(this.press(t, "tk-commit", `Changes in ${short(p.head)}`, false, () => this.showGit(x, p.head))), this.newCommand(t, x, p), section(t, "What was asked for", said(p.asked), p.words && fact(t, "You added", p.words)),
+      p.said && section(t, "What it says it did", said(p.said)), this.verify(t, x, p),
 p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   },
 
@@ -178,7 +177,7 @@ p.head && this.review(t, x, p), this.happened(t, x, p.n)];
     const planned = (key) => (c, i) => on(key)(v_flex().gap(3).items_start().child(h_flex().w_full().gap(8).items_start().child(div().flex_1().min_w(0).child(`${c.what}${c.app ? " (real app)" : ""}`)).when(Boolean(c.cmd) && !this.usedIn(x).has(c.cmd), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child("New command"))))
       .child(c.cmd ? command(t, c.cmd) : div().text_size(12).text_color(t.muted).child("No command can try this, so it will say “Not checked”.")), i);
     const plan = x.hold != null && section(t, "Plan", ...x.parts.map((p) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_color(t.dim).child(String(p.n)))
-      .child(v_flex().flex_1().min_w(0).gap(8).child(this.line(t, x, String(p.n), v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(p.asked)).when(Boolean(p.risk), (el) => el.child(div().text_size(12).text_color(t.accent).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`))))).children(p.want.map(planned(p.n))))),
+      .child(v_flex().flex_1().min_w(0).gap(8).child(this.line(t, x, String(p.n), v_flex().child(div().font_medium().child(p.name)).child(div().text_size(12).text_color(t.muted).child(said(p.asked))).when(Boolean(p.risk), (el) => el.child(div().text_size(12).text_color(t.accent).child(`Risk: ${p.risk}`))).when(p.after.length > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(`After ${p.after.join(", ")}`))))).children(p.want.map(planned(p.n))))),
       div().pt(4).font_medium().child("When they're all done"), ...x.want.map(planned("want")));
     const steps = x.started && section(t, "Steps", v_flex().children(x.parts.map((p) => this.step(t, x, p))));
     const working = kids.filter((k) => k.running).length;
