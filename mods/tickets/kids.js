@@ -27,10 +27,10 @@ export async function readKids(tickets) {
   return Object.fromEntries(tickets.map((t) => [t.id, kids.filter(([id]) => id === t.id).flatMap(([, k]) => k)]));
 }
 
-/** What each was told and, once it's finished, what came back, by its key: { task, result, over }. A few at a time, those not read since they finished. */
+/** What each was told and, once it's finished, what came back, by its key: { task, result, end, over }. A few at a time, those not read since they last finished: one can be sent more work. */
 export async function readSent(kids, sent) {
-  const ended = (k, result) => !k.running && (Boolean(result) || Date.now() - (k.finishedAt ?? k.updatedAt ?? 0) > ANSWERS_IN);
-  const next = kids.filter((k) => !sent[k.key] || (!k.running && !sent[k.key].over)).slice(0, SENT_AT_ONCE);
-  const found = await Promise.all(next.map((k) => ask("--detail", k.ask).then((r) => [k.key, r.detail?.task && { task: r.detail.task, result: k.running ? null : r.detail.result ?? null, over: ended(k, r.detail.result) }], () => [k.key, null])));
+  const endOf = (k) => (k.running ? null : k.finishedAt ?? k.updatedAt ?? 0), ended = (k, result) => !k.running && (Boolean(result) || Date.now() - endOf(k) > ANSWERS_IN);
+  const next = kids.filter((k) => !sent[k.key] || (!k.running && (!sent[k.key].over || sent[k.key].end !== endOf(k)))).slice(0, SENT_AT_ONCE);
+  const found = await Promise.all(next.map((k) => ask("--detail", k.ask).then((r) => [k.key, r.detail?.task && { task: r.detail.task, result: k.running ? null : r.detail.result ?? null, end: endOf(k), over: ended(k, r.detail.result) }], () => [k.key, null])));
   return Object.fromEntries(found.filter(([, told]) => told));
 }

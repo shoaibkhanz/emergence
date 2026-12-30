@@ -78,7 +78,7 @@ export const reviewView = {
     return v_flex().flex_none().px(16).py(12).gap(8).border_t(1).border_color(t.border).children([says, note].filter(Boolean)).child(h_flex().gap(8).flex_wrap().items_center().children([
       ...verdicts,
       !x.pull && n > 0 && this.press(t, "tk-fix", `Make a ticket to fix ${n > 1 ? `these ${n}` : "it"}`, true, (cx) => this.doing(() => this.makeFix(x, send), cx)),
-      this.press(t, "tk-again", "Read it again", Boolean(x.from), act({ type: "again" })), this.press(t, "tk-shut", "Close it", false, act({ type: "closed" }))].filter(Boolean)));
+      this.press(t, "tk-again", "Read it again", x.from === "review", act({ type: "again" })), this.press(t, "tk-shut", "Close it", false, act({ type: "closed" }))].filter(Boolean)));
   },
   // On a pull request, as you. Asking for changes stands out with something major chosen, or when it doesn't do what it was
   // meant to; otherwise approving does.

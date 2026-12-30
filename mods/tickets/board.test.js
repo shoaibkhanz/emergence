@@ -36,9 +36,9 @@ test("what needs you is said in red and counted, a new command too", () => {
   expect(yours(planned)).toBe(1);
   expect(forYou(at([...base, plan([part("A")]), { type: "stopped" }]))).toEqual([]);
   const t = go([part("A")], { type: "added", by: 1, parts: [part("B", { want: [{ what: "One", cmd: "new cmd" }] })] });
-  expect(says(t, 2)).toMatchObject({ says: "New command to approve", red: true });
+  expect(says(t, 2)).toMatchObject({ says: "New command to approve" });
   expect(forYou(t)).toMatchObject([{ says: "Allow a command in sub-ticket 2", n: 2 }]);
-  expect(forYou(t, "asks").map((m) => m.says)).toEqual(["Answer Codex", "Allow a command in sub-ticket 2"]); // its agent first: nothing else moves
+  expect(forYou(t, "asks").map((m) => m.says)).toEqual(["Answer Codex in its terminal", "Allow a command in sub-ticket 2"]); // its agent first: nothing else moves
   expect(yours(t)).toBe(1);
   const stuck = go([part("A")], ...["a1", "a2", "a3"].flatMap((c) => [h(1, c), tried(1, c, "failed")]));
   expect(says(stuck, 1).says).toBe("Still not right after 3 rounds");
@@ -68,7 +68,7 @@ test("a ticket is one card, and it moves as a whole", () => {
 });
 
 test("its card names the sub-ticket being worked on, and why it's there again", () => {
-  expect(stepNow(go([part("A"), part("B")]))).toEqual({ n: 1, name: "A", stage: "build", says: null });
+  expect(stepNow(go([part("A"), part("B")]))).toEqual({ n: 1, name: "A", says: null });
   expect(stepNow(go([part("A")], h(1, "a1"))).says).toBe("Checking, 1 of 1");
   expect(stepNow(go([part("A")], h(1, "a1"), tried(1, "a1", "failed"))).says).toBe("Round 2. 1 check failed in Verify");
   expect([stepNow(go([part("A")], ...whole)), stepNow(at(base)), stepNow(go([part("A")], { type: "stopped" }))]).toEqual([null, null, null]);

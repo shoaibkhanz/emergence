@@ -3,7 +3,7 @@
 // time (the layout's 0px "tickets-work" block), whether or not the board is open. It never answers an agent's question or permission prompt: those are yours, in its terminal.
 import { appHome, exec, hc, home, panes, readTextFile, run, setShared, settings, shared, terminals, writeTextFile } from "herdr";
 import { NEXT, READY, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
-import { yours } from "./board.js";
+import { forYou } from "./board.js";
 import { aim } from "./aim.js";
 import { STATUS, git, holds } from "./git.js";
 import { parseStatus, parseWorktrees, READ, SAFE } from "./git-read.js";
@@ -37,6 +37,8 @@ const opening = (t) => Date.now() - (t.events.findLast((e) => e.type === "opened
 export const idleNow = (t) => !t.unreadable && !agentOf(t) && !opening(t) && Boolean(nextFor(t));
 /** The one that was on it is gone before it finished. */
 export const lostAgent = (t) => Boolean(t.place) && idleNow(t);
+/** Why its agent can't go on without you: "lost" (it stopped), "asks" (something in its terminal), or null. */
+export const heldBy = (t) => (t.unreadable ? null : lostAgent(t) ? "lost" : asksYou(t) ? "asks" : null);
 
 async function makePlace(t) {
   const set = settings()?.worktrees?.directory, root = typeof set === "string" && set.trim() ? set.replace(/^~(?=\/|$)/, home()) : `${home()}/.herdr/worktrees`;
@@ -164,7 +166,7 @@ export class Worker {
   }
 
   async look() {
-    const all = await readTickets(), n = all.reduce((sum, t) => sum + yours(t) + (lostAgent(t) || (!t.unreadable && asksYou(t)) ? 1 : 0), 0);
+    const all = await readTickets(), n = all.reduce((sum, t) => sum + forYou(t, heldBy(t)).length, 0);
     if (shared("tickets.yours") !== n) setShared("tickets.yours", n); // on the panel's button (tabs-plus)
     const on = Object.fromEntries(all.filter((t) => t.place && !t.unreadable).map((t) => [t.place.path, t.id])); // for shared/ticket-chip.js
     if (JSON.stringify(shared("tickets.on") ?? {}) !== JSON.stringify(on)) setShared("tickets.on", on);

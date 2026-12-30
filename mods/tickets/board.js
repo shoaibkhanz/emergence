@@ -8,7 +8,7 @@ export const SEVEN = [["spec", "Spec"], ["plan", "Plan"], ["build", "Build"], ["
 // One that reviews goes the other way round, and ends with your verdict. A pull request's author may have fixes to make.
 const REVIEWING = [["review", "Review"], ["verify", "Verify"], ["approve", "Approve"]], FIXES = ["fixes", "Fixes"];
 export const stagesOf = (t) => (!isReview(t) ? SEVEN : t.pull ? [...REVIEWING, FIXES] : REVIEWING);
-export const NAME = Object.fromEntries([...SEVEN, FIXES]);
+const NAME = Object.fromEntries([...SEVEN, FIXES]);
 // The columns tickets move through. One in Spec or Plan hasn't changed anything yet; one you approved waits for its merge.
 export const COLUMNS = [["todo", "To do"], ["build", "Build"], ["verify", "Verify"], ["approve", "Approve"], ["done", "Done"]];
 const COLUMN = { spec: "todo", plan: "todo", merge: "approve", review: "verify", fixes: "approve" };
@@ -44,7 +44,7 @@ export function partTone(t, p, held = false) {
 export function ticketTone(t, held = false) {
   if (isOver(t)) return "done";
   if (t.hold != null || t.asking || t.stage === "approve") return "you";
-  if (t.stage === "merge" || t.stage === "fixes") return "wait";
+  if (t.stage === "merge" || t.stage === "fixes") return held ? "you" : "wait";
   const parts = t.parts.map((p) => partTone(t, p, held));
   if (parts.includes("now")) return "now";
   if (held || parts.includes("you")) return "you";
@@ -57,29 +57,29 @@ function behind(t, p) {
   return left.length ? `After ${list(left)}` : now ? `After ${now.n}` : "Next";
 }
 
-/** What a sub-ticket says beside its name: { says, red, when, added, deleted, ok (every check passed) }. */
+/** What a sub-ticket says beside its name: { says, when, added, deleted, ok (every check passed) }. */
 export function stepSays(t, p, now) {
   const when = ago(p.since, now), size = p.diff ? { added: p.diff[0], deleted: p.diff[1] } : {};
-  if (asks(t, p)) return { says: "New command to approve", red: true, when };
+  if (asks(t, p)) return { says: "New command to approve", when };
   if (p.stage === "todo") return { says: p.why ? backFor(p) : !t.started ? "In the plan" : p.by > 0 && !p.after.length ? `Found by ${p.by}` : behind(t, p) };
   if (p.stage === "build") return { says: p.why ? backFor(p) : "Building", when };
   if (p.stage === "verify") return { says: `${verifying(p)}${roundOf(p)}`, when };
   if (p.stage === "review") return { says: `${reading(t)}${roundOf(p)}`, when };
   const open = openIn(p);
-  if (p.stage === "approve") return { says: p.stuck ? `Still not right after ${ROUNDS} rounds` : p.from === "review" ? "No review yet" : p.risk && !p.from ? `Approve: ${p.risk}` : open ?? "Approve", ...(p.stuck || p.risk || open ? {} : size), red: true, when };
+  if (p.stage === "approve") return { says: p.stuck ? `Still not right after ${ROUNDS} rounds` : p.from === "review" ? "No review yet" : p.risk && !p.from ? `Approve: ${p.risk}` : open ?? "Approve", ...(p.stuck || p.risk || open ? {} : size), when };
   return { says: open ?? (p.notes?.length ? `${many(p.notes.length, "note")} from its review` : p.want.length ? `${many(p.want.length, "check")} passed` : p.diff ? "" : "Changed nothing"), ...(open ? {} : size), ok: !open && p.want.length > 0, when };
 }
 
 const reviewNext = (t) => (t.posting ? "See whether it was sent" : t.from === "review" ? "Ask for the review again" : !standingFinds(t).length ? (t.pull ? "Send your verdict" : "Close the review") : t.pull ? "Choose what to send" : "Choose what to fix");
-const decide = (x, name) => `${x.stuck || failures(x) ? "Decide on" : "Approve"} ${name}`;
-/** What only you can do on it, the first to do first: [{ says, at (since when it waits), n (its sub-ticket, or null), agent }]. agent: its
+const decide = (x, name, unsure) => `${x.stuck || unsure || failures(x) ? "Decide on" : "Approve"} ${name}`;
+/** What only you can do on it, the first to do first: [{ says, at (since when it waits, null when that isn't known), n (its sub-ticket, or null), agent }]. agent: its
  *  agent stopped ("lost"), or asks something in its terminal ("asks"). */
 export function forYou(t, agent = null) {
   if (t.unreadable || isOver(t)) return [];
   const h = nameOf(t.h, "its agent"), item = (says, at, n = null) => ({ says, at, n, agent: null });
   const whole = t.hold != null ? item("Start the plan", t.hold) : t.asking ? item(`Answer ${h}`, t.asking.at) : t.stage === "approve" ? item(isReview(t) ? reviewNext(t) : decide(t, "the ticket"), t.since) : null;
-  return [whole ?? (agent && { ...item(agent === "lost" ? `Start ${h} again` : `Answer ${h}`, t.since), agent }),
-    ...t.parts.filter((p) => p.stage === "approve").map((p) => item(decide(p, `sub-ticket ${p.n}`), p.since, p.n)),
+  return [whole, agent && { ...item(agent === "lost" ? `Start ${h} again` : `Answer ${h} in its terminal`, null), agent },
+    ...t.parts.filter((p) => p.stage === "approve").map((p) => item(decide(p, `sub-ticket ${p.n}`, p.from), p.since, p.n)),
     ...t.parts.filter((p) => asks(t, p)).map((p) => item(`Allow a command in sub-ticket ${p.n}`, p.since, p.n))].filter(Boolean);
 }
 /** How many things on a ticket stand still until you do something. */
@@ -121,7 +121,7 @@ export function cardSays(t) {
 /** The sub-ticket being worked on: { n, name, says (null: it's being built) }, or null. */
 export function stepNow(t) {
   const p = ["build", "review", "verify"].map((s) => t.parts.find((x) => x.stage === s)).find(Boolean);
-  return p && t.stopped == null ? { n: p.n, name: p.name, stage: p.stage, says: p.stage === "build" ? (p.why ? backFor(p) : null) : `${p.stage === "review" ? reading(t) : verifying(p)}${roundOf(p)}` } : null;
+  return p && t.stopped == null ? { n: p.n, name: p.name, says: p.stage === "build" ? (p.why ? backFor(p) : null) : `${p.stage === "review" ? reading(t) : verifying(p)}${roundOf(p)}` } : null;
 }
 
 const LANES = [["todo", "To do"], ["now", "In progress"], ["done", "Done"]];
@@ -138,10 +138,10 @@ export const lanes = (t) => LANES.map(([id, label]) => ({ id, label, steps: (t.s
 /** The sub-agents started for sub-ticket n, or (null) for the ticket itself, as those before there's a plan. */
 export const kidsFor = (t, kids, n) => kids.filter((k) => stepFor(t, k) === n);
 
-/** Of some sub-agents, those a card has room for: { show, rest (how many more), open }. The running ones come first, the longest at the top. */
+/** Of some sub-agents, those a card has room for: { show, rest (how many more) }. The running ones come first, the longest at the top. */
 export function kidsOn(kids, open) {
   const at = (k) => k.finishedAt ?? k.updatedAt ?? 0;
   const all = kids.toSorted((a, b) => Number(b.running) - Number(a.running) || (a.running ? (a.startedAt ?? 0) - (b.startedAt ?? 0) : at(b) - at(a)));
   const rest = all.length > KIDS + 1 ? all.length - KIDS : 0; // one more takes the line that would say so
-  return { show: rest && !open ? all.slice(0, KIDS) : all, rest, open: Boolean(open) };
+  return { show: rest && !open ? all.slice(0, KIDS) : all, rest };
 }

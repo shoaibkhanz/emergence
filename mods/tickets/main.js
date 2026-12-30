@@ -26,7 +26,7 @@ import { panelShows } from "./panel.js";
 import { reviewView } from "./review-view.js";
 import { dir, makeFolder, readTickets } from "./store.js";
 import { work } from "./work.js";
-import { agentOf, asksYou, lostAgent, Worker } from "./worker.js";
+import { Worker, agentOf, heldBy } from "./worker.js";
 
 const WIDE = 800; // px of panel the five columns need; narrower, they're under each other
 const ASK_MS = 10_000; // a press on a ticket's number older than this was for a board that never showed
@@ -118,11 +118,11 @@ export default class Tickets extends View {
   list() { return (this.tickets ?? []).filter((t) => (this.all || isOpen(t, Date.now())) && (!this.repo || t.repo === this.repo)); }
   keep() { localStorage.setItem("folds", JSON.stringify(this.folds)); localStorage.setItem("more", JSON.stringify(this.more)); }
   fold(t, shut) { this.folds = { ...this.folds, [t.id]: shut }; this.keep(); }
-  // Every card down to its name and how far it is, or every one open with every sub-agent on it.
+  // Every card down to its name and how far it is, or every one open, and on their pages every sub-agent.
   foldAll() {
     const list = this.list(), shut = list.some((t) => !folded(t, this.folds));
     this.folds = { ...this.folds, ...Object.fromEntries(list.map((t) => [t.id, shut])) };
-    this.more = { ...this.more, ...Object.fromEntries(list.flatMap((t) => [t.id, ...t.parts.map((p) => `${t.id}.${p.n}`)]).map((key) => [key, !shut])) };
+    this.more = { ...this.more, ...Object.fromEntries(list.flatMap((t) => [t.id, ...(t.parts ?? []).map((p) => `${t.id}.${p.n}`)]).map((key) => [key, !shut])) };
     this.keep();
   }
 
@@ -252,12 +252,12 @@ export default class Tickets extends View {
   }
 
   // Its agent can't go on without you: it stopped, or it asks you something in its terminal.
-  held(x) { return lostAgent(x) ? "lost" : asksYou(x) ? "asks" : null; }
+  held(x) { return heldBy(x); }
   mine(x) { return forYou(x, this.held(x)); }
 
   // Before there's a plan: what its agent is doing.
   soFar(x) {
-    if (x.started || x.hold != null || x.asking || x.stopped != null || lostAgent(x) || asksYou(x)) return null;
+    if (x.started || x.hold != null || x.asking || x.stopped != null || this.held(x)) return null;
     return agentOf(x) ? `${nameOf(x.h, "Its agent")} is writing the ${x.stage}` : x.place ? "Its agent is starting" : "No agent has started";
   }
 
@@ -271,7 +271,7 @@ export default class Tickets extends View {
         .when(Boolean(step) || kids.length > 0, (el) => el.child(h_flex().id(`tk-fold-${x.id}`).size(18).flex_none().items_center().justify_center().rounded(5).text_color(t.dim).hover((s) => s.bg(t.hover)).role("button")
           .accessibility_label(`${shut ? "Show" : "Hide"} what's being done on ${x.title}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(x, !shut); cx.notify(); }).child(svg(`mods/pr-review/chevron-${shut ? "right" : "down"}.svg`).size(12)))))
         .child(h_flex().gap(7).items_center().child(mark(t, x.h, 13)).child(small(folderName(x.repo)).min_w(0).truncate()).when(Boolean(aside), (el) => el.child(small(aside).flex_none().text_color(t.foreground)))
-          .child(div().flex_1()).child(small(ago(first?.at ?? x.since, now)).flex_none().text_color(t.dim))))
+          .child(div().flex_1()).child(small(first?.agent ? "" : ago(first?.at ?? x.since, now)).flex_none().text_color(t.dim))))
       .when(Boolean(x.started) && !isOver(x) && x.parts.length > 0, (el) => el.child(bar(t, x.parts.map((p) => partTone(x, p, held)))))
       .when(Boolean(far), (el) => el.child(x.merged ? h_flex().gap(6).items_center().child(svg("mods/pr-review/check.svg").size(12).flex_none().text_color(t.foreground)).child(small(far)) : tone === "now" && !step ? dotted(t, tone, small(far)) : small(far)))
       .when(!shut && Boolean(step), (el) => el.child(dotted(t, partTone(x, x.parts[step.n - 1], held), v_flex().child(div().text_size(12).child(`${step.n}. ${step.name}`)).when(Boolean(step.says), (el) => el.child(small(step.says))))))

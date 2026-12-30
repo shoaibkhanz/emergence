@@ -13,7 +13,7 @@ import { MONO, folderName, said, toneInk } from "./marks.js";
 import { showPanel } from "./panel.js";
 import { addEvent } from "./store.js";
 import { agentOf, idleNow, startAgent } from "./worker.js";
-import { checkRow, decision, history, partGate, short, ticketGate, waitsFor, yourGate } from "./words.js";
+import { checkRow, decision, history, partGate, short, heldGate, ticketGate, waitsFor, yourGate } from "./words.js";
 
 const READ_W = 820; // px a page's lines are at most, however wide it is
 
@@ -82,7 +82,7 @@ export const details = {
     const pane = agentOf(x), h = nameOf(x.h, "An agent"), row = (...el) => h_flex().flex_none().gap(8).flex_wrap().items_center().children(el.filter(Boolean));
     if (this.stopping === x.id) return row(div().flex_1().min_w(200).text_size(12).text_color(t.muted).child(`Stop ${x.id}? ${x.place ? `Its branch and everything done so far stay${pane ? `, and so does ${h}'s terminal` : ""}.` : "It leaves the board."}`),
       this.press(t, "tk-stop-yes", "Stop ticket", true, (cx) => { this.stopping = null; this.decide(x.id, { type: "stopped" }, cx); }), this.press(t, "tk-stop-no", "Keep it", false, () => { this.stopping = null; }));
-    return row(pane && this.press(t, "tk-go", "Terminal", this.held(x) === "asks", () => this.leave(() => run("agent.focus", { terminal: pane.terminal }))),
+    return row(pane && this.press(t, "tk-go", "Terminal", this.mine(x)[0]?.agent === "asks", () => this.leave(() => run("agent.focus", { terminal: pane.terminal }))),
       x.place && this.press(t, "tk-git", "Changes", false, () => this.showGit(x, x.head)), pane && this.press(t, "tk-graph", "Agents", false, () => this.showAgents(pane)),
       idleNow(x) && this.press(t, "tk-start", `Start ${h}${x.place ? " again" : ""}`, true, (cx) => this.doing(() => startAgent(x), cx)), div().flex_1(),
       div().id("tk-stop").text_size(12).text_color(t.muted).cursor_pointer().role("button").hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.stopping = x.id; cx.notify(); }).child("Stop ticket…"));
@@ -170,7 +170,8 @@ export const details = {
   },
 
   partBody(t, x, p) {
-    return [this.gate(t, partGate(x, p), partTone(x, p, this.held(x))), p.head && x.place && h_flex().child(this.press(t, "tk-commit", `Changes in ${short(p.head)}`, false, () => this.showGit(x, p.head))), this.newCommand(t, x, p), section(t, "What was asked for", said(p.asked), p.words && fact(t, "You added", p.words)),
+    const tone = partTone(x, p, this.held(x)), held = tone === "you" && p.stage === "build" && heldGate(x, this.held(x));
+    return [this.gate(t, held || partGate(x, p), tone), p.head && x.place && h_flex().child(this.press(t, "tk-commit", `Changes in ${short(p.head)}`, false, () => this.showGit(x, p.head))), this.newCommand(t, x, p), section(t, "What was asked for", said(p.asked), p.words && fact(t, "You added", p.words)),
       p.said && section(t, "What it says it did", said(p.said)), this.verify(t, x, p),
 p.head && this.review(t, x, p), this.happened(t, x, p.n)];
   },
