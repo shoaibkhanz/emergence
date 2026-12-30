@@ -31,7 +31,8 @@ export async function places() {
 // disk doesn't tell capitals apart.
 async function badBranch(repo, name) {
   const git = (...args) => exec("git", [...READ, "-C", repo, ...args]);
-  if (name.startsWith("-") || (await git("check-ref-format", `refs/heads/${name}`)).code !== 0) return `Git can't have a branch called ${name}.`;
+  if (name.toLowerCase() === "ticket") return `Tickets that you don't name are under ticket/, so there can't be a branch called ${name}.`;
+  if (name.startsWith("-") || name === "HEAD" || (await git("check-ref-format", `refs/heads/${name}`)).code !== 0) return `Git can't have a branch called ${name}.`;
   const all = await git("for-each-ref", "--format=%(refname)", "refs/heads/"), low = name.toLowerCase();
   if (all.code !== 0) return "Couldn't read the repository's branches.";
   const there = all.stdout.split("\n").filter(Boolean).map((r) => r.slice("refs/heads/".length)).find((b) => { const other = b.toLowerCase(); return other === low || other.startsWith(`${low}/`) || low.startsWith(`${other}/`); });

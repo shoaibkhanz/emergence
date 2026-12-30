@@ -80,7 +80,7 @@ test("you may name the new ticket's branch; one Git can't make is said before an
   files = {}; stand.herdr.props = () => ({ overlay: "o" });
   const exec = stand.herdr.exec; stand.herdr.exec = async (cmd, args) => (args.includes("check-ref-format") ? { code: args.at(-1).includes(" ") ? 1 : 0, stdout: "" } : args.includes("for-each-ref") ? { code: 0, stdout: "refs/heads/feat/old\n" } : exec(cmd, args));
   const view = new Tickets(); view.init({}, cx); await settle(); boxes[0].type("Add limits");
-  for (const [name, says] of [["my limits", "Git can't have a branch called my limits."], ["-x", "Git can't have a branch called -x."], ["Feat/old", "There's a branch called feat/old already."], ["feat", "There's a branch called feat/old already, so there can't be one called feat."], ["feat/old/2", "There's a branch called feat/old already, so there can't be one called feat/old/2."]]) {
+  for (const [name, says] of [["my limits", "Git can't have a branch called my limits."], ["-x", "Git can't have a branch called -x."], ["HEAD", "Git can't have a branch called HEAD."], ["Ticket", "Tickets that you don't name are under ticket/, so there can't be a branch called Ticket."], ["Feat/old", "There's a branch called feat/old already."], ["feat", "There's a branch called feat/old already, so there can't be one called feat."], ["feat/old/2", "There's a branch called feat/old already, so there can't be one called feat/old/2."]]) {
     boxes[3].type(name); view.form.create(cx); await settle(); expect([draw(view).includes(says) || draw(view), files]).toEqual([true, {}]);
   }
   boxes[3].type(" feat/limits "); view.form.create(cx); await settle(); expect(files.T1[0]).toMatchObject({ branch: "feat/limits", from: "feat/x" });

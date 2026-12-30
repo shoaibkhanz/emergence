@@ -220,3 +220,17 @@ test("the next step waits until the last one's checks have passed, and a command
   expect(stages(go(...two, ...stuck))).toEqual(["approve", "todo"]); // it comes to you, and nothing is built on it meanwhile
   expect(stages(go(...two, ...stuck, { type: "approved", n: 1, head: "a3" }))).toEqual(["done", "build"]);
 });
+
+test("a check has one result on a commit, and a step isn't handed in again while another is being built", () => {
+  const two = [...begun([part("Count", { want: [{ what: "One", cmd: T }, { what: "Two", cmd: "bun two" }] }), part("Tidy")]), handin(1, "a1")];
+  expect(refuses(go(...two, failed(1, "a1")), passed(1, "a1"))).toMatch(/already/); // a second window's run of it
+  const t = go(...two, passed(1, "a1"), passed(1, "a1", "bun two")); expect(stages(t)).toEqual(["review", "build"]);
+  expect(refuses(t, handin(1, "b2"))).toMatch(/2 is being built/); expect(refuses(t, handin(2, "b2"))).toBe(null);
+});
+
+test("what doesn't pass is still fixed first after you sent it back", () => {
+  const three = ["b1", "b2", "b3"].flatMap((h) => [handin(2, h), failed(2, h)]);
+  const t = go(...begun([part("Count"), part("Docs")]), handin(1, "a1"), passed(1, "a1"), ...three, { type: "reviewed", n: 1, head: "a1", problems: [{ what: "Off by one" }] });
+  expect(stages(t)).toEqual(["todo", "approve"]);
+  expect(stages(replay([...t.events, { type: "back", n: 2, text: "Try a queue.", at: 99 }]))).toEqual(["todo", "build"]);
+});

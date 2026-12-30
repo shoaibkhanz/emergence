@@ -37,3 +37,34 @@ test("one at a time, and what it started ends with it", async () => {
 test("one that never ends is stopped, and failed", async () => {
   expect(await result("echo busy; sleep 60", { limit: 0.5 })).toMatchObject({ got: "failed", out: "busy\n\nStopped: it was still running after its time limit." });
 });
+
+const commit = (name, text) => { writeFileSync(join(repo, name), text); sh("git", "add", name); sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", name); head = sh("git", "rev-parse", "HEAD"); };
+const alive = (pid) => Bun.spawnSync(["kill", "-0", pid]).exitCode === 0, pidIn = async (file) => { await until(() => existsSync(join(root, file)) && readFileSync(join(root, file), "utf8").trim()); return readFileSync(join(root, file), "utf8").trim(); };
+test("a change that Git was told to overlook is still a change", async () => {
+  for (const flag of ["--skip-worktree", "--assume-unchanged"]) {
+    commit("b.txt", `bad ${flag}`); sh("git", "update-index", flag, "b.txt"); writeFileSync(join(repo, "b.txt"), "good");
+    expect(await result("grep -q good b.txt")).toMatchObject({ got: "untried", why: "Files in the folder changed after they were handed in." });
+    sh("git", "read-tree", "HEAD"); sh("git", "checkout", "-q", "--", "b.txt");
+  }
+});
+test("Git itself has a time limit: a filter of the repository's that hangs doesn't hold the ticket up", async () => {
+  sh("git", "config", "filter.x.clean", "sleep 60; cat"); writeFileSync(join(repo, ".gitattributes"), "a.txt filter=x\n");
+  expect(await result("true", { git: 0.5 })).toMatchObject({ got: "untried", why: "Git couldn't read its folder." });
+});
+test("a runner that was killed leaves its command to the next one, which ends it first", async () => {
+  start("echo $$ > ../one; sleep 60"); const one = await pidIn("one"), runner = Bun.spawnSync(["ps", "-o", "ppid=", "-p", one]).stdout.toString().trim();
+  await until(() => readFileSync(join(data, "T1.lock"), "utf8").includes("born")); Bun.spawnSync(["kill", "-9", runner]); await until(() => !alive(runner)); expect(alive(one)).toBe(true);
+  expect(await result("sleep 0.5; kill -0 $(cat ../one) 2>/dev/null && exit 1; echo alone")).toMatchObject({ got: "passed", out: "alone" });
+});
+test("stopping the ticket ends its check; and it says when one is running already", async () => {
+  expect(start("echo $$ > ../two; sleep 60").exitCode).toBe(0); const two = await pidIn("two");
+  expect(start("true").exitCode).toBe(3); // running
+  writeFileSync(join(data, "T1.json"), JSON.stringify({ events: [{ type: "created" }, { type: "stopped" }] })); await until(() => !alive(two));
+});
+test("one whose runner is killed three times says so, instead of starting for ever", async () => {
+  for (let i = 0; i < 3; i++) {
+    expect(start("echo $$ > ../three; sleep 60").exitCode).toBe(0); const pid = await pidIn("three"), runner = Bun.spawnSync(["ps", "-o", "ppid=", "-p", pid]).stdout.toString().trim();
+    await until(() => readFileSync(join(data, "T1.lock"), "utf8").includes("born")); Bun.spawnSync(["kill", "-9", runner]); await until(() => !alive(runner)); rmSync(join(root, "three"));
+  }
+  expect(await result("echo $$ > ../three; sleep 60")).toMatchObject({ got: "untried", why: "It was started 3 times, and never finished." });
+});

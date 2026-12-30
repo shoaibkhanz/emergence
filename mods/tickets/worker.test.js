@@ -273,3 +273,15 @@ test("a check that fails goes back to the agent with what it printed", async () 
   const after = await checked(w, (x) => x.parts[0].round === 2); expect(after.parts[0]).toMatchObject({ stage: "build", why: "1 check failed" });
   await looks(w); expect(sent.at(-1)[2]).toContain("`bun test` failed."); expect(sent.at(-1)[2]).toContain("no limit");
 });
+
+test("a runner that can't start brings the step to you", async () => {
+  const runner = join(root, "app/mods/tickets/run_check.py"), { w, t } = await started();
+  writeFileSync(runner, "import sys\nsys.exit('No room left')"); commit(t, "a.test.js", "x"); note(t, { step: "built", n: 1 });
+  const at = await checked(w, (x) => x.parts[0].stage === "approve"); expect(at.parts[0].want[0]).toMatchObject({ got: "untried", why: "The check couldn't be started. No room left" });
+});
+test("a result is kept until it's written down, and one window's old copy of the ticket starts nothing again", async () => {
+  const { w, t } = await started(), ran = join(root, "app/data/tickets/T1.ran"); commit(t, "a.test.js", "x"); note(t, { step: "built", n: 1 });
+  const old = await checked(w, (x) => x.parts[0].stage === "verify"); await w.check(old); for (let i = 0; i < 100 && !existsSync(ran); i++) await Bun.sleep(30);
+  await worker().check(old); expect((await now()).parts[0].want[0].got).toBe("failed"); expect(existsSync(ran)).toBe(false); // a broken test file
+  await worker().check(old); await Bun.sleep(400); expect(existsSync(ran)).toBe(false); expect((await now()).events.filter((e) => e.type === "tried").length).toBe(1);
+});

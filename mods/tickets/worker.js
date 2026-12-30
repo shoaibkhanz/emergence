@@ -1,11 +1,11 @@
 // Runs the agents that build tickets: makes a ticket's worktree and starts its agent there when you say so, tells it
-// what's next, takes the notes it leaves, and has the checks you approved run on what it committed. One copy runs all the time (the layout's 0px "tickets-work" block), whether
-// or not the board is open. It never answers an agent's question or permission prompt: those are yours, in its terminal.
+// what's next, takes the notes it leaves, and has the checks you approved run on what it committed. One copy runs all the
+// time (the layout's 0px "tickets-work" block), whether or not the board is open. It never answers an agent's question or permission prompt: those are yours, in its terminal.
 import { appHome, exec, hc, home, panes, readTextFile, run, setShared, settings, shared, terminals, writeTextFile } from "herdr";
 import { READY, argvOf, branchOf, filesOf, nextFor, readNote, riskOf } from "./agent.js";
 import { yours } from "./board.js";
 import { parseStatus, parseWorktrees, READ, SAFE } from "./git-read.js";
-import { toTry } from "./lib.js";
+import { refuses, toTry } from "./lib.js";
 import { HARNESS } from "./marks.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
@@ -14,7 +14,8 @@ const OPENING = 30_000; // ms an agent may take to show up
 const QUIET = 15_000; // ms an agent may be idle on its turn before it waits for you
 const CHECKOUT = 300_000; // ms: a big repository's files, and its hook's work
 const LIMIT = 1800; // seconds a check may run
-const AGAIN = 30_000; // ms until a check with no result is asked for again: the runner does nothing while it's still at it
+const AGAIN = 30_000; // ms until a check with no result is asked for again: the runner does nothing (BUSY) while it's still at it
+const BUSY = 3; // its exit code then
 const OURS = ":(exclude).ticket"; // the note's folder is never part of the work
 
 async function git(cwd, args, options = READ, limits) {
@@ -110,7 +111,7 @@ async function changed(path, from, to) {
 
 // What was really committed since the ticket's last commit, for the step the agent says is built.
 async function committed(t, n, said) {
-  const { path, branch, base } = t.place, now = parseStatus(await git(path, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--", ".", OURS]));
+  const { path, branch, base } = t.place, now = parseStatus(await git(path, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignore-submodules=none", "--", ".", OURS]));
   const left = now.changed + now.fresh + now.conflicts, was = t.head ?? base;
   if (now.branch !== branch) throw new Error(`This folder has to be on the branch ${branch}.`);
   if (left) throw new Error(`${left} file${left === 1 ? " isn't" : "s aren't"} committed. Commit what belongs to this step and undo the rest.`);
@@ -134,13 +135,6 @@ async function take(t) {
     for (const e of note.events ?? [await committed(t, note.built, note.said)]) next = await addEvent(t.id, e);
     return { t: next, why: null };
   } catch (e) { return { t: next, why: e.message }; }
-}
-
-// The result the runner left, taken as a note is, or null.
-async function taken(t) {
-  const ran = `${appHome()}/data/tickets/${t.id}.ran`;
-  if ((await readTextFile(ran)) === null || (await exec("mv", ["-f", ran, `${ran}.taken`])).code !== 0) return null;
-  return JSON.parse(await readTextFile(`${ran}.taken`));
 }
 
 export class Worker {
@@ -167,18 +161,22 @@ export class Worker {
   }
 
   // Has the ticket's next check run (run_check.py), and writes down how the last one went. Gives the ticket as it is then.
-  async check(t) {
-    const got = await taken(t);
-    if (got) {
-      const next = await addEvent(t.id, { ...got, type: "tried" }).catch(() => t); // it moved on: that result is about nothing now
-      this.tries = { ...this.tries, [t.id]: null };
-      return this.check(next);
+  // The result stays until it's written down, and the ticket is read after looking for one: so no window starts it again.
+  async check({ id }) {
+    const ran = `${appHome()}/data/tickets/${id}.ran`, raw = await readTextFile(ran), t = await readTicket(id);
+    if (raw !== null) {
+      let e = {};
+      try { e = { ...JSON.parse(raw), type: "tried" }; } catch (error) { console.error(`tickets: ${id}: its check's result can't be read:`, error); }
+      if (!refuses(t, e)) await addEvent(id, e); // else it's about something that has moved on
+      if (await readTextFile(ran) === raw) await exec("rm", ["-f", ran]);
+      return this.check(t);
     }
-    const next = toTry(t), key = JSON.stringify(next), last = this.tries[t.id];
+    const next = toTry(t), key = JSON.stringify(next), last = this.tries[id];
     if (!next || (last?.key === key && Date.now() - last.at < AGAIN)) return t;
-    this.tries = { ...this.tries, [t.id]: { key, at: Date.now() } };
-    await exec("python3", ["-B", `${appHome()}/mods/tickets/run_check.py`, `${appHome()}/data/tickets`, t.id, JSON.stringify({ ...next, cwd: t.place.path, limit: LIMIT })]);
-    return t;
+    this.tries = { ...this.tries, [id]: { key, at: Date.now() } };
+    const r = await exec("python3", ["-B", `${appHome()}/mods/tickets/run_check.py`, `${appHome()}/data/tickets`, id, JSON.stringify({ ...next, cwd: t.place.path, limit: LIMIT })]).catch((e) => ({ code: 1, stderr: e.message }));
+    if (r.code === 0 || r.code === BUSY) return t;
+    return addEvent(id, { type: "tried", ...next, got: "untried", why: `The check couldn't be started. ${(r.stderr ?? "").trim().split("\n").at(-1)}`.trim() });
   }
 
   async one(old) {

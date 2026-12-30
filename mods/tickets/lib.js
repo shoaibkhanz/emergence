@@ -74,12 +74,13 @@ const RULES = {
   added: (t, e) => (!t.started || t.approved != null || t.stuck ? "Steps are added while the ticket is being built."
     : e.by != null && e.by !== "whole" && !t.parts.some((p) => p.n === e.by) ? "It has to say which step found this." : badParts(e.parts, t.parts.length)),
   handin: (t, e, p) => (!["build", "verify", "review"].includes(p?.stage) ? "This step isn't being built."
+    : p.stage !== "build" && t.parts.some((q) => q.stage === "build") ? `Step ${t.parts.find((q) => q.stage === "build").n} is being built now.`
     : e.head == null && p.head ? "It has a commit already, so it can't have changed nothing." : e.head == null && p.want.length ? "It has checks, so it needs a commit to try them on."
       : !maybe(e.head) ? "That isn't a commit." : e.head && p.head === e.head ? "Nothing was committed since the last hand-in." : badHandin(e)),
   tried: (t, e, p) => {
     const x = e.n == null ? t : p;
     return x?.stage !== "verify" ? "Nothing is being checked here." : !x.want.some((c) => c.cmd && c.cmd === e.cmd) ? "That isn't one of its checks."
-      : !t.okd.includes(e.cmd) ? "You haven't approved that command." : e.on !== x.head ? "That result is from another commit." : GOT.includes(e.got) ? null : "That isn't a result.";
+      : !t.okd.includes(e.cmd) ? "You haven't approved that command." : e.on !== x.head ? "That result is from another commit." : x.want.some((c) => c.cmd === e.cmd && settled(t, x)(c)) ? "It has a result on that commit already." : GOT.includes(e.got) ? null : "That isn't a result.";
   },
   reviewed: (t, e, p) => (p?.stage !== "review" ? "This step isn't being reviewed." : e.head !== p.head ? "That review is of another commit."
     : Array.isArray(e.problems) && e.problems.every((x) => text(x?.what) && maybe(x.at)) ? null : "A review has to list its problems, or say there are none."),
@@ -154,7 +155,8 @@ const HAPPENS = {
 // passed, or you said to go on. What failed its checks is first, then what else was sent back, then they go in order. One
 // waits for those it comes after, and while a command of its checks waits for the person.
 export const unproven = (p) => ["build", "verify"].includes(p.stage) || (p.stage === "approve" && p.from === "verify");
-const urgent = (p) => (p.why ? (p.from === "verify" ? 2 : 1) : 0);
+const broken = (p) => p.want.some((c) => c.got && c.got !== "passed" && c.on === p.head);
+const urgent = (p) => (broken(p) ? 2 : p.why ? 1 : 0);
 function turn(t, at) {
   if (!t.started || t.parts.some(unproven)) return t;
   const next = t.parts.filter((p) => p.stage === "todo" && p.after.every((n) => done(t, n)) && !newIn(t, p).length).sort((a, b) => urgent(b) - urgent(a) || a.n - b.n)[0];

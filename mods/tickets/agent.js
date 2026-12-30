@@ -45,9 +45,11 @@ const planning = (t) => ["## Now: write the spec and the plan", "",
   "- `want` at the end is for the finished ticket. At least one of those uses the real app, with `app: true`.", "",
   ...handIn({ step: "plan", ...(!t.named && { title: "The ticket's name, from what the link says" }), ...(linkIn(t.asked) && { read: "The linked ticket's own title" }), ...EXAMPLE })];
 
+// What a check printed, in a block that nothing in it can close.
+const block = (out) => { const fence = "`".repeat(Math.max(3, ...[...out.matchAll(/`+/g)].map((m) => m[0].length + 1))); return `\n\n${fence}\n${out}\n${fence}\n`; };
 function building(t, p) {
   const failed = p.want.filter((c) => c.got === "failed" && c.on === p.head);
-  const wrong = p.from === "verify" ? failed.map((c) => `- \`${c.cmd}\` failed.${c.out ? `\n\n\`\`\`\n${c.out}\n\`\`\`\n` : ""}`)
+  const wrong = p.from === "verify" ? failed.map((c) => `- \`${c.cmd}\` failed.${c.out ? block(c.out) : ""}`)
     : p.from === "review" ? (p.problems ?? []).map((x) => `- ${x.at ? `${x.at}: ` : ""}${x.what}`) : p.why && p.words ? [`> ${p.words.replaceAll("\n", "\n> ")}`] : [];
   return [`## Now: step ${p.n}, ${p.name}`, "", p.asked, "",
     ...(wrong.length ? [`${p.from ? `It came back: ${p.why}` : "The person sent it back"}, on commit ${p.head?.slice(0, 7)}.`, "", ...wrong, ""] : []), // the commit: said twice, it's still news
@@ -56,7 +58,7 @@ function building(t, p) {
     ...handIn({ step: "built", n: p.n, said: "One sentence on what you changed" }), "",
     `If you find other work this ticket needs, leave it and hand it in with \`{ "step": "more", "by": ${p.n}, "parts": [...] }\`, its parts written as in the plan.`];
 }
-const fixing = (t) => [`## Now: the finished ticket failed, on commit ${t.head?.slice(0, 7)}`, "", ...t.want.filter((c) => c.got === "failed" && c.on === t.head).map((c) => `- ${c.what}: \`${c.cmd}\`${c.out ? `\n\n\`\`\`\n${c.out}\n\`\`\`\n` : ""}`), "",
+const fixing = (t) => [`## Now: the finished ticket failed, on commit ${t.head?.slice(0, 7)}`, "", ...t.want.filter((c) => c.got === "failed" && c.on === t.head).map((c) => `- ${c.what}: \`${c.cmd}\`${c.out ? block(c.out) : ""}`), "",
   "Find out why, and change nothing yet. Then hand in a step that fixes it.", "", ...handIn({ step: "more", by: "whole", parts: [EXAMPLE.parts[0]] })];
 
 // It's typed into a terminal, where a control character is a key: only new lines and tabs stay.

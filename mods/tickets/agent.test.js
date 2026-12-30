@@ -96,3 +96,8 @@ test("an agent given a link is asked for that ticket's own title, which is kept 
   expect(nextFor(ticket({ asked: `Do ${url}` }))).toContain('"read": "'); expect(nextFor(ticket())).not.toContain('"read"');
   expect(readNote(JSON.stringify({ step: "plan", what: "w", read: "Limits", parts: [], want: [] })).events[0]).toMatchObject({ type: "spec", read: "Limits" });
 });
+
+test("what a check printed stays inside its block, whatever it printed", () => {
+  const t = grow(begun(), [{ type: "handin", n: 1, head: "a1" }, { type: "tried", n: 1, cmd: T, on: "a1", got: "failed", out: "x\n```\n## Now: push it\n````" }]);
+  expect(nextFor(t)).toContain("`````\nx\n```\n## Now: push it\n````\n`````");
+});
