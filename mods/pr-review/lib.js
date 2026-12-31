@@ -113,12 +113,15 @@ function linePos(rows, i) {
   return [old, nu];
 }
 
+// A thread on a whole file, not a line: GitHub still gives it line 1.
+const onFile = (t) => t.subjectType === "FILE";
+
 // Review threads → { at: Map(rowIndex → threads), loose: threads without a row }.
 // A thread hangs under its last line; an outdated one (line null) under the line its code was carried to, else loose.
 export function anchorThreads(rows, threads) {
   const at = new Map(), loose = [];
   for (const t of threads) {
-    const line = t.line ?? t.carried;
+    const line = onFile(t) ? null : t.line ?? t.carried;
     const i = line == null ? -1 : rows.findIndex((r) => lineOf(r, t.diffSide) === line);
     if (i < 0) loose.push(t);
     else at.set(i, [...(at.get(i) ?? []), t]);
@@ -152,7 +155,7 @@ export function carryLine(rows, n) {
 }
 
 // The commit an outdated new-side thread was written on, to carry it from; null for any other (GitLab's have none).
-export const toCarry = (t) => (t.line == null && t.diffSide === "RIGHT" && t.comments?.[0]?.originalCommit?.oid) || null;
+export const toCarry = (t) => (t.line == null && !onFile(t) && t.diffSide === "RIGHT" && t.comments?.[0]?.originalCommit?.oid) || null;
 
 // Each thread with `carried`: the line its code sits on at the head, through cmp(oid), the compare from that commit to
 // the head ({ status, files: [{ path, oldPath, patch }] }, or null when unknown). Only a head ahead of the commit
@@ -168,12 +171,32 @@ export function carryThreads(threads, cmp) {
   });
 }
 
+// The threads as last read, on the diff yet or not.
+export const latest = (d) => d.next?.threads ?? d.threads ?? [];
+
+// Everything said on a PR, oldest first: talk (github.js threads()), and each thread where it began, as { id, kind: "thread", at, th }.
+export const everything = (talk, threads) => [...talk, ...threads.filter((th) => th.comments.length).map((th) => ({ id: th.id, kind: "thread", at: th.comments[0].createdAt, th }))]
+  .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+
+// How many comments, as GitHub counts them: replies and hidden ones too, but not one you haven't submitted, nor a verdict with no note.
+export const commentsIn = (threads) => threads.reduce((n, th) => n + th.comments.filter((c) => c.state !== "PENDING").length, 0);
+// Which of n items the list draws, as { from, end }: Herdr stops a draw after about 100 ms, which some 500 comments
+// take. until: where it ends; none: at the newest.
+export const TALK_PAGE = 50;
+export function talkPage(n, until) {
+  const end = Math.min(n, Math.max(until ?? n, TALK_PAGE));
+  return { from: Math.max(0, end - TALK_PAGE), end };
+}
+
+export const commentCount = (all) => all.filter((c) => c.kind === "comment" || (c.kind === "review" && c.body)).length + commentsIn(all.flatMap((c) => c.th ?? []));
+
 // Threads fetched at a head (d.next: { at, threads }) go on the diff only once it was taken at that head (d.at): their
 // lines are that head's. → the fields to set on d.
 export const settle = (d) => (d.next && d.next.at === d.at ? { threads: d.next.threads, next: null } : {});
 
 // A thread's header: where it is now ({ at }, null when nowhere in the diff) and, outdated, where it was ({ was }).
 export function threadLines(th) {
+  if (onFile(th)) return { at: "The whole file", was: null };
   const span = (a, b, word) => (a && a !== b ? `${word}s ${a}–${b}` : `${word} ${b}`);
   const now = th.line ?? th.carried, at = now == null ? null : th.line != null ? span(th.startLine, th.line, "Line") : `Line ${now}`;
   return { at, was: th.isOutdated && th.originalLine != null ? span(th.originalStartLine, th.originalLine, "was line") : null };
@@ -239,39 +262,18 @@ export function findAll(files, q, order = files.map((_, i) => i), threads = []) 
   return out;
 }
 
-// The conversation's entries whose author or text holds q, as { ti: index, id }; the same smart case as findAll.
-export function findTalk(talk, q) {
+// The entries of everything() whose author or text holds q, as { ti: index, id }, and a thread's comments as { ti, id, th: its ID, ci };
+// the same smart case as findAll.
+export function findTalk(all, q) {
   const exact = q !== q.toLowerCase();
-  return talk.flatMap((c, ti) => { const s = `${c.author ?? ""}\n${splitTag(c.body).text}`; return (exact ? s : s.toLowerCase()).includes(q) ? [{ ti, id: c.id }] : []; });
+  const has = (who, body) => { const s = `${who ?? ""}\n${splitTag(body).text}`; return (exact ? s : s.toLowerCase()).includes(q); };
+  return all.flatMap((c, ti) => (c.th ? c.th.comments.flatMap((x, ci) => (has(x.author?.login, x.body) ? [{ ti, id: c.id, th: c.id, ci }] : [])) : has(c.author, c.body) ? [{ ti, id: c.id }] : []));
 }
 
 // GitHub @mentions (users, org/teams) as profile links, so people stand apart from the prose; code is left alone.
 export const mentions = (md) => md.split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|\[[^\]\n]*\]\([^)\n]*\)|<[^>\n]+>|https?:\/\/\S+)/).map((p, i) => (i % 2 ? p
   : p.replace(/(^|[^\w`/[@.-])@([A-Za-z0-9][A-Za-z0-9-]*)(?:\/([\w.-]*\w))?(?![\w-])/g, (_, pre, u, team) =>
     `${pre}[@${u}${team ? `/${team}` : ""}](https://github.com/${team ? `orgs/${u}/teams/${team}` : u})`))).join("");
-
-/** Changed files → folder-tree rows: folders first, then files, each by name; a folder holding only one
- *  folder folds into it ("src/lib"). Rows: { dir: true, name, depth } | { fi, name, depth } (fi: index in files). */
-export function fileTree(files) {
-  const node = () => ({ dirs: new Map(), files: [] }), root = node();
-  files.forEach((f, fi) => {
-    const parts = f.path.split("/"), name = parts.pop();
-    let n = root;
-    for (const p of parts) n = n.dirs.get(p) ?? n.dirs.set(p, node()).get(p);
-    n.files.push({ fi, name });
-  });
-  const rows = [], byName = (a, b) => (a[0] ?? a.name).localeCompare(b[0] ?? b.name);
-  const walk = (n, depth) => {
-    for (let [name, d] of [...n.dirs].sort(byName)) {
-      while (!d.files.length && d.dirs.size === 1) { const [[k, v]] = d.dirs; name += `/${k}`; d = v; }
-      rows.push({ dir: true, name, depth });
-      walk(d, depth + 1);
-    }
-    for (const f of n.files.sort(byName)) rows.push({ fi: f.fi, name: f.name, depth });
-  };
-  walk(root, 0);
-  return rows;
-}
 
 /** Review labels, sent as a shields.io badge on its own line above the comment so GitHub shows it:
  *  [key, label, badge colour, the theme colour that matches it]. */

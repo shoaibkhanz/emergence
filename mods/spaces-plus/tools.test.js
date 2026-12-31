@@ -104,15 +104,21 @@ describe("Spaces' tools", () => {
   };
 
   describe("the buttons", () => {
-    test("drawn only with the pointer on the heading, left of +; a redraw is asked for only when that changes", () => {
-      expect(ids(heading())).toEqual(["spaces-fold", undefined, "space-new"]);
+    test("always drawn, left of +, but with the keyboard in the list or Spaces folded only with the pointer on the heading; a redraw only when that changes", () => {
+      const all = ["spaces-fold", undefined, ...BUTTONS, "space-new"], some = ["spaces-fold", undefined, "space-new"], hinted = ["spaces-fold", undefined, undefined, "space-new"];
+      expect(ids(heading())).toEqual(all);
+      cx.focus = true;
+      expect(ids(heading())).toEqual(hinted);
       cx.notified = 0;
       hover(false);
       expect(cx.notified).toBe(0);
       for (const _ of "123") { hover(true); expect(cx.notified).toBe(1); } // arrivals can outnumber departures
-      expect(ids(heading())).toEqual(["spaces-fold", undefined, ...BUTTONS, "space-new"]);
+      expect(ids(heading())).toEqual(all);
       for (const _ of "12") { hover(false); expect(cx.notified).toBe(2); }
-      expect(ids(heading())).toEqual(["spaces-fold", undefined, "space-new"]);
+      expect(ids(heading())).toEqual(hinted);
+      cx.focus = false;
+      saved["sidebar.folds"] = FOLDED;
+      expect(ids(heading())).toEqual(some);
     });
     test("hovering writes nothing, runs nothing and sets no timer", () => {
       draws();

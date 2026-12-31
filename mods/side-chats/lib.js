@@ -14,7 +14,7 @@ export function rowsOf(terminals, layoutSlots, tabs, now) {
   const byName = new Map(terminals.filter((t) => t.state === "live").map((t) => [t.name, t]));
   return slotView(terminals, layoutSlots, tabs, now).open.map((slot) => {
     const t = byName.get(slot);
-    return { slot, label: tabs[slot]?.label ?? slot, from: tabs[slot]?.from ?? null, status: statusOf(t), program: t?.program ?? null };
+    return { slot, label: tabs[slot]?.label ?? slot, from: tabs[slot]?.from ?? null, at: tabs[slot]?.at ?? null, status: statusOf(t), program: t?.program ?? null };
   });
 }
 

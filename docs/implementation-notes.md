@@ -385,11 +385,15 @@ included); the rest is side requests Claude Code doesn't write to the transcript
 
 ## System's figures
 
-Each is the one macOS shows, checked against it on 2026-12-20. Memory used is Activity Monitor's (app + wired +
-compressed). A process's memory is its footprint, from `top`: `ps`'s rss leaves out what was compressed or moved to disk
+Each is the one macOS shows, checked against it on 2026-12-31, and read in one place (`mac.js`) for the bar and the
+System window. Memory used is Activity Monitor's: the total less cached files and what's free. Its app memory, wired and
+compressed make 0.6 GB less on a 16 GB Mac, as macOS holds some that `vm_stat` lists nowhere. A process's memory is its footprint, from `top`: `ps`'s rss leaves out what was compressed or moved to disk
 (a virtual machine: 523 MB for 2.5 GB), so rows can add up to more than the memory used, or than the Mac has. CPU is
 `iostat`'s, not a sum over `ps`: while tests ran, the sum said 24–31% and the Mac was at 100%, since processes that
-start and end between two looks, and the kernel, are in no `ps` sample; they're in "Everything else". Disks count in
+start and end between two looks, and the kernel, are in no `ps` sample; they're in "Everything else". It's the last 4 s,
+not a mean of more, and the bar and the window measure at the same ticks of the clock, so they agree. Free disk is what
+Finder calls available (`NSURLVolumeAvailableCapacityForImportantUsageKey`): `df`'s, plus what macOS would clear by itself
+(19.2 GB against 21.9 here); `df`'s alone when macOS doesn't say. Disks count in
 thousands, memory in 1024s, as macOS does.
 
 ## Usage's scripts
@@ -757,12 +761,12 @@ file opens or it closes).
   "Outdated · was line N" chip (never on whatever code now has the old number). One with nowhere to go stacks above
   the file's first row and shows the last 4 lines of the hunk it was written on (`diffHunk`), drawn as diff lines. A
   resolved outdated thread folds to one row with both chips, like any resolved one.
-- Live: every 5 s while it shows, the threads and conversation refetch; the diff follows when the PR's head has moved
+- Live: every 5 s while it shows, the comments refetch (100 at a time; a read of n pages waits n polls, so the cost stays the same); the diff follows when the PR's head has moved
   past the one shown (this branch: every 5 s, from the working tree), unless a commit, a selection or a draft is open
   (it catches up after). The diff's head (`d.at`, the `commit_id` a new comment is posted at) is read with `viewPR`
   (`headRefOid`; GitLab's MR `sha`) just before the diff, so a push in between only makes the diff newer and the next poll refetches it.
   Threads fetched at a head wait (`d.next`) until the diff shown is that head's (`lib.js` `settle`), so a newer
-  head's line numbers never land on an older diff's rows; the conversation shows at once. The PR list refreshes every 30 s, each load with two local reads (Show in Git log, below). A hidden panel doesn't poll, nor does the panel while the
+  head's line numbers never land on an older diff's rows; the list of every comment shows them at once. That list draws 50 at a time (`talkPage`): some 500 passed Herdr's 100 ms a draw, and its lazy lists allow no buttons in a row. The PR list refreshes every 30 s, each load with two local reads (Show in Git log, below). A hidden panel doesn't poll, nor does the panel while the
   window is open (one set of GitHub calls: about 840 GraphQL points an hour of the 5,000).
 - Find (⌘F, or the search button on the file's header): a bar over the diff, All files (the default) or This file,
   smart case (an upper-case letter makes it exact); ⌘F again selects the query. It matches diff lines (each hit
@@ -1138,7 +1142,7 @@ terminal) keeps the last figure. pi's `compaction.enabled: false` drops the line
 would compact.
 
 The Agents list shows the same figure per agent (`context.py --sessions`, by the sessions agent-graph's
-`subagents.py` found; the meter is `shared/ctx-meter.js` and `ctx-dots.js`). It reads inside the sub-agent scan's
+`subagents.py` found; the meter is `shared/ctx-meter.js` and `ctx-bar.js`). It reads inside the sub-agent scan's
 task, so it runs at most every 10 s while the list shows: every 10 s while something works, else with each 30 s
 refresh. Just after you switch to List, the figures can take that long to appear. An agent whose session or usage
 isn't found shows nothing (the bar's `–` says why), as do sub-agents, ended agents and other machines. It reads

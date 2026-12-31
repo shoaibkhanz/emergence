@@ -1,5 +1,5 @@
 // The sidebar's Side chats, the last section, after Ports: a row per open side chat (mods/side): its harness's mark,
-// its label, where it came from and its status, in the inbox's words. A click or Enter shows it in the right panel's
+// the agent it's about (else its label), when it started and its status, in the inbox's words. A click or Enter shows it in the right panel's
 // Side view and gives it the keyboard. lib.js decides; this file draws. It asks the inbox for its height (shared
 // side-chats.want, 0 with nothing to show or a hidden sidebar) and shares what it got (side-chats.h).
 // The keyboard (mod.json focusable): Ctrl-J/K from the inbox and Ports arrive as down/up, and pass straight through
@@ -18,7 +18,8 @@ import { back } from "./back.js";
 
 const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
 const FOCUS_CHECK_MS = 250; // no blur event: the cursor ring follows the keyboard by polling is_focused
-const ROOMY_W = 340; // narrower than this, a row drops "from …" (its tooltip still has it): the label comes first
+const ROOMY_W = 340; // narrower than this, a row drops "from 14:02" (its tooltip still has it): the name comes first
+const clock = (at) => new Date(at).toTimeString().slice(0, 5);
 export const STATUS = { working: "Working", blocked: "Needs you", done: "Finished", idle: "Idle" };
 
 const show = (slot) => showSlot(run, slot);
@@ -91,20 +92,21 @@ export default class SideChats extends View {
   status(t, s) {
     const ink = s === "working" ? t.working : s === "blocked" ? t.blocked : s === "done" ? t.done : null;
     return h_flex().flex_none().gap(5).items_center().text_size(11).text_color(s === "idle" ? t.dim : ink)
-      .when(s === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).spin(900))) // native: AGENTS.md
-      .when(s === "blocked" || s === "done", (el) => el.child(div().size(6).rounded(3).bg(ink)))
+      .when(s === "working", (el) => el.child(svg("mods/pr-review/spinner.svg").size(11).spin(900))) // native: AGENTS.md
+      .when(s === "blocked", (el) => el.child(div().size(6).rounded(3).bg(ink)))
+      .when(s === "done", (el) => el.child(svg("mods/workspace-chrome/check.svg").size(11)))
       .child(STATUS[s]);
   }
 
-  row(t, r, selected, roomy) {
-    return h_flex().id(`side-chat-${r.slot}`).tooltip(r.from ? `${r.label}, from ${r.from}` : r.label).h(ROW_H).px(10).gap(8).flex_none().items_center().rounded(8).cursor_pointer()
+  row(t, r, selected, roomy, twin) {
+    const name = !r.from ? r.label : twin ? `${r.label}, ${r.from}` : `About ${r.from}`, since = r.at ? `from ${clock(r.at)}` : "";
+    return h_flex().id(`side-chat-${r.slot}`).tooltip([r.label, r.from && `about ${r.from}`, since].filter(Boolean).join(", ")).h(ROW_H).px(10).gap(8).flex_none().items_center().rounded(8).cursor_pointer()
       .when(selected, (el) => el.bg(t.selected)).hover((st) => st.bg(t.hover))
       .when(this.ringed && this.cur === r.slot, (el) => el.border_1().border_color(t.accent))
       .on_click(() => { this.cur = r.slot; show(r.slot); })
       .child(this.mark(t, r.program, 14))
-      .child(div().when(!roomy, (el) => el.flex_1()).when(roomy, (el) => el.flex_none().max_w(180)).min_w(0).truncate()
-        .text_size(13).text_color(t.foreground).child(r.label))
-      .when(roomy, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(r.from ? `from ${r.from}` : "")))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(name))
+      .when(roomy && Boolean(since), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(since)))
       .child(this.status(t, r.status));
   }
 
@@ -133,7 +135,8 @@ export default class SideChats extends View {
     return section
       .child(div().relative().flex_1().min_h(0)
         .child(v_flex().id("side-chats-list").size_full().px(6).overflow_y_scroll().track_scroll(this.list)
-        .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W))))
+        .children(rows.map((r) => this.row(t, r, shownOnSide && stack?.active === r.slot, (find(layout(), "sidebar")?.size?.px ?? 0) >= ROOMY_W,
+          rows.some((o) => o !== r && o.from === r.from))))) // two on one branch: what tells them apart comes first
         .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("side-chats-list").absolute().inset_0()))); // thin, as Spaces'
   }
 }

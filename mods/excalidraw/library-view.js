@@ -4,6 +4,8 @@
 // (library-pane.js). A ring marks the drawing open in the panel, an amber dot one changed since you last looked.
 // ↵ opens it in the side panel (or a big window when the layout has none), ⌘S pins, ⌘R renames, ⌘K files it under
 // repos, ⌘⌫ moves it to the trash (back for 30 days); Esc closes. Herdr's global ⌘P / ⌘D are left alone.
+// The panel's drawer (library-drawer.js) is this same view with a `host`: one list, one set of actions and keys, and
+// only drawing it, closing it and what a pick does next differ.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
@@ -14,6 +16,7 @@ import { drawingPane, trashPane } from "./library-pane.js";
 import { isExportKey } from "./export-menu.js";
 import { dir, scan, readIndex, setEntry, trash, restore, deleteForever, duplicate, create, repoOf } from "./store.js";
 import { showInPanel, openWindow } from "./open.js";
+import { drawer } from "./library-drawer.js";
 
 const ROW = 28, LIST_W = 356;
 
@@ -21,9 +24,11 @@ const PICTURES_AT_MOST = 30; // drawn after a scan (about a second each, through
 
 export class LibraryView {
   // exporter: main.js fileExporter ({ sizes(path), save(path, kind, { look, copy }) }), so exports match the panel's
-  constructor(cx, exporter) {
-    const p = props() ?? {};
+  // host (the panel's drawer only): { shown(), leaving(cx), close(cx), picked(cx) }
+  constructor(cx, exporter, host = null) {
     this.exporter = exporter;
+    this.host = host;
+    this.pngs = []; // .previews' file names, for the drawer's thumbnails
     this.real = new Map(); // `${name}|${sum}` -> the real preview ({ file, width, height }), "pending" or "failed"
     this.exportLook = "canvas";
     this.repo = null; // { key, path, remote, branch } of the focused pane's checkout, when it's in one
@@ -43,12 +48,9 @@ export class LibraryView {
     this.renameInput.on("blur", (_e, cx) => this.commitRename(cx));
     cx.timer.after(150, () => this.query.focus());
     cx.spawn(async (cx) => {
-      const pane = panes().find((x) => x.pane === focused()?.pane && x.cwd) ?? panes().find((x) => x.cwd);
-      this.repo = await repoOf(pane?.cwd).catch(() => null);
-      try { this.take(await scan()); } catch (e) { this.error = String(e?.message ?? e); }
-      cx.spawn((cx) => this.drawPictures(cx));
+      await this.refresh(cx);
       if (this.repo && tabCounts(this.entries ?? [], [], this.repo.key).repo > 0) this.tab = "repo"; // only when it has some
-      await this.readOpen();
+      this.selectOpen();
       cx.notify();
       // Then the repos open in Herdr's spaces on this machine (a remote space's folders aren't here), so Move to and the
       // suggestions know them before any drawing does; after the list shows, so a slow folder never holds it up.
@@ -58,6 +60,7 @@ export class LibraryView {
       cx.notify();
       for (;;) { // the folder changed (an agent, the canvas, another copy): read the index again
         const changed = await watchFolder(dir());
+        if (this.host && !this.host.shown()) { this.stale = true; continue; } // closed or hidden: read when it's next on screen
         const drawings = changed.some((f) => f.endsWith(".excalidraw"));
         try { this.take(drawings ? await scan() : (await readIndex()).index); } catch { /* keep what's shown */ }
         if (drawings) cx.spawn((cx) => this.drawPictures(cx));
@@ -66,6 +69,26 @@ export class LibraryView {
       }
     });
   }
+  // The focused pane's repo, the folder read into the index, and which drawing the panel has open.
+  async refresh(cx) {
+    this.stale = false;
+    const pane = panes().find((x) => x.pane === focused()?.pane && x.cwd) ?? panes().find((x) => x.cwd);
+    this.repo = await repoOf(pane?.cwd).catch(() => null);
+    try { this.take(await scan()); this.error = null; } catch (e) { this.error = String(e?.message ?? e); }
+    cx.spawn((cx) => this.drawPictures(cx));
+    await this.readOpen();
+    cx.notify();
+  }
+  // The drawer opened again: a fresh search, the open drawing selected, the folder read anew.
+  reopen(cx) {
+    this.picking = this.exportFor = this.renaming = this.menu = this.confirming = null;
+    this.selected = null;
+    this.query.set_value("");
+    this.selectOpen();
+    cx.timer.after(50, () => this.query.focus());
+    cx.spawn(async (cx) => { await this.refresh(cx); this.selectOpen(); cx.notify(); });
+  }
+  selectOpen() { if (this.host && this.selected == null && this.rows().some((r) => r.entry?.name === this.openNow)) this.selected = this.openNow; }
   take(index) {
     const all = Object.entries(index.files ?? {}).map(([name, e]) => ({ name, title: name, repos: [], tags: [], updated: 0, ...e }));
     this.entries = all.filter((e) => e.deleted == null);
@@ -83,7 +106,7 @@ export class LibraryView {
   // Another drawing selected (null: the first): what was open in the pane for the old one closes; a rename is kept.
   select(name, cx) {
     if (this.renaming) this.commitRename(cx);
-    this.picking = this.exportFor = null;
+    this.picking = this.exportFor = this.menu = null;
     this.selected = name;
   }
   // The pane's real preview of this drawing: made in the background the first time it's shown (about a second, through
@@ -103,13 +126,14 @@ export class LibraryView {
   // After a scan: the real picture of each drawing that has none for its version (needPicture), one at a time, so ⌘E's
   // preview shows every drawing, not only the ones selected here. One run at a time; it stops with the window (cx).
   async drawPictures(cx) {
-    if (!this.exporter?.preview) return;
+    if (!this.exporter?.preview || (this.host && !this.host.shown())) return;
     if (this.drawing) { this.again = true; return; } // a scan mid-run: one more run after this one, from its versions
     this.drawing = true;
     this.again = false;
     try {
       const ls = await exec("ls", ["-1", `${dir()}/.previews`]).catch(() => null);
-      for (const r of needPicture(this.entries, ls?.code === 0 ? ls.stdout.split("\n") : [], PICTURES_AT_MOST)) {
+      this.pngs = ls?.code === 0 ? ls.stdout.split("\n") : [];
+      for (const r of needPicture(this.entries, this.pngs, PICTURES_AT_MOST)) {
         const key = `${r.name}|${r.sum}`;
         if (this.real.has(key)) continue; // selected meanwhile: realPreview has it
         this.real.set(key, "pending");
@@ -155,6 +179,7 @@ export class LibraryView {
   clickRow(key, cx) {
     if (key === "h:older") { this.olderOpen = !this.olderOpen; return cx.notify(); }
     if (!key.startsWith("d:")) return;
+    if (this.host) { this.select(key.slice(2), cx); this.submit(cx); return cx.notify(); } // the drawer: one click opens (in the Trash, brings back)
     const name = key.slice(2), now = Date.now(), twice = this.lastClick?.name === name && now - this.lastClick.at < 400;
     this.lastClick = { name, at: now };
     if (this.selected !== name) this.select(name, cx);
@@ -162,27 +187,36 @@ export class LibraryView {
   }
   setTab(tab, cx) { this.select(null, cx); this.tab = tab; cx.notify(); }
 
+  // The drawer's ⋯ or right click: that row's menu, level with the press.
+  openMenu(name, y, cx) { this.select(name, cx); this.menu = name; this.menuY = y; cx.notify(); }
+
   // Closing gives the keyboard back to the Excalidraw panel it was opened from (emergence.back); a big window keeps its own.
-  close() { if (props()?.into !== "window") setShared("emergence.back", Date.now()); closeOverlay(props().overlay); }
+  close(cx) {
+    if (this.host) return this.host.close(cx);
+    if (props()?.into !== "window") setShared("emergence.back", Date.now());
+    closeOverlay(props().overlay);
+  }
   // Opens in the big window it was opened from (props.into), else the Excalidraw side panel (shown if hidden), else a big window.
   open(row, cx) {
     if (!row) return;
     const file = `${dir()}/${row.name}`;
     setEntry(row.name, { opened: Date.now() });
-    if (props()?.into === "window") { setShared("excalidraw.window", { file, at: Date.now() }); return this.close(); }
-    cx.spawn(async () => { if (!(await showInPanel(file))) openWindow(file); this.close(); });
+    this.menu = null;
+    if (!this.host && props()?.into === "window") { setShared("excalidraw.window", { file, at: Date.now() }); return this.close(cx); }
+    // The same handoff either way (open.json): the panel saves what's unsaved, then opens it.
+    cx.spawn(async (cx) => { await this.host?.leaving(cx); if (!(await showInPanel(file))) openWindow(file); if (this.host) this.host.picked(cx); else this.close(cx); });
   }
   // The folder picker (the mod's own, for drawings outside the library's folder).
-  chooseFolder() { openOverlay({ mod: "excalidraw", kind: "window", key: "excalidraw-picker", width: 560, height: 0.7, props: { picker: true } }); this.close(); }
+  chooseFolder(cx) { openOverlay({ mod: "excalidraw", kind: "window", key: "excalidraw-picker", width: 560, height: 0.7, props: { picker: true } }); this.close(cx); }
   act(row, what, cx) {
     if (!row) return;
     if (what === "forever" && this.confirming !== row.name) { this.confirming = row.name; return cx.notify(); } // Delete forever asks twice
-    this.confirming = null;
+    this.confirming = this.menu = null;
     if (["trash", "restore", "forever"].includes(what)) this.selected = nextAfter(this.rows(), row.name) ?? null; // it leaves this list: the next one
     cx.spawn(async (cx) => {
       if (what === "pin") await setEntry(row.name, { pinned: !row.pinned });
       if (what === "duplicate") await duplicate(row.name, freeName(null, row.name.replace(/\.excalidraw$/, "") + " copy", this.entries.map((e) => e.name)), row);
-      if (what === "trash") await trash(row.name);
+      if (what === "trash") { if (row.name === this.openNow) await this.host?.leaving(cx); await trash(row.name); }
       if (what === "restore") await restore(row.name);
       if (what === "forever") await deleteForever(row.name);
       if (what?.repo) await setEntry(row.name, { repos: toggleRepo(row.repos, what.repo) });
@@ -222,6 +256,7 @@ export class LibraryView {
 
   key(e, cx) {
     const k = e.keystroke.replace(/^fn-/, ""); // Esc can come as fn-escape (some Mac keyboards)
+    if (this.host && k === "cmd-o") return this.close(cx);
     if (this.renaming) { if (k === "escape") { this.renaming = null; this.focus.focus(); cx.notify(); } return; }
     if (k === "enter") { if (Date.now() - (this.enterAt ?? 0) < 50) return; this.enterAt = Date.now(); } // ponytail: the search box's submit and its key-down may both bring one ↵
     const rows = this.rows(), row = this.current(rows);
@@ -240,7 +275,8 @@ export class LibraryView {
       else return;
       return cx.notify();
     }
-    if (k === "escape") return this.close();
+    if (k === "escape" && this.menu) { this.menu = null; return cx.notify(); }
+    if (k === "escape") return this.close(cx);
     if (k === "down" || k === "up") { this.select(row ? step(rows, row.name, k === "down" ? 1 : -1) : chosen(rows, null), cx); const at = rowIndex(rows, this.selected); if (at >= 0) this.scroll.scroll_to_item(at); } // none selected (it went): the first; the keyboard's row stays in view
     else if (k === "enter" && this.tab === "trash") return this.act(row, "restore", cx);
     else if (k === "cmd-backspace" && this.tab === "trash") return this.act(row, "forever", cx);
@@ -255,7 +291,14 @@ export class LibraryView {
   }
 
 
+  emptyText() {
+    return this.error ?? (this.query.value().trim() ? "Nothing matches." : this.tab === "trash" ? "The trash is empty. Trashed drawings wait here for 30 days."
+      : this.tab === "pinned" ? "Nothing pinned yet: \u2318S pins the selected drawing." : this.tab === "unfiled" ? "Every drawing is filed under a repo."
+      : this.tab === "repo" ? "No drawings filed under this repo yet: \u2318K files the selected one." : "No drawings yet. Ask an agent to draw something, or start one with New drawing.");
+  }
+
   render(cx) {
+    if (this.host) return drawer(this, cx);
     const t = theme(), rows = this.rows(), row = this.current(rows), now = Date.now();
     const counts = tabCounts(this.entries, this.trashed ?? [], this.repo?.key ?? null);
     const segment = (tab, label, n) => div().id(`tab-${tab}`).h(24).px(10).flex().items_center().gap(6).rounded(4).text_size(12).cursor_pointer()
@@ -278,9 +321,7 @@ export class LibraryView {
         .when(r.repos.length > 0 && this.tab !== "repo", (el) => el.child(div().max_w(96).truncate().text_size(12).text_color(t.dim).child(repoName(r.repos[0].key))))
         .child(div().w(28).flex_none().text_right().text_size(12).text_color(t.dim).child(this.tab === "trash" ? `${r.daysLeft}d` : ago(when(r), now)));
     };
-    const empty = this.error ?? (this.query.value().trim() ? "Nothing matches." : this.tab === "trash" ? "The trash is empty. Trashed drawings wait here for 30 days."
-      : this.tab === "pinned" ? "Nothing pinned yet: \u2318S pins the selected drawing." : this.tab === "unfiled" ? "Every drawing is filed under a repo."
-      : this.tab === "repo" ? "No drawings filed under this repo yet: \u2318K files the selected one." : "No drawings yet. Ask an agent to draw something, or start one with + New drawing.");
+    const empty = this.emptyText();
     // A window is dragged by any press its mod doesn't stop (herdr.d.ts OverlaySpec.kind): only the title row drags it;
     // a press on a button, the search, the tabs, the list or the pane stays theirs (the Esc button's click got lost).
     const hold = (_e, cx) => cx.stop_propagation();
@@ -292,9 +333,9 @@ export class LibraryView {
           .child(div().id("new").h(28).px(10).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.raised).text_size(12).cursor_pointer()
             .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.newDrawing(cx)).child("+ New drawing"))
           .child(div().id("folder").h(28).px(10).flex().items_center().rounded(6).text_size(12).text_color(t.muted).cursor_pointer()
-            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.chooseFolder()).child("Choose folder\u2026"))
+            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.chooseFolder(cx)).child("Open a folder\u2026"))
           .child(div().id("esc").self_center().flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => this.close()).child("Esc"))))
+            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.close(cx)).child("Esc"))))
       .child(div().relative().on_mouse_down("left", hold).child(Input.new(this.query).h(36).px(12).rounded(8).border(1).border_color(t.input).bg(t.surface).text_size(13))
         .when(!this.query.value(), (el) => el.child(div().absolute().left(13).top(0).h(36).flex().items_center().text_size(13).text_color(t.dim)
           .child(`Search all ${this.entries.length} drawings\u2026`))))

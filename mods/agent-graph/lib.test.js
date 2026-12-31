@@ -25,7 +25,7 @@ test("worktrees sharing a common dir group under one repo; non-git under Not in 
   const app = tree[0];
   expect(app.worktrees.map((w) => w.branch)).toEqual(["feat/x", "main"]);
   expect(app.worktrees[1].agents.map((a) => a.id)).toEqual(["t1", "t3"]);
-  expect(app.worktrees[0].pr).toEqual({ state: "open", review: "approved", number: 3, title: "", label: "#3 open · approved" });
+  expect(app.worktrees[0].pr).toEqual({ state: "open", review: "approved", number: 3, title: "", label: "#3 open, approved" });
   expect(app.worktrees[1].pr.state).toBe("none");
   expect(tree[1].worktrees[0]).toMatchObject({ kind: "folder", name: "tmp", pr: null });
 });
@@ -62,9 +62,9 @@ test("layout: layered columns, parents centred on children, edges right-mid to l
   expect(t2.y).toBeLessThan(t1.y); // blocked subtree first
   expect(wt.y + wt.h / 2).toBe((t2.y + t1.y) / 2 + SIZE.agent.h / 2);
   const e = L.edges.find((e) => e.to === "a:s");
-  expect(e).toMatchObject({ from: "a:t2", status: "blocked", a: { x: t2.x + t2.w, y: t2.y + 32 }, b: { x: s.x, y: s.y + 32 } });
+  expect(e).toMatchObject({ from: "a:t2", status: "blocked", a: { x: t2.x + t2.w, y: t2.y + SIZE.agent.h / 2 }, b: { x: s.x, y: s.y + SIZE.agent.h / 2 } });
   expect(L.edges.find((e) => e.to === "a:t1").status).toBe("idle");
-  expect(L.height).toBe(76 + 64);
+  expect(L.height).toBe(68 + SIZE.agent.h);
 });
 
 test("parsers", () => {
@@ -184,46 +184,49 @@ const AGENTS = [
 const SCAN = { t1: { edited: [], subagents: [SUB("x", false), SUB("y", true, [ed("a.js", 1), ed("b.js", 2, false)])] } };
 const subsOf = (tree, id) => tree.flatMap((r) => r.worktrees.flatMap((w) => w.agents)).find((a) => a.id === id)?.children ?? [];
 
-test("subItems: running sub-agents under their agent, finished ones under its history card (never done)", () => {
+const gone = (id, m = 5) => SUB(id, false, [], { finishedAt: NOW - m * MIN });
+test("subItems: running sub-agents under their agent, finished ones under one row once there are two (never done)", () => {
   const subs = subItems(AGENTS, SCAN);
   expect(subs.map((s) => [s.id, s.parent, s.owner, s.status, s.name])).toEqual([["t1#y", "t1", "t1", "working", "Task y"],
-    ["t1#~earlier", "t1", "t1", "idle", "1 earlier sub-agent"], ["t1#x", "t1#~earlier", "t1", "idle", "Task x"]]);
-  expect(subs[2]).toMatchObject({ cwd: "/r/app", agent: true, program: { key: "claude" }, space: "s1" });
-  expect(subs[1].history).toBe(1);
+    ["t1#x", "t1", "t1", "idle", "Task x"]]); // a row for one alone would say less in the same space
+  expect(subs[1]).toMatchObject({ cwd: "/r/app", agent: true, program: { key: "claude" }, space: "s1" });
+  const two = subItems(AGENTS, { t1: { subagents: [gone("x", 9), gone("z", 2)] } });
+  expect(two.map((s) => [s.id, s.parent, s.name])).toEqual([["t1#~earlier", "t1", "2 finished"], ["t1#z", "t1#~earlier", "Task z"], ["t1#x", "t1#~earlier", "Task x"]]);
+  expect(two[0]).toMatchObject({ history: 2, group: "done", status: "idle" });
   expect(subItems(AGENTS, { gone: SCAN.t1, t2: { error: "boom" } })).toEqual([]); // not a live agent, or a failed read
 });
 
 test("buildTree: sub-agents under their agent, running first, then history; its working raises the agent's rank", () => {
   const tree = buildTree(AGENTS, git, prs, { subs: subItems(AGENTS, SCAN) });
-  expect(subsOf(tree, "t1").map((c) => c.id)).toEqual(["t1#y", "t1#~earlier"]);
+  expect(subsOf(tree, "t1").map((c) => c.id)).toEqual(["t1#y", "t1#x"]);
   expect(tree[0].worktrees[0].agents.find((a) => a.id === "t1").rank).toBe(RANK.working);
 });
 
 test("Active only: finished sub-agents stay under a shown agent but never keep an idle one", () => {
   const finished = { t1: { edited: [], subagents: [SUB("x", false)] } };
   expect(subsOf(buildTree(AGENTS, git, prs, { activeOnly: true, subs: subItems(AGENTS, finished) }), "t1")).toEqual([]); // t1 dropped
-  const both = buildTree(AGENTS, git, prs, { activeOnly: true, subs: subItems(AGENTS, SCAN) });
+  const both = buildTree(AGENTS, git, prs, { activeOnly: true, subs: subItems(AGENTS, { t1: { subagents: [SUB("y", true), gone("x"), gone("z", 6)] } }) });
   expect(subsOf(both, "t1").map((c) => c.id)).toEqual(["t1#y", "t1#~earlier"]);
-  expect(subsOf(both, "t1")[1].children.map((c) => c.id)).toEqual(["t1#x"]);
+  expect(subsOf(both, "t1")[1].children.map((c) => c.id)).toEqual(["t1#x", "t1#z"]);
   expect(filterCounts(AGENTS)).toEqual({ active: 1, all: 2 }); // counts are terminals' only
 });
 
-// Background shells (subagents.py's shells): one folded group card under their agent, a row per shell.
+// Background shells (subagents.py's shells): the oldest by itself, the rest under one row.
 const SHELL = (id, h, extra = {}) => ({ id, label: `Shell ${id}`, by: null, startedAt: NOW - h * 60 * MIN, outputAt: null, overran: false, byDone: false, ...extra });
 
-test("shellItems: an agent's shells as one group card and a row each, oldest first", () => {
-  const items = shellItems(AGENTS, { t1: { shells: [SHELL("b2", 3), SHELL("b1", 11)] } });
-  expect(items.map((s) => [s.id, s.parent, s.owner, s.status, s.name])).toEqual([["t1#~shells", "t1", "t1", "idle", "2 shells"],
-    ["t1#~shells#b1", "t1#~shells", "t1", "idle", "Shell b1"], ["t1#~shells#b2", "t1#~shells", "t1", "idle", "Shell b2"]]);
-  expect(items[0]).toMatchObject({ shellCard: 2, oldest: NOW - 11 * 60 * MIN, agent: true, space: "s1" });
-  expect(items[1].shell.id).toBe("b1");
-  expect(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 1)] } })[0].name).toBe("1 shell");
+test("shellItems: an agent's scripts, oldest first: one by name, the rest under one row once there are two of them", () => {
+  const items = shellItems(AGENTS, { t1: { shells: [SHELL("b2", 3), SHELL("b1", 11), SHELL("b3", 1)] } });
+  expect(items.map((s) => [s.id, s.parent, s.owner, s.status, s.name])).toEqual([["t1#~shells#b1", "t1", "t1", "idle", "Shell b1"], ["t1#~shells", "t1", "t1", "idle", "2 more scripts"],
+    ["t1#~shells#b2", "t1#~shells", "t1", "idle", "Shell b2"], ["t1#~shells#b3", "t1#~shells", "t1", "idle", "Shell b3"]]);
+  expect(items[1]).toMatchObject({ shellCard: 2, oldest: NOW - 3 * 60 * MIN, agent: true, space: "s1" });
+  expect(items[0].shell.id).toBe("b1");
+  expect(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 1), SHELL("b2", 2)] } }).map((s) => s.parent)).toEqual(["t1", "t1"]);
   expect(shellItems(AGENTS, { t1: { shells: [] }, t2: { error: "boom" } })).toEqual([]);
 });
 
 test("buildTree keeps an idle agent with open shells on Active", () => {
   const shells = shellItems(AGENTS, { t1: { shells: [SHELL("b1", 11)] } });
-  expect(subsOf(buildTree(AGENTS, git, prs, { activeOnly: true, subs: shells }), "t1").map((c) => c.id)).toEqual(["t1#~shells"]);
+  expect(subsOf(buildTree(AGENTS, git, prs, { activeOnly: true, subs: shells }), "t1").map((c) => c.id)).toEqual(["t1#~shells#b1"]);
   const ids = buildTree(AGENTS, git, prs, { activeOnly: true, subs: [] }).flatMap((r) => r.worktrees.flatMap((w) => w.agents.map((a) => a.id)));
   expect(ids).toEqual(["t2"]); // without shells the idle agent goes
 });
@@ -239,26 +242,24 @@ test("summary counts shells; a folded agent's chip says so", () => {
   const tree = fold(buildTree(AGENTS, git, prs, { subs: shells }), { t1: true });
   const t1 = tree[0].worktrees[0].agents.find((a) => a.id === "t1");
   expect(t1.below.shells).toBe(2);
-  expect(summary(t1.below)).toBe("2 shells");
-  expect(summary({ ...own(null), subs: 3, shells: 1 })).toBe("3 sub-agents · 1 shell");
+  expect(summary(t1.below)).toBe("2 scripts");
+  expect(summary({ ...own(null), subs: 3, shells: 1 })).toBe("3 sub-agents, 1 script");
 });
 
 test("shellsLine: a shells card's line, its oldest and how many ran past their time limit", () => {
-  const [g] = shellItems(AGENTS, { t1: { shells: [SHELL("b1", 11, { overran: true }), SHELL("b2", 1, { overran: true }), SHELL("b3", 2)] } });
+  const g = shellItems(AGENTS, { t1: { shells: [SHELL("b0", 12), SHELL("b1", 11, { overran: true }), SHELL("b2", 1, { overran: true }), SHELL("b3", 2)] } }).find((s) => s.shellCard);
   expect(g.overran).toBe(2);
-  expect(shellsLine(g, NOW)).toBe("oldest 11h · 2 ran past their time limit");
-  expect(shellsLine(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 3, { overran: true })] } })[0], NOW)).toBe("open 3h · ran past its time limit");
-  expect(shellsLine(shellItems(AGENTS, { t1: { shells: [SHELL("b1", 3)] } })[0], NOW)).toBe("open 3h");
+  expect(shellsLine(g, NOW)).toBe("oldest 11h, 2 ran past their time limit");
 });
 
 test("shellLine: how long a shell has been open and when it last wrote", () => {
-  expect(shellLine(SHELL("b", 11), NOW)).toBe("open 11h · no output");
-  expect(shellLine(SHELL("b", 11, { outputAt: NOW - 3 * MIN, overran: true }), NOW)).toBe("open 11h · output 3m ago · ran past its time limit");
-  expect(shellLine(SHELL("b", 1, { byDone: true }), NOW)).toBe("open 1h · no output · its sub-agent finished");
+  expect(shellLine(SHELL("b", 11), NOW)).toBe("open 11h, no output");
+  expect(shellLine(SHELL("b", 11, { outputAt: NOW - 3 * MIN, overran: true }), NOW)).toBe("open 11h, output 3m ago, ran past its time limit");
+  expect(shellLine(SHELL("b", 1, { byDone: true }), NOW)).toBe("open 1h, no output, its sub-agent finished");
 });
 
 test("subState: what a sub-agent card's state line says", () => {
-  expect(subState(SUB("y", true), NOW)).toBe("Working · Run the tests");
+  expect(subState(SUB("y", true), NOW)).toBe("Working: Run the tests");
   expect(subState({ ...SUB("y", true), action: null }, NOW)).toBe("Working");
   expect(subState(SUB("x", false), NOW)).toBe("Finished 4m");
   expect(ago(NOW - 30000, NOW)).toBe("now");
@@ -334,10 +335,10 @@ test("money and tokens: short, and never more precise than they need to be", () 
 test("costLabel / metricLine: ≈ for an estimate anywhere in the sum, + when some had no price, tokens when none had", () => {
   const api = own({ tools: 66, tokens: 9e5, cost: 1.2, costKind: "api" }), est = own({ tools: 4, tokens: 1e5, cost: 0.3, costKind: "estimate" });
   const omp = own({ tools: 2, tokens: 10, cost: 0.05, costKind: "recorded" }), none = own({ tools: 3, tokens: 1_200_000, cost: null, costKind: null });
-  expect(metricLine(api)).toBe("⚒ 66 · $1.20");
-  expect(metricLine(addUp(api, est))).toBe("⚒ 70 · ≈ $1.50");
-  expect(metricLine(addUp(api, omp))).toBe("⚒ 68 · $1.25");
-  expect(metricLine(none)).toBe("⚒ 3 · 1.2M tok");
+  expect(metricLine(api)).toBe("66 calls, $1.20");
+  expect(metricLine(addUp(api, est))).toBe("70 calls, ≈ $1.50");
+  expect(metricLine(addUp(api, omp))).toBe("68 calls, $1.25");
+  expect(metricLine(none)).toBe("3 calls, 1.2M tok");
   expect(costLabel(addUp(api, none))).toBe("$1.20+");
   expect(metricLine(own({ tools: 0, tokens: 0, cost: null }))).toBe("");
   expect(costLabel(own({ tools: 1, tokens: 5, cost: 0, costKind: "recorded" }))).toBe("$0.00"); // priced at nothing is still a price
@@ -357,12 +358,12 @@ const agentOf = (tree, id) => tree[0].worktrees[0].agents.find((a) => a.id === i
 test("history: finished sub-agents newest first under one card; it folds by default, live work stays open", () => {
   const unfolded = buildTree(metered(AGENTS, METERED), git, prs, { subs: subItems(AGENTS, METERED) });
   const hist = subsOf(unfolded, "t1")[1];
-  expect(hist.name).toBe("2 earlier sub-agents");
+  expect(hist.name).toBe("2 finished");
   expect(hist.children.map((c) => c.id)).toEqual(["t1#new", "t1#old"]);
   const t1 = agentOf(meteredTree({}), "t1");
   expect([t1.folded, t1.children.map((c) => [c.id, c.folded])]).toEqual([false, [["t1#y", false], ["t1#~earlier", true]]]);
   expect(t1.children[1].children).toEqual([]);
-  expect(metricLine(t1.children[1].total)).toBe("⚒ 300 · ≈ $9.00"); // the history card's own line
+  expect(metricLine(t1.children[1].total)).toBe("300 calls, ≈ $9.00"); // the history card's own line
   expect(isFolded({ id: "x", history: 2 }, { x: false })).toBe(false); // the person's choice wins
 });
 
@@ -373,8 +374,8 @@ test("fold: totals sum each card and everything under it; worktrees count their 
   expect([t1.total.tools, t1.total.cost, t1.total.subs]).toEqual([315, 10.5, 3]); // with sub-agents, for the hover
   expect([w.total.agents, w.total.subs, w.total.tools, w.total.unpriced]).toEqual([2, 3, 318, true]); // t2 had no price
   expect(costLabel(w.total)).toBe("≈ $11+");
-  expect(summary(w.below)).toBe("2 agents · 3 sub-agents · ≈ $11+");
-  expect(summary(t1.below)).toBe("3 sub-agents · ≈ $9.50");
+  expect(summary(w.below)).toBe("2 agents, 3 sub-agents, ≈ $11+");
+  expect(summary(t1.below)).toBe("3 sub-agents, ≈ $9.50");
 });
 
 test("fold: a folded worktree or agent is a leaf (its summary rides on its card), so the graph narrows", () => {
@@ -504,7 +505,7 @@ test("subItems since / historySince: finished sub-agents older than the window d
   const scan = { t1: { subagents: [{ id: "r", running: true, updatedAt: 0 }, { id: "new", running: false, finishedAt: now - DAY / 2 },
     { id: "old", running: false, finishedAt: now - 3 * DAY }] } };
   const items = [{ id: "t1", machine: null, cwd: "/r" }];
-  expect(subItems(items, scan, historySince(1, now)).map((s) => s.id)).toEqual(["t1#r", "t1#~earlier", "t1#new"]);
+  expect(subItems(items, scan, historySince(1, now)).map((s) => s.id)).toEqual(["t1#r", "t1#new"]);
   expect(subItems(items, scan, historySince(7, now)).filter((s) => s.sub).length).toBe(3);
   expect(historySince(3, now)).toBe(now - 3 * DAY);
   expect(historySince(undefined, now)).toBe(now - 7 * DAY); // a week unless chosen
@@ -610,7 +611,7 @@ test("endedItems: an ended agent with sub-agents in the window is a quiet card w
     S2: { session: "S2", harness: "claude", cwd: "/r", name: "old", endedAt: 800 }, S3: { session: "S3", harness: "omp", cwd: "/q", name: "live", endedAt: null } };
   const scan = { "ended:S1": { subagents: [{ id: "a", finishedAt: 700 }] }, "ended:S2": { subagents: [{ id: "b", finishedAt: 100 }] } };
   expect(endedItems(sessions, scan, since)).toEqual([{ id: "ended:S1", parent: null, machine: null, cwd: "/r", agent: true, ended: 900, session: "S1",
-    top: "/r", harness: "claude", program: { key: "claude" }, status: "idle", name: "fix tests · ended", kind: null, tab: null, space: "sp", pid: null }]);
+    top: "/r", harness: "claude", program: { key: "claude" }, status: "idle", name: "fix tests, ended", kind: null, tab: null, space: "sp", pid: null }]);
 });
 
 test("subRequests / detailRequest: an ended agent is asked about by its session, never a pid", () => {
@@ -682,7 +683,7 @@ test("historyHint: the history setting explains a session or transcript gone, no
 
 test("the details protocol: every field detail.js reads is in subagents.py's answer (fixtures/detail.json)", () => {
   const d = protocol.detail;
-  for (const k of ["title", "type", "model", "running", "startedAt", "endedAt", "task", "result", "worktree", "steps", "read", "edited", "tools", "tokens", "cost", "costKind"])
+  for (const k of ["title", "type", "model", "running", "startedAt", "endedAt", "task", "result", "said", "worktree", "steps", "read", "edited", "tools", "tokens", "cost", "costKind"])
     expect(d).toHaveProperty(k);
   for (const k of ["call", "at", "tool", "kind", "label", "bare", "target", "ok", "ms"]) expect(d.steps[0]).toHaveProperty(k);
   expect(Object.keys(d.read[0]).sort()).toEqual(["path", "rel"]);
@@ -694,23 +695,22 @@ test("the details protocol: every field detail.js reads is in subagents.py's ans
 const CTX_CLAUDE = { harness: "claude", model: "claude-opus-5-5", used: 182000, point: 367000, window: 1000000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
 const CTX_OMP = { harness: "omp", model: "claude-opus-5-5", used: 44000, point: 174400, window: 872000, estimate: false, source: "compaction.thresholdPercent 20%" };
 
-test("ctxFigure: a row's meter is 2 rows of 8 with the line, the share of the point and the bar's tooltip; nothing when not found", () => {
-  expect(ctxFigure(CTX_CLAUDE, "Claude")).toMatchObject({ line: 3, lit: 3, short: "50%", level: "ok",
+test("ctxFigure: the share of the whole window, where in it the agent compacts, and the level by how near that is; nothing when not found", () => {
+  expect(ctxFigure(CTX_CLAUDE, "Claude")).toMatchObject({ short: "18%", fill: 0.182, mark: 0.367, of: "of 1M", at: "compacts at ~37%", level: "ok",
     tip: "185k left before it compacts (about). Claude, claude-opus-5-5, as of the last reply. Compacts at ~367k of a 1M window: autoCompactWindow 400k, less 33k" });
-  expect(ctxFigure(CTX_OMP, "omp")).toMatchObject({ line: 2, lit: 1, short: "25%", level: "ok" });
-  expect(ctxFigure({ ...CTX_OMP, used: 170000 }, "omp")).toMatchObject({ lit: 3, short: "97%", level: "near" });
+  expect(ctxFigure(CTX_OMP, "omp")).toMatchObject({ short: "5%", mark: 0.2, at: "compacts at 20%", level: "ok" }); // exact: no "~"
+  expect(ctxFigure({ ...CTX_OMP, used: 170000 }, "omp")).toMatchObject({ short: "19%", level: "near" });
   expect(ctxFigure({ ...CTX_CLAUDE, used: 360000 }, "Claude").level).toBe("near");
   expect(ctxFigure({ ...CTX_CLAUDE, used: 400000 }, "Claude").level).toBe("crit"); // past an estimated point too
-  expect(ctxFigure({ ...CTX_OMP, used: 900000 }, "omp").lit).toBe(16);
+  expect(ctxFigure({ ...CTX_OMP, used: 900000 }, "omp").fill).toBe(1);
   expect(ctxFigure(undefined, "omp")).toBe(null);
   expect(ctxFigure({ harness: "omp", error: "no usage in the last 4 MB of its session" }, "omp")).toBe(null);
 });
 
-test("ctxDue: the list reads its agents' context at once, then at most every 10 s; not in the graph or hidden", () => {
-  expect(ctxDue("list", undefined, 1000)).toBe(true);
-  expect(ctxDue("list", 1000, 10999)).toBe(false);
-  expect(ctxDue("list", 1000, 11000)).toBe(true);
-  expect(ctxDue("graph", undefined, 1000)).toBe(false);
+test("ctxDue: the agents' context is read at once, then at most every 10 s; not while hidden", () => {
+  expect(ctxDue(true, undefined, 1000)).toBe(true);
+  expect(ctxDue(true, 1000, 10999)).toBe(false);
+  expect(ctxDue(true, 1000, 11000)).toBe(true);
   expect(ctxDue(false, undefined, 1000)).toBe(false);
 });
 
@@ -724,16 +724,16 @@ test("ctxRequests: each local agent the scan found a session for, by that sessio
 
 test("shellRequest: a shell row asks its agent's session for it by task id; only a local agent that's running, of a harness with shells", () => {
   const row = { id: "t1#~shells#b1", owner: "t1", shell: { id: "b1" } }, top = () => "/repo";
-  const agent = { id: "t1", pid: 42, harness: "claude", machine: null, top: null };
-  expect(shellRequest(row, [agent], top)).toEqual({ pid: 42, harness: "claude", top: "/repo", task: "b1" });
+  const agent = { id: "t1", pid: 42, harness: "claude", machine: null, top: null, cwd: "/repo/a" };
+  expect(shellRequest(row, [agent], top)).toEqual({ pid: 42, harness: "claude", top: "/repo", cwd: "/repo/a", task: "b1" });
   expect(shellRequest(row, [{ ...agent, machine: "box" }], top)).toBe(null); // another machine's: not read from here
   expect(shellRequest(row, [{ ...agent, pid: null }], top)).toBe(null); // ended: its shells went with it
-  expect(shellRequest(row, [{ ...agent, harness: "omp" }], top)).toEqual({ pid: 42, harness: "omp", top: "/repo", task: "b1" }); // its services
-  expect(shellRequest(row, [{ ...agent, harness: "codex" }], top)).toEqual({ pid: 42, harness: "codex", top: "/repo", task: "b1" });
+  expect(shellRequest(row, [{ ...agent, harness: "omp" }], top)).toEqual({ pid: 42, harness: "omp", top: "/repo", cwd: "/repo/a", task: "b1" }); // its services
+  expect(shellRequest(row, [{ ...agent, harness: "codex" }], top)).toEqual({ pid: 42, harness: "codex", top: "/repo", cwd: "/repo/a", task: "b1" });
   expect(shellRequest(row, [{ ...agent, harness: "pi" }], top)).toBe(null); // pi has no background shells
   expect(SHELLS).toEqual(["claude", "codex", "omp"]);
   expect([shellOutputHead(null, 0), shellOutputHead({ bytes: 2048, outputAt: 0 }, 60000), shellOutputHead({ more: true, bytes: 10, read: true, outputAt: 0 }, 120000)])
-    .toEqual(["Output", "Output · 2 KB · output 1m ago", "The last output its agent read · 10 B · read 2m ago"]); // Codex keeps no output file
+    .toEqual(["Output", "Output, 2 KB, written 1m ago", "The last output its agent read, 10 B, read 2m ago"]); // Codex keeps no output file
   expect(shellRequest({ id: "t1", owner: "t1" }, [agent], top)).toBe(null); // not a shell
 });
 
@@ -741,9 +741,29 @@ test("shellWriting: a shell blinks while it wrote in the last few minutes; the g
   expect(shellWriting(NOW - 2 * MIN, NOW)).toBe(true);
   expect(shellWriting(NOW - 3 * MIN, NOW)).toBe(false); // to the minute: written 3–4 minutes ago
   expect(shellWriting(null, NOW)).toBe(false); // never wrote: a wait loop sits still
-  const [g] = shellItems(AGENTS, { t1: { shells: [SHELL("b1", 11, { outputAt: NOW - 30 * MIN }), SHELL("b2", 3, { outputAt: NOW - MIN }), SHELL("b3", 2)] } });
+  const g = shellItems(AGENTS, { t1: { shells: [SHELL("b0", 12), SHELL("b1", 11, { outputAt: NOW - 30 * MIN }), SHELL("b2", 3, { outputAt: NOW - MIN }), SHELL("b3", 2)] } }).find((s) => s.shellCard);
   expect(g.lastOutput).toBe(NOW - MIN);
   expect(writingShells({ t1: { shells: [SHELL("b1", 1, { outputAt: NOW - MIN }), SHELL("b2", 1)] }, t2: { error: "x" }, t3: { shells: [SHELL("c1", 1, { outputAt: NOW })] } }, NOW))
     .toBe("t1:b1 t3:c1"); // which ones blink: the graph redraws when this changes, so a blink stops on time
   expect(writingShells({}, NOW)).toBe("");
+});
+
+test("zooming never makes the backdrop jump: just either side of where its grid changes, it draws the same", async () => {
+  const { backdrop } = await import("./lib.js");
+  const W = 400, H = 300, cards = [{ x: 120, y: 90, w: 120, h: 60 }];
+  const drawn = (style, z) => { // what can be seen, "x,y" (or a line's place) -> how strong
+    const seen = new Map(), add = (k, a) => seen.set(k, Math.max(a, seen.get(k) ?? 0));
+    for (const l of backdrop(style, W, H, z, 33, 21, cards).layers) {
+      const [ox, oy] = l.off ?? [0, 0], on = (x, y) => x > 3 && y > 3 && x < W - 3 && y < H - 3;
+      if (l.alpha < 0.02) continue;
+      for (const q of l.polys ?? []) { const x = (q[0][0] + q[2][0]) / 2 + ox, y = (q[0][1] + q[2][1]) / 2 + oy; if (on(x, y)) add(`${Math.round(x)},${Math.round(y)}`, l.alpha); }
+      for (const [a, b, c] of l.segs ?? []) { const x = a + ox, y = b + oy; if (a === c ? on(x, 9) : on(9, y)) add(a === c ? `x${Math.round(x)}` : `y${Math.round(y)}`, l.alpha); }
+    }
+    return seen;
+  };
+  for (const style of ["sparse", "iso", "graph", "fade", "gravity"]) for (const at of [0.3, 0.6, 1.2, 2.4]) {
+    const under = drawn(style, at * 0.99999), over = drawn(style, at * 1.00001);
+    expect([style, at, [...over.keys()].sort()]).toEqual([style, at, [...under.keys()].sort()]);
+    for (const [k, a] of under) expect(over.get(k)).toBeCloseTo(a, 1);
+  }
 });

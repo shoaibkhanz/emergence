@@ -9,8 +9,10 @@ import json
 import os
 import re
 import sys
+import time
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
 
 FIRST = 4 << 20  # a Codex rollout's first line carries its instructions: tens of KB
 CLAUDE_ID = re.compile(r"[A-Za-z0-9-]{1,64}")  # a Claude Code session id: a path part, never a path
@@ -112,6 +114,44 @@ def codex_own(files, home: str) -> list:
         meta = codex_meta(f) if codex_rollout(f, home) else {}
         return bool(meta) and not (isinstance(meta.get("source"), dict) and "subagent" in meta["source"])
     return [f for f in sorted(set(files)) if own(f)]
+
+
+def lstart_ms(text: str) -> int | None:
+    """`LC_ALL=C ps -o lstart` ("Sat Dec 12 03:18:40 2026", local time) -> epoch ms. A fixed start, unlike etime,
+    so a scan's answer doesn't change between runs."""
+    try:
+        return int(time.mktime(time.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y")) * 1000)
+    except (ValueError, OverflowError):
+        return None
+
+
+def codex_server(home: str) -> int | None:
+    """Codex 0.180 and later runs every terminal's session in one background server, which holds their rollouts open
+    in the terminals' place. Its pid, None without one."""
+    try:
+        with open(os.path.join(home, ".codex", "app-server-daemon", "daemon.pid"), encoding="utf-8") as f:
+            pid = json.load(f).get("pid")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return pid if isinstance(pid, int) and pid > 1 else None
+
+
+def codex_served(files, home: str, cwd, since, parents=(None,)) -> list:
+    """Of the files Codex's server holds open, the rollouts that can be those of a Codex started in cwd at `since` (ms),
+    oldest first. One begun before it is another's, or ended: the server keeps those open too. A fork is a side chat's:
+    left out, unless `parents` (the ids the fork's own command names) has the session it was copied from.
+    shortcut: a session resumed from Codex's own list began earlier, so it isn't found; when Codex records a terminal's."""
+    out = []
+    for f in codex_own(files, home) if cwd and since else []:
+        meta = codex_meta(f)
+        try:
+            at = datetime.fromisoformat(str(meta.get("timestamp")).replace("Z", "+00:00")).timestamp() * 1000
+            here = os.path.realpath(str(meta.get("cwd"))) == os.path.realpath(cwd)
+        except ValueError:
+            continue
+        if at >= since and here and meta.get("forked_from_id") in parents:
+            out.append((at, f))
+    return [f for _, f in sorted(out)]
 
 
 def omp_session(pid: int, home: str, procs) -> tuple:

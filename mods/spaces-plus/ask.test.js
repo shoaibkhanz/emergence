@@ -16,16 +16,20 @@ beforeEach(() => {
 // ---- In a folder whose committed files also make it a Git folder (shared/hostile_repo.py), with real Git ----
 
 function spacesIn(exec) {
-  const said = [], asked = [], view = Object.create(Spaces.prototype);
-  Object.assign(stand.herdr, { exec, notify: (n) => said.push(n.title), openOverlay: (o) => asked.push({ ...o.props, height: o.height }) });
+  const said = [], asked = [], read = [], view = Object.create(Spaces.prototype);
+  // A delete has no set height (it's as tall as its lists) and sends the facts they're drawn from: kept apart, in `read`.
+  Object.assign(stand.herdr, { exec, notify: (n) => said.push(n.title), openOverlay: ({ props: { facts, ...props }, height }) => {
+    asked.push(height === undefined ? props : { ...props, height });
+    if (facts) read.push(facts);
+  } });
   Object.assign(view, { git: {}, checked: {}, unsure: new Set(), trees: {}, kb: {}, asks: 0, askShown: 0, pending: new Set(), refreshing: true, watch() {} });
-  return { view, said, asked };
+  return { view, said, asked, read };
 }
 
 test("a repo's committed Git folder: looking at it runs none of its programs", async () => {
-  const look = (kit, exec) => spacesIn(exec).view.check(JSON.stringify([null, kit]), {}), reads = ["rev-list", "for-each-ref", "for-each-ref"];
+  const look = (kit, exec) => spacesIn(exec).view.check(JSON.stringify([null, kit]), {}), reads = ["rev-list", "status", "for-each-ref", "for-each-ref"]; // status: the row's count of files not committed
   expect(await programsRun(look)).toEqual({ ran: [], refused: reads });
-  expect(await programsRun(look, true)).toEqual({ ran: reads, refused: [] }); // they would, without the option
+  expect(await programsRun(look, true)).toEqual({ ran: reads.filter((c) => c !== "status"), refused: [] }); // they would (status in a folder with no work tree runs nothing either way), without the option
 }, 30000);
 
 const UNCHECKED = "Couldn't check for commits that are only here.", ANY = "Delete permanently loses any uncommitted changes. Can't be undone.";
@@ -54,31 +58,32 @@ const ON = { code: 0, stdout: "refs/heads/feat/x\n", stderr: "" }, DETACHED = { 
 // What asking says and opens, the Git commands it ran and what waits for the answer, for these answers (an Error: rejected).
 async function askWith(kind, only, { space = null, status = { code: 0, stdout: "" }, head = ON, label = "x", branch = "feat/x" } = {}) {
   const ran = [];
-  const { view, said, asked } = spacesIn(async (_cmd, args) => {
+  const { view, said, asked, read } = spacesIn(async (_cmd, args) => {
     const what = ["symbolic-ref", "status", "rev-list"].find((c) => args.includes(c)), r = { "symbolic-ref": head, status, "rev-list": only }[what];
     ran.push(what);
     if (r instanceof Error) throw r;
     return r;
   });
   await view.ask(kind, { on: null, path: "/nowhere/x", label, space, branch }, {});
-  return { said, asked, ran, waits: view.asked };
+  return { said, asked, read, ran, waits: view.asked };
 }
 const THREE = "3 commits are only on feat/x: not pushed or merged. The branch keeps them.";
 const UNKNOWN = [new Error("a machine away"), ...NO_COUNT].map((r) => [r, UNCHECKED]);
 
 test("delete and archive: a count shows as before; a failed check says so, never that its branch stays; nothing else changes", async () => {
   const none = {
-    delete: { height: 242, action: "Delete", danger: true, command: { name: "spaces-plus.delete" }, extra: null },
+    delete: { action: "Delete", danger: true, command: { name: "spaces-plus.delete" }, extra: null },
     archive: { height: 263, action: "Archive", danger: false, command: { name: "spaces-plus.archive" }, extra: null },
   };
   const notes = [[count(1), "1 commit is only on feat/x: not pushed or merged. The branch keeps it."], [count(3), THREE], ...UNKNOWN];
   for (const kind of ["delete", "archive"]) for (const space of [null, "s1"]) {
     const [zero] = (await askWith(kind, count(0), { space })).asked;
-    expect(zero).toMatchObject({ ...none[kind], note: null, height: none[kind].height + (space ? 28 : 0) });
+    const tall = kind === "archive" ? { height: none[kind].height + (space ? 28 : 0) } : {};
+    expect(zero).toMatchObject({ ...none[kind], note: null, ...tall });
     expect(zero.detail).toBe(kind === "delete" ? STAYS : HIDES);
     for (const [only, note] of notes) {
       const detail = kind === "delete" && note === UNCHECKED ? REMOVES : zero.detail;
-      expect((await askWith(kind, only, { space })).asked).toEqual([{ ...zero, detail, note, height: zero.height + 40 }]);
+      expect((await askWith(kind, only, { space })).asked).toEqual([{ ...zero, detail, note, ...(kind === "archive" ? { height: zero.height + 40 } : {}) }]);
     }
   }
 });
@@ -89,7 +94,7 @@ test("delete and archive: a failed status, or changes: delete offers only Delete
   for (const [only, note] of [[count(0), null], [count(3), THREE], ...UNKNOWN]) {
     for (const [status, lost] of [[failed, "any uncommitted changes"], [changed, "its 1 uncommitted change"]]) {
       expect((await askWith("delete", only, { status })).asked.map((p) => [p.action, p.extra, p.note, p.height]))
-        .toEqual([[null, { ...force, warn: `Delete permanently loses ${lost}. Can't be undone.` }, note, 292 + (note ? 40 : 0)]]);
+        .toEqual([[null, { ...force, warn: `Delete permanently loses ${lost}. Can't be undone.` }, note, undefined]]);
       expect((await askWith("archive", only, { status })).asked.map((p) => [p.action, p.extra, p.note])).toEqual([["Archive", null, note]]);
     }
   }
@@ -131,6 +136,16 @@ test("delete's Delete permanently dialog has the name just read, and a machine t
   expect([shown.name, shown.detail, shown.note, shown.extra]).toEqual(["x", HIDES, UNCHECKED, null]);
 });
 
+test("a delete sends what it just read, for its two lists: the branch, the changes, the commits only here, who's still working", async () => {
+  stand.herdr.agents = () => [{ space: "s1", status: "working", program: { name: "Codex" } }, { space: "s1", status: "idle", program: { name: "pi" } },
+    { space: "s2", status: "blocked", program: { name: "omp" } }];
+  const facts = { on: null, branch: "feat/x", changes: 1, only: 2, space: true, agents: ["Codex"] };
+  expect((await askWith("delete", count(2), { space: "s1", status: { code: 0, stdout: " M a\n" } })).read).toEqual([facts]);
+  expect((await askWith("delete", { code: 1 }, { status: { code: 1 }, head: DETACHED })).read).toEqual([{ ...facts, branch: null, changes: null, only: null, space: false, agents: [] }]);
+  expect((await askWith("delete", count(0), { head: { code: 128 } })).read[0].branch).toBeUndefined();
+  expect((await askWith("archive", count(0))).read).toEqual([]);
+});
+
 test("every read and delete runs on the worktree's own machine", async () => {
   const ran = [], words = ["--show-toplevel", "--git-common-dir", "rev-parse", "symbolic-ref", "status", "rev-list", "for-each-ref", "list", "remove"];
   const out = { "--show-toplevel": "/r\n", "--git-common-dir": "/r/.git\n", "rev-list": "0\n", "symbolic-ref": "refs/heads/x\n" }, { view } = spacesIn(async (_cmd, args, options) => {
@@ -148,7 +163,7 @@ test("every read and delete runs on the worktree's own machine", async () => {
   await view.sweep({});
   expect(ran.splice(0)).toEqual(onBox("remove"));
   await view.check(JSON.stringify(["box", "/r"]), {});
-  expect(ran).toEqual(onBox("--show-toplevel", "--git-common-dir", "symbolic-ref", "rev-list", "list", "for-each-ref", "for-each-ref", "rev-parse"));
+  expect(ran).toEqual(onBox("--show-toplevel", "--git-common-dir", "symbolic-ref", "rev-list", "status", "list", "for-each-ref", "for-each-ref", "rev-parse"));
 });
 
 test("delete's and archive's reads start with the option that keeps Git out of a folder's own Git files", async () => {
@@ -233,10 +248,10 @@ async function looked(exec, ...dirs) {
 
 const keeps = (b) => `1 commit is only on ${b}: not pushed or merged. The branch keeps it.`;
 // Both dialogs, whole. On a branch, they're as they were at 11cf205.
-const dialogs = (path, name, detail, note, open) => [["Delete", "delete", detail, 242, null],
+const dialogs = (path, name, detail, note, open) => [["Delete", "delete", detail, null, null],
   ["Archive", "archive", HIDES, 263, null]].map(([action, kind, says, height, extra]) => ({
   title: `${action} worktree?`, name, detail: says, path, warn: open ? "Its open space and terminals close." : null, note, action, danger: kind === "delete",
-  command: { name: `spaces-plus.${kind}` }, extra, height: height + (open ? 28 : 0) + (note ? 40 : 0) }));
+  command: { name: `spaces-plus.${kind}` }, extra, ...(height ? { height: height + (open ? 28 : 0) + (note ? 40 : 0) } : {}) }));
 async function bothDialogs({ view, asked }, target) {
   asked.length = 0;
   for (const kind of ["delete", "archive"]) await view.ask(kind, target, {});

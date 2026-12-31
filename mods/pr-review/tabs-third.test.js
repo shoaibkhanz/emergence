@@ -191,7 +191,7 @@ describe("a tab uses its own entry, and no other tab's", () => {
   });
 
   test("the header: its names, its own Back or the header's, else the tabs, with a PR and a file open on narrow tabs behind", async () => {
-    await go({ width: 500, space: "far" });
+    await go({ width: 340, space: "far" });
     await press("rail-1");
     const ids = () => ["pr-back", "git-tabs"].filter((id) => byId(header(), id));
     expect(ids()).toEqual(["pr-back"]);

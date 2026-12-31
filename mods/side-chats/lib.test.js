@@ -15,19 +15,19 @@ test("rowsOf: one row per open side chat, with its label, where it came from, st
   const terminals = [T("side-1", true, "working"), T("side-2", false), T("side-3", true, "blocked"), T("t5n", true, "working")];
   const tabs = { "side-1": { label: "Claude Code · herdr-mods", from: "feat/side-sessions", at: 1 }, "side-3": { label: "OpenCode · fastapi", from: "main", at: 1 } };
   expect(rowsOf(terminals, ALL, tabs, 100000)).toEqual([
-    { slot: "side-1", label: "Claude Code · herdr-mods", from: "feat/side-sessions", status: "working", program: terminals[0].program },
-    { slot: "side-3", label: "OpenCode · fastapi", from: "main", status: "blocked", program: terminals[2].program },
+    { slot: "side-1", label: "Claude Code · herdr-mods", from: "feat/side-sessions", at: 1, status: "working", program: terminals[0].program },
+    { slot: "side-3", label: "OpenCode · fastapi", from: "main", at: 1, status: "blocked", program: terminals[2].program },
   ]);
 });
 
 test("rowsOf: pending slot (its host has the chat, the agent hasn't started yet) is a row, idle", () => {
   const rows = rowsOf([T("side-2", false)], ALL, { "side-2": { label: "Claude Code · margo", at: 99000 } }, 100000);
-  expect(rows).toEqual([{ slot: "side-2", label: "Claude Code · margo", from: null, status: "idle", program: { agent: false, key: "program" } }]);
+  expect(rows).toEqual([{ slot: "side-2", label: "Claude Code · margo", from: null, at: 99000, status: "idle", program: { agent: false, key: "program" } }]);
 });
 
 test("rowsOf: no tabs entry gives the slot as label and no from; slots the layout doesn't have are ignored", () => {
   expect(rowsOf([T("side-4", true, "working")], ALL, {}, 0)).toEqual([
-    { slot: "side-4", label: "side-4", from: null, status: "working", program: { agent: true, key: "claude" } },
+    { slot: "side-4", label: "side-4", from: null, at: null, status: "working", program: { agent: true, key: "claude" } },
   ]);
   expect(rowsOf([T("side-4", true, "working")], ["side-1", "side-2"], {}, 0)).toEqual([]);
 });

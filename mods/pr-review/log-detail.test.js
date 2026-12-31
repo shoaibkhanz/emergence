@@ -57,11 +57,11 @@ function merges(name) {
 test("a merge with nothing changed by hand has a view for each parent; one resolved by hand has Conflicts first, with the hand-made line", async () => {
   const { dir, byHand, clean } = merges("merges"), read = reader(dir);
   const [main, other] = parentsOf(dir, clean), plain = await views(read, { oid: clean, parents: [main, other] });
-  expect(named(plain)).toEqual([["parent", `Parent 1 · ${main.slice(0, 7)}`], ["parent", `Parent 2 · ${other.slice(0, 7)}`]]);
+  expect(named(plain)).toEqual([["parent", `Parent 1, ${main.slice(0, 7)}`], ["parent", `Parent 2, ${other.slice(0, 7)}`]]);
   expect([shown(await loadView(read, plain[0])), shown(await loadView(read, plain[1]))]).toEqual([[["g", "modified", ["-1", "+2"]]], [["f", "modified", [" a", "-b", "+made by hand", " c"]]]]);
   calls = [];
   const parents = parentsOf(dir, byHand), got = await views(read, { oid: byHand, parents });
-  expect(named(got)).toEqual([["conflicts", "Conflicts"], ...parents.map((p, i) => ["parent", `Parent ${i + 1} · ${p.slice(0, 7)}`])]);
+  expect(named(got)).toEqual([["conflicts", "Conflicts"], ...parents.map((p, i) => ["parent", `Parent ${i + 1}, ${p.slice(0, 7)}`])]);
   expect(shown(await loadView(read, got[0]))[0][2]).toContain("+made by hand");
   expect(calls.filter((args) => args.includes("--remerge-diff")).length).toBe(1); // views and loadView share it
 });

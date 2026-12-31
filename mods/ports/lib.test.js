@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseLsof, parseCwds, parsePs, parseEtime, slug, scratchSlug, ownerContext, owner,
-  urlFor, isWeb, servers, sortServers, ago, blockHeight, subAgents, cardHeight, isLocal, rootOf, kindOf, startedBy, byLine, ownerLines, stopFact, folderLabel } from "./lib.js";
+  urlFor, isWeb, servers, sortServers, ago, blockHeight, subAgents, isLocal, rootOf, kindOf, startedBy, byLine, ownerLines, stopFact, folderLabel } from "./lib.js";
 import { LSOF, CWDS, PS, SCRATCH } from "./fixtures.js";
 
 test("parseLsof: one entry per pid+host+port; IPv4/IPv6 sockets of one pid kept apart by host", () => {
@@ -271,13 +271,6 @@ test("subAgents (from inbox's lib): live agent sub-terminals agents() misses; no
     { address: "t5", state: "finished", parent: "t1", status: "working", program: { agent: true } },
   ];
   expect(subAgents(terms, new Set(["t1"])).map((a) => [a.address, a.status])).toEqual([["t6", "working"], ["t3", "blocked"]]);
-});
-
-test("cardHeight: owned with Folder 308, orphan with Folder and Also on 338; each optional field adds 30", () => {
-  const owned = { kind: "probable", folder: "/Users/shoaib/code/herdr-mods" };
-  expect(cardHeight({ cwd: SCRATCH, ports: [8799] }, owned)).toBe(308);
-  expect(cardHeight({ cwd: SCRATCH, ports: [18791, 18792] }, { kind: "orphan", folder: null })).toBe(338);
-  expect(cardHeight({ cwd: "/Users/shoaib/code/herdr-mods", ports: [8799] }, owned)).toBe(278); // no Folder
 });
 
 test("isLocal: remote terminals are told by their machine/ address prefix as well as machine (review: Important 2)", () => {

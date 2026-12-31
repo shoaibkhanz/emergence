@@ -1,29 +1,22 @@
-// The context meter, the same in the status bar (16 columns) and the Agents list (8), and in the context popup (4 rows):
-// status-plus context.py's answer -> which dots light, where the line falls, the level and the tooltip. ctx-dots.js
-// draws it.
+// How full an agent's context is, the same in the status bar, its context card and the Agents rows: status-plus
+// context.py's answer -> the share of the whole window, and where in the window it compacts. ctx-bar.js draws it.
 
 export const kTok = (n) => { const k = Math.round(n / 1000); return k >= 1000 ? `${+(k / 1000).toFixed(1)}M` : `${k}k`; };
+const pct = (x) => `${Math.round(100 * x)}%`;
 
-// With the window known, the dots stand for it and `line` is the column the point falls before (always 1 to cols − 1,
-// so it shows). The dots before it light by used / point, the last only at the point; those after it, by how far used
-// is into the rest of the window. Without a window, all the dots stand for the point.
-function dots(used, point, window, cols, rows) {
-  const all = rows * cols;
-  if (!window) return { lit: Math.min(all, Math.round(all * used / point)), line: null };
-  const line = Math.min(cols - 1, Math.max(1, Math.round(cols * point / window))), before = rows * line, after = all - before;
-  const lit = used < point ? Math.min(before - 1, Math.round(before * used / point))
-    : before + Math.min(after, Math.round(after * (used - point) / Math.max(1, window - point)));
-  return { lit, line };
-}
-
-// An answer with `used` -> { lit, line, level, tip, short, long, win }: short, the share of the point ("50%"); long,
-// used / point ("182k / ~367k", "~" on an estimate); win, the window ("1M"). Yellow (warn) from 80% of the point,
-// orange (near) from 95% up to it, red (crit) past it, an estimate too. With no point known: used alone, no dots lit, calm.
-export function ctxMeter(c, cols, name, rows = 2) {
+// An answer with `used` -> { level, fill, mark, short, of, at, tip }. fill (0-1) and short ("18%") are the share of the
+// window, of ("of 1M") its size, mark (0-1) and at ("compacts at ~37%", "~" on an estimate) the compaction point in it.
+// Window unknown: the share of the point, "to compacting", no mark. Both unknown: the tokens used. The level goes by the
+// point: warn from 80% of it, near from 95% up to it, crit past it, an estimate too.
+export function ctxMeter(c, name) {
   const model = c.model ? `${c.model}${c.effort ? `, effort ${c.effort}` : ""}, as of the last reply` : "model unknown";
-  if (!c.point) return { lit: 0, line: null, level: "ok", short: kTok(c.used), tip: `${name}, ${model}. ${c.source}` };
-  const point = `${c.estimate ? "~" : ""}${kTok(c.point)}`, share = c.used / c.point, win = c.window ? kTok(c.window) : undefined;
-  return { ...dots(c.used, c.point, c.window, cols, rows), win, short: `${Math.round(share * 100)}%`, long: `${kTok(c.used)} / ${point}`,
-    level: share > 1 ? "crit" : share >= 0.95 ? "near" : share >= 0.8 ? "warn" : "ok",
-    tip: `${kTok(Math.max(0, c.point - c.used))} left before it compacts${c.estimate ? " (about)" : ""}. ${name}, ${model}. Compacts at ${point}${win ? ` of a ${win} window` : ""}: ${c.source}` };
+  const whole = c.window || c.point, near = c.point ? c.used / c.point : 0, about = c.estimate ? "~" : "", win = c.window ? kTok(c.window) : null;
+  return {
+    level: near > 1 ? "crit" : near >= 0.95 ? "near" : near >= 0.8 ? "warn" : "ok",
+    fill: whole ? Math.min(1, c.used / whole) : 0, mark: c.point && c.window ? Math.min(1, c.point / c.window) : null,
+    short: whole ? pct(c.used / whole) : kTok(c.used), of: win && `of ${win}`,
+    at: !c.point ? null : win ? `compacts at ${about}${pct(c.point / c.window)}` : "to compacting",
+    tip: c.point ? `${kTok(Math.max(0, c.point - c.used))} left before it compacts${c.estimate ? " (about)" : ""}. ${name}, ${model}. Compacts at ${about}${kTok(c.point)}${win ? ` of a ${win} window` : ""}: ${c.source}`
+      : `${name}, ${model}. ${c.source}`,
+  };
 }

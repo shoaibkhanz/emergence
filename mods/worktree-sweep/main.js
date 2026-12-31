@@ -1,6 +1,8 @@
 // Delete several worktrees at once: a dialog Spaces opens, 70% of the window wide (⇧← in Spaces, or "Delete
 // worktrees…" on a worktree's right-click), props { items, ticked } from spaces-plus lib's sweepItems. Each row: a
 // checkbox, the branch, its repo (and "open" / "archived"), its state and Open (O: go there, to look first). The
+// sizes, at the right, come from `du` as it answers: a few at a time, the rows on screen first, none after closing.
+// Once every check has ended the rows group: "No work would be lost", then "Has work that is only here" (lib.js atRisk).
 // state: uncommitted changes, counted here with `git status --porcelain` (red dot and count), and the commits check's
 // mark (amber dot), or both; "…" for a check that hasn't ended; "clean" when neither. ↑/↓ move, Space or a click
 // ticks, ↵ asks once each ticked one's checks end: the line under the list turns into the question (red if any is at
@@ -14,10 +16,16 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, props, theme, exec, setShared } from "herdr";
 import { holdKeyboard, DIALOG, dialogButton } from "./dialog.js";
-import { step, tick, plan, tally, question, choices, commitsMark } from "./lib.js";
+import { windowSize } from "./window-fit.js";
+import { step, tick, plan, tally, question, choices, commitsMark, groups, nextToMeasure, duKb, sizeText, freed } from "./lib.js";
 import { SAFE, headOf, onlyHereArgs, onlyHereCount } from "./git-read.js";
 
 const NEITHER = "Couldn't check for changes, or for commits that are only here."; // a row's tooltip when both checks failed
+
+const ROW = 34; // a row and its gap
+const MEASURES = 3; // `du`s at once
+const DU = 10_000; // ms: then no size, and the program is stopped
+const SIZE = { width: 620, height: 900, share: 0.85 };
 
 export default class WorktreeSweep extends View {
   init(_props, cx) {
@@ -30,13 +38,17 @@ export default class WorktreeSweep extends View {
     this.only = {}; // key -> commits only there (its branch keeps them; detached, nothing does); null: couldn't check; missing: not yet
     this.cur = Math.max(0, (props()?.items ?? []).findIndex((it) => this.ticked.has(it.key))); // on the row it was opened from
     this.asking = null; // the confirm's { list, sel } while it asks
+    this.sizes = {}; // key -> KB; null: being measured, or du failed; missing: not yet
+    this.closed = false;
+    // after the first draw, so the rows on screen are known and nothing waits for a size
+    cx.timer.after(1, (cx) => { for (let i = 0; i < MEASURES; i++) cx.spawn((cx) => this.measure(cx)); });
     // key -> its branch, read here first; null: detached; missing: unknown, or not read yet. Never the item's own
     // branch: Spaces' list can be old (the row's name, its label, still comes from there).
     this.branches = {};
     for (const it of props()?.items ?? []) cx.spawn(async (cx) => {
       const head = headOf(await exec("git", [...SAFE, "-C", it.path, "symbolic-ref", "-q", "HEAD"], { on: it.on }).catch(() => ({ code: null })));
       if (head.known) this.branches = { ...this.branches, [it.key]: head.branch };
-      const st = await exec("git", [...SAFE, "-C", it.path, "status", "--porcelain"], { on: it.on }).catch(() => ({ code: 1 }));
+      const st = await exec("git", [...SAFE, "-C", it.path, "status", "--porcelain", "--untracked-files=all"], { on: it.on }).catch(() => ({ code: 1 }));
       this.counts = { ...this.counts, [it.key]: st.code === 0 ? st.stdout.split("\n").filter(Boolean).length : null };
       cx.notify();
       const only = head.known ? await exec("git", [...SAFE, "-C", it.path, ...onlyHereArgs(head.branch)], { on: it.on }).catch(() => ({ code: 1 })) : { code: null };
@@ -45,7 +57,39 @@ export default class WorktreeSweep extends View {
     });
   }
 
-  async close() { this.dialog.closed(); }
+  async close() { this.closed = true; this.dialog.closed(); }
+
+  // One `du` after another until none is left or the dialog closes. Only a view of the folder: no delete waits for it.
+  async measure(cx) {
+    const items = props()?.items ?? [];
+    while (!this.closed) {
+      const first = Math.floor((this.list.offset?.().y ?? 0) / ROW);
+      const it = nextToMeasure(items, this.order(), first, this.sizes);
+      if (!it) return;
+      this.sizes = { ...this.sizes, [it.key]: null };
+      const kb = duKb(await exec("du", ["-sk", "--", it.path], { on: it.on, timeout: DU }).catch(() => null));
+      if (this.closed) return;
+      this.sizes = { ...this.sizes, [it.key]: kb };
+      cx.notify();
+    }
+  }
+
+  groups() { return groups(props()?.items ?? [], this.counts, this.only, this.branches); }
+
+  // The items' indexes as the rows are drawn.
+  order() { return this.groups().flatMap(([, list]) => list); }
+
+  // Where the cursor's row is in the list: its headings count too.
+  place() {
+    let at = 0;
+    for (const [heading, list] of this.groups()) {
+      if (heading) at++;
+      const i = list.indexOf(this.cur);
+      if (i >= 0) return at + i;
+      at += list.length;
+    }
+    return 0;
+  }
 
   // What a button does with the ticked ones (lib.js plan).
   plan(force) { return plan(props()?.items ?? [], this.ticked, this.counts, this.only, this.branches, force); }
@@ -81,12 +125,15 @@ export default class WorktreeSweep extends View {
     else if (a && e.key === "enter") this.press(a.list[a.sel][1]);
     else if (a && ["left", "right", "tab"].includes(e.key)) this.asking = { ...a, sel: step(a.sel, e.key, a.list.length) };
     else if (a) return;
-    else if (e.key === "up" || e.key === "down") this.cur = Math.max(0, Math.min(items.length - 1, this.cur + (e.key === "up" ? -1 : 1)));
+    else if (e.key === "up" || e.key === "down") {
+      const order = this.order(), at = order.indexOf(this.cur) + (e.key === "up" ? -1 : 1);
+      this.cur = order[Math.max(0, Math.min(order.length - 1, at))] ?? 0;
+    }
     else if ((e.key === "space" || e.key_char === " ") && items[this.cur]) this.ticked = tick(this.ticked, items[this.cur].key);
     else if (e.key === "enter") this.ask();
     else if (e.key === "o" && items[this.cur]) return this.open(items[this.cur]);
     else return;
-    this.list.scroll_to_item(this.cur);
+    this.list.scroll_to_item(this.place());
     cx.stop_propagation();
     cx.notify();
   }
@@ -126,6 +173,8 @@ export default class WorktreeSweep extends View {
         .tooltip(`${it.label}\n${it.path}`).child(it.label)) // whole there: names that differ only at the end are cut off alike
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(tag))
       .child(div().flex_none().text_size(12).child(state)) // whole: a long name is cut off first
+      .child(h_flex().w(56).flex_none().justify_end().text_size(12).text_color(t.muted)
+        .child(Number.isFinite(this.sizes[it.key]) ? sizeText(this.sizes[it.key]) : ""))
       .child(div().id(`wopen-${i}`).flex_none().px(8).py(2).rounded(5).text_size(12).text_color(t.muted).border_1().border_color(t.input)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); if (!this.asking) this.open(it); }).child("Open"));
@@ -137,7 +186,8 @@ export default class WorktreeSweep extends View {
     // counted above 1). A click with no count, or 0, isn't the mouse's: it works.
     const choose = (what) => (e, cx) => { if (e?.click_count > 1) return; this.press(what); cx.notify(); };
     const buttons = a
-      ? a.list.map(([label, what], i) => dialogButton(t, `wb${i}`, label, a.sel === i, what === "force", choose(what)))
+      ? a.list.map(([label, what], i) => dialogButton(t, `wb${i}`, what === "delete" ? label + freed(this.plan(false).remove, this.sizes) : label,
+        a.sel === i, what === "force", choose(what)))
       : [dialogButton(t, "wb-cancel", "Cancel", false, false, () => this.dialog.dismiss()),
         dialogButton(t, "wb-ask", n ? `Delete ${n}…` : "Delete…", ready, false, (_e, cx) => { this.ask(); cx.notify(); }).when(!ready, (el) => el.opacity(0.5))];
     // The red one is at the left, and the others are one group at the right: on the next line when they don't fit.
@@ -145,17 +195,22 @@ export default class WorktreeSweep extends View {
     const red = a?.list[0][1] === "force" ? 1 : 0;
     const row = [...buttons.slice(0, red), h_flex().flex_none().ml_auto().gap(8).children(buttons.slice(red))];
     return v_flex().id("worktree-sweep").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .size_full().min_h(0).p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
+      .w(SIZE.width).max_h(Math.min(SIZE.height, Math.round(windowSize().height * SIZE.share))).p(DIALOG.pad) // as tall as its list, which then scrolls
+      .gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(13)
       .child(h_flex().h(DIALOG.title).flex_none().items_center().gap(12)
         .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child("Delete worktrees"))
         .child(this.dialog.escChip(t)))
-      .child(v_flex().flex_1().min_h(0).gap(8)
+      .child(v_flex().min_h(0).gap(8)
         .child(div().min_h(18).flex_none().text_size(12).text_color(t.muted) // it wraps in a narrow window
           .child("Space ticks, ↑/↓ move, O opens one to look, ↵ deletes the ticked."))
-        .child(v_flex().id("ws-list").flex_1().min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)
+        .child(v_flex().id("ws-list").min_h(0).p(4).rounded(6).bg(t.surface).border_1().border_color(t.border)
           .overflow_y_scrollbar().track_scroll(this.list)
           .when(!items.length, (el) => el.child(div().p(8).text_color(t.dim).child("No worktrees to delete.")))
-          .children(items.map((it, i) => this.row(it, i, t)))))
+          .children(this.groups().flatMap(([heading, list]) => [
+            ...(heading ? [div().flex_none().px(10).pt(8).pb(2).font_semibold().text_color(t.foreground).child(heading)] : []),
+            ...list.map((i) => this.row(items[i], i, t))])))
+        .child(div().flex_none().text_size(12).text_color(t.muted)
+          .child("Deleting removes the folder, with the files git ignores there, and never a branch.")))
       .child(v_flex().flex_none().gap(10)
         // at least two lines tall, so nothing moves when it needs the second; with more, it grows and the list shrinks
         .child(div().min_h(32).flex_none().text_size(12).line_height("16px").text_color(a && r ? t.blocked : t.muted)

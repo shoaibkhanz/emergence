@@ -35,24 +35,24 @@ function choice(get, key, id, name, about, pairs, fallback) {
 // Claude Code keeps transcripts ~30 days, so a week always reads). Shown once agent-graph says it reads it
 // (agent-graph.historyOffered).
 const HISTORY = [[1, "1 day"], [3, "3 days"], [7, "1 week"]];
-const historyRow = (get) => choice(get, "agent-graph.history", "agents.history", "Sub-agent history",
-  "How far back Agents lists finished sub-agents (a week at most).", HISTORY, 7);
+const historyRow = (get) => choice(get, "agent-graph.history", "agents.history", "Keep finished sub-agents for",
+  "After that they leave the Agents panel (a week at most). Their logs stay.", HISTORY, 7);
 
 // What's drawn behind the Agents graph and the Excalidraw canvas: agent-graph lib PATTERNS, by name (a test keeps the
-// two lists equal). agent-graph and excalidraw read agent-graph.pattern. More than a few options show as a ‹ name › stepper.
+// two lists equal). agent-graph and excalidraw read agent-graph.pattern.
 export const PATTERN = [["none", "None"], ["sparse", "Sparse dots"], ["gravity", "Gravity"], ["fade", "Fading dots"],
   ["iso", "Isometric dots"], ["graph", "Graph paper"], ["topo", "Topographic"]];
-const patternRow = (get) => choice(get, "agent-graph.pattern", "agents.pattern", "Background",
-  "What's drawn behind the Agents graph and the Excalidraw canvas.", PATTERN, "sparse");
+const patternRow = (get) => ({ ...choice(get, "agent-graph.pattern", "agents.pattern", "Background",
+  null, PATTERN, "sparse"), look: "swatches" }); // looks.js draws it as pictures, the two below as sliders
 
 // Grain and Background strength, off to 25%. Both the Agents graph and the Excalidraw canvas read agent-graph.filmGrain
 // (the film grain under their background) and agent-graph.dots (how strongly the background shows).
 const PERCENTS = [0, 5, 10, 15, 20, 25].map((p) => [p, p ? `${p}%` : "Off"]);
-const grainRow = (get) => choice(get, "agent-graph.filmGrain", "agents.grain", "Grain",
-  "Fine film grain over the Agents graph and the Excalidraw canvas.", PERCENTS, 10);
+const grainRow = (get) => ({ ...choice(get, "agent-graph.filmGrain", "agents.grain", "Grain",
+  "Fine film grain.", PERCENTS, 10), look: "slider" });
 export const DOTS_DEFAULT = 25;
-const dotsRow = (get) => choice(get, "agent-graph.dots", "agents.dots", "Background strength",
-  "How strongly the background shows.", PERCENTS, DOTS_DEFAULT);
+const dotsRow = (get) => ({ ...choice(get, "agent-graph.dots", "agents.dots", "Strength",
+  "How strongly the pattern shows.", PERCENTS, DOTS_DEFAULT), look: "slider" });
 
 // The sizes the person dragged sidebar sections to (shared sidebar.sized, kept by mods/inbox): off puts every
 // section back to fitting its content. Nothing dragged: a note, no switch.
@@ -74,24 +74,28 @@ function showRows(get) {
 export function sections(get, known) {
   const names = get("tabs.names") === true, system = get("status.system") !== false, context = get("status.context") !== false;
   const split = get("pr-review.split") === true, big = get("skills.big") === true;
+  const offered = get("agent-graph.historyOffered"), tickets = get("tickets.enabled") === true;
   return [
-    ...(get("agent-graph.historyOffered") ? [{ title: "Agents", rows: [historyRow(get), patternRow(get), dotsRow(get), grainRow(get)] }] : []),
+    ...(offered ? [{ title: "Background", about: "Behind the Agents map and the whiteboard.", rows: [patternRow(get), dotsRow(get), grainRow(get)] },
+      { title: "Agents", rows: [historyRow(get)] }] : []),
     { title: "Sidebar", rows: [...showRows(get), sizedRow(get)] },
     { title: "Window", rows: [
-      flip("tabs.names", "Panel names", "Every panel button says its name, not only the open one.", names, [["tabs.names", !names]]),
-      flip("status.system", "System stats", "CPU, memory, disk and battery in the status bar. Off: not checked at all.", system, [["status.system", !system]]),
-      flip("status.context", "Agent context", "The focused agent's context used, and where it compacts (Claude Code, omp, Codex, pi). Off: not read at all.",
+      flip("tabs.names", "Panel names", "Name every panel button at the top, not only the open one. Under 1080 px wide, only the open one is named.", names, [["tabs.names", !names]]),
+      flip("status.system", "CPU, memory and disk", "And the battery, in the status bar. Off: not checked at all.", system, [["status.system", !system]]),
+      flip("status.context", "Agent context", "How close the agent is to compacting, in the status bar (Claude Code, omp, Codex, pi). Off: not read at all.",
         context, [["status.context", !context]])] },
-    { title: "Git", rows: [flip("prs.split", "Side by side diffs",
-      "Old on the left, new on the right; in a panel, it needs about 800 px of diff.",
-      split, [["pr-review.split", !split]])] },
-    { title: "Library", rows: [flip("skills.big", "Large skill window",
-      "Skills open almost screen-sized; dragging an edge keeps your size.",
-      big, [["skills.big", !big], ["skills.wsize", null]])] }, // the window's own size toggle clears it too
     { title: "Side chats", about: "The harnesses ⌘⌥/ opens a side chat for.", rows: sideRows(get, known),
       empty: "Shows once Side chats has loaded in the emergence layout." },
+    { title: "Files", rows: [
+      flip("prs.split", "Side by side changes", "Old on the left, new on the right, in Git; in a panel, it needs about 800 px of diff.",
+        split, [["pr-review.split", !split]]),
+      flip("skills.big", "Open skills in a large window", "Almost screen-sized; dragging an edge keeps your size.",
+        big, [["skills.big", !big], ["skills.wsize", null]])] }, // the window's own size toggle clears it too
     { title: "Welcome", rows: [{ id: "welcome", name: "Welcome page", about: "What Emergence adds, what to try first, and what's left to set up.",
       open: ["mod.open", { name: "emergence-welcome" }] }] },
+    { title: "Experimental", about: "Being tried out: off until you switch it on.", rows: [
+      flip("tickets", "Tickets", "A board where an agent takes what you ask for from a spec to a merge. Off: nothing of it shows or runs, and the tickets you have are kept.",
+        tickets, [["tickets.enabled", !tickets]])] },
   ];
 }
 

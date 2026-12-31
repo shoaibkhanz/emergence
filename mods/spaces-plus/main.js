@@ -2,16 +2,16 @@
 // folder) instead of a coloured tile with the space's letter, and its agent's state at the end.
 // Workspace spaces: worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Click to
+// its first terminal is in now, only where unusual: branch, ahead/behind, files not committed. Click to
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, nextCommand, notify } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, nextCommand, notify, agents } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
-import { SAFE, parseWorktrees, headOf, onlyHereArgs, onlyHereCount } from "./git-read.js";
+import { SAFE, READ, parseStatus, parseWorktrees, headOf, onlyHereArgs, onlyHereCount } from "./git-read.js";
 import { tools, noMatch } from "./tools.js";
 import { hover } from "./hover.js";
 import { worktreeKeys } from "./worktree-keys.js";
@@ -19,6 +19,7 @@ import { closeKey } from "./close-key.js";
 import { parseTrack,mergedBranches, machineOf, repoOf, nearest, actionTarget, reopened, cursorOf, changeCount, forceWarn, repoName, sweepItems, sweepReport, removes, keptNote, branchNote, HEADER_H, ROW_H, LIST_PAD, LIST_SIDE, BOX_H, BOX_GAP, hintOf, closeTarget } from "./lib.js";
 import { zoom } from "./window-fit.js";
 import { back } from "./back.js";
+import { ticketChip, ticketOn } from "./ticket-chip.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -36,6 +37,7 @@ const FALLBACK = 60000;
 // icon, its name and what follows, then the STATUS column. A repo's worktrees are INDENTed, slot and all. In a full row
 // the note goes first (it needs NOTE_MIN), then the name shrinks. A folded count goes, whole, once the name's part would
 // be under NAME_FROM, and the name gets its room. The arrows and the status never shrink.
+const BUSY = new Set(["working", "blocked"]); // an agent in these is still at work
 const PAD = 8, GAP = 8, SLOT = 12, ICON = 14, STATUS = 14, INDENT = 20, NAME_FROM = 28, NOTE_MIN = 40, LINE = 20;
 // Every part between the icon and the status is LINE high, so a line of them is too.
 const oneLine = (el) => el.h(LINE).line_height(`${LINE}px`);
@@ -49,7 +51,7 @@ const iconOf = (g) => (g ? (g.linked ? "git-branch" : "folder-git-2") : "folder"
 
 export default class Spaces extends View {
   init(_props, cx) {
-    this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
+    this.git = {}; // where() -> { name, branch, ahead, behind, changed, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
     this.pending = new Set(); // where()s to look at next
@@ -247,7 +249,7 @@ export default class Spaces extends View {
     });
   }
 
-  // One place's git: branch, ahead/behind, its repo.
+  // One place's git: branch, ahead/behind, files not committed, its repo.
   async check(key, cx) {
     const [on, cwd] = JSON.parse(key);
     this.checked[key] = Date.now();
@@ -272,8 +274,11 @@ export default class Spaces extends View {
         exec("git", [...SAFE, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
       ]);
       const name = repoName(repo);
+      // How many files aren't committed. It reads the whole worktree, so only while the rows show.
+      const status = sidebarHidden() || this.sectionFolded() ? null
+        : exec("git", [...READ, "status", "--porcelain=v2", "-z", "--untracked-files=all"], { cwd, on, timeout: 4000 }).catch(() => null);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, top };
+      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, changed: this.git[key]?.changed ?? 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, top };
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
       // Its worktrees, from the main checkout (a bare repo has none: from any of them). A machine that stops
@@ -290,6 +295,8 @@ export default class Spaces extends View {
         if (list.code === 0 && track.code === 0) this.trees[info.repo] = { list: parseWorktrees(list.stdout), track: parseTrack(track.stdout),
           merged: merged?.code === 0 && head?.code === 0 ? mergedBranches(merged.stdout, head.stdout) : new Set() };
       }
+      const st = await status;
+      if (st?.code === 0) { const n = parseStatus(st.stdout); this.git[key] = { ...info, changed: n.changed + n.fresh + n.conflicts }; }
     } catch {
       // Couldn't ask (the machine is away): keep what it showed, look again later.
       this.git[key] ??= null;
@@ -324,7 +331,7 @@ export default class Spaces extends View {
     const head = headOf(await exec("git", [...SAFE, "-C", path, "symbolic-ref", "-q", "HEAD"], { on }).catch(() => ({ code: null })));
     const label = space ? head.branch ?? base(path) : target.label;
     const [st, only] = await Promise.all([
-      exec("git", [...SAFE, "-C", path, "status", "--porcelain"], { on }).catch(() => ({ code: 1 })), // a machine away
+      exec("git", [...SAFE, "-C", path, "status", "--porcelain", "--untracked-files=all"], { on }).catch(() => ({ code: 1 })), // a machine away
       head.known ? exec("git", [...SAFE, "-C", path, ...onlyHereArgs(head.branch)], { on }).catch(() => ({ code: 1 })) : { code: null }]);
     const n = onlyHereCount(only), note = keptNote(n, head.branch); // where unshared commits stay, or that it couldn't check
     if (turn < this.askShown) return; // slow: a newer ask's dialog has opened, and this one mustn't replace it
@@ -333,7 +340,12 @@ export default class Spaces extends View {
     const del = kind === "delete", force = del && (st.code !== 0 || st.stdout.trim()); // plain Delete would be refused
     // Every close (Confirm, Cancel, Esc) gives the keyboard back to Spaces if it was here (shared/keyboard.js).
     // Archive's detail takes two lines (+21); the red line, two more and a gap (+50).
-    openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe", width: 440, height: (space ? 270 : 242) + (del ? 0 : 21) + (force ? 50 : 0) + (note ? 40 : 0), props: {
+    // A delete lists what goes and stays from these facts, and is as tall as that (no size here); archive's has a set one.
+    const facts = del && { on, branch: head.known ? head.branch : undefined, changes: changeCount(st), only: n, space: Boolean(space),
+      agents: (space ? agents() ?? [] : []).filter((a) => a.space === space && BUSY.has(a.status)).map((a) => a.program?.name ?? "An agent") };
+    openOverlay({ mod: "confirm-safe", kind: "window", key: "confirm-safe",
+      ...(del ? {} : { width: 440, height: (space ? 270 : 242) + 21 + (note ? 40 : 0) }), props: {
+      ...(del ? { facts } : {}),
       title: `${del ? "Delete" : "Archive"} worktree?`, name: label,
       detail: del ? removes(head, n) : "Hides it from the sidebar; the folder stays. Reopen it from ⌘E Jump.",
       path, warn: space ? "Its open space and terminals close." : null, note, action: force ? null : del ? "Delete" : "Archive", danger: del,
@@ -364,11 +376,11 @@ export default class Spaces extends View {
       ...(target.space
         ? [["Rename", "space.rename", { id: target.space }, I + "square-pen.svg"], ["Close space", "space.close", { id: target.space }, I + "x.svg"]]
         : [["Open", "space.new", { folder: target.path, machine: target.on ?? "" }, I + "plus.svg", "↵"]]),
-      ["Archive worktree…", "spaces-plus.ask-archive", {}, I + "archive.svg", "→", true, true], // stays: its confirm follows
+      ["Archive worktree…", "spaces-plus.ask-archive", {}, I + "archive.svg", "→", false, true], // stays: its confirm follows
       ["Delete worktree…", "spaces-plus.ask-delete", {}, "mods/row-menu/trash.svg", "←", false, true],
-      ["Delete worktrees…", "spaces-plus.ask-sweep", {}, "mods/row-menu/trash.svg", "⇧←", false, true],
+      ["Clean up worktrees…", "spaces-plus.ask-sweep", {}, "mods/row-menu/trash.svg", "⇧←", false, true],
     ];
-    openOverlay({ mod: "row-menu", kind: "popup", width: 230, height: 190, props: { items } });
+    openOverlay({ mod: "row-menu", kind: "popup", width: 260, height: 300, props: { items, at: { path: target.path, on: target.on, label: target.label } } });
   }
 
   // ⇧←, the row menu or Clean up: tick several of one repo's worktrees to delete at once (worktree-sweep), `target` and
@@ -383,8 +395,8 @@ export default class Spaces extends View {
     const list = this.trees[repo]?.list ?? [null, ...(target ? [target] : [])]; // sweepItems skips the first, the main checkout
     const items = repo ? sweepItems(repo, list, opens, shared("spaces.archived") ?? {}) : [];
     this.sweepKeys = this.kb.resume || this.ringed; // asked from the keyboard (or its menu), as ask's
-    // a large window, to read the whole list (it scrolls past what fits)
-    openOverlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep", width: 0.7, height: 0.85,
+    // no size: it's as tall as its list, which scrolls past what fits
+    openOverlay({ mod: "worktree-sweep", kind: "window", key: "worktree-sweep",
       // An open space's top can be /private/tmp where git lists /tmp: its space id finds it too.
       props: { items, ticked: items.filter((it) => ticks.includes(it.key) || (target && (it.path === target.path || (target.space && it.space === target.space)))).map((it) => it.key) } });
   }
@@ -546,27 +558,29 @@ export default class Spaces extends View {
   // space. It starts from NAME_FROM, whatever the name's length, so a long name doesn't hide the count. The note wraps
   // out of sight unless it has NOTE_MIN beside the whole name: never a few stray dots of it.
   nameAndNote({ w, g, tree }, t) {
-    const note = g ? branchNote({ name: w.name, repo: g.name, branch: g.branch, tree }) : "";
+    const ticket = g ? ticketOn(g.top, w.machine ?? null) : null, note = g && !(ticket && g.branch.startsWith("ticket/")) ? branchNote({ name: w.name, repo: g.name, branch: g.branch, tree }) : "", repo = g && !g.linked && !tree;
     return firstLine(h_flex()).flex_grow(1).flex_shrink(1).flex_basis(NAME_FROM).min_w(0).items_center()
-      .child(oneLine(div()).flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+      .child(oneLine(div()).flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground).when(Boolean(repo), (el) => el.font_medium()).child(w.name))
       .when(Boolean(note), (el) => el.child(oneLine(h_flex()).flex_1().min_w(NOTE_MIN).justify_end().items_center().text_size(12).text_color(t.dim)
-        .child(div().min_w(0).truncate().child(note))));
+        .child(div().min_w(0).truncate().child(note))))
+      .children(ticket ? [...(note ? [] : [div().flex_1()]), ticketChip(t, ticket)] : []); // on a branch Tickets made, the name is the ticket's, so its number is all there is to add
   }
 
   // What's between a row's icon and its status. With a count (a folded repo's worktrees, else 0) it's all in one part,
   // where the count, being last, wraps out of sight if it doesn't fit whole. Without one they're straight in the row, where nothing wraps.
   middle({ w, g, tree }, count, t) {
-    const parts = [this.nameAndNote({ w, g, tree }, t), ...(g?.ahead > 0 || g?.behind > 0 ? [this.arrows(g, t)] : [])];
+    const parts = [this.nameAndNote({ w, g, tree }, t), ...(g?.ahead > 0 || g?.behind > 0 || g?.changed > 0 ? [this.counts(g, t)] : [])];
     if (!count) return parts;
     return [firstLine(h_flex()).flex_1().min_w(0).items_center().children([...parts,
       oneLine(div()).flex_none().text_size(12).text_color(t.dim).child(`${count} worktree${count === 1 ? "" : "s"}`)])];
   }
 
-  // Ahead and behind, "\u21912 \u21931": never squeezed, whatever the name.
-  arrows(g, t) {
-    return oneLine(h_flex()).flex_none().gap(5).items_center().text_size(12)
-      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
-      .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
+  // Commits not pushed and not pulled, and files not committed, "\u21912 \u21931 \u00b13": never squeezed, whatever the name.
+  counts(g, t) {
+    return oneLine(h_flex()).flex_none().gap(5).items_center().text_size(12).text_color(t.muted)
+      .when(g.ahead > 0, (el) => el.child(div().flex_none().child(`\u2191${g.ahead}`)))
+      .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)))
+      .when(g.changed > 0, (el) => el.child(div().flex_none().child(`\u00b1${g.changed}`)));
   }
 
   row({ w, i, g, tree, kids }, t) {
@@ -642,14 +656,14 @@ export default class Spaces extends View {
   mark(status, t) {
     const column = h_flex().w(STATUS).flex_none().items_center().justify_center();
     if (status === "blocked") return column.child(div().size(7).rounded(4).flex_none().bg(t.blocked));
-    if (status === "working") return column.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working));
+    if (status === "working") return column.child(svg("mods/pr-review/spinner.svg").size(12).flex_none().text_color(t.working));
     if (status === "done") return column.child(svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.done));
     return column;
   }
 
   // A worktree with no space yet: greyed; a click opens a space there.
   worktreeRow(r, t) {
-    return h_flex().id(`wt-${r.key}`).px(PAD).h(ROW_H).flex_none().rounded(8).gap(GAP).items_center().text_color(t.dim)
+    return h_flex().id(`wt-${r.key}`).px(PAD).h(ROW_H).flex_none().rounded(8).gap(GAP).items_center().text_color(t.muted)
       .hover((s) => s.bg(t.hover))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click(() => run("space.new", { folder: r.path, machine: r.on ?? "" }))
@@ -662,15 +676,14 @@ export default class Spaces extends View {
       .child(this.mark(null, t));
   }
 
-  // A repo's worktrees with no space, folded into one row (open: listed under it, then Clean up).
+  // A repo's worktrees with no space, counted in one row (open: listed under it, then Clean up).
   othersRow(r, t) {
     return h_flex().id(`others-${r.key}`).px(PAD).h(ROW_H).flex_none().rounded(8).gap(GAP).items_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .when(this.ring(r.key), (el) => el.border_1().border_color(t.accent))
       .on_click((_e, cx) => this.toggleOthers(r.id, cx))
       .child(svg(`mods/workspace-chrome/chevron-${r.open ? "down" : "right"}.svg`).size(SLOT).ml(INDENT).flex_none())
-      .child(div().flex_1().min_w(0).truncate().text_size(13).child("Other worktrees"))
-      .child(div().flex_none().text_size(12).child(String(r.n)));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).child(`${r.n} not open`));
   }
 
   // Clean up: the Delete worktrees dialog for this repo, the merged ones above it ticked; it shows changes and asks.
@@ -763,7 +776,8 @@ export default class Spaces extends View {
     this.shows = this.ringed && !this.mouse; // the ring, its hint and the Agents graph's ring
     if (this.ringed && shared("sidebar.keys") !== "spaces") setShared("sidebar.keys", "spaces"); // which way a switched-off inbox passes the keyboard
     this.shareCursor("spaces.cursor", this.shows ? cursorOf((this.rows ?? []).find((r) => r.key === this.cur)) : null);
-    const sectionFolded = this.sectionFolded(), showTools = this.onHeading || this.filtering;
+    // The tools always show; folded, or with the keyboard in the list (the key hint takes their room), on hover only.
+    const sectionFolded = this.sectionFolded(), showTools = this.onHeading || this.filtering || (!this.shows && !sectionFolded);
     const section = v_flex().id("spaces").size_full().min_h(0).bg(t.chrome).text_size(13).on_size_change((size) => this.shown(size)) // the id: on_size_change needs one
       .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx, e.is_held))
       .child(h_flex().id("spaces-heading").on_hover((on, cx) => this.hoverHeading(on, cx)).h(HEADER_H).pl(16).pr(10).flex_none().items_center().justify_between().text_size(12).text_color(t.dim)

@@ -23,10 +23,10 @@ test("the sidebar's sections share a header, a row, an empty line, a foot and th
 // tabs-plus hides a sidebar narrower than 200 px (an old saved 48 or 20, or its edge dragged in), but its sections can
 // be drawn at that width first. Each real section is drawn with something of everything it lists and the keyboard in
 // it, with stand-ins for Herdr's modules (mods/stand-ins.js): the width must change nothing.
-async function drawn(name, px) {
+async function drawn(name, px, extra = {}) {
   const { default: View } = await import(`./${name}/main.js`);
   const saved = { "spaces.want": 300, "ports.want": 103, "side-chats.want": 71, "space.colors": { s1: "ansi6" },
-    "side.tabs": { "side-1": { label: "Claude Code · shop", from: "main", at: 1 } } };
+    "side.tabs": { "side-1": { label: "Claude Code · shop", from: "main", at: 1 } }, ...extra };
   const shares = {}, ran = [];
   stand.herdr = herdrFor(px, (k) => shares[k] ?? saved[k], (k, v) => { shares[k] = v; }, ran);
   globalThis.localStorage ??= { getItem: () => null, setItem() {} };
@@ -64,7 +64,7 @@ describe.each(Object.keys(SECTIONS))("%s", (name) => {
 const HEADING = {
   "spaces-plus": { h: 31, name: "Spaces", weight: 0, words: ["Spaces"], clicks: ["spaces-fold", "space-new"], folded: { "spaces.want": 31 }, hint: "← fold" },
   inbox: { h: 41, name: "Inbox", weight: 1, count: "2", words: ["Inbox", "2", "1 needs you", "⌘⇧I"], clicks: ["inbox-fold"], folded: {}, hint: "↵ go to" },
-  ports: { h: 41, name: "Ports", weight: 1, count: "1", words: ["Ports", "1", "Working", "0"], clicks: ["ports-fold", "ports-working"], folded: { "ports.want": 41 + 32 }, hint: "↵ details  ← stop" },
+  ports: { h: 41, name: "Ports", weight: 1, count: "1", words: ["Ports", "1", "All agents"], clicks: ["ports-fold", "ports-working"], folded: { "ports.want": 41 + 32 }, hint: "↵ details  ← stop" },
   "side-chats": { h: 41, name: "Side chats", weight: 1, count: "1", words: ["Side chats", "1"], clicks: ["side-chats-fold"], folded: { "side-chats.want": 41 }, hint: "↵ open" },
 };
 
@@ -318,7 +318,7 @@ test("Ports takes the keyboard with an error showing, and the next good look fol
       : args.includes("cwd") ? "p7\nn/h/shop\n" : "p7\ncnode\nn127.0.0.1:5173\n" });
     s.cx.every(5000);
     await tick();
-    expect([words(s.draw()), s.cx.focus, s.backs(), s.folds()]).toEqual([["Ports", "1", "Working", "0"], true, [], []]);
+    expect([words(s.draw()), s.cx.focus, s.backs(), s.folds()]).toEqual([["Ports", "1", "All agents"], true, [], []]);
     const press = (key) => { val(s.draw(), "on_key_down")({ keystroke: key }, s.cx); };
     press(k);
     expect([k, s.ran, s.folds(), s.view.cur]).toEqual([k, [], [{}], "7:5173"]);
@@ -416,11 +416,11 @@ describe("folded Ports", () => {
     s.cx.every(5000);
     await tick();
     expect([s.state["ports.rows"], s.cx.notified > 0]).toEqual([["7:5173"], true]);
-    expect([words(s.draw()), s.state["ports.want"]]).toEqual([["Ports", "1", "Working", "0"], 73]);
+    expect([words(s.draw()), s.state["ports.want"]]).toEqual([["Ports", "1", "All agents"], 73]);
     stand.herdr.exec = async () => ({ code: 1, stdout: "", stderr: "" });
     s.cx.every(5000);
     await tick();
-    expect([s.state["ports.rows"], words(s.draw()), s.state["ports.want"], s.folds()]).toEqual([[], ["Working", "0"], 32, []]);
+    expect([s.state["ports.rows"], words(s.draw()), s.state["ports.want"], s.folds()]).toEqual([[], ["All agents"], 32, []]);
   });
   test("asked for a port's card, it opens the card and stays folded", async () => {
     const s = await live("ports", { saved: folded });
@@ -458,4 +458,10 @@ describe("folded Side chats", () => {
     const s = await live("side-chats", { saved: { ...folded, "sidebar.off": { "side-chats": true } } });
     expect([words(s.draw()), s.state["side-chats.want"], s.state["sidebar.folds"]]).toEqual([[], 0, { "side-chats": true }]);
   });
+});
+
+test("a side chat's row says which agent it's about; wide, also since when", async () => {
+  const at = new Date(2026, 0, 1, 14, 2).getTime(), saved = { "side.tabs": { "side-1": { label: "Claude Code · shop", from: "main", at } } };
+  expect((await drawn("side-chats", 268, saved)).said).not.toContain("from 14:02");
+  expect((await drawn("side-chats", 400, saved)).said).toEqual(expect.arrayContaining(["About main", "from 14:02"]));
 });

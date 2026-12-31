@@ -18,8 +18,9 @@ const cx = { focus_handle: () => ({ focus() {} }), spawn() {}, timer: { after() 
 
 test("while it reads: the card's facts, so the window isn't blank", () => {
   new ShellDetail(cx).render();
-  for (const s of ["Start the dev server", "open 11h", "from Margo · started by its sub-agent: Build piece 5 · ran past its time limit · its sub-agent finished", "Go to agent"])
+  for (const s of ["Start the dev server", "Go to agent", "Only the agent can stop it."])
     expect(stand.said).toContain(s);
+  expect(stand.said.some((s) => /^Started by Margo's sub-agent Build piece 5 at \d+:\d\d, open 11h, wrote nothing yet\. It ran past its time limit\. Its sub-agent has finished\.$/.test(s))).toBe(true);
 });
 
 test("read: its whole command and the end of its output, as code", () => {
@@ -27,7 +28,7 @@ test("read: its whole command and the end of its output, as code", () => {
   v.d = { command: "npm run dev -- --port 3000", output: "ready in 3s\nlistening on 3000", more: true, bytes: 70_000, outputAt: NOW - 3 * 60_000, by: "Build piece 5" };
   v.render();
   expect(stand.texts).toEqual(["``````\nnpm run dev -- --port 3000\n``````", "``````\nready in 3s\nlistening on 3000\n``````"]);
-  expect(stand.said).toContain("Its last lines · 68 KB · output 3m ago");
+  expect(stand.said).toContain("Its last lines, 68 KB, written 3m ago");
 });
 
 test("no output yet, and a command no transcript has", () => {

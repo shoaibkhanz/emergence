@@ -272,13 +272,3 @@ export const ROW_H = 30, HEADER_H = 41, EMPTY_H = 32, MAX_ROWS = 5, FOOT_H = 32;
 export const blockHeight = (rows, hidden, error = false, folded = false) => // no ports: Working alone; an error takes the rows' place, on one line
   hidden ? 0 : (error ? EMPTY_H : rows ? HEADER_H + (folded ? 0 : Math.min(rows, MAX_ROWS) * ROW_H) : 0) + FOOT_H;
 
-// ---- The card ----
-
-// The port card's measures (mods/port-card draws with the same numbers): it opens as a centred dialog, which needs
-// its height up front, so the height follows the lines the card will show.
-export const CARD = { width: 560, pad: 24, gap: 16, header: 22, owner: 40, box: 52, line: 20, fieldGap: 10, buttons: 32 };
-
-export function cardHeight(server, who) {
-  const n = 1 + (server.cwd && server.cwd !== who.folder ? 1 : 0) + (server.ports.length > 1 ? 1 : 0); // Running, Folder?, Also on?
-  return 2 * CARD.pad + CARD.header + CARD.owner + CARD.box + n * CARD.line + (n - 1) * CARD.fieldGap + CARD.buttons + 4 * CARD.gap;
-}

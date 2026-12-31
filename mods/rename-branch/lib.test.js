@@ -19,7 +19,7 @@ test("nameProblem: a leading - would be read as an option", () => {
 });
 
 test("nameProblem: names Git won't take", () => {
-  for (const n of ["a b", "a\tb", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", "a..b", "a@{b", "/a", "a/", "a//b", "a.", "a.lock"])
+  for (const n of ["a b", "a\tb", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", "a..b", "a@{b", "/a", "a/", "a//b", "a.", "a.lock", "@", ".a", "a/.b", "a.lock/b"])
     expect([n, nameProblem(n, ctx)]).toEqual([n, "Git won't take that name."]);
 });
 

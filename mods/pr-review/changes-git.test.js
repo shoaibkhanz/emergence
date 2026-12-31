@@ -88,7 +88,7 @@ describe("a picked file's diff, read by real Git", () => {
     commit(dir);
     expect(run(dir, ["merge", "side"]).code).toBe(1);
     await openReal(dir);
-    expect(rowsOf()).toEqual([["U", "Conflict", "f"], ["U", "Conflict", "kept"]]);
+    expect(rowsOf()).toEqual([["f", "Conflict", "U"], ["kept", "Conflict", "U"]]);
     expect(await reads(dir, "f")).toBe("+<<<<<<< HEAD| main|+=======|+side|+>>>>>>> side");
     expect(await reads(dir, "kept")).toBe("Same as the last commit"); // deleted on the other side
   });
@@ -241,7 +241,7 @@ describe("a new clone of a repo someone else made", () => {
       const said = await tryAll(folder, asIs);
       expect([folder, ran(), snapshot()]).toEqual([folder, [], before]);
       expect([folder, said]).toEqual([folder, tops.includes(folder) ? [[expect.any(Number), null, []]] : [refused, refused]]);
-      if (tops.includes(folder)) expect([folder, said[0][0] > 30, [...new Set(w.runs.map((r) => kindOf(r.args)))].sort()]).toEqual([folder, true, ["diff", "rev-parse", "status", "worktree"]]);
+      if (tops.includes(folder)) expect([folder, said[0][0] > 30, [...new Set(w.runs.map((r) => kindOf(r.args)).filter((kind) => kind !== "count"))].sort()]).toEqual([folder, true, ["diff", "rev-parse", "status", "worktree"]]);
     }
   }, 120000);
 

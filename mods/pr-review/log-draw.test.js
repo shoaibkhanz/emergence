@@ -18,7 +18,13 @@ const maxOf = (args) => Number(args.find((arg) => arg.startsWith("--max-count=")
 async function open(git = {}, more = {}) { await goLog(more); w.logGit = git; await pick("log"); }
 const list = () => byId(draw(), "log-rows");
 const rows = () => inside(list());
-const parts = (row) => inside(row); // tree, subject, labels, author, age
+// tree, subject, labels, author, age: a wide row draws the labels first; a tall one, the subject and age over the rest.
+const parts = (row) => {
+  const [tree, ...rest] = inside(row);
+  if (rest.length > 1) { const [labels, subject, author, age] = rest; return [tree, subject, labels, author, age]; }
+  const [[subject, age], [labels, author]] = inside(rest[0]).map(inside);
+  return [tree, subject, labels, author, age];
+};
 const layers = (row) => inside(parts(row)[0]).map((layer) => inside(layer)[0].calls[0]); // ["paint_path", path, color]
 const body = () => inside(inside(byId(draw(), "pr-review"))[1]);
 const says = () => body().flatMap(words);
@@ -40,14 +46,14 @@ test("the tree comes from the read's lanes: drawing never works them out again",
   await open();
   view.log.data.lanes = view.log.data.lanes.map(() => ({ at: 2, pieces: [["all", 5, 5]], more: false }));
   const [line, dot] = layers(rows()[0]);
-  expect([line[1].ops, dot[1].ops[0]]).toEqual([[["move_to", 81, 0], ["line_to", 81, 28]], ["move_to", 42.5, 14]]); // lane 5 at 11 + 5 × 14; the dot at lane 2
+  expect([line[1].ops, dot[1].ops[0]]).toEqual([[["move_to", 81, 0], ["line_to", 81, 34]], ["move_to", 42.5, 17]]); // lane 5 at 11 + 5 × 14; the dot at lane 2
 });
 
 test("a range drawn away from the first row: each row has its own lane", async () => {
   await open();
   view.log.data.lanes = view.log.data.lanes.map((_, i) => ({ at: i, pieces: [], more: false }));
   stand.visible = { start: 1, end: 3 };
-  expect(rows().map((row) => layers(row).at(-1)[1].ops[0])).toEqual([["move_to", 11 + 14 + 3.5, 14], ["move_to", 11 + 28 + 3.5, 14]]);
+  expect(rows().map((row) => layers(row).at(-1)[1].ops[0])).toEqual([["move_to", 11 + 14 + 3.5, 17], ["move_to", 11 + 28 + 3.5, 17]]);
 });
 
 test("agents and panes are read once a draw, before the list; a worktree on screen has its agent's state", async () => {
@@ -55,11 +61,11 @@ test("agents and panes are read once a draw, before the list; a worktree on scre
   const read = { agents: 0, panes: 0 }, was = { ...stand.herdr };
   for (const name of ["agents", "panes"]) stand.herdr[name] = () => { read[name]++; return was[name](); };
   const wip = rows()[0];
-  const marks = all(parts(wip)[2]).filter((e) => e.calls?.[0][1] === "mods/workspace-chrome/spinner.svg");
-  expect([read, words(wip).slice(0, 2), marks.length]).toEqual([{ agents: 1, panes: 1 }, ["Uncommitted changes, 2 files", "main"], 1]);
+  const marks = all(parts(wip)[2]).filter((e) => e.calls?.[0][1] === "mods/pr-review/spinner.svg");
+  expect([read, words(wip).slice(0, 2), marks.length]).toEqual([{ agents: 1, panes: 1 }, ["main", "Uncommitted changes, 2 files"], 1]);
 });
 
-// Lines are 1.5 px, lanes 14 px apart from 11 px, rows 28 px: a branch off main, merged back, and an uncommitted row.
+// Lines are 1.5 px, lanes 14 px apart from 11 px, rows 34 px: a branch off main, merged back, and an uncommitted row.
 const SHAPES = [[ID(1), [ID(2), ID(3)], "HEAD -> refs/heads/main", "Merge feat"], [ID(3), [ID(2)], "refs/heads/feat", "On feat"], [ID(2), [], "", "First"]];
 test("main is the first lane, a merge is a ring with a muted subject, and uncommitted lines are dashed", async () => {
   await open({ log: () => SHAPES.map(commit).join(""), status: status(1, ID(3)), list: ({ cwd }) => record(cwd, `HEAD ${ID(3)}`, "branch refs/heads/feat"),
@@ -67,9 +73,9 @@ test("main is the first lane, a merge is a ring with a muted subject, and uncomm
   const [merge, wip, feat] = rows();
   expect([view.log.data.rows.map(({ oid }) => oid), view.log.data.mainTip]).toEqual([[ID(1), `wip:/r/shop`, ID(3), ID(2)], ID(1)]);
   const ring = layers(merge).at(-1)[1], fill = layers(feat).at(-1)[1], dashed = layers(wip).filter(([, path]) => path.dash);
-  expect([ring.stroke, ring.fill, ring.ops[0], fill.fill, calls(parts(merge)[1], "text_color").at(-1)[1]]).toEqual([1.5, undefined, ["move_to", 14.5, 14], true, colors.muted]);
+  expect([ring.stroke, ring.fill, ring.ops[0], fill.fill, calls(parts(merge)[1], "text_color").at(-1)[1]]).toEqual([1.5, undefined, ["move_to", 14.5, 17], true, colors.muted]);
   expect(dashed.map(([, path]) => path.stroke)).toEqual([1.5, 1.5]); // its line down, and its ring
-  expect(layers(wip).flatMap(([, path]) => path.ops).filter(([op]) => op === "line_to")).toContainEqual(["line_to", 25, 28]);
+  expect(layers(wip).flatMap(([, path]) => path.ops).filter(([op]) => op === "line_to")).toContainEqual(["line_to", 25, 34]);
 });
 
 // Local main has a commit origin/main doesn't: lane 0 starts from it. With no local main listed, from origin/main.
@@ -103,7 +109,7 @@ test("subjects, names and paths are one line: cut first, then control characters
   const subject = `${"s".repeat(CUT - 1)}${BOX}${BOX}tail`, author = `Ann${LS}Lee\n`;
   await open({ log: () => [[ID(1), [], "HEAD -> refs/heads/main", subject, author, "not a date"], [ID(2), [], "", `a${LS}b`, "bo", AT]].map(commit).join("") });
   const [bad, good] = rows();
-  expect(words(bad)).toEqual([`${"s".repeat(CUT - 1)}\\u0001…`, "main", "Ann\\u2028Lee\\n", ""]);
+  expect(words(bad)).toEqual(["main", `${"s".repeat(CUT - 1)}\\u0001…`, "Ann\\u2028Lee\\n", ""]);
   expect(words(good)).toEqual(["a\\u2028b", "bo", "2h"]);
   expect(tips(bad)[0].split("\n")[0]).toBe(`${"s".repeat(CUT - 1)}\\u0001…`);
 });
@@ -116,36 +122,37 @@ test("labels never hide the subject completely, and a commit with an agent has t
 });
 
 // A row's text room is its width less the tree (22 px for one lane), 12 px at the right, four 8 px gaps, the author's
-// 62 and the age's 28: 1,400 → 1,242; 370 → 212. The subject keeps half of it, and never under 120 px.
+// 62 and the age's 28: 1,400 → 1,242. The subject keeps half of it, and never under 120 px. Under 480 the message has a
+// line to itself, and the labels' room is the row's less the tree, 12, two gaps and the author's 106: 370 → 212.
 const MANY = "HEAD -> refs/heads/main, refs/heads/a, refs/heads/b, tag: refs/tags/v1";
 const chips = (labels) => inside(labels).map((chip) => ({ text: words(chip)[0], cap: val(inside(chip).find((e) => calls(e, "max_w").length), "max_w") ?? null, tip: val(chip, "tooltip") }));
-test.each([[1400, ["s", "main", "a", "b", "+1", "ann", "2h"], 621, [160, 160, 160, 160]], [370, ["s", "main", "+3", "ann", "2h"], 120, [27, 14]]])(
-  "at %d px a row draws its subject, the labels that fit, author and age, in that order", async (width, drawn, floor, caps) => {
+test.each([[1400, ["main", "a", "b", "+1", "s", "ann", "2h"], 621, [160, 160, 160, 160]], [370, ["s", "2h", "main", "a", "b", "+1", "ann"], 0, [160, 160, 160, 160]]])(
+  "at %d px a row draws its subject, the labels that fit, author and age, as its width has them", async (width, drawn, floor, caps) => {
     await open({ log: () => commit([ID(1), [], MANY]) });
     Object.assign(view, { width });
     const row = rows()[0], [, subject, labels] = parts(row);
     expect([words(row), val(subject, "min_w"), chips(labels).map(({ cap }) => cap)]).toEqual([drawn, floor, caps]);
-    expect(chips(labels).at(-1).tip).toBe(width === 370 ? "a\nb\nv1" : "v1");
+    expect(chips(labels).at(-1).tip).toBe("v1");
   });
 
 test("in a narrow row a long label list ends in +N, whose tooltip lists the rest written out, and the last label that fits shrinks", async () => {
   const names = ["first-long-branch-name-here-for-sure", "b\u0001", "c", "d", "e", "f"];
   await open({ log: () => commit([ID(1), [], `HEAD -> refs/heads/main, ${names.map((n) => `refs/heads/${n}`).join(", ")}`]) });
   Object.assign(view, { width: 370 });
-  expect(chips(parts(rows()[0])[2]).map(({ text }) => text)).toEqual(["main", "+6"]);
-  expect(chips(parts(rows()[0])[2]).at(-1).tip).toBe(["first-long-branch-name-here-for-sure", "b\\u0001", "c", "d", "e", "f"].join("\n"));
+  expect(chips(parts(rows()[0])[2]).map(({ text }) => text)).toEqual(["main", names[0], "+5"]);
+  expect(chips(parts(rows()[0])[2]).at(-1).tip).toBe(["b\\u0001", "c", "d", "e", "f"].join("\n"));
   Object.assign(view, { width: 600 }); // text room 442: the subject keeps 221, main takes 55 of the rest, then the long name shrinks
   const shrunk = chips(parts(rows()[0])[2]);
   expect(shrunk.map(({ text, cap }) => [text, cap])).toEqual([["main", 27], [names[0], 104], ["+5", 14]]);
 });
 
-test("at 370 px with five lanes, as in the demo, a row has room for its subject and only +N", async () => {
+test("at 370 px with five lanes, as in the demo, a row has its subject on a line of its own, and its branch under it", async () => {
   await open({ status: status(2) }, { agents: [{ address: "a1", pane: "p1", status: "working" }], panes: [{ pane: "p1", cwd: "/r/shop/src" }] });
   Object.assign(view, { width: 370 });
-  view.log.data.lanes = view.log.data.lanes.map(() => ({ at: 4, pieces: [], more: false })); // the tree is 78 px: text room 156
+  view.log.data.lanes = view.log.data.lanes.map(() => ({ at: 4, pieces: [], more: false })); // the tree is 78 px
   const [wip, top] = rows();
-  expect([words(wip), val(parts(wip)[1], "min_w"), chips(parts(wip)[2]).map(({ tip }) => tip)]).toEqual([["Uncommitted changes, 2 files", "+1", "", ""], 120, ["main"]]);
-  expect(words(top).slice(1, -2)).toEqual(["+1"]);
+  expect([words(wip), val(parts(wip)[1], "min_w"), chips(parts(wip)[2]).map(({ tip }) => tip)]).toEqual([["Uncommitted changes, 2 files", "", "main", ""], 0, ["main\nChecked out in /r/shop"]]);
+  expect([words(parts(top)[2]), val(top, "h"), list().calls[0][2]]).toEqual([["main"], 52, 52]);
 });
 
 test("a row's width is the panel's, less the file column beside it from 1,100 while a commit is picked, or the window's less the list and the details beside the log", async () => {

@@ -36,17 +36,17 @@ function hashless(draw) {
 }
 
 describe("Viewed on a PR's files", () => {
-  test("ticked in the file header: the tree shows a tick, the header counts it, and it's saved under the PR's key", async () => {
+  test("ticked in the file header: the list shows a tick, its header counts it, and it's saved under the PR's key", async () => {
     await opened();
-    expect([d7().files.map((f) => typeof f.mark), words(box()), boxOn(), ticked(), counted()]).toEqual([["string", "string"], ["Viewed"], false, [], ["0 of 2 files viewed"]]);
+    expect([d7().files.map((f) => typeof f.mark), words(box()), boxOn(), ticked(), counted()]).toEqual([["string", "string"], ["Viewed"], false, [], ["2 files, 0 viewed"]]);
     await live.press("file-viewed");
-    expect([boxOn(), ticked(), counted()]).toEqual([true, ["a.js"], ["1 of 2 files viewed"]]);
+    expect([boxOn(), ticked(), counted()]).toEqual([true, ["a.js"], ["2 files, 1 viewed"]]);
     expect(saved()).toEqual({ [KEY]: { at: Date.now(), files: { "a.js": d7().files[0].mark } } });
     await live.press("file-viewed");
-    expect([boxOn(), ticked(), counted(), saved()]).toEqual([false, [], ["0 of 2 files viewed"], {}]);
+    expect([boxOn(), ticked(), counted(), saved()]).toEqual([false, [], ["2 files, 0 viewed"], {}]);
   });
 
-  test("a drawing never hashes: not while the marks are worked out, not once they're ticked, nor narrow or under TIGHT", async () => {
+  test("a drawing never hashes: not while the marks are worked out, not once they're ticked, nor narrow", async () => {
     const BIG = ch.patch("a.js", ...Array.from({ length: 4000 }, (_, i) => `line ${i} ${"x".repeat(40)}`)) + ch.patch("b.js", "x");
     await opened({ holds: [0], gh: { "pr diff": BIG }, saved: ticks(BIG, "a.js") });
     expect(() => hashless(() => live.draw())).not.toThrow();
@@ -54,7 +54,7 @@ describe("Viewed on a PR's files", () => {
     await live.press("file-viewed");
     expect(hashless(() => [boxOn(), ticked()])).toEqual([false, []]);
     await live.press("file-viewed");
-    for (const width of [1200, 920, 700]) {
+    for (const width of [1200, 920, 700, 340]) {
       ch.view.width = width;
       await live.show();
       expect(() => hashless(() => live.draw())).not.toThrow();
@@ -71,7 +71,7 @@ describe("Viewed on a PR's files", () => {
       if (d7().files.some((f) => f.mark === undefined)) expect([box(), counted()]).toEqual([undefined, []]);
     }
     expect(turns).toBeGreaterThan(8); // about 190,000 characters, 20,000 a turn
-    expect([boxOn(), ticked(), counted()]).toEqual([true, ["a.js"], ["1 of 2 files viewed"]]);
+    expect([boxOn(), ticked(), counted()]).toEqual([true, ["a.js"], ["2 files, 1 viewed"]]);
   });
 
   test("a marking task that fails shows no box or count, and the next poll marks the files", async () => {
@@ -81,7 +81,7 @@ describe("Viewed on a PR's files", () => {
     try { await live.press("rail-1"); } finally { ch.cx.sleep = real; }
     expect([d7().files.map((f) => f.mark), box(), counted()]).toEqual([[undefined, undefined], undefined, []]);
     await live.later(5000);
-    expect([words(box()), counted()]).toEqual([["Viewed"], ["0 of 2 files viewed"]]);
+    expect([words(box()), counted()]).toEqual([["Viewed"], ["2 files, 0 viewed"]]);
   });
 
   test("a marking task that never ends (killed) blocks nothing for good: Refresh marks the files", async () => {
@@ -91,7 +91,7 @@ describe("Viewed on a PR's files", () => {
     expect([box(), counted()]).toEqual([undefined, []]);
     await live.press("pr-refresh");
     for (let i = 0; i < 100 && ch.w.sleeps.some((s) => s.ms === 0); i++) await ch.wake(0);
-    expect([words(box()), counted()]).toEqual([["Viewed"], ["0 of 2 files viewed"]]);
+    expect([words(box()), counted()]).toEqual([["Viewed"], ["2 files, 0 viewed"]]);
   });
 
   test("a push that changes a file's lines clears its tick; the other's stays, and so does one whose lines only open", async () => {
@@ -107,7 +107,7 @@ describe("Viewed on a PR's files", () => {
     ch.w.gh["api graphql"] = { data: { repository: { pullRequest: { ...ch.w.gh["api graphql"].data.repository.pullRequest, headRefOid: "new" } } } };
     ch.w.gh["pr diff"] = ch.patch("a.js", "y") + ch.patch("b.js", "x");
     await live.later(5000);
-    expect([d7().at, ticked(), counted()]).toEqual(["new", ["b.js"], ["1 of 2 files viewed"]]);
+    expect([d7().at, ticked(), counted()]).toEqual(["new", ["b.js"], ["2 files, 1 viewed"]]);
   });
 
   test("two ticks in a row while shared() is behind keep both, and show at once", async () => {
@@ -234,39 +234,36 @@ describe("Viewed on a PR's files", () => {
 
   test("saved ticks show in a new copy; the same number in another repo, or on another host, isn't ticked", async () => {
     await opened({ saved: ticks(TWO, "b.js") });
-    expect([ticked(), counted()]).toEqual([["b.js"], ["1 of 2 files viewed"]]);
+    expect([ticked(), counted()]).toEqual([["b.js"], ["2 files, 1 viewed"]]);
     for (const other of [{ nwo: "a/c" }, { host: "ghe.example.com" }, { machine: "box" }]) {
       const key = viewedKey({ machine: null, host: "github.com", nwo: "a/b", number: 7, ...other });
       await opened({ saved: { "pr-review.viewed": { [key]: ticks(TWO, "a.js", "b.js")["pr-review.viewed"][KEY] } } });
-      expect([other, ticked(), counted()]).toEqual([other, [], ["0 of 2 files viewed"]]);
+      expect([other, ticked(), counted()]).toEqual([other, [], ["2 files, 0 viewed"]]);
     }
   });
 
   test("only files that can be ticked count: a binary file and an empty new one get no box", async () => {
     const MIXED = `${ch.patch("a.js", "x")}diff --git a/e b/e\nnew file mode 100644\ndiff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n`;
     await opened({ gh: { "pr diff": MIXED } });
-    expect([d7().files.map((f) => f.mark === null), counted(), words(box())]).toEqual([[false, true, true], ["0 of 1 file viewed"], ["Viewed"]]);
+    expect([d7().files.map((f) => f.mark === null), counted(), words(box())]).toEqual([[false, true, true], ["3 files, 0 of 1 viewed"], ["Viewed"]]);
     for (const step of [1, 1]) {
       await live.press(`file-${step}`);
       expect(box()).toBeUndefined();
     }
   });
 
-  // The header's room is the panel less the 281 px list. The tally sits in the header's second line with the other
-  // counts, which keep their words while each fits beside the author: at a panel of 920 or 1080 alike. In the smallest
-  // window (640 px) with a long login, a tick and "1/2", the words in its tooltip.
-  const LONG = { ...live.pr(7, "Fix the tax"), author: { login: "samantha-reyes-okonkwo" } };
-  test.each([["a panel of 920", { width: 920 }, true], ["a panel of 1080", { width: 1080 }, true],
-    ["the smallest window, with a long login", { window: true, gh: { "pr diff": TWO, "pr list": [LONG], "pr view 7": LONG } }, false]])("in %s, the counts and the tally have words: %p", async (_name, size, inWords) => {
-    await opened({ ...size, saved: { ...ticks(TWO, "a.js"), ...(size.window && { "pr-review.wsize": [640, 800] }) } });
-    expect(live.says().includes("2 files")).toBe(inWords);
-    expect([counted(), tips().includes("1 of 2 files viewed")]).toEqual([inWords ? ["1 of 2 files viewed"] : ["1/2"], !inWords]);
+  test("the list hidden, the PR's header has the tally, and the file's header the button that brings the list back", async () => {
+    await opened({ saved: ticks(TWO, "a.js") });
+    await live.press("files-hide");
+    expect([byId(live.draw(), "files"), counted()]).toEqual([undefined, ["1 of 2 files viewed"]]);
     expect(callsOf(byId(live.draw(), "files-viewed"), "child")[0][1].calls[0]).toEqual(["svg", "mods/pr-review/check.svg"]);
+    await live.press("files-show");
+    expect(counted()).toEqual(["2 files, 1 viewed"]);
   });
 
   test("narrow, the PR's page counts them in words, and the file's box has no word", async () => {
-    await opened({ width: 700, saved: ticks(TWO, "a.js") });
-    expect(counted()).toEqual(["1 of 2 files viewed"]);
+    await opened({ width: 340, saved: ticks(TWO, "a.js") });
+    expect(counted()).toEqual(["2 files, 1 viewed"]);
     await live.press("tree-0");
     expect([box() && words(box()), boxOn()]).toEqual([[], true]);
   });
@@ -288,7 +285,7 @@ describe("no Viewed tick outside a PR's own changes", () => {
     await live.press("commit-1234567");
     expect([d7().commit, none()]).toEqual(["1234567", [undefined, [], []]]);
     await live.press("commit-all");
-    expect([boxOn(), ticked(), counted()]).toEqual([true, ["a.js"], ["1 of 2 files viewed"]]);
+    expect([boxOn(), ticked(), counted()]).toEqual([true, ["a.js"], ["2 files, 1 viewed"]]);
   });
 
   test("a commit picked while the marks are worked out: the PR's own files are marked, not the commit's", async () => {
@@ -301,7 +298,7 @@ describe("no Viewed tick outside a PR's own changes", () => {
     for (let i = 0; i < 100 && ch.w.sleeps.some((s) => s.ms === 0); i++) await ch.wake(0);
     expect(commitFiles.map((f) => f.mark)).toEqual([undefined]);
     await live.press("commit-all");
-    expect([ticked(), counted()]).toEqual([["a.js"], ["1 of 2 files viewed"]]);
+    expect([ticked(), counted()]).toEqual([["a.js"], ["2 files, 1 viewed"]]);
   });
 
   test("Changes: none", async () => {

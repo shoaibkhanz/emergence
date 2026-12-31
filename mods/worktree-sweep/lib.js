@@ -13,7 +13,7 @@ const lost = (key, only, branches) => branches[key] === null && only[key] > 0;
 const unsure = (key, only, branches) => !Number.isInteger(only[key]) || only[key] < 0 || branches[key] === undefined;
 // Whether the checks find a worktree at risk. The one rule for the plan, the buttons, the question and its colour.
 // Commits that its own branch keeps don't count. One that isn't at risk can still lose work, such as ignored files.
-const atRisk = (key, counts, only, branches) => changed(counts, key) || unsure(key, only, branches) || lost(key, only, branches);
+export const atRisk = (key, counts, only, branches) => changed(counts, key) || unsure(key, only, branches) || lost(key, only, branches);
 
 // The selected button after a key, of `n` in a row: ←/→ move and stop at the ends, Tab wraps (as confirm-safe).
 export function step(sel, key, n) {
@@ -102,3 +102,31 @@ export function choices(n, r) {
   return { list, sel: r ? 1 : 0 };
 }
 
+
+// `du -sk`'s exec result -> KB, or null (it failed, or some of it couldn't be read: the total would be short).
+export const duKb = (r) => (r?.code === 0 && /^\d+\t/.test(r.stdout) ? Number(r.stdout.split("\t")[0]) : null);
+// As Finder counts: decimal units of the 1024-byte blocks du reports.
+export function sizeText(kb) {
+  const mb = (kb * 1024) / 1e6;
+  return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : mb < 1 ? "under 1 MB" : `${Math.round(mb)} MB`;
+}
+
+// The rows' groups, [heading, indexes into items], in the order drawn: what can't lose work, then what could. One list
+// with no heading until every check has ended, so rows don't move under the pointer one by one.
+export function groups(items, counts, only, branches) {
+  const all = items.map((_it, i) => i);
+  if (!items.every((it) => it.key in counts && it.key in only)) return [[null, all]];
+  const risk = (i) => atRisk(items[i].key, counts, only, branches);
+  return [["No work would be lost", all.filter((i) => !risk(i))], ["Has work that is only here", all.filter(risk)]].filter(([, list]) => list.length);
+}
+
+// The next item to measure: from the first one on screen (`first`, a place in `order`) down, then those above it.
+// `sizes`: key -> KB, or null (being measured, or couldn't be); missing: not yet. null: none left.
+export function nextToMeasure(items, order, first, sizes) {
+  const from = Math.max(0, Math.min(first, order.length - 1));
+  return [...order.slice(from), ...order.slice(0, from)].map((i) => items[i]).find((it) => !(it.key in sizes)) ?? null;
+}
+
+// " , free 843 MB" for a button that removes `list`, only once every one of them is measured.
+export const freed = (list, sizes) => (list.length && list.every((it) => Number.isFinite(sizes[it.key]))
+  ? `, free ${sizeText(list.reduce((sum, it) => sum + sizes[it.key], 0))}` : "");

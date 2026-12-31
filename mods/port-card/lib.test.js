@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { agePrecise, portList, formatMem, parseStat, parseLsof, holds, shortArgs, canStop, statOutcome, heldOutcome } from "./lib.js";
+import { agePrecise, portList, formatMem, parseStat, parseLsof, holds, shortArgs, canStop, statOutcome, heldOutcome, boundHost, defaultInterface, ipv4 } from "./lib.js";
 
 test("formatMem: KB to MB or GB", () => {
   expect(formatMem(18848)).toBe("18 MB");
@@ -62,4 +62,10 @@ test("portList: up to three ports by name, then a count, so the Stop question st
   expect(portList([18791, 18792])).toBe(":18791 and :18792");
   expect(portList([3000, 3001, 3002])).toBe(":3000, :3001 and :3002");
   expect(portList([3000, 3001, 3002, 3003, 3004])).toBe(":3000, :3001 and 3 more");
+});
+
+test("the network address: the one it's bound to, else the Mac's own; none for a server only this Mac reaches", () => {
+  expect([boundHost(["127.0.0.1", "[::1]"]), boundHost(["*"]), boundHost(["127.0.0.1", "0.0.0.0"]), boundHost(["192.168.1.9"])]).toEqual([null, "", "", "192.168.1.9"]);
+  expect([defaultInterface("   route to: default\n  interface: en0\n"), defaultInterface("")]).toEqual(["en0", null]);
+  expect([ipv4("192.168.1.104\n"), ipv4("no\n"), ipv4("")]).toEqual(["192.168.1.104", null, null]);
 });

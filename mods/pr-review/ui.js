@@ -7,7 +7,7 @@ export const icon = (name) => svg(`mods/pr-review/${name}.svg`);
 export const URGENT = { blocked: "Needs you", working: "Working", done: "Finished" }; // agents' states, the most urgent first
 // An agent's state, as the sidebar marks it.
 export const mark = (t, state) => (state === "blocked" ? div().size(7).rounded(4).flex_none().bg(t.blocked)
-  : svg(`mods/workspace-chrome/${state === "working" ? "spinner" : "check"}.svg`).size(12).flex_none().text_color(t[state]));
+  : svg(state === "working" ? "mods/pr-review/spinner.svg" : "mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t[state]));
 export const tint = (c, a) => c.slice(0, 7) + a;
 export const H = { file: 40, row: 20, hunk: 28, note: 36, thread: 132, resolved: 44 };
 export const GUTTER = 104; // two line-number columns + sign: cards and notes line up with the code
@@ -18,8 +18,8 @@ export const field = (_e, cx) => cx.stop_propagation(); // a text box's own pres
 export const holds = (it, ri) => (it.k === "row" && it.ri === ri) || (it.k === "pair" && (it.l === ri || it.r === ri)); // a laid-out line showing row ri
 export const STATES = [["open", "Open"], ["closed", "Closed"], ["all", "All"]];
 export const BLOCK = "prs"; // this mod's block id in the layout's panel-body stack
-export const NARROW = 760; // panel width below which it drills down: list → PR → diff
-export const TIGHT = 640; // the PR header's room (the panel less its list) below which its full header stops fitting
+export const LIST_ROOM = 760; // width from which a list has its own column; under it, the panel's PR list and a PR take turns
+export const NARROW = 380; // panel width below which even a file and its list take turns: list → PR → diff
 export const PICKER_ROWS = 200; // the most rows a picker draws: a clone's 100,000 branches took 2 s to draw
 export const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); // 1284 → "1,284"
 

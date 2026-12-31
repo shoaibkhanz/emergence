@@ -89,8 +89,8 @@ export const tabsOf = (open, saved) => open.map((slot) => ({ slot, label: saved[
 export const withoutTab = (tabs, slot) => Object.fromEntries(Object.entries(tabs).filter(([s]) => s !== slot));
 
 // A side chat starts empty (the agent's history isn't replayed), so its slot's first line and the Side view's banner
-// say it has that conversation as background and that nothing typed here reaches the agent.
+// say it has that conversation as background and that nothing typed here reaches the agent (the view says it of a
+// chat that kept no agent name).
 export const INTRO = "  Side chat · it has this agent's conversation as background, so carry on here. Nothing you type here reaches the agent.";
-// Claude clears the slot's intro line on its first draw, so the banner is the line that stays: short, key words first
-// (which agent is in the tab's label and the sidebar's row; a long branch here would cut "nothing here reaches it").
+// Claude clears the slot's intro line on its first draw, so the Side view's line is the one that stays.
 export const BANNER = "Has the agent's conversation · nothing here reaches it";

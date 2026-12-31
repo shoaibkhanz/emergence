@@ -151,9 +151,9 @@ test("lanes: the time and the pieces grow with the rows, not with the lanes that
     c("first", "x"), ...many(half, (i) => c(`b${i}`, "root")), c("x"),
     ...many(half, (i) => c(`m${i}`, `gone${i}`, `also${i}`)), c("root"),
   ];
-  const started = performance.now();
+  const started = process.cpuUsage(); // its own processor time: a busy machine doesn't add to it
   const [small, large] = [lanes(busy(15000), null), lanes(busy(30000), null)];
-  expect(performance.now() - started).toBeLessThan(1000);
+  expect(process.cpuUsage(started).user / 1000).toBeLessThan(1000);
   expect(pieceCount(large) / pieceCount(small)).toBeCloseTo(2, 1);
   expect(Math.max(widest(small), widest(large))).toBeLessThanOrEqual(3 * 8);
 });

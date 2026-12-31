@@ -15,6 +15,7 @@ import { tried } from "./tried.js";
 const PANELS = [
   ["files", "Files", "mods/files/file.svg", 368],
   ["graph", "Agents", "mods/tabs-plus/graph.svg", 620],
+  ["tickets", "Tickets", "mods/tickets/ticket.svg", 860], // mods/tickets: what you asked for, from Spec to Merge
   ["excalidraw", "Excalidraw", "mods/tabs-plus/excalidraw.svg", 760], // mods/excalidraw: a whiteboard agents draw on too (skills/herdr-excalidraw)
   ["prs", "Git", "mods/tabs-plus/git-graph.svg", 860], // mods/pr-review: tabs for Changes, Git log and Pull requests
   ["skills", "Library", "mods/tabs-plus/skills.svg", 440],
@@ -22,8 +23,10 @@ const PANELS = [
   ["side", "Side", "mods/tabs-plus/side.svg", 620], // side chats (mods/side): a tab per copy of an agent's conversation
 ];
 const OURS = PANELS.slice(1).map(([id]) => id);
+const NAMES_MIN = 1080; // Panel names holds from this window width; under it only the open panel is named
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (wide)
-const GROUPS = [["files", "prs"], ["graph", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
+const offered = (id) => id !== "tickets" || shared("tickets.enabled") === true; // off until it's switched on in Emergence settings
+const GROUPS = [["files", "prs"], ["graph", "tickets", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -262,12 +265,12 @@ export default class Tabs extends View {
   welcome() {
     if (!window() || shared("welcome.shown")) return;
     setShared("welcome.shown", true);
-    openOverlay({ mod: "emergence-welcome", kind: "window", key: "emergence-welcome", width: 880, height: 0.85, props: { auto: true } });
+    openOverlay({ mod: "emergence-welcome", kind: "window", key: "emergence-welcome", width: 700, height: 0.85, props: { auto: true } });
   }
 
   toggle(id, key = false, tab = "prs") {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
-    if (!panel || !body?.children?.some(c => c.id === id)) return;
+    if (!panel || !body?.children?.some(c => c.id === id) || !offered(id)) return;
     this.remember(panel, body);
     const want = key && id === "prs" ? tab : null;
     const act = gitKey({ showing: !panel.hidden && body.active === id, tab: shared("git.last") ?? "prs", want });
@@ -387,7 +390,7 @@ export default class Tabs extends View {
     const item = (c, i) => {
       const program = panes().find(p => p.tab === c.id && p.program?.agent)?.program ?? panes().find(p => p.tab === c.id)?.program;
       const name = /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
-      return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(8).items_center().flex_none().text_size(13)
+      return h_flex().id(`tab-${c.id}`).h(30).px(10).gap(7).rounded(8).items_center().flex_none().text_size(13)
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
         .bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
@@ -401,7 +404,7 @@ export default class Tabs extends View {
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working)))
+        .when(c.status === "working", el => el.child(svg("mods/pr-review/spinner.svg").size(12).flex_none().text_color(t.working)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active, el => el.child(h_flex().id(`close-${c.id}`).size(18).flex_none().items_center().justify_center().rounded(4).tooltip("Close tab").role("button").accessibility_label(`Close ${name}`).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
@@ -422,8 +425,9 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const blocks = new Set((body?.children ?? []).map(c => c.id));
-    const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id));
+    const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id) && offered(id));
     this.syncPanel(space, panel, body, enabled);
+    if (panel && !panel.hidden && !offered(body?.active)) run("layout.hide", { id: "panel" }); // switched off while it was open
     // A panel wider than the window can hold (the layout's saved state, another window's width) comes back in.
     // Not PRs at full size: wide() hides the sidebar as it resizes, and the old sidebar width would undo it.
     const wide = body?.active === "prs" && this.wideFrom;
@@ -431,12 +435,15 @@ export default class Tabs extends View {
     const bound = keys();
     const panelButton = ([id, label, icon]) => {
       const on = panel && !panel.hidden && body?.active === id, key = bound.find((b) => b.action === `tabs-plus.${id}`)?.keys;
-      // Only the open panel says its name (all do with Emergence settings' Panel names); every tooltip does.
-      const named = on || shared("tabs.names") === true;
-      return h_flex().id(`panel-${id}`).h(28).px(named ? 10 : 7).gap(6).flex_none().items_center().rounded(8)
+      const waits = id === "tickets" ? shared("tickets.yours") ?? 0 : 0; // how many things on tickets wait for you
+      // Only the open panel says its name (all do with Emergence settings' Panel names, in a wide window); every
+      // tooltip does. Names go before a button would: the tabs shrink, the buttons never.
+      const named = on || (shared("tabs.names") === true && windowSize().width >= NAMES_MIN);
+      return h_flex().id(`panel-${id}`).h(30).px(named ? 10 : 7).gap(7).flex_none().items_center().rounded(8)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => this.toggle(id)).tooltip(key ? `${label} (${glyphs(key)})` : label).child(svg(icon).size(15)).when(named, el => el.child(label));
+        .on_click(() => this.toggle(id)).tooltip(key ? `${label} (${glyphs(key)})` : label).child(svg(icon).size(16)).when(named, el => el.child(label))
+        .when(waits > 0, el => el.child(div().text_size(11).text_color(t.blocked).child(String(waits))));
     };
     // Hidden only: a button to show the sidebar, and who needs you (the Inbox is hidden with it).
     const needs = needsLabel(needYou(agents(), terminals())), railKey = bound.find((b) => b.action === "tabs-plus.rail")?.keys;
@@ -459,8 +466,8 @@ export default class Tabs extends View {
       .children(GROUPS.map((ids) => ids.filter((id) => enabled.includes(id))).filter((ids) => ids.length)
         .map((ids) => h_flex().pl(10).gap(2).flex_none().items_center().children(ids.map((id) => panelButton(PANELS.find((p) => p[0] === id))))))
       .child(div().w(8).flex_none())
-      .child(button("emergence-keys", svg("mods/tabs-plus/keyboard.svg").size(14), () => run("mod.open", { name: "emergence-keys" })).tooltip("Emergence keys (⌘⇧/)"))
-      .child(button("emergence-settings", svg("mods/tabs-plus/settings.svg").size(14), () => run("mod.open", { name: "emergence-settings" })).tooltip("Emergence settings (⌘⌥,)"))
+      .child(button("emergence-keys", svg("mods/tabs-plus/keyboard.svg").size(16), () => run("mod.open", { name: "emergence-keys" })).size(30).tooltip("Emergence keys (⌘⇧/)"))
+      .child(button("emergence-settings", svg("mods/tabs-plus/settings.svg").size(16), () => run("mod.open", { name: "emergence-settings" })).size(30).tooltip("Emergence settings (⌘⌥,)"))
       .when(Boolean(this.update), (el) => {
         const u = this.update, ink = u.error ? t.blocked : t.accent;
         return el.child(h_flex().id("emergence-update").h(26).px(8).gap(6).flex_none().items_center().rounded(6).text_size(12).text_color(ink)

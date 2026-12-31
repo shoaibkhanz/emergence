@@ -6,8 +6,9 @@
 // new files' clean filter included, which a plain `git status` doesn't run, and download what's missing from a partial
 // clone, or from a submodule that is one.
 import { exec, focused, watchFolder, window as herdrWindow } from "herdr";
-import { READ, parseWorktrees } from "./git-read.js";
+import { READ, parseStatus, parseWorktrees } from "./git-read.js";
 import { parseChanges, complete, tooMany, longNames, diffOf, drawnDiff, firstLine, firstWith } from "./changes-lib.js";
+import { fileOrder } from "./file-list.js";
 import { AT_ONCE, FRAME_MS, LOST } from "./log-live.js";
 import { writtenOut } from "./ui.js";
 import { folderName } from "./log-lib.js";
@@ -17,6 +18,10 @@ const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files
 const WORKTREES = ["worktree", "list", "--porcelain"];
 const LIMIT_MS = 10000, LOST_MS = LIMIT_MS + 5000, EVERY_MS = 10000, SOON_MS = 150;
 const MAX_TREES = 1000; // worktrees kept: each draw asks which agents are in each
+// The other worktrees' changed files, only counted: when Changes shows, its picker opens or on Refresh, then after the
+// longer of a minute and 19 times what it took. shortcut: the first 60 worktrees, the rest say nothing; more if someone has more.
+const COUNT = ["status", "--porcelain=v2", "-z", "--untracked-files=all"];
+const COUNT_MS = 60000, SHARE = 19, MOST_COUNTED = 60;
 
 // ---- reading ----
 
@@ -50,8 +55,8 @@ async function topOf(current, { dir, machine }) {
 const keyOf = (machine, path) => JSON.stringify([machine ?? null, path]);
 const blank = (letter) => ({ status: { A: "added", D: "deleted" }[letter] ?? "modified", rows: [], binary: false, additions: 0, deletions: 0,
   colsAt: null, text: null, say: null, error: null });
-// A listed file: `file` is its path exactly, `path` is that as it's shown.
-const listedFile = ({ path, letter, untracked }) => ({ file: path, path: writtenOut(path), letter, untracked, ...blank(letter) });
+// A listed file: `file` is its path exactly, `path` is that as it's shown. (A repo inside this one is listed as "folder/".)
+const listedFile = ({ path, letter, untracked }) => ({ file: path, path: writtenOut(path.replace(/\/$/, "")), letter, untracked, ...blank(letter) });
 
 // One kind of read, one at a time (inLane). again: another waits. token: the one that's running, since `since`.
 export const newLane = () => ({ busy: false, again: false, token: null, since: 0 });
@@ -64,7 +69,8 @@ const worktreeState = ({ root, machine }) => ({
   diffs: new Map([[ENTRY, { files: [], order: [], fi: -1 }]]),
   read: false, error: null, oid: null, branch: null, limited: false, worktrees: [], treesTotal: 0, mainTree: null, treesError: null,
   showing: null, // { file }: the pick whose diff is kept; each pick is its own
-  lanes: { list: newLane(), file: newLane() },
+  counts: new Map(), countDue: 0, // the other worktrees' changed files by path, and when they're counted again
+  lanes: { list: newLane(), file: newLane(), counts: newLane() },
 });
 
 // The picked file, if it's drawn: in a narrow view, the list hides it.
@@ -78,8 +84,8 @@ function relist(s, { oid, branch, limited, files }) {
   if (was && files[fi]?.path !== was.file) s.scroll[ENTRY] = 0;
   if (!files.length) s.level = "list";
   Object.assign(s, { oid, branch, limited, read: true });
-  Object.assign(d, { fi, order: files.map((_, i) => i),
-    files: files.map((f) => (f.path === was?.file ? { ...was, letter: f.letter, untracked: f.untracked } : listedFile(f))) });
+  const listed = files.map((f) => (f.path === was?.file ? { ...was, letter: f.letter, untracked: f.untracked } : listedFile(f)));
+  Object.assign(d, { fi, files: listed, order: fileOrder(listed) });
 }
 
 // A file's answer. An error keeps what it showed, and the same answer changes nothing, so find keeps its place.
@@ -95,6 +101,7 @@ export const changesReads = {
   // Reads it again, for Refresh and Try again: the pane's folder too.
   refreshChanges(cx) {
     this.changesPane.folder = null;
+    if (this.changesPane.cur) this.changesPane.cur.countDue = 0;
     this.syncChanges(cx);
     this.readChanges("list", cx);
   },
@@ -290,6 +297,7 @@ export const changesReads = {
     for (const owner of [c, ...c.states.values()]) for (const [kind, lane] of Object.entries(owner.lanes)) {
       if (!lane.busy || Math.abs(Date.now() - lane.since) <= LOST_MS) continue;
       this.showError(owner, kind, LOST, cx);
+      if (kind === "counts") owner.countDue = Date.now() + COUNT_MS;
       this.freeLane(owner, kind, cx);
     }
   },
@@ -301,15 +309,15 @@ export const changesReads = {
     else if (kind === "folder") {
       Object.assign(c, { home: { ...(c.homeOf === c.asked ? c.home : null), error }, homeOf: c.asked });
       this.setWorktree(cx);
-    } else if (owner.showing) putDiff(owner.diffs.get(ENTRY), owner.showing.file, { error });
+    } else if (kind === "file" && owner.showing) putDiff(owner.diffs.get(ENTRY), owner.showing.file, { error });
   },
 
-  // Reads the "list" or the picked "file". Before the visit is ready, nothing: it reads them once it is.
+  // Reads the "list", the picked "file" or the other worktrees' "counts". Before the visit is ready, nothing: it reads them once it is.
   readChanges(kind, cx) {
     const { visit } = this.changesPane;
     if (!visit?.ready) return;
     if (kind === "list") visit.due = Date.now() + EVERY_MS;
-    const read = (current, cx) => (kind === "list" ? this.readList(visit.s, current, cx) : this.readPicked(visit.s, current, cx));
+    const read = (current, cx) => this[{ list: "readList", file: "readPicked", counts: "readCounts" }[kind]](visit.s, current, cx);
     this.inLane(visit.s, kind, () => this.staysOn(visit), read, cx);
   },
 
@@ -323,12 +331,32 @@ export const changesReads = {
       const found = parseWorktrees(trees.stdout), kept = found.filter((w) => !w.bare && !w.prunable);
       Object.assign(s, { mainTree: found[0]?.path ?? null, worktrees: firstWith(kept, s.id.repo, MAX_TREES), treesTotal: kept.length });
     }
+    if (!treesError && Date.now() >= s.countDue) this.readChanges("counts", cx);
     if (error) return;
     const list = parseChanges(status.stdout);
     if (longNames(list.files)) return void (s.error = "These files' names are too long to show here.");
     relist(s, list);
     if (!picked(this.changesPane, s)) this.dropFind();
     if (!this.showPicked(cx) && s.showing) this.readChanges("file", cx);
+  },
+
+  // Four at a time. One that can't be read, or whole, has no count.
+  async readCounts(s, current, cx) {
+    const began = Date.now(), others = s.worktrees.filter((w) => w.path !== s.id.repo).slice(0, MOST_COUNTED), counts = new Map();
+    s.countDue = Infinity;
+    try {
+      for (let i = 0; i < others.length; i += AT_ONCE) {
+        const some = others.slice(i, i + AT_ONCE), got = await Promise.all(some.map((w) => ask(current, { ...s.id, repo: w.path }, COUNT)));
+        if (!current()) return;
+        s.lanes.counts.since = Date.now(); // each four commands have their own time
+        got.forEach((r, j) => {
+          if (r.error || !complete(r.stdout, { nul: true }) || tooMany(r.stdout)) return;
+          const { changed, fresh, conflicts } = parseStatus(r.stdout);
+          counts.set(some[j].path, changed + fresh + conflicts);
+        });
+      }
+      s.counts = counts;
+    } finally { s.countDue = Date.now() + Math.max(COUNT_MS, SHARE * (Date.now() - began)); }
   },
 
   // A file is read once it's picked and drawn. When another one is, its diff is forgotten, so it's never shown out of

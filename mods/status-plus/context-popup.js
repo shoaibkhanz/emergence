@@ -1,68 +1,70 @@
-// The context popup: the status bar's meter as a compact grid of dots (4 rows, the line where it compacts),
-// a legend that gives the numbers, then which setting put the point there. The bar (bar.js) opens this mod with its
-// last answer from context.py (props { popup: "context", answer }); it reads and writes nothing itself. Esc closes it
-// and gives the keyboard back (dialog.js).
+// The context card: tokens left before it compacts, about how many more turns, what fills it now (estimated from the
+// session's log), the largest single things, and where it compacts and which setting says so. The bar (bar.js) opens
+// this mod with its last answer from context.py (props { popup: "context", answer, request, live }): that draws at
+// once, and cards.py's read of the log adds what fills it. Esc closes it and gives the keyboard back (dialog.js).
 
 import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { props, theme } from "herdr";
-import { holdKeyboard, DIALOG } from "./dialog.js";
-import { ctxDetail, ctxLegend, ctxGrid, CTX_GRID } from "./lib.js";
+import { Card, heading, line, amount, facts } from "./card.js";
+import { ctxDetail, ctxLegend } from "./lib.js";
+import { ctxMeter, kTok } from "./ctx-meter.js";
+import { ctxBar } from "./ctx-bar.js"; // shared/ctx-bar.js
 import { levelInk } from "./bar.js";
-import { ctxDots } from "./ctx-dots.js";
 import { infoDot } from "./info-dot.js"; // shared/info-dot.js
 import { contextInfo } from "./metric-info.js";
 
-export class ContextPopup {
+const PARTS = { output: "Command output", files: "Files it read", subs: "Sub-agents' answers", talk: "You and the agent", other: "Other tool results", rest: "Instructions and tools" };
+const times = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
+const ago = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+
+export class ContextPopup extends Card {
   constructor(cx) {
-    this.handle = cx.focus_handle();
-    this.dialog = holdKeyboard(cx, () => this.handle.focus());
-    const a = this.answer = props()?.answer;
+    super("context", cx);
     this.info = false; // the ⓘ card, open (i)
-    this.detail = a ? ctxDetail(a) : null;
-    this.legend = a ? ctxLegend(a) : [];
-    this.grid = a ? ctxGrid(a) : null;
   }
 
-  async close() { this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook
+  // The log's read is the newer of the two, once it's in.
+  answer() { return this.read?.ctx && !this.read.ctx.error ? this.read.ctx : props()?.answer ?? null; }
 
   key(e, cx) {
-    if (e.key === "i" && this.detail) { this.info = !this.info; cx.notify(); }
-    else if (e.key === "escape" && this.info) { this.info = false; cx.notify(); }
-    else if (e.key === "escape") this.dialog.dismiss();
-    else return;
-    cx.stop_propagation();
+    if (e.key === "i" && this.answer()) { this.info = !this.info; cx.notify(); cx.stop_propagation(); }
+    else if (e.key === "escape" && this.info) { this.info = false; cx.notify(); cx.stop_propagation(); }
+    else super.key(e, cx);
   }
 
-  // One legend row: a swatch in its part's fill (as the grid draws it), the label, the value at the right.
-  row(t, ink, [kind, label, value]) {
-    const fill = { used: ink, left: t.input, past: t.input }[kind];
-    return h_flex().gap(10).items_center()
-      .child(div().size(8).flex_none().rounded(4).bg(fill).when(kind === "past", (el) => el.opacity(0.6)))
-      .child(div().text_color(t.muted).child(label)).child(div().flex_1())
-      .child(div().text_color(kind === "used" ? ink : t.foreground).child(value));
-  }
-
-  body(t, d) {
-    const ink = levelInk(t)[d.level];
+  body(t, a, d) {
+    const about = a.estimate ? "~" : "", left = a.point ? Math.max(0, a.point - a.used) : null, ink = levelInk(t)[d.level];
+    const got = this.read?.context, most = Math.max(1, ...(got?.fill ?? []).map(([, n]) => n));
+    const headline = h_flex().flex_none().gap(8).items_baseline()
+      .child(div().text_size(17).font_semibold().text_color(d.level === "ok" ? t.foreground : ink).child(left == null ? kTok(a.used) : `${about}${kTok(left)}`))
+      .child(div().text_size(13).text_color(t.muted).child(left == null ? "tokens used" : `tokens left before ${d.title} compacts`));
     return [
-      ...(this.grid ? [ctxDots(t, { ...this.grid, level: d.level }, CTX_GRID.cols, CTX_GRID)] : []),
-      v_flex().flex_none().gap(8).children(this.legend.map((l) => this.row(t, ink, l))),
-      v_flex().flex_none().gap(4).pt(14).border_t_1().border_color(t.border)
-        .child(div().text_size(11).text_color(t.dim).child("Set by")).child(div().text_color(t.muted).child(d.setBy)),
+      headline,
+      ...(props()?.live && got?.turns != null ? [line(t, `About ${got.turns} more turn${got.turns === 1 ? "" : "s"}, going by its last few.`)] : []),
+      div().flex_none().mt(10).child(ctxBar(t, ctxMeter(a, d.title), d.level === "ok" ? t.foreground : ink, { h: 12 })),
+      ...(!this.read ? [div().pt(16).text_size(12).text_color(t.dim).child(props()?.request ? "Reading its log…" : "")] : []),
+      ...(this.read?.error ? [div().pt(16).text_size(12).text_color(t.dim).child(this.read.error)] : []),
+      ...(got?.fill.length ? [heading(t, "What fills it now, estimated"),
+        ...got.fill.map(([kind, n]) => amount(t, PARTS[kind] ?? kind, n / most, kTok(n)))] : []),
+      ...(got?.big.length ? [heading(t, "The largest single things"), ...got.big.map((b) => h_flex().flex_none().py(4).gap(12).items_center().text_size(12)
+        .child(div().flex_1().min_w(0).truncate().font_family("Geist Mono").text_color(t.foreground).child(b.what))
+        .child(div().flex_none().text_color(t.muted).child(`${b.how} ${times(b.n)}`))
+        .child(div().w(52).flex_none().text_right().text_color(t.foreground).child(kTok(b.tokens))))] : []),
+      facts(t, [
+        ...ctxLegend(a),
+        got && (got.compactedAt ? ["Compacted", ago(got.compactedAt)] : !this.read.partial && ["Compacted", "Not yet"]),
+        ["Set by", d.setBy],
+      ]),
+      ...(this.read?.partial ? [line(t, "Only the newest part of a long log was read.", t.dim)] : []),
     ];
   }
 
   render() {
-    const t = theme(), d = this.detail;
-    return v_flex().id("context-card").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .size_full().p(DIALOG.pad).gap(DIALOG.gap).rounded(DIALOG.radius).bg(t.popover).text_size(12)
-      .child(h_flex().h(DIALOG.title).flex_none().gap(10).items_center()
-        .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Context"))
-        .when(Boolean(d), (el) => el.child(infoDot(t, { mod: "status-plus", id: "context", info: contextInfo(this.answer), open: this.info,
-          onOpen: (open, cx) => { this.info = open; cx.notify(); } })))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(d ? `${d.title}, ${d.model}` : ""))
-        .child(this.dialog.escChip(t)))
-      .children(d ? this.body(t, d) : [div().text_color(t.dim).child("Nothing read for this pane")]);
+    const t = theme(), a = this.answer(), d = a ? ctxDetail(a) : null;
+    const extra = d && infoDot(t, { mod: "status-plus", id: "context", info: contextInfo(a), open: this.info,
+      onOpen: (open, cx) => { this.info = open; cx.notify(); } });
+    return this.frame(t, "context-card", { title: div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child("Context"), about: d ? `${d.title}, ${d.model}` : "", extra },
+      d ? this.body(t, a, d) : [div().text_color(t.dim).child("Nothing read for this pane")]);
   }
 }

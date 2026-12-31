@@ -14,7 +14,8 @@ import { PREFIXES, SAFE_DIFF, SAFE_LINES, complete } from "./changes-lib.js";
 import { diffPane } from "./diff-view.js";
 import { findForge } from "./find-forge.js";
 import { parseStatus } from "./git-read.js";
-import { fileTree, parseDiff } from "./lib.js";
+import { ago, parseDiff } from "./lib.js";
+import { LIST, fileOrder, listShown } from "./file-list.js";
 import { shown, writtenOut } from "./log-draw.js";
 import { FULL_ID } from "./log-lib.js";
 import { AT_ONCE, FRAME_MS, LIMIT_MS, LOST, LOST_MS, remember } from "./log-live.js";
@@ -60,7 +61,7 @@ export async function views(git, { oid, parents }) {
   checked(oid);
   parents.forEach(checked);
   if (!parents.length) return [{ id: "parent", name: "Changes", args: showArgs(["--root"], oid) }];
-  const own = parents.map((parent, i) => ({ id: "parent", name: parents.length === 1 ? "Changes" : `Parent ${i + 1} · ${parent.slice(0, 7)}`, args: diffArgs(parent, oid) }));
+  const own = parents.map((parent, i) => ({ id: "parent", name: parents.length === 1 ? "Changes" : `Parent ${i + 1}, ${parent.slice(0, 7)}`, args: diffArgs(parent, oid) }));
   const top = parents.length === 2 ? await conflicts(asStored(git), oid).catch(() => null) : null;
   return top ? [top, ...own] : own;
 }
@@ -97,6 +98,7 @@ export async function loadView(given, { id, args, text }) {
 
 const ASK_AGAIN_MS = 60000; // before blame.py is asked again
 const KEEP = 20; // views kept, and commits' details: the oldest loaded goes first
+const LIST_TOP = 132; // the files over a commit's file: the pane under the log is short
 const SHOWN = 20000; // characters of a message that are drawn
 const keyOf = (...parts) => JSON.stringify(parts);
 const SESSIONS = { claude: "a Claude Code", codex: "a Codex", omp: "an omp", opencode: "an OpenCode", pi: "a pi" }; // blame.py's "h"
@@ -104,9 +106,9 @@ const SESSIONS = { claude: "a Claude Code", codex: "a Codex", omp: "an omp", ope
 // The fields diff-view.js reads (as Changes' worktree state has them): one view's files, and its picked file and scroll.
 // A click on a line selects nothing here: it calls clicked().
 function diffState(id, files, clicked) {
-  const order = fileTree(files).filter((r) => !r.dir).map((r) => r.fi);
+  const order = fileOrder(files);
   return { id, info: {}, entry: "log", level: "diff", scroll: {}, get sel() { return null; }, set sel(_lines) { clicked(); },
-    diffs: new Map([["log", { files, order, fi: order[0] ?? 0, view: "diff", commit: true }]]) };
+    diffs: new Map([["log", { files, order, fi: order[0] ?? 0, commit: true }]]) };
 }
 // A view as it's kept: { s, note } or { say }.
 async function shownView(git, at, view, clicked) {
@@ -302,8 +304,8 @@ export const detailView = {
   },
 
   // Its message, ID and branches, and what can be done with it. Copy and Open call Herdr only when they're pressed.
-  // Over the changes it's one line (subject, ID, buttons) until the chevron or the subject opens the rest, for every
-  // repo (shared MESSAGE); beside the log ("head") it has its own column and is always open.
+  // Over the changes it's the subject, then its author, age, ID and buttons, until the chevron or the subject opens the
+  // rest, for every repo (shared MESSAGE); beside the log ("head") it has its own column and is always open.
   detailHead(t, { repo, row }, info, part) {
     const [subject, ...rest] = info.message.slice(0, SHOWN).split("\n"), body = rest.join("\n").trim();
     const forge = this.logDetails.forges.get(repo), url = forge?.api?.commitUrl(forge.info, row.oid) ?? null;
@@ -315,16 +317,20 @@ export const detailView = {
     const made = this.logDetails.sessions.get(keyOf(repo, row.oid)) ?? {}, [, month, day, year] = String(new Date(made.start)).split(" ");
     const session = SESSIONS[made.h] ? `Committed in ${SESSIONS[made.h]} session, started ${Number(day)} ${month} ${year}`
       : made.unread ? "Usage hasn't read the latest sessions yet, so this commit's isn't known" : null;
+    const when = Number.isFinite(Date.parse(row.at)) ? ago(row.at) : null;
     const fold = part !== "head", open = !fold || shared(MESSAGE) === true, flip = (cx) => { setShared(MESSAGE, !open); cx.notify(); };
     return v_flex().flex_none().px(16).py(10).gap(6).border_b(1).border_color(t.border)
-      .child(h_flex().flex_none().gap(8).items_center()
-        .child(div().id("log-subject").flex_1().min_w(0).truncate().font_medium().when(fold, (el) => el.cursor_pointer().on_click((_e, cx) => flip(cx)))
+      .child(h_flex().flex_none().gap(8).items_start()
+        .child(div().id("log-subject").flex_1().min_w(0).max_h(44).overflow_hidden().text_size(15).line_height("22px").font_semibold().tooltip(shown(subject)).when(fold, (el) => el.cursor_pointer().on_click((_e, cx) => flip(cx)))
           .child(shown(subject) || "No message"))
-        .child(div().flex_none().text_size(12).text_color(t.dim).child(row.oid.slice(0, 7)))
+        .when(fold, (el) => el.child(this.iconBtn("log-more", open ? "chevron-up" : "chevron-down", open ? "Hide the message" : "Show the message", flip))))
+      .child(h_flex().id("log-line").flex_none().gap(8).items_center().text_size(12).text_color(t.muted)
+        .when(!open, (el) => el.child(div().min_w(0).truncate().child(shown(row.author)))) // open, "log-by" says who
+        .when(Boolean(when), (el) => el.child(div().flex_none().child(when === "now" ? when : `${when} ago`)))
+        .child(div().flex_1().child(row.oid.slice(0, 7)))
         .child(this.iconBtn("log-copy", "copy", "Copy the commit's ID", (cx) => cx.write_to_clipboard(row.oid)))
         .when(Boolean(url), (el) => el.child(this.iconBtn("log-open", "external-link", "Open on the web", (cx) => cx.open_url(url))))
-        .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx)))
-        .when(fold, (el) => el.child(this.iconBtn("log-more", open ? "chevron-up" : "chevron-down", open ? "Hide the message" : "Show the message", flip))))
+        .child(this.iconBtn("log-compare", "git-compare", "Compare with the working tree", (cx) => this.detailCompare(row.oid, cx))))
       .when(open && Boolean(body), (el) => el.child(v_flex().id("log-message").max_h(160).overflow_y_scrollbar().text_size(12).text_color(t.muted)
         .children(body.split("\n").map((line) => div().min_h(16).child(writtenOut(line))))))
       .when(open, (el) => el.child(div().id("log-by").flex_none().min_w(0).truncate().text_size(12).text_color(t.dim).child(by)))
@@ -356,11 +362,12 @@ export const detailView = {
     if (got.error) return this.quiet(t, shown(got.error), this.button(t, "log-view-retry", "Try again", (cx) => this.detailAgain(this.logDetails.views, view.key, cx)));
     if (got.say) return this.quiet(t, got.say);
     const { s } = got, d = s.diffs.get("log");
-    const file = part === "tree" ? pane.treeColumn(t, s, d, true)
-      : v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
-    const tree = !["tree", "file"].includes(part) && !this.logNarrow() && d.files.length > 1;
+    // Side by side where there's room; over the file, a list of one file would only take its place.
+    const both = !["tree", "file"].includes(part) && !this.logNarrow(), place = this.logFileRoom(part) >= LIST.stackAt ? "side" : "top", worth = place === "side" || d.files.length > 1;
+    const list = part === "tree" ? pane.treeColumn(t, s, d, "full") : both && worth && listShown() ? pane.treeColumn(t, s, d, place) : null;
+    const file = part === "tree" ? list : v_flex().flex_1().min_w(0).min_h(0).child(pane.fileHead(t, s, d, both && worth && !list)).when(pane.finding, (el) => el.child(pane.findBar(t, d))).child(pane.diff(t, s, d, pane.layout(s, d)));
     return v_flex().flex_1().min_h(0)
       .when(Boolean(got.note) && (part !== "file" || this.logLayout() === "file"), (el) => el.child(div().flex_none().px(16).py(6).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(got.note)))
-      .child(h_flex().flex_1().min_h(0).items_stretch().when(tree, (el) => el.child(pane.treeColumn(t, s, d, false))).child(file));
+      .child(pane.filesAnd(place, both && list && (place === "top" ? list.max_h(LIST_TOP) : list), file));
   },
 };

@@ -8,7 +8,7 @@ const tab = (tb, extra = {}) => ({ kind: "tab", s, tb, cwd: "/home/code/acme", b
 
 test("previewOf: a session says who, its state, what it's on, its branch and folder", () => {
   expect(previewOf(tab({ id: "t1", name: "checkout", status: "blocked", changed_at: 1 }), h)).toEqual({
-    title: "checkout", lines: ["Claude Code · acme-shop", "needs you 4m", "Fix tax rounding", "feat/x", "~/code/acme"], action: "↵ go to the session" });
+    title: "Fix tax rounding", lines: ["Claude Code in acme-shop, feat/x", "needs you 4m", "checkout", "~/code/acme"] });
 });
 
 test("previewOf: a session with no agent has no empty or null lines", () => {
@@ -19,15 +19,15 @@ test("previewOf: a session with no agent has no empty or null lines", () => {
 
 test("previewOf: a space with one session previews that session; with several, lists them", () => {
   const one = tab({ id: "t1", name: "checkout", status: "working", working_since: 1 });
-  expect(previewOf({ kind: "space", s, tab: one }, h).title).toBe("checkout");
+  expect(previewOf({ kind: "space", s, tab: one }, h).title).toBe("Fix tax rounding");
   const many = { kind: "space", s: { ...s, tabs: [{ id: "a", name: "api", status: "done" }, { id: "b", name: "web" }] } };
-  expect(previewOf(many, h)).toEqual({ title: "acme-shop", lines: ["2 sessions", "api · finished", "web"], action: "↵ go to the space" });
+  expect(previewOf(many, h)).toEqual({ title: "acme-shop", lines: ["2 sessions", "api · finished", "web"] });
 });
 
 test("previewOf: a worktree, new worktree, and headings", () => {
-  expect(previewOf({ kind: "wt", branch: "wt", repo: "app", path: "/home/app-wt", at: 5 }, h)).toEqual({ title: "wt", lines: ["app", "~/app-wt", "committed 4m"], action: "↵ open as a space" });
-  expect(previewOf({ kind: "new", branch: "fix-typo", repo: "app" }, h)).toEqual({ title: "fix-typo", lines: ["A new worktree and branch, from app"], action: "↵ make it" });
-  expect(previewOf({ kind: "new", branch: null, repo: "app" }, h)).toEqual({ title: "A new worktree", lines: ["Herdr asks for its name"], action: "↵ make it" });
+  expect(previewOf({ kind: "wt", branch: "wt", repo: "app", path: "/home/app-wt", at: 5 }, h)).toEqual({ title: "wt", lines: ["app", "~/app-wt", "committed 4m"] });
+  expect(previewOf({ kind: "new", branch: "fix-typo", repo: "app" }, h)).toEqual({ title: "fix-typo", lines: ["A new worktree and branch, from app"] });
+  expect(previewOf({ kind: "new", branch: null, repo: "app" }, h)).toEqual({ title: "A new worktree", lines: ["Herdr asks for its name"] });
   expect(previewOf({ kind: "label", text: "Recent" }, h)).toBe(null);
   expect(previewOf(undefined, h)).toBe(null);
 });
@@ -35,10 +35,10 @@ test("previewOf: a worktree, new worktree, and headings", () => {
 test("previewOf: a commit says its short ID and author, when, and its branches and tags", () => {
   const commit = { kind: "commit", oid: "a1b2c3d4e5".padEnd(40, "0"), subject: "Fix the tax", author: "ann", at: "2026-12-01T10:00:00Z",
     refs: [{ kind: "head", name: "HEAD" }, { kind: "branch", name: "main" }, { kind: "tag", name: "v0.4.7" }, { kind: "remote", name: "origin/main" }] };
-  expect(previewOf(commit, h)).toEqual({ title: "Fix the tax", lines: ["a1b2c3d · ann", "4m", "main, v0.4.7, origin/main"], action: "↵ open in the Git log · ⌘O on the web" });
+  expect(previewOf(commit, h)).toEqual({ title: "Fix the tax", lines: ["a1b2c3d · ann", "4m", "main, v0.4.7, origin/main"] });
   expect(previewOf({ ...commit, refs: [] }, h).lines).toEqual(["a1b2c3d · ann", "4m"]);
 });
 
 test("previewOf: a worktree on no branch is \"detached\", as in Spaces, Agents and Git", () => {
-  expect(previewOf({ kind: "wt", branch: null, repo: "app", path: "/home/app-wt", at: 0 }, h)).toEqual({ title: "detached", lines: ["app", "~/app-wt", "not open"], action: "↵ open as a space" });
+  expect(previewOf({ kind: "wt", branch: null, repo: "app", path: "/home/app-wt", at: 0 }, h)).toEqual({ title: "detached", lines: ["app", "~/app-wt", "not open"] });
 });

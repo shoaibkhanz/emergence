@@ -1,13 +1,15 @@
-// The sidebar's inbox, after T3 Code: a card for every agent waiting on you (blocked, finished, or idle
-// for its next prompt); working ones are "Working N", the sidebar's last row (drawn by mods/ports). Settle (Herdr's
+// The sidebar's inbox, after T3 Code: a card for every agent waiting on you, under "Needs you" (blocked) or "Finished"
+// (done, or idle for its next prompt), then the tabs' working agents under "Working" (mods/ports' "Working N" row, the
+// sidebar's last, counts sub-agents too and opens the graph). Settle (Herdr's
 // tab.settle) puts a card on the shelf below; Herdr brings it back when its agent needs you again.
 // Also sizes Spaces above to its rows. Marks stay still: an endless spin redraws the window every frame.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar } from "gpui-base";
-import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, pastInbox } from "./lib.js";
+import { columnHeight, splitColumn, foldsShown, heightWaits, foldedPx, dragsOf, resizeTo, nextTurn, askedIn, endTurn, LANDS_MS, inboxHeight, SPACES_FOLDED, HEADER_H, ROW_H, EMPTY_H, LIST_PAD, CARD_GAP, FOOT_H, SHELF_MAX, SHELF_PAD, CARD_H, GROUP_H, pastInbox } from "./lib.js";
 import { taskOf } from "./task.js"; // shared/task.js
-import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, shared, setShared, nextCommand, notify } from "herdr";
+import { askOf, answer } from "./question.js"; // shared/question.js
+import { agents, terminals, panes, spaces, machines, keys, run, theme, setAgentOrder, layout, shared, setShared, nextCommand, notify, hc } from "herdr";
 import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
@@ -30,10 +32,22 @@ function ago(ms) {
   return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
+// The groups, in the order drawn; each folds, saved beside the sections' folds (shared sidebar.folds).
+const GROUPS = [["inbox-need", "Needs you", (a) => a.status === "blocked"], ["inbox-working", "Working", (a) => a.status === "working"],
+  ["inbox-done", "Finished", (a) => a.status === "done" || a.status === "idle"]];
 const GLYPH = { cmd: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
 const isOff = () => Boolean(shared("sidebar.off")?.inbox); // Emergence settings
 const PORTS_FALLBACK = 32; // Ports' empty height (Working alone) until it says what it needs
+const ASK_MS = 5000; // how often a waiting agent's screen is read again: it can ask a second question without a pause
+const ASK_CHARS = 100, ASK_LINE = 18, ASK_LINES = 3; // a question on a card: three lines at most when open, else one
+const ALLOW_CHARS = 240; // what an agent wants to run is shown whole on the open card; longer, it's answered in its terminal
+const SETTLE_MS = 1000; // a card's choices take no press this long after they came or moved: it was meant for what was there before
+const alpha = (c, a) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
 const MISMATCH_MS = 300; // a section still not drawn at its size this long after: the column can't hold it (fitSpaces)
+
+const SAID = { sending: "Sending…", sent: "Sent", changed: "It asks something else now", failed: "Couldn't answer it here" };
+const signature = (ask) => JSON.stringify(ask && [ask.text, ask.choices]); // not .at: the agent's pointer moving changes nothing
+const askKey = (a) => `${a.address} ${a.since ?? ""}`; // since: waiting again is a new question
 
 export default class Inbox extends View {
   init(_props, cx) {
@@ -54,7 +68,72 @@ export default class Inbox extends View {
         cx.notify();
       }
     });
-    cx.timer.every(250, (cx) => { if (this.fh.is_focused() !== this.ringed && !sidebarHidden()) cx.notify(); }); // no blur event
+    this.asks = {}; // askKey -> what a waiting agent asks, or null when its screen doesn't say
+    this.reading = new Set(); // the askKeys being read
+    this.askH = {}; // address -> the height of its card with a question
+    this.notes = {}; // askKey -> { kind (of SAID), at, sig }: what became of an answer picked here
+    this.opened = null; // the address of the card a click opened
+    cx.timer.every(250, (cx) => {
+      if (this.fh.is_focused() !== this.ringed && !sidebarHidden()) cx.notify(); // no blur event
+      this.readAsks(cx, false);
+    });
+    cx.timer.every(ASK_MS, (cx) => this.readAsks(cx, true));
+  }
+
+  // The questions of the agents waiting on you, off their screens: kept in memory only, and read only while the cards
+  // can be seen. again: those already read too.
+  readAsks(cx, again) {
+    const blocked = (this.cards ?? []).filter((a) => a.status === "blocked");
+    if (!blocked.length || isOff() || this.sectionFolded() || isFolded(shared("sidebar.folds"), "inbox-need") || sidebarHidden()) return;
+    for (const a of blocked) if (!this.reading.has(askKey(a)) && (again || !(askKey(a) in this.asks))) cx.spawn((cx) => this.readAsk(a, cx));
+  }
+
+  async readAsk(a, cx) {
+    const key = askKey(a);
+    this.reading.add(key);
+    let ask = null;
+    try { const r = await hc(["read", a.address]); if (r.code === 0) ask = askOf(r.stdout); } catch {} // the card says "Needs you" either way
+    if (ask?.allow && ask.text.length > ALLOW_CHARS) ask = { ...ask, choices: [] };
+    this.reading.delete(key);
+    const sig = signature(ask), changed = signature(this.asks[key] ?? null) !== sig, now = new Set((this.cards ?? []).map(askKey));
+    const kept = (all) => Object.fromEntries(Object.entries(all).filter(([k]) => now.has(k)));
+    this.asks = { ...kept(this.asks), [key]: ask };
+    // What a card said of an answer goes once the screen has moved on; "Sent" for a question still there, at the next slow look.
+    const note = this.notes[key], stale = note && note.kind !== "sending" && (note.sig !== sig || (note.kind === "sent" && Date.now() - note.at >= ASK_MS));
+    this.notes = kept(this.notes);
+    if (stale) delete this.notes[key];
+    if (changed && this.ringed && a.address === this.cur) this.reveal(); // it grew: keep it in view
+    if (changed || stale) cx.notify();
+  }
+
+  askOf(a) { return a.status === "blocked" ? this.asks[askKey(a)] ?? null : null; }
+  noteOf(a) { return a.status === "blocked" ? this.notes[askKey(a)] ?? null : null; }
+
+  // The open card's choices, once they've stood still for SETTLE_MS: anything over them that comes, goes or grows moves
+  // them. The arrows put them where you meant (chose), so those are ready at once.
+  settle(now, cx) {
+    const at = this.rows.findIndex((a) => a.address === this.openCard), over = this.rows.slice(0, at + 1);
+    const sig = JSON.stringify([over.map((a) => [a.address, this.tall(a)]), signature(this.askOf(over.at(-1) ?? {}) ?? null)]);
+    if (at >= 0 && sig !== this.stood?.sig) {
+      this.stood = { sig, at: this.chose ? 0 : now };
+      if (!this.chose) cx.timer.after(SETTLE_MS + 20, (cx) => cx.notify());
+    }
+    this.chose = false;
+  }
+  settling() { return Date.now() - (this.stood?.at ?? 0) < SETTLE_MS; }
+
+  // A choice picked on a card, typed into the agent's own terminal (shared/question.js). Once at a time.
+  pick(a, n, cx) {
+    const key = askKey(a), ask = this.askOf(a), was = this.notes[key]?.kind;
+    if (!ask?.choices.some((c) => c.n === n) || was === "sending" || was === "sent" || this.settling()) return;
+    this.notes = { ...this.notes, [key]: { kind: "sending" } };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const kind = await answer({ hc, sleep: (ms) => cx.sleep(ms) }, a.address, ask, n);
+      if (kind === "changed") await this.readAsk(a, cx);
+      this.notes = { ...this.notes, [key]: { kind, at: Date.now(), sig: signature(this.asks[key] ?? null) } };
+      cx.notify();
+    });
   }
 
   // Folded to its heading: saved (shared sidebar.folds, written by each section's heading), and not switched off.
@@ -70,20 +149,31 @@ export default class Inbox extends View {
   // Every way we take the keyboard here: folded, it opens first.
   takeKeys() {
     if (this.sectionFolded()) setShared("sidebar.folds", withFold(shared("sidebar.folds"), "inbox", false));
+    this.reveal(); // the cursor's card may have scrolled out of sight
     this.fh.focus();
   }
 
-  key(k, cx) {
+  // The list's children are headings and cards: drawn says which is which.
+  reveal() { this.list.scroll_to_item(Math.max(0, (this.order ?? []).indexOf(this.cur))); }
+
+  key(k, cx, held = false) {
+    if (/^[1-9]$/.test(k)) { // a choice on the cursor's card, by its number
+      const a = this.rows.find((c) => c.address === this.cur), choice = a && !held && !this.sectionFolded() && this.askOf(a)?.choices[k - 1];
+      if (choice) this.pick(a, choice.n, cx);
+      return;
+    }
     k = listKey(k); // h/j/k/l beside the arrows
     if (k === "ctrl-k") return run("spaces-plus.focus");
     if (k === "ctrl-l" || k === "escape") return back();
     if (["up", "down", "enter"].includes(k) && this.sectionFolded()) return this.takeKeys(); // the keys below: folded, with the keyboard still here, they only open it
-    const i = this.cards.findIndex((a) => a.address === this.cur);
+    const i = this.rows.findIndex((a) => a.address === this.cur);
     if (k === "up" || k === "down") {
-      const j = Math.max(0, Math.min(this.cards.length - 1, i + (k === "up" ? -1 : 1)));
-      this.cur = this.cards[j]?.address ?? null;
-      if (this.cur) this.list.scroll_to_item(j);
-    } else if (k === "enter" && i >= 0) this.go(this.cards[i]);
+      const j = Math.max(0, Math.min(this.rows.length - 1, i + (k === "up" ? -1 : 1)));
+      this.cur = this.rows[j]?.address ?? null;
+      this.curWorking = this.rows[j]?.status === "working";
+      this.chose = true;
+      if (this.cur) this.reveal();
+    } else if (k === "enter" && i >= 0) this.go(this.rows[i]);
     cx.notify();
   }
 
@@ -184,28 +274,76 @@ export default class Inbox extends View {
     return p.tint ? svg(p.icon).size(size).flex_none().text_color(t.foreground) : image(p.icon).w(size).h(size).flex_none().rounded(5);
   }
 
-  // A two-line row: the program's mark, its branch (else its folder) and Needs you or its age (Settle on
-  // hover); under it the task.
+  // A two-line row: the program's mark, its task and how long it has waited for you, or its age (Settle on hover);
+  // under it its folder and branch, then what a waiting agent asks.
   card(t, a, tab, pane, now) {
-    const over = this.hovered === a.address;
+    const folder = pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name, at = [folder, pane?.branch].filter(Boolean).join(", ");
+    const task = taskOf(a, tab, shared("tabs.auto")), known = Boolean(task) && task !== a.program?.name; // else the place leads: three "Claude Code"s say nothing
+    const over = this.hovered === a.address, ask = this.askOf(a), note = this.noteOf(a), open = a.address === this.openCard;
+    const busy = note?.kind === "sending" || note?.kind === "sent" || (open && this.settling());
     const settle = div().id(`settle-${a.address}`).h(18).px(6).gap(4).flex().flex_none().items_center().rounded(5)
       .border(1).border_color(t.border).text_size(11).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Put it away until its agent needs you again")
       .on_click((_e, cx) => { cx.stop_propagation(); run("tab.settle", { id: a.tab }); this.hovered = null; cx.notify(); })
       .child(svg("mods/workspace-chrome/check.svg").size(11)).child("Settle");
-    return v_flex().id(`card-${a.address}`).px(10).py(7).gap(2).flex_none().rounded(8).cursor_pointer()
+    return v_flex().id(`card-${a.address}`).gap(2).flex_none().cursor_pointer()
+      .px(10).py(7).rounded(open ? 10 : 8)
+      .when(open, (el) => el.bg(alpha(t.blocked, 0.13))) // the sidebar's one tinted area: quiet, and not a selected row's grey
       .when(a.focused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+      .when(!open, (el) => el.hover((s) => s.bg(t.hover))) // open: its choices are what lights up
       .when(this.ringed && this.cur === a.address, (el) => el.border_1().border_color(t.accent))
       .on_hover((on, cx) => { if (on) this.hovered = a.address; else if (this.hovered === a.address) this.hovered = null; cx.notify(); })
-      .on_click(() => this.go(a))
-      .child(h_flex().h(18).gap(6).items_center()
+      // One question is open at a time: a click on another's card opens it (Enter and its link go to the agent).
+      .on_click((_e, cx) => {
+        if (open || !ask?.choices.length) return this.go(a);
+        this.opened = this.cur = a.address;
+        this.curWorking = false;
+        cx.notify();
+      })
+      .child(h_flex().h(20).gap(6).items_center()
         .child(this.mark(t, a.program, 14))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(pane?.branch || pane?.cwd?.split("/").filter(Boolean).pop() || a.space_name))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(known ? task : at))
         .child(a.status === "blocked"
-          ? div().flex_none().text_size(11).font_medium().text_color(t.blocked).child("Needs you")
+          ? div().flex_none().text_size(12).font_medium().text_color(t.blocked).child(a.since ? ago(now - a.since) : "")
+          : a.status === "working" ? svg("mods/pr-review/spinner.svg").size(12).flex_none().text_color(t.working) // still, as every mark here
           : over ? settle : div().flex_none().text_size(11).text_color(t.dim).child(tab?.changed_at ? ago(now - tab.changed_at) : "")))
-      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(taskOf(a, tab, shared("tabs.auto"))));
+      .child(div().pl(20).truncate().text_size(12).text_color(t.muted).child(known ? at : task))
+      .when(Boolean(ask), (el) => {
+        const text = ask.text, whole = open && ask.allow && text.length <= ALLOW_CHARS;
+        return el.child(div().id(`ask-${a.address}`).ml(20).line_height(`${ASK_LINE}px`).text_size(13).text_color(t.foreground).tooltip(text)
+          .when(open, (q) => q.mt(2).mb(3).font_medium()).when(open && !whole, (q) => q.max_h(ASK_LINE * ASK_LINES).overflow_hidden()).when(!open, (q) => q.truncate())
+          .child(!whole && text.length > ASK_CHARS ? `${text.slice(0, ASK_CHARS).trimEnd()}…` : text));
+      })
+      .when(open, (el) => el.children(ask.choices.map((c, i) => this.option(t, a, c, i, busy))))
+      .when(Boolean(note), (el) => el.child(div().ml(20).mt(2).text_size(12).text_color(note?.kind === "failed" ? t.blocked : t.muted).child(SAID[note?.kind])))
+      .when(open || Boolean(note), (el) => el.child(h_flex().ml(20).mt(2).child(div().id(`term-${a.address}`).text_size(12).text_color(t.muted)
+        .hover((s) => s.text_color(t.foreground)).role("button")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.go(a); }).child("Answer in its terminal"))));
+  }
+
+  // One choice: its number's chip and its label, two lines at most.
+  option(t, a, c, i, busy) {
+    return h_flex().id(`opt-${a.address}-${i}`).ml(-6).mr(-6).px(2).py(3).gap(6).flex_none().items_start().rounded(8).cursor_pointer()
+      .tooltip(c.label).role("button").accessibility_label(c.label)
+      .when(busy, (el) => el.opacity(0.5))
+      .when(!busy, (el) => el.hover((s) => s.bg(alpha(t.blocked, 0.16))))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.pick(a, c.n, cx); })
+      .child(h_flex().size(18).my(1).flex_none().items_center().justify_center().rounded(5).bg(alpha(t.foreground, 0.1))
+        .text_size(11).text_color(t.foreground).child(String(i + 1)))
+      .child(div().flex_1().min_w(0).max_h(40).overflow_hidden().line_height("20px").text_size(13).text_color(t.foreground).child(c.label));
+  }
+
+  tall(a) { return Boolean(this.askOf(a) || this.noteOf(a)); }
+
+  // A card's height, once laid out: a plain one stands for all of them, one with a question only for itself.
+  sizeCard(a, plain, h, cx) {
+    if (this.tall(a)) { if (h !== this.askH[a.address]) { this.askH = { ...this.askH, [a.address]: h }; cx.notify(); } }
+    else if (plain && h !== this.cardH) { this.cardH = h; cx.notify(); }
+  }
+
+  heading(t, id, label, count, folded) {
+    return h_flex().h(GROUP_H).px(10).flex_none().items_center().child(foldTitle(t, { id, label, count, folded, ink: id === "inbox-need" ? t.blocked : null,
+      toggle: () => setShared("sidebar.folds", withFold(shared("sidebar.folds"), id, !folded)) }));
   }
 
   // A quiet row at the foot: the Settled shelf's header.
@@ -224,21 +362,29 @@ export default class Inbox extends View {
     const pane = new Map(panes().map((p) => [p.pane, p]));
     const tabbed = agents(), all = [...tabbed, ...subAgents(terminals(), new Set(tabbed.map((a) => a.address)))]; // + sub-agents (no tab)
     const cards = waiting(all, tabs, parent); // blocked anywhere, else done or idle in an unsettled tab (shared/waiting.js)
-    // The cursor stays on its agent; when that card goes (answered, settled) it takes the card now in its place.
-    let i = cards.findIndex((a) => a.address === this.cur);
-    if (i < 0) i = Math.min(this.curI ?? 0, cards.length - 1);
-    this.cards = cards;
-    this.cur = cards[i]?.address ?? null;
-    this.curI = Math.max(i, 0);
+    const folds = shared("sidebar.folds"), list = [...cards, ...tabbed.filter((a) => a.status === "working")];
+    const groups = GROUPS.map(([id, label, has]) => ({ id, label, agents: list.filter(has), folded: isFolded(folds, id) })).filter((g) => g.agents.length);
+    const rows = groups.flatMap((g) => (g.folded ? [] : g.agents));
+    // The cursor stays on its agent; when that card goes (answered and working again, settled) it takes the card now in its place.
+    let i = rows.findIndex((a) => a.address === this.cur);
+    if (i >= 0 && rows[i].status === "working" && !this.curWorking) i = -1;
+    const walked = rows.filter((a) => a.status !== "working"); // its place is counted without Working, which sits between the others
+    if (i < 0) i = walked.length ? rows.indexOf(walked[Math.min(this.curI ?? 0, walked.length - 1)]) : rows.length ? 0 : -1;
+    this.cards = cards; // what waits on you: ⌘⇧I, the screens read
+    this.rows = rows; // what the cursor walks
+    this.cur = rows[i]?.address ?? null;
+    this.curWorking = rows[i]?.status === "working";
+    this.curI = Math.max(walked.indexOf(rows[i]), 0);
+    this.order = [...(cards.length ? [] : [null]), ...groups.flatMap((g) => [null, ...(g.folded ? [] : g.agents.map((a) => a.address))])];
     this.kb.tick(cx);
     this.ringed = this.fh.is_focused();
     this.shareCursor("inbox.cursor", this.ringed && this.cur ? { kind: "agent", id: this.cur } : null);
-    if (!cards.some((a) => a.address === this.hovered)) this.hovered = null; // gone without a hover-out
+    if (!rows.some((a) => a.address === this.hovered)) this.hovered = null; // gone without a hover-out
     setAgentOrder(agentOrder(cards, all)); // ⌘] / ⌘[ walk the inbox first
     const settled = [...tabs.values()].filter((tab) => tab.settled).sort((x, y) => (y.settled_at ?? 0) - (x.settled_at ?? 0));
     const lead = (tab) => all.find((a) => a.tab === tab.id && !parent.get(a.address));
     const root = v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx));
+      .track_focus(this.fh).on_key_down((e, cx) => this.key(e.keystroke, cx, e.is_held));
 
     if (isOff()) { // switched off (Emergence settings): draws nothing, but still sizes the column and orders the agents
       if (this.ringed) back();
@@ -246,16 +392,25 @@ export default class Inbox extends View {
       return this.measured(root.id("inbox-off"));
     }
     const folded = this.sectionFolded();
-    // Header, the list's content (cards are alike: one is measured), the feet and the open shelf.
-    this.fitSpaces(cx, folded ? HEADER_H : inboxHeight({ cards: cards.length, cardH: this.cardH, settled: settled.length, shelf: this.shelf }));
+    // Header, the list's content (plain cards are alike: one is measured), the feet and the open shelf.
+    // The question whose choices show: the keyboard's card, else the one clicked, else the one that was, else the first.
+    const choosable = rows.filter((a) => this.askOf(a)?.choices.length);
+    this.openCard = (choosable.find((a) => this.ringed && a.address === this.cur) ?? choosable.find((a) => a.address === this.opened)
+      ?? choosable.find((a) => a.address === this.openCard) ?? choosable[0])?.address;
+    this.settle(now, cx);
+    const cardH = this.cardH ?? CARD_H, asking = rows.filter((a) => this.tall(a)), plain = rows.find((a) => !this.tall(a));
+    // A line of question (open, two and its choices) until it's measured.
+    const guess = (a) => cardH + 4 + ASK_LINE + (a.address === this.openCard ? 45 + 26 * this.askOf(a).choices.length : 0);
+    const extra = asking.reduce((sum, a) => sum + (this.askH[a.address] ?? guess(a)) - cardH, 0);
+    this.fitSpaces(cx, folded ? HEADER_H : inboxHeight({ cards: rows.length, heads: groups.length, empty: !cards.length, cardH, extra, settled: settled.length, shelf: this.shelf }));
     const bound = keys().find((k) => k.action === "tabs-plus.attention")?.keys, needs = needYou(tabbed, terminals());
     // Header and inset line up with Herdr's Spaces list above (16px, 11.5px label).
     const section = this.measured(root.id("inbox")) // the id: on_size_change needs one
       .child(h_flex().h(HEADER_H).pt(10).pl(16).pr(12).gap(6).flex_none().items_center().text_size(12).text_color(t.dim)
         .child(foldTitle(t, { id: "inbox-fold", label: "Inbox", count: cards.length, medium: true, folded, toggle: () => this.toggleSection() }))
         .child(div().flex_1())
-        .when(needs > 0, (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
-        .when(this.ringed && !folded && cards.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
+        .when(needs > 0 && (folded || groups[0]?.id !== "inbox-need" || groups[0].folded), (el) => el.child(div().flex_none().font_medium().text_color(t.blocked).child(`${needs} need${needs === 1 ? "s" : ""} you`)))
+        .when(this.ringed && !folded && rows.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("↵ go to")))
         .when(Boolean(bound) && (folded || !this.ringed), (el) => el.child(div().id("inbox-key").h(18).flex().items_center()
           .text_size(11).tooltip("Next agent that needs you")
           .child(bound.split("-").map((p) => GLYPH[p] ?? p.toUpperCase()).join("")))));
@@ -264,8 +419,9 @@ export default class Inbox extends View {
       .child(div().relative().flex_1().min_h(0).child(v_flex().id("inbox-list").size_full().px(6).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scroll().track_scroll(this.list)
         .when(cards.length === 0, (el) => el.child(h_flex().h(EMPTY_H).flex_none().px(10).gap(8).items_center().text_size(12).text_color(t.dim)
           .child(svg("mods/workspace-chrome/circle-check.svg").size(14).flex_none()).child("All caught up")))
-        .children(cards.map((a, n) => this.card(t, a, tabs.get(a.tab), pane.get(a.pane), now)
-          .when(n === 0, (el) => el.on_size_change((size, cx) => { const h = Math.round(size.height / zoom()); if (h !== this.cardH) { this.cardH = h; cx.notify(); } })))))
+        .children(groups.flatMap((g) => [this.heading(t, g.id, g.label, g.agents.length, g.folded),
+          ...(g.folded ? [] : g.agents.map((a) => this.card(t, a, tabs.get(a.tab), pane.get(a.pane), now)
+            .when(a === plain || this.tall(a), (el) => el.on_size_change((size, cx) => this.sizeCard(a, a === plain, Math.round(size.height / zoom()), cx)))))])))
         .child(div().absolute().top(0).bottom(0).right(0).w(5).overflow_hidden().child(Scrollbar.vertical("inbox-list").absolute().inset_0()))) // thin, as Spaces'
       .when(settled.length > 0, (el) => el
         .child(this.foot(t, "inbox-settled", svg("mods/workspace-chrome/archive.svg").size(12), "Settled", settled.length,

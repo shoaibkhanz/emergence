@@ -59,7 +59,7 @@ const WT = `wt-p:${TAX}`, OTHERS = "others-o:shop", CLEAN = "clean-c:shop";
 const line = (el) => (el.calls[0][0] === "h_flex" ? el : inside(el).find((e) => e.calls[0][0] === "h_flex")); // a row's parts, left to right
 const parts = (el) => all(el).map((e) => (typeof e === "string" ? e : icon(e))).filter(Boolean); // its words and icons, in order
 const press = (el, name, button, ...a) => calls(el, name).find(([, b]) => b === button).at(-1)(...a);
-const OURS = (name) => `mods/spaces-plus/${name}.svg`, HERDRS = (name) => `mods/workspace-chrome/${name}.svg`;
+const RING = "mods/pr-review/spinner.svg", OURS = (name) => `mods/spaces-plus/${name}.svg`, HERDRS = (name) => `mods/workspace-chrome/${name}.svg`;
 
 // Where each word and icon in a row starts, from the paddings, margins, gaps and widths before it (NaN: past a part
 // with no set width).
@@ -134,19 +134,28 @@ test("space.colors is still saved, for Herdr's picker: a new space gets one, the
   expect(saved["space.colors"]).toEqual({ ...stays, new: kept.fresh });
 });
 
+test("a space with files not committed counts them after its arrows; Git's status gives the number", async () => {
+  view.git[key("/r/shop")].changed = 3;
+  expect(parts(row("shop"))).toEqual([HERDRS("chevron-down"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", "±3"]);
+  const out = { "--show-toplevel": "/r/shop\n", "--git-common-dir": "/r/shop/.git\n", status: "1 .M a b c d e f a.js\0? new.js\0" };
+  stand.herdr.exec = async (_cmd, args) => ({ code: 0, stdout: out[args.find((a) => a in out)] ?? "", stderr: "" });
+  await view.check(key("/r/shop"), { spawn() {} });
+  expect(view.git[key("/r/shop")].changed).toBe(2);
+});
+
 test("a row is its chevron, icon, name, note, ↑ and ↓, then the folded count and the status", () => {
   list = list.map((s) => ({ ...s, status: "working" }));
-  expect(parts(row("shop"))).toEqual([HERDRS("chevron-down"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", HERDRS("spinner")]);
-  expect(parts(row("checkout"))).toEqual([OURS("git-branch"), "checkout", HERDRS("spinner")]); // feat/checkout says it again
-  expect(parts(row("hotfix"))).toEqual([OURS("git-branch"), "hotfix", "billing · fix/totals", HERDRS("spinner")]);
-  expect(parts(row("api"))).toEqual([OURS("folder-git-2"), "api", "payments-api", HERDRS("spinner")]);
+  expect(parts(row("shop"))).toEqual([HERDRS("chevron-down"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", RING]);
+  expect(parts(row("checkout"))).toEqual([OURS("git-branch"), "checkout", RING]); // feat/checkout says it again
+  expect(parts(row("hotfix"))).toEqual([OURS("git-branch"), "hotfix", "billing · fix/totals", RING]);
+  expect(parts(row("api"))).toEqual([OURS("folder-git-2"), "api", "payments-api", RING]);
   expect(parts(row(WT))).toEqual([OURS("git-branch"), "feat/tax", "↑3", "↓4"]);
   view.foldedSpaces.add("shop");
-  expect(parts(row("shop"))).toEqual([HERDRS("chevron-right"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", "2 worktrees", HERDRS("spinner")]);
+  expect(parts(row("shop"))).toEqual([HERDRS("chevron-right"), OURS("folder-git-2"), "shop", "spike", "↑1", "↓2", "2 worktrees", RING]);
 });
 
 test("every space's status is at the end of its row, a repo's too, each a shape of its own", () => {
-  for (const [state, mark] of [["blocked", ["dot", 7, "blocked"]], ["working", [HERDRS("spinner"), 12, "working"]], ["done", [HERDRS("check"), 12, "done"]], ["idle", null]]) {
+  for (const [state, mark] of [["blocked", ["dot", 7, "blocked"]], ["working", [RING, 12, "working"]], ["done", [HERDRS("check"), 12, "done"]], ["idle", null]]) {
     list = list.map((s) => ({ ...s, status: state }));
     const root = view.render(cx);
     for (const id of IDS) expect([id, state, status(row(id, root))]).toEqual([id, state, column(mark)]);
@@ -171,7 +180,7 @@ test("slots, icons and names line up, with a chevron or without, 20 px further i
   expect(at("hotfix")).toMatchObject({ [OURS("git-branch")]: 28, hotfix: 50 }); // a worktree, but at the top level
   expect(at("checkout")).toMatchObject({ [OURS("git-branch")]: 48, checkout: 70 });
   expect(at(WT)).toMatchObject({ [OURS("git-branch")]: 48, "feat/tax": 70 });
-  expect(at(OTHERS)).toMatchObject({ [HERDRS("chevron-down")]: 28, "Other worktrees": 48 });
+  expect(at(OTHERS)).toMatchObject({ [HERDRS("chevron-down")]: 28, "1 not open": 48 });
   expect(at(CLEAN)).toEqual({ "Clean up…": 48 });
   for (const id of [...IDS, WT, OTHERS]) expect([id, val(row(id, root), "px"), val(line(row(id, root)), "gap")]).toEqual([id, 8, 8]);
   expect(val(row(CLEAN, root), "px")).toBe(8);
@@ -236,8 +245,8 @@ test("a right-click opens the space's menu, or a worktree's own with archive and
   press(row("hotfix"), "on_mouse_down", "right");
   press(row(WT), "on_mouse_down", "right");
   expect(opened.map((o) => [o.mod, o.props.target?.id ?? o.props.items.map(([label]) => label)])).toEqual([["menu", "shop"],
-    ["row-menu", ["Rename", "Close space", "Archive worktree…", "Delete worktree…", "Delete worktrees…"]],
-    ["row-menu", ["Open", "Archive worktree…", "Delete worktree…", "Delete worktrees…"]]]);
+    ["row-menu", ["Rename", "Close space", "Archive worktree…", "Delete worktree…", "Clean up worktrees…"]],
+    ["row-menu", ["Open", "Archive worktree…", "Delete worktree…", "Clean up worktrees…"]]]);
   expect(view.menuFor).toEqual({ repo: SHOP, on: null, path: "/w/tax", label: "feat/tax", branch: "feat/tax", space: null });
 });
 
@@ -275,7 +284,7 @@ test("what else a row shows hasn't changed: colours, tooltips, the name's limit,
   root = view.render(cx);
   expect([...IDS, WT].map((id) => val(row(id, root), "tooltip"))).toEqual(Array(7).fill(undefined)); // a card that says so
   for (const id of IDS) expect([val(saying(row(id, root), id), "max_w"), val(saying(row(id, root), id), "text_color")]).toEqual([150, "foreground"]);
-  expect(["↑1", "↓2"].map((s) => val(saying(row("shop", root), s), "text_color"))).toEqual(["ansi2", "ansi1"]);
+  expect(["↑1", "↓2"].map((s) => val(saying(row("shop", root), s), "text_color"))).toEqual([undefined, undefined]); // the part's own muted
   expect(["↑3", "↓4"].map((s) => val(saying(row(WT, root), s), "text_color"))).toEqual([undefined, undefined]); // the row's grey
   const ringed = () => [...IDS, WT, OTHERS, CLEAN].filter((id) => calls(row(id, root), "border_1").length && val(row(id, root), "border_color") === "accent");
   expect(ringed()).toEqual([]);

@@ -166,19 +166,17 @@ describe("checks and conflicts on the open PR", () => {
     expect(tips()).toContain("Conflicts with dev\\u202e\\nelop");
   });
 
-  // The header's room is the panel less the 281 px list. The words show while the top line keeps the title 120 px
-  // beside them; the smallest window (640 px) has 359 px of room, too little: the icon alone, its words in its tooltip.
-  test.each([["a panel of 920", { width: 920 }, true], ["a panel of 900", { width: 900 }, true], ["the smallest window", SMALLEST, false]])("in %s, the header draws the words: %p", async (_name, size, words) => {
+  test.each([["a panel of 920", { width: 920 }], ["a panel of 400", { width: 400 }], ["the smallest window", SMALLEST]])("in %s, the header draws the words", async (_name, size) => {
     await opened({ [HEALTH]: health("head", "CONFLICTING", [run("IN_PROGRESS")]) }, size);
     const both = ["Checks running", "Conflicts with main"];
-    expect([both.map((x) => said().includes(x)), both.map((x) => tips().includes(x))]).toEqual([[words, words], [!words, !words]]);
+    expect([both.map((x) => said().includes(x)), both.map((x) => tips().includes(x))]).toEqual([[true, true], [true, true]]);
     expect(iconOf("pr-checks")[0]).toEqual(["svg", "mods/pr-review/spinner.svg"]);
   });
 
-  test("they sit on the header's first row, after the state chip", async () => {
+  test("they sit under the title, after the state chip", async () => {
     await opened({ [HEALTH]: health("head", "CONFLICTING", [run("COMPLETED", "FAILURE")]) });
     const row = all(live.draw()).find((e) => inside(e).some((c) => val(c, "id") === "pr-checks"));
-    expect(inside(row).map((c) => val(c, "id") ?? words(c).join(" "))).toEqual(["#7", "Fix the tax", "Open", "pr-checks", "pr-conflicts"]);
+    expect(inside(row).map((c) => val(c, "id") ?? words(c).join(" "))).toEqual(["Open", "pr-checks", "pr-conflicts", "ann, 1h ago", "pr-branches", "+120"]);
     expect(iconOf("pr-checks")[0]).toEqual(["svg", "mods/pr-review/x.svg"]);
   });
 
@@ -205,10 +203,10 @@ describe("agents on PRs, and Show in Git log", () => {
 
   test("a worktree's agents show at the end of their PR's second line, before its age: the most urgent, after a bot icon, its words in the tooltip", async () => {
     await live.go({ gh: listing(ours(7), live.pr(8, "Other")), ...working(["working", TAX], ["blocked", `${TAX}/src`]) });
-    expect([line(7), line(8)]).toEqual([["#7 ·", "feat/tax", "→ main", "", "mods/pr-review/bot.svg", "dot", "1h"], ["#8 ·", "feat/8", "→ main", "", "1h"]]);
-    expect(tip(7)).toBe("feat/tax → main · by ann · Agent: Needs you");
+    expect([line(7), line(8)]).toEqual([["#7", "feat/tax", "→ main", "", "mods/pr-review/bot.svg", "dot", "1h"], ["#8", "feat/8", "→ main", "", "1h"]]);
+    expect(tip(7)).toBe("feat/tax → main, by ann. Agent: Needs you");
     ch.w.agents[1].status = "done";
-    expect([line(7)[5], tip(7)]).toEqual(["mods/workspace-chrome/spinner.svg", "feat/tax → main · by ann · Agent: Working"]);
+    expect([line(7)[5], tip(7)]).toEqual(["mods/pr-review/spinner.svg", "feat/tax → main, by ann. Agent: Working"]);
     ch.w.agents[0].status = "done";
     expect(line(7)[5]).toBe("mods/workspace-chrome/check.svg");
   });
@@ -216,12 +214,12 @@ describe("agents on PRs, and Show in Git log", () => {
   test("none on a fork's PR, a closed one, one not known to be from a fork, for an agent on another machine, or for one in a worktree inside", async () => {
     const prs = [ours(7, { isCrossRepository: true }), ours(8, { state: "CLOSED" }), ours(9, { isCrossRepository: undefined }), ours(10), ours(11, { headRefName: "main" })];
     await live.go({ gh: listing(...prs), ...working(["blocked", TAX, "box/t1"], ["working", TAX]) });
-    expect([7, 8, 9, 10, 11].map((n) => line(n).filter((x) => x === "dot" || x.endsWith(".svg")))).toEqual([[], [], [], ["mods/pr-review/bot.svg", "mods/workspace-chrome/spinner.svg"], []]);
+    expect([7, 8, 9, 10, 11].map((n) => line(n).filter((x) => x === "dot" || x.endsWith(".svg")))).toEqual([[], [], [], ["mods/pr-review/bot.svg", "mods/pr-review/spinner.svg"], []]);
   });
 
   test("an agent in a worktree inside isn't the outer one's, when no listed PR is on the inner one's branch", async () => {
     await live.go({ gh: listing(ours(11, { headRefName: "main" })), ...working(["working", TAX]) });
-    expect(line(11)).toEqual(["#11 ·", "main", "→ main", "", "1h"]);
+    expect(line(11)).toEqual(["#11", "main", "→ main", "", "1h"]);
   });
 
   test("Show in Git log opens that tab with only the PR's branch here in the Branch filter, and picks its head commit; nothing is fetched", async () => {
@@ -325,31 +323,11 @@ describe("agents on PRs, and Show in Git log", () => {
     await lg.isBack(kept, was, "reply-t1");
   });
 
-  // The header's room is the panel less the 281 px list. Compare branches and Show in Git log draw their words while
-  // each fits beside the author, at a panel of 920 or 921 alike; in the smallest window (640 px) with a long login,
-  // their icons, the words in the tooltips. They and the counts wrap under each other, whole: the branches shrink
-  // first, and the header grows.
-  test.each([["a panel of 920", { width: 920 }, true], ["a panel of 921", { width: 921 }, true],
-    ["the smallest window, with a long login", { window: true, saved: { "pr-review.wsize": [640, 800] } }, false]])("in %s, the header draws Show in Git log's words: %p", async (_name, size, words) => {
-    const author = { login: words ? "ann" : "samantha-reyes-okonkwo" };
-    await live.go({ gh: { ...listing(ours(7, { isCrossRepository: true, author })), "pr view 7 --json headRefOid": { headRefOid: "head", mergeable: "CONFLICTING", statusCheckRollup: [{ __typename: "CheckRun", status: "IN_PROGRESS" }] } }, ...size });
+  test.each([["a panel of 920", { width: 920 }], ["a panel of 400", { width: 400 }], ["the smallest window", { window: true, saved: { "pr-review.wsize": [640, 800] } }]])("in %s, Show in Git log is in the header, in words", async (_name, size) => {
+    await live.go({ gh: listing(ours(7, { isCrossRepository: true, author: { login: "samantha-reyes-okonkwo" } })), ...size });
     await live.press("rail-1");
-    const drawn = live.draw(), tips = all(drawn).flatMap((e) => callsOf(e, "tooltip").map(([, t]) => t));
-    expect([live.says().includes("Show in Git log"), tips.includes("Show feat/tax in the Git log, at the PR's head commit")]).toEqual([words, true]);
-    expect(["pr-checks", "pr-conflicts", "files-viewed"].filter((id) => !byId(drawn, id))).toEqual([]);
-    const group = all(drawn).find((e) => inside(e).some((c) => val(c, "id") === "pr-log"));
-    expect([callsOf(group, "flex_wrap").length, inside(group).map((c) => val(c, "id")), ["pr-compare", "pr-log"].map((id) => callsOf(byId(drawn, id), "flex_none").length)])
-      .toEqual([1, ["pr-compare", "pr-log", undefined, "files-toggle", "files-viewed", "talk-toggle"], [1, 1]]);
-    const header = all(drawn).find((e) => inside(e).some((c) => val(c, "id") === "rail-toggle"));
-    expect([callsOf(header, "h").length, val(header, "min_h")]).toEqual([0, 56]);
-  });
-
-  test("the header measures a login as drawn: with U+202E written out, it is longer", async () => {
-    const login = `${"a".repeat(10)}${"\u202e".repeat(10)}`; // 20 characters raw, 70 written out
-    await live.go({ gh: { ...listing(ours(7, { author: { login } })), "for-each-ref": "" }, width: 920 });
-    await live.press("rail-1");
-    live.key("\\", { platform: true }); // the list shown beside it (hidden at 920 until pressed): the header's room is 639
-    expect(live.says().includes("Show in Git log")).toBe(false);
+    const button = byId(live.draw(), "pr-log");
+    expect([words(button), val(button, "tooltip"), callsOf(button, "flex_none").length]).toEqual([["Show in Git log"], "Show feat/tax in the Git log, at the PR's head commit", 1]);
   });
 
   test("a branch name's unseen characters are written out in the tooltip", async () => {
@@ -364,7 +342,7 @@ describe("agents on PRs, and Show in Git log", () => {
     const row = drawn();
     await live.press("rail-1");
     const page = drawn(), raw = [...row, ...page].filter((x) => /[\u202e\u2066]/.test(x));
-    expect([raw, row.filter((x) => x.includes("feat\\u202ex")).length > 1, page.includes("feat\\u202ex → ma\\u2066in")]).toEqual([[], true, true]);
+    expect([raw, row.filter((x) => x.includes("feat\\u202ex")).length > 1, page.includes("feat\\u202ex into ma\\u2066in")]).toEqual([[], true, true]);
     expect(page).toContain("Open feat\\u202ex against ma\\u2066in in Compare branches, to swap them or pick another base");
   });
 
@@ -391,9 +369,9 @@ describe("agents on PRs, and Show in Git log", () => {
     await live.press("rail-1");
     const narrow = drawn(), every = [row, page, talk, commits, commit, narrow];
     expect(every.flat().filter((x) => /[\u202e\u001b\u2028]/.test(x))).toEqual([]);
-    expect([row.includes(`fix ${out}`), row.some((x) => x.endsWith(` · by bo${out}`)), page.includes(`fix ${out}`), page.some((x) => x.startsWith(`bo${out} · `)),
-      page.filter((x) => x === `bo${out}`).length === 2, talk.includes(`bo${out}`), commits.includes(`one ${out}`), commits.some((x) => x.startsWith(`bo${out} · `)), commit.includes(`one ${out}`),
-      narrow.filter((x) => x === `fix ${out}`).length, narrow.some((x) => x.startsWith(`bo${out} · `))]).toEqual([true, true, true, true, true, true, true, true, true, 2, true]);
+    expect([row.includes(`fix ${out}`), row.some((x) => x.endsWith(`, by bo${out}`)), page.includes(`fix ${out}`), page.some((x) => x.startsWith(`bo${out}, `)),
+      page.filter((x) => x === `bo${out}`).length === 2, talk.includes(`bo${out}`), commits.includes(`one ${out}`), commits.some((x) => x.startsWith(`bo${out}, `)), commit.includes(`one ${out}`),
+      narrow.filter((x) => x === `fix ${out}`).length, narrow.some((x) => x.startsWith(`bo${out}, `))]).toEqual([true, true, true, true, true, true, true, true, true, 2, true]);
   });
 
   test("a read of the branches here that started earlier never replaces one that started later", async () => {

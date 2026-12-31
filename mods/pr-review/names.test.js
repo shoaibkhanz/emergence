@@ -46,7 +46,7 @@ test("Changes' diff: the picked file's header writes its name out", async () => 
   const modified = `diff --git ${q(`a/${name}`)} ${q(`b/${name}`)}\n--- ${q(`a/${name}`)}\n+++ ${q(`b/${name}`)}\n@@ -1 +1 @@\n-x\n+y\n`;
   await changes.open({ git: { status: () => ok(listed([".M", name])), diff: () => ok(modified) } });
   await changes.pick(name);
-  const outside = (el) => (val(el, "id") === "changes-files" ? [] : [el, ...inside(el).flatMap(outside)]); // Changes' own list isn't diff-view.js's
+  const outside = (el) => (val(el, "id") === "files-list" ? [] : [el, ...inside(el).flatMap(outside)]); // Changes' own list isn't diff-view.js's
   const said = outside(changes.draw()).filter((e) => typeof e === "string");
   expect([said.includes(`c${out(0x2028)}line.js`), said.filter((text) => RAW.test(text))]).toEqual([true, []]);
 });
@@ -57,10 +57,10 @@ const rawIn = (el) => [...words(el), ...tips(el)].filter((text) => typeof text =
 
 test("Changes' own list writes names out: each file's name, folder and tooltip", async () => {
   await changes.open({ git: { status: () => ok(listed(["?", `readme${RLO}exe.txt`], ["?", `c${LS}line.js`], [".M", `d${NEL}ir/x.js`])) } });
-  const list = byId(changes.draw(), "changes-files");
+  const list = byId(changes.draw(), "files-list");
   expect(rawIn(list)).toEqual([]);
   expect([`readme${out(0x202e)}exe.txt`, `c${out(0x2028)}line.js`, `d${out(0x85)}ir`].filter((name) => !words(list).includes(name))).toEqual([]);
-  expect(tips(list)).toEqual(expect.arrayContaining([`d${out(0x85)}ir/x.js\nModified`]));
+  expect(tips(list)).toEqual(expect.arrayContaining([`d${out(0x85)}ir/x.js`, "Modified"]));
 });
 
 test("Changes' head and worktree picker write branch names out", async () => {

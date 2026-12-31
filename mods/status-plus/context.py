@@ -115,6 +115,24 @@ def scan(path: str, harness: str, chunk: int = CHUNK, limit: int = LIMIT) -> tup
     return used, None, None
 
 
+def thinking_level(path: str, size: int = 64 * 1024):
+    """omp's and pi's thinking level: the newest change in the file's last `size` bytes, else in its first (where a
+    session that never changed it says it). shortcut: a change only in between is missed."""
+    with open(path, "rb") as f:
+        head = f.read(size)
+        f.seek(max(0, f.seek(0, os.SEEK_END) - size))
+        tail = f.read(size)
+    for block in (tail, head):
+        for line in reversed(block.split(b"\n")):
+            if b'"thinking_level_change"' in line:
+                try:
+                    level = json.loads(line).get("thinkingLevel")
+                except (ValueError, AttributeError):
+                    continue
+                return level if isinstance(level, str) and level != "off" else None
+    return None
+
+
 def _text(path: str, limit: int = -1):
     """A regular file's text, its first `limit` bytes when given; None for anything else (a device, a FIFO) or when it
     can't be read."""
@@ -268,8 +286,8 @@ def omp_point(window, key, value) -> tuple:
 
 
 def codex_scan(path: str, chunk: int = CHUNK, limit: int = LIMIT) -> tuple:
-    """(used, model, window): the last token_count that has usage (some carry only rate limits), the model of the turn
-    it's in, and its window. Each None when it isn't within the limit."""
+    """(used, model, window, effort): the last token_count that has usage (some carry only rate limits), the model and
+    effort of the turn it's in, and its window. Each None when it isn't within the limit."""
     used = window = None
     for line in backwards(path, chunk, limit):
         if not any(k in line for k in KEYS["codex"]):
@@ -285,8 +303,9 @@ def codex_scan(path: str, chunk: int = CHUNK, limit: int = LIMIT) -> tuple:
             w = info.get("model_context_window")
             used, window = (n, w if isinstance(w, int) else None) if isinstance(n, int) and n > 0 else (None, None)
         elif used is not None and o.get("type") == "turn_context":
-            return used, p.get("model") if isinstance(p.get("model"), str) else None, window
-    return used, None, window
+            model, effort = p.get("model"), p.get("effort")
+            return used, model if isinstance(model, str) else None, window, effort if isinstance(effort, str) else None
+    return used, None, window, None
 
 
 def codex_window(home: str, model) -> int | None:
@@ -407,7 +426,7 @@ def session_file(h: str, req: dict, env) -> tuple:
     if err:
         return None, None, "couldn't look up its session" if err.get("code") == "internal" else err.get("message")
     if found.get("confidence") != "exact":
-        return None, None, "its session isn't certain (newest in folder): pi names it only when started with --session"  # a guess is always the folder's newest
+        return None, None, "its session isn't certain (newest in folder)" + (": pi names it only when started with --session" if h == "pi" else "")  # a guess is always the folder's newest
     return found["session"].get("file"), found.get("owner"), None
 
 
@@ -445,9 +464,10 @@ def numbers(req: dict, path, env, environ=None) -> dict:
     h = req.get("harness")
     try:
         if h == "codex":
-            (used, model, window), effort = codex_scan(path), None
+            used, model, window, effort = codex_scan(path)
         else:
             (used, model, effort), window = scan(path, h), None
+            effort = effort or (thinking_level(path) if h in ("omp", "pi") else None)
     except (OSError, TypeError, ValueError):
         return {"harness": h, "error": "couldn't read its session"}
     if not isinstance(used, int):

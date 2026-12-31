@@ -193,6 +193,16 @@
                       }
                     },
                     {
+                      "id": "tickets",
+                      "type": "block",
+                      "content": {
+                        "mod": "tickets",
+                        "props": {
+                          "panel": true
+                        }
+                      }
+                    },
+                    {
                       "id": "excalidraw",
                       "type": "block",
                       "content": {
@@ -240,7 +250,7 @@
                           "id": "side-header",
                           "type": "block",
                           "size": {
-                            "px": 36
+                            "px": 72
                           },
                           "content": {
                             "mod": "side",
@@ -344,6 +354,19 @@
           },
           "content": {
             "mod": "side",
+            "props": {
+              "resident": true
+            }
+          }
+        },
+        {
+          "id": "tickets-work",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "tickets",
             "props": {
               "resident": true
             }

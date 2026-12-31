@@ -9,7 +9,7 @@ const OTHERS = {
   "tabs-plus/win-max.svg": WINDOW_BUTTON,
   "tabs-plus/win-min.svg": WINDOW_BUTTON,
   "tabs-plus/win-restore.svg": WINDOW_BUTTON,
-  "pr-review/spinner.svg": { ...STYLE, widths: ["3.2"] }, // a thick ring that turns, not a line drawing
+  "pr-review/spinner.svg": { ...STYLE, widths: ["2"] }, // a ring that turns, not a line drawing
 };
 
 test("every icon of ours with a line is drawn at 1.5 on a 24-unit grid, but for the ones named here", async () => {

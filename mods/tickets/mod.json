@@ -1,0 +1,1 @@
+{ "place": "none", "title": "New ticket", "overlay": { "kind": "window", "key": "tickets-new", "width": 600, "height": 560 }, "focusable": true }

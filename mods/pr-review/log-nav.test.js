@@ -237,7 +237,7 @@ test("a click on a row sets the Branch filter to its ref, as the Branch menu wou
   await win();
   await navClick("refs/remotes/origin/main");
   expect(view.log.filter.refs).toEqual(["refs/remotes/origin/main"]);
-  expect(words(byId(draw(), "log-filter-branch"))).toContain("origin/main");
+  expect(words(byId(draw(), "log-filter-branch"))).toContain("Branch: origin/main");
   await navClick("refs/remotes/origin/main");
   expect(view.log.filter.refs).toEqual([]);
 });

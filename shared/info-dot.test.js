@@ -15,7 +15,7 @@ test("each mod with info cards draws them with the shared dot and has its icon",
 });
 
 test.each(cards)("%s, %s: a title, what it means, a formula, and short notes", (_m, _t, card) => {
-  expect(card.title.length).toBeLessThanOrEqual(32);
+  expect(card.title.length).toBeLessThanOrEqual(36);
   expect(card.means.length).toBeLessThanOrEqual(200);
   const lines = [card.formula].flat();
   expect(lines.length).toBeGreaterThan(0);

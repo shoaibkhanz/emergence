@@ -68,8 +68,8 @@ sets no theme. In the sidebar:
     Just after folds change, no size is saved as a drag, and a refused ask isn't repeated: [why](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#sidebar-sizes-and-folds).
   - **Inbox** (`inbox`), the rest of the height. Its header is "Inbox N" (12px, `dim`), "N need you" (`blocked`) when any do (`shared/waiting.js` `needYou`, as the tab bar does), and on the right, as plain text,
     the binding of `tabs-plus.attention` (⌘⇧I).
-    - Each row is 2 lines on an 8px-radius row: the program mark (14px), the branch (else the folder) in 13px
-      `foreground`, and the age or "Needs you" (`blocked`); under it the task (12px `muted`), indented to the text.
+    - Each row, 8px radius: the program mark (14px), the branch (else the folder) in 13px `foreground`, the age or a
+      `blocked` "Needs you" pill; under it the task (12px `muted`), then on `raised` what a waiting agent asks (`question.js`).
     - At the foot, once anything is settled, a "Settled N" shelf.
     - With nothing waiting: a circle-check and "All caught up".
   - **Ports** (`ports`), right under the inbox's cards: "Ports N" header (41px, as the inbox's) and its rows (30px),
@@ -101,18 +101,16 @@ sets no theme. In the sidebar:
   860, Library 440, Usage 760): a stack of Files, `agent-graph`, `pr-review`, `skills`, `usage`, each with
   `{panel: true}`, in a 10px-radius bordered card.
 - **Status bar** (28px, `status-plus`, Herdr's `workspace-status` plus this Mac's numbers): left as Herdr's; on the
-  right, before the commands hint, CPU (the last 10 s' mean, `–` until read), memory used/total
-  (GB), disk free (home volume) and battery (only on battery), each a 13px Lucide icon and 11.8px text, `muted`,
-  `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
-  10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
-  them when the space is on another machine. First, the focused agent's context (Claude Code, omp, Codex, pi;
-  `status.context`): its model (`dim`, `Opus 5.5`; ` · high` at 1100px), 2 × 16 3px dots (gap 2, by column), the
-  window, cut by a 1px `foreground` line at column 16 × point / window (1–15; lit by used / point, else `input`, 60%
-  past it), `used / point`, from 1100px `of <window>` (`dim`), by `context.py` each 5 s and on focus (a
-  panel keeps it), `working` at 80%, `accent` at 95%, `blocked` past the point; Claude's point is a guess (`~`);
-  `–`, dim, says why.
-  - Click it (or `status-plus.context`): **Context** (`props: { popup: "context", answer }`): 4 × 56 5px dots,
-    a legend (used, left, past it), Set by.
+  right, before the commands hint, CPU (the last 4 s, `–` until read), memory used/total
+  (GB), disk free (home volume) and battery (only on battery), in words, 12px, `muted`, their figures `foreground`, or
+  `working` / `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% / 10%).
+  A narrow bar gives up whole words in `lib.js` `GIVE_UP`'s order. A dim "This Mac" leads them when the space is on
+  another machine. First, the focused agent's model and context (Claude Code, omp, Codex, pi; `status.context`): an 84px
+  bar for the whole window with a 1px `foreground` tick where it compacts (`ctx-bar.js`), then "26% of 1M, compacts at
+  ~37%", by `context.py` each 5 s and on focus (a panel keeps it), `working` at 80% of the point, `accent` at 95%,
+  `blocked` past it; Claude's point is a guess (`~`); `–`, dim, says why.
+  - Click it (or `status-plus.context`): **Context** (`props: { popup: "context", answer }`): what's
+    left, the same bar, what fills it, Set by.
   - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs:
     [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
 - A 0px `nav-keys` block in the work column.
@@ -325,7 +323,7 @@ its card together.
   - Drag a card to move it, empty space to pan; R resets the layout.
   - The wheel zooms, a trackpad scroll pans, ⌘-scroll zooms. The − / % / + control sits bottom-right, and the % fits.
   - A narrow panel shows the same tree as a list (indented rows, the same numbers, ▸/▾ to fold). Claude Code and omp rows
-    add the bar's meter (2 × 8 dots), share of the point and levels: `context.py --sessions`
+    add the bar's meter (28px), share of the window and levels: `context.py --sessions`
     on the sessions `subagents.py` found, at most every 10 s while the list shows.
   - Keys: ↑/↓ select a card (worktrees and history cards too), ←/→ fold / open the selected one, A switches Active |
     All, ↵ focuses an agent (on a worktree or history card: folds it), F fits, R resets.
@@ -395,13 +393,15 @@ its card together.
     chip: [how](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#pr-threads-and-live-updates).
   - Reply, edit, delete and resolve threads. Esc steps out. Comment authors are in accent; @mentions (users,
     org/teams, not in code) render as profile links (`mentions` in lib.js).
-  - Conversation: "N comments" in the header swaps the changes for the description, comments on the PR itself and
-    reviews with a verdict (chip: Approved, Changes requested, Dismissed) or a note, oldest first, tag chips, and
-    a box that posts a PR comment (`POST repos/<nwo>/issues/<n>/comments`, ⌘↵); a badge shows as its chip. Your
-    comments have Edit (tag chips add, change or drop the badge) and Delete, as on a thread
-    (`PATCH`/`DELETE repos/<nwo>/issues/comments/<id>`). ⌘F searches it (author or text; the card tinted, ↵ scrolls to it). It comes with the review threads in one
-    GraphQL query. Commits and Conversation share the header's slot (`d.pane`); Esc closes either.
-  - Live: threads, conversation and diff every 5 s while it shows, the PR list every 30 s (the same notes).
+  - Comments: "N comments" in the header (GitHub's total: with replies and hidden ones, without unsubmitted ones or a
+    verdict with no note) swaps the changes for all of them, oldest first: the description, comments on the PR, reviews
+    with a verdict (chip: Approved, Changes requested, Dismissed) or a note, and each file's threads with their file
+    (goes to it in the diff), line and code; resolved and hidden ones fold to a line; a box posts a PR
+    comment (`POST repos/<nwo>/issues/<n>/comments`, ⌘↵). Your comments have Edit (its tag
+    too) and Delete, as on a thread (`PATCH`/`DELETE repos/<nwo>/issues/comments/<id>`). ⌘F searches it (author or
+    text; ↵ scrolls to it). One GraphQL query, 100 at a time. Commits and Comments share the header's slot (`d.pane`);
+    Esc closes either.
+  - Live: threads, comments and diff every 5 s while it shows, the PR list every 30 s (the same notes).
   - Checks (GitHub, `health.js`): the open PR's `gh pr view` every 30 s (Refresh: now), by the state chip at the
     diff's head: check, x or spinner, and "Conflicts with <base>". Viewed (`viewed.js`): a file box and tree tick,
     kept on this computer in shared `pr-review.viewed` (50 PRs) until the file's diff changes; "1 of 3 files viewed"
@@ -471,14 +471,13 @@ its card together.
     `charts.js` draws them with `PathBuilder` and `window.paint_path`: stacked areas in a vertical gradient of each
     harness's colour, its top line only where the layer is more than a sliver, and radars. The geometry (monotone
     curves, stacking, radar points) is pure, in `geom.js` (tested).
-    - **Skills:** skills compared. A skill counts when Claude Code calls its Skill tool, or another harness's
-      agent reads its `SKILL.md` (a listing in a prompt, a glob or a write doesn't; a plugin prefix is dropped; `scan.py`
-      records `skills` per session). Tiles: sessions with a skill, skills used, median cost with and without one,
-      categories. A table per skill, or per category (Code review, Planning and design, Testing and debugging, Writing
-      and explaining, Browsing, Other: from how a word of the name starts, `lib.js` `categoryOf`): sessions, the share
-      that led to a commit, median cost, smooth runs. Each is shown against the same harnesses' sessions without it, with
-      ▲ / ▼ at a 20% difference; rows under 5 sessions are dimmed. Click a row for its harnesses and models.
-      Correlation, not cause; a session using several skills counts for each (`lib.js` `skillsOf`).
+    - **Skills:** runs per skill (sub-agents' too) and the installed ones none used (`skill-use.js`), then skills
+      compared. A skill counts when Claude Code calls its Skill tool, or another harness's agent reads its `SKILL.md`
+      (a listing in a prompt, a glob or a write doesn't; a plugin prefix is dropped; `scan.py` records `skills` per
+      session). Per skill or category (`lib.js` `categoryOf`): cost of a commit, median cost, smooth runs or commits,
+      with it (a dot) and in the same harnesses' sessions without it (a ring); the difference in words from 20%, rows
+      under 5 sessions dimmed. Click a row for its harnesses and models. Correlation, not cause; a session using
+      several skills counts for each (`skillsOf`).
     - **Rhythm:** a vertical hour grid (hours down, weekdays across, 11px squares) with a time-of-day split beside it,
       agents at once, run lengths, days of the week.
   - Hovering any bar or square writes its numbers in a line under the chart.
@@ -532,9 +531,9 @@ its card together.
 - **`mods/excalidraw`**: coyaSONG's Excalidraw mod (MIT) as copied from herdr-orca, bundling `@excalidraw/math`,
   `common` and `element`; our parts are `theme.js` and `handoff.js` (tested in `excalidraw.test.js`), called from lines
   in `main.js` marked `// herdr-mods:`.
-- **`mods/agent-graph`**: `lib.js` builds the tree and lays it out. It runs `git rev-parse` per folder (30s cache) and
-  `gh pr list` per repo (60s), and draws edges with `PathBuilder` + `window.paint_path`. `subagents.py` (python3
-  stdlib, tested by `test_subagents.py`; runs `ps` and `git status`) takes the local claude and omp agents
+- **`mods/agent-graph`**: `lib.js` builds the tree; `trails.js` draws it by time, `map.js` as a map. It runs `git rev-parse` per folder (30s cache) and
+  `gh pr list` per repo (60s). `subagents.py` (python3
+  stdlib, tested by `test_subagents.py`; runs `ps` and `git status`) takes the local agents
   (`{address, pid, harness, top}`) and prints their sub-agents and recent edits, with calls, tokens and cost. Where
   each log is, reading, counting, pricing and adding a harness: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-sub-agent-reader).
 - **`mods/pr-review`**: `main.js` (the panel; Pull requests) draws with `rail-view.js`, `pr-view.js`,
@@ -571,7 +570,7 @@ its card together.
     `ps` and `git status`; only file paths, short labels (a Bash call's description, omp's intent) and counts and
     costs come out, never commands or prompts. It reads a Claude agent's environment (`ps eww`) only to tell whether
     an approved API key bills it: just yes / no leaves, never any part of the key.
-  - `skills`: reads the skill folders.
+  - `skills`, `usage` (Skills tab): read the skill folders.
   - `usage`: runs its `python3` scripts, which read `~/.omp`, `~/.claude`, `~/.codex`, `~/.local/share/opencode`
     and `~/.pi` logs and run `git`, `gh` and `glab`. They read counts, models, times and `git commit` and `gh pr
     create` calls with their output, never prompts.

@@ -1,6 +1,6 @@
 // The sidebar's Ports: every listening TCP server and the agent that owns it, below the inbox. A row opens the port
 // card (mods/port-card): details, Open, Go to agent, Stop. lib.js decides everything; this file polls and draws.
-// Its foot is the sidebar's last row, "Working N" (moved here from the inbox so it stays last), opening the graph.
+// Its foot is the sidebar's last row, "All agents" (moved here from the inbox so it stays last), opening the graph.
 // Polls every 5 s (lsof, ps, and git rev-parse once per agent folder) while the sidebar is open, and re-renders when
 // the rows change. The one motion: Working's spinner turns (natively) while an agent works. The inbox sizes this block
 // (rows right under its cards, the slack below them, Working last); this mod publishes what it needs as shared "ports.want".
@@ -12,7 +12,7 @@ import { holder, listKey, sidebarHidden } from "./keyboard.js";
 import { isFolded, withFold } from "./fold.js";
 import { foldTitle } from "./fold-title.js";
 import { cleanTitle, taskOf } from "./task.js"; // shared/task.js
-import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, cardHeight, isLocal, rootOf, CARD, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
+import { parseLsof, parseCwds, parsePs, ownerContext, servers, sortServers, ago, basename, byLine, ownerLines, stopFact, folderLabel, blockHeight, subAgents, isLocal, rootOf, ROW_H, HEADER_H, EMPTY_H, FOOT_H } from "./lib.js";
 import { zoom } from "./window-fit.js";
 import { back } from "./back.js";
 
@@ -178,9 +178,9 @@ export default class Ports extends View {
     };
   }
 
-  // The port card, centred (a dialog, as confirm-safe), as tall as the lines it will show.
+  // The port card, centred (a dialog, as confirm-safe): no size here, so it's as tall as what it says (fit).
   card(s, who, ask = false) {
-    openOverlay({ mod: "port-card", kind: "window", key: "port-card", width: CARD.width, height: cardHeight(s, who), props: { server: s, who, ask } });
+    openOverlay({ mod: "port-card", kind: "window", key: "port-card", props: { server: s, who, ask, fit: true } });
   }
 
   key(k, cx) {
@@ -231,8 +231,8 @@ export default class Ports extends View {
     const owned = s.owner.kind === "sure" || s.owner.kind === "probable";
     const owner = h_flex().flex_1().min_w(0).gap(6).justify_end().items_center().text_size(12).text_color(t.dim)
       .when(s.network, (el) => el.child(div().id(`port-net-${s.key}`).flex_none().tooltip("Your network can reach it")
-        .child(svg(ICON("globe")).size(12).text_color(t.dim))))
-      .when(owned, (el) => el.child(this.mark(t, w, 12)))
+        .child(svg(ICON("globe")).size(12).text_color(t.working))))
+      .when(owned, (el) => el.child(this.mark(t, w, 13)))
       .child(orphan
         ? h_flex().min_w(0).gap(4).child(div().min_w(0).truncate().child(w.label)).child("·")
           .child(div().flex_none().when(s.age > FORGOTTEN_S, (el) => el.text_color(t.working)).child(ago(s.age)))
@@ -244,12 +244,12 @@ export default class Ports extends View {
       .on_hover((on, cx) => { if (on) this.hovered = s.key; else if (this.hovered === s.key) this.hovered = null; cx.notify(); })
       .on_click(() => { this.cur = s.key; this.card(s, w); })
       .child(div().id(`port-kind-${s.key}`).flex_none().tooltip(what).child(svg(ICON(icon)).size(14).text_color(t.muted)))
-      .child(div().flex_none().text_size(13).text_color(t.foreground).child(`:${s.port}`))
+      .child(div().flex_none().text_size(13).font_medium().text_color(t.foreground).child(`:${s.port}`))
       .child(div().flex_none().text_size(12).text_color(t.muted).child(s.command))
       .child(over && s.web ? h_flex().flex_1().justify_end().child(open) : owner);
   }
 
-  // "Working N", always there (N may be 0): opens the Agents panel on what's working, else on everything (as the
+  // "All agents", always there, with how many work: opens the Agents panel on what's working, else on everything (as the
   // inbox's row did). Sub-agents count: agents() misses them.
   working(t) {
     const tabbed = agents(), all = [...tabbed, ...subAgents(terminals(), new Set(tabbed.map((a) => a.address)))];
@@ -259,8 +259,8 @@ export default class Ports extends View {
     return h_flex().id("ports-working").h(FOOT_H).px(16).gap(8).flex_none().items_center().text_size(12).text_color(t.muted)
       .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(open)
       .tooltip(n ? "Open the agent graph on what's working" : "Open the agent graph")
-      .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(n ? t.working : t.dim).when(n > 0, (el) => el.spin(900))) // native: AGENTS.md
-      .child("Working").child(div().text_size(11).text_color(t.dim).child(String(n))).child(div().flex_1())
+      .child(svg("mods/pr-review/spinner.svg").size(12).text_color(n ? t.working : t.dim).when(n > 0, (el) => el.spin(900))) // native: AGENTS.md
+      .child("All agents").when(n > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(`${n} working`))).child(div().flex_1())
       .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).text_color(t.dim));
   }
 

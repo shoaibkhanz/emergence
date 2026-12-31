@@ -5,17 +5,18 @@ not read yet.
 `python3 subagents.py --json '[{address, pid, harness, top}]'` (the live local agent terminals: foreground pid, "claude"
 or "omp", the git top of their folder; an agent that has ended comes as {address, session, harness, top, kind}, its
 session as remembered from a live answer's `session`) prints {"v": 1, "agents": {address: {session, edited, subagents,
-shells, ...metrics}}}, or
+shells, startedAt, active, ...metrics}}}, or
 {"v": 1, "error": {code, message}}; it always exits 0. edited: [{path, rel, at, dirty}], newest first (rel:
 worktree-relative, dirty: still uncommitted). A sub-agent: {id, title, running, action, edited, worktree, updatedAt,
-finishedAt, ...metrics}: every one the session ran. A shell (Claude only, a live agent's): {id, label, by, startedAt,
+startedAt, finishedAt, failed, ...metrics}: every one the session ran (failed: how many of its steps did). active: the
+stretches the agent's own log was written in, [[from, to]], the last 12 hours'. A shell (Claude only, a live agent's): {id, label, by, startedAt,
 outputAt, overran, byDone}: a background Bash call still open (its task id, its description, the sub-agent that started
 it, when it started and last wrote, whether it ran past its time limit, whether that sub-agent finished). Metrics, the agent's own and each sub-agent's: {tools, tokens,
 cost, costKind}: tool calls, tokens (input, output, cache reads and writes), USD; costKind "recorded" (omp's own
 figure), "api" (Claude billed to an API key), "estimate" (Claude on a subscription, or paid in a way
 it can't see, as Bedrock or a token: tokens at API prices), null with
 no price. Only file paths, short labels (a Bash call's description, omp's intent) and numbers come out, never commands,
-prompts, output or keys. Logs are read from a byte offset kept per file in <app>/data/agent-graph/subagents-4.json.
+prompts, output or keys. Logs are read from a byte offset kept per file in <app>/data/agent-graph/subagents-5.json.
 """
 from __future__ import annotations  # stock macOS python3 is 3.9: `str | None` must not evaluate at import
 
@@ -30,14 +31,16 @@ from collections import Counter
 from adapters import HARNESSES
 from sessions import procs_from
 from transcripts import (
-    RUN_LABEL, STALE, V, blank, Cache, Dirty, edited, Env, error, first_line, Harness, load, metrics, ms,
+    DIFF_LINES, RUN_LABEL, STALE, V, blank, Cache, Dirty, edited, Env, error, first_line, Harness, load, metrics, ms,
     lstart_ms, mtime_ms, shell_candidates, shells_from, bash_target,
 )
 
-CACHE = "subagents-4.json"  # -4: 2026-12-20's prices (entries hold dollars: change a price, change this); -3: entries carry background task ids (shells); -2: metrics; the first version's had none
+CACHE = "subagents-5.json"  # -5: entries carry failures, starts and stretches; -4: 2026-12-20's prices (entries hold dollars: change a price, change this); -3: entries carry background task ids (shells); -2: metrics; the first version's had none
 TEXT_MAX = 20_000  # a task or result longer than this is cut (…): the dialog shows the start; the transcript has it all
 SUB_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}(/[A-Za-z0-9_.-]{1,64}){0,3}$")  # claude: agent-<id>; omp: Task[/Task.Sub]
 STEP_LINES, STEP_CHARS = 40, 4000  # an opened step's output: its start
+STEPS_MAX = 20  # steps one read may open: the failed ones show opened
+NUMBERED = re.compile(r"^\s*(\d+)(?:→|\t|\||:)(.*)$")  # a file as its reader shows it: "  12\ttext", "12→text", "12|text"
 SHELL_LINES = 60  # an opened shell's output: its end
 
 
@@ -113,27 +116,57 @@ def _lines(path: str):
                 yield o
 
 
+def step_input(kind: str, inp: dict, path) -> str | None:
+    text = inp.get("command") if kind == "run" else called_path(inp, path) if kind in ("read", "edit") else json.dumps(inp, ensure_ascii=False)
+    return _cut(text) if isinstance(text, str) else None
+
+
+def step_output(content) -> str:
+    lines = (_result_text(content) or "")[:STEP_CHARS].split("\n")
+    return "\n".join(lines[:STEP_LINES] + (["…"] if len(lines) > STEP_LINES else []))
+
+
+def step_code(output: str, inp: dict) -> dict | None:
+    """What a read returned, as the file's own lines: {from: the first one's number, text}, its reader's numbers taken
+    off. None when they don't follow on (parts left out), or it isn't a file's text."""
+    rows = [NUMBERED.match(line) for line in output.split("\n")]
+    found = [m for m in rows if m]
+    if not found:  # pi's reader shows the lines alone, from the call's offset
+        start = inp.get("offset") if isinstance(inp.get("offset"), int) else 1
+        return {"from": start, "text": output} if output and not output.startswith("[") else None
+    at = int(found[0].group(1))
+    whole = len(found) * 2 > len(rows) and [int(m.group(1)) for m in found] == list(range(at, at + len(found)))
+    return {"from": at, "text": "\n".join(m.group(2) for m in found)} if whole else None
+
+
 def step(req, env: Env) -> dict:
-    """One step opened in the dialog: {call, tool, input, output, ok}. input: the command, file, or the call's JSON
-    (cut); output: the first STEP_LINES lines (None while it runs). Read on demand, printed, never cached."""
+    """Steps opened in the dialog: {step} for the call asked for, or {steps: {call: …}} for a list of them (`calls`: the
+    failed ones, in one read). A step: {call, tool, input, output, ok, code, diff}. input: the command, file, or the
+    call's JSON (cut); output: the first STEP_LINES lines (None while it runs); code: a read's lines (step_code); diff:
+    the lines an edit changed, [[sign, number, text]]. Read on demand, printed, never cached."""
     found = _sub_log(req, env)
     if "error" in found:
         return found
-    call = req.get("call")
-    if not isinstance(call, str) or not 0 < len(call) <= 256:  # only compared, never a path (omp's: call_…|fc_…)
+    many = req.get("calls")
+    want = many[:STEPS_MAX] if isinstance(many, list) else [req.get("call")]
+    if not want or not all(isinstance(c, str) and 0 < len(c) <= 256 for c in want):  # only compared, never a path (omp's: call_…|fc_…)
         return error("bad-request", "expected a call id")
-    out, h = None, found["harness"]
+    out, inputs, h = {}, {}, found["harness"]
     for o in _lines(found["log"]):
         for e in h.events(o):
-            if e[0] == "call" and e[1] == call and out is None:  # Claude repeats a message far down the log
-                name, inp, kind = e[2], e[3], h.kind(e[2])
-                text = inp.get("command") if kind == "run" else called_path(inp, e[5]) if kind in ("read", "edit") \
-                    else json.dumps(inp, ensure_ascii=False)
-                out = {"call": call, "tool": name, "input": _cut(text) if isinstance(text, str) else None, "output": None, "ok": None}
-            elif out and e[0] == "result" and e[1] == call:
-                lines = (_result_text(e[3]) or "")[:STEP_CHARS].split("\n")
-                out = {**out, "ok": e[2], "output": "\n".join(lines[:STEP_LINES] + (["…"] if len(lines) > STEP_LINES else []))}
-    return {"v": V, "step": out} if out else error("gone", "That step isn't in its transcript.")
+            if e[0] not in ("call", "result") or e[1] not in want:
+                continue
+            call = e[1]
+            if e[0] == "call" and call not in out:  # Claude repeats a message far down the log
+                inputs[call] = e[3]
+                out[call] = {"call": call, "tool": e[2], "input": step_input(h.kind(e[2]), e[3], e[5]), "output": None, "ok": None, "code": None, "diff": None}
+            elif e[0] == "result" and call in out:
+                text, kind = step_output(e[3]), h.kind(out[call]["tool"])
+                out[call].update(ok=e[2], output=text, code=step_code(text, inputs[call]) if kind == "read" and e[2] else None,
+                                 diff=h.diff(o, call)[:DIFF_LINES] or None if kind == "edit" and e[2] else None)
+    if isinstance(many, list):
+        return {"v": V, "steps": out}
+    return {"v": V, "step": out[want[0]]} if out else error("gone", "That step isn't in its transcript.")
 
 
 def shell(req, env: Env) -> dict:
@@ -151,14 +184,14 @@ def detail(req, env: Env) -> dict:
     """One sub-agent's details, for its dialog: {title, type, model, running, startedAt, endedAt, task, result, steps,
     read: [{path, rel}], edited, ...metrics}. task: the first message it was given; result: its handback (a background Claude
     sub-agent's report), else the last thing it said with nothing after it. steps: [{call, at, tool, kind, label, target,
-    ok, ms, bare}], no inputs or outputs (step() reads one); kind: what it did, whichever harness's tool (read,
+    ok, ms, bare}], no inputs or outputs (step() reads them); said: {text, at}, the last thing it said, whatever followed; kind: what it did, whichever harness's tool (read,
     edit, run, search, web, agent, other); bare: a command with no words of its own (its program says it). Read whole, printed, never cached."""
     found = _sub_log(req, env)
     if "error" in found:
         return found
     log, top, meta, h = found["log"], req.get("top"), found["meta"], found["harness"]
     mt, st = mtime_ms(log), blank()
-    task = result = handback = model = first = last = None
+    task = result = handback = model = first = last = said = None
     steps, calls, reads = [], {}, {}
     begins, own = meta.get("begins"), "begins" not in meta  # a log that opens with a copy of its parent's history
     for o in _lines(log):
@@ -178,7 +211,7 @@ def detail(req, env: Env) -> dict:
             elif e[0] == "model" and e[1]:
                 model = e[1]
             elif e[0] == "say":
-                result = e[1]
+                result, said = e[1], {"text": _cut(e[1]), "at": at} if e[1] else said
             elif e[0] == "handback":
                 handback = e[1] or handback
             elif e[0] == "result":
@@ -200,7 +233,7 @@ def detail(req, env: Env) -> dict:
         "id": req["id"], "title": first_line(meta.get("description")) or first_line(meta.get("agentType")) or "Sub-agent",
         "type": meta.get("agentType") if isinstance(meta.get("agentType"), str) else None, "model": model,
         "running": running, "startedAt": first, "endedAt": last,
-        "task": _cut(task), "result": _cut(handback or result), "worktree": wt, "steps": steps, "read": [{"path": p, "rel": rel} for p, rel in reads.items()],
+        "task": _cut(task), "result": _cut(handback or result), "said": said, "worktree": wt, "steps": steps, "read": [{"path": p, "rel": rel} for p, rel in reads.items()],
         "edited": edited(st, wt or top, Dirty(env)), **metrics(st, found["kind"])}}
 
 

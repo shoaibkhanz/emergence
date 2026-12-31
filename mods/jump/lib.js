@@ -16,8 +16,9 @@ const RECENT_N = 3, OPEN_WTS = 2; // recent sessions shown; a repo's unopened wo
  * sidebar archived (shown only while typing).
  * -> { rows, pick, total, shown }: rows [{ kind: "label" | "space" | "tab" | "wt" | "more" | "repo" | "new", depth, dim? }]
  *    (a space with one session is one row: `tab` holds it); pick, the row ↵ goes to first; total spaces, and shown.
- * Untyped: Recent (the last RECENT_N sessions shown, not where you are; the first is picked, so ⌘E ↵ goes back and
- * again comes forth), then Spaces. Typed: every word, anywhere in a row (names, branch, agent, what it's on, its state:
+ * Untyped: Needs you (the waiting sessions), Go back to (the last RECENT_N others shown, not where you are), then
+ * every space under its repo's name. The session before this one is picked, so ⌘E ↵ goes back and again comes forth.
+ * Typed: every word, anywhere in a row (names, branch, agent, what it's on, its state:
  * "needs you"; its folder last), or a plain word's letters in order inside one word of a name (chk: checkout);
  * matches keep their parents, dimmed, and a match keeps all it holds. Groups (a space at the top and all under it) go
  * by their best match, a word starting a name first, a folder last, else as the sidebar has them; nothing is
@@ -102,16 +103,26 @@ export function jumpRows({ spaces, tabs, wts, recent = [], query = "", expanded 
     const best = Math.min(s ?? Infinity, ...below.map((b) => b.best));
     return { row: { ...n.row, dim: !hit, score: s }, below, best };
   };
-  tree.forEach((n, order) => { const g = walk(n, false); if (g) groups.push({ ...g, order }); });
+  tree.forEach((n, order) => { const g = walk(n, false); if (g) groups.push({ ...g, order, repo: n.row.wt?.repo ?? null }); });
   if (words.length) groups.sort((a, b) => a.best - b.best || a.order - b.order);
   const rows = [];
   const flat = (g) => { rows.push(g.row); g.below.forEach(flat); };
 
   if (!words.length) {
-    const last = tabs.filter((r) => !r.here && rank(r) !== Infinity).sort((a, b) => rank(a) - rank(b)).slice(0, RECENT_N);
-    if (last.length) rows.push({ kind: "label", text: "Recent" }, ...last.map((r) => ({ ...r, recent: true, depth: 0 })), { kind: "label", text: "Spaces" });
-  }
-  groups.forEach(flat);
+    // Who waits for you, newest first; then where you were (not those again).
+    const needs = tabs.filter((r) => r.state === "blocked").sort((a, b) => (b.tb.changed_at ?? 0) - (a.tb.changed_at ?? 0));
+    const last = tabs.filter((r) => !r.here && r.state !== "blocked" && rank(r) !== Infinity).sort((a, b) => rank(a) - rank(b)).slice(0, RECENT_N);
+    if (needs.length) rows.push({ kind: "label", text: "Needs you" }, ...needs.map((r) => ({ ...r, needs: true, depth: 0 })));
+    if (last.length) rows.push({ kind: "label", text: "Go back to" }, ...last.map((r) => ({ ...r, recent: true, depth: 0 })));
+    // Then every space, a heading where the repo changes (a repo no space is in has its own row).
+    let under = null;
+    for (const g of groups) {
+      const head = g.row.kind === "repo" ? null : g.repo ?? "Spaces";
+      if (head && head !== under) rows.push({ kind: "label", text: head });
+      under = head;
+      flat(g);
+    }
+  } else groups.forEach(flat);
   const at = tabs.find((r) => r.here), mine = at && checkout(at.cwd, machine(at));
   // "new" ("new worktree") asks for a name; any other branch name nothing has is one. Herdr's dialog makes a branch it
   // is given at once, with no chance to change it, so "new" must never be given as one.
@@ -123,9 +134,11 @@ export function jumpRows({ spaces, tabs, wts, recent = [], query = "", expanded 
   const goable = (r) => r.kind !== "label" && r.kind !== "repo" && !r.dim;
   const session = (r) => (r.kind === "tab" ? r : r.tab);
   const cands = rows.map((r, i) => [r, i]).filter(([r]) => goable(r) && r.kind !== "new");
+  // Untyped, ↵ goes back to the session before this one, wherever it's listed (waiting for you or not).
+  const back = cands.filter(([r]) => (r.recent || r.needs) && !r.here && rank(r) !== Infinity).sort(([a], [b]) => rank(a) - rank(b))[0];
   const best = words.length
     ? cands.filter(([r]) => r.score !== null).sort(([a, i], [b, j]) => a.score - b.score || (session(a) ? rank(session(a)) : Infinity) - (session(b) ? rank(session(b)) : Infinity) || i - j)[0]
-    : cands.find(([r]) => r.recent) ?? cands.find(([r]) => session(r) && !session(r).here);
+    : back ?? cands.find(([r]) => session(r) && !session(r).here);
   return { rows, pick: (best ?? cands[0] ?? [null, 0])[1], total: spaces.length, shown: rows.filter((r) => r.kind === "space" && !r.dim).length };
 }
 
@@ -140,7 +153,7 @@ export function step(rows, at, by) {
 
 // A row's identity across renders: the list shifts when worktrees arrive (they're read after the first frame), so the
 // highlight follows its row, not its position.
-export const rowKey = (r) => (r.kind === "tab" ? `${r.recent ? "recent" : "tab"}:${r.tb.id}` : r.kind === "space" ? `space:${r.s.id}`
+export const rowKey = (r) => (r.kind === "tab" ? `${r.needs ? "needs" : r.recent ? "recent" : "tab"}:${r.tb.id}` : r.kind === "space" ? `space:${r.s.id}`
   : r.kind === "wt" ? `wt:${r.machine ?? ""}:${r.path}` : r.kind === "more" || r.kind === "repo" ? `${r.kind}:${r.machine ?? ""}:${r.key ?? r.repo}`
   : r.kind === "label" ? `label:${r.text}` : r.kind === "commit" ? `commit:${r.oid}` : r.kind === "drawing" ? `drawing:${r.name}` : `new:${r.branch}`);
 

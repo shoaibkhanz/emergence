@@ -6,14 +6,18 @@ import { mock } from "bun:test";
 
 // An element takes any call and is itself; its calls are kept in el.calls, after what made it (["svg", path]). The text
 // given to a child() is kept in stand.said too, and when() draws what it adds if its condition holds, as Herdr's does.
-// A size or style call given no value throws, as Herdr's does ("expected a number, got nil").
+// A size or style call given no value throws, as Herdr's does ("expected a number, got nil"); so does a line height in bare
+// pixels, which Herdr takes as a multiplier and draws the text out of sight.
 let lastId, inRows = false;
 const SIZED = /^(flex_(grow|shrink)|opacity|[wh]|size|gap(_[xy])?|[pm][xytblr]?|rounded(_[tblr]{1,2})?|text_size|(min|max)_[wh]|border(_[tblrxy])?|left|top|right|bottom|line_height)$/;
+const ROLES = ["button", "check_box", "link", "tab", "tab_list"]; // those we use, of gpui-kit.d.ts' Role; Herdr draws nothing for one it doesn't know
 const make = (...made) => {
   const calls = [made];
   const el = new Proxy(() => el, { get: (_t, k) => k === "calls" ? calls : (...a) => {
     if (inRows && /^on_/.test(k)) throw new Error(`${k}() in a virtual list's row: use on_item_click on the list`);
     if (SIZED.test(k) && a[0] == null) throw new Error(`${k}() expected a number, got nil`);
+    if (k === "line_height" && a[0] > 4) throw new Error(`line_height(${a[0]}) is that many lines, not pixels: use "${a[0]}px"`);
+    if (k === "role" && !ROLES.includes(a[0])) throw new Error(`unknown accessibility role "${a[0]}"`);
     calls.push([k, ...a]);
     if (k === "child" && typeof a[0] === "string") stand.said.push(a[0]);
     if (k === "tooltip") stand.tips.push(a[0]);
@@ -52,7 +56,7 @@ mock.module("herdr", () => Object.fromEntries(HERDR.map((name) => [name, (...a) 
   if (inRows) throw new Error(`${name}() in a virtual list's row: read it once, before the list`);
   return stand.herdr[name]?.(...a);
 }])));
-mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: (path) => make("image", path), Background: {},
+mock.module("gpui-kit", () => ({ View: class {}, div: () => make("div"), svg: (path) => make("svg", path), image: (path) => make("image", path), Background: { linear_gradient: (...of) => ({ gradient: of }) },
   PathBuilder: { stroke: (stroke) => pathBuilder({ stroke, ops: [] }), fill: () => pathBuilder({ fill: true, ops: [] }) } }));
 mock.module("gpui-base", () => ({ v_flex: () => make("v_flex"), h_flex: () => make("h_flex"), Input: { new: () => make("Input") }, InputState: { new: (options) => { stand.inputOptions = options; return stand.input ?? textBox(initCx()); } },
   Scrollbar: { vertical: (id) => { stand.bars.push(id); return make("Scrollbar"); } }, ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) },
@@ -119,7 +123,7 @@ export function pressInBox(root, keystroke, cx, box, { skip = [] } = {}) {
   let stopped = false;
   const pressed = Object.assign(Object.create(cx), { stop_propagation: () => { stopped = true; } });
   const key = keystroke.split("-").at(-1);
-  for (const handle of handlers) if (!stopped) handle({ key, keystroke, is_held: false }, pressed);
+  for (const handle of handlers) if (!stopped) handle({ key, keystroke, is_held: false, modifiers: { control: keystroke.startsWith("ctrl-") } }, pressed);
   if (!stopped && keystroke.length === 1) box.type(box.value() + keystroke);
   return stopped;
 }

@@ -6,7 +6,7 @@
 #   dev/demo/demo.sh down    close the window, stop the demo's core, delete the demo
 #   dev/demo/demo.sh do <command> [args…] | shot <path.png> | status    herdr-app do/shot/status, inside the demo
 #   dev/demo/demo.sh hc <args…>    hc, inside the demo (its own HC_SESSION)
-#   dev/demo/demo.sh drive '<steps>'    the demo driver's steps (driver/main.js), e.g. '[["shared","demo.view","list"]]'; all five exit 1 if the demo isn't up
+#   dev/demo/demo.sh drive '<steps>'    the demo driver's steps (driver/main.js), e.g. '[["shared","demo.view","map"]]'; all five exit 1 if the demo isn't up
 # Separate by the hc manual's rule for tests (its own HC_SESSION and scratch XDG paths) plus its own HOME and
 # HERDR_APP_HOME. Every hc and herdr-app command goes through safe(), which refuses unless the core that answers isn't
 # the one your own hc reaches. Your Herdr's windows are never touched: only processes holding the demo's files are closed.
@@ -80,6 +80,7 @@ up() {
   DEMO_PORT=5173 agent checkout checkout claude working "Checkout flow redesign" checkout "$(place session)"
   agent tax-rounding tax codex done "Fix tax rounding" tax "$(place codex)"
   agent payments-api limits claude blocked "Add rate limits" limits
+  agent search search claude blocked "Product index" search
   agent docs-site docs opencode idle "Rewrite the quick start" docs
   nap 16; h space.select --id "$(space checkout)"; nap 3
   safe herdr-app status | python3 -c "import json,sys; d=json.load(sys.stdin); print('demo: up,', d['layout'], 'errors', d['errors'], 'overlays', d['overlays'])"
@@ -97,9 +98,12 @@ shoot() {
   mkdir -p "$D/shots"
   safe python3 "$here/dev/demo/subagents.py" "$(place session)" "$(place checkout | tr '/.' '--')" "$(place checkout)" >/dev/null # its times are from now
   h space.select --id "$(space checkout)"; h layout.hide --id panel; nap 4; shot window
-  panel graph 800 12; shot agents
-  drive '[["shared","demo.view","list"]]'; nap 5; shot agents-list; drive '[["shared","demo.view","graph"]]'; sleep 1
-  h layout.hide --id panel; sleep 1
+  h app.zoom_reset; h tabs-plus.hide; sleep 1 # the Map with its sub-agents needs the width
+  drive '[["shared","demo.view","map"]]'; panel graph 1300 12; shot agents
+  drive '[["shared","demo.view","trails"]]'; nap 5; shot agents-trails; drive '[["shared","demo.view","map"]]'; sleep 1
+  h layout.hide --id panel; h tabs-plus.show; h app.zoom_in; h app.zoom_in; sleep 1
+  drive '[["shared","demo.view","trails"],["shared","demo.unfold",true]]'; panel graph 760 8; shot app # preview.png's Agents
+  drive '[["shared","demo.view","map"],["shared","demo.unfold",null]]'; sleep 1; h layout.hide --id panel; sleep 1
   for v in overview files; do details "$v"; done
   drive '[["shared","demo.step",true]]'; sleep 0.5; details steps; drive '[["shared","demo.step",null]]'
   for v in "" "needs you"; do
@@ -118,7 +122,8 @@ shoot() {
     drive "[[\"open\",{\"mod\":\"status-plus\",\"kind\":\"window\",\"key\":\"status-popup\",\"width\":560,\"height\":640,\"props\":{\"popup\":true,\"tab\":\"$v\"}}]]"
     nap 12; shot "system-$v"; drive '[["close"]]'; sleep 1.5
   done
-  h status-plus.context; nap 3; shot context; h overlay.close; sleep 1.5 # the checkout agent's context popup
+  h status-plus.context; nap 3; shot context # the checkout agent's context card; the driver's own, under its key, takes its place to close it
+  drive '[["open",{"mod":"status-plus","kind":"window","key":"status-card","props":{"popup":"context","answer":null}}],["close"]]'; sleep 1.5
   h spaces-plus.focus; sleep 1.5; shot sidebar-open; h pane.focus --terminal "$(term acme-shop-checkout)"; sleep 1
   h tabs-plus.hide; nap 2.5; shot sidebar-hidden; h tabs-plus.show; nap 2
   h pane.focus --terminal "$(term acme-shop-checkout)"
@@ -132,6 +137,7 @@ shoot() {
   panel skills 1020; shot library
   panel excalidraw 1020 6; shots excalidraw
   drive "[[\"shared\",\"pr-review.open\",{\"repo\":\"$(place checkout)\",\"machine\":null,\"number\":42,\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot prs
+  h pane.focus --terminal "$(term acme-shop-checkout)" # the Git log follows the focused terminal: none, and it's empty
   drive "[[\"shared\",\"git.tab\",{\"tab\":\"log\",\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot git-log
   h layout.hide --id panel; h app.zoom_in; h app.zoom_in; sleep 1
   safe herdr-app status | python3 -c "import json,sys; d=json.load(sys.stdin); print('demo: shot, errors', d['errors'], 'overlays', d['overlays'])"

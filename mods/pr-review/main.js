@@ -10,9 +10,10 @@ import { v_flex, h_flex, InputState, TextareaState, ScrollHandle } from "gpui-ba
 import { focused, panes, spaces, theme, props, shared, setShared, openOverlay, closeOverlay, run, layout, nextCommand } from "herdr";
 import { holder } from "./keyboard.js";
 import { findForge } from "./find-forge.js";
-import { parseDiff, fileTree, TABS, isTab, tabArrows, settle } from "./lib.js";
+import { parseDiff, TABS, isTab, tabArrows, settle } from "./lib.js";
+import { LIST, fileOrder } from "./file-list.js";
 import { FULL_ID } from "./log-lib.js";
-import { icon, tint, STATES, BLOCK, NARROW, find, git, TALK, reason, PICKER_ROWS } from "./ui.js";
+import { icon, tint, STATES, BLOCK, LIST_ROOM, NARROW, find, git, TALK, reason, PICKER_ROWS } from "./ui.js";
 import { sameShows, dropParked } from "./places.js";
 import { SAFE_DIFF } from "./changes-lib.js";
 import { diffView } from "./diff-view.js";
@@ -24,6 +25,7 @@ import { logView } from "./log-view.js";
 import { askHealth } from "./health.js";
 import { markFiles } from "./viewed.js";
 import { fitWindow, centerAt, zoom } from "./window-fit.js";
+import { ticketChip, ticketOn } from "./ticket-chip.js";
 
 const REQUEST_MS = 30000; // a request this old was meant for an earlier copy (request)
 const CLEAR_MS = 1000; // how long after the panel takes a git.tab it's cleared: shared() can be a few draws behind (takeRequests)
@@ -54,7 +56,6 @@ export default class PrReview extends View {
     this.cur = null; // the shown repo's state, or { none: message }
     this.heights = new Map(); // measured thread heights
     this.expanded = new Set(); // resolved threads opened by hand
-    this.filesOpen = true; // the file tree beside the diff, where there is room for both
     this.railOpen = null; // the PR list beside the open PR, once ⌘\ or its button says; until then railOn() goes by the width
     [this.W, this.H] = winSize(); // the window's size, dragged by its edges
     this.treeScroll = ScrollHandle.new(); // keeps the arrow-key file in view
@@ -134,7 +135,8 @@ export default class PrReview extends View {
     d.polling = true;
     cx.spawn(async (cx) => {
       try {
-        if (entry !== "local") await this.fetchThreads(s, entry);
+        // One read at a time, so one after a reply or resolve is never overtaken. One of n pages waits n polls: the same cost an hour.
+        if (entry !== "local" && !d.reading) { if (d.skip > 0) d.skip--; else await this.fetchThreads(s, entry); }
         if ((entry === "local" || (d.at && d.headOid !== d.at)) && !d.commit && !s.sel && !this.draft) {
           const pair = entry === "local" && this.compareTitle(s), got = {}; // a side picked meanwhile reloads on its own: drop this one
           const text = await this.diffText(s, entry, got);
@@ -176,7 +178,10 @@ export default class PrReview extends View {
   }
 
   // Narrow: back from the diff to its PR, then out of the PR (as Esc in the wide view), find closed either way.
-  back(s) { if (s.level === "diff") s.level = "pr"; else { s.level = "list"; s.left = s.entry; s.entry = null; } if (this.finding) this.closeFind(); }
+  back(s) { if (s.level === "diff" && this.narrow) s.level = "pr"; else { s.level = "list"; s.left = s.entry; s.entry = null; } if (this.finding) this.closeFind(); }
+
+  // Browse pull requests, where the list has no room beside the PR: the list, and Esc there goes back to the PR.
+  browse(s) { this.back(s); s.browsed = true; }
 
   // ---- tabs ----
 
@@ -388,7 +393,7 @@ export default class PrReview extends View {
         // The repo's forge (findForge); the rest of the panel calls s.api. Refresh can start a second lookup while the
         // first is slow: the first that works decides the forge, with its branch, and a later one changes neither, nor
         // sets an error. Else what's written on an open PR would go to the same number on another forge.
-        const found = await findForge(s.id).then((f) => f, (e) => ({ failed: true, e }));
+        const found = await findForge(s.id, git).then((f) => f, (e) => ({ failed: true, e }));
         if (!s.info && found.failed) throw found.e;
         if (!s.info) Object.assign(s, { info: found.info, api: found.api, branch });
         const named = s.info.defaultBranch ?? (await git(s.id, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "main")).trim().replace(/^origin\//, "");
@@ -425,6 +430,7 @@ export default class PrReview extends View {
   }
 
   open(s, entry, cx, reload) {
+    s.browsed = false;
     if (s.entry !== entry) { if (s.left !== entry) { s.sel = null; if (this.cur === s) this.dropWork(s); else dropParked(s); } Object.assign(s, { entry, left: null }); } // left: the PR just left (Esc, Back) keeps what's unsent
     const d = s.diffs.get(entry) ?? {};
     d.pr = s.prs?.find((p) => p.number === entry) ?? d.pr; // kept so the header survives filtering the PR out of the list
@@ -471,7 +477,7 @@ export default class PrReview extends View {
     d.text = text;
     d.files = parseDiff(text);
     for (const f of d.files) f.hx = hx.get(f.path);
-    d.order = fileTree(d.files).filter((r) => !r.dir).map((r) => r.fi); // the tree's (and the arrows') file order
+    d.order = fileOrder(d.files); // the tree's (and the arrows') file order
     const fi = d.files.findIndex((f) => f.path === keep);
     Object.assign(d, { fi: fi >= 0 ? fi : d.order[0] ?? 0, error: null, at });
     Object.assign(d, settle(d));
@@ -535,16 +541,16 @@ export default class PrReview extends View {
   }
 
   // Pull requests' Esc: steps out of one thing. Returns whether there was one.
-  prEscape(s) {
+  prEscape(s, cx) {
     if (this.basePick) this.closeBase();
     else if (this.finding && (this.inFind || !this.typing)) this.closeFind();
+    else if (s?.browsed && s.entry == null && s.left != null) { this.open(s, s.left, cx); s.level = "pr"; } // before what's unsent there: it isn't on screen
     else if (this.draft) this.dropDraft();
     else if (this.confirm) this.confirm = null;
     else if (s?.sel) { s.sel = null; this.tag = null; this.unfocus(); }
     else if (s?.diffs.get(s.entry)?.pane) { s.diffs.get(s.entry).pane = null; this.unfocus(); }
     else if (this.narrow && s?.entry != null && (s.level ?? "list") !== "list") this.back(s);
-    // Wide: back from a stacked diff to its tree, then out of the entry (the arrows walk the PR list again).
-    else if (!this.narrow && s?.entry != null) { const d = s.diffs.get(s.entry); if (!this.side() && d?.view === "diff") d.view = "files"; else { s.left = s.entry; s.entry = null; } }
+    else if (!this.narrow && s?.entry != null) { s.left = s.entry; s.entry = null; } // the arrows walk the PR list again
     else return false;
     return true;
   }
@@ -554,9 +560,9 @@ export default class PrReview extends View {
     const s = this.cur?.info ? this.cur : null;
     const k = e.key;
     if (k === "f" && e.modifiers.platform && s && this.findable(s)) this.openFind(s);
-    else if (k === "\\" && e.modifiers.platform && s && s.entry != null && !this.narrow) this.toggleRail(); // ⌘\: the PR list beside the diff
+    else if (k === "\\" && e.modifiers.platform && s && s.entry != null && !this.alone) this.toggleRail(); // ⌘\: the PR list beside the diff
     else if (k === "escape") {
-      if (!this.prEscape(s)) return;
+      if (!this.prEscape(s, cx)) return;
     } else if (this.basePick && this.cur && (k === "up" || k === "down")) { // the picker's rows, its input keeps the caret
       const n = Math.min(this.bases(this.cur).length, PICKER_ROWS);
       if (n) { this.baseCursor = (this.baseCursor + (k === "down" ? 1 : n - 1)) % n; this.baseList.scroll_to_item(this.baseCursor); }
@@ -583,7 +589,7 @@ export default class PrReview extends View {
       }
     } else if (s && k === "enter" && !s.diffs.get(s.entry)?.pane) {
       const d = this.openFiles(s);
-      if (d && (this.narrow ? s.level === "pr" : !this.side() && d.view !== "diff")) this.pickFile(s, d, d.fi);
+      if (d && this.narrow && s.level === "pr") this.pickFile(s, d, d.fi);
       else if (d) return; // the file is already showing
       else {
         const entry = s.cursor === 0 ? "local" : s.prs?.[s.cursor - 1]?.number;
@@ -595,10 +601,17 @@ export default class PrReview extends View {
     return true;
   }
 
-  listShows(s) { return this.narrow ? s.entry == null : this.railOn() || s.entry == null; }
+  listShows(s) { return s.entry == null || this.railOn(); }
 
-  // Room for the file tree beside a readable diff (rail 280 + tree 260 + diff ≥ 500).
-  side() { return !this.narrow && (this.width ?? Infinity) - (this.railOn() ? 280 : 0) >= 760; }
+  // Room for the file list beside the diff, the PR list's 281 px taken off: else it's above it.
+  side() { return !this.narrow && this.room() >= LIST.stackAt; }
+  room() { return (this.width ?? Infinity) - (this.railOn() ? 281 : 0); }
+
+  // By the width: whether the PR list has no column of its own (alone), and whether even a file and its list take turns.
+  sized() {
+    const width = this.panel ? this.width ?? LIST_ROOM : Infinity;
+    Object.assign(this, { alone: width < LIST_ROOM, narrow: width < NARROW });
+  }
 
   mouseUp(cx) {
     this.bar = null;
@@ -642,7 +655,7 @@ export default class PrReview extends View {
     const t = theme();
     this.zoom = zoom();
     if (!this.panel) this.width = this.W;
-    this.narrow = this.panel && (this.width ?? NARROW) < NARROW;
+    this.sized();
     this.diffStays();
     const body = this.tabEntry(this.tab).body?.(t, cx) ?? []; // first: it reads the scroll the diff clamps
     const ui = v_flex().id("pr-review").track_focus(this.handle).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
@@ -673,8 +686,8 @@ export default class PrReview extends View {
       .child(ui);
   }
 
-  // What a narrow Pull requests shows: its "list", a "pr" or a "diff". Wide, or with no forge, it's null.
-  prLevel() { const s = this.cur; return this.narrow && s?.info ? (s.entry == null ? "list" : s.level ?? "list") : null; }
+  // What Pull requests shows alone: its "list" in a panel with no room for more, and when narrow a "pr" or a "diff". Else null.
+  prLevel() { const s = this.cur; return !s?.info ? null : this.alone && s.entry == null ? "list" : this.narrow ? s.level ?? "list" : null; }
 
   prBody(t, s, view) {
     return !s?.info ? this.empty(t, s)
@@ -704,8 +717,9 @@ export default class PrReview extends View {
   header(t) {
     const btn = (...a) => this.iconBtn(...a), entry = this.tabEntry(this.tab), label = TABS.find(([tab]) => tab === this.tab)?.[1];
     const { name = label, branch, machine, busy, ownBack, back } = entry.head?.() ?? {};
+    const at = (entry.worktree ? this.changesPane : this).cur?.id, ticket = ticketOn(at?.repo, at?.machine);
     const refresh = btn("pr-refresh", "refresh", "Refresh", (cx) => entry.refresh?.(cx), Boolean(busy));
-    const start = (el, size) => el.child(this.repoLine(t, size, name, branch, machine)).when(!ownBack, (el) => el.child(this.tabBar(t)));
+    const start = (el, size) => el.child(this.repoLine(t, size, name, branch, machine, ticket)).when(!ownBack, (el) => el.child(this.tabBar(t)));
     if (this.panel) {
       const wide = Boolean(shared("tabs-plus.wide")); // full size is tabs-plus' (its wide)
       return h_flex().h(42).flex_none().pl(back ? 8 : 14).pr(8).gap(8).items_center().border_b(1).border_color(t.border)
@@ -725,11 +739,12 @@ export default class PrReview extends View {
 
   // The header's names take the room the tabs and buttons leave. The branch shortens first, then the machine, then the
   // repo (by how much each shrinks), and the tabs only once there's no room for any.
-  repoLine(t, size, name, branch, machine) {
+  repoLine(t, size, name, branch, machine, ticket) {
     const part = (text, shrink) => div().min_w(0).truncate().flex_shrink(shrink).child(text);
     return h_flex().flex_1().min_w(0).gap(8).items_center()
       .child(part(name, 1).text_size(size).font_semibold())
       .when(Boolean(branch), (el) => el.child(part(branch, 10000).text_size(12).text_color(t.muted)))
+      .children([ticket].filter(Boolean).map((id) => ticketChip(t, id)))
       .when(Boolean(machine), (el) => el.child(part(`on ${machine}`, 100).text_size(11).text_color(t.dim)));
   }
 
@@ -785,8 +800,8 @@ export default class PrReview extends View {
   counts(t, add, del) {
     if (add == null) return div(); // GitLab's MR list has no line counts
     return h_flex().gap(6).flex_none().text_size(11)
-      .child(div().text_color(t.done).child(`+${add}`))
-      .child(div().text_color(t.blocked).child(`−${del}`));
+      .when(add > 0 || !del, (el) => el.child(div().text_color(t.done).child(`+${add}`)))
+      .when(del > 0, (el) => el.child(div().text_color(t.blocked).child(`−${del}`)));
   }
 }
 

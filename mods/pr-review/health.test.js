@@ -64,13 +64,13 @@ test("GitHub's prHealth names the loaded project, has a 30 s limit, and asks for
   expect(asked).toEqual([["gh", ["pr", "view", "-R", "github.com/acme/shop", "7", "--json", "headRefOid,mergeable,statusCheckRollup"], { cwd: "/r/shop", on: "box", timeout: 30000 }]]);
 });
 
-test("GitHub's prHealth: only CONFLICTING is a conflict; no head, or no checks, is nothing", async () => {
+test("GitHub's prHealth: only CONFLICTING is a conflict, UNKNOWN isn't an answer yet; no head, or no checks, is nothing", async () => {
   const got = [];
   for (const mergeable of ["CONFLICTING", "UNKNOWN", "MERGEABLE", undefined, "SOMETHING_NEW"]) {
     says({ headRefOid: "abc", mergeable, statusCheckRollup: [] });
     got.push((await github.prHealth(ID, INFO, 7)).conflicts);
   }
-  expect(got).toEqual([true, false, false, false, false]);
+  expect(got).toEqual([true, null, false, false, false]);
   says({});
   expect(await github.prHealth(ID, INFO, 7)).toEqual({ oid: null, checks: null, conflicts: false });
 });

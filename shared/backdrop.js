@@ -6,7 +6,8 @@
 // layer being { alpha (times the Background strength), stroke? (a width, else filled), polys?, segs?, off? } in screen
 // px (plus off, [x, y], when given), drawn in the text colour. A layer with a `key` has the same geometry whenever the
 // key is the same (only `off` moves with the pan), so a renderer can build its path once and keep it. Grids move with the view; their gap follows the zoom, halved or
-// doubled to stay near the style's own. cards: [{ x, y, w, h }] on screen, for the styles that answer to them.
+// doubled to stay near the style's own. What a halving adds fades in as you zoom (and out again), so the grid never
+// jumps. cards: [{ x, y, w, h }] on screen, for the styles that answer to them. still: a picture nobody zooms, all of it at full strength.
 export const PATTERNS = {
   none: {},
   sparse: { gap: 64, r: 1 }, // the default
@@ -19,31 +20,39 @@ export const PATTERNS = {
 const square = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
 const edgeOf = (c, x, y) => Math.hypot(Math.max(0, Math.abs(c.x + c.w / 2 - x) - c.w / 2), Math.max(0, Math.abs(c.y + c.h / 2 - y) - c.h / 2));
 
-export function backdrop(style, W, H, z, vx, vy, cards = [], now, moving = false) {
+export function backdrop(style, W, H, z, vx, vy, cards = [], now, moving = false, still = false) {
   const p = PATTERNS[style] ?? PATTERNS.sparse;
   if (p.rings) return { gap: 0, layers: cards.length && z > 0 ? topo(p, z, cards, vx, vy, now, moving) : [] };
   if (!p.gap || !(z > 0)) return { gap: 0, layers: [] }; // no zoom yet (or a bad one): nothing, never a loop that can't end
   let gap = p.gap * z;
   while (gap < p.gap * 0.6) gap *= 2;
-  while (gap > p.gap * 1.6) gap /= 2;
-  const ox = ((vx % gap) + gap) % gap, oy = ((vy % gap) + gap) % gap, size = `${gap.toFixed(3)}:${Math.ceil(W)}x${Math.ceil(H)}`;
+  while (gap >= p.gap * 1.2) gap /= 2;
+  const fresh = still ? 1 : Math.max(0, Math.min(1, (gap / p.gap - 0.6) / 0.3)), every = fresh < 1 ? 2 : 1; // how far in what the last halving added is
+  const mod = (v, span) => ((v % span) + span) % span;
+  const ox = mod(vx, gap), oy = mod(vy, gap), size = `${gap.toFixed(3)}:${Math.ceil(W)}x${Math.ceil(H)}`;
   if (p.major) { // lines, every major-th one (counted from the drawing's origin) stronger: the grid repeats every major gaps
-    const span = gap * p.major, sx = (((vx % span) + span) % span) - span, sy = (((vy % span) + span) % span) - span;
-    const minor = { alpha: 0.45, stroke: 1, segs: [], off: [sx, sy], key: `graph:minor:${size}` }, major = { alpha: 1, stroke: 1, segs: [], off: [sx, sy], key: `graph:major:${size}` };
-    for (let i = 0, x = 0; x < W + 2 * span; x += gap, i++) (i % p.major === 0 ? major : minor).segs.push([x, 0, x, H + 2 * span]);
-    for (let i = 0, y = 0; y < H + 2 * span; y += gap, i++) (i % p.major === 0 ? major : minor).segs.push([0, y, W + 2 * span, y]);
-    return { gap, layers: [minor, major] };
+    const n = p.major * every, span = gap * n, off = [mod(vx, span) - span, mod(vy, span) - span];
+    const layer = (name, alpha) => ({ alpha, stroke: 1, segs: [], off, key: `graph:${name}:${every}:${size}` });
+    const minor = layer("minor", 0.45), major = layer("major", 1), odd = layer("odd", 0.45 * fresh), rising = layer("rising", 0.45 + 0.55 * fresh);
+    const of = (i) => (i % n === 0 ? major : i % p.major === 0 ? rising : every > 1 && i % 2 ? odd : minor);
+    for (let i = 0; i * gap < W + 2 * span; i++) of(i).segs.push([i * gap, 0, i * gap, H + 2 * span]);
+    for (let i = 0; i * gap < H + 2 * span; i++) of(i).segs.push([0, i * gap, W + 2 * span, i * gap]);
+    return { gap, layers: every > 1 ? [odd, minor, rising, major] : [minor, major] };
   }
   if (!p.pull && !p.fade) { // plain dots: one tile of the grid, slid by the pan (iso rows repeat every two)
-    const rowH = p.iso ? gap * Math.sqrt(3) / 2 : gap, spanY = p.iso ? 2 * rowH : rowH, polys = [];
-    for (let y = 0, row = 0; y < H + 2 * spanY; y += rowH, row++) for (let x = row % 2 && p.iso ? gap / 2 : 0; x < W + 2 * gap; x += gap) polys.push(square(x, y, p.r));
-    return { gap, layers: [{ alpha: 1, polys, off: [ox - gap, (((vy % spanY) + spanY) % spanY) - spanY], key: `${PATTERNS[style] ? style : "sparse"}:${size}` }] };
+    const rowH = p.iso ? gap * Math.sqrt(3) / 2 : gap, spanX = every * gap, spanY = every * (p.iso ? 2 : 1) * rowH, old = [], added = [];
+    for (let r = 0; r * rowH < H + 2 * spanY; r++) for (let q = 0, x0 = r % 2 && p.iso ? gap / 2 : 0; x0 + q * gap < W + 2 * spanX; q++)
+      (every === 1 || (r % 2 === 0 && (p.iso ? q + r / 2 : q) % 2 === 0) ? old : added).push(square(x0 + q * gap, r * rowH, p.r));
+    const layer = (name, alpha, polys) => ({ alpha, polys, off: [mod(vx, spanX) - spanX, mod(vy, spanY) - spanY], key: `${PATTERNS[style] ? style : "sparse"}:${name}:${every}:${size}` });
+    return { gap, layers: [layer("old", 1, old), ...(added.length ? [layer("added", fresh, added)] : [])] };
   }
   // the grid (gravity and fading dots: plain rows), then each card touches only the dots within its reach, so the
   // cost follows the cards' surroundings, not dots x cards
   const cols = Math.ceil((W + 2 * gap) / gap) + 1, rows = Math.ceil((H + 2 * gap) / gap) + 1, x0 = ox - gap, y0 = oy - gap;
+  const col0 = Math.round((x0 - vx) / gap), row0 = Math.round((y0 - vy) / gap), added = (r, q) => every > 1 && ((row0 + r) % 2 !== 0 || (col0 + q) % 2 !== 0);
+  const unit = still ? gap : p.gap; // how far a card reaches is told in this, which a halving doesn't change
   if (p.pull || p.fade) {
-    const reach = p.fade ? 6 : 4, dist = new Float32Array(cols * rows).fill(Infinity), dx = new Float32Array(cols * rows), dy = new Float32Array(cols * rows);
+    const reach = Math.ceil((p.fade ? 6 : 4) * unit / gap), dist = new Float32Array(cols * rows).fill(Infinity), dx = new Float32Array(cols * rows), dy = new Float32Array(cols * rows);
     for (const c of cards) {
       const c0 = Math.max(0, Math.floor((c.x - reach * gap - x0) / gap)), c1 = Math.min(cols - 1, Math.ceil((c.x + c.w + reach * gap - x0) / gap));
       const r0 = Math.max(0, Math.floor((c.y - reach * gap - y0) / gap)), r1 = Math.min(rows - 1, Math.ceil((c.y + c.h + reach * gap - y0) / gap));
@@ -51,26 +60,26 @@ export function backdrop(style, W, H, z, vx, vy, cards = [], now, moving = false
         const x = x0 + q * gap, y = y0 + r * gap, i = r * cols + q, e = edgeOf(c, x, y);
         if (e < dist[i]) dist[i] = e;
         if (p.pull) { // gravity: strongest at a card's edge, gone a few gaps out
-          const ex = c.x + c.w / 2 - x, ey = c.y + c.h / 2 - y, d = Math.hypot(ex, ey) || 1, f = gap * 0.45 * Math.exp(-e / (gap * 1.1));
+          const ex = c.x + c.w / 2 - x, ey = c.y + c.h / 2 - y, d = Math.hypot(ex, ey) || 1, f = unit * 0.45 * Math.exp(-e / (unit * 1.1));
           dx[i] += (ex / d) * f; dy[i] += (ey / d) * f;
         }
       }
     }
     const dot = (r, q, ddx = 0, ddy = 0) => square(x0 + q * gap + ddx, y0 + r * gap + ddy, p.r);
     if (p.fade) { // four steps of brightness by distance from the nearest card's edge
-      const steps = [1, 0.6, 0.35, 0.15].map((alpha) => ({ alpha, polys: [] }));
+      const steps = [1, 0.6, 0.35, 0.15].flatMap((alpha) => [{ alpha, polys: [] }, { alpha: alpha * fresh, polys: [] }]);
       for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
         const e = dist[r * cols + q];
-        steps[e < gap * 1.5 ? 0 : e < gap * 3.5 ? 1 : e < gap * 6 ? 2 : 3].polys.push(dot(r, q));
+        steps[(e < unit * 1.5 ? 0 : e < unit * 3.5 ? 2 : e < unit * 6 ? 4 : 6) + (added(r, q) ? 1 : 0)].polys.push(dot(r, q));
       }
       return { gap, layers: steps.filter((l) => l.polys.length) };
     }
-    const polys = []; // gravity: each dot leans toward the cards, at most half a gap
+    const layers = [{ alpha: 1, polys: [] }, { alpha: fresh, polys: [] }]; // gravity: each dot leans toward the cards, at most half a gap
     for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
-      const i = r * cols + q, k = Math.min(1, gap / 2 / (Math.hypot(dx[i], dy[i]) || 1));
-      polys.push(dot(r, q, dx[i] * k, dy[i] * k));
+      const i = r * cols + q, k = Math.min(1, unit / 2 / (Math.hypot(dx[i], dy[i]) || 1));
+      layers[added(r, q) ? 1 : 0].polys.push(dot(r, q, dx[i] * k, dy[i] * k));
     }
-    return { gap, layers: [{ alpha: 1, polys }] };
+    return { gap, layers: layers.filter((l) => l.polys.length) };
   }
 }
 

@@ -12,6 +12,7 @@
     "cmd-shift-k": "tabs-plus.skills",
     "cmd-shift-i": "tabs-plus.attention",
     "cmd-shift-o": "tabs-plus.worktrees",
+    "cmd-shift-y": "tabs-plus.tickets",
     "cmd-shift-u": "tabs-plus.usage",
     "cmd-b": "tabs-plus.rail",
     "cmd-shift-/": "mod.open:emergence-keys",
@@ -22,6 +23,7 @@
   "mod:excalidraw": { "ctrl-h": "tabs-plus.back" },
   "mod:pr-review": { "ctrl-h": "tabs-plus.back" },
   "mod:skills": { "ctrl-h": "tabs-plus.back" },
+  "mod:tickets": { "ctrl-h": "tabs-plus.back" },
   "mod:usage": { "ctrl-h": "tabs-plus.back" },
   "mod:spaces-plus": {
     "ctrl-j": "inbox.focus",

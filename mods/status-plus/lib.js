@@ -13,12 +13,12 @@ export function parseVmStat(text) {
   const page = Number(/page size of (\d+) bytes/.exec(text ?? "")?.[1]);
   if (!page) return null;
   const pages = (label) => Number(new RegExp(`^${label}:\\s+(\\d+)`, "m").exec(text)?.[1] ?? 0);
-  return { page, app: pages("Anonymous pages") - pages("Pages purgeable"), wired: pages("Pages wired down"), compressed: pages("Pages occupied by compressor") };
+  return { page, cached: pages("File-backed pages") + pages("Pages purgeable"), free: pages("Pages free") };
 }
 
-// Activity Monitor's "Memory Used": app memory (anonymous pages, less what can be purged), wired and compressed. Never
-// the file cache, which macOS gives back when it's needed.
-export const memUsed = (vm) => (vm.app + vm.wired + vm.compressed) * vm.page;
+// Activity Monitor's "Memory Used": all of it but cached files and what's free. Its app memory, wired and compressed add
+// up to less (0.6 GB of 16 here): macOS holds some that vm_stat lists nowhere.
+export const memUsed = (vm, total) => total - (vm.cached + vm.free) * vm.page;
 
 // `sysctl -n hw.memsize hw.ncpu kern.memorystatus_vm_pressure_level` -> { total, cores, pressure }.
 export function parseSysctl(text) {
@@ -170,6 +170,19 @@ export function topProcs(procs, cpu, key, n = 8) {
   return [...procs.values()].sort((a, b) => value(b) - value(a)).slice(0, n);
 }
 
+// Each agent's processes by name, the largest first by the tab's measure ("cpu": %, from 0.5; "mem": KB, from 20 MB):
+// Map address -> [[name, value]], at most `n` each.
+export function agentProcs(procs, cpu, byPid, key, n = 3) {
+  const least = key === "cpu" ? 0.5 : 20 * 1024, sums = new Map();
+  for (const [pid, p] of procs) {
+    const address = chainOwner(pid, procs, byPid), value = key === "cpu" ? cpu?.get(pid) ?? 0 : p.mem ?? 0;
+    if (!address || !value) continue;
+    const name = p.comm.split("/").pop(), of = sums.get(address) ?? new Map();
+    sums.set(address, of.set(name, (of.get(name) ?? 0) + value));
+  }
+  return new Map([...sums].map(([address, of]) => [address, [...of].filter(([, v]) => v >= least).sort((a, b) => b[1] - a[1]).slice(0, n)]));
+}
+
 // ---- The bar ----
 
 const LEVELS = {
@@ -184,76 +197,113 @@ export const fmtBytes = (b) => (b >= GB ? `${(b / GB).toFixed(1)} GB` : `${Math.
 // Disks count in thousands, as Finder and Disk Utility do (memory doesn't).
 export const fmtDisk = (b) => (b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
 
-// The status bar's widths (px) below which battery, then disk, drop out.
-export const WIDE = 1100, MEDIUM = 900;
+// Disk in the bar: whole GB, as a person reads it at a glance.
+const freeDisk = (b) => (b >= 1e10 && b < 1e12 ? `${Math.round(b / 1e9)} GB` : fmtDisk(b));
 
-// Memory and disk as a meter of `SYS_DOTS` columns of 2 dots (ctx-dots.js draws it), lit by the share used; their
-// figures are in the System popup, a click away.
-const SYS_DOTS = 8;
-const meter = (used, total) => ({ dots: SYS_DOTS, lit: Math.round(2 * SYS_DOTS * used / total) });
-
-// What the bar shows: cpu ("–" until two samples), memory and disk as dots, battery (only on battery). A part whose
-// command failed (null) isn't shown.
-export function segments({ cpu, mem, disk, battery }, width) {
-  const out = [{ id: "cpu", text: cpu == null ? "–" : `${Math.round(cpu)}%`, level: cpu == null ? "ok" : level("cpu", cpu) }];
-  if (mem) out.push({ id: "mem", ...meter(mem.used, mem.total), level: level("mem", mem.pressure) });
-  if (disk && width >= MEDIUM) out.push({ id: "disk", ...meter(disk.size - disk.free, disk.size), level: level("disk", disk.free / disk.size) });
-  if (battery?.onBattery && width >= WIDE) out.push({ id: "battery", text: `${battery.percent}%`, level: level("battery", battery.percent) });
+// What the bar says about this Mac, in words and numbers: CPU ("–" until two samples), memory and disk, and battery
+// (only on battery). value and tail are drawn apart (the tail is quieter); short is the value once the tail is given up.
+// A part whose command failed (null) isn't shown.
+export function segments({ cpu, mem, disk, battery }) {
+  const out = [{ id: "cpu", label: "CPU", value: cpu == null ? "–" : `${Math.round(cpu)}%`, level: cpu == null ? "ok" : level("cpu", cpu) }];
+  if (mem) {
+    const used = (mem.used / GB).toFixed(1), total = `${Math.round(mem.total / GB)} GB`;
+    out.push({ id: "mem", label: "Memory", value: used, tail: `of ${total}`, short: `${used} GB`, level: level("mem", mem.pressure) });
+  }
+  if (disk) out.push({ id: "disk", label: "Disk", value: freeDisk(disk.free * 1024), tail: "free", level: level("disk", disk.free / disk.size) });
+  if (battery?.onBattery) out.push({ id: "battery", label: "Battery", value: `${battery.percent}%`, level: level("battery", battery.percent) });
   return out;
+}
+
+// What the branch still holds, from parseStatus and the count of commits on no remote: in words, and the short form.
+export function leftWords(changed, unpushed) {
+  const long = [changed > 0 && `${changed} not committed`, unpushed > 0 && `${unpushed} not pushed`].filter(Boolean);
+  if (!long.length) return null;
+  return { long: long.join(", "), short: [changed > 0 && `±${changed}`, unpushed > 0 && `↑${unpushed}`].filter(Boolean).join(" ") };
+}
+
+// ---- Fitting the bar ----
+
+// What the bar gives up as it narrows, first to last; whole words and figures go, none is cut. Only past the last may
+// the branch's name be shortened. CPU, the context's share and "needs you" never go; the
+// branch's changes shorten early, as the sidebar has the same signs.
+export const GIVE_UP = ["effort", "of", "hint", "left", "free", "to", "disk", "mem", "battery", "window", "agents", "model"];
+
+// The words the bar draws once `gone` (a Set of GIVE_UP names) is given up. d: { machine, branch, left, agents, needs,
+// ctx, system, hint, key }.
+export function barWords(d, gone) {
+  const has = (k) => !gone.has(k), c = d.ctx;
+  return {
+    machine: d.machine ?? null, here: d.machine ? "This Mac" : null, branch: d.branch ?? null,
+    left: d.branch && d.left ? (has("left") ? d.left.long : d.left.short) : null,
+    agents: has("agents") ? `${d.agents} agent${d.agents === 1 ? "" : "s"}` : `${d.agents}`,
+    needs: d.needs > 0 ? `${d.needs} need${d.needs === 1 ? "s" : ""} you` : null,
+    model: c && has("model") ? c.name : null, effort: c?.effort && has("effort") && has("model") ? `${c.effort} effort` : null,
+    share: c?.share ?? null, window: c?.of && has("window") ? `${c.of}${c.at && has("to") ? "," : ""}` : null, to: c?.at && has("to") ? c.at : null,
+    system: d.system.filter((s) => has(s.id)).map((s) => (has(s.id === "disk" ? "free" : "of") ? s : { ...s, tail: null, value: s.short ?? s.value })),
+    hint: has("hint") ? d.hint : d.key,
+  };
+}
+
+// The words' width in px, estimated (a mod can't measure text): Geist 12 is about 6.4 px a character.
+const CHAR = 6.4, PAD = 16, GAP = 4, ICON = 20, METER = 91;
+export function barWidth(w) {
+  const text = (...s) => s.filter(Boolean).join(" ").length * CHAR;
+  const item = (extra, ...s) => (s.some(Boolean) ? PAD + GAP + extra + text(...s) : 0);
+  return PAD + item(ICON, w.machine) + item(0, w.here) + item(ICON, w.branch, w.left) + item(ICON, w.agents, w.needs)
+    + item(0, w.model, w.effort) + item(w.share ? METER : 0, w.share, w.window, w.to)
+    + w.system.reduce((n, s) => n + item(0, s.label, s.value, s.tail), 0) + item(0, w.hint);
+}
+
+export function barFit(d, width) {
+  const gone = new Set();
+  for (const step of GIVE_UP) {
+    if (barWidth(barWords(d, gone)) <= width) break;
+    gone.add(step);
+  }
+  return gone;
 }
 
 // ---- The focused agent's context (context.py reads it) ----
 
 const CTX_READ = ["claude", "omp", "codex", "pi"]; // the harnesses context.py reads; OpenCode: not yet
 const CTX_NAMES = { claude: "Claude", omp: "omp", codex: "Codex", pi: "pi" };
-export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by column
 export function ctxHarness(term, agent) {
   const h = harnessOf(agent?.app, term?.program?.key);
   return CTX_READ.includes(h) ? h : null;
 }
 
-// context.py's answer -> the segment: the model's name (its effort from WIDE) in place of the agent's and the meter
-// (ctx-meter.js), with no figures: a click opens the popup, which gives them; a one-line tooltip. No dots, "–" and dim
-// ("off") with the reason when it wasn't read.
-export function ctxSegment(c, width) {
+// context.py's answer -> the model and its effort, and its context (ctx-meter.js): the share of the window, its size and
+// where it compacts. "–" and dim ("off") with the reason when it wasn't read.
+export function ctxSegment(c) {
   if (!c) return null;
   const agent = CTX_NAMES[c.harness];
-  if (c.error) return { id: "ctx", name: agent, lit: 0, text: "–", level: "off", tip: `${agent}: ${c.error}` };
-  const seg = { id: "ctx", name: c.name ? (c.effort && width >= WIDE ? `${c.name} · ${c.effort}` : c.name) : agent, lit: 0 };
-  const { short, long, win, ...meter } = ctxMeter(c, CTX_DOTS / 2, agent);
+  if (c.error) return { id: "ctx", name: agent, share: "–", level: "off", tip: `${agent}: ${c.error}` };
+  const { short, ...meter } = ctxMeter(c, agent);
   const tip = c.point ? `${c.estimate ? "~" : ""}${kTok(Math.max(0, c.point - c.used))} left before it compacts` : "Where it compacts is unknown";
-  return { ...seg, ...meter, tip: `${tip}. Click for details.` };
+  return { id: "ctx", name: c.name || agent, effort: c.effort ?? null, ...meter, share: short, tip: `${tip}. Click for details.` };
 }
 
 const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi" };
 
 // context.py's answer -> the context popup's header: the harness and model, the level (the bar's) and what set the point.
 export function ctxDetail(c) {
-  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c, 0).level, setBy: c.set_by ?? c.source ?? "unknown" };
+  return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c).level, setBy: c.set_by ?? c.source ?? "unknown" };
 }
 
-// The popup's legend, a [kind, label, value] for each part of the grid: used (with its share of the point), what's left
-// before the point and the window past it ("~" on an estimate). Without a point, what's left in the window.
+// The context card's figures, a [label, value] for each: used and where it compacts, as shares of the window ("~" on an
+// estimate), and the window past that point. Without a point, what's left in the window.
 export function ctxLegend(c) {
-  const about = c.estimate ? "~" : "", used = ["used", "Used", c.point ? `${kTok(c.used)} · ${Math.round(100 * c.used / c.point)}%` : kTok(c.used)];
-  if (!c.point) return [used, ...(c.window ? [["left", "Left in the window", kTok(Math.max(0, c.window - c.used))]] : [])];
-  return [used, ["left", "Left before it compacts", `${about}${kTok(Math.max(0, c.point - c.used))}`],
-    ...(c.window > c.point ? [["past", "Past the compaction point", `${about}${kTok(c.window - c.point)}`]] : [])];
+  const about = c.estimate ? "~" : "", whole = c.window || c.point;
+  const of = (n) => (c.window ? ` of ${kTok(c.window)}, ${Math.round(100 * n / c.window)}%` : "");
+  return [["Used", `${kTok(c.used)}${of(c.used) || (whole ? `, ${Math.round(100 * c.used / whole)}%` : "")}`],
+    ...(c.point ? [["Compacts at", `${about}${kTok(c.point)}${of(c.point)}`]] : c.window ? [["Left in the window", kTok(Math.max(0, c.window - c.used))]] : []),
+    ...(c.point && c.window > c.point ? [["Past that point", `${about}${kTok(c.window - c.point)}`]] : [])];
 }
 
-// The popup's grid: the status bar's meter in 4 rows of slightly bigger dots, kept compact (it doesn't fill the popup).
-// Without a point, the dots stand for the window, with no line; with neither, no grid.
-export const CTX_GRID = { rows: 4, cols: 56, size: 5, gap: 2 };
-export function ctxGrid(c) {
-  const g = c.point ? c : c.window ? { ...c, point: c.window, window: null } : null;
-  return g && ctxMeter(g, CTX_GRID.cols, "", CTX_GRID.rows);
-}
-
-// The bar's segments, each part behind its own switch: the context read for terminal ctx.term (kept while a panel or
-// mod pane, with no terminal, has focus), then the system's.
-export function barSegments({ system, context }, state, ctx, focus, width) {
-  const c = context && ctx && (!focus || focus === ctx.term) ? ctxSegment(ctx.answer, width) : null;
-  return [...(c ? [c] : []), ...(system ? segments(state, width) : [])];
+// The bar's two parts, each behind its own switch: the context read for terminal ctx.term (kept while a panel or mod
+// pane, with no terminal, has focus), and this Mac's figures.
+export function barSegments({ system, context }, state, ctx, focus) {
+  return { ctx: context && ctx && (!focus || focus === ctx.term) ? ctxSegment(ctx.answer) : null, system: system ? segments(state) : [] };
 }
 
 // ---- The popup's Disk and ports ----

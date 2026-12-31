@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { parseDiff, selectRange, commentPayload, anchorThreads, ago, firstVisible, fileTree, tagBody, splitTag, findAll, mentions, gapBefore, hiddenRows, pairRows, tabArrows, carryLine, carryThreads, toCarry, settle, threadLines, hunkTail, TABS, isTab } from "./lib.js";
+import { parseDiff, selectRange, commentPayload, anchorThreads, ago, firstVisible, tagBody, splitTag, findAll, mentions, gapBefore, hiddenRows, pairRows, tabArrows, carryLine, carryThreads, toCarry, settle, threadLines, hunkTail, TABS, isTab } from "./lib.js";
 
 test("findAll: smart case, every match per line, tabs as shown, hunks skipped, given file order", () => {
   const files = parseDiff([
@@ -41,16 +41,6 @@ test("hidden lines: gaps before hunks and after the last, numbered on both sides
   expect(gapBefore([{ kind: "hunk", text: "@@ -5,2 +4,0 @@" }], 0).to).toBe(4); // nothing added: the deletion sits after line 4
   f.rows.splice(0, 0, ...hiddenRows(f.rows, lines, 0));
   expect(selectRange(f.rows, 1)).toBe(null);
-});
-
-test("file tree: folders first, single-folder chains fold, indices kept", () => {
-  const files = ["src/lib/b.js", "README.md", "src/lib/a.js", "src/main.js", "docs/specs/x.md"].map((path) => ({ path }));
-  expect(fileTree(files)).toEqual([
-    { dir: true, name: "docs/specs", depth: 0 }, { fi: 4, name: "x.md", depth: 1 },
-    { dir: true, name: "src", depth: 0 }, { dir: true, name: "lib", depth: 1 }, { fi: 2, name: "a.js", depth: 2 }, { fi: 0, name: "b.js", depth: 2 },
-    { fi: 3, name: "main.js", depth: 1 },
-    { fi: 1, name: "README.md", depth: 0 },
-  ]);
 });
 
 test("review tags: badge round-trips, untagged and look-alike bodies stay text", () => {

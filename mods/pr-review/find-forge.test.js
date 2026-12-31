@@ -2,9 +2,9 @@
 // No real program is started.
 import { test, expect } from "bun:test";
 import { stand } from "../stand-ins.js";
-const { findForge } = await import("./find-forge.js");
+const forge = await import("./find-forge.js");
 const FORGE = { github: await import("./github.js"), gitlab: await import("./gitlab.js") };
-const { SAFE } = await import("./ui.js");
+const { SAFE, git } = await import("./ui.js"), findForge = (id) => forge.findForge(id, git);
 
 const ID = { repo: "/r/shop", machine: "box" };
 const ANSWER = {

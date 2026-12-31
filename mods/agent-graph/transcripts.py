@@ -9,16 +9,19 @@ import json
 import os
 import re
 import shlex
-import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, NamedTuple
+
+from sessions import lstart_ms
 
 V = 1
 MIN = 60_000
 RECENT = 30 * MIN  # the agent's own edits shown this long
 STALE = 10 * MIN  # a sub-agent silent this long isn't running, finished or not
 TAIL = 8 << 20  # before this far from its end, an agent's own transcript's first read takes only usage lines
+GAP = 5 * MIN  # an agent that wrote nothing for longer than this may have been waiting: its work isn't known then
+HALF_DAY = 12 * 60 * MIN  # the longest the panel looks back
 PENDING = 20  # calls in flight remembered per log (an interrupted one never gets its result)
 
 
@@ -41,15 +44,6 @@ class Shell:
     task: str  # Claude Code's task id: its output is <session>/tasks/<task>.output
     started: int  # ms
     out: str  # that output file
-
-
-def lstart_ms(text: str) -> int | None:
-    """`LC_ALL=C ps -o lstart` ("Sat Dec 12 03:18:40 2026", local time) -> epoch ms. A fixed start, unlike etime,
-    so a scan's answer doesn't change between runs."""
-    try:
-        return int(time.mktime(time.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y")) * 1000)
-    except (ValueError, OverflowError):
-        return None
 
 
 SNAPSHOT_SHELL = "/.claude/shell-snapshots/"  # how Claude Code starts every Bash call: <shell> -c source <snapshot> … eval '<cmd>'
@@ -177,8 +171,8 @@ class Cache(dict):
 
 
 def blank() -> dict:
-    return {"edits": {}, "pending": {}, "done": False, "cwd": None, "bg": {},
-            "n": {"tools": 0, "tokens": 0, "cost": 0.0, "priced": 0, "unpriced": 0, "msgs": {}, "calls": {}}}
+    return {"edits": {}, "pending": {}, "done": False, "cwd": None, "bg": {}, "first": None, "spans": [],
+            "n": {"tools": 0, "failed": 0, "tokens": 0, "cost": 0.0, "priced": 0, "unpriced": 0, "msgs": {}, "calls": {}}}
 
 
 # Lines worth parsing: the rest (attachments, snapshots, Claude's api-request copies) are most of a log's bytes.
@@ -190,6 +184,28 @@ KEYS = (b'"usage"', b'"tool_use"', b'"toolCall"', b'"tool_result"', b"bashEditDi
 # Before the tail cut: usage (totals), and a call sent to the background (its shell may still be open; its call's line,
 # with usage, is read already, so the shell keeps its name).
 EARLY = (b'"usage"', b"backgroundTaskId")
+
+
+def _stamp(o) -> int | None:
+    return (ms(o.get("timestamp"), 0) or None) if isinstance(o, dict) else None
+
+
+def _span(st: dict, at: int) -> None:
+    """The stretches a log was written in (st["spans"], [from, to] each, the newest 60): a longer silence than GAP starts
+    another one."""
+    spans = st["spans"]
+    if spans and spans[-1][0] <= at <= spans[-1][1] + GAP:
+        spans[-1][1] = max(spans[-1][1], at)
+    elif not spans or at > spans[-1][1]:
+        spans.append([at, at])
+        del spans[:-60]
+
+
+def times(st: dict, now: int) -> dict:
+    """{startedAt, active}: when an agent's session began and the stretches it wrote in, to the minute (its answer would
+    otherwise change, and redraw the panel, every run). What it did in between isn't known."""
+    m = lambda at: at // MIN * MIN
+    return {"startedAt": st["first"], "active": [[m(a), m(b)] for a, b in st["spans"] if b > now - HALF_DAY]}
 
 
 def read(path: str, cache: Cache, parse, mtime: int, tail: bool = False, final: bool = False) -> dict:
@@ -213,6 +229,11 @@ def read(path: str, cache: Cache, parse, mtime: int, tail: bool = False, final: 
     pos = e["off"]
     for line in chunk[:end].split(b"\n"):
         at, pos = pos, pos + len(line) + 1
+        if e["st"]["first"] is None and b'"timestamp"' in line:
+            try:
+                e["st"]["first"] = _stamp(json.loads(line))
+            except ValueError:
+                pass
         if not any(k in line for k in (EARLY if at < cut else KEYS)) or line.startswith(b'{"type":"api-request'):
             continue
         try:
@@ -221,6 +242,8 @@ def read(path: str, cache: Cache, parse, mtime: int, tail: bool = False, final: 
             continue
         if isinstance(o, dict):
             parse(o, e["st"], ms(o.get("timestamp"), mtime))
+            if _stamp(o):
+                _span(e["st"], _stamp(o))
     st = e["st"]
     if final:
         st = {**st, "n": {**st["n"], "msgs": {}, "calls": {}}}
@@ -314,7 +337,46 @@ def subagent(sid, title, st, running, worktree, top, mtime, dirty, kind) -> dict
     pending = list(st["pending"].values())
     return {"id": sid, "title": title, "running": running, "action": pending[-1] if running and pending else None,
             "edited": edited(st, worktree or top, dirty), "worktree": worktree, "updatedAt": mtime,
-            "finishedAt": None if running else mtime, **metrics(st, kind)}
+            "finishedAt": None if running else mtime, "startedAt": st["first"], "failed": st["n"]["failed"], **metrics(st, kind)}
+
+
+DIFF_LINES = 120  # an opened edit's lines: the view says when there may be more
+DIFF_LINE = re.compile(r"^([ +-])\s*(\d+)[| ](.*)$")  # omp's and pi's own: "-18| old", "+4 new"
+HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def patch_rows(old: int, new: int, lines: list) -> list:
+    """A hunk's "-old", "+new" and " same" lines -> [[sign, its line number, text]]."""
+    out = []
+    for line in lines:
+        sign, text = (line[:1] or " "), line[1:]
+        if sign not in " +-":  # "\\ No newline at end of file"
+            continue
+        out.append([sign, old if sign == "-" else new, text])
+        old, new = old + (sign != "+"), new + (sign != "-")
+    return out
+
+
+def unified_rows(text: str) -> list:
+    out, at = [], None
+    for line in text.split("\n"):
+        m = HUNK.match(line)
+        if m:
+            at = len(out)
+            old, new = int(m.group(1)), int(m.group(2))
+        elif at is not None and line:
+            row = patch_rows(old, new, [line])
+            out += row
+            old, new = old + (line[0] in " -"), new + (line[0] in " +")
+    return out
+
+
+def details_rows(o: dict) -> list:
+    """What an omp or pi edit changed, from its result's own diff."""
+    d = (o.get("message") or {}).get("details") if isinstance(o.get("message"), dict) else None
+    text = d.get("diff") if isinstance(d, dict) else None
+    found = [DIFF_LINE.match(line) for line in text.split("\n")] if isinstance(text, str) else []
+    return [[m.group(1), int(m.group(2)), m.group(3)] for m in found if m]
 
 
 class Harness(NamedTuple):
@@ -328,6 +390,7 @@ class Harness(NamedTuple):
     gone: str  # what to say when a sub-agent's transcript is gone
     kinds: dict  # its tools' names, lower-cased -> read | edit | run | search | web | agent
     shell: "Callable | None" = None  # (req, env, lines) -> one open background shell, for its window; None: it has none
+    diff: Callable = lambda o, call: []  # (an edit's result line, its call id) -> the lines it changed: [[sign, number, text]]
 
     def kind(self, tool: str) -> str:
         """What a call of this tool does; one it doesn't list is web if it's named so, else other. Whatever its case:

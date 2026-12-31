@@ -13,7 +13,7 @@ export const SECTIONS = {
         { name: "c-empty", state: "connected" }, { name: "d-loading", state: "connected" }, { name: "e-asleep", state: "asleep" }],
       reconnecting: { "f-again": { machine: { name: "f-again", state: "unreachable" }, busy: true, error: "No route" } },
     },
-    says: ["Spaces", "← fold", "shop", "spike", "↑1", "Other worktrees", "This computer", "+", "a-login", "needs a login: run", "hc machine login a-login", "Copy",
+    says: ["Spaces", "← fold", "shop", "spike", "↑1", "1 not open", "This computer", "+", "a-login", "needs a login: run", "hc machine login a-login", "Copy",
       "New space there", "b-new", "rebuilt ·", "Connect", "c-empty", "d-loading", "Loading…", "e-asleep", "asleep", "f-again", "No route", "Connecting…"],
     clicks: ["space-new", "machine-local", "machine-add-local", "machine-login-copy-a-login", "machine-new-a-login", "machine-connect-b-new", "machine-new-c-empty"],
     list: [null, "s:s1", "o:s1", ...Array(11).fill(null)], // this computer, then a-login's 3, b's 1, c's, d's and e's 2, and f's 1
@@ -21,7 +21,7 @@ export const SECTIONS = {
   },
   inbox: {
     has: { ownH: 400 },
-    says: ["Inbox", "2", "1 needs you", "↵ go to", "Needs you", "Fix the tax", "Add a search", "Settled", "1", "Old"],
+    says: ["Inbox", "2", "↵ go to", "Needs you", "Fix the tax", "Add a search", "Settled", "1", "Old"],
     clicks: ["card-a1", "card-a2", "inbox-settled", "shelf-t3"],
     shares: { "inbox.cursor": { kind: "agent", id: "a1" } },
     resizes: ["spaces", "ports", "side-chats"],
@@ -29,13 +29,13 @@ export const SECTIONS = {
   ports: {
     has: { rows: [{ key: "1:5173", pid: 1, port: 5173, ports: [5173], command: "node", hosts: ["127.0.0.1"], url: "http://localhost:5173", web: true, kind: "web",
       network: false, age: 60, cwd: "/r/shop", owner: { kind: "orphan" }, by: { agent: "Codex", app: null, left: false } }] },
-    says: ["Ports", "1", "↵ details  ← stop", ":5173", "node", "Working", "0"],
+    says: ["Ports", "1", "↵ details  ← stop", ":5173", "node", "All agents"],
     clicks: ["port-1:5173", "ports-working"],
     shares: { "ports.want": 41 + 30 + 32 },
   },
   "side-chats": {
     has: {},
-    says: ["Side chats", "1", "↵ open", "Claude Code · shop", "Working"],
+    says: ["Side chats", "1", "↵ open", "About main", "Working"],
     clicks: ["side-chat-side-1"],
     shares: { "side-chats.want": 41 + 30 },
   },

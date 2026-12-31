@@ -4,9 +4,9 @@
 shows which agent needs you, what each one did and what it cost. You can question and review their work without
 leaving Herdr.
 
-![Many agents. One clear picture. Emergence in Herdr, over an engraved map whose dotted trail leads to the Inbox, with its top row of icons named: Files, Git, Agents, Side chats, Excalidraw, Library, Usage, Shortcuts and Settings](preview.png)
+![Many agents. One clear picture. Emergence's panels as windows scrolling past over a painted map: Usage, Side chats, Git, Agents in front, Excalidraw and Library](preview.png)
 
-![Twelve parts of Emergence: the Inbox, agent graph, sub-agent steps, Jump, side chats, the Git panel, usage, harness comparison, CPU by agent, Excalidraw, the skills library and settings](docs/images/overview.png)
+![Twelve parts of Emergence: the Inbox, the Agents map, sub-agent steps, Jump, side chats, the Git panel, usage, harness comparison, CPU by agent, Excalidraw, the skills library and settings](docs/images/overview.png)
 
 ## Works with Claude Code, Codex, pi and omp
 
@@ -19,7 +19,7 @@ Every part that reads an agent's work reads all four, from their own local logs:
 | [Agents](#agents-a): sub-agents, their steps and edits | Task and Agent | spawn_agent | pi-subagents, forks too | task |
 | Background shells | Bash calls | exec sessions | none in pi | services |
 | Cost | estimated, or the API's | tokens only: Codex records no cost | its own figure | its own figure |
-| Context left, in the status bar and the Agents list | ✓ | ✓ | ✓ | ✓ |
+| Context left, in the status bar and Agents | ✓ | ✓ | ✓ | ✓ |
 | [Side chats](#side-chats-s) | plan mode | read-only sandbox | read-only tools | asks before writing |
 | [Usage](#usage-u) | ✓ | ✓ | ✓ | ✓ |
 
@@ -50,7 +50,7 @@ the same order, more slowly (about 0.5 s there).
 
 | When | Do this |
 |---|---|
-| Several agents are running and one is stuck | **⌘⇧I** goes to the [Inbox](#sidebar): every agent waiting on you, newest first |
+| Several agents are running and one is stuck | **⌘⇧I** goes to the [Inbox](#sidebar): every agent waiting on you, with its question to answer there |
 | A sub-agent says it's done, and you want proof | **⌘⇧A**, then open it: [every step, failure and file it edited](#agents-a) |
 | You have a question, but the agent is busy | **⌘⇧S** opens a [side chat](#side-chats-s) that knows its conversation; the agent keeps working |
 | An agent's branch or PR is ready | **⌘⇧R** [reviews it](#git-r), with inline comments, beside the agent's terminal |
@@ -73,8 +73,8 @@ Screenshots use made-up data and the optional [Emergence theme](#theme).
 ![The welcome page: six things to try, what your agents can now do, and setup](docs/images/welcome.png)
 
 Opens once, the first time Herdr starts after you install or update, and never takes the keyboard from what you're
-typing. Six cards to try, each with your own key; each ticks the first time you really use it, by key, button or
-the card. Beside them: what the [agent skills](#agent-skills) let your agents do, with a prompt to copy and the agents
+typing. Six things to try, each with your own key; each ticks the first time you really use it, by key, button or
+the list. Beside them: what the [agent skills](#agent-skills) let your agents do, with a prompt to copy and the agents
 found on your Mac, and the setup still missing (`gh` or `glab` for pull requests, Graphviz for drawings, the theme,
 with a button to turn it on). Nothing goes online. **Settings › Welcome** opens it again.
 
@@ -82,9 +82,13 @@ with a button to turn it on). Nothing goes online. **Settings › Welcome** open
 
 ![Agents panel](docs/images/agents.png)
 
-Every agent in one tree: repo → worktree (with its PR) → agent → sub-agents. Red needs you, amber is working, green finished.
+Every agent under its repo, two ways (**Trails | Map**). Red needs you, amber is working, green finished.
 
-- Cards show tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at API prices). A worktree totals everything under
+- **Trails** is a time line, with a row for each agent and for what it started: a line while it worked, a dotted one while it
+  waited for you, over the last 1, 3 or 12 hours. Each row says how it's going, its cost and how full its
+  context is, with a tick where it compacts.
+- **Map** draws the same rows, in the same order, as a tree: repo → worktree (with its PR) → agent → sub-agents.
+- Rows show tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at API prices). A worktree totals everything under
   it, and ✎ counts the files a sub-agent edited.
 - Finished sub-agents fold into "4 earlier sub-agents"; ← / → fold any card.
 - Background shells an agent left running fold into a dashed "7 shells" card: Claude Code's background Bash calls,
@@ -92,11 +96,10 @@ Every agent in one tree: repo → worktree (with its PR) → agent → sub-agent
   wrote (it blinks while it's writing), and which sub-agent started it. Click one for its whole command and the end
   of its output (for Codex, which keeps no output file, the last output Codex read); ↵ there goes to the agent, which
   can stop it.
-- **Active | All** (`A`) filters, and **Graph | List** switches the view. The panel opens on the list when it's too
-  narrow to read the graph, until you pick one yourself. The list adds each agent's context (`69%` to compacting).
+- **Active | All** (`A`) filters, one button folds or opens everything, and `F` goes to the next failure.
 - Click an agent to jump to it, or a PR to review it.
 
-![The Agents list: each agent row shows a small context meter and the percentage to compacting](docs/images/agents-list.png)
+![Trails: each agent's time as a line under its repo, with its sub-agents under it and how full its context is](docs/images/agents-list.png)
 
 <table>
 <tr>
@@ -107,7 +110,8 @@ Every agent in one tree: repo → worktree (with its PR) → agent → sub-agent
 
 ![A sub-agent's files: the one it edited, as it is now](docs/images/subagent-files.png)
 
-Click a sub-agent (or ↵) for **what it did**: an **Overview** (task, result, run time, tokens, model, cost, kinds of
+Click a sub-agent (or ↵) for **what it did**, along the bottom of the panel or beside it when it's wide: an **Overview**
+(what it was told, what it gave back, run time, tokens, model, cost, kinds of
 work), its **Steps** on a timeline (failures in red, counted on the tab; f jumps to the next; Space shows a step's command and output), and its **Files**,
 edited or read, with the selected one shown as it is now (a PNG, JPEG, GIF, WebP or SVG as its picture). **Go to agent** (↵)
 jumps to the agent that started it.
@@ -122,7 +126,9 @@ outside the `emergence` layout.
 
 ![Jump: recent tabs, then every space with its agents and worktrees, and a preview of the one picked](docs/images/jump.png)
 
-- **Go back**: `⌘E` ↵ returns to your last tab. Your last three tabs are at the top.
+- **Go back**: `⌘E` ↵ returns to your last tab. Your last three tabs are near the top.
+- **Answer from here**: agents that need you come first. Pick one to read its question, then click an answer or
+  press `ctrl` and its number.
 - **See what's happening**: every space and its tabs. Each agent shows what it's on and for how long: "working 12m",
   "needs you 3m".
 - **Find anything**: type part of a name, branch, agent or task. Type **needs you** for the agents waiting on you:
@@ -164,6 +170,7 @@ first one's conversation. Nothing you type there reaches the original.
 - Works with Claude Code, Codex, OpenCode, pi and omp. OpenCode and pi may pick the folder's newest session.
 - It answers rather than edits: Claude Code starts in plan mode, Codex in its read-only sandbox (it asks before writing),
   OpenCode uses its plan agent, pi gets read-only tools, and omp asks before writing.
+- The header has a tab for each chat, **New chat**, and says what the chat you're in can see.
 - Up to six at once. Each keeps running after you close the panel, until you end it with ✕.
 
 ### Git (⌘⇧R)
@@ -176,7 +183,7 @@ as its two pictures, before and after, side by side (for repos on this computer;
 fetched says so). An SVG's change stays a text diff.
 
 **Changes** shows the focused terminal's worktree's uncommitted files and their diffs, with find (`⌘F`). The picker at
-the top switches worktree and says who's working in each.
+the top switches worktree, and says who's working in each and which have work that isn't committed.
 
 ![The Git log: every branch, worktree and tag of the repo in one tree, with a row for each worktree's uncommitted changes](docs/images/git-log.png)
 
@@ -196,7 +203,10 @@ the top switches worktree and says who's working in each.
 
 **Pull requests** compares two branches you pick (`branch ▾ vs main ▾`; the branch you're on includes its uncommitted
 changes), or searches the repo's GitHub PRs or GitLab merge requests (Open · Closed · All). Either opens a file tree
-and unified or side-by-side diffs, long lines wrapped or scrolling sideways.
+and unified or side-by-side diffs with the code in its colours, long lines wrapped or scrolling sideways. `⌘\` hides the
+list of pull requests.
+- **3 comments** in the header lists every comment in one place, with GitHub's own total: the ones at the top of the pull
+  request, reviews and those on lines. Press one to go to its line.
 - Comment inline with a tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Reply, edit and
   resolve. Find (`⌘F`) searches code and comments; `[` and `]` step through commits.
 - On GitHub, the header shows the checks and "Conflicts with main".
@@ -211,20 +221,20 @@ Wider panels show more at once. Changes and Git log are read-only and work witho
 ### Usage (⌘⇧U)
 
 Cost and output across omp, Claude Code, Codex, OpenCode and pi, from their local logs and your git history, for any
-period. **Did the work last?** takes the agents' work that reached main and says how much is still there once its project
+period. Each page starts with the answer in a sentence. **Did the work last?** takes the agents' work that reached main and says how much is still there once its project
 has changed on 7 more days, whoever changed it; a week when nobody touched the project proves nothing. **Did CI pass
 first time?** asks GitHub about the pull requests agents opened with `gh pr create`: was CI's first answer a pass, and
-which checks failed first most often. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
-its sessions compare with sessions without it, by harness, model and category. An **ⓘ** beside a
+which checks failed first most often. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is
+used, which installed ones aren't, and how a skill's sessions compare with sessions without it, by harness, model and category. An **ⓘ** beside a
 figure says what it means and how it's worked out. Costs are at API prices: close to your bill on an API key, not what you
 pay on a subscription.
 
 <table>
 <tr>
 <td width="50%"><img src="docs/images/usage-overview.png" alt="Usage overview"><br><b>Overview.</b> Sessions, cost, agent
-commits and smooth runs against the period before; the work that lasted; the period day by day; where the spend went, by project.</td>
+commits and smooth runs against the period before; the work that lasted; the period week by week; where the spend went, by project.</td>
 <td width="50%"><img src="docs/images/usage-compare.png" alt="Usage compare"><br><b>Compare.</b> What each harness and
-model runs most smoothly on, by kind of work; above it, smooth-run rate, work that held up, cost per smooth run and commits per pair.</td>
+model runs most smoothly on, by kind of work; above it, smooth-run rate, work that held up, cost per smooth run and commits per pair, each with its likely range.</td>
 </tr>
 <tr>
 <td><img src="docs/images/usage-harnesses.png" alt="Usage harnesses"><br><b>Harnesses.</b> Tokens, models and effort
@@ -235,8 +245,8 @@ their cost.</td>
 <tr>
 <td><img src="docs/images/usage-rhythm.png" alt="Usage rhythm"><br><b>Rhythm.</b> When you work, agents at once, run
 lengths.</td>
-<td><img src="docs/images/usage-skills.png" alt="Usage skills"><br><b>Skills.</b> Each skill against the same
-harnesses' sessions without it: commits, cost per commit, median cost, smooth runs; by harness and model.</td>
+<td><img src="docs/images/usage-skills.png" alt="Usage skills"><br><b>Skills.</b> How often each is used and
+which installed ones aren't; then each against the same harnesses' sessions without it: commits, cost, smooth runs.</td>
 </tr>
 </table>
 
@@ -250,7 +260,8 @@ every session it has read.
 A whiteboard in the side panel, drawn by Herdr itself, no browser. Agents draw on it too, through the
 [`herdr-excalidraw` skill](#agent-skills): ask "draw how checkout works in Excalidraw".
 - Drawings are ordinary `.excalidraw` files, up to 8 MB. The canvas follows your theme, light or dark.
-- **Drawings** (`⌘O`): grouped by when each file changed, with search (titles, then the words inside, shown under the
+- The header's **Drawings** opens a drawer of them beside the canvas, and a note says what an agent added.
+- **Drawings** (`⌘O`) in a window: grouped by when each file changed, with search (titles, then the words inside, shown under the
   title), tabs for this repo, unfiled and pinned, and a pane to preview, pin, rename, file under repos or export
   (`⌥⌘E`). A ring marks the open drawing and an amber dot one an agent changed since you looked. A Trash keeps deleted
   drawings 30 days:
@@ -285,7 +296,7 @@ added there. To leave one out for good, put its name on a line in `~/.config/her
 ![Library panel](docs/images/library.png)
 
 Every skill in `~/.agents`, `~/.claude`, `~/.codex`, `~/.config/opencode` and the repo, plus Claude Code plugins, in
-one searchable list that shows where each lives.
+one searchable list, by the folder each lives in. Pick a skill to read it beside the list, with all its files to browse.
 
 ### Sidebar
 
@@ -297,7 +308,7 @@ A focused section's heading names the keys for the selected row, such as **← d
   says "1 needs you" when an agent is stuck; click that or press `⌘⇧I` for the Inbox.
 - **Fold a section**: click its heading. Folds are remembered.
 - **Spaces**: every worktree under its repo, with ↑/↓ commits and agent status. Worktrees with no open space fold into
-  **Other worktrees**, whose **Clean up…** ticks the merged ones for a bulk delete.
+  **2 not open**, whose **Clean up…** ticks the merged ones for a bulk delete, grouped by what would be lost, with sizes.
   The bulk delete lists all the worktrees of the repo you open it from, open and archived ones too, and no other repo's.
 - **Delete or archive a worktree**: ← deletes it (`git worktree remove`), → archives it (hidden, still on disk; reopen
   from `⌘E`). Both ask first, with Cancel selected, and right-click does the same.
@@ -314,12 +325,14 @@ A focused section's heading names the keys for the selected row, such as **← d
   card too: its folder, its machine when it isn't this one, and its busiest agent and what it's on.
 
   ![Pointing at a worktree: its branch, 1 to push, 1 changed file, a possible conflict with main, and what its agent is on](docs/images/git-card.png)
-- **Inbox**: every agent waiting on you, newest first, blocked sub-agents included. **Settle** puts one away.
+- **Inbox**: every agent waiting on you, blocked sub-agents included, under **Needs you**, **Working** and **Finished**.
+  A card shows the question its agent is asking, when its screen shows one, and you can pick an answer there. **Settle**
+  puts one away.
 - **Ports**: every server listening on this Mac and the agent or app that started it ("Codex in iTerm"). "Claude
   ended" means its session ended but the server still runs. A faded icon means probably that agent; a globe means
   your network can reach it. Click for its card, with **Open**, **Go to agent** and **Stop** (asks first).
 - **Side chats**: each open side chat and its state.
-- **Working N**, under Ports, opens the graph on what's working.
+- **All agents**, under Ports, says how many are working and opens the Agents panel on them.
 - **Sizes**: drag the edge (200 to 480 px) or the lines between sections. Under 200 px it hides.
 - **Settings** can hide the Inbox, Ports and Side chats. With Ports hidden, nothing checks for servers.
 - **Close a space**: ← on a space with no worktrees asks first, then ends its terminals. The folder stays.
@@ -328,10 +341,11 @@ A focused section's heading names the keys for the selected row, such as **← d
 
 <img src="docs/images/settings.png" alt="Emergence settings" width="400">
 
-Every Emergence setting in one dialog, saved as you change it: the [welcome page](#welcome), sub-agent history, the Agents graph's background (four
-kinds of dots, graph paper, topographic lines or none), its strength and grain, which sidebar sections show and whether they keep
-dragged heights, panel button names, the status bar's stats and context, side-by-side diffs, the Library's window
-size, and the harnesses a side chat opens for.
+Every Emergence setting in one dialog, its sections listed at the left, saved as you change it: the background behind
+the Agents map and the whiteboard, picked from pictures (four kinds of dots, graph paper, topographic lines or none),
+with its strength and grain; how long finished sub-agents are kept; which sidebar sections show and whether they keep
+dragged heights; panel button names; the status bar's stats and context; the harnesses a side chat opens for;
+side-by-side diffs; the Library's window size; the [welcome page](#welcome); and what's [experimental](#experimental-tickets).
 
 ### Status bar
 
@@ -343,17 +357,28 @@ size, and the harnesses a side chat opens for.
 </tr>
 </table>
 
-CPU as a percentage, memory and disk as rows of dots (lit for what's used), and (on battery) battery, amber or red
-when high. Click one for **System**: what each agent and the top processes use (click an agent to go to it, or a port chip for its card), and on Disk the size of every
-worktree.
+On the left, the branch you're on with what isn't committed or pushed (a click opens Changes), and how many agents there
+are and need you. On the right, this Mac in words: CPU, memory, disk and (on battery) battery, amber or red when it
+matters. They're macOS's own figures: memory as Activity Monitor counts it, disk as Finder does. Click one for its
+card: how much is your agents' and how much is everything else, then what each agent and the top processes use (click an
+agent to go to it, or a port chip for its card), and on Disk the size of every worktree.
 
-Before them, the focused agent's model and context (Claude Code, omp, Codex, pi): a row of dots with a line where it
-compacts. Yellow from 80%, orange from 95%, red once it's past the point. Click it for the figures and the setting that
-puts the compaction point there.
+Before them, the focused agent's model, its effort and its context (Claude Code, omp, Codex, pi): how much of the whole
+window is used, with a tick where it compacts. Yellow from 80% of the way there, orange from 95%, red once it's past. Click the percentage for what's left, about how many turns that
+is, what fills it now and the setting that puts the compaction point there. Click the model for what the agent did:
+whether its edits were tested, where its time went, its failures, cost and cache, and what it may do.
 
-![The right end of the status bar: the model and the context dots with their compaction line, then CPU at 37%, and memory and disk as dots](docs/images/status-context.png)
+![The status bar: the model and its effort, 26% of a 1M window used and compacting at about 37%, then CPU, memory and disk in words](docs/images/status-context.png)
 
-![The context popup: a grid of dots cut where it compacts, 254k used (69%), about 113k left before it compacts, and the setting that put it there](docs/images/context.png)
+![The context card: about 111k tokens left before it compacts, about 4 more turns, what fills it now, and the setting that put the point there](docs/images/context.png)
+
+### Experimental: Tickets
+
+Off until you switch it on in **Settings › Experimental**, while we find out whether it's useful; it may change or go.
+Write what you want done, or paste a link to it, and pick who builds it and who reviews it. The agent works in its own
+worktree and writes a plan for you to comment on and approve. It builds, Emergence runs the checks you approved, and
+another agent reads the change in a copy it can't edit. Nothing starts, merges or opens a pull request until you press
+it. A ticket can also review a pull request. Switched off, nothing of it runs, and the tickets you have are kept.
 
 ### Theme
 
@@ -363,7 +388,7 @@ is optional: choose it in Herdr's settings, or run `herdr-app do app.theme --nam
 ## Keys
 
 Added without replacing yours. All but `⌘E` work only in the `emergence` layout. `⌘⇧/` (or the tab bar's keyboard button)
-lists them all.
+lists them all, beside a keyboard that lights the keys you can press with what you're holding.
 
 | Key | Where | What |
 |---|---|---|
@@ -379,7 +404,7 @@ lists them all.
 | ↵ ↓ · Esc | Spaces' filter box | to the first match · close it |
 | ctrl-j · ctrl-k · ctrl-l | sidebar | down (Spaces → Inbox → Ports → Side chats) · up · back to the terminal (also Esc) |
 | ↵ · ← | Ports | the port's card · stop it (asks first) |
-| ↑ ↓ · ← → · A · ↵ | Agents | select · fold / unfold · Active or All · open (a sub-agent: its details) |
+| ↑ ↓ · ← → · A · F · ↵ | Agents | select · fold / unfold · Active or All · next failure · open (a sub-agent: its details) |
 | ← → · ↑ ↓ · Space · f · ↵ | sub-agent details | tabs · move · open a step · next failed step · go to its agent |
 | ↑ ↓ · ← → · ↵ · Esc | panels | list · tabs · open · step back, then back to the terminal |
 | ⌘F · [ ] · ⌘\\ | Git: Pull requests | find · previous / next commit · hide / show the pull requests |
@@ -412,7 +437,7 @@ What it reads, and what it writes:
 - **Side chats** copy the conversation to Herdr's `data/side/chats/` (the last 20) for Claude Code, pi and omp, and
   fork it with `opencode api` for OpenCode and `codex fork` (Codex's own copy of the session) for Codex.
 - **Excalidraw** reads and writes drawings in `~/.config/herdr-app/data/excalidraw`.
-- **Library** reads the skill folders above and `~/.claude/plugins/installed_plugins.json`.
+- **Library**, and **Usage** on its Skills tab, read the skill folders above and `~/.claude/plugins/installed_plugins.json`.
 - **Jump**'s `c:` in a repo with more than 1,000 commits writes its whole history (IDs, authors, dates, subjects) to
   one file per repo in your temp folder's `emergence-commits-<your user id>/` (only you can open it), rewritten when
   its branches or tags move.
@@ -423,7 +448,11 @@ What it reads, and what it writes:
 - **Spaces** reads with `git status`, `rev-list` and the like. Delete runs `git worktree remove`, and the Git card
   runs `git merge-tree`, which can add unused objects to `.git`.
 - **Ports** reads `lsof` and `ps`; **Stop** checks the process still holds the port, then sends `kill` (SIGTERM).
-- **Inbox** uses nothing outside Herdr.
+- **Status bar** figures come from macOS: `vm_stat`, `sysctl`, `iostat`, `df`, `pmset`, `osascript` (for the disk space
+  Finder calls available), and `ps`, `top` and `du` while a card is open.
+- **Tickets**, when it's on, keeps each ticket in Herdr's `data/tickets/`, makes a worktree and a branch per ticket, and
+  runs only the commands you approved. It uses `gh` or `glab` when you send something to a pull request.
+- **Inbox** uses nothing outside Herdr. It reads a waiting agent's screen for its question, and never saves it.
 
 ## Update or remove
 
@@ -469,6 +498,7 @@ curl -fsSL https://raw.githubusercontent.com/shoaibkhanz/herdr-nav-plus/main/edi
 | `mods/status-plus` | the status bar and its System popup |
 | `mods/tabs-plus` | tab bar, panel buttons, tab names, updates |
 | `mods/jump` | ⌘E |
+| `mods/tickets` | [Tickets](#experimental-tickets), off until it's switched on |
 | `mods/emergence-keys` | ⌘⇧/ |
 | `mods/emergence-settings` | ⌘⌥, |
 | `mods/emergence-welcome` | the [welcome page](#welcome) (tabs-plus opens it once) |

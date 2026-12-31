@@ -5,6 +5,8 @@ import { HARNESS, MIX } from "./format.js";
 import { infoDot } from "./info-dot.js"; // shared/info-dot.js
 import { INFO } from "./metric-info.js";
 
+const PAGE = 880; // the page's column, centred in a wide panel
+
 export const widgets = {
   icon(t, h, size) {
     const x = HARNESS[h];
@@ -23,30 +25,37 @@ export const widgets = {
     return infoDot(t, { mod: "usage", id, info: INFO[id](...figures), open: this.info === id, onOpen: (open, cx) => { this.info = open ? id : null; cx.notify(); } });
   },
 
-  // A card: its title (with an ⓘ from about()), what sits at the right of it, the body.
+  // The room a section has: the panel's width less the page's padding, and never wider than the page's column.
+  inner() {
+    return Math.min(this.width, PAGE + 40) - 40;
+  },
+
+  // A section: its title (with an ⓘ from about()), what sits at the right of it, the body. Space sets sections apart,
+  // no box; in a narrow panel the right side goes under the title rather than being cut.
   card(t, title, right, body, about = null) {
-    return v_flex().flex_none().p(14).gap(12).rounded(10).border(1).border_color(t.border).bg(t.surface)
-      .child(h_flex().h(24).gap(8).items_center().child(div().flex_none().text_size(13).font_semibold().child(title))
-        .when(Boolean(about), (el) => el.child(div().flex_none().ml(-4).child(about))).child(div().flex_1())
-        .when(Boolean(right), (el) => el.child(div().min_w(0).truncate().child(right)))) // a narrow panel cuts this, never the title
+    return v_flex().flex_none().gap(12)
+      .child(h_flex().flex_wrap().min_h(28).gap_x(12).gap_y(6).items_center()
+        .child(h_flex().gap(4).items_center().child(div().text_size(15).font_semibold().child(title)).when(Boolean(about), (el) => el.child(about)))
+        .child(div().flex_1())
+        .when(Boolean(right), (el) => el.child(div().max_w(this.inner()).child(right))))
       .child(body);
   },
 
-  // Four headline tiles: [label, value, sub, an ⓘ from about() or none] each; one row where there's room, two otherwise.
-  tileRow(t, specs) {
-    const tile = ([label, value, sub, about]) => v_flex().flex_1().min_w(0).p(12).gap(4).rounded(10).border(1).border_color(t.border).bg(t.surface)
-      .child(h_flex().h(20).gap(2).items_center().child(div().text_size(11).text_color(t.dim).child(label)).when(Boolean(about), (el) => el.child(about))).child(div().text_size(15).font_semibold().child(value)).child(div().truncate().text_size(11).text_color(t.dim).child(sub));
-    const cols = this.width >= 640 ? 4 : 2;
-    return v_flex().flex_none().gap(8).children(Array.from({ length: specs.length / cols }, (_, i) => h_flex().gap(8).children(specs.slice(i * cols, i * cols + cols).map(tile))));
+  // The sentence a tab is about: *starred* words are its figures. Words wrap one by one.
+  say(t, text) {
+    return h_flex().flex_none().flex_wrap().gap_x(6).items_baseline().children(text.split(" ").map((w) => {
+      const figure = /^\*(.+)\*([.,]?)$/.exec(w);
+      return div().text_size(20).line_height("28px").text_color(figure ? t.foreground : t.muted).when(Boolean(figure), (el) => el.font_semibold())
+        .child(figure ? figure[1] + figure[2] : w);
+    }));
   },
 
-  // Two cards side by side where there's room, stacked where there isn't; `w` is one card's inner width.
-  pair(a, b) {
-    // side by side, both as tall as the taller, so their bottoms line up instead of one leaving a hole
-    return this.width >= 700 ? h_flex().gap(12).items_stretch().child(v_flex().flex_1().min_w(0).child(a.flex_1())).child(v_flex().flex_1().min_w(0).child(b.flex_1())) : v_flex().gap(12).child(a).child(b);
-  },
-  innerW() {
-    return (this.width >= 700 ? (this.width - 32 - 12) / 2 : this.width - 32) - 30;
+  // Plain figures side by side: [label, value, sub, an ⓘ from about() or none] each, wrapping where there's no room.
+  tileRow(t, specs) {
+    return h_flex().flex_none().flex_wrap().gap_x(36).gap_y(14).items_start().children(specs.map(([label, value, sub, about]) => v_flex().gap(2).max_w(this.inner())
+      .child(h_flex().gap(2).items_center().child(div().text_size(12).text_color(t.muted).child(label)).when(Boolean(about), (el) => el.child(about)))
+      .child(div().text_size(15).font_semibold().child(value))
+      .child(div().text_size(11).text_color(t.dim).child(sub))));
   },
 
   // A 100% bar of the token kinds, with a gap between parts.
