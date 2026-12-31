@@ -590,6 +590,62 @@ class HostTest(unittest.TestCase):
         self.assertFalse(host.failed_at_once(0, 0.4))  # /exit at once is still an ending
         self.assertFalse(host.failed_at_once(1, 120))  # a chat that ran a while: its error isn't why it never opened
 
+    def test_the_resume_message_is_the_protocols(self):
+        # the published example of OSC 7577 (rev 0.6), whose mac is over the body and the token
+        self.assertEqual(
+            host.resume_message(["resume-wrap", "ssh", "devbox"], 90412, 1795543200, "dummy-token-replace-me"),
+            "\033]7577;pid=90412:time=1795543200:argv=cmVzdW1lLXdyYXA=,c3No,ZGV2Ym94"
+            ":mac=e76149d0ba54a83570ffab0583867dacdfa23928ba9d18604f0badea88b62b65\033\\")
+
+    def test_a_chat_never_gets_the_slots_resume_token(self):
+        # what a restart brings back is the slot's host, never the chat
+        from unittest import mock
+        _, stop_path = host.paths("side-1", self.dir)
+        with mock.patch.dict(os.environ, {host.TOKEN: "secret", "SIDE_TEST": "kept"}):
+            code = host.run({"argv": ["sh", "-c", f'[ -z "${host.TOKEN}" ] && [ "$SIDE_TEST" = kept ]'], "cwd": self.dir}, stop_path, poll=0.05)
+        self.assertEqual(code, 0)
+
+    def test_a_starting_host_asks_to_be_brought_back(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class Started(BaseException):  # not an Exception: serve's loop must not swallow it
+            pass
+
+        for token, asked in (("secret", True), (None, False)):  # no token: a core that could only bring back a shell
+            out, calls = io.StringIO(), []
+            env = {} if token is None else {host.TOKEN: token}
+            with mock.patch.dict(os.environ, env), mock.patch.object(host, "call_hc", calls.append), \
+                    mock.patch.object(host, "take", side_effect=Started), mock.patch.object(host.signal, "signal"), \
+                    mock.patch.object(host.time, "time", return_value=1795543200.5), contextlib.redirect_stdout(out):
+                if token is None:
+                    os.environ.pop(host.TOKEN, None)
+                with self.assertRaises(Started):
+                    host.serve("side-1", self.dir)
+            message = host.resume_message(host.serve_argv("side-1", self.dir), os.getpid(), 1795543200, "secret")
+            self.assertEqual(message in out.getvalue(), asked)
+            self.assertEqual(["hc", "keep", "side-1"] in calls, asked)
+        self.assertEqual(host.serve_argv("side-1", "/d")[3:], ["serve", "side-1", "/d"])
+
+    def test_only_a_shell_with_nothing_in_front_gets_a_host(self):
+        # what Herdr brings back when it has no resume command (a crashed or killed host)
+        def t(pid, argv):
+            return {"pid": 7, "foreground": {"pid": pid, "argv": argv}}
+        self.assertTrue(host.lost_host(t(7, ["-zsh"])))
+        self.assertFalse(host.lost_host(t(7, host.serve_argv("side-1", "/d"))))  # the host itself
+        self.assertFalse(host.lost_host(t(9, ["claude"])))  # something runs in it: never type into that
+        self.assertFalse(host.lost_host(t(7, ["sh", "-c", "cat; true"])))  # it runs a command, in its own process
+        self.assertTrue(host.lost_host(t(7, ["/bin/zsh", "-l"])))
+        self.assertFalse(host.lost_host({"pid": 7, "foreground": None}))
+
+    def test_a_request_nobody_takes_is_an_error(self):
+        host.send("side-1", self.dir, {"argv": ["claude"]})
+        req_path, _ = host.paths("side-1", self.dir)
+        self.assertFalse(host.taken(req_path, 0.05))
+        os.remove(req_path)
+        self.assertTrue(host.taken(req_path, 0.05))
+
     def test_idle_screen_says_opening(self):
         # an idle slot is only ever seen at a key press, before its chat starts
         self.assertIn("Opening a side chat", host.OPENING)
