@@ -126,8 +126,8 @@ outside the `emergence` layout.
 ![Jump: recent tabs, then every space with its agents and worktrees, and a preview of the one picked](docs/images/jump.png)
 
 - **Go back**: `⌘E` ↵ returns to your last tab. Your last three tabs are near the top.
-- **Answer from here**: agents that need you come first. Pick one to read its question, and with the box empty press an
-  answer's number to send it.
+- **Answer from here**: agents that need you come first. Pick one to read its question, then click an answer or
+  press `ctrl` and its number.
 - **See what's happening**: every space and its tabs. Each agent shows what it's on and for how long: "working 12m",
   "needs you 3m".
 - **Find anything**: type part of a name, branch, agent or task. Type **needs you** for the agents waiting on you:
@@ -204,8 +204,8 @@ the top switches worktree, and says who's working in each and which have work th
 changes), or searches the repo's GitHub PRs or GitLab merge requests (Open · Closed · All). Either opens a file tree
 and unified or side-by-side diffs with the code in its colours, long lines wrapped or scrolling sideways. `⌘\` hides the
 list of pull requests.
-- **Comments** lists every comment in one place, with GitHub's own total: the ones at the top of the pull request, reviews
-  and those on lines. Press one to go to its line.
+- **3 comments** in the header lists every comment in one place, with GitHub's own total: the ones at the top of the pull
+  request, reviews and those on lines. Press one to go to its line.
 - Comment inline with a tag (Statement · Question · Nit · Minor · Major) that posts as a badge. Reply, edit and
   resolve. Find (`⌘F`) searches code and comments; `[` and `]` step through commits.
 - On GitHub, the header shows the checks and "Conflicts with main".
@@ -223,8 +223,8 @@ Cost and output across omp, Claude Code, Codex, OpenCode and pi, from their loca
 period. Each page starts with the answer in a sentence. **Did the work last?** takes the agents' work that reached main and says how much is still there once its project
 has changed on 7 more days, whoever changed it; a week when nobody touched the project proves nothing. **Did CI pass
 first time?** asks GitHub about the pull requests agents opened with `gh pr create`: was CI's first answer a pass, and
-which checks failed first most often. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is used and how
-its sessions compare with sessions without it, by harness, model and category. An **ⓘ** beside a
+which checks failed first most often. Drag across a chart and every number follows the pick, until ✕ on its chip clears it. **Skills** shows how often each skill is
+used, which installed ones aren't, and how a skill's sessions compare with sessions without it, by harness, model and category. An **ⓘ** beside a
 figure says what it means and how it's worked out. Costs are at API prices: close to your bill on an API key, not what you
 pay on a subscription.
 
@@ -244,8 +244,8 @@ their cost.</td>
 <tr>
 <td><img src="docs/images/usage-rhythm.png" alt="Usage rhythm"><br><b>Rhythm.</b> When you work, agents at once, run
 lengths.</td>
-<td><img src="docs/images/usage-skills.png" alt="Usage skills"><br><b>Skills.</b> Each skill against the same
-harnesses' sessions without it: commits, cost per commit, median cost, smooth runs; by harness and model.</td>
+<td><img src="docs/images/usage-skills.png" alt="Usage skills"><br><b>Skills.</b> How often each is used and
+which installed ones aren't; then each against the same harnesses' sessions without it: commits, cost, smooth runs.</td>
 </tr>
 </table>
 
@@ -331,7 +331,7 @@ A focused section's heading names the keys for the selected row, such as **← d
   ended" means its session ended but the server still runs. A faded icon means probably that agent; a globe means
   your network can reach it. Click for its card, with **Open**, **Go to agent** and **Stop** (asks first).
 - **Side chats**: each open side chat and its state.
-- **Working N**, under Ports, opens the graph on what's working.
+- **All agents**, under Ports, says how many are working and opens the Agents panel on them.
 - **Sizes**: drag the edge (200 to 480 px) or the lines between sections. Under 200 px it hides.
 - **Settings** can hide the Inbox, Ports and Side chats. With Ports hidden, nothing checks for servers.
 - **Close a space**: ← on a space with no worktrees asks first, then ends its terminals. The folder stays.
@@ -367,9 +367,9 @@ from 80%, orange from 95%, red once it's past the point. Click the percentage fo
 is, what fills it now and the setting that puts the compaction point there. Click the model for what the agent did:
 whether its edits were tested, where its time went, its failures, cost and cache, and what it may do.
 
-![The right end of the status bar: the model and the context dots with their compaction line, then CPU at 37%, and memory and disk as dots](docs/images/status-context.png)
+![The status bar: the model and its effort, 70% to compacting, then CPU, memory and disk in words](docs/images/status-context.png)
 
-![The context popup: a grid of dots cut where it compacts, 254k used (69%), about 113k left before it compacts, and the setting that put it there](docs/images/context.png)
+![The context card: about 111k tokens left before it compacts, about 4 more turns, what fills it now, and the setting that put the point there](docs/images/context.png)
 
 ### Experimental: Tickets
 
@@ -436,7 +436,7 @@ What it reads, and what it writes:
 - **Side chats** copy the conversation to Herdr's `data/side/chats/` (the last 20) for Claude Code, pi and omp, and
   fork it with `opencode api` for OpenCode and `codex fork` (Codex's own copy of the session) for Codex.
 - **Excalidraw** reads and writes drawings in `~/.config/herdr-app/data/excalidraw`.
-- **Library** reads the skill folders above and `~/.claude/plugins/installed_plugins.json`.
+- **Library**, and **Usage** on its Skills tab, read the skill folders above and `~/.claude/plugins/installed_plugins.json`.
 - **Jump**'s `c:` in a repo with more than 1,000 commits writes its whole history (IDs, authors, dates, subjects) to
   one file per repo in your temp folder's `emergence-commits-<your user id>/` (only you can open it), rewritten when
   its branches or tags move.

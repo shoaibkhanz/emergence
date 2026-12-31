@@ -473,14 +473,13 @@ its card together.
     `charts.js` draws them with `PathBuilder` and `window.paint_path`: stacked areas in a vertical gradient of each
     harness's colour, its top line only where the layer is more than a sliver, and radars. The geometry (monotone
     curves, stacking, radar points) is pure, in `geom.js` (tested).
-    - **Skills:** skills compared. A skill counts when Claude Code calls its Skill tool, or another harness's
-      agent reads its `SKILL.md` (a listing in a prompt, a glob or a write doesn't; a plugin prefix is dropped; `scan.py`
-      records `skills` per session). Tiles: sessions with a skill, skills used, median cost with and without one,
-      categories. A table per skill, or per category (Code review, Planning and design, Testing and debugging, Writing
-      and explaining, Browsing, Other: from how a word of the name starts, `lib.js` `categoryOf`): sessions, the share
-      that led to a commit, median cost, smooth runs. Each is shown against the same harnesses' sessions without it, with
-      ▲ / ▼ at a 20% difference; rows under 5 sessions are dimmed. Click a row for its harnesses and models.
-      Correlation, not cause; a session using several skills counts for each (`lib.js` `skillsOf`).
+    - **Skills:** runs per skill (sub-agents' too) and the installed ones none used (`skill-use.js`), then skills
+      compared. A skill counts when Claude Code calls its Skill tool, or another harness's agent reads its `SKILL.md`
+      (a listing in a prompt, a glob or a write doesn't; a plugin prefix is dropped; `scan.py` records `skills` per
+      session). Per skill or category (`lib.js` `categoryOf`): cost of a commit, median cost, smooth runs or commits,
+      with it (a dot) and in the same harnesses' sessions without it (a ring); the difference in words from 20%, rows
+      under 5 sessions dimmed. Click a row for its harnesses and models. Correlation, not cause; a session using
+      several skills counts for each (`skillsOf`).
     - **Rhythm:** a vertical hour grid (hours down, weekdays across, 11px squares) with a time-of-day split beside it,
       agents at once, run lengths, days of the week.
   - Hovering any bar or square writes its numbers in a line under the chart.
@@ -534,9 +533,9 @@ its card together.
 - **`mods/excalidraw`**: coyaSONG's Excalidraw mod (MIT) as copied from herdr-orca, bundling `@excalidraw/math`,
   `common` and `element`; our parts are `theme.js` and `handoff.js` (tested in `excalidraw.test.js`), called from lines
   in `main.js` marked `// herdr-mods:`.
-- **`mods/agent-graph`**: `lib.js` builds the tree and lays it out. It runs `git rev-parse` per folder (30s cache) and
-  `gh pr list` per repo (60s), and draws edges with `PathBuilder` + `window.paint_path`. `subagents.py` (python3
-  stdlib, tested by `test_subagents.py`; runs `ps` and `git status`) takes the local claude and omp agents
+- **`mods/agent-graph`**: `lib.js` builds the tree; `trails.js` draws it by time, `map.js` as a map. It runs `git rev-parse` per folder (30s cache) and
+  `gh pr list` per repo (60s). `subagents.py` (python3
+  stdlib, tested by `test_subagents.py`; runs `ps` and `git status`) takes the local agents
   (`{address, pid, harness, top}`) and prints their sub-agents and recent edits, with calls, tokens and cost. Where
   each log is, reading, counting, pricing and adding a harness: [notes](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-sub-agent-reader).
 - **`mods/pr-review`**: `main.js` (the panel; Pull requests) draws with `rail-view.js`, `pr-view.js`,
@@ -573,7 +572,7 @@ its card together.
     `ps` and `git status`; only file paths, short labels (a Bash call's description, omp's intent) and counts and
     costs come out, never commands or prompts. It reads a Claude agent's environment (`ps eww`) only to tell whether
     an approved API key bills it: just yes / no leaves, never any part of the key.
-  - `skills`: reads the skill folders.
+  - `skills`, `usage` (Skills tab): read the skill folders.
   - `usage`: runs its `python3` scripts, which read `~/.omp`, `~/.claude`, `~/.codex`, `~/.local/share/opencode`
     and `~/.pi` logs and run `git`, `gh` and `glab`. They read counts, models, times and `git commit` and `gh pr
     create` calls with their output, never prompts.

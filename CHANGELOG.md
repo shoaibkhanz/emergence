@@ -9,6 +9,7 @@ Emergence has a new design, and most panels do more. Your keys, settings and dat
 - **Every comment on a pull request in one list,** with GitHub's own total: the ones at the top, reviews and line comments. Reply, edit and resolve there. Code in diffs has its colours, and every panel uses the same file list.
 - **The Library opens a skill beside the list,** with all its files.
 - **Usage says it in a sentence first,** then shows it: the period week by week, whether the work was any good, and where it went. Compare sorts by any rate and draws its likely range.
+- **Usage shows which skills you use:** each skill by how many runs used it, sub-agents' included, and the installed ones nothing used, with when each was last used.
 - **The status bar uses words:** the branch and what it holds, the model and its effort, how near the agent is to compacting, and this Mac. The model's name opens what its agent did: whether its edits were tested, where its time went, and its failures and cost.
 - **CPU, memory and disk match macOS:** memory left out about 0.6 GB that Activity Monitor counts on a 16 GB Mac, disk left out what macOS would clear by itself, and CPU was a 10-second average. The bar and its window now show the same reading.
 - **Excalidraw** has a header like the other panels, a drawer of drawings beside the canvas, and says what an agent added.
