@@ -33,4 +33,4 @@ magick \( "$in/sidebar-open.png" -crop 643x2000+0+0 +repage \) \( -size 70x2000 
   -gravity northwest -background black +append -resize 1300x -depth 8 -strip -define png:compression-level=9 "$out/sidebar.png"
 # git-card.png isn't made here, because the demo can't hover. It's a screenshot of the card in the demo at 120%, cut to
 # 1700x545+0+110, with the same 300 px fade on its right edge, then resized to 1300 wide.
-# preview.png and overview.png are laid out from these shots in Open Design.
+# preview.png and overview.png are laid out by hand from these shots (Open Design holds both pages).
