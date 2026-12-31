@@ -101,7 +101,7 @@ sets no theme. In the sidebar:
   860, Library 440, Usage 760): a stack of Files, `agent-graph`, `pr-review`, `skills`, `usage`, each with
   `{panel: true}`, in a 10px-radius bordered card.
 - **Status bar** (28px, `status-plus`, Herdr's `workspace-status` plus this Mac's numbers): left as Herdr's; on the
-  right, before the commands hint, CPU (the last 10 s' mean, `–` until read), memory used/total
+  right, before the commands hint, CPU (the last 4 s, `–` until read), memory used/total
   (GB), disk free (home volume) and battery (only on battery), each a 13px Lucide icon and 11.8px text, `muted`,
   `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
   10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads

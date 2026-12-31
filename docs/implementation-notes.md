@@ -385,11 +385,15 @@ included); the rest is side requests Claude Code doesn't write to the transcript
 
 ## System's figures
 
-Each is the one macOS shows, checked against it on 2026-12-20. Memory used is Activity Monitor's (app + wired +
-compressed). A process's memory is its footprint, from `top`: `ps`'s rss leaves out what was compressed or moved to disk
+Each is the one macOS shows, checked against it on 2026-12-31, and read in one place (`mac.js`) for the bar and the
+System window. Memory used is Activity Monitor's: the total less cached files and what's free. Its app memory, wired and
+compressed make 0.6 GB less on a 16 GB Mac, as macOS holds some that `vm_stat` lists nowhere. A process's memory is its footprint, from `top`: `ps`'s rss leaves out what was compressed or moved to disk
 (a virtual machine: 523 MB for 2.5 GB), so rows can add up to more than the memory used, or than the Mac has. CPU is
 `iostat`'s, not a sum over `ps`: while tests ran, the sum said 24–31% and the Mac was at 100%, since processes that
-start and end between two looks, and the kernel, are in no `ps` sample; they're in "Everything else". Disks count in
+start and end between two looks, and the kernel, are in no `ps` sample; they're in "Everything else". It's the last 4 s,
+not a mean of more, and the bar and the window measure at the same ticks of the clock, so they agree. Free disk is what
+Finder calls available (`NSURLVolumeAvailableCapacityForImportantUsageKey`): `df`'s, plus what macOS would clear by itself
+(19.2 GB against 21.9 here); `df`'s alone when macOS doesn't say. Disks count in
 thousands, memory in 1024s, as macOS does.
 
 ## Usage's scripts

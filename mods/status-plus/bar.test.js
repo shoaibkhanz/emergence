@@ -31,7 +31,7 @@ test("the bar says the model, its effort, the share to compacting and this Mac i
   expect(stand.said).toEqual(expect.arrayContaining(["Opus 5.5", "high effort", "50%", "to compacting"]));
   stand.herdr.shared = () => undefined;
   const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
-  Object.assign(bar, { cpus: [31], mem: { used: 11.5 * 2 ** 30, total: 16 * 2 ** 30, pressure: "normal" }, disk: { size: 926e6, free: 393e9 / 1024 } });
+  Object.assign(bar, { cpu: 31, mem: { used: 11.5 * 2 ** 30, total: 16 * 2 ** 30, pressure: "normal" }, disk: { size: 926e6, free: 393e9 / 1024 } });
   stand.said = [];
   bar.render(cx);
   expect(stand.said).toEqual(expect.arrayContaining(["CPU", "31%", "Memory", "11.5", "of 16 GB", "Disk", "393 GB", "free"]));
@@ -164,9 +164,9 @@ test("CPU goes blank when iostat stops answering, rather than staying at its las
     exec: () => Promise.resolve({ code: 1 }), nextCommand: () => new Promise(() => {}) };
   const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
   await new Promise((ok) => setTimeout(ok, 1));
-  bar.cpus = [32, 40];
+  bar.cpu = 40;
   await bar.load(cx);
-  expect(bar.cpus).toEqual([]);
+  expect(bar.cpu).toBe(null);
 });
 
 test("the bar's items show no hover text", () => {

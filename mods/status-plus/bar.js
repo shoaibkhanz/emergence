@@ -7,19 +7,18 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window as herdrWindow, keys, exec, home, openOverlay, shared, focused, terminals, appHome, nextCommand } from "herdr";
-import { parseVmStat, memUsed, parseSysctl, parseDf, parseBattery, parseIostat, barSegments, ctxHarness, barFit, barWords, leftWords } from "./lib.js";
+import { spaces, agents, theme, run, window as herdrWindow, keys, exec, openOverlay, shared, focused, terminals, appHome, nextCommand } from "herdr";
+import { parseBattery, barSegments, ctxHarness, barFit, barWords, leftWords } from "./lib.js";
 import { parseStatus, READ } from "./git-read.js"; // shared/git-read.js
 import { needYou, subAgents } from "./waiting.js";
 import { windowSize, zoom } from "./window-fit.js";
 import { readCard } from "./card.js";
+import { out, readMemory, readCpu, readDisk, onTheClock } from "./mac.js";
 
-const FAST_MS = 5000; // vm_stat, sysctl, iostat; the agent's context
-const SLOW_MS = 60000; // df, pmset
+const FAST_MS = 5000; // the branch, the agent's context
+const SLOW_MS = 60000; // disk, battery
 const FOCUS_MS = 500; // how soon a change of focused terminal reads that agent's context
-const CPU_ARGS = ["-n", "0", "-w", "4", "-c", "2"]; // the Mac's CPU over 4 s of every 5
-const CPU_SAMPLES = 2; // the bar's CPU is the mean of the last two samples (10 s)
-const EXEC = { timeout: 4000 }, CPU_EXEC = { timeout: 8000 };
+const EXEC = { timeout: 4000 };
 const GIT_EXEC = { timeout: 8000 };
 const AHEAD_MS = 5000; // how long a card's read made ahead of a click is still used
 const OPEN_MS = 1500; // a card whose log takes longer opens without it, and fills in
@@ -29,12 +28,6 @@ const clean = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u061c\
 const POPUP = { width: 480, height: 640, share: 0.8 }; // a centred dialog, as the port card; at most 80% of the window high
 
 export const levelInk = (t) => ({ ok: t.muted, warn: t.working, near: t.accent, crit: t.blocked, off: t.dim }); // near: the context meter's orange
-
-// A command's stdout, or null when it's missing, failed or timed out (that number then isn't shown).
-async function run_(cmd, args, opts = EXEC) {
-  const r = await exec(cmd, args, opts).catch(() => null);
-  return r?.code === 0 ? r.stdout : null;
-}
 
 const isOn = () => shared("status.system") !== false; // Emergence settings: off, nothing is shown or polled
 const ctxOn = () => shared("status.context") !== false; // the same, for the agent's context
@@ -60,7 +53,7 @@ async function readContext(term, request) {
 
 export class Bar {
   constructor(cx) {
-    this.cpus = []; // the last CPU_SAMPLES totals
+    this.cpu = null; // a figure that can't be read isn't shown
     this.term = null; // the last focused terminal, whose branch the left side names
     this.width = Infinity;
     this.fast(cx);
@@ -68,8 +61,7 @@ export class Bar {
     this.slow(cx);
     this.git(cx);
     cx.timer.every(FAST_MS, (cx) => this.git(cx));
-    cx.timer.every(FAST_MS, (cx) => this.fast(cx));
-    cx.timer.every(FAST_MS, (cx) => this.load(cx));
+    onTheClock(cx, (cx) => { this.fast(cx); this.load(cx); });
     cx.timer.every(SLOW_MS, (cx) => this.slow(cx));
     cx.timer.every(FAST_MS, (cx) => this.context(cx));
     cx.timer.every(FOCUS_MS, (cx) => this.watch(cx));
@@ -161,12 +153,7 @@ export class Bar {
     if (this.busy || !isOn()) return;
     this.busy = true;
     try {
-      const [vm, sys] = await Promise.all([
-        run_("vm_stat", []),
-        run_("sysctl", ["-n", "hw.memsize", "hw.ncpu", "kern.memorystatus_vm_pressure_level"]),
-      ]);
-      const s = sys && parseSysctl(sys), v = vm && parseVmStat(vm);
-      this.mem = s && v ? { used: memUsed(v), total: s.total, pressure: s.pressure } : null;
+      this.mem = await readMemory();
       this.changed(cx);
     } finally {
       this.busy = false;
@@ -178,8 +165,7 @@ export class Bar {
     if (this.loading || !isOn()) return;
     this.loading = true;
     try {
-      const cpu = parseIostat(await run_("iostat", CPU_ARGS, CPU_EXEC));
-      this.cpus = cpu == null ? [] : [...this.cpus, cpu].slice(-CPU_SAMPLES);
+      this.cpu = await readCpu();
       this.changed(cx);
     } finally {
       this.loading = false;
@@ -188,15 +174,14 @@ export class Bar {
 
   async slow(cx) {
     if (!isOn()) return;
-    const [df, batt] = await Promise.all([run_("df", ["-k", home()]), run_("pmset", ["-g", "batt"])]);
-    this.disk = df && parseDf(df);
+    const [disk, batt] = await Promise.all([readDisk(), out("pmset", ["-g", "batt"])]);
+    this.disk = disk;
     this.battery = batt && parseBattery(batt);
     this.changed(cx);
   }
 
   segs() {
-    const cpu = this.cpus.length ? this.cpus.reduce((a, b) => a + b, 0) / this.cpus.length : null;
-    return barSegments({ system: isOn(), context: ctxOn() }, { cpu, mem: this.mem, disk: this.disk, battery: this.battery },
+    return barSegments({ system: isOn(), context: ctxOn() }, { cpu: this.cpu, mem: this.mem, disk: this.disk, battery: this.battery },
       this.ctx, focused()?.terminal ?? null);
   }
 
@@ -230,7 +215,7 @@ export class Bar {
   // tabs: the popup offers its own only when the bar doesn't show all three figures.
   open(tab, tabs) {
     const h = Math.min(POPUP.height, Math.round(windowSize().height * POPUP.share));
-    openOverlay({ mod: "status-plus", kind: "window", key: "status-popup", width: POPUP.width, height: h, props: { popup: true, tab, tabs } });
+    openOverlay({ mod: "status-plus", kind: "window", key: "status-popup", width: POPUP.width, height: h, props: { popup: true, tab, tabs, cpu: this.cpu, disk: this.disk } });
   }
 
   render(cx) {

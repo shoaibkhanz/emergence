@@ -13,12 +13,12 @@ export function parseVmStat(text) {
   const page = Number(/page size of (\d+) bytes/.exec(text ?? "")?.[1]);
   if (!page) return null;
   const pages = (label) => Number(new RegExp(`^${label}:\\s+(\\d+)`, "m").exec(text)?.[1] ?? 0);
-  return { page, app: pages("Anonymous pages") - pages("Pages purgeable"), wired: pages("Pages wired down"), compressed: pages("Pages occupied by compressor") };
+  return { page, cached: pages("File-backed pages") + pages("Pages purgeable"), free: pages("Pages free") };
 }
 
-// Activity Monitor's "Memory Used": app memory (anonymous pages, less what can be purged), wired and compressed. Never
-// the file cache, which macOS gives back when it's needed.
-export const memUsed = (vm) => (vm.app + vm.wired + vm.compressed) * vm.page;
+// Activity Monitor's "Memory Used": all of it but cached files and what's free. Its app memory, wired and compressed add
+// up to less (0.6 GB of 16 here): macOS holds some that vm_stat lists nowhere.
+export const memUsed = (vm, total) => total - (vm.cached + vm.free) * vm.page;
 
 // `sysctl -n hw.memsize hw.ncpu kern.memorystatus_vm_pressure_level` -> { total, cores, pressure }.
 export function parseSysctl(text) {

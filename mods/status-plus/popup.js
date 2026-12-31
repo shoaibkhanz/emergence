@@ -8,18 +8,18 @@
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, home, props, theme, terminals, panes, agents, run, shared, setShared } from "herdr";
+import { home, props, theme, terminals, panes, agents, run, shared, setShared } from "herdr";
 import { holdKeyboard } from "./dialog.js";
-import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
-  parseIostat, withMem, cpuRest, topProcs, level, fmtBytes, fmtDisk, worktreePaths, parseDu, portsByPid, splitAgents, chipPort, agentProcs } from "./lib.js";
+import { parseSwap, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
+  withMem, cpuRest, topProcs, level, fmtBytes, fmtDisk, worktreePaths, parseDu, portsByPid, splitAgents, chipPort, agentProcs } from "./lib.js";
 import { parseWorktrees } from "./git-read.js"; // shared/git-read.js
 import { tilde } from "./tilde.js";
 import { infoDot } from "./info-dot.js"; // shared/info-dot.js
 import { cpuInfo, memInfo, diskInfo } from "./metric-info.js";
+import { out, readMemory, readCpu, readDisk, onTheClock } from "./mac.js";
 import { parseTop, TOP_ARGS, TOP_MS } from "./top-mem.js"; // shared/top-mem.js
 
 const FIRST_MS = 1000; // the second sample comes quickly, so CPU shows within a second
-const FAST_MS = 5000;
 const DU_KEEP_MS = 5 * 60 * 1000;
 const DU_TIMEOUT_MS = 30000;
 const TOP_N = 8;
@@ -28,13 +28,8 @@ const COL = { name: 140, owner: 120, value: 72 }; // fixed columns, so names, ba
 // Emergence's dialog standard (RECIPE "Dialogs"): 24px padding, 16px gaps, a 22px title row with the Esc chip, 32px
 // buttons of which only the one Enter presses is filled; widths 440 / 560 / 680. Type is Herdr's (no font set).
 const PAD = 24, GAP = 16;
-const EXEC = { timeout: 4000 }, LONG = { timeout: 8000 };
+const LONG = { timeout: 8000 };
 const TABS = [["cpu", "CPU"], ["mem", "Memory"], ["disk", "Disk"]];
-
-async function out(cmd, args, opts = EXEC) {
-  const r = await exec(cmd, args, opts).catch(() => null);
-  return r?.code === 0 ? r.stdout : null;
-}
 
 const basename = (p) => (p ?? "").split("/").filter(Boolean).pop() ?? "";
 const pct = (v) => (v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`);
@@ -52,13 +47,15 @@ export class Popup {
     this.sizes = du?.sizes ?? null;
     this.trees = du?.trees ?? {}; // path -> { name, main }: its branch, or the repo's name for the repo itself
     this.poll(cx);
-    this.load(cx, 1); // the same second the first two samples are taken in
+    this.total = props()?.cpu ?? null; // the bar's figures, as it was clicked
+    this.disk = props()?.disk ?? null;
+    if (this.total == null) this.load(cx, 1); // the same second the first two samples are taken in
     cx.timer.after(FIRST_MS, (cx) => this.poll(cx));
-    cx.timer.every(FAST_MS, (cx) => { this.poll(cx); this.load(cx, 4); });
+    onTheClock(cx, (cx) => { this.poll(cx); this.load(cx); });
     this.footprints(cx);
     cx.timer.every(TOP_MS, (cx) => this.footprints(cx));
     out("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]).then((t) => { this.ports = portsByPid(t); cx.notify(); });
-    out("df", ["-k", home()]).then((t) => { this.disk = t && parseDf(t); cx.notify(); });
+    readDisk().then((d) => { this.disk = d; cx.notify(); });
     if (this.tab === "disk") this.measure(cx);
   }
 
@@ -66,17 +63,11 @@ export class Popup {
     if (this.busy) return;
     this.busy = true;
     try {
-      const [ps, vm, sys, swap] = await Promise.all([
-        out("ps", ["-axo", "pid=,ppid=,time=,comm="]), out("vm_stat", []),
-        out("sysctl", ["-n", "hw.memsize", "hw.ncpu", "kern.memorystatus_vm_pressure_level"]), out("sysctl", ["-n", "vm.swapusage"]),
-      ]);
-      this.sys = sys && parseSysctl(sys);
-      const v = vm && parseVmStat(vm);
-      this.vm = v;
-      this.mem = this.sys && v ? { used: memUsed(v), total: this.sys.total, pressure: this.sys.pressure, swap: swap && parseSwap(swap) } : null;
-      if (ps && this.sys) {
+      const [ps, mem, swap] = await Promise.all([out("ps", ["-axo", "pid=,ppid=,time=,comm="]), readMemory(), out("sysctl", ["-n", "vm.swapusage"])]);
+      this.mem = mem && { ...mem, swap: swap && parseSwap(swap) };
+      if (ps && mem) {
         const next = { at: Date.now(), procs: parseProcs(ps) };
-        this.cpu = cpuSample(this.sample, next, this.sys.cores) ?? this.cpu;
+        this.cpu = cpuSample(this.sample, next, mem.cores) ?? this.cpu;
         this.sample = next;
       }
       cx.notify();
@@ -85,11 +76,11 @@ export class Popup {
     }
   }
 
-  // The whole Mac's CPU, measured over `secs`.
+  // The whole Mac's CPU, measured over `secs` (none: as the bar does).
   async load(cx, secs) {
     if (this.loading) return;
     this.loading = true;
-    this.total = parseIostat(await out("iostat", ["-n", "0", "-w", String(secs), "-c", "2"], LONG));
+    this.total = await readCpu(secs);
     this.asked = true;
     this.loading = false;
     cx.notify();
@@ -192,7 +183,7 @@ export class Popup {
         .on_click((_e, cx) => this.switchTab(k, cx)).child(name)));
 
     const about = infoDot(t, { mod: "status-plus", id: tab, open: this.info, onOpen: (open, cx) => { this.info = open; cx.notify(); },
-      info: tab === "cpu" ? cpuInfo(this.total) : tab === "mem" ? memInfo(this.vm) : diskInfo(this.disk) });
+      info: tab === "cpu" ? cpuInfo(this.total) : tab === "mem" ? memInfo(this.mem) : diskInfo(this.disk) });
     // The total, then one bar: `parts` of the whole as [share 0-1, colour].
     const headline = (big, caption, parts, lvl) => v_flex().gap(10).flex_none()
       .child(h_flex().items_baseline().gap(8)
@@ -251,7 +242,7 @@ export class Popup {
       const lvl = k === "cpu" ? (total == null ? "ok" : level("cpu", total)) : this.mem ? level("mem", this.mem.pressure) : "ok";
       const parts = [[ours, t.foreground], [used - ours, lvl === "ok" ? t.dim : ink[lvl]]];
       head = tab === "cpu"
-        ? (total != null ? headline(pct(total), `of ${this.sys?.cores ?? "?"} cores`, parts, lvl) : headline("–", this.asked ? "iostat gave no figure" : "measuring", [], "ok"))
+        ? (total != null ? headline(pct(total), `of ${this.mem?.cores ?? "?"} cores`, parts, lvl) : headline("–", this.asked ? "iostat gave no figure" : "measuring", [], "ok"))
         : (this.mem ? headline(`${fmtBytes(this.mem.used)} of ${fmtBytes(this.mem.total)}`, "in use", parts, lvl) : headline("…", "", [], "ok"));
       const most = Math.max(1e-9, others, ...shown.map((r) => r[k]));
       const agentRows = shown.map((r) => {

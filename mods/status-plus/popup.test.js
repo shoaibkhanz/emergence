@@ -46,7 +46,7 @@ test("Memory: each process's footprint from top, read when the tab shows", async
   await settled();
   const said = draw();
   expect(asked.filter((c) => c === "top").length).toBe(1);
-  expect(said).toContain("10.8 GB of 16.0 GB");
+  expect(said).toContain("11.4 GB of 16.0 GB");
   expect(said.filter((x) => x === "2.5 GB").length).toBe(2); // the agent's row and node's
   expect(said.slice(said.lastIndexOf("Everything else"))[1]).toBe("300 MB");
 });

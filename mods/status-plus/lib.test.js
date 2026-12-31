@@ -5,10 +5,12 @@ import { parseVmStat, memUsed, parseSysctl, parseSwap, parseDf, parseBattery, pa
   barFit, barWords, barWidth, leftWords, GIVE_UP } from "./lib.js";
 import { VM_STAT, IOSTAT, SYSCTL, SWAP, DF, BATT_ON, BATT_AC, PS } from "./fixtures.js";
 
-test("parseVmStat + memUsed: Activity Monitor's Memory Used (app memory, wired, compressed), never the file cache", () => {
+test("parseVmStat + memUsed: Activity Monitor's Memory Used, all but cached files and what's free", () => {
   const vm = parseVmStat(VM_STAT);
-  expect(vm).toEqual({ page: 16384, app: 126890 - 85, wired: 176599, compressed: 403595 }); // app: anonymous, less what can be purged
-  expect(memUsed(vm)).toBe((126890 - 85 + 176599 + 403595) * 16384);
+  expect(vm).toEqual({ page: 16384, cached: 223204 + 85, free: 77185 });
+  // Read beside Activity Monitor on 2026-12-31: 14.21 of 16 GB used and 1.73 cached, when app + wired + compressed made 13.58.
+  const gb = 2 ** 30, beside = { page: 16384, cached: Math.round(1.73 * gb / 16384), free: Math.round(0.05 * gb / 16384) };
+  expect((memUsed(beside, 16 * gb) / gb).toFixed(1)).toBe("14.2");
   expect(parseVmStat("")).toBe(null);
 });
 
