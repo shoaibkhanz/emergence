@@ -590,6 +590,21 @@ class HostTest(unittest.TestCase):
         self.assertFalse(host.failed_at_once(0, 0.4))  # /exit at once is still an ending
         self.assertFalse(host.failed_at_once(1, 120))  # a chat that ran a while: its error isn't why it never opened
 
+    def test_the_resume_message_is_the_protocols(self):
+        # the published example of OSC 7577 (rev 0.6), whose mac is over the body and the token
+        self.assertEqual(
+            host.resume_message(["resume-wrap", "ssh", "devbox"], 90412, 1795543200, "dummy-token-replace-me"),
+            "\033]7577;pid=90412:time=1795543200:argv=cmVzdW1lLXdyYXA=,c3No,ZGV2Ym94"
+            ":mac=e76149d0ba54a83570ffab0583867dacdfa23928ba9d18604f0badea88b62b65\033\\")
+
+    def test_a_chat_never_gets_the_slots_resume_token(self):
+        # with it, the chat's own agent could name itself as what a restart brings back, and the slot would have no host
+        from unittest import mock
+        _, stop_path = host.paths("side-1", self.dir)
+        with mock.patch.dict(os.environ, {host.TOKEN: "secret", "SIDE_TEST": "kept"}):
+            code = host.run({"argv": ["sh", "-c", f'[ -z "${host.TOKEN}" ] && [ "$SIDE_TEST" = kept ]'], "cwd": self.dir}, stop_path, poll=0.05)
+        self.assertEqual(code, 0)
+
     def test_idle_screen_says_opening(self):
         # an idle slot is only ever seen at a key press, before its chat starts
         self.assertIn("Opening a side chat", host.OPENING)

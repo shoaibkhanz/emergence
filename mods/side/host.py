@@ -1,8 +1,9 @@
 """A side chat slot's terminal (side-N): it never ends, and runs one side chat after another.
 
 Herdr deletes a layout block from the layout file when the terminal it shows ends, and emergence.json is the repo's,
-so a slot's terminal must outlive every side chat in it. The mod hands this host a chat by writing a request file and
-ends one by writing a stop file; the host runs the agent in this terminal and goes back to waiting.
+so a slot's terminal must outlive every side chat in it, and a restart of the Mac (survive_restarts). The mod hands
+this host a chat by writing a request file and ends one by writing a stop file; the host runs the agent in this
+terminal and goes back to waiting.
 
   python3 -B host.py serve <slot> <dir>           the slot terminal's program
   python3 -B host.py send <slot> <dir> '<json>'   {"argv": [...], "cwd": "...", "intro": "..."}: start that chat
@@ -10,6 +11,8 @@ ends one by writing a stop file; the host runs the agent in this terminal and go
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import signal
@@ -20,6 +23,7 @@ import time
 STALE_S = 30  # a request older than this was never picked up: dropped, never started late
 OPENING = "\n  Opening a side chat…\n"  # an idle slot is only seen at a key press, before its chat starts
 CLEAR = "\033[2J\033[H"
+TOKEN = "OSC7577_TOKEN"  # Herdr's secret for this terminal: proves a resume message comes from its program
 
 
 def paths(slot: str, d: str) -> tuple[str, str]:
@@ -56,7 +60,9 @@ def run(req: dict, stop_path: str, poll: float = 0.2) -> int:
     """Run the chat in this terminal until it exits, or until a stop file appears. Its intro line goes first."""
     if req.get("intro"):
         print(f"{req['intro']}\n", flush=True)
-    child = subprocess.Popen(req["argv"], cwd=req.get("cwd") or None,
+    # without the token: a chat's agent naming its own resume command would leave the slot with no host after a restart
+    env = {k: v for k, v in os.environ.items() if k != TOKEN}
+    child = subprocess.Popen(req["argv"], cwd=req.get("cwd") or None, env=env,
                              preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     while child.poll() is None:
         if os.path.exists(stop_path):
@@ -97,19 +103,42 @@ def failed_at_once(code: int, took: float) -> bool:
     return code != 0 and took < FAILED_S
 
 
+def call_hc(argv: list) -> None:
+    """A failed hc is printed, never raised: the slot must never end."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=5)
+        if r.returncode != 0:
+            print(f"side host: hc {argv[1]}: {(r.stderr or r.stdout).strip()}", flush=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"side host: hc {argv[1]}: {e}", flush=True)
+
+
+def resume_message(argv: list, pid: int, now: int, token: str) -> str:
+    """OSC 7577, the program resume protocol: tells the terminal what to run if it's lost.
+    https://www.superlogical.com/rex/docs/build/program-resume"""
+    args = ",".join(base64.b64encode(a.encode()).decode() for a in argv)
+    body = f"pid={pid}:time={now}:argv={args}"
+    return f"\033]7577;{body}:mac={hashlib.sha256(f'{body}:{token}'.encode()).hexdigest()}\033\\"
+
+
+def survive_restarts(slot: str, d: str) -> None:
+    """Have Herdr start this host again in the same terminal after a restart, instead of leaving the terminal finished."""
+    token = os.environ.get(TOKEN)
+    if not token:
+        return  # a Herdr core without the protocol: --keep alone would bring back a shell, not a host
+    argv = ["python3", "-B", os.path.abspath(__file__), "serve", slot, d]
+    print(resume_message(argv, os.getpid(), int(time.time()), token), end="", flush=True)
+    call_hc(["hc", "keep", slot])
+
+
 def mark_argv(slot: str, on: bool) -> list:
     return ["hc", "label", slot, f"side.chat={'on' if on else ''}"]  # `key=` removes the label
 
 
 def mark(slot: str, on: bool) -> None:
     """Label the slot side.chat=on while a chat runs: the mod's only sign of one, because Herdr keeps an ended agent's
-    report (omp's "idle") on the terminal. A failed label is printed, never raised: the slot must never end."""
-    try:
-        r = subprocess.run(mark_argv(slot, on), capture_output=True, text=True, timeout=5)
-        if r.returncode != 0:
-            print(f"side host: hc label: {(r.stderr or r.stdout).strip()}", flush=True)
-    except (OSError, subprocess.SubprocessError) as e:
-        print(f"side host: hc label: {e}", flush=True)
+    report (omp's "idle") on the terminal."""
+    call_hc(mark_argv(slot, on))
 
 
 def idle() -> None:
@@ -122,6 +151,7 @@ def serve(slot: str, d: str) -> None:
     req_path, stop_path = paths(slot, d)
     me = os.path.abspath(__file__)
     since = os.path.getmtime(me)
+    survive_restarts(slot, d)
     mark(slot, False)  # a host restarted mid-chat (killed, or updated) has no chat
     idle()
     while True:
