@@ -1142,7 +1142,7 @@ terminal) keeps the last figure. pi's `compaction.enabled: false` drops the line
 would compact.
 
 The Agents list shows the same figure per agent (`context.py --sessions`, by the sessions agent-graph's
-`subagents.py` found; the meter is `shared/ctx-meter.js` and `ctx-dots.js`). It reads inside the sub-agent scan's
+`subagents.py` found; the meter is `shared/ctx-meter.js` and `ctx-bar.js`). It reads inside the sub-agent scan's
 task, so it runs at most every 10 s while the list shows: every 10 s while something works, else with each 30 s
 refresh. Just after you switch to List, the figures can take that long to appear. An agent whose session or usage
 isn't found shows nothing (the bar's `–` says why), as do sub-agents, ended agents and other machines. It reads

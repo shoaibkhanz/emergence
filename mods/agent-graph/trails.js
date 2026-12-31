@@ -6,6 +6,7 @@
 
 import { Background, div, svg, image, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { ctxBar } from "./ctx-bar.js"; // shared/ctx-bar.js
 import { ago, ctxFigure, calls, costLabel, mix, summary, STATE_WORD } from "./lib.js";
 import { stretches, ticks, pack } from "./history.js";
 import { AXIS, GAP, REPO, columns, rowsIn, stickTo, scrollFor, isAgent } from "./trails-lib.js";
@@ -186,13 +187,13 @@ export function laneState(t, a, now, z = 1) {
   return h_flex().h(20 * z).flex_none().gap(6 * z).items_center().text_size(12 * z).text_color(a.status === "working" ? t.foreground : t.muted).when(!!sign, (el) => el.child(sign)).child(words ?? "");
 }
 
-// Its cost, and how full its context is: the share of the way to compacting.
+// Its cost, and how full its context is: the share of its window, with a tick where it compacts.
 export function laneSpent(t, a, z = 1) {
   const cost = costLabel(a.m ?? a.total), read = this.ctx?.[a.id], fig = ctxFigure(read, a.program?.name ?? read?.harness);
   const ink = fig && ({ warn: t.working, near: t.working, crit: t.blocked }[fig.level] ?? t.muted);
   return h_flex().h(18 * z).flex_none().gap(7 * z).items_center().text_size(12 * z).text_color(t.dim).when(!!cost, (el) => el.child(div().flex_none().child(cost)))
     .when(!!fig, (el) => el.child(h_flex().id(`ctx-${a.id}`).flex_none().gap(5 * z).items_center()
-      .child(div().w(20 * z).h(2 * z).rounded(z).overflow_hidden().bg(t.input).child(div().h(2 * z).w(Math.min(20, Math.max(1, (parseFloat(fig.short) / 100) * 20 || 0)) * z).bg(ink)))
+      .child(ctxBar(t, fig, ink, { width: 28 * z, h: 7 * z, line: 2 * z }))
       .child(div().text_color(fig.level === "ok" ? t.dim : ink).child(fig.short))));
 }
 

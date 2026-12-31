@@ -167,7 +167,7 @@ test("leftWords: what the branch still holds, long and short; nothing says nothi
 });
 
 const BAR = { machine: null, branch: "feat/checkout-flow", left: leftWords(1, 1), agents: 4, needs: 1,
-  ctx: { name: "Opus 5.5", effort: "high", share: "69%", level: "ok", fill: 0.69 }, system: segments(STATE), hint: "⌘⇧P  commands", key: "⌘⇧P" };
+  ctx: { name: "Opus 5.5", effort: "high", share: "26%", of: "of 1M", at: "compacts at ~37%", level: "ok", fill: 0.26, mark: 0.37 }, system: segments(STATE), hint: "⌘⇧P  commands", key: "⌘⇧P" };
 
 test("barFit: from 1600 to 600 px words go in one fixed order, the bar fits, and CPU, the meter and needs you stay", () => {
   let before = 0;
@@ -177,7 +177,7 @@ test("barFit: from 1600 to 600 px words go in one fixed order, the bar fits, and
     expect(gone.size).toBeGreaterThanOrEqual(before); // narrower never brings a word back
     before = gone.size;
     expect(barWidth(w)).toBeLessThanOrEqual(width);
-    expect([w.branch, w.needs, w.share, w.system[0].value]).toEqual(["feat/checkout-flow", "1 needs you", "69%", "34%"]);
+    expect([w.branch, w.needs, w.share, w.system[0].value]).toEqual(["feat/checkout-flow", "1 needs you", "26%", "34%"]);
   }
   expect(barFit(BAR, 1600).size).toBe(0);
   // at the person's width (about 1140 logical px) all three figures are still there
@@ -186,9 +186,11 @@ test("barFit: from 1600 to 600 px words go in one fixed order, the bar fits, and
 
 test("barWords: each step given up takes its words whole", () => {
   const at = (n) => barWords(BAR, new Set(GIVE_UP.slice(0, n)));
-  expect(at(0)).toMatchObject({ to: "to compacting", effort: "high effort", hint: "⌘⇧P  commands", left: "1 not committed, 1 not pushed", agents: "4 agents", model: "Opus 5.5" });
+  expect(at(0)).toMatchObject({ window: "of 1M,", to: "compacts at ~37%", effort: "high effort", hint: "⌘⇧P  commands", left: "1 not committed, 1 not pushed", agents: "4 agents", model: "Opus 5.5" });
+  expect(at(4)).toMatchObject({ window: "of 1M,", to: "compacts at ~37%", left: "±1 ↑1" });
+  expect(at(6)).toMatchObject({ window: "of 1M", to: null }); // no comma left hanging
   expect(at(3).system[1]).toMatchObject({ value: "11.5 GB", tail: null });
-  expect(at(GIVE_UP.length)).toMatchObject({ to: null, effort: null, hint: "⌘⇧P", left: "±1 ↑1", agents: "4", model: null });
+  expect(at(GIVE_UP.length)).toMatchObject({ window: null, to: null, effort: null, hint: "⌘⇧P", left: "±1 ↑1", agents: "4", model: null });
   expect(at(GIVE_UP.length).system.map((s) => s.id)).toEqual(["cpu"]);
 });
 
@@ -242,48 +244,36 @@ test("ctxHarness: Claude Code, omp, Codex and pi, by the agent's report or the t
   expect(ctxHarness(undefined, undefined)).toBe(null);
 });
 
-test("ctxSegment: Codex and pi, exact; pi with compaction off or no window has no share", () => {
+test("ctxSegment: Codex and pi, exact; pi with compaction off has no point", () => {
   const codex = { harness: "codex", model: "gpt-6.2-sol", used: 305713, point: 427500, window: 475000, estimate: false, source: "Codex's default, 90% of the window" };
-  expect(ctxSegment(codex)).toMatchObject({ name: "Codex", level: "ok", line: 14, share: "72%" });
+  expect(ctxSegment(codex)).toMatchObject({ name: "Codex", level: "ok", share: "64%", at: "compacts at 90%" });
   expect(ctxSegment({ ...codex, used: 420000 }).level).toBe("near");
   const pi = { harness: "pi", model: "gpt-5.5", used: 71347, point: 255616, window: 272000, estimate: false, source: "pi's default, 16k below the window" };
-  expect(ctxSegment(pi)).toMatchObject({ name: "pi", line: 15, share: "28%" });
+  expect(ctxSegment(pi)).toMatchObject({ name: "pi", share: "26%", at: "compacts at 94%" });
   expect(ctxSegment({ ...pi, point: null, source: "compaction is off (compaction.enabled: false)" }))
-    .toMatchObject({ lit: 0, line: null, text: "71k", fill: 0, tip: "Where it compacts is unknown. Click for details." });
+    .toMatchObject({ share: "26%", of: "of 272k", at: null, mark: null, tip: "Where it compacts is unknown. Click for details." });
   expect(ctxSegment({ harness: "codex", error: "no Codex session file open in this pane" }))
-    .toMatchObject({ name: "Codex", text: "–", level: "off", tip: "Codex: no Codex session file open in this pane" });
+    .toMatchObject({ name: "Codex", share: "–", level: "off", tip: "Codex: no Codex session file open in this pane" });
 });
 
-test("ctxSegment: the share of the point, the model and its effort", () => {
-  expect(ctxSegment(CLAUDE)).toMatchObject({ id: "ctx", name: "Opus 5.5", effort: "high", share: "50%", level: "ok" });
+test("ctxSegment: the share of the window, its size, where it compacts, the model and its effort", () => {
+  expect(ctxSegment(CLAUDE)).toMatchObject({ id: "ctx", name: "Opus 5.5", effort: "high", share: "18%", of: "of 1M", at: "compacts at ~37%", mark: 0.367, level: "ok" });
   expect(ctxSegment(CLAUDE).tip).toBe("~185k left before it compacts. Click for details.");
   expect(ctxSegment(OMP)).toMatchObject({ name: "claude-opus-5-5", effort: null });
   expect(ctxSegment(OMP).tip).toBe("130k left before it compacts. Click for details."); // exact: no "~"
-  expect(ctxSegment({ ...OMP, used: 200000 })).toMatchObject({ share: "115%", fill: 1, tip: "0k left before it compacts. Click for details." });
+  expect(ctxSegment({ ...OMP, used: 200000 })).toMatchObject({ share: "23%", level: "crit", tip: "0k left before it compacts. Click for details." });
   expect(ctxSegment({ ...CLAUDE, name: null, model: null }).name).toBe("Claude");
   expect(ctxSegment(null)).toBe(null);
 });
 
-test("ctxSegment: dots are the window, a line at the point; lit by used / point before it, past it by the rest of the window", () => {
-  const dots = (c) => { const s = ctxSegment(c); return [s.line, s.lit]; };
-  expect(dots(CLAUDE)).toEqual([6, 6]); // 12 dots before the line, half lit
-  expect(dots(OMP)).toEqual([3, 2]); // 6 before the line
-  expect(dots({ ...OMP, used: 174000 })).toEqual([3, 5]); // the last dot before the line waits for the point
-  expect(dots({ ...OMP, used: 174400 })).toEqual([3, 6]);
-  expect(dots({ ...OMP, used: 200000 })).toEqual([3, 7]); // past it: 26 dots for the 697.6k after the point
-  expect(dots({ ...OMP, used: 523200 })).toEqual([3, 19]);
-  expect(dots({ ...OMP, used: 900000 })).toEqual([3, 32]);
-  expect(ctxSegment({ ...OMP, used: 200000 }).level).toBe("crit");
-  expect(dots({ ...CLAUDE, used: 370000, point: 967000, source: "the model's full window, less 33k" })).toEqual([15, 11]); // past the estimate
-  expect(dots({ ...OMP, point: 10000, used: 5000 })).toEqual([1, 1]); // the line always shows
-  expect(dots({ ...CLAUDE, window: null })).toEqual([null, 16]); // no window: 32 dots for the point, no line
-  expect(dots({ ...CLAUDE, window: null, used: 400000 })).toEqual([null, 32]);
-  expect(ctxSegment({ ...CLAUDE, window: null }).tip).toBe("~185k left before it compacts. Click for details.");
+test("ctxSegment: with the window unknown the share is of the point, with no mark; with neither, the tokens used", () => {
+  expect(ctxSegment({ ...CLAUDE, window: null })).toMatchObject({ share: "50%", of: null, at: "to compacting", mark: null, tip: "~185k left before it compacts. Click for details." });
+  expect(ctxSegment({ ...CLAUDE, window: null, point: null })).toMatchObject({ share: "182k", of: null, at: null, mark: null, fill: 0 });
 });
 
-test("ctxSegment: not read is no dots lit, '–', dim, with the reason", () => {
+test("ctxSegment: not read is '–', dim, with the reason", () => {
   expect(ctxSegment({ harness: "omp", error: "no ~/.omp/agent/terminal-sessions/<tty> for this pane" }))
-    .toEqual({ id: "ctx", name: "omp", lit: 0, text: "–", level: "off", tip: "omp: no ~/.omp/agent/terminal-sessions/<tty> for this pane" });
+    .toEqual({ id: "ctx", name: "omp", share: "–", level: "off", tip: "omp: no ~/.omp/agent/terminal-sessions/<tty> for this pane" });
 });
 
 test("ctxSegment: yellow from 80% of the point, orange from 95% up to it, red past it; an estimate too", () => {
@@ -317,10 +307,9 @@ test("ctxDetail: the popup's header (harness and model), its level and what set 
   expect(ctxDetail({ ...OMP, harness: "pi", set_by: null }).title).toBe("pi");
 });
 
-test("ctxLegend: used with its share, left before the point, the window past it; no point: what's left in the window", () => {
-  expect(ctxLegend(CLAUDE)).toEqual([["used", "Used", "182k · 50%"], ["left", "Left before it compacts", "~185k"], ["past", "Past the compaction point", "~633k"]]);
-  expect(ctxLegend({ ...OMP, used: 200000 })).toEqual([["used", "Used", "200k · 115%"], ["left", "Left before it compacts", "0k"], ["past", "Past the compaction point", "698k"]]);
-  expect(ctxLegend({ ...CLAUDE, point: null })).toEqual([["used", "Used", "182k"], ["left", "Left in the window", "818k"]]);
-  expect(ctxLegend({ ...CLAUDE, window: null })).toEqual([["used", "Used", "182k · 50%"], ["left", "Left before it compacts", "~185k"]]);
-  expect(ctxLegend({ ...CLAUDE, point: null, window: null })).toEqual([["used", "Used", "182k"]]);
+test("ctxLegend: used and where it compacts on the window's scale, and the window past it; no point: what's left in the window", () => {
+  expect(ctxLegend(CLAUDE)).toEqual([["Used", "182k of 1M, 18%"], ["Compacts at", "~367k of 1M, 37%"], ["Past that point", "~633k"]]);
+  expect(ctxLegend({ ...CLAUDE, point: null })).toEqual([["Used", "182k of 1M, 18%"], ["Left in the window", "818k"]]);
+  expect(ctxLegend({ ...CLAUDE, window: null })).toEqual([["Used", "182k, 50%"], ["Compacts at", "~367k"]]);
+  expect(ctxLegend({ ...CLAUDE, point: null, window: null })).toEqual([["Used", "182k"]]);
 });

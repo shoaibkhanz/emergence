@@ -695,14 +695,14 @@ test("the details protocol: every field detail.js reads is in subagents.py's ans
 const CTX_CLAUDE = { harness: "claude", model: "claude-opus-5-5", used: 182000, point: 367000, window: 1000000, estimate: true, source: "autoCompactWindow 400k, less 33k" };
 const CTX_OMP = { harness: "omp", model: "claude-opus-5-5", used: 44000, point: 174400, window: 872000, estimate: false, source: "compaction.thresholdPercent 20%" };
 
-test("ctxFigure: a row's meter is 2 rows of 8 with the line, the share of the point and the bar's tooltip; nothing when not found", () => {
-  expect(ctxFigure(CTX_CLAUDE, "Claude")).toMatchObject({ line: 3, lit: 3, short: "50%", level: "ok",
+test("ctxFigure: the share of the whole window, where in it the agent compacts, and the level by how near that is; nothing when not found", () => {
+  expect(ctxFigure(CTX_CLAUDE, "Claude")).toMatchObject({ short: "18%", fill: 0.182, mark: 0.367, of: "of 1M", at: "compacts at ~37%", level: "ok",
     tip: "185k left before it compacts (about). Claude, claude-opus-5-5, as of the last reply. Compacts at ~367k of a 1M window: autoCompactWindow 400k, less 33k" });
-  expect(ctxFigure(CTX_OMP, "omp")).toMatchObject({ line: 2, lit: 1, short: "25%", level: "ok" });
-  expect(ctxFigure({ ...CTX_OMP, used: 170000 }, "omp")).toMatchObject({ lit: 3, short: "97%", level: "near" });
+  expect(ctxFigure(CTX_OMP, "omp")).toMatchObject({ short: "5%", mark: 0.2, at: "compacts at 20%", level: "ok" }); // exact: no "~"
+  expect(ctxFigure({ ...CTX_OMP, used: 170000 }, "omp")).toMatchObject({ short: "19%", level: "near" });
   expect(ctxFigure({ ...CTX_CLAUDE, used: 360000 }, "Claude").level).toBe("near");
   expect(ctxFigure({ ...CTX_CLAUDE, used: 400000 }, "Claude").level).toBe("crit"); // past an estimated point too
-  expect(ctxFigure({ ...CTX_OMP, used: 900000 }, "omp").lit).toBe(16);
+  expect(ctxFigure({ ...CTX_OMP, used: 900000 }, "omp").fill).toBe(1);
   expect(ctxFigure(undefined, "omp")).toBe(null);
   expect(ctxFigure({ harness: "omp", error: "no usage in the last 4 MB of its session" }, "omp")).toBe(null);
 });

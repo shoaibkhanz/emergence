@@ -224,8 +224,9 @@ export function leftWords(changed, unpushed) {
 // ---- Fitting the bar ----
 
 // What the bar gives up as it narrows, first to last; whole words and figures go, none is cut. Only past the last may
-// the branch's name be shortened. CPU, the context meter and "needs you" never go.
-export const GIVE_UP = ["effort", "of", "hint", "to", "free", "disk", "mem", "left", "battery", "agents", "model"];
+// the branch's name be shortened. CPU, the context's share and "needs you" never go; the
+// branch's changes shorten early, as the sidebar has the same signs.
+export const GIVE_UP = ["effort", "of", "hint", "left", "free", "to", "disk", "mem", "battery", "window", "agents", "model"];
 
 // The words the bar draws once `gone` (a Set of GIVE_UP names) is given up. d: { machine, branch, left, agents, needs,
 // ctx, system, hint, key }.
@@ -237,7 +238,7 @@ export function barWords(d, gone) {
     agents: has("agents") ? `${d.agents} agent${d.agents === 1 ? "" : "s"}` : `${d.agents}`,
     needs: d.needs > 0 ? `${d.needs} need${d.needs === 1 ? "s" : ""} you` : null,
     model: c && has("model") ? c.name : null, effort: c?.effort && has("effort") && has("model") ? `${c.effort} effort` : null,
-    share: c ? c.share ?? c.text ?? null : null, to: c?.share && has("to") ? "to compacting" : null,
+    share: c?.share ?? null, window: c?.of && has("window") ? `${c.of}${c.at && has("to") ? "," : ""}` : null, to: c?.at && has("to") ? c.at : null,
     system: d.system.filter((s) => has(s.id)).map((s) => (has(s.id === "disk" ? "free" : "of") ? s : { ...s, tail: null, value: s.short ?? s.value })),
     hint: has("hint") ? d.hint : d.key,
   };
@@ -249,7 +250,7 @@ export function barWidth(w) {
   const text = (...s) => s.filter(Boolean).join(" ").length * CHAR;
   const item = (extra, ...s) => (s.some(Boolean) ? PAD + GAP + extra + text(...s) : 0);
   return PAD + item(ICON, w.machine) + item(0, w.here) + item(ICON, w.branch, w.left) + item(ICON, w.agents, w.needs)
-    + item(0, w.model, w.effort) + item(w.share ? METER : 0, w.share, w.to)
+    + item(0, w.model, w.effort) + item(w.share ? METER : 0, w.share, w.window, w.to)
     + w.system.reduce((n, s) => n + item(0, s.label, s.value, s.tail), 0) + item(0, w.hint);
 }
 
@@ -266,24 +267,20 @@ export function barFit(d, width) {
 
 const CTX_READ = ["claude", "omp", "codex", "pi"]; // the harnesses context.py reads; OpenCode: not yet
 const CTX_NAMES = { claude: "Claude", omp: "omp", codex: "Codex", pi: "pi" };
-export const CTX_DOTS = 32; // the meter: 2 rows × 16 columns, filled column by column
 export function ctxHarness(term, agent) {
   const h = harnessOf(agent?.app, term?.program?.key);
   return CTX_READ.includes(h) ? h : null;
 }
 
-// context.py's answer -> the model and its context meter: the name and effort, the share of the compaction point
-// ("69%", with `fill` 0-1 for the bar) and the level (ctx-meter.js). Without a point, the tokens used; "–" and dim
-// ("off") with the reason when it wasn't read.
+// context.py's answer -> the model and its effort, and its context (ctx-meter.js): the share of the window, its size and
+// where it compacts. "–" and dim ("off") with the reason when it wasn't read.
 export function ctxSegment(c) {
   if (!c) return null;
   const agent = CTX_NAMES[c.harness];
-  if (c.error) return { id: "ctx", name: agent, lit: 0, text: "–", level: "off", tip: `${agent}: ${c.error}` };
-  const seg = { id: "ctx", name: c.name || agent, effort: c.effort ?? null, lit: 0 };
-  const { short, long, win, ...meter } = ctxMeter(c, CTX_DOTS / 2, agent);
+  if (c.error) return { id: "ctx", name: agent, share: "–", level: "off", tip: `${agent}: ${c.error}` };
+  const { short, ...meter } = ctxMeter(c, agent);
   const tip = c.point ? `${c.estimate ? "~" : ""}${kTok(Math.max(0, c.point - c.used))} left before it compacts` : "Where it compacts is unknown";
-  const share = c.point ? { share: short, fill: Math.min(1, c.used / c.point) } : { text: short, fill: 0 };
-  return { ...seg, ...meter, ...share, tip: `${tip}. Click for details.` };
+  return { id: "ctx", name: c.name || agent, effort: c.effort ?? null, ...meter, share: short, tip: `${tip}. Click for details.` };
 }
 
 const CTX_TITLES = { claude: "Claude Code", omp: "omp", codex: "Codex", pi: "pi" };
@@ -293,13 +290,14 @@ export function ctxDetail(c) {
   return { title: CTX_TITLES[c.harness], model: c.model ?? "model unknown", level: ctxSegment(c).level, setBy: c.set_by ?? c.source ?? "unknown" };
 }
 
-// The context card's figures, a [kind, label, value] for each: used (with its share of the point), what's left
-// before the point and the window past it ("~" on an estimate). Without a point, what's left in the window.
+// The context card's figures, a [label, value] for each: used and where it compacts, as shares of the window ("~" on an
+// estimate), and the window past that point. Without a point, what's left in the window.
 export function ctxLegend(c) {
-  const about = c.estimate ? "~" : "", used = ["used", "Used", c.point ? `${kTok(c.used)} · ${Math.round(100 * c.used / c.point)}%` : kTok(c.used)];
-  if (!c.point) return [used, ...(c.window ? [["left", "Left in the window", kTok(Math.max(0, c.window - c.used))]] : [])];
-  return [used, ["left", "Left before it compacts", `${about}${kTok(Math.max(0, c.point - c.used))}`],
-    ...(c.window > c.point ? [["past", "Past the compaction point", `${about}${kTok(c.window - c.point)}`]] : [])];
+  const about = c.estimate ? "~" : "", whole = c.window || c.point;
+  const of = (n) => (c.window ? ` of ${kTok(c.window)}, ${Math.round(100 * n / c.window)}%` : "");
+  return [["Used", `${kTok(c.used)}${of(c.used) || (whole ? `, ${Math.round(100 * c.used / whole)}%` : "")}`],
+    ...(c.point ? [["Compacts at", `${about}${kTok(c.point)}${of(c.point)}`]] : c.window ? [["Left in the window", kTok(Math.max(0, c.window - c.used))]] : []),
+    ...(c.point && c.window > c.point ? [["Past that point", `${about}${kTok(c.window - c.point)}`]] : [])];
 }
 
 // The bar's two parts, each behind its own switch: the context read for terminal ctx.term (kept while a panel or mod

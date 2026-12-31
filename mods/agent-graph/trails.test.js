@@ -37,7 +37,7 @@ test("an agent's row: its name and place, since when, its cost and context, its 
     { branch: "feat/limits", pr: { number: 7, state: "OPEN", isDraft: false, title: "Limits", url: "u" } });
   p.view.ctx = { t1: { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s" } };
   p.draw();
-  for (const words of ["Add rate limits", "feat/limits", "Needs you 12m", "≈ $1.00", "50%", "5 calls"]) expect(stand.said).toContain(words);
+  for (const words of ["Add rate limits", "feat/limits", "Needs you 12m", "≈ $1.00", "18%", "5 calls"]) expect(stand.said).toContain(words);
   expect(stand.said.some((s) => s.startsWith("#7"))).toBe(true);
   p.click("tr-t1");
   expect(p.ran).toContainEqual(["agent.focus", { terminal: "t1" }]);
@@ -64,7 +64,7 @@ test("an agent whose context wasn't read has no meter, and a meter has no hover 
   const p = await openPanel([agent("t1"), agent("t2")]);
   p.view.ctx = { t1: { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s" } };
   p.draw();
-  expect(stand.said.filter((s) => s.endsWith("%"))).toEqual(["50%"]);
+  expect(stand.said.filter((s) => s.endsWith("%"))).toEqual(["18%"]);
   expect(stand.tips.filter((t) => /compacts/.test(t))).toEqual([]);
 });
 
@@ -226,7 +226,7 @@ test("an agent another agent started: its harness, since when, its context, and 
     stand.herdr.theme = () => Object.assign(Object.create(colors), { accent: "#abcdef" });
     p.draw();
     const row = drawn(p.view.root, "tr-t2")[0], says = [row, ...inside(row)].flatMap((x) => x.calls.filter(([k, a]) => k === "child" && typeof a === "string").map(([, a]) => a));
-    for (const words of ["Fix the tax", "Needs you 3m", "50%"]) expect(says).toContain(words);
+    for (const words of ["Fix the tax", "Needs you 3m", "18%"]) expect(says).toContain(words);
     expect(last(row, "border_color")).toBe("#abcdef8c");
     expect(last(drawn(p.view.root, "tr-t1")[0], "border_color")).not.toContain("#abcdef");
     expect(inside(row).some((x) => x.calls.some(([k]) => k === "dash_array") || x.calls[0][0] === "paint_path")).toBe(true); // its wait is on its line

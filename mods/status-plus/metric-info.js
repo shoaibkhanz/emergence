@@ -39,9 +39,9 @@ export const diskInfo = (d) => ({
 export const contextInfo = (c) => ({
   title: "Context",
   means: "How much the model reads again to write its next reply. At the compaction point the conversation is shortened to a summary.",
-  formula: ["Used = last prompt + last reply, in tokens", "Share = used ÷ compaction point"],
-  now: c.point ? `${kTok(c.used)} ÷ ${c.estimate ? "~" : ""}${kTok(c.point)} = ${pct(100 * c.used / c.point)}` : null,
-  notes: [`Compaction point: ${c.source}.`,
+  formula: ["Used = last prompt + last reply, in tokens", "Share = used ÷ the model's window"],
+  now: c.window ? `${kTok(c.used)} ÷ ${kTok(c.window)} = ${pct(100 * c.used / c.window)}${c.point ? `; compacts at ${c.estimate ? "~" : ""}${pct(100 * c.point / c.window)}` : ""}` : null,
+  notes: [`Compaction point: ${c.source}. The tick on the bar is that point; the figure turns yellow from 80% of the way there.`,
     c.harness === "claude" ? "~ means worked out from Claude Code's settings, as it doesn't write the point down. It can also compact earlier, after a long idle spell." : null,
     "From the session's own log, as of the last reply. Just after a compaction it's the size that left."].filter(Boolean),
 });

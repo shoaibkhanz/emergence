@@ -26,7 +26,7 @@ test("it says and does what Trails does: the same rows, words and clicks", async
   for (const pick of ["map", "trails"]) {
     const p = await openPanel(list, { store: { pick }, width: 1600, height: 900 });
     p.view.ctx = ctx; p.draw();
-    for (const words of ["Checkout", "Working 20m", "50%", "≈ $1.00", "Ticket 6", "3 more running", "6 finished", "1 failed step", "bun run dev:4", "3 more scripts"]) expect([pick, stand.said.includes(words) && words]).toEqual([pick, words]);
+    for (const words of ["Checkout", "Working 20m", "18%", "≈ $1.00", "Ticket 6", "3 more running", "6 finished", "1 failed step", "bun run dev:4", "3 more scripts"]) expect([pick, stand.said.includes(words) && words]).toEqual([pick, words]);
     seen.push((p.view.onMap ? p.view.onMap.nodes.filter((n) => n.kind === "agent" || n.kind === "kid").map((n) => n.data.id) : p.view.placed.rows.map((r) => r.id)).sort());
     const id = (k) => (pick === "map" ? `a:${k}` : `tr-${k}`);
     p.click(id("t1#s6"));

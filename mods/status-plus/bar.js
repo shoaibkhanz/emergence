@@ -9,6 +9,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, agents, theme, run, window as herdrWindow, keys, exec, openOverlay, shared, focused, terminals, appHome, nextCommand } from "herdr";
 import { parseBattery, barSegments, ctxHarness, barFit, barWords, leftWords } from "./lib.js";
+import { ctxBar } from "./ctx-bar.js"; // shared/ctx-bar.js
 import { parseStatus, READ } from "./git-read.js"; // shared/git-read.js
 import { needYou, subAgents } from "./waiting.js";
 import { windowSize, zoom } from "./window-fit.js";
@@ -228,8 +229,6 @@ export class Bar {
     const button = (id, onClick) => h_flex().id(id).h(22).px(8).gap(6).items_center().rounded(6)
       .when(Boolean(onClick), (el) => el.cursor_pointer().hover((x) => x.bg(t.raised).text_color(t.foreground)).on_click(onClick));
     const figures = ["cpu", "mem", "disk"].every((id) => w.system.some((s) => s.id === id));
-    const meter = () => div().w(METER_W).h(2).flex_none().rounded(1).bg(t.selected)
-      .child(div().h_full().rounded(1).bg(c.level === "ok" ? t.foreground : ink[c.level]).w(Math.round(METER_W * c.fill)));
     return h_flex().id("status-plus").size_full().px(8).gap(4).items_center().bg(t.chrome).text_size(12).text_color(t.muted)
       .whitespace_nowrap().overflow_hidden()
       .on_size_change((size, cx) => {
@@ -248,8 +247,8 @@ export class Bar {
       .when(Boolean(w.model), (el) => el.child(button("status-model", c?.level !== "off" ? (_e, cx) => this.openCard("model", cx) : null).flex_none().on_hover((on) => { if (on && c?.level !== "off") this.readAhead("model"); })
         .child(word(w.model, t.foreground)).when(Boolean(w.effort), (x) => x.child(word(w.effort)))))
       .when(Boolean(c), (el) => el.child(button("sys-ctx", c?.level !== "off" ? (_e, cx) => this.openContext(cx) : null).flex_none().on_hover((on) => { if (on && c?.level !== "off") this.readAhead("context"); })
-        .when(c?.level !== "off" && Boolean(c?.share), (x) => x.child(meter()))
-        .child(word(w.share, strong(c?.level))).when(Boolean(w.to), (x) => x.child(word(w.to)))))
+        .when(c?.level !== "off", (x) => x.child(ctxBar(t, c, strong(c.level), { width: METER_W })))
+        .child(word(w.share, strong(c?.level))).children([w.window, w.to].filter(Boolean).map((x) => word(x)))))
       .children(w.system.map((s) => button(`sys-${s.id}`, () => this.open(s.id === "battery" ? "cpu" : s.id, !figures)).flex_none()
         .child(word(s.label)).child(word(s.value, strong(s.level)))
         .when(Boolean(s.tail), (x) => x.child(word(s.tail)))))

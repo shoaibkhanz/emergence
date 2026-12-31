@@ -26,9 +26,9 @@ function drawn(answer, commands = []) {
   return opened;
 }
 
-test("the bar says the model, its effort, the share to compacting and this Mac in words", () => {
+test("the bar says the model, its effort, how full its window is and where it compacts, and this Mac in words", () => {
   drawn({ ...ANSWER, name: "Opus 5.5", effort: "high" });
-  expect(stand.said).toEqual(expect.arrayContaining(["Opus 5.5", "high effort", "50%", "to compacting"]));
+  expect(stand.said).toEqual(expect.arrayContaining(["Opus 5.5", "high effort", "18%", "of 1M,", "compacts at ~37%"]));
   stand.herdr.shared = () => undefined;
   const cx = { timer: { every() {}, after() {} }, notify() {}, spawn: (f) => f(cx) }, bar = new Bar(cx);
   Object.assign(bar, { cpu: 31, mem: { used: 11.5 * 2 ** 30, total: 16 * 2 ** 30, pressure: "normal" }, disk: { size: 926e6, free: 393e9 / 1024 } });
@@ -97,8 +97,8 @@ test("the context card: tokens left, turns, what fills it (estimated), the large
   const { popup, said } = await card(ANSWER, FACTS, closed);
   expect(said).toEqual(expect.arrayContaining(["Context", "Claude Code, m", "~185k", "tokens left before Claude Code compacts",
     "About 14 more turns, going by its last few.", "What fills it now, estimated", "Command output", "96k", "Instructions and tools",
-    "The largest single things", "bun test", "run 9 times", "read once", "Used", "182k · 50%", "Past the compaction point", "~633k",
-    "Compacts at", "~367k of a 1M window", "Compacted", "Not yet", "Set by", ANSWER.set_by]));
+    "The largest single things", "bun test", "run 9 times", "read once", "Used", "182k of 1M, 18%", "Past that point", "~633k",
+    "Compacts at", "~367k of 1M, 37%", "Compacted", "Not yet", "Set by", ANSWER.set_by]));
   popup.key({ key: "escape" }, { stop_propagation() {} });
   expect(closed).toEqual(["o1"]);
   expect((await card(ANSWER, FACTS, [], false)).said.join()).not.toContain("more turns"); // it isn't working
@@ -109,9 +109,9 @@ test("the context card before its log is read, when it can't be, and without a p
   expect((await card(ANSWER, { error: "no session" })).said).toContain("no session");
   const none = (await card({ ...ANSWER, point: null })).said;
   expect(none).toEqual(expect.arrayContaining(["182k", "tokens used", "Left in the window", "818k"]));
-  expect(none).not.toContain("Past the compaction point");
+  expect(none).not.toContain("Past that point");
   const omp = (await card({ ...ANSWER, harness: "omp", estimate: false, used: 44000, point: 174400, window: 872000 })).said;
-  expect(omp).toEqual(expect.arrayContaining(["omp, m", "130k", "44k · 25%", "698k"]));
+  expect(omp).toEqual(expect.arrayContaining(["omp, m", "130k", "44k of 872k, 5%", "698k"]));
 });
 
 const MODEL = { test: { command: "bun test", at: Date.now() - 43 * 60000, verdict: "pass", passed: 7, failed: null, since: ["src/a.ts"] }, edited: ["src/a.ts"],
