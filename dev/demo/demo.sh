@@ -98,9 +98,10 @@ shoot() {
   mkdir -p "$D/shots"
   safe python3 "$here/dev/demo/subagents.py" "$(place session)" "$(place checkout | tr '/.' '--')" "$(place checkout)" >/dev/null # its times are from now
   h space.select --id "$(space checkout)"; h layout.hide --id panel; nap 4; shot window
-  drive '[["shared","demo.view","map"]]'; panel graph 800 12; shot agents
+  h app.zoom_reset; h tabs-plus.hide; sleep 1 # the Map with its sub-agents needs the width
+  drive '[["shared","demo.view","map"]]'; panel graph 1300 12; shot agents
   drive '[["shared","demo.view","trails"]]'; nap 5; shot agents-trails; drive '[["shared","demo.view","map"]]'; sleep 1
-  h layout.hide --id panel; sleep 1
+  h layout.hide --id panel; h tabs-plus.show; h app.zoom_in; h app.zoom_in; sleep 1
   for v in overview files; do details "$v"; done
   drive '[["shared","demo.step",true]]'; sleep 0.5; details steps; drive '[["shared","demo.step",null]]'
   for v in "" "needs you"; do
@@ -119,7 +120,8 @@ shoot() {
     drive "[[\"open\",{\"mod\":\"status-plus\",\"kind\":\"window\",\"key\":\"status-popup\",\"width\":560,\"height\":640,\"props\":{\"popup\":true,\"tab\":\"$v\"}}]]"
     nap 12; shot "system-$v"; drive '[["close"]]'; sleep 1.5
   done
-  h status-plus.context; nap 3; shot context; h overlay.close; sleep 1.5 # the checkout agent's context popup
+  h status-plus.context; nap 3; shot context # the checkout agent's context card; the driver's own, under its key, takes its place to close it
+  drive '[["open",{"mod":"status-plus","kind":"window","key":"status-card","props":{"popup":"context","answer":null}}],["close"]]'; sleep 1.5
   h spaces-plus.focus; sleep 1.5; shot sidebar-open; h pane.focus --terminal "$(term acme-shop-checkout)"; sleep 1
   h tabs-plus.hide; nap 2.5; shot sidebar-hidden; h tabs-plus.show; nap 2
   h pane.focus --terminal "$(term acme-shop-checkout)"

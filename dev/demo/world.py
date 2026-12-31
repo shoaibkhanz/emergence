@@ -147,7 +147,7 @@ shutil.copy(os.path.join(HERE, "agent.py"), os.path.join(ROOT, "bin", "demo-agen
 shutil.copy(os.path.join(HERE, "gh.py"), os.path.join(ROOT, "bin", "gh"))
 shutil.copy(os.path.join(HERE, "glab.py"), os.path.join(ROOT, "bin", "glab"))
 write(os.path.join(HOME, ".zshrc"), "PS1='%~ %# '\n")  # zsh's own prompt shows user@computer
-MAC = ("lsof", "ps", "df", "du", "osascript", "sysctl", "iostat", "pmset")
+MAC = ("lsof", "ps", "df", "du", "osascript", "sysctl", "iostat", "pmset", "top")
 for b in MAC:
     shutil.copy(os.path.join(HERE, "mac.py"), os.path.join(ROOT, "bin", b))
 for b in ("demo-agent", "gh", "glab", *MAC):

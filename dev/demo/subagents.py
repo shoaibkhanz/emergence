@@ -1,8 +1,9 @@
 """Made-up sub-agent transcripts beside the demo's Claude session: subagents.py <session id> <project folder> <worktree>.
-Writes under $HOME, so run it only in the demo's home (world.py does)."""
+Writes under $HOME, so it runs only in the demo's home (world.py does that)."""
 import json, os, sys, time, itertools
 from datetime import datetime, timezone
 sid, proj, wt = sys.argv[1], sys.argv[2], sys.argv[3]
+if "emdemo" not in os.path.expanduser("~"): sys.exit("subagents.py writes only in the demo's home")
 out = os.path.join(os.path.expanduser("~/.claude/projects"), proj, sid, "subagents"); os.makedirs(out, exist_ok=True)
 now = time.time() * 1000; n = itertools.count()
 iso = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
