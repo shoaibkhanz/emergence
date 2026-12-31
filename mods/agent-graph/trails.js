@@ -1,4 +1,4 @@
-// Trails: a row per agent on a time axis, those needing you first, what each started in rows under it. A line is work, a
+// Trails: a row per agent on a time axis, under its repo as on the Map, what each started in rows under it. A line is work, a
 // dotted one waiting for you, a gap a time nothing is known of (history.js). Methods of AgentGraph (main.js).
 //
 // It scrolls by itself (this.scrollY), as the Map pans: only the rows on screen are drawn, however many there are, and
@@ -8,12 +8,12 @@ import { Background, div, svg, image, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { ago, ctxFigure, calls, costLabel, mix, summary, STATE_WORD } from "./lib.js";
 import { stretches, ticks, pack } from "./history.js";
-import { AXIS, GAP, columns, rowsIn, stickTo, scrollFor, isAgent } from "./trails-lib.js";
+import { AXIS, GAP, REPO, columns, rowsIn, stickTo, scrollFor, isAgent } from "./trails-lib.js";
 import { spanOf } from "./rows.js";
 import { toneOf, kidStateEl, kidCost, kidName } from "./kid.js";
 import { alpha, ring, tick, hollow, needsYou } from "./marks.js";
 import { clock } from "./detail-head.js";
-import { ESTIMATE } from "./facts.js";
+import { ESTIMATE, ICON } from "./facts.js";
 import { ticketChip, ticketOn } from "./ticket-chip.js";
 
 const HOUR = 3_600_000;
@@ -37,7 +37,7 @@ export function trails(t, P) {
     .on_hover((on) => { if (!on) this.thumb = null; })
     .when(!c.narrow, (el) => el.child(nowLine(t, c.x1, AXIS, view))) // narrow: it would run through the figures
     .child(div().absolute().left(0).top(AXIS).w(W).h(view).overflow_hidden()
-      .children(P.lanes.filter((l) => l.end < P.rows.at(-1).y && l.end > y0 && l.end < y0 + view).map((l) => div().absolute().left(14).top(l.end - y0 + GAP / 2).w(W - 28).h(1).bg(t.border)))
+      .children(P.lanes.filter((l) => l.lead && l.y > y0 && l.y - REPO < y0 + view).map((l) => this.repoHead(t, l, l.y - REPO - y0, W)))
       .children(kids.map((r) => this.kidRow(t, r, r.y - y0, axis)))
       .children(heads.map((l) => this.laneHead(t, l, stickTo(l, y0), axis)))
       .when(P.height > view, (el) => el.child(this.scrollThumb(t, P.height, view))))
@@ -116,6 +116,17 @@ export function kidRow(t, row, top, axis) {
     .child(h_flex().absolute().right(6).top(0).w(axis.right).h(h).gap(8).items_center().child(state).child(div().flex_1()).children(price));
 }
 
+// A repo's name over its agents, or "Not in git" over folders': the Map's repo card, in a line.
+export function repoHead(t, { r, y }, top, W) {
+  const none = r.kind === "none";
+  return h_flex().id(`rp-${r.id}`).absolute().left(8).top(top).w(W - 16).h(REPO).px(6).gap(8).items_center().when(y > REPO, (el) => el.border_t_1().border_color(t.border))
+    .when(!none, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(`Every worktree of ${r.name}`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.worktrees(r); }))
+    .child(svg(ICON(none ? "folder" : "repo")).size(14).flex_none().text_color(t.muted))
+    .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(none ? t.muted : t.foreground).child(r.name))
+    .when(!!r.machine, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`on ${r.machine}`)));
+}
+
 // An agent's own row. Its time: what was seen, else the stretches its transcript shows.
 export function laneHead(t, lane, top, axis) {
   const { a, w, r } = lane, { narrow, W } = axis, now = axis.now, scan = this.subs[a.id], git = w.kind === "worktree";
@@ -123,9 +134,7 @@ export function laneHead(t, lane, top, axis) {
   const line = narrow ? lane.h - 8 : 20, icon = a.program?.icon, L = icon ? 42 : 19, wide = W - 16;
   const mark = markOf(t, a, 16);
   const place = h_flex().w_full().h(18).gap(4).items_center().text_size(12).text_color(w.here ? t.accent : t.muted) // here: the sidebar's cursor is on this space or worktree
-    .child(div().id(`rp-${a.id}`).flex_shrink(1).min_w(0).truncate().when(r.kind !== "none", (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).tooltip(`Every worktree of ${r.name}`)
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.worktrees(r); })).child(`${r.kind === "none" ? w.name : r.name}${r.machine ? ` on ${r.machine}` : ""}${git ? "," : ""}`))
-    .when(git, (el) => el.child(div().id(`br-of-${a.id}`).flex_1().min_w(0).truncate().tooltip(this.placeTip(w)).child(w.branch ?? "detached")))
+    .child(div().id(`br-of-${a.id}`).flex_1().min_w(0).truncate().tooltip(this.placeTip(w)).child(git ? w.branch ?? "detached" : w.name))
     .children([git && ticketOn(w.top, r.machine)].filter(Boolean).map((id) => ticketChip(t, id)))
     .when(!!a.folded, (el) => el.child(div().id(`in-${a.id}`).flex_none().text_color(t.dim).tooltip(summary(a.below)).child(`${a.inside.reduce((n, k) => n + (k.group ? k.inside.length : 1), 0)} inside`)));
   const name = h_flex().w_full().h(22).gap(7).items_center().child(this.chevron(t, a, 1)).when(!!mark, (el) => el.child(mark))
@@ -196,8 +205,8 @@ export function laneMore(t, { a, w }) {
     ...(this.owners.has(w.id) ? [this.workedBy(t, w, w.path, 12, a.id)] : [])];
 }
 
-export function laneTip({ a, w }) {
-  return [a.name, a.agent && !a.ended ? STATE_WORD[a.status] : null, this.tip(a), a.folded && `Inside: ${summary(a.below)}`, w.agents.length > 1 && this.totalLine(w.total) && `Everything in ${w.name}: ${this.totalLine(w.total)}`].filter(Boolean).join("\n");
+export function laneTip({ a, w, r }) {
+  return [a.name, r.kind === "none" ? null : `In ${r.name}`, a.agent && !a.ended ? STATE_WORD[a.status] : null, this.tip(a), a.folded && `Inside: ${summary(a.below)}`, w.agents.length > 1 && this.totalLine(w.total) && `Everything in ${w.name}: ${this.totalLine(w.total)}`].filter(Boolean).join("\n");
 }
 export function placeTip(w) {
   const total = this.totalLine(w.total);

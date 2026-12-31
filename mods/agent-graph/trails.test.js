@@ -43,6 +43,23 @@ test("an agent's row: its name and place, since when, its cost and context, its 
   expect(p.ran).toContainEqual(["agent.focus", { terminal: "t1" }]);
 });
 
+test("a repo is named once, over its agents in every worktree; a click there lists its worktrees", async () => {
+  for (const width of [320, 700, 1200]) {
+    const p = await openPanel([agent("t1", { cwd: "/r/app" }), agent("t2", { cwd: "/r/app-tax", branch: "tax", status: "done" })], { width });
+    const id = "rp-|/r/app/.git", head = box(drawn(p.view.root, id)[0]), rows = ["tr-t1", "tr-t2"].map((x) => box(drawn(p.view.root, x)[0]));
+    expect([stand.said.filter((s) => s === "app").length, stand.said.includes("main"), stand.said.includes("tax")]).toEqual([1, true, true]);
+    expect(head.top + head.h).toBeLessThanOrEqual(Math.min(...rows.map((r) => r.top)));
+    p.click(id);
+    expect(p.overlays.at(-1)).toMatchObject({ mod: "worktree", props: { folder: "/r/app-tax" } }); // the finished one leads, as on the Map
+  }
+});
+
+test("scrolling up to a repo's first agent brings its name along", () => {
+  const r = { id: "r" }, P = placeRows([{ a: { id: "a" }, r: { id: "q" }, rows: [] }, { a: { id: "b" }, r, rows: [] }, { a: { id: "c" }, r, rows: [] }], { narrow: false });
+  expect(P.lanes.map((l) => l.lead > 0)).toEqual([true, true, false]);
+  expect(scrollFor(P, "b", 9999, 60)).toBe(P.lanes[1].y - P.lanes[1].lead);
+});
+
 test("an agent whose context wasn't read has no meter, and a meter has no hover of its own", async () => {
   const p = await openPanel([agent("t1"), agent("t2")]);
   p.view.ctx = { t1: { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s" } };

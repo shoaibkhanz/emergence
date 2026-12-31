@@ -1,6 +1,6 @@
 // What an agent started, folded into rows: about seven however many there are, failures said on the fold.
 import { test, expect } from "bun:test";
-import { buildTree, fold, subItems, shellItems, metered } from "./lib.js";
+import { buildTree, fold, layout, subItems, shellItems, metered } from "./lib.js";
 import { lanes, failures, spanOf } from "./rows.js";
 import { sub, done, shell, MIN } from "./panel-setup.js";
 
@@ -31,9 +31,14 @@ test("a fold says the failures inside it", () => {
   expect(rows.map((x) => [x.d.name, failures(x.d)])).toEqual([["Ticket 6", 0], ["Ticket 5", 0], ["Ticket 4", 0], ["3 more running", 2], ["3 finished", 3]]);
 });
 
-test("agents needing you come first, then working (their sub-agents count), finished, idle, terminals, ended", () => {
-  const items = [item("ended", "idle", { ended: 1 }), item("zsh", "idle", { agent: false }), item("idle", "idle"), item("done", "done"), item("busy", "done"), item("works"), item("asks", "blocked")];
-  expect(lanesOf(items, { busy: { subagents: [sub(1)] } }).map((l) => l.a.id)).toEqual(["asks", "busy", "works", "done", "idle", "zsh", "ended"]);
+test("a repo's agents stay together in the Map's order: its repos, its worktrees, then its agents", () => {
+  const at = { "/shop": ["/shop/.git", "main"], "/shop-tax": ["/shop/.git", "tax"], "/api": ["/api/.git", "main"] };
+  const git2 = (_m, c) => ({ top: c, common: at[c][0], branch: at[c][1], ahead: 0, behind: 0 });
+  const tree = buildTree(metered([item("tax", "idle", { cwd: "/shop-tax" }), item("api", "working", { cwd: "/api" }), item("shop", "blocked", { cwd: "/shop" })], {}), git2, prs, {});
+  const all = lanes(fold(tree, {}));
+  expect(all.map((l) => [l.r.name, l.w.branch, l.a.id])).toEqual([["shop", "main", "shop"], ["shop", "tax", "tax"], ["api", "main", "api"]]); // the idle one beside its repo's, not last
+  const onMap = layout(tree).nodes.filter((n) => n.kind === "agent").sort((a, b) => a.y - b.y).map((n) => n.data.id);
+  expect(all.map((l) => l.a.id)).toEqual(onMap);
 });
 
 test("a bar runs from its start to its end, or to now; one with no times has none", () => {

@@ -32,7 +32,7 @@ export function header(t, items) {
     .child(seg("ag-all", false, "All", n.all, "Every agent and terminal (A)"));
   const hours = group("ag-range").children(RANGES.map(([h, words]) => box(`ag-range-${h}`, this.range === h, `The last ${words === "1 hour" ? "hour" : words}`, () => this.setRange(h))
     .child(W < WHOLE_WORDS ? `${h}h` : words)));
-  const view = group("ag-view").child(box("ag-trails-pick", !map, "Each agent's time, those needing you first", () => this.setMode("trails")).child("Trails"))
+  const view = group("ag-view").child(box("ag-trails-pick", !map, "Each agent's time, under its repo", () => this.setMode("trails")).child("Trails"))
     .child(box("ag-map", map, "Each agent under its repository and worktree", () => this.setMode("map")).child("Map"));
   // Fold every card, or open every one (groups included); ←/→ fold the selected one.
   const buttons = h_flex().flex_none().gap(2).items_center()

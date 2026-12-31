@@ -26,14 +26,11 @@ export const failures = (n) => (n.sub ? n.sub.failed ?? 0 : (n.inside ?? []).red
 /** What its bar and its line to its agent are coloured by. */
 export const kidTone = (d) => (failures(d) ? "blocked" : d.shell || d.shellCard ? "idle" : d.status === "working" ? "working" : "done");
 
-const LAST = 9, ORDER = { blocked: 0, working: 1, done: 2, idle: 3 };
-// The most pressing thing under an agent: one that's finished with sub-agents still going isn't done.
-const press = (n) => Math.min(n.ended ? LAST : !n.agent ? LAST - 1 : ORDER[n.status] ?? 3, ...(n.inside ?? []).map((k) => (k.sub || k.group ? (k.status === "working" ? 1 : LAST) : press(k))));
-
-/** The agents of a folded tree (lib fold), one lane each, those needing you first: [{ a, w, r, rows: [{ d, depth }] }]. */
+/** The agents of a folded tree (lib fold), one lane each, in the tree's own order, so a repo's stay together as on the
+ *  Map: [{ a, w, r, rows: [{ d, depth }] }]. */
 export function lanes(repos) {
   const under = (n, depth) => (n.children ?? []).flatMap((d) => [{ d, depth }, ...under(d, depth + 1)]);
-  return repos.flatMap((r) => r.worktrees.flatMap((w) => w.agents.map((a) => ({ a, w, r, rows: under(a, 0), at: press(a) })))).sort((x, y) => x.at - y.at);
+  return repos.flatMap((r) => r.worktrees.flatMap((w) => w.agents.map((a) => ({ a, w, r, rows: under(a, 0) }))));
 }
 
 /** When a card was at work, for its bar: { from, to }, or null when that isn't known. */
