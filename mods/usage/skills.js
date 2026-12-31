@@ -25,7 +25,6 @@ export const skills = {
     const by = this.skillBy ?? "skill", metric = this.skillMetric ?? "perCommit", sort = this.skillSort ?? "n";
     const head = v_flex().flex_none().gap(8)
       .child(this.say(t, `*${tiles.skilled}* of ${tiles.sessions} session${tiles.sessions === 1 ? "" : "s"} used a skill, *${pct(tiles.skilled / tiles.sessions)}* of them.`))
-      .child(div().text_size(12).text_color(t.muted).child("Each is compared with the same harnesses' sessions without it. A difference isn't proof the skill caused it."))
       .child(this.tileRow(t, [
         ["Skills used", String(tiles.distinct), tiles.top ? `most used: ${tiles.top}` : "none yet"],
         ["Median cost with a skill", tiles.costSkilled == null ? "–" : `${usd(tiles.costSkilled)} a session`, `without: ${usd(tiles.costUnskilled)} a session`],
@@ -103,6 +102,7 @@ export const skills = {
     const switches = h_flex().flex_wrap().gap(8)
       .child(this.segmented(t, "sk-of", Object.entries(METRICS).map(([k, m]) => [k, m.short]), metric, (v) => { this.skillMetric = v; }))
       .child(this.segmented(t, "sk-by", [["skill", "Skills"], ["category", "Categories"]], by, (v) => { this.skillBy = v; this.skillSel = null; }));
-    return [head, this.card(t, "With the skill and without", switches, v_flex().gap(4).child(header).children(sorted.map(row)), this.about(t, "skills"))];
+    const caveat = div().text_size(12).text_color(t.muted).child("Each is compared with the same harnesses' sessions without it. A difference isn't proof the skill caused it.");
+    return [head, this.card(t, "With the skill and without", switches, v_flex().gap(4).child(caveat).child(header).children(sorted.map(row)), this.about(t, "skills"))];
   },
 };

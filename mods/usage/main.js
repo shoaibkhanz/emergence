@@ -20,6 +20,7 @@ import { quality } from "./quality.js";
 import { keepOutcomes } from "./outcomes.js";
 import { ciCard } from "./ci-card.js";
 import { skills } from "./skills.js";
+import { skillUse, useOf, installedSkills, readSkillsAgain } from "./skill-use.js";
 import { windowSize, zoom } from "./window-fit.js";
 
 const RANGES = [[7, "7d"], [30, "30d"], [90, "90d"], [365, "1y"], ["custom", "Custom"]];
@@ -168,6 +169,7 @@ export default class Usage extends View {
     this.busy = true;
     this.error = null;
     this.scanFrom = Date.now();
+    if (!quick) readSkillsAgain();
     const job = inflight ?? (inflight = startScan(quick)); // another copy's scan running: wait for that one
     cx.spawn(async (cx) => {
       try {
@@ -291,7 +293,8 @@ export default class Usage extends View {
     const on = new Set(present.filter((h) => !this.off.has(h)));
     // Weekday labels 31 + 14 per week must fit inside the body and card padding.
     const weeks = Math.max(8, Math.min(53, Math.floor((this.inner() - 31 - 12) / 14)));
-    const key = `${data.scanned_at}|${p.from}|${p.to === now ? startOfDay(now) : p.to}|${[...on]}|${this.same}|${this.kind}|${weeks}|${this.metric}|${this.selV}|${this.skillBy}|${this.tab === "skills"}`;
+    const mine = this.tab === "skills" ? installedSkills(cx) : null;
+    const key = `${data.scanned_at}|${p.from}|${p.to === now ? startOfDay(now) : p.to}|${[...on]}|${this.same}|${this.kind}|${weeks}|${this.metric}|${this.selV}|${this.skillBy}|${this.tab === "skills"}|${mine?.length}`;
     // The sums run after this frame: Herdr interrupts a render after ~100 ms, and a heavy year of sessions takes
     // longer than that (async work has no limit). Until they land, the last ones show. r0 and o0 are the whole
     // period, for the chart something was picked on; r and o are what's picked (the same, with nothing picked). Skills
@@ -308,19 +311,20 @@ export default class Usage extends View {
         const o0 = out && outputOf(out, { from: p.from, to: p.to, step: r0.step }), o = sel ? out && outputOf(out, { from: win.from, to: win.to, step: r.step, keep }) : o0;
         const slots = sel?.kind === "slots";
         const sk = this.tab === "skills" && skillsOf(sessions, { from: win.from, to: win.to, harnesses: on, by: this.skillBy ?? "skill" });
-        this.memo = { r0, r, o0, o, sk, cells: heat(sessions.filter((s) => on.has(s.h)), { weeks, metric: this.metric, ...(slots ? { keep } : {}) }) };
+        const use = sk && useOf(sessions, { from: win.from, to: win.to, harnesses: on }, mine);
+        this.memo = { r0, r, o0, o, sk, use, cells: heat(sessions.filter((s) => on.has(s.h)), { weeks, metric: this.metric, ...(slots ? { keep } : {}) }) };
         cx.notify();
       });
     }
     if (!this.memo || (this.tab === "skills" && !this.memo.sk)) return root.child(v_flex().flex_1().items_center().justify_center().text_size(12).text_color(t.dim).child("Adding up…"));
-    const { r0, r, o0, o, sk, cells } = this.memo, shown = present.filter((h) => on.has(h));
+    const { r0, r, o0, o, sk, use, cells } = this.memo, shown = present.filter((h) => on.has(h));
     Object.assign(this, { ciAsked: checks.pieces, ciError: checks.error, workError: work.error }); // Overview's questions read them
     const empty = div().p(12).text_center().text_size(13).text_color(t.muted).child(`No sessions in ${p.label} for the harnesses shown.`);
     const busy = (x) => x.tiles.sessions || x.tiles.tokens; // or only sessions begun before it were at work
     const view = this.tab === "harnesses" ? (busy(r0) ? [this.tokenHead(t, r, shown, p), this.over(t, r0, r, shown), this.models(t, r), this.effort(t, r, shown)] : [empty])
       : this.tab === "compare" ? [this.compare(t, r), ...(r.strengths.length ? [this.strengthsCard(t, r)] : [])]
       : this.tab === "output" ? this.outputView(t, r0, r, p, o0, o)
-      : this.tab === "skills" ? this.skillsView(t, sk, p)
+      : this.tab === "skills" ? this.skillsView(t, sk, p).toSpliced(1, 0, ...this.skillUse(t, use, p))
       : this.tab === "rhythm" ? (r0.tiles.sessions ? [this.rhythmHead(t, r), this.punch(t, r0, r), this.parallel(t, r0, r),
         this.bars(t, "How long runs last", "top-level sessions", LENGTHS.map(([, label], i) => [label, r.rhythm.lengths[i]])),
         this.bars(t, "Days of the week", "sessions started", WD.map((d, i) => [d, r.rhythm.weekdays[i]]))] : [empty])
@@ -334,4 +338,4 @@ export default class Usage extends View {
 }
 
 // The views' methods live beside this file, one file per tab (plus the shared widgets); each keeps using `this`.
-Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, lasted, ciCard, quality, skills);
+Object.assign(Usage.prototype, widgets, overview, harnesses, rhythm, outputTab, compare, lasted, ciCard, quality, skills, skillUse);
