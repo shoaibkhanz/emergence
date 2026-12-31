@@ -175,7 +175,7 @@ export class Bar {
   async slow(cx) {
     if (!isOn()) return;
     const [disk, batt] = await Promise.all([readDisk(), out("pmset", ["-g", "batt"])]);
-    this.disk = disk;
+    this.disk = disk ?? this.disk; // a busy Mac can miss one reading, and the next is a minute away
     this.battery = batt && parseBattery(batt);
     this.changed(cx);
   }

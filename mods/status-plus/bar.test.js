@@ -210,3 +210,16 @@ test("a card opens once, whole: its log is read before it opens, and only a slow
   await settled();
   expect(opened.map((o) => o.props.read)).toEqual([FACTS, null]);
 });
+
+test("one disk reading missed on a busy Mac keeps the last figure, not an empty bar for a minute", async () => {
+  drawn(ANSWER);
+  let code = 0;
+  const cx = { timer: { every() {}, after() {} }, notify() {}, spawn() {} }, bar = new Bar(cx);
+  Object.assign(stand.herdr, { shared: () => undefined, home: () => "/h",
+    exec: async (cmd) => (cmd === "df" ? { code, stdout: "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk3s5 1000 600 400 60% /h" } : { code: 1 }) });
+  await bar.slow(cx);
+  const read = bar.disk;
+  code = 1;
+  await bar.slow(cx);
+  expect([read?.free, bar.disk]).toEqual([400, read]);
+});

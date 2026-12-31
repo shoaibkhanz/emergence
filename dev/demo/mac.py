@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What this Mac says, for the demo: copied to <demo>/bin as lsof, ps, df, du, osascript and sysctl, so no screenshot shows this
+"""What this Mac says, for the demo: copied to <demo>/bin as lsof, ps, df, du, osascript, sysctl, iostat and pmset, so no screenshot shows this
 Mac's servers, apps or disk. lsof: only the demo's servers (each call noted in <demo>/lsof.log). ps, as System reads it:
 the demo's agents with made-up CPU and memory, and macOS's own programs. Everything else is the real command's."""
 import os
@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME, ARGS = os.path.basename(sys.argv[0]), sys.argv[1:]
-REAL = {"lsof": "/usr/sbin/lsof", "ps": "/bin/ps", "df": "/bin/df", "du": "/usr/bin/du", "osascript": "/usr/bin/osascript", "sysctl": "/usr/sbin/sysctl"}[NAME]
+REAL = {"lsof": "/usr/sbin/lsof", "ps": "/bin/ps", "df": "/bin/df", "du": "/usr/bin/du", "osascript": "/usr/bin/osascript", "sysctl": "/usr/sbin/sysctl", "iostat": "/usr/sbin/iostat", "pmset": "/usr/bin/pmset"}[NAME]
 # screen -> (program, MB, cores it keeps busy)
 AGENTS = {"checkout": ("claude", 612, 0.42), "limits": ("claude", 438, 0.03), "tax": ("codex", 354, 0.02), "plan": ("omp", 296, 0.16),
           "docs": ("opencode", 221, 0.12)}
@@ -64,6 +64,11 @@ elif NAME == "df" and ARGS[:1] == ["-k"]:
     print(head, " ".join([f[0], "971350180", "559130112", "412220068", "58%", *f[5:]]), sep="\n")
 elif NAME == "osascript" and "AvailableCapacity" in " ".join(ARGS):
     print(0)  # df has the demo's
+elif NAME == "iostat":  # 37% busy, after the wait it was asked for
+    time.sleep(float(ARGS[ARGS.index("-w") + 1]))
+    print("       cpu    load average\n us sy id   1m   5m   15m\n  5  3 92  2.10 2.00 1.90\n 28  9 63  2.10 2.00 1.90")
+elif NAME == "pmset":
+    print("Now drawing from 'AC Power'")
 elif NAME == "sysctl" and "kern.memorystatus_vm_pressure_level" in ARGS:
     print("\n".join([*real(REAL, *ARGS).stdout.splitlines()[:-1], "1"]))  # normal pressure
 else:
