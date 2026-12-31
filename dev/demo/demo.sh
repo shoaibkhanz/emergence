@@ -137,6 +137,7 @@ shoot() {
   panel skills 1020; shot library
   panel excalidraw 1020 6; shots excalidraw
   drive "[[\"shared\",\"pr-review.open\",{\"repo\":\"$(place checkout)\",\"machine\":null,\"number\":42,\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot prs
+  h pane.focus --terminal "$(term acme-shop-checkout)" # the Git log follows the focused terminal: none, and it's empty
   drive "[[\"shared\",\"git.tab\",{\"tab\":\"log\",\"at\":$(date +%s)000}]]"; panel prs 1100 10; shot git-log
   h layout.hide --id panel; h app.zoom_in; h app.zoom_in; sleep 1
   safe herdr-app status | python3 -c "import json,sys; d=json.load(sys.stdin); print('demo: shot, errors', d['errors'], 'overlays', d['overlays'])"
