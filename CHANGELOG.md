@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.9.0 (2026-12-31)
+
+Emergence has a new design, and most panels do more. Your keys, settings and data stay as they were.
+
+- **Agents has Trails:** every agent on a time line under its repo, in the same order as the Map: when it worked, when it waited for you, and what its sub-agents and scripts are doing. The Map (the Graph until now) draws the same rows. A sub-agent's details open inside the panel and say what it was told and what it gave back. Trails takes the List's place, with everything the List said.
+- **Answer an agent from the Inbox or Jump:** a waiting agent's card shows its question, and you can pick an answer there. The Inbox is grouped under Needs you, Working and Finished.
+- **Every comment on a pull request in one list,** with GitHub's own total: the ones at the top, reviews and line comments. Reply, edit and resolve there. Code in diffs has its colours, and every panel uses the same file list.
+- **The Library opens a skill beside the list,** with all its files.
+- **Usage says it in a sentence first,** then shows it: the period week by week, whether the work was any good, and where it went. Compare sorts by any rate and draws its likely range.
+- **The status bar uses words:** the branch and what it holds, the model and its effort, how near the agent is to compacting, and this Mac. The model's name opens what its agent did: whether its edits were tested, where its time went, and its failures and cost.
+- **CPU, memory and disk match macOS:** memory left out about 0.6 GB that Activity Monitor counts on a 16 GB Mac, disk left out what macOS would clear by itself, and CPU was a 10-second average. The bar and its window now show the same reading.
+- **Excalidraw** has a header like the other panels, a drawer of drawings beside the canvas, and says what an agent added.
+- **Clearer windows:** deleting worktrees says what is lost and what is kept, with sizes; a port's card has its addresses with copy buttons; the shortcuts window lights the keys on a keyboard; Settings shows the backgrounds as pictures.
+- **Codex 0.180 and later:** its sessions are found again, now that Codex runs them in a background server.
+- **Experimental: Tickets,** off until you switch it on in **Emergence settings › Experimental**. You write what you want; an agent plans it, builds it and has it checked, and nothing merges until you say so.
+
 ## v0.8.2 (2026-12-29)
 
 - **Usage counts work when it happened:** tokens, cost and commits land on the day they happened, not the day their session started, so a week now includes what older sessions did in it. Your last 7 days may rise a lot; a year barely moves. Sessions, smooth runs, Compare and Skills still go by when a session started. Claude Code only records a running total of its cost, so which day it lands on is an estimate; a session's total stays exact ([#219](https://github.com/shoaibkhanz/emergence/pull/219)).
