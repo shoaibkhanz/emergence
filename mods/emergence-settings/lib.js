@@ -74,13 +74,12 @@ function showRows(get) {
 export function sections(get, known) {
   const names = get("tabs.names") === true, system = get("status.system") !== false, context = get("status.context") !== false;
   const split = get("pr-review.split") === true, big = get("skills.big") === true;
-  const offered = get("agent-graph.historyOffered");
+  const offered = get("agent-graph.historyOffered"), tickets = get("tickets.enabled") === true;
   return [
     ...(offered ? [{ title: "Background", about: "Behind the Agents map and the whiteboard.", rows: [patternRow(get), dotsRow(get), grainRow(get)] },
       { title: "Agents", rows: [historyRow(get)] }] : []),
     { title: "Sidebar", rows: [...showRows(get), sizedRow(get)] },
     { title: "Window", rows: [
-      flip("panel.tickets", "Tickets panel", "Off: its button and key go. Tickets and their agents stay as they are.", !get("panels.off")?.tickets, [["panels.off", { ...get("panels.off"), tickets: !get("panels.off")?.tickets }]]),
       flip("tabs.names", "Panel names", "Name every panel button at the top, not only the open one. Under 1080 px wide, only the open one is named.", names, [["tabs.names", !names]]),
       flip("status.system", "CPU, memory and disk", "And the battery, in the status bar. Off: not checked at all.", system, [["status.system", !system]]),
       flip("status.context", "Agent context", "How close the agent is to compacting, in the status bar (Claude Code, omp, Codex, pi). Off: not read at all.",
@@ -94,6 +93,9 @@ export function sections(get, known) {
         big, [["skills.big", !big], ["skills.wsize", null]])] }, // the window's own size toggle clears it too
     { title: "Welcome", rows: [{ id: "welcome", name: "Welcome page", about: "What Emergence adds, what to try first, and what's left to set up.",
       open: ["mod.open", { name: "emergence-welcome" }] }] },
+    { title: "Experimental", about: "Being tried out: off until you switch it on.", rows: [
+      flip("tickets", "Tickets", "A board where an agent takes what you ask for from a spec to a merge. Off: nothing of it shows or runs, and the tickets you have are kept.",
+        tickets, [["tickets.enabled", !tickets]])] },
   ];
 }
 

@@ -12,7 +12,7 @@ const real = { input: InputState.new, area: TextareaState.new }, store = globalT
 beforeAll(() => { InputState.new = TextareaState.new = ({ value } = {}) => { const box = textBox(cx); if (value) box.set_value(value); boxes.push(box); return box; }; });
 afterAll(() => { InputState.new = real.input; TextareaState.new = real.area; globalThis.localStorage = store; });
 beforeEach(() => {
-  files = { T1, T2 }; values = {}; opened = []; saved = {}; boxes = []; cx = initCx();
+  files = { T1, T2 }; values = { "tickets.enabled": true }; opened = []; saved = {}; boxes = []; cx = initCx();
   cx.focus_handle = () => ({ is_focused: () => false, focus() {} });
   globalThis.localStorage = { getItem: (k) => saved[k] ?? null, setItem: (k, v) => { saved[k] = v; } };
   stand.said.length = 0;
@@ -28,6 +28,20 @@ const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(
 const board = async (width = 1200) => { const view = new Tickets(); view.init({}, cx); await settle(); view.width = width; return view; };
 const draw = (view) => { stand.said.length = 0; view.render(cx); return stand.said; };
 const press = (view, k) => view.key({ keystroke: k }, { ...cx, stop_propagation() {}, notify() {} });
+
+test("switched off, it reads and runs nothing, and New ticket opens Emergence settings; switched on, the board fills", async () => {
+  delete values["tickets.enabled"];
+  const asked = [], { exec } = stand.herdr, turns = [], waits = { ...cx, spawn: (f) => f({ ...cx, sleep: () => new Promise((ok) => turns.push(ok)) }) };
+  Object.assign(stand.herdr, { exec: (...a) => { asked.push(a); return exec(...a); }, checking: () => false, run: (...a) => opened.push(a) });
+  const view = new Tickets(); view.init({}, waits);
+  stand.herdr.props = () => ({ resident: true }); new Tickets().init({}, waits); await settle();
+  expect(asked).toEqual([]);
+  stand.herdr.props = () => ({ overlay: "o" });
+  const form = new Tickets(); form.init({}, { ...cx, timer: { after: (_ms, f) => f(cx) } }); form.render(cx);
+  expect(opened).toEqual(["closed", ["mod.open", { name: "emergence-settings" }]]);
+  values["tickets.enabled"] = true; for (const turn of turns.splice(0)) turn(); await settle(); await settle();
+  expect(view.tickets.map((t) => t.id).sort()).toEqual(["T1", "T2"]);
+});
 
 test("every ticket is a card with what needs you", async () => {
   const said = draw(await board());

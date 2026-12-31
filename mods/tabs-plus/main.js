@@ -25,6 +25,7 @@ const PANELS = [
 const OURS = PANELS.slice(1).map(([id]) => id);
 const NAMES_MIN = 1080; // Panel names holds from this window width; under it only the open panel is named
 const WIDEN_MS = 500; // a full-size press this soon after the last one that counted is ignored (wide)
+const offered = (id) => id !== "tickets" || shared("tickets.enabled") === true; // off until it's switched on in Emergence settings
 const GROUPS = [["files", "prs"], ["graph", "tickets", "side"], ["excalidraw", "skills", "usage"]]; // the buttons: code, agents, tools
 
 function find(node, id) {
@@ -269,7 +270,7 @@ export default class Tabs extends View {
 
   toggle(id, key = false, tab = "prs") {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
-    if (!panel || !body?.children?.some(c => c.id === id) || shared("panels.off")?.[id]) return;
+    if (!panel || !body?.children?.some(c => c.id === id) || !offered(id)) return;
     this.remember(panel, body);
     const want = key && id === "prs" ? tab : null;
     const act = gitKey({ showing: !panel.hidden && body.active === id, tab: shared("git.last") ?? "prs", want });
@@ -424,9 +425,9 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const blocks = new Set((body?.children ?? []).map(c => c.id));
-    const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id) && !shared("panels.off")?.[id]); // switched off in Emergence settings
+    const enabled = [...(shared("workspace.panels") ?? ["files"]), ...OURS].filter(id => blocks.has(id) && offered(id));
     this.syncPanel(space, panel, body, enabled);
-    if (panel && !panel.hidden && shared("panels.off")?.[body?.active]) run("layout.hide", { id: "panel" }); // switched off while it was open
+    if (panel && !panel.hidden && !offered(body?.active)) run("layout.hide", { id: "panel" }); // switched off while it was open
     // A panel wider than the window can hold (the layout's saved state, another window's width) comes back in.
     // Not PRs at full size: wide() hides the sidebar as it resizes, and the old sidebar width would undo it.
     const wide = body?.active === "prs" && this.wideFrom;

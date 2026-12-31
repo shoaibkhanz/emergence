@@ -4,7 +4,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { keys, theme, run } from "herdr";
+import { keys, theme, run, shared } from "herdr";
 import { rows, layers, BOARD } from "./lib.js";
 import { holdKeyboard } from "./dialog.js";
 import { fitWindow } from "./window-fit.js";
@@ -80,7 +80,7 @@ export default class EmergenceKeys extends View {
   }
 
   list(t) {
-    const groups = rows(keys(), this.filter);
+    const groups = rows(keys(), this.filter, shared("tickets.enabled") === true);
     if (!groups.length) return [div().text_color(t.dim).child("No key matches.")];
     return groups.map(([name, list]) => v_flex().flex_none().gap(4)
       .child(div().px(8).text_size(11.5).font_medium().text_color(t.dim).child(name))
@@ -89,7 +89,7 @@ export default class EmergenceKeys extends View {
 
   render() {
     const t = theme(), box = fitWindow(WINDOW, SHARE), width = box.width - PAD * 2;
-    const all = layers(keys()), ids = [...all.map((l) => l.id), "all"];
+    const all = layers(keys(), shared("tickets.enabled") === true), ids = [...all.map((l) => l.id), "all"];
     if (!ids.includes(this.layer)) this.layer = ids[0];
     const layer = this.filter.trim() ? null : all.find((l) => l.id === this.layer);
     return v_flex().id("emergence-keys").on_key_down((e, cx) => this.key(e, ids, cx))

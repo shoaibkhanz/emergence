@@ -4,7 +4,7 @@
 // props().full: the same board in a window over all of Herdr's. Otherwise the New ticket window (new-ticket.js).
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, TextareaState } from "gpui-base";
-import { checking, nextCommand, openOverlay, props, run, shared, theme, watchFolder } from "herdr";
+import { checking, closeOverlay, nextCommand, openOverlay, props, run, shared, theme, watchFolder } from "herdr";
 import { holdKeyboard } from "./dialog.js";
 import { holder } from "./keyboard.js";
 import { fitWindow, zoom } from "./window-fit.js";
@@ -27,7 +27,7 @@ import { reviewView } from "./review-view.js";
 import { dir, makeFolder, readTickets } from "./store.js";
 import { work } from "./work.js";
 import { pullSaid } from "./pull.js";
-import { Worker, agentOf, heldBy, yoursNow } from "./worker.js";
+import { EVERY, Worker, agentOf, enabled, heldBy, yoursNow } from "./worker.js";
 
 const WIDE = 800; // px of panel the five columns need; narrower, they're under each other
 const ASK_MS = 10_000; // a press on a ticket's number older than this was for a board that never showed
@@ -36,6 +36,7 @@ const kept = (key) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}
 
 export default class Tickets extends View {
   init(_props, cx) {
+    if (!props()?.panel && !props()?.resident && !enabled()) { this.off = true; cx.timer.after(0, () => { closeOverlay(props()?.overlay); run("mod.open", { name: "emergence-settings" }); }); return; } // its switch is there
     if (props()?.resident) { this.resident = true; if (!checking()) new Worker(cx); return; }
     this.full = Boolean(props()?.full);
     if (!props()?.panel && !this.full) { this.form = new NewTicket(cx); return; }
@@ -79,6 +80,7 @@ export default class Tickets extends View {
 
   // Reads the tickets whenever their folder changes. Watching starts before the read, so nothing falls between the two.
   async follow(cx) {
+    while (!enabled()) await cx.sleep(EVERY);
     await makeFolder();
     for (;;) {
       const watch = watchFolder(dir()).catch(() => null);
@@ -184,7 +186,7 @@ export default class Tickets extends View {
   }
 
   render(cx) {
-    if (this.resident) return div();
+    if (this.resident || this.off) return div();
     if (this.form) return this.form.render(theme());
     this.kb.tick(cx);
     this.takeOpen(cx);

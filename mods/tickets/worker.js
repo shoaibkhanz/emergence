@@ -14,7 +14,9 @@ import { askOfPull, askOfStep, askToDoubt } from "./review.js";
 import { addEvent, readTicket, readTickets } from "./store.js";
 
 const STUCK = 15 * 60_000; // ms: longer than Herdr lets a command run
-const EVERY = 3000; // ms between looks for a note
+export const EVERY = 3000; // ms between looks for a note
+/** Tickets is being tried out: nothing of it shows or runs until Emergence settings' switch is on. */
+export const enabled = () => shared("tickets.enabled") === true;
 const OPENING = 30_000; // ms an agent may take to show up
 const QUIET = 15_000; // ms an agent may be idle on its turn before it waits for you
 const CHECKOUT = 300_000; // ms: a big repository's files, and its hook's work
@@ -167,7 +169,7 @@ export class Worker {
     this.tries = {}; // a job's name -> the job that was asked for last: { key, at }
     this.asked = {}; // ticket -> when its server last answered; while it's asked, when to stop waiting for that. One that can't be asked isn't tried at every look
     this.busy = new Set(); // tickets being looked at: a message that waits for one agent holds up no other
-    cx.spawn(async (cx) => { for (;;) { this.look().catch((e) => console.error("tickets:", e)); await cx.sleep(EVERY); } });
+    cx.spawn(async (cx) => { for (;;) { if (enabled()) this.look().catch((e) => console.error("tickets:", e)); await cx.sleep(EVERY); } });
   }
 
   async look() {

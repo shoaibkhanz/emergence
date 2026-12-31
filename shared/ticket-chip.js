@@ -5,8 +5,8 @@ import { div } from "gpui-kit";
 import { setShared, shared } from "herdr";
 import { showPanel } from "./panel.js";
 
-/** The ticket a worktree's folder is for ("T7"), or null. machine: where that is, null here. */
-export const ticketOn = (folder, machine = null) => (machine || !folder || shared("panels.off")?.tickets ? null : shared("tickets.on")?.[folder] ?? null);
+/** The ticket a worktree's folder is for ("T7"), or null (always, unless Emergence settings' Tickets is on). machine: where that is, null here. */
+export const ticketOn = (folder, machine = null) => (machine || !folder || shared("tickets.enabled") !== true ? null : shared("tickets.on")?.[folder] ?? null);
 
 /** Shows that ticket's page in the Tickets panel, opening the panel when it isn't showing. */
 export function openTicket(id) {

@@ -55,7 +55,7 @@ test("side chats: a flip writes only supported harnesses, and side's decide foll
 
 test("toggles: the rows the keyboard walks, in drawn order", () => {
   const secs = sections(of({ "side.supported": OFFER }), { claude: true, opencode: true });
-  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "panel.tickets", "tabs.names", "status.system", "status.context", "side.claude", "side.opencode", "prs.split", "skills.big", "welcome"]);
+  expect(toggles(secs).map((r) => r.id)).toEqual(["show.inbox", "show.ports", "show.side-chats", "tabs.names", "status.system", "status.context", "side.claude", "side.opencode", "prs.split", "skills.big", "welcome", "tickets"]);
 });
 
 test("sub-agent history: shown only once the Agents graph offers it; 1 day, 3 days or 1 week, a week unless chosen", () => {
@@ -155,8 +155,8 @@ test("Welcome: an action row that opens the welcome page and writes nothing", ()
   expect(choose(r, 0)).toEqual([]);
 });
 
-test("the Tickets panel switches off alone: its button and key go, and nothing else that is off comes back", () => {
-  const at = (v) => row(sections(of(v), null), "panel.tickets");
-  expect([at({}).on, at({}).writes]).toEqual([true, [["panels.off", { tickets: true }]]]);
-  expect([at({ "panels.off": { tickets: true } }).on, at({ "panels.off": { tickets: true } }).writes]).toEqual([false, [["panels.off", { tickets: false }]]]);
+test("Tickets is off until it's switched on", () => {
+  const at = (v) => row(sections(of(v), null), "tickets");
+  expect([at({}).on, at({}).writes]).toEqual([false, [["tickets.enabled", true]]]);
+  expect([at({ "tickets.enabled": true }).on, at({ "tickets.enabled": true }).writes]).toEqual([true, [["tickets.enabled", false]]]);
 });

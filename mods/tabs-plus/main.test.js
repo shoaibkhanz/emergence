@@ -77,17 +77,17 @@ test("panel names: only the open one, all with Panel names on in a wide window, 
   globalThis.window = real;
 });
 
-test("Tickets: its button says how many things wait for you, and switched off neither it nor its key opens the panel", () => {
+test("Tickets: its button says how many things wait for you, and until it's switched on neither it nor its key opens the panel", () => {
   const real = globalThis.window;
   globalThis.window = { viewport_size: () => ({ width: 1400, height: 800 }) };
   body.children = ["files", "tickets"].map((id) => ({ id }));
   const button = (values) => { saved = values; const el = byId(view().render(cx), "panel-tickets"); return el && words(el).join(""); };
-  expect([button({ "tickets.yours": 3 }), button({ "tickets.yours": 0 }), button({ "panels.off": { tickets: true } })]).toEqual(["3", "", undefined]);
+  expect([button({ "tickets.enabled": true, "tickets.yours": 3 }), button({ "tickets.enabled": true, "tickets.yours": 0 }), button({ "tickets.yours": 3 })]).toEqual(["3", "", undefined]);
   expect(open("tickets").shown).toBe(false);
   panel.hidden = false; body.active = "tickets"; ran.length = 0; view().render(cx);
   expect(ran).toContain("layout.hide panel"); // switched off while it was open
   panel.hidden = true; body.active = "files";
-  saved = {};
+  saved = { "tickets.enabled": true };
   expect(open("tickets").shown).toBe(true);
   globalThis.window = real;
 });

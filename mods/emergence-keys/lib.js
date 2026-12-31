@@ -74,10 +74,13 @@ function textOf(k, bindings) {
   return [bound.length ? bound.map(glyphs).join(" ") : actions.length && !k.keys ? "—" : "", k.keys ?? ""].filter(Boolean).join(" · ");
 }
 
+// Tickets' keys, only while its switch is on.
+const listed = (tickets) => (tickets ? GROUPS : GROUPS.filter(([name]) => name !== "Tickets").map(([name, list]) => [name, list.filter(([k]) => k.action !== "tabs-plus.tickets")]));
+
 // [group, [[keys text, what], ...]] for the bindings, filtered by text.
-export function rows(bindings, filter = "") {
+export function rows(bindings, filter = "", tickets = false) {
   const f = filter.trim().toLowerCase();
-  return GROUPS.map(([name, list]) => [name, list.map(([k, what]) => [textOf(k, bindings), what])
+  return listed(tickets).map(([name, list]) => [name, list.map(([k, what]) => [textOf(k, bindings), what])
     .filter(([text, what]) => !f || `${text} ${what}`.toLowerCase().includes(f))]).filter(([, list]) => list.length);
 }
 
@@ -98,9 +101,9 @@ const runs = (action) => (typeof action === "string" && /^(tabs-plus\.|side\.cha
 // The keyboard's layers, all from GROUPS and the bindings: one per set of modifiers held, then one per group for the
 // keys pressed alone there. [{ id, name, mods: [glyph], keys: { key: { label, action } }, rows: [[text, what, group]] }]
 const HELD = ["⌘⇧", "⌘", "⌘⌥", "⌃"], ALONE = { Panels: "In a panel", Sidebar: "In the sidebar", Git: "In Git", "Jump and worktrees": "In Jump" };
-export function layers(bindings) {
+export function layers(bindings, tickets = false) {
   const out = new Map();
-  for (const [group, list] of GROUPS) for (const [k, what, short] of list) {
+  for (const [group, list] of listed(tickets)) for (const [k, what, short] of list) {
     const text = textOf(k, bindings);
     strokes(text).forEach(({ mods, key }, i) => {
       const id = mods || `in ${group}`;
