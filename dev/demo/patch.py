@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The demo's own copy of Emergence, changed only so a screenshot can be set up: patch.py <clone> <app home>. Usage reads
-made-up sessions, Usage's tab, Jump's words, the Agents view and the opened step come from shared values the driver sets, and the driver
+made-up sessions, Usage's tab, Jump's words, the Agents view, its open rows and the opened step come from shared values the driver sets, and the driver
 sits in the layout. Never run on a real clone."""
 import json
 import sys
@@ -29,6 +29,7 @@ sub("usage/main.js", "  render(cx) {\n", '  render(cx) {\n    if (shared("demo.u
 box = '    this.input = InputState.new({ placeholder: "An agent, branch, commit or drawing" });\n'
 sub("jump/main.js", box, box + '    if (shared("demo.jump")) this.input.set_value(shared("demo.jump"));\n')
 detail = "    if (this.detail) return this.detail.render(cx);\n"
+sub("agent-graph/main.js", "    const tree = fold(whole, ", '    if (shared("demo.unfold")) this.folds = Object.fromEntries(foldables(whole).map((id) => [id, false]));\n    const tree = fold(whole, ')
 sub("agent-graph/main.js", detail, detail + '    if (shared("demo.view")) this.pick = shared("demo.view");\n    if (shared("demo.open") && this.kin && this.demoOpen !== shared("demo.open") + shared("demo.tab")) { this.demoOpen = shared("demo.open") + shared("demo.tab"); cx.timer.after(1, (cx) => { const n = [...this.kin.values()].flat().find((k) => k.id.endsWith(shared("demo.open"))); if (n) this.openDock(n, cx, shared("demo.tab")); cx.notify(); }); }\n')
 sub("agent-graph/detail.js", "if (out?.detail) { this.d = out.detail;", '''if (out?.detail && shared("demo.step") && !this.demoed) {
           const f = (out.detail.steps ?? []).find((x) => x.ok === false);

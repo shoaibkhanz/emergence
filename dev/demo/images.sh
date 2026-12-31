@@ -7,7 +7,7 @@ cut() { magick "$in/$1.png" -crop "$2" +repage -resize "${4:-1600}x" -strip -def
 cut agents 2592x1520+588+106 agents
 cut agents-trails 2592x1330+588+106 agents-list
 # The right end of the status bar, from the model's name to "commands", with the checkout agent focused.
-cut agents 1540x52+1640+1948 status-context 1540
+cut agents 1660x52+1520+1948 status-context 1660
 for v in overview compare output harnesses skills rhythm; do cut "usage-$v" 2040x1826+1144+100 "usage-$v" 1400; done
 cut library 2040x1240+1144+100 library
 cut excalidraw 2040x1826+1144+100 excalidraw

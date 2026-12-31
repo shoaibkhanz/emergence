@@ -102,6 +102,8 @@ shoot() {
   drive '[["shared","demo.view","map"]]'; panel graph 1300 12; shot agents
   drive '[["shared","demo.view","trails"]]'; nap 5; shot agents-trails; drive '[["shared","demo.view","map"]]'; sleep 1
   h layout.hide --id panel; h tabs-plus.show; h app.zoom_in; h app.zoom_in; sleep 1
+  drive '[["shared","demo.view","trails"],["shared","demo.unfold",true]]'; panel graph 760 8; shot app # preview.png's screen
+  drive '[["shared","demo.view","map"],["shared","demo.unfold",null]]'; sleep 1; h layout.hide --id panel; sleep 1
   for v in overview files; do details "$v"; done
   drive '[["shared","demo.step",true]]'; sleep 0.5; details steps; drive '[["shared","demo.step",null]]'
   for v in "" "needs you"; do
