@@ -102,17 +102,15 @@ sets no theme. In the sidebar:
   `{panel: true}`, in a 10px-radius bordered card.
 - **Status bar** (28px, `status-plus`, Herdr's `workspace-status` plus this Mac's numbers): left as Herdr's; on the
   right, before the commands hint, CPU (the last 4 s, `–` until read), memory used/total
-  (GB), disk free (home volume) and battery (only on battery), each a 13px Lucide icon and 11.8px text, `muted`,
-  `working` or `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% /
-  10%). Narrow bars drop battery (< 1100px), disk (< 900px), then the memory total (< 760px). A dim "This Mac" leads
-  them when the space is on another machine. First, the focused agent's context (Claude Code, omp, Codex, pi;
-  `status.context`): its model (`dim`, `Opus 5.5`; ` · high` at 1100px), 2 × 16 3px dots (gap 2, by column), the
-  window, cut by a 1px `foreground` line at column 16 × point / window (1–15; lit by used / point, else `input`, 60%
-  past it), `used / point`, from 1100px `of <window>` (`dim`), by `context.py` each 5 s and on focus (a
-  panel keeps it), `working` at 80%, `accent` at 95%, `blocked` past the point; Claude's point is a guess (`~`);
-  `–`, dim, says why.
-  - Click it (or `status-plus.context`): **Context** (`props: { popup: "context", answer }`): 4 × 56 5px dots,
-    a legend (used, left, past it), Set by.
+  (GB), disk free (home volume) and battery (only on battery), in words, 12px, `muted`, their figures `foreground`, or
+  `working` / `blocked` by level (CPU ≥ 80%; memory pressure warn / critical; disk free < 10% / 5%; battery < 20% / 10%).
+  A narrow bar gives up whole words in `lib.js` `GIVE_UP`'s order. A dim "This Mac" leads them when the space is on
+  another machine. First, the focused agent's model and context (Claude Code, omp, Codex, pi; `status.context`): an 84px
+  bar for the whole window with a 1px `foreground` tick where it compacts (`ctx-bar.js`), then "26% of 1M, compacts at
+  ~37%", by `context.py` each 5 s and on focus (a panel keeps it), `working` at 80% of the point, `accent` at 95%,
+  `blocked` past it; Claude's point is a guess (`~`); `–`, dim, says why.
+  - Click it (or `status-plus.context`): **Context** (`props: { popup: "context", answer }`): what's
+    left, the same bar, what fills it, Set by.
   - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs:
     [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
 - A 0px `nav-keys` block in the work column.
@@ -325,7 +323,7 @@ its card together.
   - Drag a card to move it, empty space to pan; R resets the layout.
   - The wheel zooms, a trackpad scroll pans, ⌘-scroll zooms. The − / % / + control sits bottom-right, and the % fits.
   - A narrow panel shows the same tree as a list (indented rows, the same numbers, ▸/▾ to fold). Claude Code and omp rows
-    add the bar's meter (2 × 8 dots), share of the point and levels: `context.py --sessions`
+    add the bar's meter (28px), share of the window and levels: `context.py --sessions`
     on the sessions `subagents.py` found, at most every 10 s while the list shows.
   - Keys: ↑/↓ select a card (worktrees and history cards too), ←/→ fold / open the selected one, A switches Active |
     All, ↵ focuses an agent (on a worktree or history card: folds it), F fits, R resets.

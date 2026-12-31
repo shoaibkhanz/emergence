@@ -85,7 +85,8 @@ with a button to turn it on). Nothing goes online. **Settings › Welcome** open
 Every agent under its repo, two ways (**Trails | Map**). Red needs you, amber is working, green finished.
 
 - **Trails** is a time line, with a row for each agent and for what it started: a line while it worked, a dotted one while it
-  waited for you, over the last 1, 3 or 12 hours. Each row says how it's going, its cost and how near it is to compacting.
+  waited for you, over the last 1, 3 or 12 hours. Each row says how it's going, its cost and how full its
+  context is, with a tick where it compacts.
 - **Map** draws the same rows, in the same order, as a tree: repo → worktree (with its PR) → agent → sub-agents.
 - Rows show tool calls and cost (⚒ 22 · ≈ $1.44; ≈ is an estimate at API prices). A worktree totals everything under
   it, and ✎ counts the files a sub-agent edited.
@@ -98,7 +99,7 @@ Every agent under its repo, two ways (**Trails | Map**). Red needs you, amber is
 - **Active | All** (`A`) filters, one button folds or opens everything, and `F` goes to the next failure.
 - Click an agent to jump to it, or a PR to review it.
 
-![Trails: each agent's time as a line under its repo, with its sub-agents under it and the percentage to compacting](docs/images/agents-list.png)
+![Trails: each agent's time as a line under its repo, with its sub-agents under it and how full its context is](docs/images/agents-list.png)
 
 <table>
 <tr>
@@ -362,12 +363,12 @@ matters. They're macOS's own figures: memory as Activity Monitor counts it, disk
 card: how much is your agents' and how much is everything else, then what each agent and the top processes use (click an
 agent to go to it, or a port chip for its card), and on Disk the size of every worktree.
 
-Before them, the focused agent's model, its effort and how near it is to compacting (Claude Code, omp, Codex, pi). Yellow
-from 80%, orange from 95%, red once it's past the point. Click the percentage for what's left, about how many turns that
+Before them, the focused agent's model, its effort and its context (Claude Code, omp, Codex, pi): how much of the whole
+window is used, with a tick where it compacts. Yellow from 80% of the way there, orange from 95%, red once it's past. Click the percentage for what's left, about how many turns that
 is, what fills it now and the setting that puts the compaction point there. Click the model for what the agent did:
 whether its edits were tested, where its time went, its failures, cost and cache, and what it may do.
 
-![The status bar: the model and its effort, 70% to compacting, then CPU, memory and disk in words](docs/images/status-context.png)
+![The status bar: the model and its effort, 26% of a 1M window used and compacting at about 37%, then CPU, memory and disk in words](docs/images/status-context.png)
 
 ![The context card: about 111k tokens left before it compacts, about 4 more turns, what fills it now, and the setting that put the point there](docs/images/context.png)
 
