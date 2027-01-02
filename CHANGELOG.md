@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.9.1 (2027-01-02)
+
+- **Side chats keep their place after a restart:** restarting your Mac with a side chat running used to take away the place it ran in, so fewer chats fitted in the panel. A place whose helper program had stopped also swallowed the next chat sent to it; now it's started again, or the panel tells you ([#225](https://github.com/shoaibkhanz/emergence/pull/225)).
+- **A second click closes what the status bar opened:** the model, context, CPU, memory, disk and battery windows close when you click their item again, as Esc does, and the keyboard goes back to where it was ([#226](https://github.com/shoaibkhanz/emergence/pull/226)).
+- **Thinner bars** in the context and model cards, the System window and Usage, to match the context's line ([#227](https://github.com/shoaibkhanz/emergence/pull/227)).
+
 ## v0.9.0 (2026-12-31)
 
 Emergence has a new design, and most panels do more. Your keys, settings and data stay as they were.
