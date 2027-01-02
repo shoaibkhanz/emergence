@@ -3,6 +3,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { date } from "./format.js";
 import { scan, scanPlugins } from "./skill-scan.js"; // shared/skill-scan.js
+import { thinBar } from "./thin-bar.js"; // shared/thin-bar.js
 
 const FIRST = 12; // rows of each list until "Show all"
 const bare = (name) => name.split(":").pop().trim(); // as scan.py names a skill: without its plugin
@@ -54,7 +55,7 @@ export const skillUse = {
     const row = () => h_flex().h(22).gap(12).items_center().text_size(12);
     const note = (text) => div().text_size(11).text_color(t.dim).child(text);
     const often = used.length ? [this.card(t, "How often each is used", note("runs, sub-agents' included"), list(used, "allUsed", (x) => row().child(name(x.key))
-      .child(div().w(bar).flex_none().h(8).rounded(3).bg(t.raised).child(div().h(8).rounded(3).w(Math.max(2, (x.n / top) * bar)).bg(t.accent)))
+      .child(thinBar(t, x.n / top, t.accent).w(bar).flex_none())
       .child(div().w(50).flex_none().text_right().child(String(x.n)))
       .child(div().w(88).flex_none().text_right().text_size(11).text_color(t.dim).child(`last ${date(x.last)}`))))] : [];
     if (!idle?.length) return often;

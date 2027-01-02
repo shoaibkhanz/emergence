@@ -4,6 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { alpha } from "./charts.js";
 import { DAY, KINDS } from "./lib.js";
 import { HARNESS, ORDER, MONTH, WD, LEVEL, MIX, short, pct, date, iso, usd } from "./format.js";
+import { thinBar } from "./thin-bar.js"; // shared/thin-bar.js
 
 export const overview = {
   // The period in a sentence, then what it was against the one before, each figure with its ⓘ.
@@ -88,7 +89,7 @@ export const overview = {
     const m = r.mix, tot = MIX.reduce((a, [k]) => a + m[k], 0), read = m.tin + m.tcw + m.tcr;
     const share = (x) => (x > 0 && x < 0.01 ? "<1%" : pct(x));
     return this.card(t, "Where the tokens go", div().text_size(11).text_color(t.dim).child(`${short(r.tiles.tokens)} tokens, sub-agents included`), v_flex().gap(10)
-      .child(this.stack(t, m, this.inner(), 16)) // full width
+      .child(this.stack(t, m, this.inner())) // full width
       .child(h_flex().flex_wrap().gap_x(24).gap_y(6).children(MIX.map(([k, label, ink]) => h_flex().gap(6).items_center().text_size(12)
         .child(div().size(10).rounded(2).bg(ink)).child(label)
         .child(div().text_color(t.muted).child(short(m[k]))).child(div().text_size(11).text_color(t.dim).child(tot ? share(m[k] / tot) : "–")))))
@@ -130,7 +131,7 @@ export const overview = {
         .child(h_flex().gap(8).items_center().text_size(13)
           .child(div().flex_1().min_w(0).truncate().text_color(x.key ? t.foreground : t.muted).child(x.key ?? "Everything else"))
           .child(div().flex_none().child(usd(x.cost))))
-        .child(div().w(bar).h(8).rounded(3).bg(t.raised).child(div().h(8).rounded(3).w(Math.max(2, (x.cost / top) * bar)).bg(t.muted)))
+        .child(thinBar(t, x.cost / top, t.muted).w(bar))
         .child(div().text_size(11).text_color(t.dim).child(`${x.sessions} session${x.sessions === 1 ? "" : "s"}, ${x.commits
           ? `${x.commits} commit${x.commits === 1 ? "" : "s"}${x.perCommit == null ? "" : `, ${usd(x.perCommit)} each`}` : "no commits"}`)))));
   },
@@ -140,7 +141,7 @@ export const overview = {
     return this.card(t, "What the work was", div().text_size(11).text_color(t.dim).child("from each run's mix of tools"), v_flex().gap(6)
       .children(KINDS.map(([k, label]) => h_flex().h(20).gap(8).items_center().text_size(12).when(!r.kinds[k], (el) => el.text_color(t.dim))
         .child(div().w(84).flex_none().child(label))
-        .child(div().w(Math.max(40, w - 84 - 40 - 16)).h(8).rounded(3).bg(t.raised).child(div().h(8).rounded(3).w(Math.max(2, (r.kinds[k] / maxK) * Math.max(40, w - 140))).bg(t.accent)))
+        .child(thinBar(t, (r.kinds[k] ?? 0) / maxK, t.accent).w(Math.max(40, w - 140)))
         .child(div().w(40).flex_none().text_right().text_size(11).text_color(t.dim).child(String(r.kinds[k] ?? 0)))))
       .child(div().h(1).my(4).bg(t.border))
       .children(hs.map((h) => h_flex().flex_wrap().min_h(22).gap_x(8).gap_y(2).items_center().text_size(12)

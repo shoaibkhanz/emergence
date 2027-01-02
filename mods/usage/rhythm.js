@@ -4,6 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { alpha } from "./charts.js";
 import { levels, addDays, LONGEST } from "./lib.js";
 import { WD, LEVEL, pct, date, mins, hh } from "./format.js";
+import { thinBar } from "./thin-bar.js"; // shared/thin-bar.js
 
 export const rhythm = {
   // When runs start and how long they last, in a sentence; the rest as figures.
@@ -24,7 +25,7 @@ export const rhythm = {
     const max = Math.max(1, ...items.map(([, n]) => n));
     return this.card(t, title, div().text_size(11).text_color(t.dim).child(sub), v_flex().gap(4).children(items.map(([label, n]) => h_flex().h(22).gap(8).items_center()
       .child(div().w(72).flex_none().text_size(11).text_color(t.muted).child(label))
-      .child(div().flex_1().min_w(0).h(10).rounded(3).bg(t.raised).child(div().h(10).rounded(3).min_w(2).w(`${(n / max) * 100}%`).bg(alpha(t.done, 0.85))))
+      .child(thinBar(t, n / max, alpha(t.done, 0.85)).flex_1().min_w(0))
       .child(div().w(32).flex_none().text_right().text_size(11).text_color(t.dim).child(String(n))))));
   },
 

@@ -5,6 +5,7 @@ import { radar, alpha } from "./charts.js";
 import { KINDS } from "./lib.js";
 import { columnsOf } from "./columns.js";
 import { thousands, HARNESS, MIX, short, pct } from "./format.js";
+import { thinBar } from "./thin-bar.js"; // shared/thin-bar.js
 
 const NARROW = 560, WIDE = 920; // px: under NARROW a row is a name and its figures; columns stop growing at WIDE
 
@@ -152,7 +153,7 @@ export const compare = {
       return hover(h_flex().id(`strow-${x.h}-${x.model}-${k}`), x, k).h(20).px(4).gap(8).items_center().rounded(4).text_size(12)
         .when(hovered === key(x, k), (el) => el.bg(t.hover))
         .child(div().w(84).flex_none().text_color(v.smooth == null ? t.dim : t.foreground).child(label))
-        .child(div().flex_1().h(6).rounded(3).bg(t.raised).child(div().h(6).rounded(3).w(`${Math.round((v.smooth ?? 0) * 100)}%`).bg(color(x))))
+        .child(thinBar(t, v.smooth ?? 0, color(x), { track: true }).flex_1())
         .child(div().w(40).flex_none().text_right().text_color(v.smooth == null ? t.dim : t.foreground).child(v.smooth == null ? "–" : pct(v.smooth)))
         .child(div().w(52).flex_none().text_right().text_size(11).text_color(t.dim).child(`${v.n} run${v.n === 1 ? "" : "s"}`));
     }));
@@ -191,7 +192,7 @@ export const compare = {
     if (W < NARROW) {
       return this.card(t, "Cost anatomy", null, v_flex().gap(4).children(rows.map((x) => v_flex().id(`anat-${x.h}-${x.model}`).py(6).gap(4).border_b(1).border_color(t.border)
         .child(h_flex().gap(6).items_center().child(div().size(8).rounded(4).flex_none().bg(HARNESS[x.h].color)).child(this.icon(t, x.h, 14)).child(div().min_w(0).truncate().text_size(12).child(x.model)))
-        .child(this.stack(t, x.mix, W, 12))
+        .child(this.stack(t, x.mix, W))
         .child(h_flex().flex_wrap().gap_x(12).text_size(11).text_color(t.muted).children([`$ / 1M tok ${usd(x.per1M)}`, `$ / 1K out ${usd(x.per1kOut, 3)}`,
           `Read : write ${x.readPerOut == null ? "–" : `${Math.round(x.readPerOut)} : 1`}`, `$ / commit ${usd(x.perCommit)}`].map((w) => div().child(w)))))).child(legend), info);
     }
@@ -202,7 +203,7 @@ export const compare = {
       .children(rows.map((x) => h_flex().id(`anat-${x.h}-${x.model}`).h(28).gap(8).items_center()
         .child(h_flex().w(name).flex_none().min_w(0).gap(6).items_center().child(div().size(8).rounded(4).flex_none().bg(HARNESS[x.h].color)).child(this.icon(t, x.h, 14))
           .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(x.model)))
-        .child(this.stack(t, x.mix, bar, 12))
+        .child(this.stack(t, x.mix, bar))
         .child(div().w(72).flex_none().text_size(12).child(usd(x.per1M)))
         .when(cols.has("per1kOut"), (el) => el.child(div().w(72).flex_none().text_size(12).child(usd(x.per1kOut, 3))))
         .when(cols.has("readPerOut"), (el) => el.child(div().w(72).flex_none().text_size(12).child(x.readPerOut == null ? "–" : `${Math.round(x.readPerOut)} : 1`)))

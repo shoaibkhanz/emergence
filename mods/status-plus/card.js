@@ -6,6 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, appHome, props } from "herdr";
 import { holdKeyboard, DIALOG } from "./dialog.js";
 import { windowSize } from "./window-fit.js";
+import { thinBar } from "./thin-bar.js"; // shared/thin-bar.js
 import { showing } from "./window-toggle.js";
 
 const READ = { timeout: 8000 };
@@ -58,7 +59,7 @@ export const line = (t, text, color) => div().flex_none().text_size(12).text_col
 // A name, a bar (share 0-1), and its figure.
 export const amount = (t, name, share, figure, color) => h_flex().flex_none().py(4).gap(12).items_center().text_size(12)
   .child(div().w(150).flex_none().truncate().text_color(t.foreground).child(name))
-  .child(div().flex_1().min_w(30).h(8).child(div().h_full().rounded(3).bg(color ?? t.foreground).w(`${Math.max(0, Math.min(100, share * 100))}%`)))
+  .child(thinBar(t, share, color ?? t.foreground).flex_1().min_w(30))
   .child(div().w(52).flex_none().text_right().text_color(t.foreground).child(figure));
 // The facts: what on the left, the answer beside it.
 export const facts = (t, rows) => v_flex().flex_none().pt(16).gap(7).text_size(12).children(rows.filter(Boolean).map(([name, value]) =>
