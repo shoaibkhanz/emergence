@@ -345,6 +345,7 @@ test("a hostile repo: in a new clone and a linked worktree, no read runs or writ
     expect(programs()).toEqual(expected);
   }
   make(top, ["config", "filter.x.clean", evil("set up")]);
+  utimesSync(join(top, "with/f.t"), 1700000000, 1700000000); // not the time in the index, so Git reads it again however long the clone took
   await fingerprint(gitIn(top), [{ path: top }], still);
   expect(programs()).toEqual(["set up"]);
   make(top, ["config", "--unset", "filter.x.clean"]);
