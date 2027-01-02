@@ -10,6 +10,7 @@ import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { home, props, theme, terminals, panes, agents, run, shared, setShared } from "herdr";
 import { holdKeyboard } from "./dialog.js";
+import { showing } from "./window-toggle.js";
 import { parseSwap, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
   withMem, cpuRest, topProcs, level, fmtBytes, fmtDisk, worktreePaths, parseDu, portsByPid, splitAgents, chipPort, agentProcs } from "./lib.js";
 import { parseWorktrees } from "./git-read.js"; // shared/git-read.js
@@ -39,6 +40,7 @@ export class Popup {
     this.handle = cx.focus_handle();
     this.dialog = holdKeyboard(cx, () => this.handle.focus());
     this.tab = props()?.tab ?? "cpu";
+    this.shown = showing("status-popup", this.tab);
     this.tabbed = props()?.tabs !== false; // the bar shows all three figures: each card is opened from its own
     this.cur = 0; // the keyboard's row among the actionable ones
     this.info = false; // the ⓘ card, open (i)
@@ -118,7 +120,7 @@ export class Popup {
     this.measuring = false;
   }
 
-  async close() { this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook (this copy isn't the View)
+  async close() { this.shown.gone(); this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook (this copy isn't the View)
 
   goTo(address) {
     run("agent.focus", { terminal: address });
@@ -133,6 +135,7 @@ export class Popup {
 
   switchTab(k, cx) {
     this.tab = k;
+    this.shown.now(k);
     this.cur = 0;
     this.info = false;
     if (k === "disk") this.measure(cx);

@@ -6,6 +6,7 @@ import { stand, colors, initCx } from "../stand-ins.js";
 const { Bar } = await import("./bar.js");
 const { ContextPopup } = await import("./context-popup.js");
 const { ModelPopup, tested } = await import("./model-popup.js");
+const { Popup } = await import("./popup.js");
 
 const ANSWER = { harness: "claude", model: "m", used: 182000, point: 367000, window: 1000000, estimate: true, source: "s",
   set_by: "autoCompactWindow in ~/.claude/settings.json" };
@@ -64,7 +65,7 @@ test("a click on the context segment opens its popup with the bar's answer; not 
   await stand.clicks["sys-ctx"](null, initCx());
   await settled();
   expect(opened).toEqual([{ mod: "status-plus", kind: "window", key: "status-card",
-    props: { popup: "context", answer: ANSWER, request: undefined, read: null, live: false } }]);
+    props: { popup: "context", shows: "context t1", answer: ANSWER, request: undefined, read: null, live: false } }]);
   const omp = { ...ANSWER, harness: "omp", estimate: false };
   const ompOpened = drawn(omp, ["context"]);
   await new Promise((r) => setTimeout(r, 0));
@@ -146,6 +147,51 @@ test("the model's name opens the model card", async () => {
   await stand.clicks["status-model"](null, initCx());
   await settled();
   expect(opened.map((o) => [o.key, o.props.popup])).toEqual([["status-card", "model"]]);
+});
+
+// The bar and its windows over one store of shared values, as in Herdr: a window opens, and closes through its hook.
+function windows() {
+  const saved = {}, up = new Map(), log = [], cx = initCx();
+  let id = 0, props;
+  stand.herdr = { theme: () => colors, appHome: () => "/a", home: () => "/h", settings: () => ({}), focused: () => ({ terminal: "t1" }), spaces: () => [], agents: () => [], terminals: () => [], panes: () => [], keys: () => [],
+    exec: async () => ({ code: 1 }), nextCommand: () => new Promise(() => {}), props: () => props, shared: (k) => saved[k], setShared: (k, v) => { saved[k] = v; },
+    openOverlay: (o) => {
+      const before = [...up].find(([, w]) => w.key === o.key);
+      props = { ...o.props, overlay: `o${++id}` };
+      up.set(props.overlay, { key: o.key, face: o.props.popup === true ? new Popup(cx) : o.props.popup === "model" ? new ModelPopup(cx) : new ContextPopup(cx) });
+      log.push(o.props.tab ?? o.props.popup);
+      if (before) { up.delete(before[0]); before[1].face.close(); } // the new one is up before the old one goes
+    },
+    closeOverlay: (o) => { const w = up.get(o); up.delete(o); w?.face.close(); log.push("closed"); } };
+  const bar = new Bar(cx), figures = { cpu: 31, mem: { used: 2 ** 33, total: 2 ** 34, pressure: "normal" }, disk: { size: 926e6, free: 4e8 } };
+  bar.ctx = { term: "t1", answer: { ...ANSWER, name: "Opus 5.5" } };
+  const click = async (...ids) => { for (const i of ids) { stand.clicks = {}; Object.assign(bar, figures).render(cx); stand.clicks[i](null, cx); await settled(); } return log.splice(0); };
+  return { bar, click, saved, up, cx };
+}
+
+test("a second click on a bar item closes its window as Esc does; a click on another shows that one", async () => {
+  const { bar, click, saved, up, cx } = windows();
+  for (const [id, what] of [["status-model", "model"], ["sys-ctx", "context"], ["sys-cpu", "cpu"], ["sys-mem", "mem"], ["sys-disk", "disk"]]) {
+    expect(await click(id, id)).toEqual([what, "closed"]);
+    expect(saved["emergence.over"]).toMatchObject({ open: false, went: false }); // the keyboard goes back
+  }
+  expect(await click("status-model", "sys-ctx", "sys-ctx")).toEqual(["model", "context", "closed"]);
+  expect(await click("sys-cpu", "sys-mem", "sys-mem")).toEqual(["cpu", "mem", "closed"]);
+  expect(await click("status-model", "sys-cpu", "sys-cpu", "status-model")).toEqual(["model", "cpu", "closed", "closed"]); // both up at once
+  await click("sys-cpu");
+  [...up.values()][0].face.switchTab("disk", cx); // ← in the window
+  expect(await click("sys-disk")).toEqual(["closed"]);
+  await click("status-model");
+  stand.herdr.focused = () => ({ terminal: "t2" });
+  bar.ctx = { ...bar.ctx, term: "t2" }; // another agent's now: its card, not none
+  expect(await click("status-model", "status-model")).toEqual(["model", "closed"]);
+  await click("sys-cpu");
+  [...up.values()][0].face.key({ key: "escape" }, { stop_propagation() {} });
+  expect(await click("sys-cpu", "sys-cpu")).toEqual(["closed", "cpu", "closed"]); // Esc's, then open and shut
+  await click("sys-cpu");
+  up.clear(); // Herdr restarted: no window, no close hook, the shared value still there
+  new Bar(cx);
+  expect(await click("sys-cpu")).toEqual(["cpu"]);
 });
 
 test("Claude Code's popup says which setting in which file set it, and has no Compact at or /autocompact", () => {
