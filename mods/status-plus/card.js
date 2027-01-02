@@ -6,6 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, appHome, props } from "herdr";
 import { holdKeyboard, DIALOG } from "./dialog.js";
 import { windowSize } from "./window-fit.js";
+import { showing } from "./window-toggle.js";
 
 const READ = { timeout: 8000 };
 const CARD = { width: 480, height: 640, share: 0.85 };
@@ -24,12 +25,13 @@ export class Card {
   constructor(card, cx) {
     this.handle = cx.focus_handle();
     this.dialog = holdKeyboard(cx, () => this.handle.focus());
+    this.shown = showing("status-card", props()?.shows);
     this.read = props()?.read ?? null; // the bar's, made before it opened this
     const request = props()?.request;
     if (request && !this.read) cx.spawn(async (cx) => { this.read = await readCard(card, request); cx.notify(); });
   }
 
-  async close() { this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook
+  async close() { this.shown.gone(); this.dialog.closed(); } // status-plus/main.js forwards Herdr's close hook
 
   key(e, cx) {
     if (e.key !== "escape") return;

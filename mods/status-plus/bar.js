@@ -13,6 +13,7 @@ import { ctxBar } from "./ctx-bar.js"; // shared/ctx-bar.js
 import { parseStatus, READ } from "./git-read.js"; // shared/git-read.js
 import { needYou, subAgents } from "./waiting.js";
 import { windowSize, zoom } from "./window-fit.js";
+import { toggleWindow, forgetWindows } from "./window-toggle.js";
 import { readCard } from "./card.js";
 import { out, readMemory, readCpu, readDisk, onTheClock } from "./mac.js";
 
@@ -57,6 +58,7 @@ export class Bar {
     this.cpu = null; // a figure that can't be read isn't shown
     this.term = null; // the last focused terminal, whose branch the left side names
     this.width = Infinity;
+    forgetWindows("status-card", "status-popup");
     this.fast(cx);
     this.load(cx);
     this.slow(cx);
@@ -82,8 +84,14 @@ export class Bar {
     return this.ahead.read;
   }
 
-  // Opened once its log is read, so it opens at its full size instead of growing into it.
+  // A second click closes it; one for another terminal's agent shows that one's.
   openCard(popup, cx) {
+    const shows = `${popup} ${this.ctx?.term}`;
+    toggleWindow("status-card", shows, () => this.showCard(popup, shows, cx));
+  }
+
+  // Opened once its log is read, so it opens at its full size instead of growing into it.
+  showCard(popup, shows, cx) {
     const { answer, request, term } = this.ctx ?? {};
     if (this.opening || !this.segs().ctx || !answer || answer.error) return;
     this.opening = true;
@@ -93,7 +101,7 @@ export class Bar {
       this.opening = false;
       const status = agents().find((a) => a.address === term)?.status;
       openOverlay({ mod: "status-plus", kind: "window", key: "status-card", // one key: a card takes the other's place
-        props: { popup, answer, request, read, live: status === "working" || status === "blocked" } });
+        props: { popup, shows, answer, request, read, live: status === "working" || status === "blocked" } });
     });
   }
 
@@ -213,10 +221,11 @@ export class Bar {
     return { hint: key ? `${key}  commands` : "commands", key: key ?? "commands" };
   }
 
-  // tabs: the popup offers its own only when the bar doesn't show all three figures.
+  // tabs: the popup offers its own only when the bar doesn't show all three figures. A second click closes it.
   open(tab, tabs) {
     const h = Math.min(POPUP.height, Math.round(windowSize().height * POPUP.share));
-    openOverlay({ mod: "status-plus", kind: "window", key: "status-popup", width: POPUP.width, height: h, props: { popup: true, tab, tabs, cpu: this.cpu, disk: this.disk } });
+    toggleWindow("status-popup", tab, () => openOverlay({ mod: "status-plus", kind: "window", key: "status-popup", width: POPUP.width, height: h,
+      props: { popup: true, tab, tabs, cpu: this.cpu, disk: this.disk } }));
   }
 
   render(cx) {

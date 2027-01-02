@@ -113,6 +113,7 @@ sets no theme. In the sidebar:
     left, the same bar, what fills it, Set by.
   - Click one: **System**, a 560px dialog (`props: { popup: true, tab }`), with CPU, Memory and Disk tabs:
     [details](https://github.com/shoaibkhanz/emergence/blob/main/docs/implementation-notes.md#the-system-popup).
+  - A second click on any of these closes its window, as Esc does (`window-toggle.js`).
 - A 0px `nav-keys` block in the work column.
 
 Colours are theme tokens, but for the data's:
