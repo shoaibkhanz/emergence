@@ -4,6 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { areas, alpha } from "./charts.js";
 import { addDays, DAY } from "./lib.js";
 import { HARNESS, EFFORT, EFFORT_INK, WD, short, pct, date } from "./format.js";
+import { thinBar, PARTS } from "./thin-bar.js"; // shared/thin-bar.js
 
 export const harnesses = {
   // Stacked bars per day (weeks past a month) by harness, of one bucket field: tokens (by) for Harnesses; sessions,
@@ -65,7 +66,7 @@ export const harnesses = {
       .tooltip(Object.entries(m.by).map(([h, n]) => `${HARNESS[h]?.name ?? h} ${short(n)}`).join(", "))
       .child(h_flex().flex_wrap().gap_x(8).items_center().text_size(12).child(this.icon(t, m.h, 14)).child(div().flex_1().min_w(140).truncate().child(m.model))
         .child(div().text_color(t.muted).child(`${short(m.tokens)}, ${pct(m.share)}`)))
-      .child(div().w(W).h(8).rounded(3).bg(t.raised).child(div().h(8).rounded(3).w(Math.max(2, (m.share / top) * W)).bg(HARNESS[m.h].color))))));
+      .child(thinBar(t, m.share / top, HARNESS[m.h].color).w(W)))));
   },
 
   effort(t, r, present) {
@@ -76,8 +77,8 @@ export const harnesses = {
       return v_flex().gap(4)
         .child(h_flex().gap(6).items_center().child(this.icon(t, h, 14)).child(div().flex_1().truncate().text_size(12).child(HARNESS[h].name))
           .child(div().text_size(11).text_color(t.dim).child(`${n} run${n === 1 ? "" : "s"}`)))
-        .child(h_flex().w(track).h(14).gap(1).rounded(4).overflow_hidden().bg(t.raised).children(EFFORT.filter((l) => e[l]).map((l) =>
-          div().id(`effort-${h}-${l}`).h(14).w(Math.max(2, (e[l] / n) * track - 1)).bg(EFFORT_INK[l])
+        .child(h_flex().w(track).gap(1).children(EFFORT.filter((l) => e[l]).map((l) => // pointed at over 14px, drawn thin
+          h_flex().id(`effort-${h}-${l}`).h(14).w(Math.max(2, (e[l] / n) * track - 1)).items_center().child(div().w_full().h(PARTS).bg(EFFORT_INK[l]))
             .on_hover((on, cx) => { if (on) this.hoverEffort = { h, l }; else if (this.hoverEffort?.h === h && this.hoverEffort?.l === l) this.hoverEffort = null; cx.notify(); }))));
     });
     const x = this.hoverEffort;

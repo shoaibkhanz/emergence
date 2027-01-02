@@ -10,6 +10,7 @@ import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { home, props, theme, terminals, panes, agents, run, shared, setShared } from "herdr";
 import { holdKeyboard } from "./dialog.js";
+import { thinBar, PARTS } from "./thin-bar.js"; // shared/thin-bar.js
 import { showing } from "./window-toggle.js";
 import { parseSwap, parseProcs, cpuSample, localTerminals, chainOwner, byAgent,
   withMem, cpuRest, topProcs, level, fmtBytes, fmtDisk, worktreePaths, parseDu, portsByPid, splitAgents, chipPort, agentProcs } from "./lib.js";
@@ -192,11 +193,10 @@ export class Popup {
       .child(h_flex().items_baseline().gap(8)
         .child(div().text_size(17).font_semibold().text_color(lvl === "ok" ? t.foreground : ink[lvl]).child(big))
         .child(div().text_size(13).text_color(t.muted).child(caption)).child(about))
-      .child(h_flex().h(10).w_full().gap(2).rounded(5).overflow_hidden().bg(t.selected)
+      .child(h_flex().h(PARTS).w_full().gap(2).rounded(PARTS / 2).overflow_hidden().bg(t.selected)
         .children(parts.map(([share, color]) => div().h_full().flex_none().bg(color).w(`${Math.max(0, Math.min(100, share * 100))}%`))));
     const key = (color, text) => h_flex().gap(6).items_center().child(div().size(9).rounded(2).bg(color)).child(div().child(text));
-    const bar = (share, color) => div().flex_1().min_w(30).h(8)
-      .child(div().h_full().rounded(3).bg(color).w(`${Math.max(0, Math.min(100, share * 100))}%`));
+    const bar = (share, color) => thinBar(t, share, color).flex_1().min_w(30);
 
     const section = (name, cols = []) => h_flex().flex_none().pt(16).pb(4).px(10).gap(10).items_center().text_size(12).font_semibold().text_color(t.foreground)
       .child(div().flex_1().child(name))

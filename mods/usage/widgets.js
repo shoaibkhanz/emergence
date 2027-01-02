@@ -4,6 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { HARNESS, MIX } from "./format.js";
 import { infoDot } from "./info-dot.js"; // shared/info-dot.js
 import { INFO } from "./metric-info.js";
+import { PARTS } from "./thin-bar.js"; // shared/thin-bar.js
 
 const PAGE = 880; // the page's column, centred in a wide panel
 
@@ -59,9 +60,9 @@ export const widgets = {
   },
 
   // A 100% bar of the token kinds, with a gap between parts.
-  stack(t, m, w, h = 14) {
+  stack(t, m, w) {
     const tot = MIX.reduce((a, [k]) => a + (m[k] ?? 0), 0) || 1;
-    return h_flex().w(w).h(h).gap(1).rounded(4).overflow_hidden().bg(t.raised)
-      .children(MIX.filter(([k]) => m[k]).map(([k, , ink]) => div().h(h).w(Math.max(2, (m[k] / tot) * w - 1)).bg(ink)));
+    return h_flex().w(w).h(PARTS).gap(1).rounded(PARTS / 2).overflow_hidden().bg(t.raised)
+      .children(MIX.filter(([k]) => m[k]).map(([k, , ink]) => div().h(PARTS).w(Math.max(2, (m[k] / tot) * w - 1)).bg(ink)));
   },
 };

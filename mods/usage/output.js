@@ -4,6 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { alpha } from "./charts.js";
 import { addDays, DAY } from "./lib.js";
 import { WD, short, date, mins } from "./format.js";
+import { thinBar } from "./thin-bar.js"; // shared/thin-bar.js
 
 // A pull request's state, coloured as Agents and Git do: amber and red are kept for what wants you.
 export const prInk = (t, state) => ({ open: t.done, merged: t.muted })[state] ?? t.dim;
@@ -42,7 +43,7 @@ export const outputTab = {
     const w = this.inner(), top = Math.max(1, ...o.repos.map((x) => x.commits));
     const where = this.card(t, "Where you committed", null, v_flex().gap(4).children(o.repos.map((x) => h_flex().h(20).gap(8).items_center().text_size(12)
       .child(div().w(110).flex_none().truncate().child(base(x.repo)))
-      .child(div().w(Math.max(40, w - 110 - 90 - 16)).h(8).rounded(3).bg(t.raised).child(div().h(8).rounded(3).w(Math.max(2, (x.commits / top) * Math.max(40, w - 216))).bg(t.accent)))
+      .child(thinBar(t, x.commits / top, t.accent).w(Math.max(40, w - 216)))
       .child(div().w(90).text_size(11).text_color(t.dim).child(`${x.commits} · +${short(x.add)}`)))));
     // Agent spend against what it delivered (recorded cost only; Codex records none).
     const spend = r.tiles.cost, per = (n, d = 2) => (r.tiles.costKnown && n ? `$${(spend / n).toFixed(d)}` : "–");
